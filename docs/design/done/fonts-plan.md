@@ -1,6 +1,6 @@
 # Fonts and text sizes
 
-Status: plan, waiting for Juanjose's approval (2026-11-18).
+Status: approved by Juanjose and built (2026-11-18).
 
 ## What Juanjose asked for
 - Code uses the Mac's own code font by default (SF Mono).
