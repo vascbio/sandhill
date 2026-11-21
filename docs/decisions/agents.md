@@ -23,7 +23,10 @@ differs, this wins.
   / Enter hints.
   Explore a Table conversations (Juanjose, 2026-11-19) start with the session's
   tables as visible, removable @ chips; elsewhere messages still carry
-  only what the user adds.
+  only what the user adds. Guided analyses (Juanjose, 2026-11-21;
+  `docs/design/guided-analysis-plan.md`) start the same way, with the
+  analysis's tables; a change the AI suggests to a step takes effect only
+  when the user clicks it in the Guide.
   Before the first message, the composer names Anthropic (Claude Code)
   or OpenAI (Codex) and says that the provider receives messages and any
   parts of the tables the agent reads. Continue Without AI hides only

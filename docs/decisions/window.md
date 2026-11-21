@@ -62,11 +62,12 @@ differs, this wins.
   there, closing Welcome; closing the main window (or its last project)
   brings Welcome back; closing Welcome alone quits (with the background-work
   question). Welcome's sidebar and content reach the window top; the sidebar
-  is Start (Recent, Explore a Table, R and Python), Devices, then Manage
-  (General, Resources and Storage, Trusted Folders, Agents), one row
-  selected with its page on the right; it opens on Recent, or on Explore a
-  Table when nothing is recent (Juanjose, 2026-11-19: Start replaced the
-  Projects row under Devices). A device has one name everywhere (Juanjose,
+  is Start (Recent, Start an Analysis, Explore a Table, R and Python),
+  Devices, then Manage (General, Resources and Storage, Trusted Folders,
+  Agents), one row selected with its page on the right; it opens on
+  Recent, or on Start an Analysis when nothing is recent (Juanjose,
+  2026-11-19: Start replaced the Projects row under Devices; 2026-11-21:
+  Start an Analysis added). A device has one name everywhere (Juanjose,
   2026-11-15): the one given it, else "This Mac" ("This computer" off a
   Mac) or the server's ssh name, in Welcome, the status bar, title-bar
   capsules, cards and menus. Recent lists the tables explored, then Pinned
@@ -109,16 +110,28 @@ differs, this wins.
 - Explore a Table (Juanjose, 2026-11-19, renamed from Quick Tools the same
   day; `docs/design/quick-tools-plan.md`): Start → Explore a Table takes
   tables, Getting Ready checks for R, its kernel and the packages and
-  installs what is missing, and Recent lists the tables explored. Opening
-  a table opens a third kind of window, one per session, beside the main
-  window and Welcome, titled "<name> · Explore": the Data Explorer and
-  Plots side by side and the Guide (what is known, what can be made, the
-  AI) on the right, with no Files, editor, Console, Terminal, Jobs, Git or
-  Variables. Make Plots and Find Changed Genes work from the Guide; Find
-  Enriched Pathways (GO) comes next. They run
-  Sandhill's own R templates (R only); everything works without an AI
-  account. Sandhill carries no R or packages. An AI suggestion takes a
-  click before a plot uses it.
+  installs what is missing, and Recent lists the tables explored. Make
+  Plots and Find Changed Genes work from the Guide; Find Enriched
+  Pathways (GO) comes next. They run Sandhill's own R templates (R only);
+  everything works without an AI account. Sandhill carries no R or
+  packages. An AI suggestion takes a click before a plot uses it.
+  Guided projects in the main window (Juanjose, 2026-11-21;
+  `docs/design/guided-analysis-plan.md`, replacing Explore's own window
+  of 2026-11-19): an explored table, and an analysis made by Start an
+  Analysis, open as a project in the main window, in the guided layout.
+  The Guide is the first tab of the Variables, Help, Packages and Kernels
+  group, only in guided projects; Plots is open below it, the Data
+  Explorer in the middle with the Console, Terminal and Jobs collapsed to
+  their title row, the AI on the right when an agent is signed in, and
+  the columns 1.2 : 1.8 : 1. The View menu switches a project between
+  Guided Layout and Full Layout, which opens or collapses panes and never
+  changes widths; a guided project keeps its Guide tab in both. Close
+  Guide and Show Guide in the project's menu hide and bring back the tab.
+  Which layout, the open panes and the column widths are this Mac's, per
+  project. Ordinary projects have no Guide tab. Start an Analysis asks
+  "What do you have?" (data from my own experiment, a table someone gave
+  me, a project folder); bulk RNA-seq from a count table comes first,
+  then single-cell RNA-seq with Seurat from Cell Ranger output.
   Getting Ready (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
   always shows the whole card, not a single "Ready" line: R's version,
   where it came from (CRAN, Homebrew, conda or other) and its path, how it
@@ -223,18 +236,12 @@ differs, this wins.
   installs cut off part way are offered to finish or undo on the next
   start; after an R upgrade, the packages the old R had are offered for
   reinstall from their sources. The page works for servers too.
-  The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`) has
-  a title-bar switch shared by every Explore window on this Mac. Until
-  that switch is used, the pane shows only with a signed-in Claude Code
-  or Codex. The other panels use the room when it is hidden. The Guide
-  points to Getting Ready when neither helper is ready. Continue Without
-  AI hides the pane only in the session in front.
-  Explore's default layout (Juanjose, 2026-11-19): three columns, the Data
-  Explorer on the left, Plots above the Guide in the middle, the AI on the
-  right, widths 2:1:1 (2:1 while the AI is hidden). The AI pane has no
-  "AI" label above it: the conversation's own header is its top, so it is
-  the one panel not dragged by a header (others can still be dropped
-  beside it).
+  The AI pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
+  shows, until the user hides or shows it, only with a signed-in Claude
+  Code or Codex. The Guide points to Getting Ready when neither helper is
+  ready. Explore's own window, its 2:1:1 layout with movable panels and
+  its AI switch shared by Explore windows retired on 2026-11-21 for the
+  main window's guided layout.
   Explore's plot style (Juanjose, 2026-11-19): Sandhill's own plots take the
   look of PubOmixR, Juanjose's package (private on GitHub): `theme_classic`
   at 13 pt, a thin black frame, black axis text, no grid; up red
