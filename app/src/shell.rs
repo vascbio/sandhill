@@ -9,6 +9,7 @@ pub(crate) mod close_file;
 pub(crate) mod command_palette;
 pub(crate) mod download;
 pub(crate) mod focus_mode;
+pub(crate) mod guided_layout;
 pub(crate) mod main_menu;
 pub(crate) mod meter;
 pub(crate) mod pane_sizes;

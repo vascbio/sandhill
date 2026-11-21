@@ -1,7 +1,8 @@
-//! Explore a Table in a session's window (`docs/design/quick-tools-plan.md`):
-//! the session's R kernel, its tables loaded into R and recognised, the
-//! What we know card, and the plots Sandhill's R templates make. The window
-//! is drawn by `view::quick`.
+//! Explore a Table (`docs/design/quick-tools-plan.md`): a session is a
+//! project in the main window, opened in the guided layout
+//! (`docs/design/guided-analysis-plan.md`), with its R kernel, its tables
+//! loaded into R and recognised, the What we know card, and the plots
+//! Sandhill's R templates make. The Guide tab is drawn by `view::quick`.
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
@@ -76,14 +77,12 @@ pub(crate) struct Inputs {
 /// Why the user is asked to keep the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeepReason {
-    /// Closing the window after making something.
+    /// Closing the project after making something.
     Close,
     /// Save Session….
     Save,
     /// Export… writes files, so they need a folder.
     Export,
-    /// Open as Project needs a folder to open.
-    OpenProject,
 }
 
 /// The question "Keep the plots and steps?", showing.
@@ -130,12 +129,11 @@ pub(crate) struct Quick {
     /// whether to keep the session (Juanjose, 2026-11-19).
     pub made: bool,
     pub keeping: Option<Keeping>,
-    /// The window is closing after the question was answered.
+    /// The project is closing after the question was answered.
     pub closing: bool,
     /// The next table loaded was imported as a sample sheet.
     pub sheet_wanted: bool,
-    /// The user continued without AI in this window, not a Mac-wide choice.
-    pub ai_hidden: bool,
+    /// A signed-in AI helper is ready for this session.
     pub ai_ready: bool,
     pub archive_picker: Option<ArchivePicker>,
     pub pending_counts: Option<QuickArchiveCounts>,
@@ -1999,14 +1997,6 @@ impl Workbench {
             KeepReason::Save => {}
             KeepReason::Export => self.quick_export(cx),
             KeepReason::Close => self.quick_finish_close(window, cx),
-            KeepReason::OpenProject => {
-                let Some(folder) = self.quick_folder() else {
-                    return;
-                };
-                let host = self.host();
-                self.quick_finish_close(window, cx);
-                cx.defer(move |cx| crate::shell::app_window::open_in_main(host, folder, cx));
-            }
         }
     }
 
@@ -2027,9 +2017,17 @@ impl Workbench {
         }
     }
 
-    /// The window is asked to close. With something made and not kept, it
+    /// Closing would ask whether to keep the session first: checked for
+    /// every project before any of them ends.
+    pub(crate) fn quick_would_ask(&self) -> bool {
+        self.quick.as_ref().is_some_and(|quick| {
+            !quick.closing && (quick.keeping.is_some() || (quick.made && self.quick_unkept()))
+        })
+    }
+
+    /// The project is asked to close. With something made and not kept, it
     /// asks whether to keep it, and stays open (`true`). Otherwise the
-    /// session is ended and the window may close (`false`).
+    /// session is ended and the project may close (`false`).
     pub(crate) fn quick_close_requested(
         &mut self,
         window: &mut Window,
@@ -2067,9 +2065,16 @@ impl Workbench {
         }
     }
 
+    /// Ends the session and closes its project in the main window.
     fn quick_finish_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.quick_end_session(cx);
-        window.defer(cx, |window, _| window.remove_window());
+        let id = cx.entity_id();
+        let shell = self.shell.clone();
+        window.defer(cx, move |window, cx| {
+            shell
+                .update(cx, |shell, cx| shell.close_tab(id, window, cx))
+                .ok();
+        });
     }
 }
 

@@ -274,16 +274,20 @@ pub(crate) enum Split {
 }
 
 /// The tabs of the pane under the editor, as in the Tauri app.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum ConsoleTab {
     Console,
     Terminal,
     Jobs,
 }
 
-/// The left panel's top tabs.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The left panel's top tabs. The Guide shows only in guided projects
+/// (`docs/design/guided-analysis-plan.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum TopTab {
+    Guide,
     Variables,
     Kernels,
     Help,
@@ -291,7 +295,8 @@ pub(crate) enum TopTab {
 }
 
 /// The left panel's second tabs.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum BottomTab {
     Files,
     Git,
@@ -474,6 +479,15 @@ pub struct Workbench {
     /// The AI pane, the right panel.
     pub(crate) show_agents: bool,
     pub(crate) agents: Option<Entity<Agents>>,
+    /// The project is in the guided layout (`shell::guided_layout`).
+    pub(crate) guided: bool,
+    /// The Guide tab was closed in this guided project.
+    pub(crate) guide_closed: bool,
+    /// A guided project's AI pane shows once a helper is signed in, until
+    /// the user shows or hides it.
+    pub(crate) agents_follow_ready: bool,
+    /// The panes as last remembered for this project.
+    pub(crate) panes_saved: Option<crate::shell::guided_layout::Panes>,
     /// Whether the open project's folder is trusted (see `trust.rs`).
     pub(crate) trust: crate::welcome::trust::FolderTrust,
     /// Account limits belong to the connected device, not an open project.
@@ -744,6 +758,10 @@ impl Workbench {
             maximized_panel: None,
             show_agents: true,
             agents: None,
+            guided: false,
+            guide_closed: false,
+            agents_follow_ready: false,
+            panes_saved: None,
             trust: Default::default(),
             quota: None,
             quota_observation: None,
@@ -1190,6 +1208,9 @@ impl Workbench {
                     let ready = agents.read(cx).explore_ready();
                     if quick.ai_ready != ready {
                         quick.ai_ready = ready;
+                        if this.agents_follow_ready {
+                            this.show_agents = ready;
+                        }
                         cx.notify();
                     }
                 }

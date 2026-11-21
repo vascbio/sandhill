@@ -95,6 +95,10 @@ impl Workbench {
                     self.files_width / panel_room(f32::from(window.viewport_size().width)).max(1.);
             }
             *shown = !*shown;
+            if panel == Panel::Agents {
+                // Shown or hidden by hand: no longer waits for a helper.
+                self.agents_follow_ready = false;
+            }
             self.maximized_panel = None;
             self.dragging = None;
             if let Some(agents) = self.agents.clone() {
@@ -109,9 +113,6 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if self.quick.is_some() {
-            return self.render_quick_workspace(window, cx);
-        }
         if let Some(panel) = self.maximized_panel {
             return match panel {
                 Panel::LeftTop | Panel::LeftBottom => self.render_left(cx).into_any_element(),

@@ -206,11 +206,10 @@ impl Agents {
                 .on_click(cx.listener(|this, _, window, cx| {
                     if let Some(workbench) = this.workbench.upgrade() {
                         workbench.update(cx, |workbench, cx| {
-                            if let Some(quick) = &mut workbench.quick {
-                                quick.ai_hidden = true;
-                                window.focus(&workbench.focus, cx);
-                                cx.notify();
-                            }
+                            workbench.show_agents = false;
+                            workbench.agents_follow_ready = false;
+                            window.focus(&workbench.focus, cx);
+                            cx.notify();
                         });
                     }
                 })))

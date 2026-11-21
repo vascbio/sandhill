@@ -1,0 +1,295 @@
+//! The guided and full layouts (Juanjose, 2026-11-21;
+//! `docs/design/guided-analysis-plan.md`, section 1). A guided project
+//! opens with the Guide over Plots, the Data Explorer in the middle, the
+//! Console collapsed to its title row and the left column a little wider
+//! (1.2 : 1.8 : 1); the full layout opens every pane. Switching never
+//! changes the widths. Each project's panes are remembered on this Mac.
+
+use gpui_kit::*;
+use serde::{Deserialize, Serialize};
+
+use crate::shell::pane_sizes::{Panel, Vertical};
+use crate::workbench::{BottomTab, ConsoleTab, TopTab, Workbench};
+
+/// The left column's share in a guided project at first: 1.2 of 1.2 : 1.8 : 1.
+pub(crate) const GUIDED_LEFT: f32 = 0.3;
+
+/// A project's panes as remembered: the layout, what is open and how wide.
+/// Maximizing a pane and hiding the middle column stay session-only.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Panes {
+    pub guided: bool,
+    pub guide_closed: bool,
+    pub files: bool,
+    pub agents: bool,
+    pub console: bool,
+    pub left: Vertical,
+    pub middle: Vertical,
+    pub top: TopTab,
+    pub bottom: BottomTab,
+    pub console_tab: ConsoleTab,
+    pub left_share: f32,
+    pub agents_share: f32,
+    pub variables_share: f32,
+    pub console_share: f32,
+}
+
+/// A project's panes before anything is changed: the Workbench's own.
+impl Default for Panes {
+    fn default() -> Self {
+        Self {
+            guided: false,
+            guide_closed: false,
+            files: true,
+            agents: true,
+            console: true,
+            left: Vertical::Split,
+            middle: Vertical::Split,
+            top: TopTab::Variables,
+            bottom: BottomTab::Files,
+            console_tab: ConsoleTab::Console,
+            left_share: 0.25,
+            agents_share: 0.25,
+            variables_share: 0.5,
+            console_share: 0.35,
+        }
+    }
+}
+
+impl Panes {
+    /// What a project opens with the first time on this Mac.
+    pub(crate) fn first(guided: bool) -> Self {
+        if guided {
+            Self {
+                left_share: GUIDED_LEFT,
+                ..Self::default()
+            }
+            .guided()
+        } else {
+            Self::default()
+        }
+    }
+
+    /// The guided layout: the Guide over Plots, the Console collapsed to its
+    /// title row. A closed Guide stays closed.
+    pub(crate) fn guided(self) -> Self {
+        Self {
+            guided: true,
+            files: true,
+            console: true,
+            left: Vertical::Split,
+            middle: Vertical::Top,
+            top: if self.guide_closed {
+                self.top
+            } else {
+                TopTab::Guide
+            },
+            bottom: BottomTab::Plots,
+            console_tab: ConsoleTab::Console,
+            ..self
+        }
+    }
+
+    /// The full layout: every pane open, the tabs as they were.
+    pub(crate) fn full(self) -> Self {
+        Self {
+            guided: false,
+            files: true,
+            agents: true,
+            console: true,
+            left: Vertical::Split,
+            middle: Vertical::Split,
+            ..self
+        }
+    }
+}
+
+impl Workbench {
+    /// The panes as they are now.
+    pub(crate) fn panes(&self) -> Panes {
+        Panes {
+            guided: self.guided,
+            guide_closed: self.guide_closed,
+            files: self.show_files,
+            agents: self.show_agents,
+            console: self.show_console,
+            left: self.left_vertical,
+            middle: self.middle_vertical,
+            top: self.top_tab,
+            bottom: self.bottom_tab,
+            console_tab: self.console_tab,
+            left_share: self.left_share,
+            agents_share: self.agents_share,
+            variables_share: self.variables_share,
+            console_share: self.console_share,
+        }
+    }
+
+    fn set_panes(&mut self, panes: Panes) {
+        self.guided = panes.guided;
+        self.guide_closed = panes.guide_closed;
+        self.show_files = panes.files;
+        self.show_agents = panes.agents;
+        self.show_console = panes.console;
+        self.left_vertical = panes.left;
+        self.middle_vertical = panes.middle;
+        self.top_tab = panes.top;
+        self.bottom_tab = panes.bottom;
+        self.console_tab = panes.console_tab;
+        self.left_share = panes.left_share;
+        self.agents_share = panes.agents_share;
+        self.variables_share = panes.variables_share;
+        self.console_share = panes.console_share;
+        self.maximized_panel = None;
+    }
+
+    /// The panes a project opens with: as remembered on this Mac, else the
+    /// guided layout for a guided project (its AI pane waiting for a
+    /// signed-in helper), else the usual ones.
+    pub(crate) fn open_panes(&mut self, host: &str, path: &str) {
+        let saved = crate::prefs::project_panes(host, path);
+        let guided = self.quick.is_some();
+        let mut panes = saved.unwrap_or_else(|| Panes::first(guided));
+        self.agents_follow_ready = guided && saved.is_none();
+        if self.agents_follow_ready {
+            panes.agents = false;
+        }
+        self.set_panes(panes);
+        self.panes_saved = Some(panes);
+    }
+
+    /// Remembers the panes for this project when they changed: not while a
+    /// gap is dragged, in Focus Editor (which is temporary), or for an
+    /// explored table not kept, whose folder goes when it closes.
+    pub(crate) fn remember_panes(&mut self) {
+        if self.panes_saved.is_none()
+            || self.dragging.is_some()
+            || self.focus_mode.active()
+            || self.quick_unkept()
+        {
+            return;
+        }
+        let Some(path) = self.project.clone() else {
+            return;
+        };
+        let panes = self.panes();
+        if self.panes_saved == Some(panes) {
+            return;
+        }
+        crate::prefs::save_project_panes(&self.host(), &path, &panes);
+        self.panes_saved = Some(panes);
+    }
+
+    /// The Guide tab shows: a guided project whose Guide isn't closed.
+    pub(crate) fn guide_shown(&self) -> bool {
+        self.quick.is_some() && !self.guide_closed
+    }
+
+    /// View → Guided Layout and Full Layout: which panes are open changes,
+    /// never the widths. Only guided projects have the guided layout.
+    pub(crate) fn use_guided_layout(&mut self, guided: bool, cx: &mut Context<Self>) {
+        let Some(ready) = self.quick.as_ref().map(|q| q.ai_ready) else {
+            return;
+        };
+        let panes = self.panes();
+        let mut panes = if guided { panes.guided() } else { panes.full() };
+        if guided {
+            panes.agents = ready;
+        }
+        self.set_panes(panes);
+        cx.notify();
+    }
+
+    /// Close Guide and Show Guide in the ☰ menu: the tab goes or comes back;
+    /// nothing in the folder changes.
+    pub(crate) fn set_guide_closed(&mut self, closed: bool, cx: &mut Context<Self>) {
+        if self.quick.is_none() {
+            return;
+        }
+        self.guide_closed = closed;
+        if closed && self.top_tab == TopTab::Guide {
+            self.top_tab = TopTab::Variables;
+        } else if !closed {
+            self.top_tab = TopTab::Guide;
+            self.show_files = true;
+            if self.panel_collapsed(Panel::LeftTop) {
+                self.left_vertical = Vertical::Split;
+            }
+        }
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
+    use super::{BottomTab, GUIDED_LEFT, Panes, TopTab, Vertical};
+
+    #[test]
+    fn a_guided_project_opens_on_the_guide_and_plots_with_the_console_collapsed() {
+        let panes = Panes::first(true);
+        assert!(panes.guided);
+        assert_eq!((panes.top, panes.bottom), (TopTab::Guide, BottomTab::Plots));
+        assert_eq!(panes.middle, Vertical::Top);
+        assert!(panes.console, "collapsed to its title row, not hidden");
+        assert_eq!(panes.left_share, GUIDED_LEFT);
+        assert_eq!(Panes::first(false), Panes::default());
+    }
+
+    #[test]
+    fn switching_layouts_changes_panes_never_widths() {
+        let dragged = Panes {
+            left_share: 0.41,
+            agents_share: 0.2,
+            variables_share: 0.62,
+            console_share: 0.3,
+            ..Panes::first(true)
+        };
+        let full = dragged.full();
+        assert!(!full.guided);
+        assert_eq!(full.middle, Vertical::Split);
+        let back = full.guided();
+        for panes in [full, back] {
+            assert_eq!(
+                (
+                    panes.left_share,
+                    panes.agents_share,
+                    panes.variables_share,
+                    panes.console_share
+                ),
+                (0.41, 0.2, 0.62, 0.3)
+            );
+        }
+        assert_eq!(back.middle, Vertical::Top);
+    }
+
+    #[test]
+    fn a_closed_guide_stays_closed_in_the_guided_layout() {
+        let panes = Panes {
+            guide_closed: true,
+            top: TopTab::Help,
+            ..Panes::default()
+        }
+        .guided();
+        assert_eq!(panes.top, TopTab::Help);
+        assert!(panes.guide_closed);
+    }
+
+    #[test]
+    fn panes_saved_by_an_older_version_read_with_the_rest_as_usual() {
+        let read: Panes =
+            serde_json::from_value(serde_json::json!({"guided": true, "leftShare": 0.4})).unwrap();
+        assert_eq!(
+            read,
+            Panes {
+                guided: true,
+                left_share: 0.4,
+                ..Panes::default()
+            }
+        );
+        let panes = Panes::first(true);
+        let again: Panes = serde_json::from_value(serde_json::to_value(panes).unwrap()).unwrap();
+        assert_eq!(again, panes);
+    }
+}

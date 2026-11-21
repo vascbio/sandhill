@@ -11,10 +11,10 @@ use crate::panes::tree_actions::{menu_item, separator};
 use crate::shell::command_palette::Cmd;
 use crate::workbench::Workbench;
 use crate::{
-    About, CloseTab, CloseWindow, ConnectServer, HideOthers, HideSandhill, Minimize, NewFile,
-    NewFolder, NewProject, NewWindow, OpenProject, OpenSettings, Quit, RunAll, Save, SaveAll,
-    ShowAll, ToggleAgents, ToggleConsole, ToggleFiles, ToggleFullScreen, TogglePalette,
-    ToggleRight, Zoom,
+    About, CloseTab, CloseWindow, ConnectServer, FullLayout, GuidedLayout, HideOthers,
+    HideSandhill, Minimize, NewFile, NewFolder, NewProject, NewWindow, OpenProject, OpenSettings,
+    Quit, RunAll, Save, SaveAll, ShowAll, ToggleAgents, ToggleConsole, ToggleFiles,
+    ToggleFullScreen, TogglePalette, ToggleRight, Zoom,
 };
 
 /// The menu bar. Shortcuts show beside the items from the key bindings.
@@ -63,6 +63,9 @@ pub fn app_menus() -> Vec<Menu> {
             MenuItem::action("AI Panel", ToggleAgents),
             MenuItem::action("Console", ToggleConsole),
             MenuItem::action("Focus Editor", crate::shell::focus_mode::FocusEditor),
+            MenuItem::separator(),
+            MenuItem::action("Guided Layout", GuidedLayout),
+            MenuItem::action("Full Layout", FullLayout),
         ]),
         Menu::new("Run").items([MenuItem::action("Run All", RunAll)]),
         Menu::new("Window").items([
@@ -121,6 +124,12 @@ impl Workbench {
                 cx.listener(|this, _: &crate::shell::focus_mode::FocusEditor, w, cx| {
                     this.run_command(Cmd::FocusEditor, w, cx)
                 }),
+            )
+            .on_action(cx.listener(|this, _: &GuidedLayout, w, cx| {
+                this.run_command(Cmd::GuidedLayout, w, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &FullLayout, w, cx| this.run_command(Cmd::FullLayout, w, cx)),
             )
             .on_action(cx.listener(|this, _: &TogglePalette, w, cx| this.toggle_palette(w, cx)))
             .on_action(
@@ -247,6 +256,37 @@ impl Workbench {
             cx,
             |this, w, cx| this.run_command(Cmd::FocusEditor, w, cx),
         ));
+        if self.quick.is_some() {
+            rows.push(menu_item(
+                "mm-guided-layout",
+                check(self.guided),
+                "Guided layout",
+                "",
+                &p,
+                cx,
+                |this, w, cx| {
+                    let cmd = if this.guided {
+                        Cmd::FullLayout
+                    } else {
+                        Cmd::GuidedLayout
+                    };
+                    this.run_command(cmd, w, cx)
+                },
+            ));
+            rows.push(menu_item(
+                "mm-guide",
+                None,
+                if self.guide_closed {
+                    "Show Guide"
+                } else {
+                    "Close Guide"
+                },
+                "",
+                &p,
+                cx,
+                |this, w, cx| this.run_command(Cmd::ToggleGuide, w, cx),
+            ));
+        }
         rows.push(separator(&p));
         rows.push(
             div()

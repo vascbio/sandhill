@@ -105,12 +105,26 @@ pub(crate) fn forget_quick_session(path: &str) {
     write("quickSessions", json!(sessions));
 }
 
-pub(crate) fn explore_layout() -> crate::quick_layout::Layout {
-    serde_json::from_value(read()["exploreLayout"].clone()).unwrap_or_default()
+/// Each project's panes on this Mac (Juanjose, 2026-11-21;
+/// `docs/design/guided-analysis-plan.md`): host → folder → panes.
+pub(crate) fn project_panes(host: &str, path: &str) -> Option<crate::shell::guided_layout::Panes> {
+    serde_json::from_value(read()["projectPanes"][host][path].clone()).ok()
 }
 
-pub(crate) fn save_explore_layout(layout: &crate::quick_layout::Layout) {
-    write("exploreLayout", json!(layout));
+pub(crate) fn save_project_panes(
+    host: &str,
+    path: &str,
+    panes: &crate::shell::guided_layout::Panes,
+) {
+    let mut all = read()["projectPanes"].clone();
+    if !all.is_object() {
+        all = json!({});
+    }
+    if !all[host].is_object() {
+        all[host] = json!({});
+    }
+    all[host][path] = json!(panes);
+    write("projectPanes", all);
 }
 
 /// Pins belong to this Mac, scoped by daemon host and absolute project path.

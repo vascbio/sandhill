@@ -37,6 +37,10 @@ pub(crate) enum Cmd {
     ToggleAgents,
     ToggleRight,
     FocusEditor,
+    /// A guided project's layouts and its Guide tab.
+    GuidedLayout,
+    FullLayout,
+    ToggleGuide,
     OpenTerminal,
     ShowJobs,
     RefreshFiles,
@@ -200,6 +204,22 @@ impl Workbench {
         list.push(c("Open terminal", "", Cmd::OpenTerminal));
         list.push(c("Show jobs", "", Cmd::ShowJobs));
         list.push(c("Refresh files", "", Cmd::RefreshFiles));
+        if self.quick.is_some() {
+            list.push(if self.guided {
+                c("Full layout", "", Cmd::FullLayout)
+            } else {
+                c("Guided layout", "", Cmd::GuidedLayout)
+            });
+            list.push(c(
+                if self.guide_closed {
+                    "Show Guide"
+                } else {
+                    "Close Guide"
+                },
+                "",
+                Cmd::ToggleGuide,
+            ));
+        }
         if self.project.is_some() {
             list.push(c("Project settings…", "", Cmd::ProjectSettings));
             list.push(c("Close project", "", Cmd::CloseProject));
@@ -282,6 +302,9 @@ impl Workbench {
                 self.toggle_column(crate::shell::pane_sizes::Panel::Agents, window, cx)
             }
             Cmd::FocusEditor => self.toggle_focus_editor(cx),
+            Cmd::GuidedLayout => self.use_guided_layout(true, cx),
+            Cmd::FullLayout => self.use_guided_layout(false, cx),
+            Cmd::ToggleGuide => self.set_guide_closed(!self.guide_closed, cx),
             Cmd::OpenTerminal => self.show_tab(ConsoleTab::Terminal, window, cx),
             Cmd::ShowJobs => self.show_tab(ConsoleTab::Jobs, window, cx),
             Cmd::RefreshFiles => self.refresh_files(cx),
@@ -299,6 +322,10 @@ impl Workbench {
                 shell.show_start(StartMode::General, window, cx)
             }),
             Cmd::CloseProject => {
+                // An explored table asks whether to keep what was made.
+                if self.quick_close_requested(window, cx) {
+                    return;
+                }
                 let id = cx.entity_id();
                 self.with_shell(window, cx, move |shell, window, cx| {
                     shell.close_tab(id, window, cx)

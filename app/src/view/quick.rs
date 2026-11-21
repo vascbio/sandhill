@@ -1,18 +1,12 @@
-//! The Explore a Table window (`crate::quick`): a title bar naming the session
-//! and its tables, then the movable and resizable Explore panels.
-
-use std::borrow::Cow;
-use std::cell::Cell;
-use std::rc::Rc;
+//! The Guide (`crate::quick`): an explored table's session actions and
+//! tables, what we know about them, and what can be made, as the first tab
+//! of the main window's left panel (`docs/design/guided-analysis-plan.md`).
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{Known, QuickColumnKind, QuickPlot, QuickTableKind, QuickValues};
 
 use super::*;
-use crate::look::side_pane;
 use crate::quick::{self, Edit, Item};
-use crate::quick_layout::{Layout, Panel as QuickPanel, Side};
 
 mod differential;
 
@@ -29,658 +23,59 @@ fn ids_to_name(table: &sandhill_proto::QuickCardTable) -> bool {
         )
 }
 
-/// One preference for all Explore windows, loaded on first use.
-struct ExploreLayout(Layout);
-
-impl Global for ExploreLayout {}
-
-impl Default for ExploreLayout {
-    fn default() -> Self {
-        Self(crate::prefs::explore_layout())
-    }
-}
-
-fn save_layout(layout: Layout, cx: &mut App) {
-    if layout != cx.global::<ExploreLayout>().0 {
-        crate::prefs::save_explore_layout(&layout);
-        cx.global_mut::<ExploreLayout>().0 = layout;
-    }
-}
-
-fn visible_layout(ai_shown: bool, cx: &App) -> Cow<'_, Layout> {
-    let layout = &cx.global::<ExploreLayout>().0;
-    if layout.is_visible(QuickPanel::Ai) == ai_shown {
-        Cow::Borrowed(layout)
-    } else {
-        let mut layout = layout.clone();
-        layout.set_visible(QuickPanel::Ai, ai_shown);
-        Cow::Owned(layout)
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum QuickSplit {
-    Column(usize),
-    Stack(usize),
-}
-
-struct DraggedSplit {
-    split: QuickSplit,
-    grab: Cell<Pixels>,
-}
-
-impl Render for DraggedSplit {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-    }
-}
-
-struct LayoutWindow {
-    _observe: Subscription,
-    // Resize locally until the mouse goes up, then save and update the other windows.
-    resize: Option<(QuickSplit, Layout)>,
-}
-
-impl LayoutWindow {
-    fn layout<'a>(&'a self, ai_shown: bool, cx: &'a App) -> Cow<'a, Layout> {
-        self.resize.as_ref().map_or_else(
-            || visible_layout(ai_shown, cx),
-            |(_, layout)| Cow::Borrowed(layout),
-        )
-    }
-
-    fn drag(&mut self, event: &DragMoveEvent<DraggedSplit>, cx: &mut Context<Self>) {
-        let Some((split, layout)) = &mut self.resize else {
-            return;
-        };
-        let at = event.event.position - event.bounds.origin;
-        let grab = event.drag(cx).grab.get();
-        let changed = match *split {
-            QuickSplit::Column(i) => {
-                let room =
-                    f32::from(event.bounds.size.width) - (layout.columns().len() - 1) as f32 * GAP;
-                layout.resize_columns(i, f32::from(at.x - grab) - i as f32 * GAP, room)
-            }
-            QuickSplit::Stack(i) => {
-                let room = f32::from(event.bounds.size.height) - GAP;
-                layout.resize_stack(i, f32::from(at.y - grab), room)
-            }
-        };
-        if changed {
-            cx.notify();
-        }
-    }
-
-    fn finish(&mut self, cx: &mut Context<Self>) {
-        if let Some((_, layout)) = self.resize.take() {
-            save_layout(layout, cx);
-            cx.notify();
-        }
-    }
-}
-
-impl QuickPanel {
-    fn title(self) -> &'static str {
-        match self {
-            Self::Explorer => "Data Explorer",
-            Self::Plots => "Plots",
-            Self::Guide => "Guide",
-            Self::Ai => "AI",
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct DraggedPanel {
-    panel: QuickPanel,
-    from: WindowId,
-}
-
-impl DraggedPanel {
-    fn side(&self, bounds: Bounds<Pixels>, window: &Window) -> Option<Side> {
-        if self.from != window.window_handle().window_id()
-            || !bounds.contains(&window.mouse_position())
-        {
-            return None;
-        }
-        // Take the nearest edge in panel-relative coordinates, so wide or
-        // tall panes still offer all four directions.
-        let at = window.mouse_position() - bounds.origin;
-        let x = f32::from(at.x) / f32::from(bounds.size.width) - 0.5;
-        let y = f32::from(at.y) / f32::from(bounds.size.height) - 0.5;
-        Some(if x.abs() >= y.abs() {
-            if x < 0. { Side::Left } else { Side::Right }
-        } else if y < 0. {
-            Side::Top
-        } else {
-            Side::Bottom
-        })
-    }
-}
-
-impl Render for DraggedPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::get(cx);
-        crate::agents::composer_view::popup(p).child(self.panel.title())
-    }
-}
-
-fn drop_outline(mut bounds: Bounds<Pixels>, side: Side, accent: Hsla, window: &mut Window) {
-    match side {
-        Side::Left | Side::Right => {
-            bounds.size.width /= 2.;
-            if side == Side::Right {
-                bounds.origin.x += bounds.size.width;
-            }
-        }
-        Side::Top | Side::Bottom => {
-            bounds.size.height /= 2.;
-            if side == Side::Bottom {
-                bounds.origin.y += bounds.size.height;
-            }
-        }
-    }
-    window.paint_quad(outline(bounds, accent, BorderStyle::Solid).corner_radii(px(RADIUS)));
-}
-
-fn panel_drop_target(panel: QuickPanel, ai_shown: bool, p: &Palette) -> Div {
-    // The overlay sits above the pane's controls and scroll areas without
-    // occluding them. Share its painted bounds with the drop handler.
-    let preview = Rc::new(Cell::new((Bounds::default(), None)));
-    let paint = preview.clone();
-    let hover = preview.clone();
-    let accent = p.accent;
-    div()
-        .absolute()
-        .inset_0()
-        .drag_over::<DraggedPanel>(move |style, dragged, window, cx| {
-            let (bounds, _) = hover.get();
-            let side = dragged.side(bounds, window).and_then(|side| {
-                visible_layout(ai_shown, cx).drop_side(dragged.panel, panel, side)
-            });
-            hover.set((bounds, side));
-            style
-        })
-        .on_drop(move |dragged: &DraggedPanel, window, cx| {
-            if let Some(side) = dragged.side(preview.get().0, window) {
-                let mut layout = visible_layout(ai_shown, cx).into_owned();
-                if layout.move_panel(dragged.panel, panel, side) {
-                    save_layout(layout, cx);
-                }
-            }
-        })
-        .child(
-            canvas(
-                move |bounds, _, _| {
-                    paint.set((bounds, None));
-                    paint
-                },
-                move |bounds, paint, window, _| {
-                    if let Some(side) = paint.get().1 {
-                        drop_outline(bounds, side, accent, window);
-                    }
-                },
-            )
-            .size_full(),
-        )
-}
-
-fn layout_menu(p: &Palette) -> impl IntoElement {
-    Button::new("quick-layout-menu")
-        .ghost()
-        .small()
-        .accessibility_label("Explore layout")
-        .tooltip("Explore layout")
-        .child(icon("more").size(px(look::ICON)).text_color(p.muted))
-        .dropdown_menu_with_anchor(Anchor::TopRight, |menu, _, _| {
-            menu.item(PopupMenuItem::new("Reset Layout").on_click(|_, _, cx| {
-                let mut layout = cx.global::<ExploreLayout>().0.clone();
-                if layout.reset() {
-                    save_layout(layout, cx);
-                }
-            }))
-        })
-}
-
 impl Workbench {
-    fn quick_ai_shown(&self, cx: &App) -> bool {
-        self.quick
-            .as_ref()
-            .is_some_and(|q| !q.ai_hidden && cx.global::<ExploreLayout>().0.ai_visible(q.ai_ready))
-    }
-
-    pub(super) fn render_quick_top_bar(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// The Guide tab: the session's actions and tables, then what is known
+    /// and what can be made. It scrolls under the pane's floating tabs.
+    pub(crate) fn render_guide(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = *Palette::get(cx);
         let Some(q) = &self.quick else {
             return div().into_any_element();
         };
-        cx.default_global::<ExploreLayout>();
-        let ai_shown = self.quick_ai_shown(cx);
-        let name = self.quick_name();
-        let unkept = self.quick_unkept();
-        let folder = self.quick_folder();
-        let mut tables = look::tab_capsule(&p).gap(px(1.));
-        let mut any = false;
-        for (ix, table) in q.card.tables.iter().enumerate() {
-            if !q.tables.iter().any(|t| t.name == table.name) {
-                continue;
-            }
-            any = true;
-            let label = match &table.sheet {
-                Some(sheet) => format!("{} · {sheet}", table.file),
-                None => table.file.clone(),
-            };
-            let picked = q.viewing.as_deref() == Some(&table.name);
-            let name = table.name.clone();
-            tables = tables.child(
-                Self::tab(("quick-table", ix), None, label, picked, &p).on_click(cx.listener(
-                    move |this, _, window, cx| this.quick_pick(name.clone(), window, cx),
-                )),
-            );
-        }
-        for (ix, (output, _)) in q.outputs.iter().enumerate() {
-            any = true;
-            let picked = q.viewing.as_deref() == Some(output);
-            let name = output.clone();
-            tables = tables.child(
-                Self::tab(("quick-output", ix), None, output.clone(), picked, &p).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.quick_view_output(name.clone(), window, cx)
-                    }),
-                ),
-            );
-        }
         let ready = q.loaded_in.is_some() && q.busy.is_none();
-        div()
-            .relative()
-            .flex_none()
-            .h(px(look::TITLE_BAR))
-            .w_full()
-            .child(
-                div()
-                    .id("quick-title-drag")
-                    .absolute()
-                    .size_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count == 2 {
-                            if cfg!(target_os = "macos") {
-                                window.titlebar_double_click();
-                            } else {
-                                window.zoom_window();
-                            }
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
-            )
-            .child(
-                h_flex()
-                    .absolute()
-                    .size_full()
-                    .pt(px(6.))
-                    .pl(px(if window.is_fullscreen() {
-                        6.
-                    } else {
-                        TITLE_BAR_LEFT
-                    }))
-                    .pr(px(look::GAP_8))
-                    .gap(px(look::GAP_8))
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_none()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(name),
-                    )
-                    .when(any, |d| d.child(tables.min_w_0().overflow_x_hidden()))
-                    .child(div().flex_1())
-                    .map(|d| match (unkept, folder) {
-                        (true, _) => d.child(
-                            Button::new("quick-save")
-                                .small()
-                                .label("Save Session…")
-                                .disabled(q.keeping.is_some())
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.quick_needs_folder(quick::KeepReason::Save, window, cx)
-                                })),
-                        ),
-                        (false, Some(folder)) => d.child(
-                            Button::new("quick-reveal-folder")
-                                .small()
-                                .label("Show in Finder")
-                                .on_click(move |_, _, cx| {
-                                    cx.reveal_path(std::path::Path::new(&folder))
-                                }),
-                        ),
-                        (false, None) => d,
-                    })
-                    .child(
-                        Button::new("quick-export")
-                            .small()
-                            .label("Export…")
-                            .disabled(!ready || q.keeping.is_some())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.quick_needs_folder(quick::KeepReason::Export, window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("quick-open-project")
-                            .small()
-                            .label("Open as Project")
-                            .disabled(q.keeping.is_some())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.quick_needs_folder(quick::KeepReason::OpenProject, window, cx)
-                            })),
-                    )
-                    .child(
-                        icon_button("quick-toggle-ai", "chat", &p, true)
-                            .when(ai_shown, |d| d.text_color(p.text))
-                            .tooltip(|window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(
-                                    "Show or hide the AI pane",
-                                )
-                                .build(window, cx)
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let visible = !this.quick_ai_shown(cx);
-                                if let Some(quick) = &mut this.quick {
-                                    quick.ai_hidden = false;
-                                }
-                                let mut layout = cx.global::<ExploreLayout>().0.clone();
-                                layout.choose_ai_visibility(visible);
-                                save_layout(layout, cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(layout_menu(&p)),
-            )
-            .into_any_element()
-    }
-
-    pub(super) fn render_quick_workspace(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let p = *Palette::get(cx);
-        let ai_shown = self.quick_ai_shown(cx);
-        let state = window.use_keyed_state("explore-layout-state", cx, |window, cx| LayoutWindow {
-            _observe: window.observe_global::<ExploreLayout>(cx, |window, _| window.refresh()),
-            resize: None,
-        });
-        let layout = state.read(cx).layout(ai_shown, cx);
-        let count = layout.columns().len();
-        let room = (f32::from(window.viewport_size().width) - 2. * EDGE - (count - 1) as f32 * GAP)
-            .max(0.);
-        let stack_room = (f32::from(window.viewport_size().height)
-            - look::TITLE_BAR
-            - look::STATUS_BAR
-            - 2. * GAP)
-            .max(0.);
-        let widths = layout.widths(room);
-        let columns = std::array::from_fn::<_, 3, _>(|i| layout.columns().get(i).copied());
-        let id = window.window_handle().window_id();
-        let finish = state.clone();
-        let finish_out = state.clone();
-        let resize = state.clone();
-        let mut workspace = h_flex()
-            .size_full()
-            .items_stretch()
-            .on_drag_move(move |event: &DragMoveEvent<DraggedSplit>, _, cx| {
-                resize.update(cx, |state, cx| state.drag(event, cx));
-            })
-            .capture_any_mouse_up(move |event, _, cx| {
-                if event.button == MouseButton::Left {
-                    finish.update(cx, LayoutWindow::finish);
-                }
-            })
-            .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                finish_out.update(cx, LayoutWindow::finish);
-            })
-            .drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(p.accent_soft))
-            .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
-                let paths = dropped
-                    .paths()
-                    .iter()
-                    .map(|path| path.to_string_lossy().into_owned())
-                    .collect();
-                this.quick_add(paths, cx);
-            }));
-        for (i, (width, column)) in widths.into_iter().zip(columns).enumerate() {
-            let Some(column) = column else { break };
-            let mut body = v_flex().w(px(width)).h_full().min_w_0().flex_none();
-            if let Some(bottom) = column.bottom() {
-                body = body
-                    .child(
-                        self.render_quick_panel(column.top, ai_shown, id, cx)
-                            .h(px(column.top_height(stack_room)))
-                            .flex_none(),
-                    )
-                    .child(Self::quick_splitter(
-                        QuickSplit::Stack(i),
-                        ai_shown,
-                        &state,
-                        cx,
-                    ))
-                    .child(self.render_quick_panel(bottom, ai_shown, id, cx).flex_1());
-            } else {
-                body = body.child(
-                    self.render_quick_panel(column.top, ai_shown, id, cx)
-                        .h_full(),
-                );
-            }
-            if i > 0 {
-                workspace = workspace.child(Self::quick_splitter(
-                    QuickSplit::Column(i - 1),
-                    ai_shown,
-                    &state,
-                    cx,
-                ));
-            }
-            workspace = workspace.child(body);
-        }
-        workspace.into_any_element()
-    }
-
-    fn quick_splitter(
-        split: QuickSplit,
-        ai_shown: bool,
-        state: &Entity<LayoutWindow>,
-        cx: &App,
-    ) -> Stateful<Div> {
-        let across = matches!(split, QuickSplit::Stack(_));
-        let dragging = state
-            .read(cx)
-            .resize
-            .as_ref()
-            .is_some_and(|(which, _)| *which == split);
-        let state = state.clone();
-        Self::splitter_handle(
-            format!("quick-split-{split:?}").into(),
-            across,
-            dragging,
-            Palette::get(cx),
-        )
-        .on_drag(
-            DraggedSplit {
-                split,
-                grab: Cell::default(),
-            },
-            move |drag, grab, _, cx| {
-                let grab = if across { grab.y } else { grab.x };
-                drag.grab.set(grab.clamp(px(0.), px(GAP)));
-                let layout = visible_layout(ai_shown, cx).into_owned();
-                state.update(cx, |state, cx| {
-                    state.resize = Some((drag.split, layout));
-                    cx.notify();
-                });
-                cx.stop_propagation();
-                cx.new(|_| DraggedSplit {
-                    split,
-                    grab: Cell::default(),
-                })
-            },
-        )
-    }
-
-    fn quick_header(panel: QuickPanel, id: WindowId, p: &Palette) -> Div {
-        Self::strip(p).child(Self::quick_title(panel, id).flex_1())
-    }
-
-    /// A panel's name, which drags the panel.
-    fn quick_title(panel: QuickPanel, id: WindowId) -> Stateful<Div> {
-        h_flex()
-            .id(("quick-panel-header", panel as usize))
-            .self_stretch()
-            .min_w_0()
-            .pl(px(look::GAP_8))
-            .cursor(CursorStyle::OpenHand)
-            .child(panel.title())
-            .on_drag(DraggedPanel { panel, from: id }, |dragged, _, _, cx| {
-                cx.stop_propagation();
-                cx.new(|_| *dragged)
-            })
-    }
-
-    /// The table panel's header: its name, then the Data Explorer's own
-    /// tools (search, filter, export, read again, a window of its own,
-    /// settings), as the project window shows them above a table; they
-    /// scroll sideways when the panel is narrow.
-    fn quick_explorer_header(
-        explorer: &Entity<crate::panes::explorer::Explorer>,
-        id: WindowId,
-        p: &Palette,
-        cx: &App,
-    ) -> Div {
-        Self::strip(p)
-            .child(Self::quick_title(QuickPanel::Explorer, id).flex_none())
-            .child(
-                h_flex()
-                    .id("quick-explorer-tools")
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .overflow_x_scroll()
-                    .restrict_scroll_to_axis()
-                    .child(explorer.read(cx).toolbar()),
-            )
-    }
-
-    fn render_quick_panel(
-        &self,
-        panel: QuickPanel,
-        ai_shown: bool,
-        id: WindowId,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let p = *Palette::get(cx);
-        let content = match panel {
-            QuickPanel::Explorer => self.render_quick_explorer(id, cx),
-            QuickPanel::Plots => self.render_quick_plots(id, cx),
-            QuickPanel::Guide => self.render_quick_guide(id, cx),
-            // The conversation's own header is the panel's top (Juanjose,
-            // 2026-11-19): no "AI" strip above it.
-            QuickPanel::Ai => div()
-                .flex_1()
-                .h_full()
-                .min_h_0()
-                .child(self.render_agents_pane(cx))
-                .into_any_element(),
-        };
-        div()
-            .relative()
-            .flex()
-            .flex_col()
-            .w_full()
-            .min_h_0()
-            .child(content)
-            .child(panel_drop_target(panel, ai_shown, &p))
-    }
-
-    fn render_quick_explorer(&self, id: WindowId, cx: &mut Context<Self>) -> AnyElement {
-        let p = *Palette::get(cx);
-        if let Some(explorer) = &self.explorer {
-            return pane(&p)
-                .flex_1()
-                .h_full()
-                .child(Self::quick_explorer_header(explorer, id, &p, cx))
-                .child(div().flex_1().min_h_0().child(explorer.clone()))
-                .into_any_element();
-        }
-        let waiting = self
-            .quick
-            .as_ref()
-            .and_then(|q| q.busy.clone())
-            .unwrap_or_else(|| {
-                "Your tables show here. Drop more tables onto this window to add them.".into()
-            });
-        pane(&p)
-            .flex_1()
-            .h_full()
-            .child(Self::quick_header(QuickPanel::Explorer, id, &p))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .items_center()
-                    .justify_center()
-                    .px(px(look::GAP_12))
-                    .text_color(p.muted)
-                    .child(div().max_w(px(320.)).text_center().child(waiting)),
-            )
-            .into_any_element()
-    }
-
-    fn render_quick_plots(&self, id: WindowId, cx: &mut Context<Self>) -> AnyElement {
-        let p = *Palette::get(cx);
-        let empty = self.plots_now().1.is_none();
-        side_pane(&p)
-            .relative()
-            .flex_1()
-            .h_full()
-            .child(
-                Self::quick_header(QuickPanel::Plots, id, &p).children(self.plot_tools(cx)),
-            )
-            .child(div().flex_1().min_h_0().map(|d| {
-                if empty {
-                    d.flex()
-                        .items_center()
-                        .justify_center()
-                        .px(px(look::GAP_12))
-                        .text_color(p.muted)
-                        .child(
-                            div()
-                                .max_w(px(300.))
-                                .text_center()
-                                .child("Plots you make in the Guide show here. Save one with the save button above."),
-                        )
-                } else {
-                    d.child(self.render_plots(cx))
-                }
-            }))
-            .into_any_element()
-    }
-
-    fn render_quick_guide(&self, id: WindowId, cx: &mut Context<Self>) -> AnyElement {
-        let p = *Palette::get(cx);
-        let Some(q) = &self.quick else {
-            return div().into_any_element();
-        };
-        let mut body = v_flex()
+        let actions = h_flex()
+            .flex_wrap()
             .gap(px(look::GAP_8))
-            .px(px(look::PANE_PAD_X))
-            .py(px(look::PANE_PAD_Y))
             .child(
                 Button::new("quick-add-table")
                     .small()
                     .label("Add Table…")
                     .disabled(q.busy.is_some() || q.archive_picker.is_some())
                     .on_click(cx.listener(|this, _, _, cx| this.quick_choose_tables(cx))),
+            )
+            .map(|d| match (self.quick_unkept(), self.quick_folder()) {
+                (true, _) => d.child(
+                    Button::new("quick-save")
+                        .small()
+                        .label("Save Session…")
+                        .disabled(q.keeping.is_some())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.quick_needs_folder(quick::KeepReason::Save, window, cx)
+                        })),
+                ),
+                (false, Some(folder)) => d.child(
+                    Button::new("quick-reveal-folder")
+                        .small()
+                        .label("Show in Finder")
+                        .on_click(move |_, _, cx| cx.reveal_path(std::path::Path::new(&folder))),
+                ),
+                (false, None) => d,
+            })
+            .child(
+                Button::new("quick-export")
+                    .small()
+                    .label("Export…")
+                    .disabled(!ready || q.keeping.is_some())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.quick_needs_folder(quick::KeepReason::Export, window, cx)
+                    })),
             );
+        let mut body = v_flex()
+            .gap(px(look::GAP_8))
+            .px(px(look::PANE_PAD_X))
+            .pt(px(look::strip() + look::PANE_PAD_Y))
+            .pb(px(look::PANE_PAD_Y))
+            .child(actions)
+            .children(self.guide_tables(q, &p, cx));
         if q.not_ready {
             body = body.child(
                 v_flex()
@@ -799,20 +194,59 @@ impl Workbench {
                 );
             }
         }
-        side_pane(&p)
-            .flex_1()
-            .h_full()
-            .child(Self::quick_header(QuickPanel::Guide, id, &p))
-            .child(
-                div()
-                    .id("quick-guide")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .text_size(px(look::small()))
-                    .child(body),
-            )
+        div()
+            .id("guide")
+            .size_full()
+            .overflow_y_scroll()
+            .text_size(px(look::small()))
+            .child(body)
             .into_any_element()
+    }
+
+    /// The session's tables and the tables made from them, as tabs: the one
+    /// the Data Explorer shows is picked.
+    fn guide_tables(
+        &self,
+        q: &quick::Quick,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let mut tables = look::tab_capsule(p)
+            .id("guide-tables")
+            .min_w_0()
+            .overflow_x_scroll()
+            .gap(px(1.));
+        let mut any = false;
+        for (ix, table) in q.card.tables.iter().enumerate() {
+            if !q.tables.iter().any(|t| t.name == table.name) {
+                continue;
+            }
+            any = true;
+            let label = match &table.sheet {
+                Some(sheet) => format!("{} · {sheet}", table.file),
+                None => table.file.clone(),
+            };
+            let picked = q.viewing.as_deref() == Some(&table.name);
+            let name = table.name.clone();
+            tables = tables.child(
+                Self::tab(("quick-table", ix), None, label, picked, p).on_click(cx.listener(
+                    move |this, _, window, cx| this.quick_pick(name.clone(), window, cx),
+                )),
+            );
+        }
+        for (ix, (output, _)) in q.outputs.iter().enumerate() {
+            any = true;
+            let picked = q.viewing.as_deref() == Some(output);
+            let name = output.clone();
+            tables = tables.child(
+                Self::tab(("quick-output", ix), None, output.clone(), picked, p).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.quick_view_output(name.clone(), window, cx)
+                    }),
+                ),
+            );
+        }
+        any.then(|| tables.into_any_element())
     }
 
     fn render_quick_suggestions(
@@ -1508,7 +942,7 @@ impl Workbench {
 
     /// "Keep the plots and steps from de_results?" (Juanjose, 2026-11-19):
     /// where and under which name, in the trust card's style. Asked on
-    /// Save Session…, Export…, Open as Project, and closing after making
+    /// Save Session…, Export…, and closing the project after making
     /// something; nothing is made beside the tables before this.
     pub(crate) fn render_quick_keep(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let q = self.quick.as_ref()?;
@@ -1523,9 +957,6 @@ impl Workbench {
             }
             quick::KeepReason::Export => {
                 "Exported files go in a folder of their own, with copies of the tables, the results and steps.R."
-            }
-            quick::KeepReason::OpenProject => {
-                "A project needs a folder: Sandhill makes one with copies of the tables, the results and steps.R."
             }
             quick::KeepReason::Save => {
                 "Sandhill makes a folder with copies of the tables, the results and steps.R. What you make next goes there too."

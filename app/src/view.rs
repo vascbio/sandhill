@@ -78,6 +78,7 @@ impl Render for Workbench {
         self.sync_git(cx);
         self.fetch_plot_images(cx);
         self.size_panels(window);
+        self.remember_panes();
         let p = *Palette::get(cx);
         wall(&p)
             .relative()
@@ -233,11 +234,20 @@ impl Render for Workbench {
                 Some(_) => d.cursor(CursorStyle::ResizeLeftRight),
                 None => d,
             })
-            .child(if self.quick.is_some() {
-                self.render_quick_top_bar(window, cx)
-            } else {
-                self.render_top_bar(window, cx).into_any_element()
+            // Tables dropped onto an explored table's project join its
+            // session, as they did on its own window.
+            .when(self.quick.is_some(), |d| {
+                d.drag_over::<ExternalPaths>(move |d, _, _, _| d.bg(p.accent_soft))
+                    .on_drop(cx.listener(|this, dropped: &ExternalPaths, _, cx| {
+                        let paths = dropped
+                            .paths()
+                            .iter()
+                            .map(|path| path.to_string_lossy().into_owned())
+                            .collect();
+                        this.quick_add(paths, cx);
+                    }))
             })
+            .child(self.render_top_bar(window, cx))
             .child(
                 h_flex()
                     .flex_1()

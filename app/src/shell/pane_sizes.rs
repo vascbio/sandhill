@@ -38,7 +38,8 @@ impl Panel {
 }
 
 /// Keep the normal split untouched while either pane fills its column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Vertical {
     #[default]
     Split,
@@ -273,13 +274,20 @@ impl Workbench {
             .children(body)
     }
 
-    /// The left panel: Variables, Kernels, Help and Packages over Files,
-    /// Git, Plots and the Viewer.
+    /// The left panel: the Guide (in guided projects), Variables, Kernels,
+    /// Help and Packages over Files, Git, Plots and the Viewer.
     pub(crate) fn render_left(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
+        // A project that isn't guided, or whose Guide is closed, shows
+        // Variables where the Guide was.
+        let shown_top = if self.top_tab == TopTab::Guide && !self.guide_shown() {
+            TopTab::Variables
+        } else {
+            self.top_tab
+        };
         let top_tab =
             |id: &'static str, label: &'static str, which: TopTab, cx: &mut Context<Self>| {
-                Self::tab(id, None, label, self.top_tab == which, &p).on_click(cx.listener(
+                Self::tab(id, None, label, shown_top == which, &p).on_click(cx.listener(
                     move |this, _, _, cx| {
                         this.top_tab = which;
                         if this.panel_collapsed(Panel::LeftTop) {
@@ -302,7 +310,7 @@ impl Workbench {
                 ))
             };
         let restricted = self.restricted();
-        let (top, refresh): (AnyElement, Vec<AnyElement>) = match self.top_tab {
+        let (top, refresh): (AnyElement, Vec<AnyElement>) = match shown_top {
             TopTab::Variables if restricted => {
                 (self.restricted_note("see variables", true, cx), Vec::new())
             }
@@ -313,8 +321,9 @@ impl Workbench {
             TopTab::Packages if restricted => {
                 (self.restricted_note("see packages", true, cx), Vec::new())
             }
+            TopTab::Guide => (self.render_guide(cx), Vec::new()),
             // Its Import and refresh buttons are beside its filter, leaving
-            // the strip to the four tabs.
+            // the strip to the tabs.
             TopTab::Variables => (self.render_variables(cx), Vec::new()),
             TopTab::Kernels => (self.render_kernels(cx), Vec::new()),
             TopTab::Help => (self.render_help(cx), Vec::new()),
@@ -351,7 +360,7 @@ impl Workbench {
                         })
                         .when(!self.panel_collapsed(Panel::LeftTop), |d| {
                             d.child(div().flex_1().min_h_0().child(top))
-                                .when(self.top_tab == TopTab::Variables, |d| {
+                                .when(shown_top == TopTab::Variables, |d| {
                                     d.children(self.render_import_menu(cx))
                                 })
                         })
@@ -364,6 +373,14 @@ impl Workbench {
                                         .flex_shrink(1.)
                                         .overflow_x_scroll()
                                         .gap(px(1.))
+                                        .when(self.guide_shown(), |d| {
+                                            d.child(top_tab(
+                                                "tab-guide",
+                                                "Guide",
+                                                TopTab::Guide,
+                                                cx,
+                                            ))
+                                        })
                                         .child(top_tab(
                                             "tab-variables",
                                             "Variables",
@@ -386,7 +403,7 @@ impl Workbench {
                                 )
                                 .when(
                                     !self.panel_collapsed(Panel::LeftTop)
-                                        && self.top_tab == TopTab::Variables
+                                        && shown_top == TopTab::Variables
                                         && self.vars.loading,
                                     |d| {
                                         d.child(

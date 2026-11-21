@@ -696,23 +696,20 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::{Answer, Phase, key_answer};
-    use gpui_kit::{AppContext, TestAppContext, WindowOptions};
+    use gpui_kit::{AppContext, Entity, TestAppContext, WindowOptions};
     use std::sync::Arc;
 
     use crate::shell::app_window::{AppWindow, Kind, Place, Places, Windows};
 
-    #[gpui_kit::test]
-    fn statusbar_resources_release_workbench_before_reading_connections(cx: &mut TestAppContext) {
+    /// The main window with `places`, connecting no daemon and writing no
+    /// saved windows.
+    fn open_main(places: Places, cx: &mut TestAppContext) -> Entity<AppWindow> {
         let rt = Arc::new(
             tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .unwrap(),
         );
-        let place = Place {
-            host: sandhill_link::LOCAL.into(),
-            path: "/statusbar-resource-regression".into(),
-        };
         let (_, shell) = cx.update(|cx| {
             gpui_kit::init(cx);
             crate::look::install(cx);
@@ -723,27 +720,33 @@ mod tests {
                 open: Vec::new(),
                 main: None,
                 welcome: None,
-                quick: Vec::new(),
                 quitting: true,
             });
             // Construction must not connect a daemon or open the requested project.
-            crate::welcome::resource_manager::block_host(&place.host, cx);
+            for place in &places.tabs {
+                crate::welcome::resource_manager::block_host(&place.host, cx);
+            }
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| {
-                    AppWindow::new(
-                        rt,
-                        Places {
-                            tabs: vec![place.clone()],
-                            current: Some(place),
-                        },
-                        Kind::Main,
-                        window,
-                        cx,
-                    )
-                })
+                cx.new(|cx| AppWindow::new(rt, places, Kind::Main, window, cx))
             })
             .unwrap()
         });
+        shell
+    }
+
+    #[gpui_kit::test]
+    fn statusbar_resources_release_workbench_before_reading_connections(cx: &mut TestAppContext) {
+        let place = Place {
+            host: sandhill_link::LOCAL.into(),
+            path: "/statusbar-resource-regression".into(),
+        };
+        let shell = open_main(
+            Places {
+                tabs: vec![place.clone()],
+                current: Some(place),
+            },
+            cx,
+        );
         let workbench = cx.read(|cx| shell.read(cx).tabs[0].workbench.clone());
         cx.update(|cx| {
             workbench.update(cx, |workbench, cx| {
@@ -765,6 +768,46 @@ mod tests {
             let welcome = welcome.view.upgrade().unwrap();
             assert!(welcome.read(cx).resource_manager.is_some());
             assert!(shell.read(cx).resource_manager.is_none());
+        });
+    }
+
+    /// A folder carrying an explored table's card opens in the guided layout
+    /// (`docs/design/guided-analysis-plan.md`); an ordinary folder opens as
+    /// it always did.
+    #[gpui_kit::test]
+    fn an_explored_table_opens_guided_and_an_ordinary_folder_does_not(cx: &mut TestAppContext) {
+        use crate::shell::pane_sizes::Vertical;
+        use crate::workbench::{BottomTab, TopTab};
+        let explored = crate::daemon::test_common::tempdir().unwrap();
+        std::fs::create_dir(explored.path().join(".sandhill")).unwrap();
+        std::fs::write(explored.path().join(".sandhill/quick.json"), "{}").unwrap();
+        let ordinary = crate::daemon::test_common::tempdir().unwrap();
+        let place = |dir: &std::path::Path| Place {
+            host: sandhill_link::LOCAL.into(),
+            path: dir.to_string_lossy().into_owned(),
+        };
+        let shell = open_main(
+            Places {
+                tabs: vec![place(explored.path()), place(ordinary.path())],
+                current: None,
+            },
+            cx,
+        );
+        cx.read(|cx| {
+            let tabs = &shell.read(cx).tabs;
+            let guided = tabs[0].workbench.read(cx);
+            assert!(guided.quick.is_some());
+            assert!(guided.guided && guided.guide_shown());
+            assert_eq!(
+                (guided.top_tab, guided.bottom_tab),
+                (TopTab::Guide, BottomTab::Plots)
+            );
+            assert_eq!(guided.middle_vertical, Vertical::Top);
+            assert_eq!(guided.left_share, crate::shell::guided_layout::GUIDED_LEFT);
+            let plain = tabs[1].workbench.read(cx);
+            assert!(plain.quick.is_none() && !plain.guided && !plain.guide_shown());
+            assert_eq!(plain.top_tab, TopTab::Variables);
+            assert_eq!(plain.middle_vertical, Vertical::Split);
         });
     }
 

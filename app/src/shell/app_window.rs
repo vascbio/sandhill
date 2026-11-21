@@ -70,14 +70,13 @@ impl<'de> Deserialize<'de> for Places {
 }
 
 /// The open windows: the one main window, whose projects are saved as they
-/// change, Welcome (Juanjose, 2026-11-12: Welcome is its own window), and one
-/// window per Explore a Table session (Juanjose, 2026-11-19).
+/// change, and Welcome (Juanjose, 2026-11-12: Welcome is its own window).
+/// Explored tables are projects in the main window (Juanjose, 2026-11-21).
 struct Windows {
     rt: Arc<Runtime>,
     open: Vec<(WindowId, Places)>,
     main: Option<Shell>,
     welcome: Option<Shell>,
-    quick: Vec<(String, Shell)>,
     quitting: bool,
 }
 
@@ -86,9 +85,6 @@ struct Windows {
 enum Kind {
     Main,
     Welcome,
-    /// One Explore a Table session: its folder as the only project, shown as
-    /// the Data Explorer, Plots and the Guide.
-    Quick,
 }
 
 impl Global for Windows {}
@@ -125,7 +121,6 @@ pub fn start(rt: Arc<Runtime>, places: Vec<Places>, cx: &mut App) {
         open: Vec::new(),
         main: None,
         welcome: None,
-        quick: Vec::new(),
         quitting: false,
     });
     quit::install(cx);
@@ -137,18 +132,6 @@ pub fn start(rt: Arc<Runtime>, places: Vec<Places>, cx: &mut App) {
             .is_some_and(|w| w.window.window_id() == id)
         {
             windows.welcome = None;
-            return;
-        }
-        if let Some(ix) = windows
-            .quick
-            .iter()
-            .position(|(_, w)| w.window.window_id() == id)
-        {
-            windows.quick.remove(ix);
-            // With no other Sandhill window open, Welcome comes back.
-            if !windows.quitting && windows.main.is_none() && windows.quick.is_empty() {
-                show_welcome(None, cx);
-            }
             return;
         }
         if windows
@@ -194,9 +177,7 @@ pub fn quit(cx: &mut App) {
 /// quits, asking about background work as Quit does.
 fn quit_if_last(cx: &mut App) {
     let windows = cx.global::<Windows>();
-    // The closing window is still counted.
-    let open = usize::from(windows.main.is_some()) + windows.quick.len();
-    if cfg!(target_os = "linux") && windows.welcome.is_none() && open <= 1 {
+    if cfg!(target_os = "linux") && windows.welcome.is_none() && windows.main.is_some() {
         cx.defer(quit);
     }
 }
@@ -209,13 +190,6 @@ fn window_options(bounds: WindowBounds, kind: Kind) -> WindowOptions {
         // Welcome keeps its device sidebar fixed while the content can scroll.
         window_min_size: Some(match kind {
             Kind::Welcome => size(px(800.), px(600.)),
-            Kind::Quick => {
-                let min = crate::quick_layout::MIN_PANEL;
-                size(
-                    px(3. * min + 2. * (look::EDGE + look::GAP)),
-                    px(2. * min + look::TITLE_BAR + 2. * look::GAP + look::STATUS_BAR),
-                )
-            }
             Kind::Main => size(px(720.), px(480.)),
         }),
         // On a Mac the title bar is Sandhill's own row of capsules, with
@@ -299,48 +273,37 @@ fn open_main(places: Places, cx: &mut App) {
     }
 }
 
-/// Opens the Explore a Table session in `folder` on this Mac in its own window,
-/// or brings its window forward. Only kept sessions go in Recent; the
-/// caller remembers them.
+/// Opens the Explore a Table session in `folder` on this Mac as a project in
+/// the main window, in the guided layout, or shows it. Only kept sessions
+/// go in Recent; the caller remembers them.
 pub(crate) fn open_quick(
     folder: String,
     counts: Option<sandhill_proto::QuickArchiveCounts>,
     cx: &mut App,
 ) {
-    let open = cx
-        .global::<Windows>()
-        .quick
-        .iter()
-        .find(|(path, _)| *path == folder)
-        .map(|(_, shell)| shell.clone());
-    if let Some(shell) = open {
-        shell.update(cx, |_, window, _| window.activate_window());
+    // `open_place` keeps a folder on this Mac by its canonical path.
+    let folder = std::fs::canonicalize(&folder)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or(folder);
+    open_in_main(sandhill_link::LOCAL.to_string(), folder.clone(), cx);
+    let Some(counts) = counts else {
         return;
-    }
-    let place = Place {
-        host: sandhill_link::LOCAL.to_string(),
-        path: folder.clone(),
     };
-    let places = Places {
-        tabs: vec![place.clone()],
-        current: Some(place),
-    };
-    let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
-    if let Some(shell) = open_app_window(places, Kind::Quick, WindowBounds::Windowed(bounds), cx) {
-        if let Some(counts) = counts {
-            shell.update(cx, |this, _, cx| {
-                if let Some(tab) = this.tabs.first() {
-                    tab.workbench.update(cx, |wb, cx| {
-                        if let Some(quick) = &mut wb.quick {
-                            quick.pending_counts = Some(counts);
-                            cx.notify();
-                        }
-                    });
-                }
-            });
-        }
-        cx.global_mut::<Windows>().quick.push((folder, shell));
-    }
+    with_main(cx, move |this, _, cx| {
+        let Some(tab) = this
+            .tabs
+            .iter()
+            .find(|t| t.host == sandhill_link::LOCAL && t.wanted == folder)
+        else {
+            return;
+        };
+        tab.workbench.update(cx, |wb, cx| {
+            if let Some(quick) = &mut wb.quick {
+                quick.pending_counts = Some(counts);
+                cx.notify();
+            }
+        });
+    });
 }
 
 /// Shows Welcome in its own window, as wide as its sidebar and widest page
@@ -528,6 +491,12 @@ pub(crate) fn open_explorer_window(
 #[derive(Clone, PartialEq)]
 struct TabInfo {
     project: Option<String>,
+    /// An explored table's name: the kept folder's, else its first table's
+    /// (its folder in Sandhill's storage is only an id).
+    name: Option<String>,
+    /// An explored table not kept: its folder goes when it closes, so it
+    /// isn't saved to open again.
+    scratch: bool,
     home: Option<String>,
     link: u8,
     waiting: bool,
@@ -610,8 +579,6 @@ pub struct AppWindow {
     id: WindowId,
     /// Welcome's window: no projects, only the Start screen.
     pub(crate) welcome: bool,
-    /// An Explore a Table session's window: one project, no project capsules.
-    pub(crate) quick: bool,
     pub(crate) tabs: Vec<Tab>,
     /// The project shown.
     pub(crate) current: Option<EntityId>,
@@ -619,8 +586,6 @@ pub struct AppWindow {
     pub(crate) resource_manager: Option<crate::welcome::resource_manager::Manager>,
     focus: FocusHandle,
     project_scroll: ScrollHandle,
-    /// An Explore a Table window's name as last shown in its title.
-    quick_title: String,
 }
 
 impl AppWindow {
@@ -633,7 +598,6 @@ impl AppWindow {
     ) -> Self {
         let id = window.window_handle().window_id();
         let welcome = kind == Kind::Welcome;
-        let quick = kind == Kind::Quick;
         if kind == Kind::Main {
             let windows = cx.global_mut::<Windows>();
             windows.open.push((id, places.clone()));
@@ -656,20 +620,35 @@ impl AppWindow {
             }
             // Welcome alone: closing it quits, asking about background work.
             if this.read(cx).welcome {
-                let windows = cx.global::<Windows>();
-                if windows.main.is_none() && windows.quick.is_empty() {
+                if cx.global::<Windows>().main.is_none() {
                     cx.defer(quit);
                     return false;
                 }
                 return true;
             }
-            // An Explore a Table window with something made and not kept
-            // asks first (Juanjose, 2026-11-19).
-            if this.read(cx).quick
-                && let Some(workbench) = this.read(cx).tabs.first().map(|t| t.workbench.clone())
-                && workbench.update(cx, |wb, cx| wb.quick_close_requested(window, cx))
-            {
+            // An explored table with something made and not kept asks
+            // first (Juanjose, 2026-11-19), shown in front.
+            let asking = this.read(cx).tabs.iter().find_map(|t| {
+                t.workbench
+                    .read(cx)
+                    .quick_would_ask()
+                    .then(|| t.workbench.clone())
+            });
+            if let Some(workbench) = asking {
+                let id = workbench.entity_id();
+                workbench.update(cx, |wb, cx| wb.quick_close_requested(window, cx));
+                this.update(cx, |this, cx| this.show_tab(Some(id), window, cx));
                 return false;
+            }
+            let projects: Vec<_> = this
+                .read(cx)
+                .tabs
+                .iter()
+                .map(|t| t.workbench.clone())
+                .collect();
+            // Explored tables end their sessions; other projects ignore this.
+            for workbench in projects {
+                workbench.update(cx, |wb, cx| wb.quick_close_requested(window, cx));
             }
             if !this.read(cx).any_dirty(cx) {
                 this.update(cx, |this, cx| quit::retain(this, cx));
@@ -690,21 +669,13 @@ impl AppWindow {
             rt,
             id,
             welcome,
-            quick,
             tabs: Vec::new(),
             current: None,
             focus: cx.focus_handle(),
             project_scroll: ScrollHandle::new(),
-            quick_title: String::new(),
         };
         for place in &places.tabs {
-            if let Some(id) = this.add_tab(place.host.clone(), place.path.clone(), window, cx)
-                && quick
-                && let Some(tab) = this.tabs.iter().find(|t| t.workbench.entity_id() == id)
-            {
-                tab.workbench
-                    .update(cx, |wb, _| wb.quick = Some(crate::quick::Quick::default()));
-            }
+            this.add_tab(place.host.clone(), place.path.clone(), window, cx);
         }
         this.current = places
             .current
@@ -736,7 +707,22 @@ impl AppWindow {
         let shell = cx.weak_entity();
         let rt = self.rt.clone();
         let project = (!path.is_empty()).then(|| path.clone());
-        let workbench = cx.new(|cx| Workbench::new(rt, target, project, shell, window, cx));
+        // An explored table's folder carries its card; it opens guided
+        // (`docs/design/guided-analysis-plan.md`). Explore is this Mac's.
+        let explored = host == sandhill_link::LOCAL
+            && std::path::Path::new(&path)
+                .join(".sandhill/quick.json")
+                .is_file();
+        let workbench = cx.new(|cx| {
+            let mut wb = Workbench::new(rt, target, project, shell, window, cx);
+            if explored {
+                wb.quick = Some(crate::quick::Quick::default());
+            }
+            if !path.is_empty() {
+                wb.open_panes(&host, &path);
+            }
+            wb
+        });
         let id = workbench.entity_id();
         let observe = cx.observe_in(&workbench, window, |this, workbench, window, cx| {
             this.refresh_tab(&workbench, window, cx)
@@ -747,6 +733,8 @@ impl AppWindow {
             wanted: path,
             info: TabInfo {
                 project: None,
+                name: None,
+                scratch: false,
                 home: None,
                 link: 0,
                 waiting: false,
@@ -765,9 +753,14 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         let wb = workbench.read(cx);
-        let quick_name = self.quick.then(|| wb.quick_name());
         let info = TabInfo {
             project: wb.project.clone(),
+            name: wb
+                .quick
+                .is_some()
+                .then(|| wb.quick_name())
+                .filter(|name| !name.is_empty()),
+            scratch: wb.quick_unkept(),
             home: wb.about.as_ref().map(|a| a.home.clone()),
             link: match wb.link {
                 Link::Connecting => 0,
@@ -783,12 +776,6 @@ impl AppWindow {
             cx.notify();
         }
         if tab.info == info {
-            // The session's name comes once its card is read, or kept.
-            if let Some(name) = quick_name
-                && name != self.quick_title
-            {
-                self.changed(window, cx);
-            }
             return;
         }
         if let Some(project) = &info.project {
@@ -800,23 +787,22 @@ impl AppWindow {
 
     /// The window's tabs and the one shown, as saved.
     fn places(&self) -> Places {
+        let place = |tab: &Tab| Place {
+            host: tab.host.clone(),
+            path: tab
+                .info
+                .project
+                .clone()
+                .unwrap_or_else(|| tab.wanted.clone()),
+        };
         Places {
             tabs: self
                 .tabs
                 .iter()
-                .map(|t| Place {
-                    host: t.host.clone(),
-                    path: t.info.project.clone().unwrap_or_else(|| t.wanted.clone()),
-                })
+                .filter(|t| !t.info.scratch)
+                .map(place)
                 .collect(),
-            current: self.shown().map(|tab| Place {
-                host: tab.host.clone(),
-                path: tab
-                    .info
-                    .project
-                    .clone()
-                    .unwrap_or_else(|| tab.wanted.clone()),
-            }),
+            current: self.shown().filter(|t| !t.info.scratch).map(place),
         }
     }
 
@@ -828,23 +814,8 @@ impl AppWindow {
             return;
         }
         let places = self.places();
-        if self.quick {
-            let raw = self
-                .tabs
-                .first()
-                .map(|t| t.workbench.read(cx).quick_name())
-                .unwrap_or_default();
-            let name = if raw.is_empty() {
-                title(&places)
-            } else {
-                raw.clone()
-            };
-            window.set_window_title(&format!("{name} · Explore"));
-            self.quick_title = raw;
-            cx.notify();
-            return;
-        }
-        window.set_window_title(&title(&places));
+        let name = self.shown().and_then(|tab| tab.info.name.clone());
+        window.set_window_title(&name.unwrap_or_else(|| title(&places)));
         let windows = cx.global_mut::<Windows>();
         if let Some((_, saved)) = windows.open.iter_mut().find(|(w, _)| *w == self.id)
             && *saved != places
@@ -1018,6 +989,17 @@ impl AppWindow {
         let Some(tab) = self.tabs.iter().find(|t| t.workbench.entity_id() == id) else {
             return;
         };
+        // An explored table asks whether to keep what was made; otherwise
+        // its session ends (its kernel too) and it closes.
+        let workbench = tab.workbench.clone();
+        if workbench.read(cx).quick.is_some() {
+            if !workbench.update(cx, |wb, cx| wb.quick_close_requested(window, cx)) {
+                self.close_tab_then(id, after, window, cx);
+            } else {
+                self.show_tab(Some(id), window, cx);
+            }
+            return;
+        }
         let name = tab
             .info
             .project
@@ -1162,8 +1144,7 @@ impl AppWindow {
             return;
         }
         if self.welcome {
-            let windows = cx.global::<Windows>();
-            if windows.main.is_none() && windows.quick.is_empty() {
+            if cx.global::<Windows>().main.is_none() {
                 cx.defer(quit);
             } else {
                 window.remove_window();
@@ -1210,7 +1191,9 @@ impl AppWindow {
             let id = tab.workbench.entity_id();
             let picked = self.current == Some(id);
             let path = tab.info.project.as_deref().unwrap_or(&tab.wanted);
-            let project = if path.is_empty() {
+            let project = if let Some(name) = &tab.info.name {
+                name.clone()
+            } else if path.is_empty() {
                 crate::welcome::start_screen::host_label(&tab.host)
             } else {
                 crate::panes::files::base_name(path).to_string()
@@ -1384,9 +1367,7 @@ impl Render for AppWindow {
             }))
             .child(content)
             .when(
-                !self.welcome
-                    && !self.quick
-                    && !crate::welcome::start_screen::uninstall_running(cx),
+                !self.welcome && !crate::welcome::start_screen::uninstall_running(cx),
                 |d| d.child(self.render_project_tabs(cx)),
             )
             .children(quit::render(self, cx))

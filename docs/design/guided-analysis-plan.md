@@ -4,6 +4,8 @@ Juanjose, 2026-11-21. Status: approved by Juanjose (2026-11-21), with his choice
 count tables first, Seurat for single-cell, the report's code folded, and
 the Guide in the Variables, Help, Packages and Kernels group. Mockup:
 `docs/design/ui/guided-layout.html` (light and dark images beside it).
+Phase 1 built on 2026-11-21: Explore a Table opens in the main window's
+guided layout, and the Explore window and its layout model are gone.
 
 ## Why
 

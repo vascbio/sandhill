@@ -1,5 +1,8 @@
+use std::rc::Rc;
+
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{QuickCardTable, QuickDeMethod, QuickFrom};
 
 use super::*;
