@@ -467,7 +467,8 @@ Each step is usable on its own and committed when done:
 9. Section 8: the leftover test, run once on this Mac in a fresh user
    account after Juanjose agrees. Procedure ready 2026-11-21
    (`tests/leftover/`); it found tests writing into the real home folder,
-   now fixed.
+   now fixed. Not run in a fresh account: Juanjose tested on his own laptop
+   instead (2026-11-21). The procedure stays for releases (section 8).
 
 ## Decided (Juanjose, 2026-11-20)
 
