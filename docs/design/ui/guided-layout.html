@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sandhill: the guided layout (mockup)</title>
+<!--
+  Mockup of a guided analysis opened in the main window (Juanjose, 2026-11-21):
+  the Guide is a tab in the Variables, Help, Packages and Kernels group;
+  Plots below it; the Data Explorer in the middle with the Console,
+  Terminal and Jobs collapsed to their title row; the AI on the right.
+  Sizes and colours follow app/src/look.rs and docs/design/ui/consistency.html.
+  The data is example data.
+-->
+<style>
+:root { font: 15px/1.4 system-ui, -apple-system, "SF Pro Text", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; }
+.head { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; }
+.head h1 { font-size: 17px; margin: 0; font-weight: 650; }
+.head p { margin: 0; color: #545454; font-size: 13px; }
+.head .seg { margin-left: auto; display: inline-flex; border: 1px solid #c9c9cf; border-radius: 7px; overflow: hidden; }
+.head .seg button { font: 13px system-ui, sans-serif; border: 0; background: #f6f6f6; padding: 4px 12px; cursor: pointer; }
+.head .seg button[aria-pressed="true"] { background: #142844; color: #fff; }
+
+/* The desktop behind the frosted window. */
+.desk { width: 1496px; padding: 28px; border-radius: 16px;
+  background: radial-gradient(1200px 600px at 10% 0%, #b9c7e6 0%, transparent 60%),
+              radial-gradient(900px 700px at 100% 100%, #e7c9b5 0%, transparent 60%),
+              linear-gradient(135deg, #c9d3ea, #d9d2e6 50%, #e9dccf); }
+
+.win {
+  --bg: #ffffff; --card: #f6f6f6; --ink: #191919; --muted: #545454; --faint: #8a8a8a; --line: #d5d5d5;
+  --accent: #142844; --on-accent: #ffffff; --accent-wash: rgba(20, 40, 68, .08);
+  --wall: rgba(240, 240, 243, .66); --glass: rgba(255, 255, 255, .62); --edge: rgba(0, 0, 0, .1);
+  --cap: rgba(25, 25, 25, .055); --cap-on: #ffffff; --shadow: rgba(25, 25, 25, .22);
+  --ok: #2f8a4f; --warn: #b26b00; --up: #E41A1C; --down: #1F78B4;
+  width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; position: relative;
+  color: var(--ink); background: var(--wall); backdrop-filter: blur(40px) saturate(1.5);
+  box-shadow: 0 30px 70px -20px rgba(20, 30, 60, .45), 0 0 0 1px rgba(0, 0, 0, .14);
+  display: grid; grid-template-rows: 31px minmax(0, 1fr) 26px;
+}
+.win.dark {
+  --bg: #111111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --faint: #858585; --line: #515151;
+  --accent: #8dacd5; --on-accent: #142844; --accent-wash: rgba(141, 172, 213, .16);
+  --wall: rgba(28, 28, 31, .72); --glass: rgba(17, 17, 17, .62); --edge: rgba(255, 255, 255, .1);
+  --cap: rgba(239, 239, 239, .075); --cap-on: rgba(239, 239, 239, .2); --shadow: rgba(0, 0, 0, .7);
+  --ok: #6fcf8f; --warn: #f0b44c; --up: #ff6b5e; --down: #7fb4ff;
+}
+.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ico.sm { width: 14px; height: 14px; }
+.ico.xs { width: 12px; height: 12px; }
+
+/* Title bar */
+.titlebar { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
+.lights { display: flex; gap: 8px; margin-right: 10px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.tbtn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; color: var(--muted); }
+.tbtn.on { color: var(--ink); }
+.capsule { display: flex; align-items: center; gap: 2px; height: 26px; padding: 3px; border-radius: 999px; background: var(--cap); font-size: 14px; }
+.capsule .proj { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 6px; font-weight: 600; }
+.capsule .div { width: 1px; height: 14px; background: var(--line); margin: 0 4px; }
+.pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; white-space: nowrap; color: var(--muted); font-size: 14px; }
+.pill.on { background: var(--cap-on); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
+.pill .x { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
+.spacer { flex: 1; }
+
+/* Body: three columns with 3px gaps, 7px from the window's edges. The guided
+   layout starts the left column a little wider than the usual 1:2:1, so the
+   Guide's five tabs and the plot fit on a 14-inch screen. */
+.body { display: grid; grid-template-columns: 1.2fr 1.8fr 1fr; gap: 3px; padding: 0 7px; min-height: 0; }
+.col { display: grid; gap: 3px; min-height: 0; }
+.col.left { grid-template-rows: 1fr 1fr; }
+.col.mid { grid-template-rows: minmax(0, 1fr) 29px; }
+.pane { background: var(--glass); border: 1px solid var(--edge); border-radius: 12px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.pane.solid { background: var(--bg); }
+.strip { height: 29px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; }
+.track { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px; border-radius: 999px; background: var(--cap); }
+.ib { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
+.kpill { height: 20px; padding: 0 8px; border-radius: 999px; background: var(--cap); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.scroll { flex: 1; min-height: 0; overflow: hidden; }
+
+/* The Guide */
+.guide { padding: 8px 12px; display: grid; gap: 8px; align-content: start; }
+.kind { font-size: 13px; color: var(--muted); }
+.gtitle { font-size: 16px; font-weight: 650; margin-top: -4px; }
+.gsub { font-size: 13px; color: var(--muted); margin-top: -6px; }
+.steps { display: grid; gap: 2px; }
+.step { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; align-items: start; padding: 5px 6px; border-radius: 6px; }
+.step .mark { width: 18px; height: 18px; display: grid; place-items: center; margin-top: 1px; }
+.step .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .name .what { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 6px; }
+.step.done .mark { color: var(--ok); }
+.step.warn .mark { color: var(--warn); }
+.step.todo .name { color: var(--muted); font-weight: 500; }
+.step.todo .mark { color: var(--faint); }
+.step.now { background: var(--accent-wash); }
+.step.now .mark { color: var(--accent); }
+.step.now .name { color: var(--ink); }
+.now-body { grid-column: 2; display: grid; gap: 6px; font-size: 13px; }
+.method { color: var(--muted); }
+.result { font-size: 14px; }
+.result b.up { color: var(--up); } .result b.down { color: var(--down); }
+.look { color: var(--muted); }
+.look b { color: var(--ink); font-weight: 600; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); }
+.checks span { display: inline-flex; align-items: center; gap: 3px; }
+.checks .ok { color: var(--ok); }
+.btns { display: flex; gap: 8px; margin-top: 2px; }
+.btn { height: 20px; padding: 0 8px; border-radius: 6px; font: 13px system-ui, sans-serif; display: inline-flex; align-items: center; border: 1px solid var(--line); color: var(--ink); }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+
+/* Plots */
+.plotwrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px 10px 10px; }
+.plot { width: 100%; height: 100%; background: #fff; border-radius: 4px; }
+
+/* Data Explorer */
+.dtool { display: flex; align-items: center; gap: 8px; padding: 4px 10px; height: 34px; flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.dtool .name { color: var(--ink); font-weight: 600; font-size: 14px; }
+.search { margin-left: auto; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; width: 130px; border-radius: 6px; background: var(--cap); color: var(--faint); }
+.chip { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--accent-wash); color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { height: 28px; padding: 0 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+th { font-weight: 600; color: var(--ink); position: relative; }
+th .sort { color: var(--faint); font-weight: 400; margin-left: 4px; }
+td.n, th.n { text-align: right; font-family: var(--mono); font-size: 13px; }
+td.id { font-family: var(--mono); color: var(--muted); }
+td.rn { color: var(--faint); width: 36px; text-align: right; font-family: var(--mono); }
+td.up { color: var(--up); } td.down { color: var(--down); }
+tr.sel td { background: var(--accent-wash); }
+
+/* The AI pane */
+.ahead { height: 29px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 14px; font-weight: 600; }
+.ahead .model { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--muted); }
+.chat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; overflow: hidden; }
+.me { align-self: flex-end; max-width: 85%; background: var(--cap); padding: 6px 10px; border-radius: 12px; }
+.ai p { margin: 0 0 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips span { font-size: 13px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); display: inline-flex; align-items: center; }
+.composer { margin: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 8px 10px; display: grid; gap: 8px; }
+.composer .ph { color: var(--faint); font-size: 14px; }
+.composer .row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.at { height: 20px; padding: 0 6px; border-radius: 6px; background: var(--accent-wash); color: var(--ink); display: inline-flex; align-items: center; gap: 4px; }
+.send { margin-left: auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+
+/* Status bar */
+.status { display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 13px; }
+.scap { height: 20px; padding: 0 8px; border-radius: 999px; background: var(--cap); display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
+.scap.msg { background: none; color: var(--muted); }
+
+/* Notes under the window */
+.notes { width: 1496px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; list-style: none; padding: 0; margin: 16px 0 0; counter-reset: n; font-size: 13px; }
+.notes li { background: #f6f6f6; border: 1px solid #d5d5d5; border-radius: 10px; padding: 10px 12px; counter-increment: n; color: #545454; }
+.notes li b { display: block; color: #191919; margin-bottom: 2px; }
+.notes li b::before { content: counter(n); display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #142844; color: #fff; font-size: 11px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="i-mid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M17 7 7 17M7 7l10 10"/></symbol>
+  <symbol id="i-max" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
+  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M11 8v6M8 11h6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
+  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9v5M12 17.5v.01"/></symbol>
+  <symbol id="i-now" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
+  <symbol id="i-todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
+  <symbol id="i-claude" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#d97757" stroke-width="2.4"/></symbol>
+</svg>
+
+<div class="head">
+  <h1>The guided layout</h1>
+  <p>A guided bulk RNA-seq analysis in the main window, with the Guide beside Variables, Help, Packages and Kernels. Example data.</p>
+  <div class="seg" role="group" aria-label="Theme">
+    <button type="button" data-theme="light" aria-pressed="true">Light</button>
+    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+</div>
+
+<div class="desk">
+<div class="win" id="win">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <span class="tbtn on" title="Left column"><svg class="ico"><use href="#i-left"/></svg></span>
+    <span class="tbtn on" title="Middle column"><svg class="ico"><use href="#i-mid"/></svg></span>
+    <span class="tbtn on" title="AI"><svg class="ico"><use href="#i-right"/></svg></span>
+    <div class="capsule">
+      <span class="proj"><svg class="ico sm" style="color:#41a1c0"><use href="#i-folder"/></svg>Treated vs control</span>
+      <span class="div"></span>
+      <span class="pill on"><svg class="ico sm"><use href="#i-table"/></svg>treated_vs_control<span class="x"><svg class="ico xs"><use href="#i-x"/></svg></span></span>
+      <span class="pill"><svg class="ico sm" style="color:#41a1c0"><use href="#i-doc"/></svg>report.qmd</span>
+    </div>
+    <span class="tbtn"><svg class="ico"><use href="#i-plus"/></svg></span>
+    <span class="spacer"></span>
+    <span class="tbtn"><svg class="ico"><use href="#i-house"/></svg></span>
+    <span class="tbtn"><svg class="ico"><use href="#i-sun"/></svg></span>
+  </div>
+
+  <div class="body">
+    <div class="col left">
+      <section class="pane">
+        <div class="strip">
+          <div class="track">
+            <span class="pill on">Guide</span><span class="pill">Variables</span><span class="pill">Help</span><span class="pill">Packages</span><span class="pill">Kernels</span>
+          </div>
+          <span class="spacer"></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-min"/></svg></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-max"/></svg></span>
+        </div>
+        <div class="scroll guide">
+          <div class="gtitle">Treated vs control</div>
+          <div class="gsub">Bulk RNA-seq · human · 6 samples</div>
+          <div class="steps">
+            <div class="step done"><span class="mark"><svg class="ico sm"><use href="#i-checkc"/></svg></span><span class="name">1  Your samples<span class="what">2 groups, 3 replicates each</span></span></div>
+            <div class="step warn"><span class="mark"><svg class="ico sm"><use href="#i-warn"/></svg></span><span class="name">2  Quality check<span class="what">1 warning: trt_2 sits apart</span></span></div>
+            <div class="step now"><span class="mark"><svg class="ico sm"><use href="#i-now"/></svg></span><span class="name">3  Find changed genes</span>
+              <div class="now-body">
+                <div class="method">DESeq2 · treated vs control</div>
+                <div class="result"><b>1,234</b> genes changed: <b class="up">610</b> higher in treated, <b class="down">624</b> lower.</div>
+                <div class="look"><b>What to look at:</b> genes far out and high up changed most; grey ones missed the cutoffs (adjusted p below 0.05, at least 2-fold).</div>
+                <div class="checks"><span><svg class="ico xs ok"><use href="#i-check"/></svg>raw counts</span><span><svg class="ico xs ok"><use href="#i-check"/></svg>3 replicates per group</span></div>
+                <div class="btns"><span class="btn primary">Continue</span><span class="btn">Change…</span></div>
+              </div>
+            </div>
+            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">4  Pathways<span class="what">what the changed genes do together</span></span></div>
+            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">5  Report<span class="what">figures, tables and methods</span></span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane">
+        <div class="strip">
+          <div class="track">
+            <span class="pill">Files</span><span class="pill">Git</span><span class="pill on">Plots</span><span class="pill">Viewer</span>
+          </div>
+          <span class="spacer"></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-prev"/></svg></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-next"/></svg></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-zoom"/></svg></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-save"/></svg></span>
+        </div>
+        <div class="plotwrap"><svg class="plot" id="volcano" viewBox="0 0 330 340" preserveAspectRatio="xMidYMid meet"></svg></div>
+      </section>
+    </div>
+
+    <div class="col mid">
+      <section class="pane solid">
+        <div class="dtool">
+          <span class="name">treated_vs_control</span>
+          <span>1,234 of 21,507 genes</span>
+          <span class="chip"><svg class="ico xs"><use href="#i-filter"/></svg>Changed genes only<svg class="ico xs"><use href="#i-x"/></svg></span>
+          <span class="search"><svg class="ico xs"><use href="#i-search"/></svg>Search genes</span>
+          <span class="ib"><svg class="ico sm"><use href="#i-columns"/></svg></span>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th></th><th>gene</th><th>symbol</th><th class="n">baseMean</th><th class="n">log2FoldChange</th><th class="n">padj<span class="sort">▲</span></th></tr></thead>
+            <tbody id="rows"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="pane">
+        <div class="strip">
+          <div class="track">
+            <span class="pill on">Console</span><span class="pill">Terminal</span><span class="pill">Jobs</span>
+          </div>
+          <span class="spacer"></span>
+          <span class="kpill"><span class="dot"></span>R 4.6.2</span>
+          <span class="ib" title="Open"><svg class="ico sm"><use href="#i-up"/></svg></span>
+          <span class="ib"><svg class="ico sm"><use href="#i-max"/></svg></span>
+        </div>
+      </section>
+    </div>
+
+    <div class="col">
+      <section class="pane">
+        <div class="ahead"><svg class="ico sm"><use href="#i-claude"/></svg>Why is trt_2 flagged?<span class="model">Claude Code</span></div>
+        <div class="chat">
+          <div class="me">Why is trt_2 flagged in the quality check?</div>
+          <div class="ai">
+            <p>On the PCA, trt_2 sits apart from the other two treated samples, closer to the controls. Its library is also the smallest: 9.8 million reads, against 21 to 26 million for the others.</p>
+            <p>That can mean the treatment worked less well in that sample, or a sample mix-up. It doesn't stop the analysis: DESeq2 allows for library size.</p>
+            <p>If you have a reason to leave it out, say so in step 2 and the Guide runs again from there.</p>
+          </div>
+          <div class="chips"><span>Show the PCA</span><span>Compare trt_2 with the others</span></div>
+        </div>
+        <div class="composer">
+          <div class="ph">Ask about this analysis</div>
+          <div class="row"><span class="at"><svg class="ico xs"><use href="#i-table"/></svg>treated_vs_control</span><span class="send"><svg class="ico xs"><use href="#i-send"/></svg></span></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <div class="status">
+    <span class="scap"><svg class="ico xs"><use href="#i-laptop"/></svg>This Mac</span>
+    <span class="scap">CPU 12%</span>
+    <span class="scap">Memory 41%</span>
+    <span class="scap msg">Find changed genes finished in 38 s</span>
+    <span class="spacer"></span>
+    <span class="scap"><svg class="ico xs"><use href="#i-claude"/></svg>5h 62%  7d 88%</span>
+  </div>
+</div>
+</div>
+
+<ol class="notes">
+  <li><b>The Guide reads first</b>A tab beside Variables, Help, Packages and Kernels. The steps are on the left, your data in the middle, questions on the right. The left column starts a little wider than usual (1.2 : 1.8 : 1), so five tabs and the plot fit on a 14-inch screen.</li>
+  <li><b>Collapsed, not hidden</b>Console, Terminal and Jobs show only their title row. One click opens them, in the same R session the steps ran in.</li>
+  <li><b>An ordinary project</b>Plots, Files and Git are where they are in every project. report.qmd is the document the steps write; open it like any file.</li>
+</ol>
+
+<script>
+// Example results, sorted by adjusted p.
+const rows = [
+  ["ENSG00000120129", "DUSP1", "2,841.3", 3.42, "1.2e-48"],
+  ["ENSG00000170345", "FOS", "1,203.8", 4.11, "3.9e-41"],
+  ["ENSG00000120738", "EGR1", "980.2", 3.87, "6.1e-39"],
+  ["ENSG00000136244", "IL6", "412.6", 5.02, "2.4e-33"],
+  ["ENSG00000169429", "CXCL8", "655.1", 4.56, "8.8e-31"],
+  ["ENSG00000106366", "SERPINE1", "3,120.9", 2.31, "1.7e-28"],
+  ["ENSG00000171223", "JUNB", "1,876.4", 2.05, "4.2e-26"],
+  ["ENSG00000148773", "MKI67", "760.3", -2.64, "9.0e-25"],
+  ["ENSG00000131747", "TOP2A", "1,145.0", -3.48, "2.2e-23"],
+  ["ENSG00000170312", "CDK1", "532.7", -2.37, "5.6e-22"],
+  ["ENSG00000117399", "CDC20", "418.9", -2.21, "1.3e-20"],
+  ["ENSG00000134057", "CCNB1", "689.4", -2.10, "3.8e-19"],
+  ["ENSG00000105974", "CAV1", "2,410.2", 1.88, "7.7e-18"],
+  ["ENSG00000164687", "FABP5", "1,330.5", -1.79, "2.0e-16"],
+  ["ENSG00000115414", "FN1", "8,904.6", 1.74, "6.4e-15"],
+  ["ENSG00000163739", "CXCL1", "233.4", 3.05, "1.9e-14"],
+  ["ENSG00000134321", "RSAD2", "141.8", -2.96, "4.4e-13"],
+  ["ENSG00000125968", "ID1", "1,022.7", 1.62, "9.1e-13"],
+  ["ENSG00000138755", "CXCL9", "88.2", -3.31, "2.7e-12"],
+  ["ENSG00000118523", "CCN2", "4,310.5", 1.55, "5.0e-12"],
+  ["ENSG00000164761", "TNFRSF11B", "376.0", 1.97, "8.3e-12"],
+  ["ENSG00000183486", "MX2", "205.9", -2.42, "1.6e-11"],
+  ["ENSG00000185745", "IFIT1", "312.4", -2.18, "3.0e-11"],
+  ["ENSG00000134531", "EMP1", "1,688.1", 1.49, "5.2e-11"],
+  ["ENSG00000123610", "TNFAIP6", "97.5", 3.66, "7.9e-11"],
+];
+document.getElementById("rows").innerHTML = rows.map(([id, sym, mean, lfc, p], i) =>
+  `<tr${i === 3 ? ' class="sel"' : ""}><td class="rn">${i + 1}</td><td class="id">${id}</td><td>${sym}</td>` +
+  `<td class="n">${mean}</td><td class="n ${lfc > 0 ? "up" : "down"}">${lfc.toFixed(2).replace("-", "−")}</td><td class="n">${p}</td></tr>`
+).join("");
+
+// A volcano plot in the PubOmixR look: theme_classic, up red, down blue,
+// grey for the rest, dashed cutoffs and bold counts.
+(() => {
+  let seed = 11;
+  const rand = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
+  const normal = () => Math.sqrt(-2 * Math.log(rand() || 1e-9)) * Math.cos(2 * Math.PI * rand());
+  const W = 330, H = 340, L = 44, R = 10, T = 30, B = 40;
+  const x = v => L + (v + 6) / 12 * (W - L - R);
+  const y = v => H - B - v / 52 * (H - T - B);
+  const out = [];
+  out.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="#fff"/>`);
+  out.push(`<text x="${L}" y="18" font-size="12" font-weight="600" fill="#000">treated vs control</text>`);
+  const cut = -Math.log10(0.05);
+  for (let i = 0; i < 1800; i++) {
+    const lfc = normal() * (rand() < 0.25 ? 1.7 : 0.55);
+    const sig = Math.max(0, Math.pow(Math.abs(lfc), 1.7) * 3.1 + normal() * 1.4 + (rand() < 0.1 ? rand() * 9 : 0));
+    if (Math.abs(lfc) > 5.8 || sig > 50) continue;
+    const colour = sig > cut && lfc >= 1 ? "#E41A1C" : sig > cut && lfc <= -1 ? "#1F78B4" : "#BDBDBD";
+    out.push(`<circle cx="${x(lfc).toFixed(1)}" cy="${y(sig).toFixed(1)}" r="1.9" fill="${colour}" fill-opacity="${colour === "#BDBDBD" ? 0.55 : 0.75}"/>`);
+  }
+  // [gene, log2 fold change, -log10 adjusted p, which side its label goes]
+  const top = [["DUSP1", 3.42, 47.9, "left"], ["FOS", 4.11, 40.4, "left"], ["EGR1", 3.87, 38.2, "left"],
+               ["IL6", 5.02, 32.6, "left"], ["CXCL8", 4.56, 30.1, "left"],
+               ["MKI67", -2.64, 24.0, "right"], ["TOP2A", -3.48, 22.7, "left"]];
+  for (const [name, lfc, sig, side] of top) {
+    const colour = lfc > 0 ? "#E41A1C" : "#1F78B4";
+    out.push(`<circle cx="${x(lfc)}" cy="${y(sig)}" r="2.6" fill="${colour}" stroke="#000" stroke-width="0.6"/>`);
+    const dx = side === "left" ? -6 : 6, anchor = side === "left" ? "end" : "start";
+    out.push(`<text x="${x(lfc) + dx}" y="${y(sig) + 3.5}" font-size="10" font-style="italic" text-anchor="${anchor}" fill="#000">${name}</text>`);
+  }
+  out.push(`<g stroke="#8c8c8c" stroke-dasharray="4 3" stroke-width="0.8"><line x1="${x(-1)}" y1="${T}" x2="${x(-1)}" y2="${H - B}"/><line x1="${x(1)}" y1="${T}" x2="${x(1)}" y2="${H - B}"/><line x1="${L}" y1="${y(cut)}" x2="${W - R}" y2="${y(cut)}"/></g>`);
+  out.push(`<text x="${L + 8}" y="${T + 14}" font-size="13" font-weight="700" fill="#1F78B4">624</text>`);
+  out.push(`<text x="${W - R - 8}" y="${T + 14}" font-size="13" font-weight="700" fill="#E41A1C" text-anchor="end">610</text>`);
+  out.push(`<g stroke="#000" stroke-width="0.9"><line x1="${L}" y1="${T}" x2="${L}" y2="${H - B}"/><line x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/></g>`);
+  for (const v of [-6, -3, 0, 3, 6]) {
+    out.push(`<line x1="${x(v)}" y1="${H - B}" x2="${x(v)}" y2="${H - B + 4}" stroke="#000" stroke-width="0.9"/>`);
+    out.push(`<text x="${x(v)}" y="${H - B + 15}" font-size="10" text-anchor="middle" fill="#000">${String(v).replace("-", "−")}</text>`);
+  }
+  for (const v of [0, 10, 20, 30, 40, 50]) {
+    out.push(`<line x1="${L - 4}" y1="${y(v)}" x2="${L}" y2="${y(v)}" stroke="#000" stroke-width="0.9"/>`);
+    out.push(`<text x="${L - 7}" y="${y(v) + 3.5}" font-size="10" text-anchor="end" fill="#000">${v}</text>`);
+  }
+  out.push(`<text x="${(L + W - R) / 2}" y="${H - 8}" font-size="11" text-anchor="middle" fill="#000">log2 fold change</text>`);
+  out.push(`<text transform="translate(13 ${(T + H - B) / 2}) rotate(-90)" font-size="11" text-anchor="middle" fill="#000">−log10 adjusted p</text>`);
+  document.getElementById("volcano").innerHTML = out.join("");
+})();
+
+// Light and dark.
+for (const button of document.querySelectorAll("[data-theme]")) {
+  button.addEventListener("click", () => {
+    const dark = button.dataset.theme === "dark";
+    document.getElementById("win").classList.toggle("dark", dark);
+    for (const b of document.querySelectorAll("[data-theme]")) b.setAttribute("aria-pressed", String(b === button));
+  });
+}
+if (location.hash === "#dark") document.querySelector('[data-theme="dark"]').click();
+</script>
+</body>
+</html>
