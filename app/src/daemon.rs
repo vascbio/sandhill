@@ -107,13 +107,12 @@ pub(crate) fn unknown_call(err: &anyhow::Error) -> bool {
     }
 }
 
-/// How to reach servers: the builds of sandhilld (and Ark) to install on
-/// them, from `Contents/Resources/daemons` in the Mac app, `daemons` beside
-/// the app in the Linux package (`/usr/lib/sandhill/daemons`), or
-/// `$SANDHILL_DAEMON_BUILDS`, as the Tauri app has it. `$SANDHILL_SSH`
-/// replaces the ssh program.
-fn link_options() -> Options {
-    let builds = std::env::var_os("SANDHILL_DAEMON_BUILDS")
+/// The builds of sandhilld (and Ark, ty and ruff) to install on servers:
+/// `Contents/Resources/daemons` in the Mac app, `daemons` beside the app in
+/// the Linux package (`/usr/lib/sandhill/daemons`), or
+/// `$SANDHILL_DAEMON_BUILDS`, as the Tauri app has it.
+fn builds_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("SANDHILL_DAEMON_BUILDS")
         .map(std::path::PathBuf::from)
         .or_else(|| {
             let exe = std::env::current_exe().ok()?;
@@ -123,15 +122,35 @@ fn link_options() -> Options {
                 exe.parent()?.join("daemons")
             };
             dir.is_dir().then_some(dir)
-        });
+        })
+}
+
+/// How to reach servers: the app's builds for them, where the ones a
+/// release's small download leaves out are downloaded to, through the
+/// system's proxy. `$SANDHILL_SSH` replaces the ssh program.
+fn link_options() -> Options {
+    let builds = builds_dir();
     match &builds {
         Some(dir) => tracing::info!("builds of sandhilld for servers: {}", dir.display()),
         None => tracing::info!("no builds of sandhilld for servers in this app"),
     }
     Options {
         builds,
+        downloads: crate::app_storage::paths().map(|paths| paths.servers.clone()),
+        proxy: sandhill_daemon::quick::proxy(),
         ssh: std::env::var_os("SANDHILL_SSH").map(Into::into),
     }
+}
+
+/// Deletes servers' files downloaded by other versions of the app, and
+/// downloads cut short. Run once as the app starts.
+pub(crate) fn tidy_server_downloads() {
+    Options {
+        builds: builds_dir(),
+        downloads: crate::app_storage::paths().map(|paths| paths.servers.clone()),
+        ..Options::default()
+    }
+    .tidy_downloads();
 }
 
 impl Daemon {
@@ -336,7 +355,13 @@ impl Daemon {
                 None => client.ping().await?.build,
             };
             tokio::task::spawn_blocking(move || {
-                *cache.get_or_init(|| link_options().matches_daemon_build(&build))
+                *cache.get_or_init(|| {
+                    Options {
+                        builds: builds_dir(),
+                        ..Options::default()
+                    }
+                    .matches_daemon_build(&build)
+                })
             })
             .await
             .map_err(Into::into)

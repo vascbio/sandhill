@@ -80,6 +80,13 @@ Download `Sandhill-<version>-macos-arm64.dmg` from
 Sandhill to Applications. It needs a Mac with Apple silicon (M1 or newer).
 Sandhill doesn't update itself: new versions appear on the same page.
 
+**Which download.** The usual one is small: the first time you connect a
+Linux server of a new kind (Intel or ARM), Sandhill downloads the files it
+installs there, about 35 MB, from the same release page. If your Mac can't
+reach GitHub, or you work offline, take
+`Sandhill-<version>-macos-arm64-full.dmg` instead: it has those files
+inside and never downloads them.
+
 **The first time you open it.** Sandhill isn't signed with an Apple
 developer certificate, so macOS says it can't check it. Either open
 **System Settings → Privacy & Security**, scroll down and click **Open
@@ -101,9 +108,11 @@ xattr -dr com.apple.quarantine /Applications/Sandhill.app
 
 **What Sandhill connects to.** Sandhill sends no analytics, crash reports or
 update checks. It goes online only for what you ask: ssh to your servers;
-package indexes (PyPI, conda, CRAN, Bioconductor, or the mirrors chosen
-under **R and Python → Advanced**) when you install packages, check for
-updates or install IRkernel; images and Plotly charts that your documents link to;
+this release's page on GitHub, the first time you connect a new kind of
+server with the usual download; package indexes (PyPI, conda, CRAN,
+Bioconductor, or the mirrors chosen under **R and Python → Advanced**)
+when you install packages, check for updates or install IRkernel; images
+and Plotly charts that your documents link to;
 skills and connectors you add. Claude Code and Codex talk to Anthropic and
 OpenAI under your own accounts.
 

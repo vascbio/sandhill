@@ -5,6 +5,10 @@ name: Mac app
 # own tests are in ci.yml. A version tag (`v0.1.0-preview.1`) also
 # publishes the app as a GitHub pre-release, with the notes in
 # docs/releases/<tag>.md (Juanjose, 2026-11-18; docs/design/public-release-plan.md).
+# A release has two downloads: a small one that leaves the Linux builds
+# out and downloads them from the release page when a server first needs
+# them, and a full one with everything inside (Juanjose, 2026-11-21;
+# docs/design/server-files-plan.md). Builds of main are full.
 on:
   push:
     branches: [main]
@@ -99,6 +103,11 @@ jobs:
             fi
           done
           ls -l daemons
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # The release page gets the Linux builds packed, and the app
+            # the list to download them by.
+            sh app/server-downloads.sh daemons server-files "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME"
+          fi
       - name: Write the third-party notices
         run: sh notices/make.sh notices-out
       - name: Make Sandhill.app
@@ -153,6 +162,15 @@ jobs:
           EOF
           sed -i '' 's/^          //' "$app/Contents/Info.plist"
           plutil -lint "$app/Contents/Info.plist"
+          if [ -f "$app/Contents/Resources/daemons/downloads.json" ]; then
+            # A release: the full app keeps the Linux builds, the small one
+            # leaves them out.
+            mkdir full
+            cp -R "$app" full/
+            codesign --force --deep --sign - "full/$app"
+            ditto -c -k --keepParent "full/$app" Sandhill-macos-arm64-full.zip
+            rm -f "$app"/Contents/Resources/daemons/*-linux-musl "$app"/Contents/Resources/daemons/*-linux-gnu
+          fi
           # An ad-hoc signature, so macOS opens it once the quarantine is removed.
           codesign --force --deep --sign - "$app"
           ditto -c -k --keepParent "$app" Sandhill-macos-arm64.zip
@@ -198,12 +216,18 @@ jobs:
           notes="docs/releases/$tag.md"
           # Release notes are written and approved before the tag is made.
           [ -f "$notes" ] || { echo "No release notes at $notes"; exit 1; }
-          dmg="Sandhill-${tag#v}-macos-arm64.dmg"
-          stage=$(mktemp -d)
-          ditto -x -k Sandhill-macos-arm64.zip "$stage"
           # Drag to Applications from the opened disk image.
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -volname Sandhill -srcfolder "$stage" -ov -format UDZO "$dmg"
-          shasum -a 256 "$dmg" > "$dmg.sha256"
-          gh release create "$tag" "$dmg" "$dmg.sha256" \
+          disk_image() {
+            stage=$(mktemp -d)
+            ditto -x -k "$1" "$stage"
+            ln -s /Applications "$stage/Applications"
+            hdiutil create -volname Sandhill -srcfolder "$stage" -ov -format UDZO "$2"
+            shasum -a 256 "$2" > "$2.sha256"
+          }
+          small="Sandhill-${tag#v}-macos-arm64.dmg"
+          full="Sandhill-${tag#v}-macos-arm64-full.dmg"
+          disk_image Sandhill-macos-arm64.zip "$small"
+          disk_image Sandhill-macos-arm64-full.zip "$full"
+          # The packed Linux builds are what the small app downloads.
+          gh release create "$tag" "$small" "$small.sha256" "$full" "$full.sha256" server-files/*.gz \
             --prerelease --title "Sandhill ${tag#v}" --notes-file "$notes" --verify-tag

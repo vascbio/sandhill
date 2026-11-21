@@ -6,10 +6,12 @@
 //! missing or another build than the app's, the next copies the app's build
 //! to `~/.sandhill/bin/sandhilld`; if the server has R, the same goes for Ark,
 //! the R kernel, at [`ARK_PATH`]. Bundled ty and Ruff language servers are
-//! installed in Sandhill's private bin directory as well. The last runs
-//! `sandhilld attach --start --confirm-exit`, whose stdin and stdout carry
-//! the protocol for as long as the connection lasts. The required flag rejects
-//! older bridges that cannot confirm actual daemon process exit.
+//! installed in Sandhill's private bin directory as well. Builds the app
+//! leaves out are downloaded first, before anything on the server changes.
+//! The last runs `sandhilld attach --start --confirm-exit`, whose stdin and
+//! stdout carry the protocol for as long as the connection lasts. The
+//! required flag rejects older bridges that cannot confirm actual daemon
+//! process exit.
 //!
 //! Commands are written for any login shell (sh, bash, zsh, fish, csh): what
 //! ssh hands to it is a single `sh -c "..."` with nothing the outer shell
@@ -29,6 +31,7 @@ use sandhill_proto::{
     SANDHILL_DIR, STATE_PATH, TY_PATH,
 };
 
+use crate::downloads::{self, Download, List};
 use crate::{Connection, Error, Options};
 
 /// Checking a server includes starting its login shell once.
@@ -76,13 +79,51 @@ pub(crate) async fn connect(
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<Connection, Error> {
     let server = probe(destination, options).await?;
-    let build = match &options.builds {
-        Some(dir) => find_build(dir, &server, "sandhilld")?,
+    let builds = Builds::new(options);
+    let mut daemon = builds.find(&server, "sandhilld")?;
+    let has_daemon = matches!(
+        (&daemon, &server.installed),
+        (Some(build), Some(installed)) if server.current && installed.sha256 == build.sha256
+    );
+    let mut ark = if server.r {
+        builds
+            .find(&server, "ark")?
+            .filter(|ark| server.ark.as_ref() != Some(&ark.sha256))
+    } else {
+        None
+    };
+    let mut ty = builds
+        .find(&server, "ty")?
+        .filter(|ty| server.ty.as_ref() != Some(&ty.sha256));
+    let mut ruff = builds
+        .find(&server, "ruff")?
+        .filter(|ruff| server.ruff.as_ref() != Some(&ruff.sha256));
+    // Download what the app leaves out before changing the server.
+    let fetched = match &builds.list {
+        Some((list, _)) => {
+            let needed = [
+                (!has_daemon).then_some(&mut daemon),
+                Some(&mut ark),
+                Some(&mut ty),
+                Some(&mut ruff),
+            ]
+            .into_iter()
+            .flatten()
+            .filter_map(Option::as_mut)
+            .collect();
+            let platform = downloads::platform(&server.os, &server.arch);
+            downloads::fetch(needed, &platform, list, options, progress)
+                .await
+                .err()
+        }
         None => None,
     };
-    let program = match (&build, &server.installed) {
-        (Some(build), Some(installed)) if server.current && installed.sha256 == build.sha256 => {
-            DAEMON_PATH
+    let program = match (&daemon, &server.installed) {
+        _ if has_daemon => DAEMON_PATH,
+        (Some(build), _) if build.download.is_some() => {
+            return Err(fetched.unwrap_or_else(|| {
+                Error::Failed(format!("cannot download sandhilld for {destination}"))
+            }));
         }
         (Some(build), _) => {
             progress(&format!("Installing sandhilld on {destination}…"));
@@ -106,31 +147,27 @@ pub(crate) async fn connect(
     }
     // Attach first so startup can move any earlier helper installs before
     // we write into their new folders.
-    if server.r
-        && let Some(dir) = &options.builds
-        && let Some(ark) = find_build(dir, &server, "ark")?
-        && server.ark.as_ref() != Some(&ark.sha256)
+    if let Some(ark) = &ark
+        && ark.download.is_none()
     {
         progress(&format!("Installing the R kernel on {destination}…"));
         // A server without Ark still works, just without that R kernel.
-        if let Err(err) = install(destination, options, &ark, ARK_PATH, progress).await {
+        if let Err(err) = install(destination, options, ark, ARK_PATH, progress).await {
             tracing::warn!("cannot install Ark on {destination}: {err}");
         }
     }
-    if let Some(dir) = &options.builds {
-        for (name, target, installed) in [
-            ("ty", TY_PATH, &server.ty),
-            ("ruff", RUFF_PATH, &server.ruff),
-        ] {
-            if let Some(build) = find_build(dir, &server, name)?
-                && installed.as_ref() != Some(&build.sha256)
-            {
-                progress(&format!("Installing {name} on {destination}…"));
-                if let Err(err) = install(destination, options, &build, target, progress).await {
-                    tracing::warn!("cannot install {name} on {destination}: {err}");
-                }
+    for (name, target, build) in [("ty", TY_PATH, &ty), ("ruff", RUFF_PATH, &ruff)] {
+        if let Some(build) = build
+            && build.download.is_none()
+        {
+            progress(&format!("Installing {name} on {destination}…"));
+            if let Err(err) = install(destination, options, build, target, progress).await {
+                tracing::warn!("cannot install {name} on {destination}: {err}");
             }
         }
+    }
+    if let Some(err) = fetched {
+        tracing::warn!("{destination} works without what wasn't downloaded: {err}");
     }
     Ok(connection)
 }
@@ -333,7 +370,7 @@ fn parse_probe(text: &str) -> Server {
 }
 
 /// Rust target triples that run on a server, best first.
-fn triples(os: &str, arch: &str) -> &'static [&'static str] {
+pub(crate) fn triples(os: &str, arch: &str) -> &'static [&'static str] {
     match (os, arch) {
         ("Linux", "x86_64") => &["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu"],
         ("Linux", "aarch64" | "arm64") => {
@@ -347,13 +384,42 @@ fn triples(os: &str, arch: &str) -> &'static [&'static str] {
 pub(crate) struct Build {
     pub(crate) path: PathBuf,
     pub(crate) sha256: String,
+    /// Set while the file is still to be downloaded to `path`.
+    pub(crate) download: Option<Download>,
 }
 
-/// The app's build of a daemon, kernel or language server for `server`.
-fn find_build(dir: &Path, server: &Server, program: &str) -> Result<Option<Build>, Error> {
-    find_platform_build(dir, &server.os, &server.arch, program)
+/// The app's builds for servers: inside it, else listed for download.
+struct Builds<'a> {
+    dir: Option<&'a Path>,
+    /// The list of builds the app leaves out, and where they download to.
+    list: Option<(List, &'a Path)>,
 }
 
+impl<'a> Builds<'a> {
+    fn new(options: &'a Options) -> Self {
+        let dir = options.builds.as_deref();
+        let list = dir
+            .zip(options.downloads.as_deref())
+            .and_then(|(dir, downloads)| Some((List::read(dir)?, downloads)));
+        Builds { dir, list }
+    }
+
+    /// `program`'s build for `server`.
+    fn find(&self, server: &Server, program: &str) -> Result<Option<Build>, Error> {
+        let Some(dir) = self.dir else {
+            return Ok(None);
+        };
+        if let Some(build) = find_platform_build(dir, &server.os, &server.arch, program)? {
+            return Ok(Some(build));
+        }
+        Ok(self
+            .list
+            .as_ref()
+            .and_then(|(list, downloads)| list.find(downloads, &server.os, &server.arch, program)))
+    }
+}
+
+/// The build of `program` inside the app.
 pub(crate) fn find_platform_build(
     dir: &Path,
     os: &str,
@@ -369,7 +435,11 @@ pub(crate) fn find_platform_build(
     };
     let sha256 = sha256_file(&path)
         .map_err(|err| Error::Failed(format!("cannot read {}: {err}", path.display())))?;
-    Ok(Some(Build { path, sha256 }))
+    Ok(Some(Build {
+        path,
+        sha256,
+        download: None,
+    }))
 }
 
 pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {

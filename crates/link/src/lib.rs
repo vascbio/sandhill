@@ -5,8 +5,10 @@
 //! on a server through the system `ssh`, so `~/.ssh/config`, keys, the agent
 //! and jump hosts work as they do in a terminal. Before attaching to a
 //! server, the link installs the app's own build of sandhilld there if the
-//! server has none or another build.
+//! server has none or another build, downloading it first when the app
+//! leaves it out (see `downloads`).
 
+mod downloads;
 pub mod forward;
 mod local;
 mod ssh;
@@ -47,8 +49,14 @@ impl Target {
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     /// Bundled daemon/kernel/language-server builds, named `<program>-<target triple>`.
-    /// Used for SSH installation and local ty/Ruff installation.
+    /// Used for SSH installation and local ty/Ruff installation. It may
+    /// also hold `downloads.json`, the builds the app leaves out.
     pub builds: Option<PathBuf>,
+    /// Where the builds the app leaves out are downloaded to
+    /// (`~/.sandhill/cache/servers`); nothing is downloaded without it.
+    pub downloads: Option<PathBuf>,
+    /// The proxy downloads go through.
+    pub proxy: Option<String>,
     /// The ssh program; `ssh` from `PATH` if not set.
     pub ssh: Option<PathBuf>,
 }
@@ -62,8 +70,9 @@ impl Options {
         if build.is_empty() {
             return None;
         }
+        let builds = self.builds.as_ref()?;
         let mut found = false;
-        for entry in std::fs::read_dir(self.builds.as_ref()?).ok()?.flatten() {
+        for entry in std::fs::read_dir(builds).ok()?.flatten() {
             if !entry
                 .file_name()
                 .to_string_lossy()
@@ -79,7 +88,25 @@ impl Options {
                 }
             }
         }
+        for hash in downloads::List::read(builds)
+            .iter()
+            .flat_map(|list| list.daemons())
+        {
+            found = true;
+            if hash.get(..16) == Some(build) {
+                return Some(true);
+            }
+        }
         found.then_some(false)
+    }
+
+    /// Deletes downloaded builds of other app versions, and downloads cut
+    /// short. For when the app starts.
+    pub fn tidy_downloads(&self) {
+        if let Some(downloads) = &self.downloads {
+            let list = self.builds.as_deref().and_then(downloads::List::read);
+            downloads::tidy(downloads, list.as_ref().map(|list| list.release()));
+        }
     }
 }
 
@@ -177,7 +204,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let options = Options {
             builds: Some(dir.path().into()),
-            ssh: None,
+            ..Options::default()
         };
         assert_eq!(options.matches_daemon_build("0123456789abcdef"), None);
         // Unrelated tools must not establish that a daemon bundle exists.
@@ -193,5 +220,21 @@ mod tests {
         );
         assert_eq!(options.matches_daemon_build(""), None);
         assert_eq!(Options::default().matches_daemon_build(&hash[..16]), None);
+
+        // A daemon the app leaves out is known by its listed checksum.
+        std::fs::remove_file(&path).unwrap();
+        let listed = "fedcba9876543210".repeat(4);
+        std::fs::write(
+            dir.path().join("downloads.json"),
+            serde_json::json!({
+                "version": 1, "release": "v1", "url": "", "page": "",
+                "files": [{"name": "sandhilld-x86_64-unknown-linux-musl",
+                           "sha256": listed, "bytes": 1, "packed_bytes": 1}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(options.matches_daemon_build(&listed[..16]), Some(true));
+        assert_eq!(options.matches_daemon_build(&hash[..16]), Some(false));
     }
 }

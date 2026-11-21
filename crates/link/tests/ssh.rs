@@ -3,9 +3,10 @@
 //! home. Everything else is real: the probe script, copying the build over
 //! ssh's stdin, and `sandhilld attach --start --confirm-exit` starting a daemon there.
 
+use std::io::{BufRead as _, Write as _};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use sandhill_link::{Error, Options, Target, connect};
 use sandhill_proto::{
@@ -125,6 +126,7 @@ impl Server {
         Options {
             builds: builds.map(Path::to_path_buf),
             ssh: Some(self.ssh.clone()),
+            ..Options::default()
         }
     }
 }
@@ -495,6 +497,183 @@ async fn uses_what_the_server_has_when_the_app_has_no_build() {
     connection.client.ping().await.unwrap();
 }
 
+/// A stand-in for a release page: serves `files` under `<url>/`, and
+/// remembers what was asked for.
+struct Release {
+    url: String,
+    asked: Arc<Mutex<Vec<String>>>,
+}
+
+fn release(files: Vec<(String, Vec<u8>)>) -> Release {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/download", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            let path = line.split_whitespace().nth(1).unwrap_or("").to_string();
+            loop {
+                let mut header = String::new();
+                if reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                    continue;
+                }
+                break;
+            }
+            seen.lock().unwrap().push(path.clone());
+            let found = files
+                .iter()
+                .find(|(name, _)| path == format!("/download/{name}"));
+            let _ = match found {
+                Some((_, body)) => write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .and_then(|()| stream.write_all(body)),
+                None => stream.write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                ),
+            };
+        }
+    });
+    Release { url, asked }
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+/// The release's small download leaves sandhilld and ty out and lists
+/// them; the first server downloads them, and nothing that doesn't match
+/// the list reaches a server or stays on this computer.
+#[tokio::test]
+async fn downloads_builds_the_app_leaves_out_once_and_checks_them() {
+    let Some(daemon) = daemon_binary() else {
+        eprintln!("skipping: sandhilld is not built (run `cargo test --workspace`)");
+        return;
+    };
+    let files = [
+        (
+            format!("sandhilld-{}", this_triple()),
+            std::fs::read(&daemon).unwrap(),
+        ),
+        (
+            format!("ty-{}", this_triple()),
+            b"#!/bin/sh\n# a stand-in for ty\n".to_vec(),
+        ),
+    ];
+    let web = release(
+        files
+            .iter()
+            .map(|(name, bytes)| (format!("{name}.gz"), gzip(bytes)))
+            .collect(),
+    );
+    let builds = tempfile::tempdir().unwrap();
+    let list = |damaged: bool| {
+        let listed: Vec<_> = files
+            .iter()
+            .map(|(name, bytes)| {
+                let sha256 = if damaged {
+                    "0".repeat(64)
+                } else {
+                    sandhill_proto::hex(&Sha256::digest(bytes))
+                };
+                serde_json::json!({
+                    "name": name, "sha256": sha256, "bytes": bytes.len(),
+                    "packed_bytes": gzip(bytes).len(),
+                })
+            })
+            .collect();
+        let list = serde_json::json!({
+            "version": 1, "release": "v9", "url": web.url,
+            "page": "https://github.com/vascbio/sandhill/releases/tag/v9",
+            "files": listed,
+        });
+        std::fs::write(builds.path().join("downloads.json"), list.to_string()).unwrap();
+    };
+    list(false);
+    let downloads = tempfile::tempdir().unwrap();
+    let server = Server::new();
+    let options = Options {
+        downloads: Some(downloads.path().into()),
+        ..server.options(Some(builds.path()))
+    };
+    let said = Mutex::new(Vec::<String>::new());
+    let progress = |note: &str| said.lock().unwrap().push(note.to_string());
+
+    let connection = connect(&lab(), &options, &progress)
+        .await
+        .expect("connects");
+    connection.client.ping().await.unwrap();
+    drop(connection);
+    {
+        let said = said.lock().unwrap();
+        assert!(
+            said[0].starts_with("Downloading Sandhill's files for "),
+            "{said:?}"
+        );
+        assert!(said.contains(&"Installing sandhilld on me@lab…".to_string()));
+        assert!(said.contains(&"Installing ty on me@lab…".to_string()));
+    }
+    assert_eq!(std::fs::read(server.installed()).unwrap(), files[0].1);
+    assert_eq!(
+        std::fs::read(server.home.path().join(TY_PATH)).unwrap(),
+        files[1].1
+    );
+    assert_eq!(
+        *web.asked.lock().unwrap(),
+        files
+            .iter()
+            .map(|(name, _)| format!("/download/{name}.gz"))
+            .collect::<Vec<_>>()
+    );
+    for (name, bytes) in &files {
+        assert_eq!(
+            &std::fs::read(downloads.path().join("v9").join(name)).unwrap(),
+            bytes
+        );
+    }
+
+    // The server has them now: nothing is downloaded or installed.
+    said.lock().unwrap().clear();
+    web.asked.lock().unwrap().clear();
+    let connection = connect(&lab(), &options, &progress)
+        .await
+        .expect("connects again");
+    connection.client.ping().await.unwrap();
+    assert!(said.lock().unwrap().is_empty());
+    assert!(web.asked.lock().unwrap().is_empty());
+
+    // What arrives doesn't match the list: refused, and nothing is kept.
+    list(true);
+    let other = Server::new();
+    let fresh = tempfile::tempdir().unwrap();
+    let options = Options {
+        downloads: Some(fresh.path().into()),
+        ..other.options(Some(builds.path()))
+    };
+    let Err(err) = connect(&lab(), &options, &|_| {}).await else {
+        panic!("installed a download that doesn't match the list");
+    };
+    let err = err.to_string();
+    assert!(
+        err.starts_with("Sandhill couldn't download its files for "),
+        "{err}"
+    );
+    assert!(err.contains("damaged"), "{err}");
+    assert!(err.ends_with("releases/tag/v9"), "{err}");
+    assert!(!other.installed().exists());
+    assert_eq!(
+        std::fs::read_dir(fresh.path().join("v9")).unwrap().count(),
+        0
+    );
+}
+
 #[tokio::test]
 async fn rejects_an_installed_legacy_bridge_without_exit_confirmation() {
     let server = Server::new();
@@ -546,8 +725,8 @@ async fn reports_what_ssh_said() {
     .unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = Options {
-        builds: None,
         ssh: Some(ssh),
+        ..Options::default()
     };
     let Err(err) = connect(&lab(), &options, &|_| {}).await else {
         panic!("connected through a failing ssh");
@@ -570,7 +749,7 @@ async fn real_server() {
     let builds = builds(&daemon);
     let options = Options {
         builds: Some(builds.path().to_path_buf()),
-        ssh: None,
+        ..Options::default()
     };
     let said = Mutex::new(Vec::<String>::new());
     let progress = |note: &str| said.lock().unwrap().push(note.to_string());

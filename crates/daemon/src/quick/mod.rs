@@ -31,6 +31,10 @@ mod space;
 mod undo;
 mod upgrades;
 
+/// The proxy Sandhill's downloads go through; the app's own downloads
+/// (servers' files) use it too.
+pub use sources::proxy;
+
 #[cfg(test)]
 #[path = "../../tests/common/mod.rs"]
 pub(crate) mod test_common;

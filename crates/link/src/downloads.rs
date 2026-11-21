@@ -1,0 +1,444 @@
+//! Server files the app doesn't carry. A release's small Mac download
+//! leaves out the Linux builds of sandhilld, Ark, ty and ruff, and lists
+//! them in `downloads.json` beside its own builds: each file's name, size
+//! and SHA-256, and the release page that has them packed with gzip. The
+//! first server that needs one has it downloaded into
+//! `<downloads>/<release>/` (`~/.sandhill/cache/servers` in the app). A
+//! file is kept only when its checksum matches the list, which is inside
+//! the signed app (Juanjose, 2026-11-21; `docs/design/server-files-plan.md`).
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+use crate::ssh::{self, Build};
+use crate::{Error, Options};
+
+/// The list's name in the app's builds folder.
+const LIST: &str = "downloads.json";
+const MB: u64 = 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct List {
+    version: u32,
+    /// The release tag, such as `v0.1.0-preview.2`; files go in a folder
+    /// of that name.
+    release: String,
+    /// Where the packed files are: `<url>/<name>.gz`.
+    url: String,
+    /// The release's page, which also has the full download.
+    page: String,
+    files: Vec<Listed>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Listed {
+    name: String,
+    sha256: String,
+    bytes: u64,
+    packed_bytes: u64,
+}
+
+/// A listed file not downloaded yet.
+#[derive(Debug, Clone)]
+pub(crate) struct Download {
+    url: String,
+    bytes: u64,
+    packed_bytes: u64,
+}
+
+impl List {
+    /// The list in `builds`, if this app has one.
+    pub(crate) fn read(builds: &Path) -> Option<List> {
+        let path = builds.join(LIST);
+        let text = match fs::read(&path) {
+            Ok(text) => text,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return None,
+            Err(err) => {
+                tracing::warn!("cannot read {}: {err}", path.display());
+                return None;
+            }
+        };
+        match serde_json::from_slice::<List>(&text) {
+            Ok(list) if list.version == 1 && plain_name(&list.release) => Some(list),
+            Ok(_) => {
+                tracing::warn!("{} is not a list this app reads", path.display());
+                None
+            }
+            Err(err) => {
+                tracing::warn!("cannot read {}: {err}", path.display());
+                None
+            }
+        }
+    }
+
+    /// The release whose files these are.
+    pub(crate) fn release(&self) -> &str {
+        &self.release
+    }
+
+    /// The SHA-256 of each listed sandhilld.
+    pub(crate) fn daemons(&self) -> impl Iterator<Item = &str> {
+        self.files
+            .iter()
+            .filter(|file| file.name.starts_with("sandhilld-"))
+            .map(|file| file.sha256.as_str())
+    }
+
+    /// `program`'s listed build for `os` and `arch`: ready when it is in
+    /// `downloads` already, else still to download.
+    pub(crate) fn find(
+        &self,
+        downloads: &Path,
+        os: &str,
+        arch: &str,
+        program: &str,
+    ) -> Option<Build> {
+        ssh::triples(os, arch).iter().find_map(|triple| {
+            let name = format!("{program}-{triple}");
+            let listed = self.files.iter().find(|file| file.name == name)?;
+            let path = downloads.join(&self.release).join(&name);
+            let ready = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file())
+                && ssh::sha256_file(&path).is_ok_and(|sha256| sha256 == listed.sha256);
+            Some(Build {
+                path,
+                sha256: listed.sha256.clone(),
+                download: (!ready).then(|| Download {
+                    url: format!("{}/{name}.gz", self.url.trim_end_matches('/')),
+                    bytes: listed.bytes,
+                    packed_bytes: listed.packed_bytes,
+                }),
+            })
+        })
+    }
+}
+
+/// A release tag as a folder name: no separators, not `.` or `..`.
+fn plain_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains('/')
+}
+
+/// How a server's platform is named to the user.
+pub(crate) fn platform(os: &str, arch: &str) -> String {
+    match (os, arch) {
+        ("Linux", "x86_64") => "Linux (Intel)".into(),
+        ("Linux", "aarch64" | "arm64") => "Linux (ARM)".into(),
+        ("Darwin", "arm64" | "aarch64") => "macOS (Apple silicon)".into(),
+        _ => format!("{os} {arch}"),
+    }
+}
+
+/// Downloads `builds` that are still to download, in order, under one
+/// progress line. Each that arrives is ready to install. Stops at the
+/// first failure, whose plain explanation is the error; that build and
+/// the ones after it keep their `download`.
+pub(crate) async fn fetch(
+    builds: Vec<&mut Build>,
+    platform: &str,
+    list: &List,
+    options: &Options,
+    progress: &(dyn Fn(&str) + Send + Sync),
+) -> Result<(), Error> {
+    if builds.iter().all(|build| build.download.is_none()) {
+        return Ok(());
+    }
+    let total: u64 = builds
+        .iter()
+        .filter_map(|build| build.download.as_ref())
+        .map(|download| download.packed_bytes)
+        .sum();
+    let total_mb = total.div_ceil(MB).max(1);
+    progress(&format!(
+        "Downloading Sandhill's files for {platform}, {total_mb} MB…"
+    ));
+    let agent = agent(options.proxy.as_deref());
+    let mut done = 0;
+    let mut shown = 0;
+    for build in builds {
+        let Some(download) = build.download.clone() else {
+            continue;
+        };
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let job = tokio::task::spawn_blocking({
+            let (agent, download) = (agent.clone(), download.clone());
+            let (path, sha256) = (build.path.clone(), build.sha256.clone());
+            move || {
+                fetch_one(&agent, &download, &path, &sha256, |bytes| {
+                    let _ = tx.send(bytes);
+                })
+            }
+        });
+        while let Some(bytes) = rx.recv().await {
+            let now = (done + bytes) / MB;
+            if now > shown {
+                shown = now;
+                progress(&format!(
+                    "Downloading Sandhill's files for {platform}: {shown} of {total_mb} MB…"
+                ));
+            }
+        }
+        let result = job
+            .await
+            .unwrap_or_else(|err| Err(format!("the download stopped: {err}")));
+        if let Err(reason) = result {
+            let from = host(&list.url);
+            return Err(Error::Failed(format!(
+                "Sandhill couldn't download its files for {platform} from {from}: {reason}. \
+                 Reconnect to try again, or use the full download of Sandhill, which has \
+                 these files inside: {}",
+                list.page
+            )));
+        }
+        build.download = None;
+        done += download.packed_bytes;
+    }
+    Ok(())
+}
+
+/// The host in `url`, for messages: `github.com`.
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split('/').next().unwrap_or(rest)
+}
+
+/// Waits up to 30 seconds to connect and a minute for each read, but not
+/// for the whole file: a slow link may take many minutes.
+fn agent(proxy: Option<&str>) -> ureq::Agent {
+    // Set explicitly: ureq would otherwise read its own from the environment.
+    let proxy = proxy.and_then(|proxy| ureq::Proxy::new(proxy).ok());
+    ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .proxy(proxy)
+        .build()
+        .new_agent()
+}
+
+/// Downloads one file to `path` by way of a temporary name in its folder,
+/// renamed only once its size and checksum match. `seen` hears how many
+/// packed bytes have arrived.
+fn fetch_one(
+    agent: &ureq::Agent,
+    download: &Download,
+    path: &Path,
+    sha256: &str,
+    seen: impl FnMut(u64),
+) -> Result<(), String> {
+    let dir = path.parent().expect("a download has a folder");
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .map_err(|err| format!("cannot make {}: {err}", dir.display()))?;
+    let name = path.file_name().expect("a download has a name");
+    let temp = dir.join(format!(
+        ".{}.part-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let result = write_checked(agent, download, &temp, sha256, seen).and_then(|()| {
+        fs::rename(&temp, path).map_err(|err| format!("cannot keep {}: {err}", path.display()))
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
+fn write_checked(
+    agent: &ureq::Agent,
+    download: &Download,
+    temp: &Path,
+    sha256: &str,
+    seen: impl FnMut(u64),
+) -> Result<(), String> {
+    let response = agent.get(&download.url).call().map_err(|err| match err {
+        ureq::Error::StatusCode(404) => "the release page doesn't have it".to_string(),
+        err => err.to_string(),
+    })?;
+    let body = response
+        .into_body()
+        .into_with_config()
+        .limit(download.packed_bytes)
+        .reader();
+    let mut reader = flate2::read::GzDecoder::new(Counted {
+        inner: body,
+        bytes: 0,
+        seen,
+    });
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(temp)
+        .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
+    let mut hasher = Sha256::new();
+    let mut bytes = 0u64;
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let count = reader.read(&mut buffer).map_err(|err| err.to_string())?;
+        if count == 0 {
+            break;
+        }
+        bytes += count as u64;
+        if bytes > download.bytes {
+            return Err(DAMAGED.into());
+        }
+        hasher.update(&buffer[..count]);
+        file.write_all(&buffer[..count])
+            .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
+    }
+    file.sync_all()
+        .map_err(|err| format!("cannot write {}: {err}", temp.display()))?;
+    if bytes != download.bytes || sandhill_proto::hex(&hasher.finalize()) != sha256 {
+        return Err(DAMAGED.into());
+    }
+    Ok(())
+}
+
+const DAMAGED: &str = "the file that arrived is damaged (its checksum doesn't match)";
+
+/// Counts the bytes read through it.
+struct Counted<R, F> {
+    inner: R,
+    bytes: u64,
+    seen: F,
+}
+
+impl<R: Read, F: FnMut(u64)> Read for Counted<R, F> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = self.inner.read(buffer)?;
+        self.bytes += count as u64;
+        (self.seen)(self.bytes);
+        Ok(count)
+    }
+}
+
+/// Deletes the downloads of other versions of the app, and downloads a
+/// quit or crash cut short: everything in `downloads` but this app's
+/// release folder, and the temporary files in it.
+pub(crate) fn tidy(downloads: &Path, keep: Option<&str>) {
+    let Ok(entries) = fs::read_dir(downloads) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let is_dir = entry.file_type().is_ok_and(|kind| kind.is_dir());
+        if is_dir && keep.is_some_and(|keep| entry.file_name() == keep) {
+            remove_partial(&path);
+            continue;
+        }
+        let removed = if is_dir {
+            fs::remove_dir_all(&path)
+        } else {
+            fs::remove_file(&path)
+        };
+        if let Err(err) = removed {
+            tracing::warn!("cannot remove {}: {err}", path.display());
+        }
+    }
+}
+
+fn remove_partial(dir: &Path) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().contains(".part-")
+            && let Err(err) = fs::remove_file(entry.path())
+        {
+            tracing::warn!("cannot remove {}: {err}", entry.path().display());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list() -> List {
+        serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "release": "v1",
+            "url": "https://github.com/vascbio/sandhill/releases/download/v1/",
+            "page": "https://github.com/vascbio/sandhill/releases/tag/v1",
+            "files": [{
+                "name": "sandhilld-x86_64-unknown-linux-musl",
+                "sha256": sandhill_proto::hex(&Sha256::digest(b"daemon")),
+                "bytes": 6,
+                "packed_bytes": 26,
+            }],
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_listed_build_is_ready_only_when_its_download_matches() {
+        let downloads = tempfile::tempdir().unwrap();
+        let list = list();
+        let build = list
+            .find(downloads.path(), "Linux", "x86_64", "sandhilld")
+            .unwrap();
+        let download = build.download.expect("not downloaded yet");
+        assert_eq!(
+            download.url,
+            "https://github.com/vascbio/sandhill/releases/download/v1/sandhilld-x86_64-unknown-linux-musl.gz"
+        );
+        assert!(
+            list.find(downloads.path(), "Linux", "aarch64", "sandhilld")
+                .is_none()
+        );
+        assert!(
+            list.find(downloads.path(), "Linux", "x86_64", "ark")
+                .is_none()
+        );
+
+        let kept = downloads
+            .path()
+            .join("v1/sandhilld-x86_64-unknown-linux-musl");
+        fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        fs::write(&kept, b"damaged").unwrap();
+        let build = list.find(downloads.path(), "Linux", "x86_64", "sandhilld");
+        assert!(
+            build.unwrap().download.is_some(),
+            "a damaged file is downloaded again"
+        );
+        fs::write(&kept, b"daemon").unwrap();
+        let build = list.find(downloads.path(), "Linux", "x86_64", "sandhilld");
+        assert!(build.unwrap().download.is_none());
+    }
+
+    #[test]
+    fn tidying_keeps_only_this_release_and_finished_files() {
+        let downloads = tempfile::tempdir().unwrap();
+        let at = |path: &str| downloads.path().join(path);
+        for path in [
+            "v1/sandhilld-x",
+            "v1/.sandhilld-x.part-12",
+            "v0/sandhilld-x",
+            "stray",
+        ] {
+            fs::create_dir_all(at(path).parent().unwrap()).unwrap();
+            fs::write(at(path), b"x").unwrap();
+        }
+        tidy(downloads.path(), Some("v1"));
+        assert!(at("v1/sandhilld-x").is_file());
+        assert!(!at("v1/.sandhilld-x.part-12").exists());
+        assert!(!at("v0").exists());
+        assert!(!at("stray").exists());
+
+        // A build without a list (a full download) keeps none.
+        tidy(downloads.path(), None);
+        assert!(!at("v1").exists());
+    }
+
+    #[test]
+    fn a_release_folder_name_has_no_separators() {
+        assert!(plain_name("v0.1.0-preview.2"));
+        for name in ["", ".", "..", "../x", "a/b", ".hidden"] {
+            assert!(!plain_name(name), "{name}");
+        }
+    }
+}

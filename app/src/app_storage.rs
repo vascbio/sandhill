@@ -44,6 +44,8 @@ pub(crate) enum Setting {
 pub(crate) struct Storage {
     pub app: PathBuf,
     pub media: PathBuf,
+    /// Builds for servers that the app leaves out, once downloaded.
+    pub servers: PathBuf,
     pub old_settings_dirs: [PathBuf; 2],
     pub notes: Vec<String>,
     old_media: Option<PathBuf>,
@@ -89,6 +91,7 @@ impl Storage {
         Self {
             app,
             media,
+            servers: home.join(CACHE_PATH).join("servers"),
             old_settings_dirs: [old_settings, old_data],
             old_media,
             files,

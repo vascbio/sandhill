@@ -96,6 +96,15 @@ where an older plan differs, this wins.
   Desktop only if something couldn't go). Projects, their `.sandhill`
   folders, data and results are never touched. The app remembers
   servers it was uninstalled from, so they don't reinstall by themselves.
+- Files for servers (Juanjose, 2026-11-21; `docs/design/server-files-plan.md`):
+  a release has a small Mac download that leaves out the Linux builds of
+  sandhilld, Ark, ty and ruff, and a full one with everything inside.
+  The small app carries their names, sizes and checksums; the first time
+  a server of a kind needs one, Connect downloads it from the release
+  page into `~/.sandhill/cache/servers/<release>` without a separate
+  question, saying what and how big on the connecting line. A download
+  that doesn't match its checksum is thrown away. A newer app deletes
+  the older versions' files. Builds of `main` and local builds stay full.
 
 ## Folder trust
 - Folder trust (Juanjose, 2026-11-12): the first open of a folder asks once;

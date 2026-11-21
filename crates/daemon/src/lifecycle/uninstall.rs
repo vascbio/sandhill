@@ -195,14 +195,25 @@ impl Device {
         let (rows, gone) = record::snapshot(&record)?;
         let mut items = Vec::new();
         let mut bytes = 0u64;
+        // The cache's parts are listed apart: what each is for differs.
+        let mut parts = Vec::new();
         for path in children(&self.folder())? {
+            if path.file_name().is_some_and(|name| name == "cache") {
+                parts.extend(children(&path)?.into_iter().map(|part| (part, true)));
+            } else {
+                parts.push((path, false));
+            }
+        }
+        for (path, in_cache) in parts {
             let what = match path.file_name().and_then(|name| name.to_str()) {
+                Some("media") if in_cache => "Saved previews",
+                Some("servers") if in_cache => "Files for servers",
+                _ if in_cache => "Other saved files",
                 Some("state") => "History, outputs and Sandhill's working files",
                 Some("bin") => "Sandhill's programs",
                 Some("install") => "Record of Sandhill's own files",
                 Some("accounts") => "Accounts added in Sandhill",
                 Some("app") => "Sandhill's settings and saved devices",
-                Some("cache") => "Saved previews",
                 Some("environment") => "Sandhill's own R and Python",
                 _ => "Other files in Sandhill's folder",
             };
@@ -1243,6 +1254,12 @@ mod tests {
         for area in ["bin", "install", "accounts", "app", "cache", "environment"] {
             write(&device.folder().join(area).join("example"), b"x");
         }
+        let cache = device.folder().join("cache");
+        write(
+            &cache.join("servers/v1/sandhilld-x86_64-unknown-linux-musl"),
+            b"x",
+        );
+        write(&cache.join("media/session-1-1-1/preview-1"), b"x");
         for &(path, _) in MAC_PLACES {
             write(&at(path), b"system");
         }
@@ -1280,6 +1297,13 @@ mod tests {
             assert!(row.size_mb.is_some());
         };
         check(&device.state, FootprintKind::Folder);
+        let what = |path: &Path| {
+            let row = footprint.items.iter().find(|row| row.path == display(path));
+            row.map(|row| row.what.as_str())
+        };
+        assert_eq!(what(&cache.join("servers")), Some("Files for servers"));
+        assert_eq!(what(&cache.join("media")), Some("Saved previews"));
+        assert_eq!(what(&cache), None, "the cache is listed by its parts");
         check(&at(old), FootprintKind::OldPlace);
         check(
             &at(sandhill_proto::OLD_DAEMON_PATH),

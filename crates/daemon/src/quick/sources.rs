@@ -394,7 +394,7 @@ const PROXY_VARS: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http
 
 /// The proxy downloads go through: the one the environment already sets,
 /// else the system's (macOS's network settings).
-pub(crate) fn proxy() -> Option<String> {
+pub fn proxy() -> Option<String> {
     env_proxy().or_else(system_proxy)
 }
 

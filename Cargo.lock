@@ -1441,12 +1441,16 @@ dependencies = [
 name = "sandhill-link"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "sandhill-proto",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "thiserror",
  "tokio",
  "tracing",
+ "ureq",
 ]
 
 [[package]]

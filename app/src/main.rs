@@ -179,6 +179,7 @@ fn main() -> anyhow::Result<()> {
     );
 
     let _ = app_storage::paths();
+    std::thread::spawn(daemon::tidy_server_downloads);
 
     // The web view (WebKitGTK) works only on X11, so on a Wayland desktop
     // Sandhill runs through XWayland.
