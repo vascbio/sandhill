@@ -8,7 +8,10 @@ Juanjose owns Sandhill and decides what gets built. Juanjose is new to GitHub wo
 like PR and CI.
 - Talk plainly, with no jargon; explain a term when you must use one.
   Reply in the language Juanjose writes in (sometimes Chinese).
-- No builds of the Mac app unless Juanjose asks for one.
+- No builds of the Mac app unless Juanjose asks for one. A build Juanjose asks for
+  is put together in place as `app/target/release/Sandhill.app`, beside
+  the program it is made from; make no other build folders (Juanjose,
+  2026-11-21).
 - No tests or experiments that weren't asked for. When Juanjose is only asking
   or exploring, answer from what you know instead of running things.
 - Before a big change, write a plan and wait for Juanjose to approve it (Juanjose
