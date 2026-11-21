@@ -30,6 +30,7 @@ mod manage;
 mod projects;
 mod quick_tools;
 mod skills;
+mod start_analysis;
 mod trusted;
 mod usage;
 
@@ -75,6 +76,9 @@ pub(crate) enum StartMode {
 /// What Welcome's right side shows; the sidebar selects it.
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum Page {
+    /// Start an Analysis (Juanjose, 2026-11-21): what the user has, then a
+    /// guided analysis's kind, files, name and place.
+    Analysis,
     /// Explore a Table (Juanjose, 2026-11-19): dropping or choosing tables.
     Explore,
     /// R and Python environments and how to manage them.
@@ -162,10 +166,11 @@ pub(crate) struct Start {
     connectors: Option<(String, u64, Entity<connectors::ConnectorsView>)>,
     /// The page on the right (Juanjose, 2026-11-12: Projects first).
     pub(crate) page: Page,
-    /// The user picked a page, so Welcome no longer moves to Explore a Table
-    /// by itself.
+    /// The user picked a page, so Welcome no longer moves to Start an
+    /// Analysis by itself.
     page_chosen: bool,
     pub(crate) quick: quick_tools::QuickPage,
+    pub(crate) analysis: start_analysis::AnalysisSetup,
     /// General's code font list is open.
     font_menu: bool,
     /// The installed monospaced fonts, found when the list first opens.
@@ -238,6 +243,7 @@ impl Start {
             page: Page::Projects,
             page_chosen: false,
             quick: quick_tools::QuickPage::new(),
+            analysis: start_analysis::AnalysisSetup::new(window, cx),
             font_menu: false,
             mono_fonts: None,
             footprint: footprint::FootprintPage::default(),
@@ -398,8 +404,8 @@ fn fetch(machines: &mut HashMap<String, Machine>, host: String, cx: &mut Context
                 if let Ok(ping) = ping {
                     machine.home = Some(ping.home);
                 }
-                // With nothing recent on this Mac, Welcome opens on Explore a
-                // Table (Juanjose, 2026-11-19); explored tables count as recent.
+                // With nothing recent on this Mac, Welcome opens on Start an
+                // Analysis (Juanjose, 2026-11-21); explored tables count as recent.
                 let nothing_recent = host == sandhill_link::LOCAL
                     && crate::prefs::quick_sessions().is_empty()
                     && recent.as_ref().is_ok_and(|list| list.is_empty());
@@ -407,7 +413,7 @@ fn fetch(machines: &mut HashMap<String, Machine>, host: String, cx: &mut Context
                 machine.sessions = sessions.unwrap_or_default();
                 machine.terminals = terminals.unwrap_or_default();
                 if nothing_recent && !this.start.page_chosen && this.start.page == Page::Projects {
-                    this.start.page = Page::Explore;
+                    this.start.page = Page::Analysis;
                 }
                 cx.notify();
             }
@@ -471,6 +477,16 @@ impl AppWindow {
                     &p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Projects, cx))),
+            )
+            .child(
+                sidebar_row(
+                    "start-analysis",
+                    "plan",
+                    "Start an Analysis",
+                    page == Page::Analysis,
+                    &p,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Analysis, cx))),
             )
             .child(
                 sidebar_row(
@@ -718,6 +734,7 @@ impl AppWindow {
             );
         let list_height = (window.viewport_size().height - px(340.)).max(px(140.));
         let content = match page {
+            Page::Analysis => self.analysis_page(cx),
             Page::Explore => self.explore_page(cx),
             Page::Ready => self.ready_page(window, cx),
             Page::Projects => self.projects_page(list_height, cx),

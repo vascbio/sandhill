@@ -20,7 +20,7 @@ const CARD: &str = ".sandhill/quick.json";
 /// app quit before asking) are removed.
 const STALE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-fn table_path(path: &str) -> Result<PathBuf> {
+pub(super) fn table_path(path: &str) -> Result<PathBuf> {
     let path = PathBuf::from(path);
     if !path.is_absolute() {
         bail!("{} isn't a full path", path.display());
@@ -237,31 +237,11 @@ fn copy_tables(folder: &Path, tables: &[PathBuf]) -> Result<Vec<String>> {
 /// Keeps the session in `scratch` as `parent/name`: the tables copied, and
 /// its results, steps and card. Returns the new folder.
 pub fn keep(scratch: &Path, parent: &str, name: &str) -> Result<PathBuf> {
-    let name = name.trim();
-    if name.is_empty() || name.starts_with('.') || name.contains('/') || name.contains(':') {
-        bail!("Choose a folder name without / or : that doesn't start with a dot.");
-    }
-    let parent = PathBuf::from(parent);
-    if !parent.is_dir() {
-        bail!("{} isn't a folder", parent.display());
-    }
     let mut card = card(scratch)?;
     if !card.scratch {
         bail!("this session is already a folder of its own");
     }
-    let dest = parent.join(name);
-    if fs::symlink_metadata(&dest).is_ok() {
-        bail!("A folder named “{name}” is already there. Choose another name.");
-    }
-    if let Err(err) = fs::create_dir(&dest) {
-        if matches!(
-            err.kind(),
-            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
-        ) {
-            bail!("Sandhill can't write to this folder. Choose another.");
-        }
-        return Err(err).with_context(|| format!("cannot make {}", dest.display()));
-    }
+    let dest = make_named(parent, name)?;
     let copied = (|| {
         for entry in fs::read_dir(scratch)?.flatten() {
             let from = entry.path();
@@ -288,6 +268,33 @@ pub fn keep(scratch: &Path, parent: &str, name: &str) -> Result<PathBuf> {
     }
     card.kept = Some(dest.to_string_lossy().into_owned());
     save_card(scratch, &card)?;
+    Ok(dest)
+}
+
+/// Makes the folder `parent/name` that the user named: a plain name, in a
+/// folder Sandhill can write to, not one already there.
+pub(super) fn make_named(parent: &str, name: &str) -> Result<PathBuf> {
+    let name = name.trim();
+    if name.is_empty() || name.starts_with('.') || name.contains('/') || name.contains(':') {
+        bail!("Choose a folder name without / or : that doesn't start with a dot.");
+    }
+    let parent = PathBuf::from(parent);
+    if !parent.is_dir() {
+        bail!("{} isn't a folder", parent.display());
+    }
+    let dest = parent.join(name);
+    if fs::symlink_metadata(&dest).is_ok() {
+        bail!("A folder named “{name}” is already there. Choose another name.");
+    }
+    if let Err(err) = fs::create_dir(&dest) {
+        if matches!(
+            err.kind(),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+        ) {
+            bail!("Sandhill can't write to this folder. Choose another.");
+        }
+        return Err(err).with_context(|| format!("cannot make {}", dest.display()));
+    }
     Ok(dest)
 }
 

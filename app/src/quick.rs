@@ -22,6 +22,7 @@ use crate::view::quick_archive::{ArchivePicker, TABLE_TYPES};
 use crate::workbench::{Session, Workbench};
 
 pub(crate) mod differential;
+pub(crate) mod guided;
 
 /// A fact on the card that can be opened to change it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +73,8 @@ pub(crate) struct Inputs {
     pub lfc: Entity<InputState>,
     /// The kept folder's name.
     pub keep_name: Entity<InputState>,
+    /// Why a sample is left out of a guided analysis.
+    pub reason: Entity<InputState>,
 }
 
 /// Why the user is asked to keep the session.
@@ -137,6 +140,14 @@ pub(crate) struct Quick {
     pub ai_ready: bool,
     pub archive_picker: Option<ArchivePicker>,
     pub pending_counts: Option<QuickArchiveCounts>,
+    /// The project's guided analysis (`quick::guided`), when it has one.
+    pub analysis: Option<sandhill_proto::GuidedAnalysis>,
+    /// The step open in the Guide; else the first not done.
+    pub step_open: Option<sandhill_proto::GuidedStepId>,
+    /// The report last written.
+    pub report: Option<sandhill_proto::GuidedReportWritten>,
+    /// A sample chosen to leave out, waiting for its reason.
+    pub leaving_out: Option<String>,
 }
 
 pub(crate) fn is_table(name: &str) -> bool {
@@ -733,6 +744,7 @@ impl Workbench {
                 padj: field("0.05", window, cx),
                 lfc: field("1", window, cx),
                 keep_name: field("Folder name", window, cx),
+                reason: field("Why, for the report", window, cx),
             };
             for field in [&inputs.formula, &inputs.reduced] {
                 cx.subscribe_in(field, window, |_, _, event: &InputEvent, _, cx| {
@@ -770,6 +782,7 @@ impl Workbench {
                 }
             }
         }
+        self.guided_read(cx);
         let read = daemon.call::<QuickCard>(Call::QuickCard { project });
         let generation = self.generation;
         cx.spawn(async move |this, cx| {
@@ -841,6 +854,14 @@ impl Workbench {
             sizes: false,
             marks: false,
         });
+        // A guided analysis keeps its inputs in `data/`.
+        let data = guided::has_record(&project).then(|| {
+            daemon.call::<Vec<DirEntry>>(Call::ListDir {
+                path: format!("{project}/data"),
+                sizes: false,
+                marks: false,
+            })
+        });
         let results =
             (!only_new && known.iter().any(|t| t.file.starts_with("results/"))).then(|| {
                 daemon.call::<Vec<DirEntry>>(Call::ListDir {
@@ -854,21 +875,29 @@ impl Workbench {
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut problems = Vec::new();
-            let files: Vec<String> = match listed.await {
-                Ok(entries) => {
-                    let mut files: Vec<String> = entries
-                        .into_iter()
-                        .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
-                        .map(|e| e.name)
-                        .collect();
-                    files.sort();
-                    files
-                }
+            let mut files: Vec<String> = match listed.await {
+                Ok(entries) => entries
+                    .into_iter()
+                    .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
+                    .map(|e| e.name)
+                    .collect(),
                 Err(err) => {
                     problems.push(format!("The session folder can't be read: {err:#}"));
                     Vec::new()
                 }
             };
+            if let Some(data) = data {
+                match data.await {
+                    Ok(entries) => files.extend(
+                        entries
+                            .into_iter()
+                            .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
+                            .map(|e| format!("data/{}", e.name)),
+                    ),
+                    Err(err) => problems.push(format!("The data folder can't be read: {err:#}")),
+                }
+            }
+            files.sort();
             let saved: Vec<String> = if let Some(results) = results {
                 match results.await {
                     Ok(entries) => entries

@@ -8,9 +8,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GeneIds, Known, QuickColumn, QuickDeBatch, QuickDifferentialInfo, QuickDifferentialTable,
-    QuickPlot, QuickPlotBatch, QuickRequest, QuickResult, QuickSettings, QuickTable,
-    QuickTableKind, QuickValues, hex,
+    GeneIds, GuidedCheck, GuidedOutcome, Known, QuickColumn, QuickDeBatch, QuickDifferentialInfo,
+    QuickDifferentialTable, QuickPlot, QuickPlotBatch, QuickRequest, QuickResult, QuickSettings,
+    QuickTable, QuickTableKind, QuickValues, hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -229,6 +229,39 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 output: output.clone(),
             }
         }
+        QuickRequest::Quality { table, .. } => {
+            if !r_name(table) {
+                bail!("Choose a counts table.");
+            }
+            request.clone()
+        }
+        QuickRequest::Enrich { table, settings } => {
+            if !r_name(table) {
+                bail!("Choose a differential expression results table.");
+            }
+            if settings.up == settings.down
+                || [&settings.up, &settings.down]
+                    .into_iter()
+                    .any(|name| !r_name(name) || name == table)
+            {
+                bail!("Choose a different name for each new table.");
+            }
+            if sandhill_proto::symbols_package(&settings.organism).is_none() {
+                bail!("Pathways are available for human and mouse genes only.");
+            }
+            if settings.directory != "results" {
+                bail!("Pathway tables must be saved in the results folder.");
+            }
+            for name in [&settings.up, &settings.down] {
+                inside(folder, &format!("results/{name}.csv"))?;
+            }
+            let mut settings = settings.clone();
+            settings.directory = full(&settings.directory)?;
+            QuickRequest::Enrich {
+                table: table.clone(),
+                settings,
+            }
+        }
     })
 }
 
@@ -438,6 +471,23 @@ pub fn result(request: &QuickRequest, reply: Value) -> Result<QuickResult> {
         QuickRequest::Symbols { ids, .. } => {
             result.sentence = symbols_sentence(*ids, &result.facts);
         }
+        QuickRequest::Quality { .. } => {
+            let checks: Vec<GuidedCheck> = serde_json::from_value(result.facts["checks"].clone())
+                .context("the quality checks can't be read")?;
+            result.sentence = Some(quality_sentence(&checks));
+        }
+        QuickRequest::Enrich { settings, .. } => {
+            let tables: Vec<RawTable> = serde_json::from_value(reply["tables"].clone())
+                .context("the pathway tables can't be read")?;
+            for raw in tables {
+                if raw.name != settings.up && raw.name != settings.down {
+                    bail!("The template returned an unexpected table.");
+                }
+                let file = format!("{}/{}.csv", settings.directory, raw.name);
+                result.tables.push(raw.recognized(file, None));
+            }
+            result.sentence = enrich_sentence(&result.facts);
+        }
     }
     Ok(result)
 }
@@ -476,6 +526,35 @@ fn symbols_sentence(ids: GeneIds, facts: &Value) -> Option<String> {
     Some(sentence)
 }
 
+/// "No warnings.", else "2 warnings: " and the warnings' own sentences.
+fn quality_sentence(checks: &[GuidedCheck]) -> String {
+    let warnings: Vec<&str> = checks
+        .iter()
+        .filter(|check| check.outcome != GuidedOutcome::Pass)
+        .map(|check| check.text.as_str())
+        .collect();
+    match warnings.as_slice() {
+        [] => "No warnings.".into(),
+        [one] => format!("1 warning: {one}"),
+        all => format!("{} warnings: {}", all.len(), all.join(" ")),
+    }
+}
+
+/// "12 terms for the genes higher and 4 for those lower, from 15,310 genes
+/// tested."
+fn enrich_sentence(facts: &Value) -> Option<String> {
+    let up = number(facts, "up")?;
+    let down = number(facts, "down")?;
+    let tested = number(facts, "tested")?;
+    let terms = if up == 1 { "term" } else { "terms" };
+    Some(format!(
+        "{} {terms} for the genes higher and {} for those lower, from {} genes tested.",
+        thousands(up),
+        thousands(down),
+        thousands(tested)
+    ))
+}
+
 /// Adds a run to the session's `steps.R`, which with `.sandhill/quick.R`
 /// repeats the session in plain R.
 pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
@@ -485,14 +564,11 @@ pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
             | QuickRequest::Pairs { .. }
             | QuickRequest::Factors { .. }
             | QuickRequest::DeCoefficients { .. }
+            | QuickRequest::Quality { .. }
     ) {
         return Ok(());
     }
-    let templates = folder.join(".sandhill/quick.R");
-    if std::fs::read_to_string(&templates).ok().as_deref() != Some(SCRIPT) {
-        std::fs::create_dir_all(folder.join(".sandhill"))?;
-        std::fs::write(&templates, SCRIPT)?;
-    }
+    write_templates(folder)?;
     let steps = folder.join("steps.R");
     let new = !steps.exists();
     let mut file = OpenOptions::new()
@@ -506,12 +582,28 @@ pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
             "# What Sandhill ran in this folder, in order. Run it in R from this folder\n# to repeat the session; it needs the packages for exploring tables.\nsource(\".sandhill/quick.R\")\n"
         )?;
     }
-    writeln!(
-        file,
+    writeln!(file, "{}", recorded_line(request)?)?;
+    Ok(())
+}
+
+/// Writes `.sandhill/quick.R`, which `steps.R` and the guided report
+/// source, unless this version is already there.
+pub fn write_templates(folder: &Path) -> Result<()> {
+    let templates = folder.join(".sandhill/quick.R");
+    if std::fs::read_to_string(&templates).ok().as_deref() != Some(SCRIPT) {
+        std::fs::create_dir_all(folder.join(".sandhill"))?;
+        std::fs::write(&templates, SCRIPT)?;
+    }
+    Ok(())
+}
+
+/// The plain R line that runs `request` once `.sandhill/quick.R` is
+/// sourced, as `steps.R` records it.
+pub fn recorded_line(request: &QuickRequest) -> Result<String> {
+    Ok(format!(
         "sandhill_quick(jsonlite::fromJSON({}, simplifyVector = FALSE))",
         r_single(&serde_json::to_string(request)?)
-    )?;
-    Ok(())
+    ))
 }
 
 /// 12345 as "12,345".
@@ -556,7 +648,7 @@ fn names(facts: &Value, key: &str, most: usize) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn listed(items: &[String]) -> String {
+pub(super) fn listed(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -702,7 +794,7 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sandhill_proto::{QuickComparison, QuickCutoffs};
+    use sandhill_proto::{QuickComparison, QuickCutoffs, QuickEnrichSettings};
     use serde_json::json;
 
     #[test]
@@ -766,5 +858,131 @@ mod tests {
         assert_eq!(fold(1.0), "2-fold");
         assert_eq!(fold(0.585), "1.5-fold");
         assert_eq!(thousands(1234567), "1,234,567");
+    }
+
+    fn enrich(up: &str, down: &str, organism: &str, directory: &str) -> QuickRequest {
+        QuickRequest::Enrich {
+            table: "de".into(),
+            settings: Box::new(QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: GeneIds::Ensembl,
+                organism: organism.into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                cutoffs: QuickCutoffs::default(),
+                up: up.into(),
+                down: down.into(),
+                directory: directory.into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn pathway_tables_go_in_the_results_folder() {
+        let folder = Path::new("/tmp/session");
+        let QuickRequest::Enrich { settings, .. } =
+            resolve(folder, &enrich("go_up", "go_down", "human", "results")).unwrap()
+        else {
+            panic!("still an enrichment");
+        };
+        assert_eq!(settings.directory, "/tmp/session/results");
+        for refused in [
+            enrich("go_up", "go_down", "human", "elsewhere"),
+            enrich("go_up", "go_up", "human", "results"),
+            enrich("de", "go_down", "human", "results"),
+            enrich("go up", "go_down", "human", "results"),
+            enrich("go_up", "go_down", "zebrafish", "results"),
+        ] {
+            assert!(resolve(folder, &refused).is_err(), "{refused:?}");
+        }
+    }
+
+    /// A column as the template describes it.
+    fn described(name: &str, kind: &str, distinct: u64, patterns: Value) -> Value {
+        json!({"name": name, "kind": kind, "missing": 0, "distinct": distinct,
+            "examples": [], "whole": kind == "number", "patterns": patterns})
+    }
+
+    /// enrichGO's columns, with `rows` terms.
+    fn go_table(name: &str, rows: u64) -> Value {
+        let text = |n: &str, patterns: Value| described(n, "text", rows, patterns);
+        let number = |n: &str| described(n, "number", rows, json!({}));
+        json!({"name": name, "rows": rows, "columns": [
+            text("ONTOLOGY", json!({"symbol": rows})),
+            text("ID", json!({"go": rows})),
+            text("Description", json!({})),
+            text("GeneRatio", json!({"ratio": rows})),
+            text("BgRatio", json!({"ratio": rows})),
+            number("RichFactor"), number("FoldEnrichment"), number("zScore"),
+            number("pvalue"), number("p.adjust"), number("qvalue"),
+            text("geneID", json!({"gene_lists": rows})),
+            number("Count"),
+        ]})
+    }
+
+    #[test]
+    fn pathway_tables_are_recognised_as_enrichment_and_recorded() {
+        let request = enrich("go_up", "go_down", "human", "results");
+        let reply = json!({
+            "tables": [go_table("go_up", 12), go_table("go_down", 0)],
+            "facts": {"up": 12, "down": 0, "tested": 15310, "up_genes": 40, "down_genes": 3}
+        });
+        let result = result(&request, reply).unwrap();
+        assert_eq!(
+            result.sentence.as_deref(),
+            Some("12 terms for the genes higher and 0 for those lower, from 15,310 genes tested.")
+        );
+        let [up, down] = result.tables.as_slice() else {
+            panic!("two tables: {:?}", result.tables);
+        };
+        assert_eq!(up.file, "results/go_up.csv");
+        assert_eq!(down.file, "results/go_down.csv");
+        for table in [up, down] {
+            let found = &table.recognition;
+            assert_eq!(found.kind, QuickTableKind::Enrichment, "{}", table.name);
+            assert_eq!(found.tool.as_deref(), Some("clusterProfiler"));
+            assert_eq!(found.term.as_deref(), Some("Description"));
+            assert_eq!(found.padj.as_deref(), Some("p.adjust"));
+            assert_eq!(found.count.as_deref(), Some("Count"));
+            assert_eq!(found.ratio.as_deref(), Some("GeneRatio"));
+        }
+        let stray = json!({"tables": [go_table("other", 1)], "facts": {}});
+        assert!(super::result(&request, stray).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        record_step(dir.path(), &request).unwrap();
+        let steps = std::fs::read_to_string(dir.path().join("steps.R")).unwrap();
+        assert!(steps.contains(r#""action":"enrich""#), "{steps}");
+        assert!(steps.contains(r#""directory":"results""#), "{steps}");
+    }
+
+    #[test]
+    fn quality_says_its_warnings_and_is_not_recorded() {
+        let request = QuickRequest::Quality {
+            table: "counts".into(),
+            settings: Box::default(),
+        };
+        assert!(resolve(Path::new("/tmp/s"), &request).is_ok());
+        let passed = json!({"facts": {"checks": [
+            {"outcome": "pass", "text": "Library sizes are similar: 21.0 to 26.4 million reads."},
+            {"outcome": "pass", "text": "Each sample is most like its own group."}]}});
+        assert_eq!(
+            result(&request, passed).unwrap().sentence.as_deref(),
+            Some("No warnings.")
+        );
+        let warned = json!({"facts": {"checks": [
+            {"outcome": "warning", "text": "trt_2's library is small: 9.8 million reads, against a median of 23.1 million."},
+            {"outcome": "warning", "text": "trt_2 is more like the control samples than the other treated samples."}]}});
+        assert_eq!(
+            result(&request, warned).unwrap().sentence.as_deref(),
+            Some(
+                "2 warnings: trt_2's library is small: 9.8 million reads, against a median of 23.1 million. trt_2 is more like the control samples than the other treated samples."
+            )
+        );
+        assert!(result(&request, json!({"facts": {}})).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        record_step(dir.path(), &request).unwrap();
+        assert!(!dir.path().join("steps.R").exists());
     }
 }

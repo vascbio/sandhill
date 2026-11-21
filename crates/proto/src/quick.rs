@@ -1096,6 +1096,27 @@ pub enum QuickRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
+    /// The quality checks of a counts `table` over `settings.samples` and
+    /// `settings.groups`: a library smaller than a third of the median, and
+    /// a sample more like another group than its own (mean correlation of
+    /// log2 counts per million over the 500 most variable genes). Returns
+    /// `facts.checks`: `[{outcome, text}]` as [`crate::GuidedCheck`]s,
+    /// `facts.libraries`: `[{sample, millions}]` and `facts.methods`, a
+    /// methods sentence for the report. Writes nothing.
+    Quality {
+        table: String,
+        settings: Box<QuickSettings>,
+    },
+    /// Gene Ontology over-representation of a differential expression
+    /// results `table` (see [`crate::QuickEnrichSettings`]). Writes
+    /// `results/<up>.csv` and `results/<down>.csv`, assigns both R
+    /// variables, and returns them in [`QuickResult::tables`] with
+    /// `facts.up`, `facts.down` (terms found), `facts.tested` (genes) and
+    /// `facts.methods`, a methods sentence for the report.
+    Enrich {
+        table: String,
+        settings: Box<crate::QuickEnrichSettings>,
+    },
 }
 
 /// The organism package that has gene symbols for `organism`.
@@ -1134,4 +1155,7 @@ pub struct QuickResult {
     pub coefficients: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub differential: Vec<QuickDifferentialTable>,
+    /// Tables the run made, recognised: [`QuickRequest::Enrich`]'s.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<QuickTable>,
 }

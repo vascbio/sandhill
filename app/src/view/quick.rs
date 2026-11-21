@@ -9,6 +9,7 @@ use super::*;
 use crate::quick::{self, Edit, Item};
 
 mod differential;
+mod guided;
 
 /// The width of a fact's name on the card.
 const FACT_LABEL: f32 = 92.;
@@ -31,6 +32,10 @@ impl Workbench {
         let Some(q) = &self.quick else {
             return div().into_any_element();
         };
+        // A project made by Start an Analysis shows its steps instead.
+        if q.analysis.is_some() {
+            return self.render_guided(cx);
+        }
         let ready = q.loaded_in.is_some() && q.busy.is_none();
         let actions = h_flex()
             .flex_wrap()
@@ -182,6 +187,13 @@ impl Workbench {
                             .child(self.render_find_changed_genes(&table, cx))
                     },
                 )
+                .when(
+                    table.kind.usable() == Some(&QuickTableKind::Results),
+                    |body| {
+                        body.child(heading("Find Enriched Pathways", &p))
+                            .child(self.render_find_pathways(&table, cx))
+                    },
+                )
                 .child(heading("Make Plots", &p))
                 .child(self.render_quick_make(&table, cx));
             if let Some(sentence) = &q.sentence {
@@ -200,6 +212,38 @@ impl Workbench {
             .overflow_y_scroll()
             .text_size(px(look::small()))
             .child(body)
+            .into_any_element()
+    }
+
+    /// Gene Ontology terms of a results table's changed genes, up and down
+    /// apart, with what it still needs (Juanjose, 2026-11-21).
+    fn render_find_pathways(
+        &self,
+        table: &sandhill_proto::QuickCardTable,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = *Palette::get(cx);
+        let Some(q) = &self.quick else {
+            return div().into_any_element();
+        };
+        let taken: Vec<String> = q.card.tables.iter().map(|t| t.name.clone()).collect();
+        let blocked = crate::quick::guided::enrich_request(&q.card, table, &taken).err();
+        let busy = q.busy.is_some() || q.loaded_in.is_none();
+        v_flex()
+            .gap(px(look::GAP_4))
+            .child(div().text_color(p.muted).child(
+                "Gene Ontology terms shared by more of the changed genes than chance would give, for the genes higher and lower apart, with every tested gene as the background.",
+            ))
+            .children(blocked.map(|message| div().text_color(p.warn).child(message)))
+            .child(
+                h_flex().child(
+                    Button::new("quick-enrich")
+                        .small()
+                        .label("Find Enriched Pathways")
+                        .disabled(busy || blocked.is_some())
+                        .on_click(cx.listener(|this, _, _, cx| this.quick_enrich(cx))),
+                ),
+            )
             .into_any_element()
     }
 

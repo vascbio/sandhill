@@ -402,6 +402,19 @@ impl Daemon {
                 project,
                 request,
             } => self.quick_run(session, project, request).await?,
+            Call::GuidedCreate {
+                kind,
+                parent,
+                name,
+                counts,
+                sheet,
+            } => {
+                self.guided_create(kind, parent, name, counts, sheet)
+                    .await?
+            }
+            Call::GuidedRead { project } => self.guided_read(project).await?,
+            Call::GuidedSave { project, analysis } => self.guided_save(project, analysis).await?,
+            Call::GuidedReport { project, render } => self.guided_report(project, render).await?,
             Call::StartSession {
                 kernel,
                 cwd,

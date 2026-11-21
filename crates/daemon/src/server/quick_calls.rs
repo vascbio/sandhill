@@ -5,13 +5,14 @@
 use std::time::Duration;
 
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, EnvAction, EnvMode, InstalledKey, NewRuntime, OwnSetup, PackageChange,
-    QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling, QuickRequest,
+    EVENT_RUN_FINISHED, EnvAction, EnvMode, GuidedAnalysis, GuidedKind, InstalledKey, NewRuntime,
+    OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling,
+    QuickRequest,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
-use crate::quick::{archive, folder, install, own, python, record, run, setup};
+use crate::quick::{archive, folder, guided, install, own, python, record, run, setup};
 use crate::quick::{env_actions, env_updates, environments, package_search};
 use crate::terminal::Launch;
 
@@ -737,5 +738,104 @@ impl Daemon {
         })
         .await?;
         Ok(serde_json::to_value(result)?)
+    }
+
+    /// Makes a guided analysis's folder and trusts it alone, as a kept
+    /// Explore session is.
+    pub(super) async fn guided_create(
+        &self,
+        kind: GuidedKind,
+        parent: String,
+        name: String,
+        counts: String,
+        sheet: Option<String>,
+    ) -> Result<Value> {
+        let journal = self.journal.clone();
+        let made = blocking(move || {
+            let made = guided::create(kind, &parent, &name, &counts, sheet.as_deref())?;
+            projects::trust::trust(&journal, &made.to_string_lossy())?;
+            Ok(made)
+        })
+        .await?;
+        Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    pub(super) async fn guided_read(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || guided::read(&root)).await?,
+        )?)
+    }
+
+    pub(super) async fn guided_save(
+        &self,
+        project: String,
+        analysis: GuidedAnalysis,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        blocking(move || guided::save(&root, analysis)).await?;
+        Ok(Value::Null)
+    }
+
+    /// Writes the report, and with `render` makes its page with Quarto in
+    /// the R the project's steps ran in.
+    pub(super) async fn guided_report(&self, project: String, render: bool) -> Result<Value> {
+        let project = projects::normalize(&project)?;
+        let root = PathBuf::from(&project);
+        if render {
+            // Rendering runs the report's R code.
+            self.trusted(vec![root.clone()], "render the report")
+                .await?;
+        }
+        let mut written = blocking({
+            let root = root.clone();
+            move || guided::write_report(&root)
+        })
+        .await?;
+        if !render {
+            return Ok(serde_json::to_value(written)?);
+        }
+        // The project's R kernel, else the R session the steps ran in.
+        let session_kernel = self
+            .journal
+            .sessions()?
+            .into_iter()
+            .filter(|s| {
+                s.ended_ms.is_none()
+                    && s.project.as_deref() == Some(project.as_str())
+                    && s.language.eq_ignore_ascii_case("r")
+            })
+            .max_by_key(|s| s.created_ms)
+            .map(|s| s.kernel);
+        let own = self.own_folder();
+        let (quarto, env) = blocking({
+            let root = root.clone();
+            move || {
+                let search = crate::kernelspecs::Search::from_env()
+                    .in_project(Some(&root))
+                    .in_own(own.clone());
+                let r = projects::setup_scoped(&root, own)
+                    .r
+                    .or(session_kernel)
+                    .and_then(|name| crate::kernelspecs::find(&search, &name))
+                    .and_then(|spec| crate::irkernel::spec_r(&spec.kernelspec, &search));
+                Ok((
+                    crate::preview::find_quarto(&search),
+                    guided::render_env(&root, r.as_deref()),
+                ))
+            }
+        })
+        .await?;
+        let Some(quarto) = quarto else {
+            bail!("{}", guided::no_quarto(&written.file));
+        };
+        let html = guided::render(&root, &written.file, &quarto, env).await?;
+        blocking({
+            let html = html.clone();
+            move || guided::mark_rendered(&root, &html)
+        })
+        .await?;
+        written.rendered = Some(html);
+        Ok(serde_json::to_value(written)?)
     }
 }

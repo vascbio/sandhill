@@ -1064,6 +1064,137 @@ sandhill_quick <- local({
                 legend = "right")
   }
 
+  # The quality step's checks (docs/design/guided-analysis-plan.md, 3.3),
+  # each a warning, never a stop.
+  quality_checks <- function(request) {
+    s <- request$settings
+    samples <- strings(s$samples)
+    if (length(samples) < 2L || anyDuplicated(samples)) fail("Choose at least two different samples.")
+    tab <- get_table(request$table)
+    for (sample in samples) column(tab, sample, "samples", numeric = TRUE)
+    x <- as.matrix(tab[samples])
+    if (!nrow(x)) fail("The table has no genes.")
+    if (any(!is.finite(x) | x < 0 | x != trunc(x))) {
+      fail("The quality check needs raw counts: nonnegative whole numbers with no missing values.")
+    }
+    totals <- colSums(x)
+    if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
+    millions <- unname(totals) / 1e6
+    reads <- function(m) if (m >= 0.1) sprintf("%.1f", m) else format(signif(m, 2L), scientific = FALSE)
+    middle <- stats::median(millions)
+    checks <- list()
+    add <- function(outcome, text) checks[[length(checks) + 1L]] <<- list(outcome = outcome, text = text)
+    small <- which(millions < middle / 3)
+    for (i in small) {
+      add("warning", paste0(samples[i], "'s library is small: ", reads(millions[i]),
+                            " million reads, against a median of ", reads(middle), " million."))
+    }
+    if (!length(small)) {
+      add("pass", paste0("Library sizes are similar: ", reads(min(millions)), " to ",
+                         reads(max(millions)), " million reads."))
+    }
+
+    # The same 500 genes as the PCA plot: the most variable log2 counts per
+    # million over every sample.
+    groups <- if (length(s$groups)) pair_side(s$groups, 2L)[match(samples, pair_side(s$groups, 1L))] else
+      rep(NA_character_, length(samples))
+    sizes <- table(groups)
+    compared <- which(!is.na(groups) & groups %in% names(sizes)[sizes >= 2L])
+    logged <- log2(sweep(x, 2L, totals / 1e6, "/") + 1)
+    variance <- row_variances(logged)
+    top <- utils::head(order(variance, decreasing = TRUE), 500L)
+    top <- top[variance[top] > 0]
+    if (length(unique(groups[compared])) >= 2L && length(top) >= 2L) {
+      r <- suppressWarnings(stats::cor(logged[top, , drop = FALSE]))
+      warned <- FALSE
+      for (i in compared) {
+        own <- setdiff(compared[groups[compared] == groups[i]], i)
+        others <- setdiff(unique(groups[compared]), groups[i])
+        near <- vapply(others, function(g) mean(r[i, compared[groups[compared] == g]], na.rm = TRUE), numeric(1))
+        near[!is.finite(near)] <- -Inf
+        alike <- mean(r[i, own], na.rm = TRUE)
+        if (is.finite(alike) && max(near) > alike) {
+          add("warning", paste0(samples[i], " is more like the ", others[which.max(near)],
+                                " samples than the other ", groups[i], " samples."))
+          warned <- TRUE
+        }
+      }
+      if (!warned) add("pass", "Each sample is most like its own group.")
+    }
+    libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
+    methods <- paste0("Library sizes are the sums of each sample's raw counts. Samples were compared by the ",
+                      "Pearson correlation of log2 counts per million (+1) over the ", length(top),
+                      " most variable genes.")
+    list(facts = list(checks = I(checks), libraries = I(libraries), methods = methods))
+  }
+
+  # The columns enrichGO gives, for a direction with no genes or no terms.
+  no_terms <- function() {
+    data.frame(ONTOLOGY = character(), ID = character(), Description = character(),
+               GeneRatio = character(), BgRatio = character(), RichFactor = numeric(),
+               FoldEnrichment = numeric(), zScore = numeric(), pvalue = numeric(),
+               p.adjust = numeric(), qvalue = numeric(), geneID = character(), Count = integer(),
+               check.names = FALSE, stringsAsFactors = FALSE)
+  }
+
+  # Gene Ontology over-representation of a results table's genes higher and
+  # lower, tested apart, against every gene tested.
+  enrich_go <- function(request) {
+    s <- request$settings
+    org <- switch(s$organism, human = "org.Hs.eg.db", mouse = "org.Mm.eg.db",
+                  fail("Pathways are available for human and mouse genes only."))
+    key_type <- switch(s$ids, ensembl = "ENSEMBL", entrez = "ENTREZID", symbol = "SYMBOL",
+                       fail("Choose whether the gene IDs are Ensembl, Entrez or gene symbols."))
+    need_packages(c("clusterProfiler", org))
+    tab <- get_table(request$table)
+    ids <- trimws(as.character(column(tab, s$gene, "gene IDs")))
+    if (key_type == "ENSEMBL") ids <- sub("\\.[0-9]+$", "", ids)
+    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
+    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
+    lfc <- if (is.null(s$cutoffs$lfc)) 1 else s$cutoffs$lfc
+    if (lfc < 0 || p_cutoff < 0 || p_cutoff > 1) fail("Choose a nonnegative fold change and an adjusted p-value between 0 and 1.")
+    tested <- !is.na(padj) & !is.na(ids) & nzchar(ids)
+    universe <- unique(ids[tested])
+    if (!length(universe)) fail("No genes have an adjusted p-value.")
+    significant <- tested & padj < p_cutoff & is.finite(fc)
+    # Counted as the volcano plot counts them, so the numbers agree.
+    up_genes <- unique(ids[significant & fc >= lfc])
+    down_genes <- unique(ids[significant & fc <= -lfc & fc < lfc])
+    db <- getExportedValue(org, org)
+    terms <- function(genes) {
+      found <- if (length(genes)) {
+        suppressMessages(clusterProfiler::enrichGO(genes, OrgDb = db, keyType = key_type, ont = "ALL",
+                                                   pvalueCutoff = 0.05, pAdjustMethod = "BH",
+                                                   universe = universe, qvalueCutoff = 0.2,
+                                                   readable = key_type != "SYMBOL"))
+      }
+      out <- if (!is.null(found)) as.data.frame(found)
+      if (is.null(out) || !ncol(out)) out <- no_terms()
+      rownames(out) <- NULL
+      out
+    }
+    up <- terms(up_genes)
+    down <- terms(down_genes)
+    if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
+    save <- function(name, out) {
+      tryCatch(utils::write.csv(out, file.path(s$directory, paste0(name, ".csv")), row.names = FALSE, na = ""),
+               error = function(e) fail("Could not write the pathway table to the results folder."))
+      describe_table(name, out)
+    }
+    versions <- paste(vapply(c("clusterProfiler", org), function(pkg) paste(pkg, utils::packageVersion(pkg)), character(1)),
+                      collapse = ", ")
+    methods <- paste0("Gene Ontology over-representation (biological process, cellular component and molecular ",
+                      "function) with clusterProfiler's enrichGO: the ", length(up_genes), " genes higher and the ",
+                      length(down_genes), " genes lower (adjusted p below ", p_cutoff, ", log2 fold change at least ",
+                      lfc, " either way) were tested apart against the ", length(universe), " genes tested; ",
+                      "terms with a Benjamini-Hochberg adjusted p below 0.05 and a q-value below 0.2 were kept. R ",
+                      getRversion(), "; ", versions, ".")
+    list(tables = I(list(save(s$up, up), save(s$down, down))),
+         facts = list(up = nrow(up), down = nrow(down), tested = length(universe),
+                      up_genes = length(up_genes), down_genes = length(down_genes), methods = methods))
+  }
+
   workbook_names <- function(nms) {
     used <- character()
     for (i in seq_along(nms)) {
@@ -1099,6 +1230,8 @@ sandhill_quick <- local({
       return(list(coefficients = I(colnames(model$m)[attr(model$m, "assign") != 0L])))
     }
     if (request$action == "differential") return(differential(request))
+    if (request$action == "quality") return(quality_checks(request))
+    if (request$action == "enrich") return(enrich_go(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))

@@ -13,6 +13,7 @@ pub mod client;
 mod connectors;
 mod files;
 mod git;
+mod guided;
 mod h5ad;
 mod install;
 mod packages;
@@ -28,6 +29,7 @@ mod usage;
 pub use connectors::*;
 pub use files::*;
 pub use git::*;
+pub use guided::*;
 pub use h5ad::*;
 pub use install::*;
 pub use packages::*;
@@ -1215,6 +1217,37 @@ pub enum Call {
         session: String,
         project: String,
         request: QuickRequest,
+    },
+    /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
+    /// the folder `parent/name` with `data/` (copies of `counts` and the
+    /// optional `sheet`, both absolute paths), `results/`, an Explore card
+    /// and `.sandhill/analysis.json`, and trusts it. Refuses a name already
+    /// taken or a folder it can't write. Returns the new folder's path.
+    GuidedCreate {
+        kind: GuidedKind,
+        parent: String,
+        name: String,
+        counts: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sheet: Option<String>,
+    },
+    /// The project's guided analysis. Returns [`GuidedAnalysis`].
+    GuidedRead {
+        project: String,
+    },
+    /// Saves the project's guided analysis. The name, the inputs and the
+    /// report's file and hash stay as stored, so a record read before
+    /// [`Call::GuidedReport`] can't undo what it wrote.
+    GuidedSave {
+        project: String,
+        analysis: GuidedAnalysis,
+    },
+    /// Writes `report.qmd` from the analysis (a new `report-N.qmd` when the
+    /// user changed it), and with `render` also its HTML with Quarto.
+    /// Returns [`GuidedReportWritten`].
+    GuidedReport {
+        project: String,
+        render: bool,
     },
     /// Passes an Explore AI tool to the Explore window for this session.
     QuickAgent {

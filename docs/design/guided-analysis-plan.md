@@ -6,6 +6,10 @@ the Guide in the Variables, Help, Packages and Kernels group. Mockup:
 `docs/design/ui/guided-layout.html` (light and dark images beside it).
 Phase 1 built on 2026-11-21: Explore a Table opens in the main window's
 guided layout, and the Explore window and its layout model are gone.
+Phase 2 built on 2026-11-21: Start an Analysis for bulk RNA-seq from a
+count table, Find Enriched Pathways in Explore a Table, and the report.
+"Your samples" became the Guide's first step instead of a set-up step in
+Welcome (3.2 says why); Juanjose still reads the step texts before it ships.
 
 ## Why
 
@@ -119,38 +123,32 @@ R and Python. Start an Analysis asks **"What do you have?"**:
 Welcome opens on Start an Analysis when nothing is recent (after the
 first-run question about R and Python), instead of Explore a Table.
 
-### 3.2 Set-up, four short steps in Welcome
+### 3.2 Set-up, three short steps in Welcome
+(Changed while building, 2026-11-21: "Your samples" moved from Welcome to
+the Guide's first step. Recognising the count table and making groups need
+the table loaded in R, which the analysis's own session does once its
+folder is open, and the Guide already has the sample factors that Find
+Changed Genes uses.)
 1. **Kind of experiment.** Bulk RNA-seq: "gene expression across
    samples, starting from a count table". (Single-cell RNA-seq joins in
    phase 3.)
-2. **Your files.** Drop or choose the count table, and a sample sheet if
-   there is one (CSV, TSV, TXT, Excel, gzipped or not, as Explore opens
-   them). Recognition (`recognise.rs`) says what it found in one line:
-   "21,507 genes × 6 samples, raw counts, human Ensembl IDs". It stops,
-   with the reason and what to do, when the values aren't whole numbers
-   ("These look normalized. Finding changed genes needs the raw counts:
-   ask your core facility for them."), with Explore It Instead.
-3. **Your samples.** The sample factors, as Find Changed Genes takes them:
-   read from the sample sheet, or groups made by dragging sample chips.
-   The first level of each factor is the reference and can be moved.
-   Checked at once, in plain words:
-   - each group has at least two samples, else Continue waits ("Each
-     group needs at least 2 samples to find changed genes");
-   - a batch that is the same as the groups is a warning ("Every control
-     is in batch 1, so batch and group can't be told apart").
-4. **Name and place.** The analysis name ("Treated vs control") and its
+2. **Your files.** Choose the count table, and a sample sheet if there is
+   one (CSV, TSV, TXT, Excel, gzipped or not, as Explore opens them).
+3. **Name and place.** The analysis name ("Treated vs control") and its
    folder, next to the count table at first; Change… opens the system's
    folder window. A name already taken, or a folder Sandhill can't write
-   to, says so and Create waits.
+   to, says so.
 
 Create makes the folder:
 - `data/`: copies of the count table and sample sheet;
 - `results/`: what the steps write;
-- `report.qmd`: the report (3.5);
-- `.sandhill/analysis.json`: the analysis (3.4).
+- `report.qmd`: the report (3.5), written when asked for;
+- `.sandhill/analysis.json`: the analysis (3.4);
+- `.sandhill/quick.json`: the Explore card, so the folder opens in the
+  guided layout and its tables load as Explore loads them.
 
 Sandhill trusts that folder alone, as it does a kept Explore session, and
-opens it in the main window in the guided layout, with step 1 done.
+opens it in the main window in the guided layout, at step 1.
 
 ### 3.3 The steps of a bulk RNA-seq analysis
 Each step has, in the Guide: what it is for in one line; its choices
@@ -158,8 +156,19 @@ Each step has, in the Guide: what it is for in one line; its choices
 made from the numbers, "What to look at" for its figure, its checks, and
 Continue or Change….
 
-1. **Your samples.** Done at set-up. Change… reopens the factors; later
-   steps then show as out of date.
+1. **Your samples.** One line says what the count table is
+   ("counts.csv: 21507 genes, 6 samples."). It stops, with the reason
+   and what to do, when the values aren't whole numbers ("These look
+   normalized. Finding changed genes needs the raw counts: ask your core
+   facility for them."). The sample factors, as Find Changed Genes takes
+   them: read from the sample sheet, or made in the Guide. The first
+   level of each factor is the reference. Checked at once, in plain
+   words:
+   - each group has at least two samples, else Continue waits ("Each
+     group needs at least 2 samples to find changed genes");
+   - a batch that is the same as the groups is a warning ("Every control
+     is in batch 1, so batch and group can't be told apart").
+   Changing them later makes the steps after it out of date.
 2. **Quality check.** Library sizes; PCA of log2 counts per million on the
    500 most variable genes, coloured by group (shaped by batch when
    there is one); sample correlation heatmap. These are the existing Make
@@ -370,14 +379,17 @@ Written into the decision files, with the date, once approved.
   - the window looks like the mockup in light and dark (Juanjose looks).
 - Phase 2:
   - a daemon test with a real R kernel (skipped, with a message, when R or
-    DESeq2 isn't installed) runs the five steps on a small count table in
-    `tests/fixtures/analysis/`. It checks:
+    a package isn't installed) runs the steps on a small count table it
+    makes from real human genes (`crates/daemon/tests/guided.rs`). It
+    checks:
     - the files and `analysis.json` statuses;
     - `code-fold: true` in `report.qmd`;
-    - that changing `res` in the session doesn't change step 4's input;
+    - that changing `res` in the session doesn't change step 4's input:
+      every step loads its input from the files in `data/` and `results/`;
     - that a changed `report.qmd` is never overwritten;
-  - set-up refuses normalized values and a group of one sample, and warns
-    of a batch that is the same as the groups;
+  - the Guide's first step stops on normalized values and a group of one
+    sample, and warns of a batch that is the same as the groups (app
+    tests in `app/src/quick/guided.rs`);
   - Juanjose's review of the texts.
 - Phase 3: the same kind of daemon test on a small Cell Ranger-shaped
   fixture: quality cutoffs from the data, clusters, markers, names, and

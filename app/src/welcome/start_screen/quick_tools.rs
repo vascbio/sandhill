@@ -862,6 +862,17 @@ impl AppWindow {
         .detach();
     }
 
+    /// Whether this Mac lacks something the plots need, starting the check
+    /// when it hasn't run; Explore a Table and Start an Analysis say so at
+    /// their top. Tables are explored on this computer, with its R.
+    pub(super) fn quick_not_ready(&mut self, cx: &mut Context<Self>) -> bool {
+        let local = self.start.quick.show_host(LOCAL);
+        if local && self.start.quick.readiness.is_none() && !self.start.quick.checking {
+            self.quick_check(cx);
+        }
+        local && self.quick_ready() == Some(false)
+    }
+
     /// Whether this Mac has everything the plots need; `None` until
     /// checked.
     fn quick_ready(&self) -> Option<bool> {
@@ -882,12 +893,7 @@ impl AppWindow {
     /// made from them.
     pub(super) fn explore_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = welcome_palette(cx);
-        // Tables are explored on this computer, with its R.
-        let local = self.start.quick.show_host(LOCAL);
-        if local && self.start.quick.readiness.is_none() && !self.start.quick.checking {
-            self.quick_check(cx);
-        }
-        let not_ready = local && self.quick_ready() == Some(false);
+        let not_ready = self.quick_not_ready(cx);
         v_flex()
             .w_full()
             .gap(px(look::GAP_12))
@@ -945,14 +951,12 @@ impl AppWindow {
                 &p,
             ))
             .child(look::settings_group(
-                "Coming next",
-                vec![
-                    offer_row(
-                        "Find Enriched Pathways",
-                        "GO enrichment from the changed genes.",
-                        &p,
-                    ),
-                ],
+                "Find Enriched Pathways",
+                vec![offer_row(
+                    "From differential expression results",
+                    "Gene Ontology terms of the genes higher and lower, human or mouse, with clusterProfiler.",
+                    &p,
+                )],
                 &p,
             ))
             .into_any_element()
@@ -2762,7 +2766,7 @@ fn offer_row(title: &'static str, detail: &'static str, p: &Palette) -> AnyEleme
     look::settings_row(title, Some(look::settings_detail(detail, p))).into_any_element()
 }
 
-fn page_title(title: &'static str, detail: &'static str, p: &Palette) -> Div {
+pub(super) fn page_title(title: &'static str, detail: &'static str, p: &Palette) -> Div {
     v_flex()
         .gap(px(look::GAP_6))
         .child(

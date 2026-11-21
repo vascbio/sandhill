@@ -256,7 +256,7 @@ impl AppWindow {
         if self.start.page_chosen
             || !matches!(
                 self.start.page,
-                Page::Projects | Page::Explore | Page::Ready
+                Page::Projects | Page::Analysis | Page::Explore | Page::Ready
             )
         {
             q.environment.first_run = FirstRun::Done;
