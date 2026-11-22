@@ -225,17 +225,7 @@ pub(crate) fn enrich_request(
             "GSEA ranks genes by their p-values, and Sandhill found no p-value column in this table. Choose over-representation instead."
         });
     }
-    if choices.sets == QuickGeneSets::Gmt && choices.gmt.is_none() {
-        return Err("Choose a GMT file of gene symbols first.");
-    }
-    if !(choices.term_padj > 0. && choices.term_padj <= 1.) {
-        return Err("Choose an adjusted p for terms above 0 and at most 1, like 0.05.");
-    }
-    if choices.min_size == 0 || choices.min_size > choices.max_size {
-        return Err(
-            "Choose gene set sizes of at least 1, the smallest no larger than the largest.",
-        );
-    }
+    validate_choices(choices)?;
     let (object, tables) = result_names(&table.name, choices, taken);
     let mut choices = choices.clone();
     choices.simplify &= simplify_applies(&choices);
@@ -256,6 +246,21 @@ pub(crate) fn enrich_request(
             directory: "results".into(),
         }),
     })
+}
+
+pub(crate) fn validate_choices(choices: &QuickEnrichChoices) -> Result<(), &'static str> {
+    if choices.sets == QuickGeneSets::Gmt && choices.gmt.is_none() {
+        return Err("Choose a GMT file of gene symbols first.");
+    }
+    if !(choices.term_padj > 0. && choices.term_padj <= 1.) {
+        return Err("Choose an adjusted p for terms above 0 and at most 1, like 0.05.");
+    }
+    if choices.min_size == 0 || choices.min_size > choices.max_size {
+        return Err(
+            "Choose gene set sizes of at least 1, the smallest no larger than the largest.",
+        );
+    }
+    Ok(())
 }
 
 /// A result's plots: the first is drawn after the run, the others are a
@@ -497,19 +502,20 @@ impl Workbench {
         self.guided_run(
             "Finding enriched pathways…",
             vec![request],
-            |this, requests, results, window, cx| {
-                let result = results.last().cloned().unwrap_or_default();
+            |this, requests, mut results, window, cx| {
+                let result = results.pop().unwrap_or_default();
                 this.quick_keep_gmt(&result);
-                let made = this.guided_add_tables(&result, cx);
+                let has_terms = found_any(&result);
+                let made = this.guided_add_tables(result.tables, cx);
                 let settings = enrich_runs(&requests).next().map(|(_, s)| s.clone());
                 if let Some(quick) = this.quick_mut() {
-                    quick.sentence = result.sentence.clone();
+                    quick.sentence = result.sentence;
                     quick.enriched.extend(requests);
                 }
                 if let Some(first) = made.first() {
                     this.quick_view_output(first.clone(), window, cx);
                 }
-                if let Some(settings) = settings.filter(|_| found_any(&result)) {
+                if let Some(settings) = settings.filter(|_| has_terms) {
                     let plot = result_plots(settings.choices.method)[0];
                     this.quick_draw_enrichment(plot, &settings, cx);
                 }

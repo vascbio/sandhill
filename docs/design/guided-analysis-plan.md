@@ -364,6 +364,7 @@ Written into the decision files, with the date, once approved.
   Ranger output covers the usual first case.
 - **Comparing conditions within single-cell clusters** (pseudobulk). It
   needs at least two samples per condition; it comes after phase 3.
+  (Built on 2026-11-22: `pseudobulk-plan.md`.)
 - **Pathways for organisms other than human and mouse.** (KEGG, Reactome
   and GSEA came with PubOmixR on 2026-11-21: `pubomixr-plan.md`.)
 - **Guided analyses on servers.** Phases 1 to 3 are for This Mac, as

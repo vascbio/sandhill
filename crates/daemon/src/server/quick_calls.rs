@@ -736,6 +736,10 @@ impl Daemon {
         {
             return Ok(serde_json::to_value(result)?);
         }
+        if matches!(request, QuickRequest::ScCompare { .. }) && result.table.is_none() {
+            // No comparison or figure to replay when there is only one condition.
+            return Ok(serde_json::to_value(result)?);
+        }
         // Recorded as asked, with names relative to the folder, so steps.R
         // still runs after the folder moves; a GMT file from elsewhere by
         // its copy in data/, which the result names too.

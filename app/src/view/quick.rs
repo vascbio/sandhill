@@ -3,6 +3,7 @@
 //! of the main window's left panel (`docs/design/guided-analysis-plan.md`).
 
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::input::InputState;
 use sandhill_proto::{
     Known, QuickColumnKind, QuickCutoffs, QuickPlot, QuickTableKind, QuickValues,
 };
@@ -18,6 +19,25 @@ mod single_cell;
 
 /// The width of a fact's name on the card.
 const FACT_LABEL: f32 = 92.;
+
+fn cutoff_inputs(padj: &Entity<InputState>, lfc: Option<&Entity<InputState>>, busy: bool) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap(px(look::GAP_4))
+        .child(div().flex_none().child("Adjusted p below"))
+        .child(
+            div()
+                .flex_1()
+                .child(Input::new(padj).small().disabled(busy)),
+        )
+        .children(lfc.map(|lfc| {
+            h_flex()
+                .flex_1()
+                .gap(px(look::GAP_4))
+                .child(div().flex_none().child("|log2 fold change| above"))
+                .child(div().flex_1().child(Input::new(lfc).small().disabled(busy)))
+        }))
+}
 
 /// The table names genes by Ensembl or Entrez IDs, which symbols can
 /// replace on plots.
@@ -916,16 +936,9 @@ impl Workbench {
         let inputs = q.inputs.as_ref().map(|i| (i.padj.clone(), i.lfc.clone()));
         v_flex()
             .gap(px(look::GAP_4))
-            .children(inputs.map(|(padj, lfc)| {
-                h_flex()
-                    .gap(px(look::GAP_4))
-                    .child(div().flex_none().child("Adjusted p below"))
-                    .child(div().flex_1().child(Input::new(&padj).small()))
-                    .when(!omnibus, |row| {
-                        row.child(div().flex_none().child("|log2 fold change| above"))
-                            .child(div().flex_1().child(Input::new(&lfc).small()))
-                    })
-            }))
+            .children(
+                inputs.map(|(padj, lfc)| cutoff_inputs(&padj, (!omnibus).then_some(&lfc), busy)),
+            )
             .child(
                 Button::new("quick-save-cutoffs")
                     .small()

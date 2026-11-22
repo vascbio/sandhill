@@ -33,6 +33,23 @@ pub struct GuidedAnalysis {
     pub report_sha256: Option<String>,
 }
 
+impl GuidedAnalysis {
+    /// Adds, not run, the steps of its kind that a record made by an
+    /// earlier Sandhill lacks (a single-cell analysis made before Compare
+    /// conditions and Pathways, 2026-11-22), keeping the kind's order.
+    pub fn add_missing_steps(&mut self) {
+        let mut steps = Vec::with_capacity(self.kind.steps().len());
+        for &id in self.kind.steps() {
+            match self.steps.iter().position(|step| step.id == id) {
+                Some(at) => steps.push(self.steps.swap_remove(at)),
+                None => steps.push(GuidedStep::new(id)),
+            }
+        }
+        steps.append(&mut self.steps);
+        self.steps = steps;
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedKind {
@@ -60,6 +77,8 @@ impl GuidedKind {
                 GuidedStepId::Clusters,
                 GuidedStepId::Markers,
                 GuidedStepId::Names,
+                GuidedStepId::Compare,
+                GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
         }
@@ -113,7 +132,8 @@ pub enum GuidedStepId {
     /// Find changed genes (Explore's Find Changed Genes).
     Changed,
     /// Enriched gene sets of the changed genes (Explore's Find Enriched
-    /// Pathways): over-representation or GSEA.
+    /// Pathways): over-representation or GSEA. Single-cell: for every
+    /// compared cell type and comparison with changed genes.
     Pathways,
     /// Single-cell: normalising, PCA, clusters and the UMAP.
     Clusters,
@@ -121,6 +141,10 @@ pub enum GuidedStepId {
     Markers,
     /// Single-cell: the user's names for the clusters.
     Names,
+    /// Single-cell: the conditions compared in each cell type, each
+    /// sample's cells of a cell type added up (pseudobulk; Juanjose,
+    /// 2026-11-22; `docs/design/pseudobulk-plan.md`).
+    Compare,
     /// `report.qmd`, and `report.html` when rendered.
     Report,
 }
@@ -135,6 +159,7 @@ impl GuidedStepId {
             Self::Clusters => "Clusters",
             Self::Markers => "Marker genes",
             Self::Names => "Name the clusters",
+            Self::Compare => "Compare conditions",
             Self::Report => "Report",
         }
     }
@@ -458,4 +483,45 @@ pub struct ScClusterName {
     pub name: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<String>,
+}
+
+/// How Compare conditions runs (`docs/design/pseudobulk-plan.md`): a
+/// sample with fewer than `min_cells` cells of a cell type is left out of
+/// it; a cell type is compared when every condition keeps at least 2
+/// samples. The rest is Find Changed Genes's choices, with its defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ScCompareSettings {
+    /// 10, the default of `min_cells` in muscat's `pbDS`.
+    #[serde(default = "default_min_cells")]
+    pub min_cells: u32,
+    #[serde(default)]
+    pub method: crate::QuickDeMethod,
+    /// DESeq2 only: displayed log2 fold changes shrunk with apeglm.
+    #[serde(default = "default_true")]
+    pub shrink: bool,
+    /// limma only: sample quality weights.
+    #[serde(default = "default_true")]
+    pub quality_weights: bool,
+    #[serde(default)]
+    pub cutoffs: crate::QuickCutoffs,
+}
+
+fn default_min_cells() -> u32 {
+    10
+}
+
+fn default_true() -> bool {
+    true
+}
+
+impl Default for ScCompareSettings {
+    fn default() -> Self {
+        Self {
+            min_cells: default_min_cells(),
+            method: crate::QuickDeMethod::default(),
+            shrink: true,
+            quality_weights: true,
+            cutoffs: crate::QuickCutoffs::default(),
+        }
+    }
 }

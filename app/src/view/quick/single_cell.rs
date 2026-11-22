@@ -9,6 +9,8 @@ use super::*;
 use crate::quick::Quick;
 use crate::quick::single_cell as sc;
 
+mod compare;
+
 fn count(n: u64) -> String {
     let mut text = n.to_string();
     let mut i = text.len();
@@ -384,6 +386,8 @@ impl Workbench {
                             })),
                     );
             }
+            GuidedStepId::Compare => return self.render_sc_compare(q, step, busy, p, cx),
+            GuidedStepId::Pathways => return self.render_sc_pathways(analysis, step, busy, p, cx),
             _ => unreachable!("not a single-cell template step"),
         }
         if step.status != GuidedStatus::OutOfDate {

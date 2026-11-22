@@ -1,6 +1,6 @@
 //! Guided bulk and single-cell RNA-seq against real R kernels, with
-//! locally generated inputs, one optional read-only PBMC3k input, and
-//! reports rendered when Quarto is available. Nothing needs internet.
+//! locally generated inputs and optional read-only PBMC3k and Kang inputs.
+//! Reports render when Quarto is available. Nothing needs internet.
 
 mod common;
 
@@ -11,12 +11,13 @@ use std::time::Duration;
 
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    BLOB_KEY, Call, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind,
-    GuidedLeftOut, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStepId, QuickComparison,
-    QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
-    QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
-    QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
-    QuickValues, ScClusterName, ScClusterSettings, ScCutoffs, ScSample, SessionInfo, TrustedFolder,
+    BLOB_KEY, Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole,
+    GuidedKind, GuidedLeftOut, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep,
+    GuidedStepId, QuickComparison, QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign,
+    QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod,
+    QuickEnrichSettings, QuickFactor, QuickGeneSets, QuickPlot, QuickRequest, QuickResult,
+    QuickSettings, QuickTableKind, QuickValues, ScClusterName, ScClusterSettings,
+    ScCompareSettings, ScCutoffs, ScSample, SessionInfo, TrustedFolder,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -913,6 +914,11 @@ const SC_MARKERS: &str = "sc_markers";
 const SC_MARKERS_CSV: &str = "results/sc_markers.csv";
 const SC_NAMED: &str = "results/sc_named.rds";
 const SC_NAMES_CSV: &str = "results/sc_cluster_names.csv";
+const SC_PSEUDOBULK: &str = "results/pseudobulk";
+const SC_SUMMARY: &str = "results/pseudobulk/summary.csv";
+const SC_ONE_CONDITION: &str = "Your samples are all in one condition, so there is nothing to compare. Give each sample its condition in Your samples to compare them.";
+const SC_TWO_SINGLETONS: &str = "Comparing conditions needs at least 2 samples in each condition; control has 1, treated has 1. With one sample, a difference between conditions can't be told apart from a difference between samples. The figure shows each sample's share of each cell type.";
+const TENX_GZ_FILES: [&str; 3] = ["matrix.mtx.gz", "features.tsv.gz", "barcodes.tsv.gz"];
 const SC_MTX: &str = "filtered_feature_bc_matrix";
 
 // Each sample has three populations expressing 24 otherwise silent
@@ -925,14 +931,30 @@ ids <- sprintf('ENSG%011d', seq_along(genes))
 mt <- which(startsWith(genes, 'MT-'))
 background <- which(startsWith(genes, 'Background'))
 barcodes <- sprintf('ACCT%04d-1', 1:300)
+populations <- rep(1:3, each = 96L)
+mode <- commandArgs(trailingOnly = TRUE)[1L]
+compare_genes <- c('ISG15', 'IFI6', 'MX1', 'OAS1', 'IFIT1', 'IFIT3', 'RSAD2', 'IFI44L')
+if (mode == 'compare') genes[background[seq_along(compare_genes)]] <- compare_genes
 
-counts <- function() {
+counts <- function(populations, treated = FALSE) {
   x <- matrix(0L, length(genes), length(barcodes), dimnames = list(genes, barcodes))
-  populations <- rep(1:3, each = 96L)
+  # Preserve strong type markers, but add gene-specific biological
+  # variation across samples rather than only sampling noise across cells.
+  if (mode == 'compare') {
+    responding <- background[seq_along(compare_genes)]
+    null_set <- setdiff(background, responding)
+    baseline <- seq(2, 10, length.out = length(null_set))
+    rate <- baseline * rlnorm(length(null_set), sdlog = 0.22)
+  }
   for (j in seq_along(populations)) {
     group <- (populations[j] - 1L) * 24L + seq_len(24L)
     x[group, j] <- 30L + rpois(24, 4)
-    x[sample(background, 90), j] <- sample(1:5, 90, replace = TRUE)
+    if (mode == 'compare') {
+      x[null_set, j] <- rpois(length(rate), rate)
+      x[responding, j] <- 1L + rpois(length(responding), if (treated && populations[j] == 1L) 15 else 1)
+    } else {
+      x[sample(background, 90), j] <- sample(1:5, 90, replace = TRUE)
+    }
     x[mt, j] <- sample(1:3, length(mt), replace = TRUE)
   }
   x[background[1:10], 289:291] <- 15L  # low genes only
@@ -982,14 +1004,33 @@ write_h5 <- function(x, path) {
   features[['_all_tag_keys']] <- 'genome'
 }
 
-write_mtx(counts(), 'batch_a/filtered_feature_bc_matrix')
-writeLines('synthetic sample A', 'batch_a/notes.txt')
-x <- counts()
-write_mtx(x, 'batch_b/outs/filtered_feature_bc_matrix')
-if (commandArgs(trailingOnly = TRUE)[1L] == 'h5')
-  write_h5(x, 'batch_b/outs/filtered_feature_bc_matrix.h5')
-writeLines('not part of the matrix', 'batch_b/outs/possorted_genome_bam.bam')
-writeLines(c('sample,condition', 'batch_a,baseline', 'batch_b,stimulated'), 'samples.csv')
+if (mode == 'compare') {
+  samples <- c('ctrl_1', 'ctrl_2', 'trt_1', 'trt_2')
+  conditions <- rep(c('control', 'treated'), each = 2L)
+  annotation <- lapply(seq_along(samples), function(i) {
+    population <- populations
+    if (samples[i] == 'trt_2') population[193:280] <- 2L # only 8 C cells
+    write_mtx(counts(population, conditions[i] == 'treated'),
+              file.path(samples[i], 'filtered_feature_bc_matrix'))
+    data.frame(sample = samples[i], barcode = barcodes[seq_along(population)],
+               cell_type = paste('Population', LETTERS[population]))
+  })
+  con <- gzfile('cells.tsv.gz', 'wt')
+  write.table(do.call(rbind, annotation), con, sep = '\t', row.names = FALSE, quote = FALSE)
+  close(con)
+  write.csv(data.frame(sample = samples, condition = conditions), 'samples.csv', row.names = FALSE)
+  writeLines(c(paste(c('Interferon response', 'fixture', compare_genes), collapse = '\t'),
+               paste(c('Unchanged genes', 'fixture', genes[tail(background, 12)]), collapse = '\t')),
+             'sets.gmt')
+} else {
+  write_mtx(counts(populations), 'batch_a/filtered_feature_bc_matrix')
+  writeLines('synthetic sample A', 'batch_a/notes.txt')
+  x <- counts(populations)
+  write_mtx(x, 'batch_b/outs/filtered_feature_bc_matrix')
+  if (mode == 'h5') write_h5(x, 'batch_b/outs/filtered_feature_bc_matrix.h5')
+  writeLines('not part of the matrix', 'batch_b/outs/possorted_genome_bam.bam')
+  writeLines(c('sample,condition', 'batch_a,baseline', 'batch_b,stimulated'), 'samples.csv')
+}
 "#;
 
 // Reopen the RDS files and CSVs in an R process that wasn't running the
@@ -1141,6 +1182,16 @@ impl<'a> ScProject<'a> {
             .unwrap()
     }
 
+    async fn save(&self, analysis: GuidedAnalysis) {
+        self.client
+            .call::<Value>(Call::GuidedSave {
+                project: self.folder.clone(),
+                analysis,
+            })
+            .await
+            .unwrap();
+    }
+
     async fn quick(&self, request: QuickRequest) -> Result<QuickResult, ClientError> {
         self.client
             .call(Call::QuickRun {
@@ -1149,6 +1200,21 @@ impl<'a> ScProject<'a> {
                 request,
             })
             .await
+    }
+
+    async fn run_step(
+        &self,
+        analysis: &mut GuidedAnalysis,
+        id: GuidedStepId,
+        request: QuickRequest,
+        outputs: &[&str],
+    ) -> QuickResult {
+        let result = self
+            .quick(request.clone())
+            .await
+            .unwrap_or_else(|error| panic!("{}: {error}", id.label()));
+        record_sc_step(analysis, id, request, &result, outputs);
+        result
     }
 
     async fn plots(&self) -> usize {
@@ -1208,6 +1274,7 @@ fn record_sc_step(
     step.sentence.clone_from(&result.sentence);
     step.methods = result.facts["methods"].as_str().map(str::to_string);
     step.outputs = outputs.iter().map(|s| (*s).into()).collect();
+    step.facts.clone_from(&result.facts);
 }
 
 fn cluster_id(cluster: &Value) -> u64 {
@@ -1324,7 +1391,7 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
             if !is_h5 {
                 let matrix = project.path().join(&input.file);
                 assert_eq!(fs::read_dir(&matrix).unwrap().count(), 3);
-                for file in ["matrix.mtx.gz", "features.tsv.gz", "barcodes.tsv.gz"] {
+                for file in TENX_GZ_FILES {
                     assert!(matrix.join(file).is_file(), "{file}");
                 }
             }
@@ -1796,12 +1863,909 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
         })
         .await
         .unwrap();
-    assert!(assert_cluster_facts(&clustered, &samples, kept).len() > 1);
+    let ids = assert_cluster_facts(&clustered, &samples, kept);
+    assert!(ids.len() > 1);
     assert_eq!(
         project.plots().await - before_cluster,
         2,
         "elbow and cluster UMAP"
     );
     assert!(project.path().join(SC_CLUSTERED).is_file());
+    project
+        .quick(QuickRequest::ScNames {
+            input: SC_CLUSTERED.into(),
+            names: ids
+                .into_iter()
+                .map(|id| ScClusterName {
+                    cluster: id.to_string(),
+                    name: "Unknown".into(),
+                    markers: Vec::new(),
+                })
+                .collect(),
+            output: SC_NAMED.into(),
+        })
+        .await
+        .unwrap();
+    assert_sc_compare_gated(&project, SC_NAMED, &samples, &[], SC_ONE_CONDITION, 0).await;
     assert_eq!(source_metadata(), before, "the 10x source was modified");
+}
+
+const SC_ANNOTATE: &str = r#"
+suppressPackageStartupMessages(library(Seurat))
+args <- commandArgs(trailingOnly = TRUE)
+meta <- readRDS(args[1L])[[]]
+annotations <- read.delim(gzfile(args[2L]), colClasses = 'character')
+key <- with(annotations, paste(sample, barcode, sep = '_'))
+i <- match(rownames(meta), key)
+stopifnot(!anyDuplicated(key), !anyNA(i), all(meta$sample == annotations$sample[i]))
+labels <- annotations$cell_type[i]
+stopifnot(all(nzchar(labels[!is.na(labels)])))
+votes <- table(meta$cluster, labels)
+stopifnot(all(rowSums(votes) > 0))
+jsonlite::write_json(lapply(seq_len(nrow(votes)), function(i) {
+  list(cluster = rownames(votes)[i], name = colnames(votes)[which.max(votes[i, ])])
+}), stdout(), auto_unbox = TRUE)
+"#;
+
+const SC_COMPARE_SUBSETS: &str = r#"
+suppressPackageStartupMessages(library(Seurat))
+sc <- readRDS('results/sc_named.rds')
+restrict <- function(samples, file) {
+  sub <- subset(sc, cells = colnames(sc)[sc$sample %in% samples])
+  # Seurat drops unused identity levels but retains them in metadata.
+  sub$cluster <- droplevels(sub$cluster)
+  saveRDS(sub, file)
+}
+restrict(c('ctrl_1', 'trt_1'), 'results/sc_singletons.rds')
+restrict(c('ctrl_1', 'ctrl_2'), 'results/sc_controls.rds')
+"#;
+
+// Independently sum the planted populations from the copied 10x matrices,
+// not the counts in the R session (which also has normalized RNA).
+const SC_COMPARE_VERIFY: &str = r#"
+suppressPackageStartupMessages(library(Seurat))
+args <- commandArgs(trailingOnly = TRUE)
+annotation <- read.delim(gzfile(args[1L]), colClasses = 'character')
+meta <- readRDS('results/sc_named.rds')[[]]
+key <- with(annotation, paste(sample, barcode, sep = '_'))
+i <- match(rownames(meta), key)
+stopifnot(!anyNA(i), nrow(meta) == nrow(annotation),
+          all(meta$cell_type == annotation$cell_type[i]),
+          sum(meta$sample == 'trt_2' & meta$cell_type == 'Population C') == 8L)
+root <- 'results/pseudobulk'
+samples <- c('ctrl_1', 'ctrl_2', 'trt_1', 'trt_2')
+for (type in c('Population A', 'Population B')) {
+  at <- file.path(root, sub(' ', '_', type, fixed = TRUE))
+  counts <- read.csv(file.path(at, 'counts.csv'), check.names = FALSE)
+  sheet <- read.csv(file.path(at, 'samples.csv'), colClasses = 'character')
+  stopifnot(identical(names(counts), c('gene', sheet$sample)),
+            identical(names(sheet), c('sample', 'condition')),
+            setequal(sheet$sample, samples),
+            all(sheet$condition == ifelse(startsWith(sheet$sample, 'ctrl'), 'control', 'treated')))
+  for (s in samples) {
+    raw <- Read10X(file.path('data', s, 'filtered_feature_bc_matrix'))
+    barcodes <- annotation$barcode[annotation$sample == s & annotation$cell_type == type]
+    summed <- Matrix::rowSums(raw[, barcodes, drop = FALSE])
+    stopifnot(all(names(summed)[summed > 0] %in% counts$gene),
+              all(counts[[s]] == summed[counts$gene]))
+  }
+}
+summary <- read.csv(file.path(root, 'summary.csv'))
+stopifnot(identical(names(summary), c('cell_type', 'comparison', 'samples', 'cells',
+                                     'tested', 'higher', 'lower', 'reason')),
+          setequal(summary$cell_type, c('Population A', 'Population B', 'Population C')),
+          nrow(summary) == 3L)
+"#;
+
+const SC_GENE_RESULTS: &str = r#"
+args <- commandArgs(trailingOnly = TRUE)
+de <- read.csv(args[1L], check.names = FALSE)
+i <- match(args[-1L], de$gene)
+stopifnot(!anyNA(i))
+jsonlite::write_json(de[i, c('gene', 'log2FoldChange', 'padj')], stdout(), digits = NA)
+"#;
+
+async fn offline_sc(r: &TestR, cwd: &Path, script: &str, args: &[&str]) -> Vec<u8> {
+    let output = r
+        .script()
+        .args(["-e", script])
+        .args(args)
+        .current_dir(cwd)
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "offline R for {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}
+
+async fn compare_r(root: &Path, test: &str) -> Option<TestR> {
+    let r = single_cell_r(root, test).await?;
+    let missing = r.missing(&["DESeq2", "PubOmixR", "ggrepel"]).await;
+    if !missing.is_empty() {
+        eprintln!("skipping {test}: R lacks {}", missing.join(", "));
+        return None;
+    }
+    Some(r)
+}
+
+async fn annotated_sc_steps(
+    r: &TestR,
+    project: &ScProject<'_>,
+    analysis: &mut GuidedAnalysis,
+    samples: &[ScSample],
+    cutoffs: ScCutoffs,
+    settings: ScClusterSettings,
+    annotations: &Path,
+) {
+    let read = project
+        .run_step(
+            analysis,
+            GuidedStepId::Samples,
+            QuickRequest::ScRead {
+                samples: samples.to_vec(),
+            },
+            &[],
+        )
+        .await;
+    assert!(
+        samples
+            .iter()
+            .all(|s| sample_facts(&read, &s.name)["raw"] == true)
+    );
+    let quality = project
+        .run_step(
+            analysis,
+            GuidedStepId::Quality,
+            QuickRequest::ScQuality {
+                samples: samples.to_vec(),
+                cutoffs,
+                output: SC_FILTERED.into(),
+            },
+            &[SC_FILTERED],
+        )
+        .await;
+    let kept = samples
+        .iter()
+        .map(|s| sample_facts(&quality, &s.name)["kept"].as_u64().unwrap())
+        .sum();
+    let clustered = project
+        .run_step(
+            analysis,
+            GuidedStepId::Clusters,
+            QuickRequest::ScCluster {
+                input: SC_FILTERED.into(),
+                settings,
+                output: SC_CLUSTERED.into(),
+            },
+            &[SC_CLUSTERED],
+        )
+        .await;
+    let ids = assert_cluster_facts(&clustered, samples, kept);
+    project
+        .run_step(
+            analysis,
+            GuidedStepId::Markers,
+            QuickRequest::ScMarkers {
+                input: SC_CLUSTERED.into(),
+                table: SC_MARKERS.into(),
+            },
+            &[SC_MARKERS_CSV],
+        )
+        .await;
+    let json = offline_sc(
+        r,
+        project.path(),
+        SC_ANNOTATE,
+        &[SC_CLUSTERED, annotations.to_str().unwrap()],
+    )
+    .await;
+    let names: Vec<ScClusterName> = serde_json::from_slice(&json).unwrap();
+    assert!(
+        names
+            .iter()
+            .map(|name| name.cluster.parse::<u64>().unwrap())
+            .eq(ids),
+        "{names:?}"
+    );
+    project
+        .run_step(
+            analysis,
+            GuidedStepId::Names,
+            QuickRequest::ScNames {
+                input: SC_CLUSTERED.into(),
+                names,
+                output: SC_NAMED.into(),
+            },
+            &[SC_NAMES_CSV, SC_NAMED],
+        )
+        .await;
+}
+
+fn sc_compare(
+    input: &str,
+    directory: &str,
+    samples: &[ScSample],
+    conditions: &[&str],
+    shrink: bool,
+) -> QuickRequest {
+    QuickRequest::ScCompare {
+        input: input.into(),
+        directory: directory.into(),
+        samples: samples.to_vec(),
+        conditions: conditions.iter().map(|s| (*s).into()).collect(),
+        settings: ScCompareSettings {
+            shrink,
+            ..ScCompareSettings::default()
+        },
+    }
+}
+
+async fn assert_sc_compare_gated(
+    project: &ScProject<'_>,
+    input: &str,
+    samples: &[ScSample],
+    conditions: &[&str],
+    message: &str,
+    figures: usize,
+) {
+    let steps_r = project.path().join("steps.R");
+    let recorded = fs::read(&steps_r).unwrap();
+    let before = project.plots().await;
+    let result = project
+        .quick(sc_compare(input, SC_PSEUDOBULK, samples, conditions, false))
+        .await
+        .unwrap();
+    let checks: Vec<GuidedCheck> = serde_json::from_value(result.facts["checks"].clone()).unwrap();
+    let failures: Vec<_> = checks
+        .iter()
+        .filter(|check| check.outcome == GuidedOutcome::Fail)
+        .map(|check| check.text.as_str())
+        .collect();
+    assert_eq!(failures, [message]);
+    assert!(result.tables.is_empty(), "{:?}", result.tables);
+    assert_eq!(project.plots().await - before, figures);
+    let after = fs::read(steps_r).unwrap();
+    if figures == 0 {
+        assert!(result.table.is_none());
+        assert!(!project.path().join(SC_SUMMARY).exists());
+        assert_eq!(after, recorded, "the one-condition check was recorded");
+    } else {
+        let table = result.table.as_ref().unwrap();
+        assert_eq!(table.name, "pb_summary");
+        assert_eq!(table.file, SC_SUMMARY);
+        assert!(project.path().join(SC_SUMMARY).is_file());
+        let appended = after.strip_prefix(recorded.as_slice()).unwrap();
+        let appended = std::str::from_utf8(appended).unwrap();
+        assert!(appended.contains(r#""action":"sc_compare""#), "{appended}");
+        assert!(appended.contains(input), "{appended}");
+    }
+}
+
+fn guided_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> &GuidedStep {
+    analysis.steps.iter().find(|step| step.id == id).unwrap()
+}
+
+fn cell_type_facts<'a>(types: &'a [Value], name: &str) -> &'a Value {
+    types
+        .iter()
+        .find(|facts| facts["cell_type"] == name)
+        .unwrap_or_else(|| panic!("no facts for {name}: {types:?}"))
+}
+
+fn only_comparison(cell_type: &Value) -> &Value {
+    let [comparison] = cell_type["comparisons"].as_array().unwrap().as_slice() else {
+        panic!("expected one comparison: {cell_type}");
+    };
+    assert_eq!(cell_type["compared"], true, "{cell_type}");
+    comparison
+}
+
+async fn sc_gene_results(
+    r: &TestR,
+    project: &ScProject<'_>,
+    file: &str,
+    genes: &[&str],
+) -> Vec<Value> {
+    let args = std::iter::once(file)
+        .chain(genes.iter().copied())
+        .collect::<Vec<_>>();
+    let json = offline_sc(r, project.path(), SC_GENE_RESULTS, &args).await;
+    let rows: Vec<Value> = serde_json::from_slice(&json).unwrap();
+    assert_eq!(rows.len(), genes.len());
+    rows
+}
+
+async fn sc_pathways(
+    r: &TestR,
+    project: &ScProject<'_>,
+    analysis: &mut GuidedAnalysis,
+    compared: &QuickResult,
+    gmt: &Path,
+) -> bool {
+    let missing = r.missing(&["clusterProfiler", "tibble", "fgsea"]).await;
+    if !missing.is_empty() {
+        eprintln!(
+            "skipping single-cell pathways: R lacks {}",
+            missing.join(", ")
+        );
+        return false;
+    }
+    let step = analysis
+        .steps
+        .iter_mut()
+        .find(|step| step.id == GuidedStepId::Pathways)
+        .unwrap();
+    let mut methods = Vec::new();
+    let mut sentences = Vec::new();
+    for cell_type in compared.facts["cell_types"].as_array().unwrap() {
+        if cell_type["compared"] != true {
+            continue;
+        }
+        for comp in cell_type["comparisons"].as_array().unwrap() {
+            if comp["up"].as_u64().unwrap() + comp["down"].as_u64().unwrap() == 0 {
+                continue;
+            }
+            let table = comp["table"].as_str().unwrap();
+            let comparison = QuickComparison {
+                higher: comp["higher"].as_str().unwrap().into(),
+                lower: comp["lower"].as_str().unwrap().into(),
+            };
+            let load = QuickRequest::Load {
+                file: comp["file"].as_str().unwrap().into(),
+                sheet: None,
+                name: table.into(),
+            };
+            let loaded = project.quick(load.clone()).await.unwrap().table.unwrap();
+            assert_eq!(loaded.recognition.kind, QuickTableKind::Results);
+            let object = format!("{table}_enrich");
+            let tables = vec![format!("{table}_up"), format!("{table}_down")];
+            let enrich = QuickRequest::Enrich {
+                table: table.into(),
+                settings: Box::new(QuickEnrichSettings {
+                    gene: "gene".into(),
+                    ids: GeneIds::Symbol,
+                    organism: "human".into(),
+                    fc: "log2FoldChange".into(),
+                    padj: "padj".into(),
+                    pvalue: Some("pvalue".into()),
+                    cutoffs: QuickCutoffs::default(),
+                    choices: QuickEnrichChoices {
+                        sets: QuickGeneSets::Gmt,
+                        gmt: Some(gmt.to_str().unwrap().into()),
+                        min_size: 3,
+                        ..QuickEnrichChoices::default()
+                    },
+                    comparison: Some(comparison.clone()),
+                    object: object.clone(),
+                    tables: tables.clone(),
+                    directory: "results".into(),
+                }),
+            };
+            let enriched = project.quick(enrich.clone()).await.unwrap();
+            let [up, down] = enriched.tables.as_slice() else {
+                panic!("expected two pathway tables: {:?}", enriched.tables);
+            };
+            assert_eq!(up.name, tables[0]);
+            assert_eq!(down.name, tables[1]);
+            assert_eq!(enriched.facts["up"], 1, "{}", enriched.facts);
+            assert_eq!(enriched.facts["down"], 0, "{}", enriched.facts);
+            assert!(
+                fs::read_to_string(project.path().join(&up.file))
+                    .unwrap()
+                    .contains("Interferon response")
+            );
+            let plot = QuickRequest::Plot {
+                plot: QuickPlot::EnrichmentDot,
+                table: object.clone(),
+                settings: Box::new(QuickSettings {
+                    comparison: Some(comparison),
+                    ..QuickSettings::default()
+                }),
+                output: None,
+            };
+            let before = project.plots().await;
+            project.quick(plot.clone()).await.unwrap();
+            assert!(project.plots().await > before, "missing pathways dot plot");
+            let files = [
+                up.file.clone(),
+                down.file.clone(),
+                format!("results/{object}.rds"),
+            ];
+            assert!(files.iter().all(|file| project.path().join(file).is_file()));
+            step.requests.extend([load, enrich, plot]);
+            step.outputs.extend(files);
+            methods.push(enriched.facts["methods"].as_str().unwrap().to_owned());
+            sentences.push(enriched.sentence.unwrap());
+        }
+    }
+    // A changed comparison for A, but none for unchanged B or skipped C.
+    assert_eq!(methods.len(), 1);
+    step.status = GuidedStatus::Done;
+    step.methods = Some(methods.join("\n\n"));
+    step.sentence = Some(sentences.join(" "));
+    true
+}
+
+fn copied_sc_samples(
+    analysis: &GuidedAnalysis,
+    condition: impl Fn(&str) -> &'static str,
+) -> Vec<ScSample> {
+    analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role == GuidedInputRole::CellRanger)
+        .map(|input| {
+            let name = input.sample.clone().unwrap();
+            ScSample {
+                condition: Some(condition(&name).into()),
+                name,
+                path: input.file.clone(),
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_report() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = compare_r(dir.path(), "the synthetic Compare conditions analysis").await else {
+        return;
+    };
+    let inputs = dir.path().join("inputs");
+    fs::create_dir(&inputs).unwrap();
+    offline_sc(&r, &inputs, SC_FIXTURE, &["compare"]).await;
+    let annotations = inputs.join("cells.tsv.gz");
+    let names = ["ctrl_1", "ctrl_2", "trt_1", "trt_2"];
+    let (_daemon, client) = r.start(dir.path()).await;
+    let project = ScProject::create(
+        &client,
+        dir.path(),
+        "Synthetic Compare conditions",
+        &names.map(|name| inputs.join(name).join(SC_MTX)),
+        Some(&inputs.join("samples.csv")),
+    )
+    .await;
+
+    let mut legacy = project.read().await;
+    legacy
+        .steps
+        .retain(|step| !matches!(step.id, GuidedStepId::Compare | GuidedStepId::Pathways));
+    fs::write(
+        project.path().join(GUIDED_RECORD),
+        serde_json::to_vec(&legacy).unwrap(),
+    )
+    .unwrap();
+    let mut analysis = project.read().await;
+    assert!(
+        analysis
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .eq(GuidedKind::SingleCell.steps().iter().copied())
+    );
+    for id in [GuidedStepId::Compare, GuidedStepId::Pathways] {
+        assert_eq!(guided_step(&analysis, id), &GuidedStep::new(id));
+    }
+
+    let conditions = ["control", "treated"];
+    let samples = copied_sc_samples(&analysis, |name| match name {
+        "ctrl_1" | "ctrl_2" => "control",
+        "trt_1" | "trt_2" => "treated",
+        _ => panic!("unexpected sample {name}"),
+    });
+    assert!(samples.iter().map(|s| s.name.as_str()).eq(names));
+    annotated_sc_steps(
+        &r,
+        &project,
+        &mut analysis,
+        &samples,
+        ScCutoffs {
+            min_genes: Some(60.0),
+            min_counts: Some(100.0),
+            max_mito: Some(15.0),
+            ..ScCutoffs::default()
+        },
+        ScClusterSettings {
+            dims: 2,
+            resolution: 0.15,
+            integrate: false,
+        },
+        &annotations,
+    )
+    .await;
+    offline_sc(&r, project.path(), SC_COMPARE_SUBSETS, &[]).await;
+    assert_sc_compare_gated(
+        &project,
+        "results/sc_controls.rds",
+        &samples[..2],
+        &conditions[..1],
+        SC_ONE_CONDITION,
+        0,
+    )
+    .await;
+    project.save(analysis.clone()).await;
+    let skipped_report = project.report(false).await;
+    let qmd = fs::read_to_string(project.path().join(skipped_report.file)).unwrap();
+    assert!(!qmd.contains("## Compare conditions") && !qmd.contains("## Pathways"));
+    assert_sc_compare_gated(
+        &project,
+        "results/sc_singletons.rds",
+        &[samples[0].clone(), samples[2].clone()],
+        &conditions,
+        SC_TWO_SINGLETONS,
+        1,
+    )
+    .await;
+
+    let compare = sc_compare(
+        project.path().join(SC_NAMED).to_str().unwrap(),
+        project.path().join(SC_PSEUDOBULK).to_str().unwrap(),
+        &samples,
+        &conditions,
+        false,
+    );
+    let before = project.plots().await;
+    let result = project.quick(compare.clone()).await.unwrap();
+    assert_eq!(
+        project.plots().await - before,
+        5,
+        "2 volcanoes and 3 summary figures"
+    );
+    let sentence = result.sentence.as_deref().unwrap();
+    assert!(
+        sentence.contains("2 of 3 cell types") && sentence.contains("Population A"),
+        "{sentence}"
+    );
+    let summary = result.table.as_ref().unwrap();
+    assert_eq!(summary.name, "pb_summary");
+    assert_eq!(summary.file, SC_SUMMARY);
+    assert_eq!(summary.rows, 3);
+    assert_eq!(result.tables.len(), 2);
+
+    let types = result.facts["cell_types"].as_array().unwrap();
+    assert_eq!(types.len(), 3, "{types:?}");
+    let rare = cell_type_facts(types, "Population C");
+    assert_eq!(rare["compared"], false, "{rare}");
+    let reason = rare["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("only 1 treated sample has 10 or more of them"),
+        "{reason}"
+    );
+    assert_eq!(
+        rare["samples"],
+        serde_json::json!({ "control": 2, "treated": 1 })
+    );
+    assert_eq!(rare["left_out"], serde_json::json!(["trt_2"]));
+    assert_eq!(rare["comparisons"], serde_json::json!([]));
+    assert!(
+        !project
+            .path()
+            .join(SC_PSEUDOBULK)
+            .join("Population_C/changed_treated_vs_control.csv")
+            .exists()
+    );
+    let checks: Vec<GuidedCheck> = serde_json::from_value(result.facts["checks"].clone()).unwrap();
+    assert!(
+        checks
+            .iter()
+            .all(|check| check.outcome != GuidedOutcome::Fail),
+        "{checks:?}"
+    );
+    assert!(
+        checks.iter().any(|check| {
+            check.outcome == GuidedOutcome::Warning
+                && check.text.contains("Population C")
+                && check.text.contains(reason)
+        }),
+        "{checks:?}"
+    );
+    assert!(checks.iter().any(|check| {
+        check.outcome == GuidedOutcome::Warning && check.text ==
+            "Genes changed in a cell type say what changed inside those cells. A change in how many cells there are of a type is not tested here; the shares figure only shows it."
+    }), "{checks:?}");
+
+    let genes = [
+        "ISG15", "IFI6", "MX1", "OAS1", "IFIT1", "IFIT3", "RSAD2", "IFI44L",
+    ];
+    let mut outputs = vec![SC_SUMMARY];
+    for (cell_type, responding) in [("Population A", true), ("Population B", false)] {
+        let facts = cell_type_facts(types, cell_type);
+        assert_eq!(
+            facts["samples"],
+            serde_json::json!({ "control": 2, "treated": 2 })
+        );
+        assert_eq!(facts["left_out"], serde_json::json!([]));
+        let folder = facts["folder"].as_str().unwrap();
+        assert_eq!(folder, cell_type.replace(' ', "_"));
+        let comp = only_comparison(facts);
+        assert_eq!(comp["higher"], "treated");
+        assert_eq!(comp["lower"], "control");
+        let file = comp["file"].as_str().unwrap();
+        assert_eq!(
+            file,
+            format!("{SC_PSEUDOBULK}/{folder}/changed_treated_vs_control.csv")
+        );
+        let table = result
+            .tables
+            .iter()
+            .find(|table| table.file == file)
+            .unwrap();
+        assert_eq!(comp["table"], format!("pb_{folder}_treated_vs_control"));
+        assert_eq!(comp["table"], table.name);
+        assert_eq!(table.recognition.kind, QuickTableKind::Results);
+        assert!(table.rows >= comp["tested"].as_u64().unwrap());
+        assert!(comp["tested"].as_u64().unwrap() > 100, "{comp}");
+        let rows = sc_gene_results(&r, &project, file, &genes).await;
+        if responding {
+            assert!(comp["up"].as_u64().unwrap() >= genes.len() as u64, "{comp}");
+            assert!(
+                rows.iter().all(|row| {
+                    row["log2FoldChange"].as_f64().unwrap() > 2.0
+                        && row["padj"].as_f64().unwrap() < 0.05
+                }),
+                "{rows:?}"
+            );
+        } else {
+            assert_eq!(comp["up"], 0, "{comp}");
+            assert_eq!(comp["down"], 0, "{comp}");
+            assert!(
+                rows.iter()
+                    .all(|row| row["log2FoldChange"].as_f64().unwrap().abs() < 1.0),
+                "{rows:?}"
+            );
+        }
+        outputs.push(file);
+    }
+    offline_sc(
+        &r,
+        project.path(),
+        SC_COMPARE_VERIFY,
+        &[annotations.to_str().unwrap()],
+    )
+    .await;
+    let steps_r = fs::read_to_string(project.path().join("steps.R")).unwrap();
+    assert_eq!(steps_r.matches(r#""action":"sc_compare""#).count(), 2);
+    assert!(
+        steps_r.contains(r#""input":"results/sc_named.rds""#),
+        "{steps_r}"
+    );
+    assert!(
+        steps_r.contains(r#""directory":"results/pseudobulk""#),
+        "{steps_r}"
+    );
+    assert!(!steps_r.contains(project.folder.as_str()), "{steps_r}");
+    record_sc_step(
+        &mut analysis,
+        GuidedStepId::Compare,
+        compare,
+        &result,
+        &outputs,
+    );
+    let pathways = sc_pathways(
+        &r,
+        &project,
+        &mut analysis,
+        &result,
+        &inputs.join("sets.gmt"),
+    )
+    .await;
+    project.save(analysis).await;
+    let saved = project.read().await;
+    let compared = guided_step(&saved, GuidedStepId::Compare);
+    assert_eq!(compared.status, GuidedStatus::Warning);
+    assert_eq!(compared.facts, result.facts);
+    assert_eq!(compared.outputs, outputs);
+    assert_eq!(
+        compared.requests,
+        [sc_compare(
+            SC_NAMED,
+            SC_PSEUDOBULK,
+            &samples,
+            &conditions,
+            false
+        )]
+    );
+    let pathway_step = guided_step(&saved, GuidedStepId::Pathways);
+    assert_eq!(
+        pathway_step.status,
+        if pathways {
+            GuidedStatus::Done
+        } else {
+            GuidedStatus::NotRun
+        }
+    );
+
+    let written = project.report(false).await;
+    assert_eq!(written.file, "report.qmd");
+    let qmd = fs::read_to_string(project.path().join(written.file)).unwrap();
+    for text in [
+        "## Compare conditions",
+        "### Population A\n",
+        "### Population B\n",
+        SC_SUMMARY,
+        "10.1038/s41467-020-19894-4",
+    ] {
+        assert!(qmd.contains(text), "missing {text}:\n{qmd}");
+    }
+    assert_eq!(qmd.contains("## Pathways"), pathways, "{qmd}");
+    if pathways {
+        assert!(
+            qmd.contains("### Population A: treated vs control\n"),
+            "{qmd}"
+        );
+        assert!(
+            !qmd.contains("### Population B:") && !qmd.contains("### Population C:"),
+            "{qmd}"
+        );
+        assert!(qmd.contains(r#""gmt":"data/sets.gmt""#), "{qmd}");
+    }
+    assert!(!qmd.contains(project.folder.as_str()), "{qmd}");
+
+    if can_render(&r, "the Compare conditions report").await {
+        fs::remove_file(project.path().join(SC_NAMED)).unwrap();
+        fs::remove_dir_all(project.path().join(SC_PSEUDOBULK)).unwrap();
+        for file in &pathway_step.outputs {
+            fs::remove_file(project.path().join(file)).unwrap();
+        }
+        let rendered = project.report(true).await;
+        assert_eq!(rendered.rendered.as_deref(), Some("report.html"));
+        let html = fs::read_to_string(project.path().join("report.html")).unwrap();
+        for text in [
+            "Compare conditions",
+            "Population A",
+            "log2FoldChange</th>",
+            "cell_type</th>",
+        ] {
+            assert!(html.contains(text), "missing rendered content: {text}");
+        }
+        if pathways {
+            assert!(html.contains("Population A: treated vs control"));
+        }
+        assert!(
+            outputs
+                .iter()
+                .all(|file| project.path().join(file).is_file())
+        );
+        assert!(
+            pathway_step
+                .outputs
+                .iter()
+                .all(|file| project.path().join(file).is_file())
+        );
+        let rerun = project.read().await;
+        let report = guided_step(&rerun, GuidedStepId::Report);
+        assert_eq!(report.status, GuidedStatus::Done);
+        assert_eq!(report.outputs, ["report.qmd", "report.html"]);
+    }
+}
+
+#[tokio::test]
+async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_monocytes() {
+    let source = Path::new("/Users/me/Documents/projects/sandhill-sample-real/data/kang2018");
+    let filtered = source.join("filtered");
+    let annotations = source.join("cells.tsv.gz");
+    if !filtered.is_dir() || !annotations.is_file() {
+        eprintln!(
+            "skipping Kang 2018: no prepared 10x matrices and annotations at {}",
+            source.display()
+        );
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let Some(r) = compare_r(dir.path(), "the Kang 2018 analysis").await else {
+        return;
+    };
+    let mut runs: Vec<_> = fs::read_dir(&filtered)
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .filter(|entry| entry.file_type().unwrap().is_dir())
+        .map(|entry| entry.file_name().into_string().unwrap())
+        .collect();
+    runs.sort_unstable();
+    assert_eq!(runs.len(), 16, "{runs:?}");
+    let condition = |sample: &str| match sample.rsplit_once('_') {
+        Some((donor, "ctrl")) if donor.starts_with("donor_") => "control",
+        Some((donor, "stim")) if donor.starts_with("donor_") => "stimulated",
+        _ => panic!("unexpected Kang sample {sample}"),
+    };
+    let controls: Vec<_> = runs
+        .iter()
+        .filter_map(|name| name.strip_suffix("_ctrl"))
+        .collect();
+    assert_eq!(controls.len(), 8, "{runs:?}");
+    for donor in controls {
+        assert!(
+            runs.binary_search(&format!("{donor}_stim")).is_ok(),
+            "missing paired sample: {donor}"
+        );
+    }
+
+    let mut sheet = String::from("sample,condition\n");
+    let paths: Vec<_> = runs
+        .iter()
+        .map(|sample| {
+            use std::fmt::Write as _;
+            writeln!(sheet, "{sample},{}", condition(sample)).unwrap();
+            let path = filtered.join(sample).join(SC_MTX);
+            for file in TENX_GZ_FILES {
+                let file = path.join(file);
+                assert!(file.is_file(), "missing {}", file.display());
+            }
+            path
+        })
+        .collect();
+    let samples_csv = dir.path().join("samples.csv");
+    fs::write(&samples_csv, sheet).unwrap();
+    let (_daemon, client) = r.start(dir.path()).await;
+    let project =
+        ScProject::create(&client, dir.path(), "Kang 2018", &paths, Some(&samples_csv)).await;
+    let mut analysis = project.read().await;
+    let samples = copied_sc_samples(&analysis, condition);
+    assert!(samples.iter().map(|s| &s.name).eq(&runs));
+    annotated_sc_steps(
+        &r,
+        &project,
+        &mut analysis,
+        &samples,
+        ScCutoffs::default(),
+        ScClusterSettings {
+            dims: 20,
+            resolution: 0.5,
+            integrate: false,
+        },
+        &annotations,
+    )
+    .await;
+    let shrink = r.missing(&["apeglm"]).await.is_empty();
+    if !shrink {
+        eprintln!("Kang 2018: reporting unshrunk log2 fold changes because R lacks apeglm");
+    }
+    let request = sc_compare(
+        SC_NAMED,
+        SC_PSEUDOBULK,
+        &samples,
+        &["control", "stimulated"],
+        shrink,
+    );
+    let result = project.quick(request).await.unwrap();
+    let types = result.facts["cell_types"].as_array().unwrap();
+    for facts in types {
+        let cell_type = facts["cell_type"].as_str().unwrap();
+        if facts["compared"] == true {
+            let comp = only_comparison(facts);
+            eprintln!(
+                "Kang 2018 {cell_type}: {} higher, {} lower",
+                comp["up"], comp["down"]
+            );
+        } else {
+            eprintln!("Kang 2018 {cell_type}: not compared ({})", facts["reason"]);
+        }
+    }
+    let cd14 = cell_type_facts(types, "CD14+ Monocytes");
+    let comp = only_comparison(cd14);
+    assert_eq!(comp["higher"], "stimulated");
+    assert_eq!(comp["lower"], "control");
+    for gene in sc_gene_results(
+        &r,
+        &project,
+        comp["file"].as_str().unwrap(),
+        &["ISG15", "IFI6"],
+    )
+    .await
+    {
+        let lfc = gene["log2FoldChange"].as_f64().unwrap();
+        let padj = gene["padj"].as_f64().unwrap();
+        eprintln!(
+            "Kang 2018 CD14+ Monocytes {}: log2FC {lfc:.3}, padj {padj:.3e}",
+            gene["gene"].as_str().unwrap()
+        );
+        assert!(
+            lfc > 1.0 && padj < 0.05,
+            "not higher after stimulation: {gene}"
+        );
+    }
 }

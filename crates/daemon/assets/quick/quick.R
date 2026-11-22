@@ -625,10 +625,16 @@ sandhill_quick <- local({
     list(results = results, norm = norm)
   }
 
-  differential <- function(request) {
+  de_packages <- function(s) {
+    unique(c(switch(s$method, deseq2 = c("DESeq2", if (isTRUE(s$shrink)) "apeglm"),
+                    edger = "edgeR", limma = c("edgeR", "limma")),
+             switch(s$batch$mode, sva = "sva", ruv = c("RUVSeq", "edgeR", "limma"),
+                    combat_seq = "sva", combat_ref = c("edgeR", "matrixStats"))))
+  }
+
+  differential <- function(request, tab = get_table(request$table)) {
     s <- request$settings
     samples <- strings(s$samples)
-    tab <- get_table(request$table)
     gene_cols <- unique(c(s$gene, s$label))
     if (any(gene_cols %in% samples)) fail("The gene columns cannot be sample columns.")
     for (name in gene_cols) column(tab, name, "gene identifiers")
@@ -640,10 +646,7 @@ sandhill_quick <- local({
       for (term in setdiff(de_terms(model$full), de_terms(model$reduced))) de_term_replicates(model$data, term)
     }
     contrasts <- lapply(s$outputs, function(out) de_contrast(model, out$contrast))
-    packages <- unique(c(switch(s$method, deseq2 = c("DESeq2", if (isTRUE(s$shrink)) "apeglm"),
-                                edger = "edgeR", limma = c("edgeR", "limma")),
-                         switch(mode, sva = "sva", ruv = c("RUVSeq", "edgeR", "limma"),
-                                combat_seq = "sva", combat_ref = c("edgeR", "matrixStats"))))
+    packages <- de_packages(s)
     need_packages(packages)
     hidden <- ""
     reference <- ""
@@ -690,12 +693,13 @@ sandhill_quick <- local({
                        details, paste0("R ", getRversion(), "; ", versions, ".")), collapse = " ")
 
     if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
-    save <- function(name, values, changed = NULL) {
+    save <- function(name, values, changed = NULL, file = NULL) {
       values <- as.data.frame(values, check.names = FALSE)
       output <- cbind(tab[gene_cols], values)
       unique_cols <- make.unique(c(names(values), gene_cols))
       names(output) <- c(tail(unique_cols, length(gene_cols)), names(values))
-      tryCatch(utils::write.csv(output, file.path(s$directory, paste0(name, ".csv")), row.names = FALSE, na = ""),
+      if (is.null(file)) file <- paste0(name, ".csv")
+      tryCatch(utils::write.csv(output, file.path(s$directory, file), row.names = FALSE, na = ""),
                error = function(e) fail("Could not write the differential expression table to the session's results folder."))
       assign(name, output, envir = .GlobalEnv)
       list(table = list(name = name, rows = nrow(output), columns = unname(Map(describe, names(output), output))),
@@ -706,9 +710,9 @@ sandhill_quick <- local({
       # than the threshold (Juanjose, 2026-11-21), as PubOmixR counts them.
       changed <- stats$padj < s$cutoffs$padj
       if (!omnibus) changed <- changed & abs(stats$log2FoldChange) > s$cutoffs$lfc
-      save(out$name, stats, sum(changed, na.rm = TRUE))
+      save(out$name, stats, sum(changed, na.rm = TRUE), out$file)
     }, s$outputs, fitted$results)
-    results <- c(results, list(save(s$normalized, fitted$norm)))
+    results <- c(results, list(save(s$normalized, fitted$norm, file = s$normalized_file)))
     list(tables = I(results), facts = list(formula = paste0(formula, reduced), test = test, methods = methods))
   }
 
@@ -742,9 +746,7 @@ sandhill_quick <- local({
     list(facts = facts)
   }
 
-  de_plots <- function(plot, tab, s, output) {
-    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
-    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+  de_changes <- function(fc, padj, s) {
     tested <- is.finite(fc) & is.finite(padj)
     if (any(padj[tested] < 0 | padj[tested] > 1)) fail("Adjusted p-values must be between 0 and 1.")
     omnibus <- isTRUE(s$omnibus)
@@ -756,6 +758,19 @@ sandhill_quick <- local({
     # 2026-11-21), as PubOmixR counts them; with no threshold, any change.
     up <- which(significant & fc > lfc)
     down <- which(significant & fc < -lfc)
+    list(tested = tested, up = up, down = down, lfc = lfc, p_cutoff = p_cutoff, omnibus = omnibus)
+  }
+
+  de_plots <- function(plot, tab, s, output, draw = TRUE, title = NULL) {
+    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
+    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    changes <- de_changes(fc, padj, s)
+    tested <- changes$tested
+    up <- changes$up
+    down <- changes$down
+    lfc <- changes$lfc
+    p_cutoff <- changes$p_cutoff
+    omnibus <- changes$omnibus
     best <- function(rows, n) {
       rows[utils::head(order(padj[rows], rows), n)]
     }
@@ -818,7 +833,7 @@ sandhill_quick <- local({
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
       args <- list(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = NULL)
+                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = title)
       if (!is.null(comparison)) {
         if ("title_up" %in% names(formals(PubOmixR::vizVolcano))) {
           args$title_up <- paste("Higher in", comparison$higher)
@@ -827,8 +842,15 @@ sandhill_quick <- local({
           args$xlab <- fc_label
         }
       }
-      suppressMessages(do.call(PubOmixR::vizVolcano, args))
-      return(list(facts = facts))
+      if (!draw) {
+        # PubOmixR prints before returning the plot. In a report, draw to a
+        # device without a file so the plot can be printed in its own chunk.
+        grDevices::pdf(file = NULL)
+        device <- grDevices::dev.cur()
+        on.exit(grDevices::dev.off(device), add = TRUE)
+      }
+      figure <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
+      return(if (draw) list(facts = facts) else list(facts = facts, plot = figure))
     }
     status <- rep("unchanged", length(fc))
     status[up] <- "up"
@@ -1080,6 +1102,30 @@ sandhill_quick <- local({
 
   # The quality step's checks (docs/design/guided-analysis-plan.md, 3.3),
   # each a warning, never a stop.
+  log_cpm <- function(x, totals = colSums(x)) log2(sweep(x, 2L, totals / 1e6, "/") + 1)
+
+  # NULL means there were too few groups, replicates or variable genes for
+  # this diagnostic. An empty character vector means no sample was flagged.
+  group_similarity <- function(logged, groups, top) {
+    sizes <- table(groups)
+    compared <- which(!is.na(groups) & groups %in% names(sizes)[sizes >= 2L])
+    if (length(unique(groups[compared])) < 2L || length(top) < 2L) return(NULL)
+    r <- suppressWarnings(stats::cor(logged[top, , drop = FALSE]))
+    warnings <- character()
+    for (i in compared) {
+      own <- setdiff(compared[groups[compared] == groups[i]], i)
+      others <- setdiff(unique(groups[compared]), groups[i])
+      near <- vapply(others, function(g) mean(r[i, compared[groups[compared] == g]], na.rm = TRUE), numeric(1))
+      near[!is.finite(near)] <- -Inf
+      alike <- mean(r[i, own], na.rm = TRUE)
+      if (is.finite(alike) && max(near) > alike) {
+        warnings <- c(warnings, paste0(colnames(logged)[i], " is more like the ", others[which.max(near)],
+                                       " samples than the other ", groups[i], " samples."))
+      }
+    }
+    warnings
+  }
+
   quality_checks <- function(request) {
     s <- request$settings
     samples <- strings(s$samples)
@@ -1112,29 +1158,13 @@ sandhill_quick <- local({
     # million over every sample.
     groups <- if (length(s$groups)) pair_side(s$groups, 2L)[match(samples, pair_side(s$groups, 1L))] else
       rep(NA_character_, length(samples))
-    sizes <- table(groups)
-    compared <- which(!is.na(groups) & groups %in% names(sizes)[sizes >= 2L])
-    logged <- log2(sweep(x, 2L, totals / 1e6, "/") + 1)
+    logged <- log_cpm(x, totals)
     variance <- row_variances(logged)
     top <- utils::head(order(variance, decreasing = TRUE), 500L)
     top <- top[variance[top] > 0]
-    if (length(unique(groups[compared])) >= 2L && length(top) >= 2L) {
-      r <- suppressWarnings(stats::cor(logged[top, , drop = FALSE]))
-      warned <- FALSE
-      for (i in compared) {
-        own <- setdiff(compared[groups[compared] == groups[i]], i)
-        others <- setdiff(unique(groups[compared]), groups[i])
-        near <- vapply(others, function(g) mean(r[i, compared[groups[compared] == g]], na.rm = TRUE), numeric(1))
-        near[!is.finite(near)] <- -Inf
-        alike <- mean(r[i, own], na.rm = TRUE)
-        if (is.finite(alike) && max(near) > alike) {
-          add("warning", paste0(samples[i], " is more like the ", others[which.max(near)],
-                                " samples than the other ", groups[i], " samples."))
-          warned <- TRUE
-        }
-      }
-      if (!warned) add("pass", "Each sample is most like its own group.")
-    }
+    warnings <- group_similarity(logged, groups, top)
+    for (text in warnings) add("warning", text)
+    if (!is.null(warnings) && !length(warnings)) add("pass", "Each sample is most like its own group.")
     libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
     methods <- paste0("Library sizes are the sums of each sample's raw counts. Samples were compared by the ",
                       "Pearson correlation of log2 counts per million (+1) over the ", length(top),
@@ -2282,6 +2312,327 @@ sandhill_quick <- local({
            sc_versions(packages)), collapse = " ")))
   }
 
+  sc_compare_basename <- function(labels) gsub("[^A-Za-z0-9_-]", "_", labels, perl = TRUE)
+
+  sc_compare_unique <- function(bases, limit, file_names = FALSE) {
+    key <- if (file_names) function(x) chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", x) else identity
+    names <- used <- character(length(bases))
+    for (i in seq_along(bases)) {
+      base <- bases[i]
+      name <- substr(base, 1L, limit)
+      j <- 1L
+      while (key(name) %in% used) {
+        j <- j + 1L
+        suffix <- paste0("_", j)
+        name <- paste0(substr(base, 1L, limit - nchar(suffix)), suffix)
+      }
+      names[i] <- name
+      used[i] <- key(name)
+    }
+    names
+  }
+
+  sc_compare_paths <- function(directory, folders, files) {
+    links <- Sys.readlink(c(dirname(directory), directory, file.path(directory, folders), file.path(directory, files)))
+    if (any(!is.na(links) & nzchar(links))) fail("Compare conditions cannot write results through a symbolic link.")
+  }
+
+  sc_compare <- function(request) {
+    packages <- sc_packages("Matrix")
+    sc <- sc_open(request$input)
+    samples <- vapply(request$samples, `[[`, character(1), "name")
+    metadata <- sc[[]]
+    if (!sc_ids(samples) || is.null(metadata$sample) || anyNA(metadata$sample) ||
+        !setequal(samples, as.character(metadata$sample))) {
+      fail("The samples in Your samples do not match the named cells. Run the single-cell steps again.")
+    }
+    conditions <- strings(request$conditions)
+    assigned <- vapply(request$samples, function(s) {
+      if (is.null(s$condition) || !nzchar(trimws(s$condition))) NA_character_ else s$condition
+    }, character(1))
+    if ((length(conditions) && (!sc_ids(conditions) || any(!nzchar(trimws(conditions))))) ||
+        any(!is.na(assigned) & !assigned %in% conditions)) {
+      fail("The conditions in the comparison must match the assignments in Your samples.")
+    }
+
+    s <- request$settings
+    min_cells <- s$min_cells
+    if (!is.finite(min_cells) || min_cells < 1 || min_cells != trunc(min_cells)) {
+      fail("Choose a positive whole number of cells per sample.")
+    }
+    unassigned <- samples[is.na(assigned)]
+    methods <- c(
+      "Raw RNA counts were summed within each sample and named cell type (pseudobulk); clusters with the same name were combined and Unknown clusters were kept separate.",
+      "Each sample's cells of a cell type are added up, so each sample counts once. The test compares samples, not cells, because cells from one person are not independent.",
+      paste0("Samples with fewer than ", sc_number(min_cells),
+             " cells of a type were excluded for that type (default 10, as in muscat's pbDS; Crowell et al. 2020). ",
+             "A cell type was compared only if every condition retained at least 2 samples."),
+      if (length(unassigned)) paste0("Samples without a condition were excluded: ", paste(unassigned, collapse = ", "), "."))
+    if (length(unique(assigned[!is.na(assigned)])) < 2L) {
+      sentence <- paste("Your samples are all in one condition, so there is nothing to compare.",
+                        "Give each sample its condition in Your samples to compare them.")
+      facts <- list(cell_types = I(list()), checks = I(list(sc_check("fail", sentence))),
+                    methods = paste("No differential expression test was run.", sc_versions(packages)), outputs = I(character()))
+      return(list(sentence = sentence, facts = facts, tables = I(list())))
+    }
+
+    cluster <- sc_partition(sc)
+    cell_cluster <- as.integer(cluster)
+    names_by_cell <- as.character(metadata$cell_type)
+    if (length(names_by_cell) != ncol(sc) || anyNA(names_by_cell) || any(!nzchar(names_by_cell))) {
+      fail("Name the clusters before comparing conditions.")
+    }
+    labels <- names_by_cell[match(seq_len(nlevels(cluster)), cell_cluster)]
+    if (!identical(names_by_cell, labels[cell_cluster])) fail("The saved names do not agree within each cluster.")
+    type <- match(labels, labels)
+    type[labels == "Unknown"] <- which(labels == "Unknown")
+    first <- unique(type)
+    cell_type <- match(type[cell_cluster], first)
+    cell_types <- labels[first]
+    unknown <- cell_types == "Unknown"
+    cell_types[unknown] <- paste0("Unknown (cluster ", levels(cluster)[first[unknown]], ")")
+    folders <- sc_compare_unique(sc_compare_basename(cell_types), 255L, file_names = TRUE)
+
+    sample_order <- order(match(assigned, conditions), na.last = NA, method = "radix")
+    sample_names <- samples[sample_order]
+    group <- factor(assigned[sample_order], levels = conditions)
+    sizes <- tabulate(group, nbins = length(conditions))
+    short <- sizes < 2L
+    global_reason <- if (any(short)) paste0("Comparing conditions needs at least 2 samples in each condition; ",
+                                           paste(paste(conditions[short], "has", sizes[short]), collapse = ", "), ".")
+    shares_only <- !is.null(global_reason)
+    sample_id <- match(metadata$sample, sample_names)
+    used <- which(!is.na(sample_id))
+    ns <- length(sample_names)
+    group_id <- sample_id[used] + ns * (cell_type[used] - 1L)
+    cells <- matrix(tabulate(group_id, ns * length(cell_types)), nrow = ns)
+    keep <- cells >= min_cells
+    abundance_warning <- paste("Genes changed in a cell type say what changed inside those cells.",
+                     "A change in how many cells there are of a type is not tested here; the shares figure only shows it.")
+    checks <- list(sc_check("warning", abundance_warning))
+    if (shares_only) {
+      sentence <- paste(global_reason,
+                        "With one sample, a difference between conditions can't be told apart from a difference between samples.",
+                        "The figure shows each sample's share of each cell type.")
+      checks <- c(list(sc_check("fail", sentence)), checks)
+    }
+    facts <- lapply(seq_along(cell_types), function(i) {
+      sizes <- tabulate(group[keep[, i]], nbins = length(conditions))
+      short <- sizes < 2L
+      reason <- if (shares_only) global_reason else if (any(short)) {
+        paste(paste0("only ", sizes[short], " ", conditions[short], " ",
+                     ifelse(sizes[short] == 1L, "sample has", "samples have"),
+                     " ", sc_number(min_cells), " or more of them"), collapse = "; ")
+      }
+      if (!shares_only && !is.null(reason)) {
+        checks[[length(checks) + 1L]] <<- sc_check("warning", paste0(cell_types[i], ": ", reason, "."))
+      }
+      list(cell_type = cell_types[i], folder = folders[i], compared = is.null(reason), reason = reason,
+           cells = sum(cells[, i]), samples = as.list(stats::setNames(sizes, conditions)),
+           left_out = I(samples[is.na(assigned) | samples %in% sample_names[!keep[, i]]]), comparisons = I(list()))
+    })
+
+    compared <- vapply(facts, `[[`, logical(1), "compared")
+    higher <- conditions[-1L]
+    lower <- conditions[1L]
+    comparison_labels <- paste(higher, "vs", lower)
+    portable <- "results/pseudobulk"
+    directory <- request$directory
+    s$batch <- list(mode = "none")
+    plot_packages <- c("ggplot2", "ggsci", if (!shares_only) "ggrepel", if (any(compared)) "PubOmixR")
+    need_packages(c(plot_packages, if (any(compared)) de_packages(s)))
+    condition_safe <- sc_compare_unique(sc_compare_basename(conditions), 119L, file_names = TRUE)
+    stems <- paste0(condition_safe[-1L], "_vs_", condition_safe[1L])
+    changed_files <- paste0("changed_", stems, ".csv")
+    table_bases <- outer(folders, c(stems, "normalized"), function(f, c) make.names(paste0("pb_", f, "_", c)))
+    # Leave room for the Pathways suffix on the resulting R variable.
+    table_names <- matrix(sc_compare_unique(as.vector(table_bases), 241L), nrow = length(folders))
+    normalized_file <- "normalized.csv"
+    count_files <- c("counts.csv", "samples.csv")
+    files <- c("summary.csv", if (!shares_only) unlist(lapply(seq_along(folders), function(i) {
+      file.path(folders[i], c(count_files, if (compared[i]) c(changed_files, normalized_file)))
+    }), use.names = FALSE))
+    sc_compare_paths(directory, if (!shares_only) folders else character(), files)
+
+    plots <- list()
+    tables <- list()
+    de_methods <- character()
+    if (!shares_only) {
+      if (!identical(sc_layers(sc, "counts"), "counts")) {
+        sc <- SeuratObject::JoinLayers(sc, assay = "RNA", layers = "counts", new = "counts")
+      }
+      counts <- sc_layer(sc, "counts")
+      if (!inherits(counts, "dgCMatrix")) fail("Compare conditions needs sparse raw RNA counts.")
+      sc_verify_qc(sc, counts, SeuratObject::Misc(sc, slot = "sandhill_qc"))
+      bulk <- counts %*% Matrix::sparseMatrix(i = used, j = group_id, x = 1, dims = c(ncol(counts), length(cells)))
+      genes <- rownames(counts)
+      rm(sc, counts)
+      pca <- vector("list", length(cell_types))
+      for (i in seq_along(cell_types)) {
+        selected <- which(keep[, i])
+        kept_samples <- sample_names[selected]
+        kept_groups <- as.character(group[selected])
+        x <- as.matrix(bulk[, ns * (i - 1L) + selected, drop = FALSE])
+        colnames(x) <- kept_samples
+        counts_table <- data.frame(gene = genes, x, check.names = FALSE)
+        names(counts_table) <- c("gene", kept_samples)
+        dir <- file.path(directory, folders[i])
+        sc_write_csv(counts_table, file.path(dir, count_files[1L]))
+        sc_write_csv(data.frame(sample = kept_samples, condition = kept_groups), file.path(dir, count_files[2L]))
+
+        if (length(selected) >= 2L) {
+          logged <- log_cpm(x)
+          variance <- row_variances(logged)
+          top <- utils::head(order(variance, decreasing = TRUE), 500L)
+          if (length(top) >= 2L && any(variance[top] > 0)) {
+            pc <- stats::prcomp(t(logged[top, , drop = FALSE]), rank. = 2L)$x
+            pca[[i]] <- data.frame(folder = folders[i], sample = kept_samples, condition = group[selected],
+                                   pc1 = pc[, 1L], pc2 = pc[, 2L])
+          }
+          if (compared[i]) {
+            for (text in group_similarity(logged, kept_groups, top[variance[top] > 0])) {
+              checks[[length(checks) + 1L]] <- sc_check("warning", paste0(cell_types[i], ": ", text))
+            }
+          }
+        }
+        if (!compared[i]) next
+
+        # The CSV preserves the sample names. Disambiguate a sample called
+        # "gene" from the identifier column only inside the bulk template.
+        counts_table <- utils::read.csv(file.path(dir, count_files[1L]), check.names = FALSE, na.strings = NULL,
+                                        colClasses = c("character", rep("numeric", length(kept_samples))))
+        sample_sheet <- utils::read.csv(file.path(dir, count_files[2L]), colClasses = "character", na.strings = NULL)
+        if (!identical(names(counts_table), c("gene", sample_sheet$sample)) ||
+            !identical(sample_sheet$sample, kept_samples) || !identical(sample_sheet$condition, kept_groups)) {
+          fail("The saved counts and sample sheet do not match the samples included in this cell type.")
+        }
+        names(counts_table) <- make.unique(names(counts_table))
+        s$samples <- names(counts_table)[-1L]
+        s$gene <- "gene"
+        s$design <- list(formula = "~ condition", factors = list(list(
+          name = "condition", levels = conditions, assignments = Map(c, s$samples, sample_sheet$condition))))
+        s$directory <- dir
+        s$normalized <- table_names[i, ncol(table_names)]
+        s$normalized_file <- normalized_file
+        s$outputs <- lapply(seq_along(higher), function(j) {
+          list(name = table_names[i, j], file = changed_files[j],
+               contrast = list(kind = "levels", factor = "condition", higher = higher[j], lower = lower),
+               comparison = list(higher = higher[j], lower = lower))
+        })
+        result <- differential(list(settings = s), tab = counts_table)
+        de_methods <- c(de_methods, result$facts$methods)
+        facts[[i]]$comparisons <- I(lapply(seq_along(higher), function(j) {
+          out <- s$outputs[[j]]
+          tab <- get_table(out$name)
+          changes <- de_changes(tab$log2FoldChange, tab$padj, s)
+          file <- file.path(portable, folders[i], out$file)
+          tables[[length(tables) + 1L]] <<- c(result$tables[[j]]$table, list(file = file))
+          plots[[length(plots) + 1L]] <<- list(
+            name = out$name, title = paste0(cell_types[i], ": ", comparison_labels[j]),
+            settings = list(gene = s$gene, fc = "log2FoldChange", padj = "padj",
+                            mean = if (s$method == "deseq2") "baseMean" else "AveExpr",
+                            mean_log = s$method != "deseq2", cutoffs = s$cutoffs, comparison = out$comparison),
+            tested = sum(changes$tested))
+          list(higher = higher[j], lower = lower, table = out$name, file = file, tested = sum(changes$tested),
+               up = length(changes$up), down = length(changes$down))
+        }))
+      }
+    }
+
+    summary <- do.call(rbind, lapply(facts, function(fact) {
+      comparisons <- fact$comparisons
+      data.frame(cell_type = fact$cell_type,
+                 comparison = if (fact$compared) comparison_labels else NA_character_,
+                 samples = paste(paste(conditions, unlist(fact$samples, use.names = FALSE), sep = ": "), collapse = "; "),
+                 cells = fact$cells, tested = if (fact$compared) vapply(comparisons, `[[`, numeric(1), "tested") else NA_integer_,
+                 higher = if (fact$compared) vapply(comparisons, `[[`, numeric(1), "up") else NA_integer_,
+                 lower = if (fact$compared) vapply(comparisons, `[[`, numeric(1), "down") else NA_integer_,
+                 reason = if (fact$compared) NA_character_ else fact$reason)
+    }))
+    sc_write_csv(summary, file.path(directory, "summary.csv"))
+
+    type_labels <- stats::setNames(cell_types, folders)
+    if (!shares_only) {
+      n <- sum(compared)
+      total_changed <- summary$higher + summary$lower
+      sentence <- paste0("Compared ", sc_number(n), " of ", sc_number(length(cell_types)), " cell types",
+                         if (n) "; no genes passed the cutoffs." else "; none kept at least 2 samples in every condition.")
+      if (any(total_changed > 0, na.rm = TRUE)) {
+        best <- which.max(total_changed)
+        sentence <- paste0("In ", sc_number(n), " of ", sc_number(length(cell_types)), " cell types: most changed in ",
+                           summary$cell_type[best], " (", sc_number(summary$higher[best]), " genes higher, ",
+                           sc_number(summary$lower[best]), " lower in ", higher[match(summary$comparison[best], comparison_labels)], ").")
+      }
+      if (n) {
+        bars <- summary[!is.na(summary$comparison), ]
+        bars$folder <- factor(rep(folders[compared], each = length(higher)), levels = folders)
+        bars$comparison <- factor(bars$comparison, levels = comparison_labels)
+        bars <- rbind(transform(bars, change = "Higher", genes = higher), transform(bars, change = "Lower", genes = lower))
+        p <- ggplot2::ggplot(bars, ggplot2::aes(folder, genes, fill = change)) +
+          ggplot2::geom_col(position = "dodge") + ggplot2::scale_x_discrete(labels = type_labels) +
+          ggplot2::scale_fill_manual(values = c(Higher = col_up, Lower = col_down)) +
+          ggplot2::labs(title = "Genes higher and lower by cell type", subtitle = if (length(higher) == 1L) comparison_labels,
+                        x = NULL, y = "Genes", fill = NULL)
+        if (length(higher) > 1L) p <- p + ggplot2::facet_wrap(ggplot2::vars(comparison))
+        finish_plot(p, NULL, angled_x = TRUE)
+      }
+      coordinates <- do.call(rbind, pca)
+      if (is.null(coordinates)) coordinates <- data.frame(folder = character(), condition = group[FALSE],
+                                                         pc1 = numeric(), pc2 = numeric(), sample = character())
+      coordinates$folder <- factor(coordinates$folder, levels = folders)
+      missing_pca <- folders[!lengths(pca)]
+      unavailable <- data.frame(folder = factor(missing_pca, levels = folders),
+                                pc1 = rep(0, length(missing_pca)), pc2 = rep(0, length(missing_pca)),
+                                text = rep("Not enough variation for PCA", length(missing_pca)))
+      p <- ggplot2::ggplot(coordinates, ggplot2::aes(pc1, pc2)) +
+        ggplot2::geom_point(ggplot2::aes(colour = condition), size = 2.6) +
+        ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3) +
+        ggplot2::geom_text(data = unavailable, ggplot2::aes(label = text)) +
+        ggplot2::scale_colour_manual(values = group_palette(group), drop = FALSE) +
+        ggplot2::facet_wrap(ggplot2::vars(folder), scales = "free", labeller = ggplot2::as_labeller(type_labels)) +
+        ggplot2::labs(title = "Sample PCA by cell type", x = "PC1", y = "PC2", colour = "Condition")
+      finish_plot(p, NULL)
+    }
+    shares <- data.frame(sample = factor(rep(sample_names, times = length(folders)), levels = sample_names),
+                         folder = factor(rep(folders, each = ns), levels = folders),
+                         percent = as.vector(100 * cells / rowSums(cells)))
+    p <- ggplot2::ggplot(shares, ggplot2::aes(sample, percent, fill = folder)) + ggplot2::geom_col() +
+      ggplot2::scale_fill_manual(values = group_palette(shares$folder), labels = type_labels) +
+      ggplot2::labs(title = "Each sample's share of each cell type", x = NULL, y = "Share of cells (%)", fill = "Cell type")
+    finish_plot(p, NULL, angled_x = TRUE)
+
+    report <- isTRUE(request$report)
+    volcanoes <- list()
+    for (plot in plots) {
+      if (plot$tested) {
+        volcano <- de_plots("volcano", get_table(plot$name), plot$settings, NULL,
+                            draw = !report, title = if (!report) plot$title)$plot
+      } else {
+        volcano <- ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0, label = "No genes had a fold change and an adjusted p-value.") +
+          ggplot2::labs(title = if (!report) plot$title, x = "log2 fold change", y = "-log10 adjusted p-value") + plot_theme()
+        if (!report) print(volcano)
+      }
+      if (report) volcanoes[[plot$name]] <- volcano
+    }
+    methods <- paste(c(if (shares_only) "No differential expression test was run.",
+                       methods,
+                       if (!shares_only) paste("Summary cell counts include assigned samples below the cutoff.",
+                                              "PCA used log2(CPM + 1) from the 500 most variable genes, or all genes if fewer.",
+                                              "The sample similarity check used Pearson correlation on the variable genes."),
+                       if (any(compared)) paste("The ~ condition design was unpaired; donor IDs were not modeled.",
+                                                "P-values were adjusted within each cell type and comparison.",
+                                                "The tested column counts genes with a finite fold change and adjusted p-value."),
+                       if (any(!compared)) paste0("Not compared: ", paste(paste(cell_types[!compared],
+                         vapply(facts[!compared], `[[`, character(1), "reason"), sep = ": "), collapse = "; "),
+                         if (!shares_only) "."),
+                       unique(de_methods), sc_versions(c(packages, plot_packages))), collapse = " ")
+    result <- list(sentence = sentence, table = describe_table("pb_summary", summary), tables = I(tables),
+                   facts = list(cell_types = I(facts), checks = I(checks), methods = methods,
+                                outputs = I(file.path(portable, files))))
+    if (report) result$volcanoes <- volcanoes
+    result
+  }
+
   workbook_names <- function(nms) {
     used <- character()
     for (i in seq_along(nms)) {
@@ -2323,6 +2674,7 @@ sandhill_quick <- local({
     if (request$action == "sc_cluster") return(sc_cluster(request))
     if (request$action == "sc_markers") return(sc_markers(request))
     if (request$action == "sc_names") return(sc_names(request))
+    if (request$action == "sc_compare") return(sc_compare(request))
     if (request$action == "enrich") return(enrich(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)

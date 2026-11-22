@@ -311,7 +311,7 @@ pub(crate) fn comparison_label(c: &QuickComparison) -> String {
 }
 
 /// "a", "a and b", "a, b and c".
-fn listed(items: &[String]) -> String {
+pub(super) fn listed(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -804,7 +804,7 @@ impl Workbench {
     /// step's `plot` requests, so the report draws them too; with
     /// `step_sentence`, what they say becomes the step's sentence. One run
     /// for them all: a second can't start while the first draws.
-    fn guided_plots_into(
+    pub(super) fn guided_plots_into(
         &mut self,
         id: GuidedStepId,
         plot: QuickPlot,
@@ -946,7 +946,7 @@ impl Workbench {
                 let mut methods = None;
                 let enriched = requests
                     .iter()
-                    .zip(&results)
+                    .zip(results)
                     .filter_map(|(request, result)| match request {
                         QuickRequest::Enrich { settings, .. } => Some((settings, result)),
                         _ => None,
@@ -961,13 +961,13 @@ impl Workbench {
                     if methods.is_none() {
                         methods = result.facts["methods"].as_str().map(str::to_string);
                     }
-                    this.quick_keep_gmt(result);
-                    this.guided_add_tables(result, cx);
+                    this.quick_keep_gmt(&result);
                     let plot = result_plots(settings.choices.method)[0];
                     first = Some(plot);
-                    if found_any(result) {
+                    if found_any(&result) {
                         plots.push((plot_request(plot, settings), label));
                     }
+                    this.guided_add_tables(result.tables, cx);
                 }
                 this.guided_update(
                     |analysis| {
@@ -993,20 +993,20 @@ impl Workbench {
     /// Puts the tables a run made on the card; returns those with rows.
     pub(super) fn guided_add_tables(
         &mut self,
-        result: &QuickResult,
+        tables: impl IntoIterator<Item = sandhill_proto::QuickTable>,
         cx: &mut Context<Self>,
     ) -> Vec<String> {
         let Some(quick) = self.quick_mut() else {
             return Vec::new();
         };
         let mut made = Vec::new();
-        for table in &result.tables {
-            merge(&mut quick.card, table);
+        for table in tables {
+            merge(&mut quick.card, &table);
             quick.tables.retain(|t| t.name != table.name);
-            quick.tables.push(table.clone());
             if table.rows > 0 {
                 made.push(table.name.clone());
             }
+            quick.tables.push(table);
         }
         self.quick_save_card(cx);
         made
@@ -1060,7 +1060,8 @@ impl Workbench {
                     Ok(written) => quick.report = Some(written),
                     Err(err) => quick.error = Some(format!("{err:#}")),
                 }
-                if let Some(Ok(analysis)) = read {
+                if let Some(Ok(mut analysis)) = read {
+                    analysis.add_missing_steps();
                     quick.analysis = Some(analysis);
                 }
                 cx.notify();

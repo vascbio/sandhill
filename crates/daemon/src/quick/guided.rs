@@ -141,7 +141,16 @@ pub fn create(
 pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let path = project.join(GUIDED_RECORD);
     let bytes = fs::read(&path).with_context(|| format!("{} can't be read", path.display()))?;
-    serde_json::from_slice(&bytes).with_context(|| format!("{} can't be read", path.display()))
+    let mut analysis: GuidedAnalysis = serde_json::from_slice(&bytes)
+        .with_context(|| format!("{} can't be read", path.display()))?;
+    if analysis.kind == GuidedKind::SingleCell
+        && [GuidedStepId::Compare, GuidedStepId::Pathways]
+            .iter()
+            .any(|id| !analysis.steps.iter().any(|step| step.id == *id))
+    {
+        analysis.add_missing_steps();
+    }
+    Ok(analysis)
 }
 
 /// Saves what the app ran. The folder's name, its inputs and the report
@@ -392,6 +401,9 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         .filter(|step| {
             step.id != GuidedStepId::Report
                 && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+                && !(analysis.kind == GuidedKind::SingleCell
+                    && matches!(step.id, GuidedStepId::Compare | GuidedStepId::Pathways)
+                    && step.requests.is_empty())
         })
         .collect();
     let comparisons = comparison_of_tables(analysis);
@@ -422,9 +434,15 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             }
             out.push('\n');
         }
+        if step.id == GuidedStepId::Compare {
+            compare_report(&mut out, step);
+            continue;
+        }
         // Each line as steps.R records it; a step that made two or more
         // comparisons gives each its own heading.
-        for (comparison, lines) in step_chunks(&step.requests, &comparisons) {
+        let sc_pathways =
+            analysis.kind == GuidedKind::SingleCell && step.id == GuidedStepId::Pathways;
+        for (comparison, lines) in step_chunks(&step.requests, &comparisons, sc_pathways) {
             if let Some(comparison) = comparison {
                 out.push_str(&format!("### {comparison}\n\n"));
             }
@@ -469,6 +487,81 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
     out
 }
 
+fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Value])> {
+    step.facts["cell_types"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|cell_type| {
+            let name = cell_type["cell_type"].as_str()?;
+            let comparisons = cell_type["comparisons"].as_array()?;
+            Some((name, comparisons.as_slice()))
+        })
+}
+
+fn compare_report(out: &mut String, step: &GuidedStep) {
+    let Some(line) = step
+        .requests
+        .iter()
+        .find(|r| matches!(r, QuickRequest::ScCompare { .. }))
+        .and_then(|request| run::compare_report_line(request).ok())
+    else {
+        return;
+    };
+    out.push_str(&format!("```{{r}}\n{line}\n```\n\n"));
+    out.push_str(&format!(
+        "```{{r}}\n#| echo: false\nif (!is.null(pb_report$table)) knitr::kable(utils::read.csv(\"{}/summary.csv\", check.names = FALSE))\n```\n\n",
+        run::PSEUDOBULK
+    ));
+    for (name, comparisons) in cell_types(step).filter(|(_, comparisons)| !comparisons.is_empty()) {
+        out.push_str(&format!("### {}\n\n", heading(name)));
+        for comparison in comparisons {
+            let (Some(higher), Some(lower), Some(table), Some(file)) = (
+                comparison["higher"].as_str(),
+                comparison["lower"].as_str(),
+                comparison["table"].as_str(),
+                comparison["file"].as_str(),
+            ) else {
+                continue;
+            };
+            if !std::path::Path::new(file).starts_with(run::PSEUDOBULK)
+                || inside(Path::new(""), file).is_err()
+            {
+                continue;
+            }
+            if comparisons.len() > 1 {
+                out.push_str(&format!(
+                    "#### {} vs {}\n\n",
+                    heading(higher),
+                    heading(lower)
+                ));
+            }
+            let table = serde_json::to_string(table).expect("a string always serializes");
+            let file = serde_json::to_string(file).expect("a string always serializes");
+            out.push_str(&format!(
+                "```{{r}}\n#| echo: false\nprint(pb_report$volcanoes[[{table}]])\nknitr::kable(utils::head(utils::read.csv({file}, check.names = FALSE)))\n```\n\n"
+            ));
+        }
+    }
+}
+
+/// A single plain Markdown heading from a user-defined label.
+fn heading(label: &str) -> String {
+    let mut text = String::with_capacity(label.len());
+    for c in label.chars() {
+        match c {
+            '\r' | '\n' => text.push(' '),
+            '–' | '—' => text.push('-'),
+            '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '#' | '$' | '&' => {
+                text.push('\\');
+                text.push(c);
+            }
+            _ => text.push(c),
+        }
+    }
+    text
+}
+
 fn names_package(methods: &str, package: &str) -> bool {
     let word = |c: char| c.is_alphanumeric() || c == '_';
     methods.match_indices(package).any(|(start, _)| {
@@ -482,6 +575,31 @@ fn names_package(methods: &str, package: &str) -> bool {
 fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
     let requests = || analysis.steps.iter().flat_map(|step| &step.requests);
     let mut of = HashMap::new();
+    for step in analysis
+        .steps
+        .iter()
+        .filter(|step| step.id == GuidedStepId::Compare)
+    {
+        for (name, comparisons) in cell_types(step) {
+            for comparison in comparisons {
+                if let (Some(table), Some(higher), Some(lower)) = (
+                    comparison["table"].as_str(),
+                    comparison["higher"].as_str(),
+                    comparison["lower"].as_str(),
+                ) {
+                    of.insert(
+                        table.to_owned(),
+                        format!(
+                            "{}: {} vs {}",
+                            heading(name),
+                            heading(higher),
+                            heading(lower)
+                        ),
+                    );
+                }
+            }
+        }
+    }
     for request in requests() {
         if let QuickRequest::Differential { settings, .. } = request {
             for output in &settings.outputs {
@@ -508,6 +626,7 @@ fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
 fn step_chunks(
     requests: &[QuickRequest],
     comparisons: &HashMap<String, String>,
+    always_name: bool,
 ) -> Vec<(Option<String>, Vec<String>)> {
     let lines: Vec<(Option<&String>, String)> = requests
         .iter()
@@ -529,7 +648,7 @@ fn step_chunks(
             named.push(comparison);
         }
     }
-    if named.len() < 2 {
+    if named.len() < 2 && !always_name {
         let all: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
         return if all.is_empty() {
             Vec::new()
@@ -568,6 +687,12 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
         GuidedStepId::Changed => {
             "This step tests every gene for a difference in expression between the groups compared, and adjusts the p-values for testing thousands of genes at once. In the volcano plot each dot is a gene: further from the middle means a larger fold change, higher up means stronger evidence, and the coloured genes pass the cutoffs. The MA plot shows each gene's fold change against its average expression, so you can see whether the changes rest on genes with few reads."
         }
+        GuidedStepId::Compare => {
+            "Each sample's cells of a cell type are added up, so each sample counts once. The test compares samples, not cells, because cells from one person are not independent."
+        }
+        GuidedStepId::Pathways if kind == GuidedKind::SingleCell => {
+            "For each cell type and comparison with changed genes, this step looks for pathways and other gene sets that stand out. These are changes in expression within each cell type, not differences in the share of cells of that type."
+        }
         GuidedStepId::Pathways => {
             "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the changed genes. Over-representation analysis, the default, tests the genes higher and the genes lower apart: does either list hold more genes of a gene set than chance would give, against all the genes tested? In its dot plots each row is a term: further right means a larger share of the changed genes belongs to it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. GSEA instead ranks every tested gene, from most clearly higher to most clearly lower, and asks whether a gene set's genes gather at either end, so it needs no cutoff for changed genes. A positive normalized enrichment score (NES) means a gene set's genes tend to be higher, a negative one lower."
         }
@@ -588,6 +713,10 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
 /// name them. Each from R's `citation()` on Juanjose's Mac (R 4.6.2,
 /// 2026-11-21) or the source's own page on citing it, read that day.
 const REFERENCES: &[(&str, &str)] = &[
+    (
+        "Crowell",
+        "Crowell HL, Soneson C, Germain P-L et al. (2020). muscat detects subpopulation-specific state transitions from multi-sample multi-condition single-cell transcriptomics data. *Nature Communications* 11, 6077. <https://doi.org/10.1038/s41467-020-19894-4>.",
+    ),
     (
         "Seurat",
         "Hao Y et al. (2023). Dictionary learning for integrative, multimodal and scalable single-cell analysis. *Nature Biotechnology*. <https://doi.org/10.1038/s41587-023-01767-y>.",
@@ -1070,6 +1199,46 @@ mod tests {
         assert!(text.contains("CRAN.package.harmony"));
         assert!(text.contains("Korsunsky I, Nathan A"));
         assert!(!text.contains(['—', '–']));
+    }
+
+    #[test]
+    fn an_older_single_cell_analysis_gains_compare_and_pathways_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let mut old = read(&project).unwrap();
+        old.kind = GuidedKind::SingleCell;
+        old.steps = [
+            GuidedStepId::Samples,
+            GuidedStepId::Quality,
+            GuidedStepId::Clusters,
+            GuidedStepId::Markers,
+            GuidedStepId::Names,
+            GuidedStepId::Report,
+        ]
+        .into_iter()
+        .map(GuidedStep::new)
+        .collect();
+        old.steps[4].status = GuidedStatus::Done;
+        old.steps[4].facts = serde_json::json!({"annotation": "keep"});
+        save_record(&project, &old).unwrap();
+
+        let upgraded = read(&project).unwrap();
+        assert!(
+            upgraded
+                .steps
+                .iter()
+                .map(|step| step.id)
+                .eq(GuidedKind::SingleCell.steps().iter().copied())
+        );
+        assert_eq!(&upgraded.steps[..5], &old.steps[..5]);
+        for step in &upgraded.steps[5..7] {
+            assert_eq!(step.status, GuidedStatus::NotRun);
+        }
+        let report = report_text(&upgraded, "2026-11-22");
+        assert!(!report.contains("## Compare conditions"));
+        assert!(!report.contains("## Pathways"));
+        save(&project, upgraded.clone()).unwrap();
+        assert_eq!(read(&project).unwrap(), upgraded);
     }
 
     #[test]

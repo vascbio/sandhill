@@ -21,6 +21,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
         GuidedStepId::Clusters => "which cells are alike",
         GuidedStepId::Markers => "the genes that stand out in each cluster",
         GuidedStepId::Names => "what each cluster may be",
+        GuidedStepId::Compare => "what changed in each cell type between conditions",
         GuidedStepId::Samples => "which group each sample is in",
         GuidedStepId::Quality => "how alike the samples are",
         GuidedStepId::Changed => "the genes that differ between groups",
@@ -47,6 +48,9 @@ fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         GuidedStepId::Names => {
             "Use marker genes to name each cluster, or leave its name as Unknown."
         }
+        GuidedStepId::Compare => {
+            "Each sample's cells of a cell type are added up, so each sample counts once. The test compares samples, not cells, because cells from one person are not independent."
+        }
         GuidedStepId::Samples => {
             "Finding changed genes compares groups of samples. Check which group each sample is in; a sample sheet fills this in. Batches, such as samples prepared on different days, can be another factor."
         }
@@ -55,6 +59,9 @@ fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
         }
         GuidedStepId::Changed => {
             "DESeq2 compares the groups and gives each gene a fold change and an adjusted p-value. Change… has the other methods, designs and batch handling."
+        }
+        GuidedStepId::Pathways if single_cell => {
+            "Find the pathways that stand out among changed genes, separately for each cell type and condition comparison."
         }
         GuidedStepId::Pathways => {
             "Pathways and other gene sets that stand out among the changed genes. The usual choices are picked; change them if you like."
@@ -79,6 +86,19 @@ fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
         ),
         GuidedStepId::Names => Some(
             "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
+        ),
+        GuidedStepId::Compare
+            if !step.facts["cell_types"].as_array().is_some_and(|rows| {
+                rows.iter()
+                    .any(|row| row["compared"].as_bool() == Some(true))
+            }) =>
+        {
+            Some(
+                "the shares figure shows how much of each sample belongs to each cell type, without a test.",
+            )
+        }
+        GuidedStepId::Compare => Some(
+            "which cell types have the most genes higher or lower, and whether samples of the same condition sit near each other in the PCA. The shares figure shows how common each cell type is, without a test.",
         ),
         GuidedStepId::Quality => Some(
             "in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.",
@@ -532,7 +552,10 @@ impl Workbench {
                     body = body.child(row);
                 }
             }
-            GuidedStepId::Clusters | GuidedStepId::Markers | GuidedStepId::Names => unreachable!(),
+            GuidedStepId::Clusters
+            | GuidedStepId::Markers
+            | GuidedStepId::Names
+            | GuidedStepId::Compare => unreachable!(),
         }
         if ran && let Some(text) = look_at(step, single_cell) {
             body = body.child(
@@ -543,7 +566,11 @@ impl Workbench {
         }
         if ran
             && step.id != GuidedStepId::Report
-            && !(single_cell && step.id == GuidedStepId::Samples)
+            && !(single_cell
+                && matches!(
+                    id,
+                    GuidedStepId::Samples | GuidedStepId::Compare | GuidedStepId::Pathways
+                ))
         {
             body = body.child(
                 h_flex().child(

@@ -393,8 +393,58 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 output,
             }
         }
+        QuickRequest::ScCompare {
+            input,
+            samples,
+            conditions,
+            settings,
+            directory,
+        } => {
+            let root = folder.canonicalize()?;
+            if sc_relative(&root, directory)? != PSEUDOBULK {
+                bail!("Condition comparison tables must be saved in {PSEUDOBULK}.");
+            }
+            let cutoffs = settings.cutoffs;
+            if settings.min_cells == 0
+                || !(cutoffs.padj > 0. && cutoffs.padj <= 1.)
+                || !cutoffs.lfc.is_finite()
+                || cutoffs.lfc < 0.
+            {
+                bail!(
+                    "Choose at least one cell per sample, an adjusted p-value cutoff above 0 and at most 1, and a non-negative log2 fold change cutoff."
+                );
+            }
+            let output = root.join(PSEUDOBULK);
+            if !fs::symlink_metadata(root.join("results")).is_ok_and(|m| m.is_dir())
+                || !match fs::symlink_metadata(&output) {
+                    Ok(info) => info.is_dir(),
+                    Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+                }
+            {
+                bail!("Choose a folder for {PSEUDOBULK} inside the analysis.");
+            }
+            let mut samples = samples.clone();
+            for sample in &mut samples {
+                // The RDS already has the cells. The matrix paths only
+                // document the samples and should stay portable.
+                let path = sc_relative(&root, &sample.path)?;
+                inside(&root, path)?;
+                if Path::new(&sample.path).is_absolute() {
+                    sample.path = path.to_owned();
+                }
+            }
+            QuickRequest::ScCompare {
+                input: sc_path(sc_rds(&root, input)?)?,
+                samples,
+                conditions: conditions.clone(),
+                settings: *settings,
+                directory: sc_path(output)?,
+            }
+        }
     })
 }
+
+pub(super) const PSEUDOBULK: &str = "results/pseudobulk";
 
 fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
     if samples.is_empty() {
@@ -540,6 +590,16 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             relative(output)?;
         }
         QuickRequest::ScMarkers { input, .. } => relative(input)?,
+        QuickRequest::ScCompare {
+            input,
+            samples,
+            directory,
+            ..
+        } => {
+            relative(input)?;
+            relative_samples(samples)?;
+            relative(directory)?;
+        }
         _ => {}
     }
     Ok(request)
@@ -599,11 +659,12 @@ fn project_gmt(folder: &Path, gmt: &str, copy: bool) -> Result<(PathBuf, String)
 
 /// A syntactic R name Sandhill makes: a letter, then letters, digits, `_`
 /// or `.`.
+/// Pseudobulk table names combine a cell type and two condition labels.
 fn r_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.')
-        && name.len() <= 64
+        && name.len() <= if name.starts_with("pb_") { 248 } else { 64 }
 }
 
 /// The line a run shows: `.sandhill_quick('{"action":…}', 'token')`.
@@ -662,6 +723,13 @@ struct DeTable {
     gene: String,
     label: Option<String>,
     changed: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct PbTable {
+    #[serde(flatten)]
+    table: RawTable,
+    file: String,
 }
 
 /// The run's result, from the template's reply to `request` (as the app
@@ -848,6 +916,40 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             result.table = Some(markers);
             result.sentence = sc_sentence(&reply)?;
         }
+        QuickRequest::ScCompare { .. } => {
+            result.sentence = sc_sentence(&reply)?;
+            if let Some(raw) = reply
+                .get_mut("table")
+                .map(Value::take)
+                .filter(|t| !t.is_null())
+            {
+                let raw: RawTable = serde_json::from_value(raw)
+                    .context("the condition comparison summary can't be read")?;
+                if raw.name != "pb_summary" {
+                    bail!("The template returned an unexpected comparison summary.");
+                }
+                let mut summary = raw.recognized(format!("{PSEUDOBULK}/summary.csv"), None);
+                summary.recognition.kind = QuickTableKind::Unknown;
+                result.table = Some(summary);
+            }
+            let tables: Vec<PbTable> = serde_json::from_value(reply["tables"].take())
+                .context("the condition comparison tables can't be read")?;
+            result.tables.reserve(tables.len());
+            for raw in tables {
+                let file = Path::new(&raw.file);
+                if !file.starts_with(PSEUDOBULK)
+                    || file.extension().is_none_or(|ext| ext != "csv")
+                    || file
+                        .components()
+                        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+                {
+                    bail!("The template returned an unexpected condition comparison table.");
+                }
+                let mut table = raw.table.recognized(raw.file, None);
+                table.recognition.kind = QuickTableKind::Results;
+                result.tables.push(table);
+            }
+        }
         QuickRequest::ScRead { .. }
         | QuickRequest::ScQuality { .. }
         | QuickRequest::ScCluster { .. }
@@ -1019,6 +1121,14 @@ pub fn write_templates(folder: &Path) -> Result<()> {
 pub fn recorded_line(request: &QuickRequest) -> Result<String> {
     Ok(format!(
         "sandhill_quick(jsonlite::fromJSON({}, simplifyVector = FALSE))",
+        r_single(&serde_json::to_string(request)?)
+    ))
+}
+
+/// Replay once with the per-type plots returned instead of printed.
+pub(super) fn compare_report_line(request: &QuickRequest) -> Result<String> {
+    Ok(format!(
+        "pb_report <- local({{\n  request <- jsonlite::fromJSON({}, simplifyVector = FALSE)\n  request$report <- TRUE\n  sandhill_quick(request)\n}})",
         r_single(&serde_json::to_string(request)?)
     ))
 }
@@ -1345,6 +1455,51 @@ mod tests {
         record_step(dir.path(), &request).unwrap();
         let steps = fs::read_to_string(dir.path().join("steps.R")).unwrap();
         assert!(steps.contains(&recorded_line(&request).unwrap()));
+    }
+
+    #[test]
+    fn compare_keeps_portable_paths_and_returns_both_kinds_of_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir(root.join("results")).unwrap();
+        fs::write(root.join("results/named.rds"), "fixture").unwrap();
+        let compare = |directory: &str| QuickRequest::ScCompare {
+            input: "results/named.rds".into(),
+            samples: vec![],
+            conditions: vec!["control".into(), "stimulated".into()],
+            settings: Default::default(),
+            directory: directory.into(),
+        };
+        let request = compare(PSEUDOBULK);
+        let live = resolve(&root, &request).unwrap();
+        let QuickRequest::ScCompare { directory, .. } = &live else {
+            unreachable!()
+        };
+        assert_eq!(Path::new(directory), root.join(PSEUDOBULK));
+        assert_eq!(recorded(&root, &live).unwrap(), request);
+        assert!(resolve(&root, &compare("results/elsewhere")).is_err());
+        std::os::unix::fs::symlink(dir.path(), directory).unwrap();
+        assert!(resolve(&root, &request).is_err());
+
+        let file = format!("{PSEUDOBULK}/B_cells/changed_stimulated_vs_control.csv");
+        let out = result(
+            &request,
+            json!({
+                "sentence": "Changed genes in B cells.",
+                "facts": {"outputs": [file, format!("{PSEUDOBULK}/summary.csv")]},
+                "table": {"name": "pb_summary", "rows": 1, "columns": []},
+                "tables": [{
+                    "name": "pb_B_cells_stimulated_vs_control",
+                    "rows": 12, "columns": [], "file": file
+                }],
+            }),
+        )
+        .unwrap();
+        assert_eq!(out.sentence.as_deref(), Some("Changed genes in B cells."));
+        assert_eq!(out.table.unwrap().file, format!("{PSEUDOBULK}/summary.csv"));
+        assert_eq!(out.tables[0].file, file);
+        assert_eq!(out.tables[0].recognition.kind, QuickTableKind::Results);
+        assert_eq!(out.facts["outputs"][0], file);
     }
 
     #[test]

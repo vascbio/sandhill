@@ -16,6 +16,8 @@ use super::guided::{check, finished, groups_text, outdate_after, step, step_mut}
 use super::{Quick, factors, merge};
 use crate::workbench::Workbench;
 
+pub(crate) mod compare;
+
 const FILTERED: &str = "results/sc_filtered.rds";
 const CLUSTERED: &str = "results/sc_clustered.rds";
 const MARKERS: &str = "sc_markers";
@@ -29,6 +31,7 @@ pub(crate) struct ScGuide {
     pub sheet_loading: bool,
     pub sheet_error: Option<String>,
     pub form: Option<ScForm>,
+    pub compare: Option<compare::CompareForm>,
     pub names: HashMap<String, NameField>,
     pub suggestions: HashMap<String, ScClusterName>,
 }
@@ -114,10 +117,7 @@ pub(crate) fn input_names(quick: &Quick) -> impl Iterator<Item = &String> {
 }
 
 fn samples(analysis: &GuidedAnalysis, factors: &[QuickFactor]) -> Vec<ScSample> {
-    let condition = factors
-        .iter()
-        .find(|f| f.name.eq_ignore_ascii_case("condition"))
-        .or_else(|| factors.first());
+    let condition = compare::condition_factor(factors);
     analysis
         .inputs
         .iter()
@@ -416,7 +416,8 @@ impl Workbench {
             return;
         };
         match read {
-            Ok(analysis) => {
+            Ok(mut analysis) => {
+                analysis.add_missing_steps();
                 quick.de.each_by_default = true;
                 if analysis.kind == GuidedKind::SingleCell {
                     let settings = last_cluster_settings(&analysis);
@@ -437,6 +438,7 @@ impl Workbench {
                         resolution,
                         integrate: settings.integrate,
                     });
+                    quick.sc.compare = Some(compare::CompareForm::new(&analysis));
                 }
                 quick.analysis = Some(analysis);
                 self.sc_fill_names(window, cx);
@@ -511,8 +513,12 @@ impl Workbench {
         let Some(s) = step(a, GuidedStepId::Samples).filter(|s| finished(s.status)) else {
             return;
         };
+        let factors = factors(&q.card);
+        let current = samples(a, factors);
+        let order = compare::condition_levels(&current, compare::condition_factor(factors));
         if let Some(QuickRequest::ScRead { samples: saved }) = s.requests.last()
-            && *saved != samples(a, factors(&q.card))
+            && (*saved != current
+                || compare::recorded_condition_levels(s).is_some_and(|levels| levels != order))
         {
             self.guided_update(|a| outdate_run(a, GuidedStepId::Samples), cx);
         }
@@ -529,17 +535,21 @@ impl Workbench {
         let factors = factors(&q.card);
         let methods = groups_text(factors, &[]);
         let methods = (!methods.is_empty()).then_some(methods);
-        let request = QuickRequest::ScRead {
-            samples: samples(a, factors),
-        };
+        let samples = samples(a, factors);
+        let order = compare::condition_levels(&samples, compare::condition_factor(factors));
+        let request = QuickRequest::ScRead { samples };
         self.guided_update(
             |a| {
                 if let Some(s) = step_mut(a, GuidedStepId::Samples) {
-                    let changed = s.requests.last() != Some(&request) || s.methods != methods;
+                    let changed = s.requests.last() != Some(&request)
+                        || s.methods != methods
+                        || compare::recorded_condition_levels(s)
+                            .is_some_and(|levels| levels != order);
                     s.status = status;
                     s.checks = checks;
                     s.requests = vec![request];
                     s.methods = methods;
+                    s.facts["condition_levels"] = serde_json::json!(order);
                     if changed {
                         outdate_after(a, GuidedStepId::Samples);
                     }
@@ -767,10 +777,21 @@ impl Workbench {
                     sentence,
                     facts,
                     table,
+                    tables,
                     ..
                 } = results.remove(0);
                 let checks = facts_list(&facts["checks"]);
-                let status = run_status(&checks);
+                let status = if id == GuidedStepId::Compare
+                    && table.is_some()
+                    && checks
+                        .iter()
+                        .any(|c: &GuidedCheck| c.outcome == GuidedOutcome::Fail)
+                {
+                    // A shares-only run still makes a figure and summary.
+                    GuidedStatus::Warning
+                } else {
+                    run_status(&checks)
+                };
                 let outputs = if finished(status) {
                     match &requests[0] {
                         QuickRequest::ScQuality { output, .. }
@@ -781,6 +802,7 @@ impl Workbench {
                         QuickRequest::ScNames { output, .. } => {
                             vec![output.clone(), NAMES_CSV.into()]
                         }
+                        QuickRequest::ScCompare { .. } => facts_list(&facts["outputs"]),
                         _ => unreachable!(),
                     }
                 } else {
@@ -803,6 +825,9 @@ impl Workbench {
                 );
                 if id == GuidedStepId::Markers {
                     this.sc_fill_names(window, cx);
+                }
+                if !tables.is_empty() {
+                    this.guided_add_tables(tables, cx);
                 }
                 if let Some(table) = table
                     && let Some(q) = this.quick_mut()

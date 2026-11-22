@@ -1217,6 +1217,34 @@ pub enum QuickRequest {
         names: Vec<crate::ScClusterName>,
         output: String,
     },
+    /// Single-cell, "Compare conditions" (`docs/design/pseudobulk-plan.md`):
+    /// on `input` (`results/sc_named.rds`), each sample's raw counts summed
+    /// per cell type (the names of Name the clusters; clusters of one name
+    /// together, each "Unknown" cluster apart as "Unknown (cluster N)").
+    /// `conditions` are the levels in order, the first the reference; with
+    /// three or more, each is compared with the reference. Every cell type
+    /// where each condition keeps at least 2 samples of `settings.min_cells`
+    /// cells runs the Find Changed Genes template (`~ condition`) on its own
+    /// files in `directory` (`results/pseudobulk`): `<folder>/counts.csv`,
+    /// `<folder>/samples.csv` and its outputs. Writes `summary.csv`, also
+    /// the R variable `pb_summary` and [`QuickResult::table`]; each changed
+    /// genes table is an R variable in [`QuickResult::tables`]. Figures: genes
+    /// higher and lower per cell type, a volcano per cell type and
+    /// comparison, the summed samples' PCA per cell type, and each sample's
+    /// share of each cell type. With a condition of one sample, only the
+    /// shares figure, and a failed check saying why. Returns
+    /// `facts.cell_types`: `[{cell_type, folder, compared, reason, cells,
+    /// samples: {condition: n}, left_out: [sample], comparisons:
+    /// [{higher, lower, table, file, tested, up, down}]}]`, `facts.checks`
+    /// and `facts.methods`.
+    ScCompare {
+        input: String,
+        samples: Vec<crate::ScSample>,
+        conditions: Vec<String>,
+        #[serde(default)]
+        settings: crate::ScCompareSettings,
+        directory: String,
+    },
 }
 
 /// The organism package that has gene symbols for `organism`.

@@ -154,9 +154,22 @@ differs, this wins.
   Differences with Harmony; clusters counted from 1), Marker genes
   (exploratory, never evidence of a condition's effect), Name the
   clusters (the user's names, "Unknown" allowed; an AI suggestion names
-  at least two of the cluster's top markers and takes a click), Report.
+  at least two of the cluster's top markers and takes a click), Compare
+  conditions and Pathways (below), Report.
   Each step reads the files the step before saved (`results/*.rds`),
   never the session's objects, and the plots take the bulk look.
+  Compare conditions in a single-cell analysis (Juanjose, 2026-11-22;
+  `docs/design/pseudobulk-plan.md`): each sample's cells of a cell type
+  are added up (pseudobulk), so the test compares samples, never cells.
+  Cell types are the names from Name the clusters (clusters of one name
+  together, each "Unknown" apart). A sample with fewer than 10 cells of a
+  type is left out of it, and a type is compared only when every
+  condition keeps 2 samples; then Find Changed Genes runs with its
+  defaults, `~ condition`. With one sample in a condition, the step says
+  why it can't test and shows only each sample's share of each cell type;
+  with one condition, it is skipped. Pathways runs for every compared cell
+  type with changed genes. A change in a cell type's share is shown,
+  never tested.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
