@@ -37,10 +37,10 @@ fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
         GuidedStepId::Quality if single_cell => {
-            "Check genes, counts and mitochondrial RNA per cell. Very low counts or high mitochondrial RNA can be signs of poor quality."
+            "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
         }
         GuidedStepId::Clusters => {
-            "Seurat groups cells with similar gene expression and draws a map of the groups."
+            "scop groups cells with similar gene expression and draws a map of the groups."
         }
         GuidedStepId::Markers => {
             "Look for genes expressed more in each cluster than in the other cells."
@@ -88,23 +88,25 @@ fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
             "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
         ),
         GuidedStepId::Compare
-            if !step.facts["cell_types"].as_array().is_some_and(|rows| {
-                rows.iter()
-                    .any(|row| row["compared"].as_bool() == Some(true))
-            }) =>
+            if step.facts["shares"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty()) =>
         {
             Some(
-                "the shares figure shows how much of each sample belongs to each cell type, without a test.",
+                "compare genes higher and lower in each cell type. For cell shares, a positive log2 ratio means a larger share in the first condition. Check the adjusted p-value too.",
             )
         }
         GuidedStepId::Compare => Some(
-            "which cell types have the most genes higher or lower, and whether samples of the same condition sit near each other in the PCA. The shares figure shows how common each cell type is, without a test.",
+            "the shares figure shows how much of each sample belongs to each cell type, without a test.",
         ),
         GuidedStepId::Quality => Some(
             "in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.",
         ),
         GuidedStepId::Changed => Some(
             "genes far out and high up in the volcano plot changed the most and most surely; grey ones didn't pass the cutoffs.",
+        ),
+        GuidedStepId::Pathways if single_cell => Some(
+            "which gene sets stand out in each cell type, and whether they are associated with the first condition or the reference.",
         ),
         GuidedStepId::Pathways
             if enrich_runs(&step.requests).any(|(_, s)| s.choices.method.is_gsea()) =>

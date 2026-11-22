@@ -149,7 +149,7 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
     if packages.is_empty() {
         bail!("Enter at least one package name.");
     }
-    let requested: Vec<_> = packages
+    let mut requested: Vec<_> = packages
         .iter()
         .map(|spec| {
             if Path::new(spec).is_absolute() {
@@ -180,6 +180,18 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
             })
         })
         .collect::<Result<_>>()?;
+    // scop and thisplot list moving GitHub Remotes. Put the reviewed
+    // dependency revisions in the plan before remotes sees the parent.
+    if requested.contains(&setup::SCOP) || requested.contains(&setup::SCOP_PINS[1]) {
+        let count = if requested.contains(&setup::SCOP) {
+            3
+        } else {
+            2
+        };
+        let pins = &setup::SCOP_PINS[..count];
+        requested.retain(|name| !pins.contains(name));
+        requested.splice(..0, pins.iter().copied());
+    }
     let mut conda_r = std::collections::HashMap::new();
     if selected.tool == Conda && target_own.is_some() && *action == PackageAction::Install {
         let prefix = prefix
@@ -1000,6 +1012,13 @@ pub(super) fn r_code(
         .partition(|name| Path::new(name).is_absolute());
     let files = r_vector(&files);
     let (github, other): (Vec<_>, Vec<_>) = names.into_iter().partition(|name| github_repo(name));
+    let github_bioc = if github.iter().any(|spec| setup::SCOP_PINS.contains(spec)) {
+        r#"
+    if (!requireNamespace("BiocManager", quietly = TRUE)) utils::install.packages("BiocManager", lib = lib, repos = repos, type = type)
+    repos <- BiocManager::repositories()"#
+    } else {
+        ""
+    };
     let other = r_vector(&other);
     let github = r_vector(&github);
     // A copy in another of R's libraries doesn't count: the user chose this one.
@@ -1050,6 +1069,7 @@ pub(super) fn r_code(
   github <- {github}
   if (length(github)) {{
     if (!requireNamespace("remotes", quietly = TRUE)) utils::install.packages("remotes", lib = lib, repos = repos, type = type)
+    {github_bioc}
     for (repo in github) remotes::install_github(repo, lib = lib, upgrade = "never", repos = repos)
   }}
 }})"#
@@ -1365,6 +1385,36 @@ mod tests {
             refused.refused.as_deref(),
             Some("Choose R's own installer to install packages from GitHub.")
         );
+        let scop = plan(
+            &Search::default(),
+            None,
+            PackageChange {
+                packages: vec!["scop".into(), "thisutils".into()],
+                ..change.clone()
+            },
+        );
+        assert_eq!(scop.refused, None);
+        assert_eq!(scop.change.tool, Some(InstallTool::R));
+        assert!(
+            scop.packages
+                .iter()
+                .map(|p| p.spec.as_str())
+                .eq(setup::SCOP_PINS.iter().copied())
+        );
+        assert!(
+            scop.command
+                .contains(&format!("github <- {}", r_vector(setup::SCOP_PINS)))
+        );
+        let mirror = scop.command.find("BioC_mirror = ").unwrap();
+        let repos = scop
+            .command
+            .find("repos <- BiocManager::repositories()")
+            .unwrap();
+        let install = scop
+            .command
+            .find("remotes::install_github(repo, lib = lib, upgrade = \"never\", repos = repos)")
+            .unwrap();
+        assert!(mirror < repos && repos < install);
         // Removed by its name.
         let removed = plan(
             &Search::default(),

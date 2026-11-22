@@ -2,6 +2,7 @@
 
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::switch::Switch;
 use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScCutoffs};
 
 use super::guided::check_line;
@@ -10,6 +11,7 @@ use crate::quick::Quick;
 use crate::quick::single_cell as sc;
 
 mod compare;
+mod pathways;
 
 fn count(n: u64) -> String {
     let mut text = n.to_string();
@@ -22,9 +24,14 @@ fn count(n: u64) -> String {
 }
 
 fn cutoff_text(cutoffs: ScCutoffs) -> String {
+    let doublets = if cutoffs.doublets {
+        "doublets found with scDblFinder"
+    } else {
+        "doublets not checked"
+    };
     let base = format!(
-        "Cutoffs from the data: {} median absolute deviations from each sample's median.",
-        cutoffs.mads
+        "scop's rules: outliers {} deviations below or {} above each sample's median counts and genes; more than {}% mitochondrial; {doublets}.",
+        cutoffs.lower_mads, cutoffs.upper_mads, cutoffs.max_mito,
     );
     let mut overrides = Vec::new();
     if let Some(n) = cutoffs.min_genes {
@@ -33,15 +40,10 @@ fn cutoff_text(cutoffs: ScCutoffs) -> String {
     if let Some(n) = cutoffs.min_counts {
         overrides.push(format!("minimum {n} counts"));
     }
-    if let Some(n) = cutoffs.max_mito {
-        overrides.push(format!("maximum {n}% mitochondrial"));
-    }
     if overrides.is_empty() {
         base
-    } else if overrides.len() == 3 {
-        format!("Cutoffs you chose: {}.", overrides.join(", "))
     } else {
-        format!("{base} Your overrides: {}.", overrides.join(", "))
+        format!("{base} Also: {}.", overrides.join(", "))
     }
 }
 
@@ -81,7 +83,7 @@ fn quality_row(metric: &str, removed: String, cutoff: String, p: &Palette) -> Di
         )
 }
 
-fn quality_table(row: sc::QualitySample, p: &Palette) -> Div {
+fn quality_table(row: sc::QualitySample, doublets_checked: bool, p: &Palette) -> Div {
     let mito = row
         .max_mito
         .map(|_| count(row.high_mito))
@@ -101,16 +103,42 @@ fn quality_table(row: sc::QualitySample, p: &Palette) -> Div {
             displayed_cutoff(row.min_genes, ""),
             p,
         ))
+        .children(row.high_genes.map(|n| {
+            quality_row(
+                "Too many genes",
+                count(n),
+                displayed_cutoff(row.max_genes, ""),
+                p,
+            )
+        }))
         .child(quality_row(
             "Few counts",
             count(row.low_counts),
             displayed_cutoff(row.min_counts, ""),
             p,
         ))
+        .children(row.high_counts.map(|n| {
+            quality_row(
+                "Too many counts",
+                count(n),
+                displayed_cutoff(row.max_counts, ""),
+                p,
+            )
+        }))
         .child(quality_row(
             "High % mito.",
             mito,
             displayed_cutoff(row.max_mito, "%"),
+            p,
+        ))
+        .child(quality_row(
+            "Doublets",
+            if doublets_checked {
+                row.doublets.map_or_else(|| "Not measured".into(), count)
+            } else {
+                "Not checked".into()
+            },
+            if doublets_checked { "scDblFinder" } else { "" }.into(),
             p,
         ))
 }
@@ -219,17 +247,34 @@ impl Workbench {
                 if let Some(fields) = &form.cutoff_fields {
                     body = body
                         .child(number_field(
-                            "Median absolute deviations",
-                            &fields.mads,
+                            "Deviations below the median",
+                            &fields.lower_mads,
                             busy,
                         ))
-                        .child(number_field("Minimum genes", &fields.min_genes, busy))
-                        .child(number_field("Minimum counts", &fields.min_counts, busy))
                         .child(number_field(
-                            "Maximum % mitochondrial",
-                            &fields.max_mito,
+                            "Deviations above the median",
+                            &fields.upper_mads,
                             busy,
                         ))
+                        .child(number_field("Most % mitochondrial", &fields.max_mito, busy))
+                        .child(
+                            h_flex()
+                                .gap(px(look::GAP_8))
+                                .child("Remove doublets")
+                                .child(
+                                    Switch::new("sc-remove-doublets")
+                                        .small()
+                                        .color(p.accent)
+                                        .accessibility_label("Remove doublets")
+                                        .checked(fields.doublets)
+                                        .disabled(busy)
+                                        .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                            this.sc_toggle_doublets(*enabled, cx);
+                                        })),
+                                ),
+                        )
+                        .child(number_field("Fewest genes", &fields.min_genes, busy))
+                        .child(number_field("Fewest counts", &fields.min_counts, busy))
                         .child(
                             h_flex()
                                 .flex_wrap()
@@ -393,10 +438,14 @@ impl Workbench {
         if step.status != GuidedStatus::OutOfDate {
             body = body.children(step.sentence.clone());
             if step.id == GuidedStepId::Quality {
+                let doublets_checked = matches!(
+                    step.requests.last(),
+                    Some(sandhill_proto::QuickRequest::ScQuality { cutoffs, .. }) if cutoffs.doublets
+                );
                 body = body.children(
                     sc::quality_samples(step)
                         .into_iter()
-                        .map(|row| quality_table(row, p)),
+                        .map(|row| quality_table(row, doublets_checked, p)),
                 );
                 if !step.facts.is_null() {
                     body = body.child(

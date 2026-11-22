@@ -305,15 +305,16 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             output,
         } => {
             if [
-                Some(cutoffs.mads),
+                Some(cutoffs.lower_mads),
+                Some(cutoffs.upper_mads),
                 cutoffs.min_genes,
                 cutoffs.min_counts,
-                cutoffs.max_mito,
+                Some(cutoffs.max_mito),
             ]
             .into_iter()
             .flatten()
             .any(|n| !n.is_finite() || n < 0.)
-                || cutoffs.max_mito.is_some_and(|n| n > 100.)
+                || cutoffs.max_mito > 100.
             {
                 bail!(
                     "Choose non-negative quality cutoffs and a mitochondrial cutoff of at most 100%."
@@ -398,30 +399,16 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             samples,
             conditions,
             settings,
+            output,
             directory,
         } => {
             let root = folder.canonicalize()?;
-            if sc_relative(&root, directory)? != PSEUDOBULK {
-                bail!("Condition comparison tables must be saved in {PSEUDOBULK}.");
-            }
+            let directory = sc_output_dir(&root, directory, PSEUDOBULK)?;
             let cutoffs = settings.cutoffs;
-            if settings.min_cells == 0
-                || !(cutoffs.padj > 0. && cutoffs.padj <= 1.)
-                || !cutoffs.lfc.is_finite()
-                || cutoffs.lfc < 0.
-            {
+            if settings.min_cells == 0 || !valid_cutoffs(cutoffs) {
                 bail!(
                     "Choose at least one cell per sample, an adjusted p-value cutoff above 0 and at most 1, and a non-negative log2 fold change cutoff."
                 );
-            }
-            let output = root.join(PSEUDOBULK);
-            if !fs::symlink_metadata(root.join("results")).is_ok_and(|m| m.is_dir())
-                || !match fs::symlink_metadata(&output) {
-                    Ok(info) => info.is_dir(),
-                    Err(err) => err.kind() == std::io::ErrorKind::NotFound,
-                }
-            {
-                bail!("Choose a folder for {PSEUDOBULK} inside the analysis.");
             }
             let mut samples = samples.clone();
             for sample in &mut samples {
@@ -433,18 +420,76 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                     sample.path = path.to_owned();
                 }
             }
+            let (input, output) = sc_rds_pair(&root, input, output)?;
             QuickRequest::ScCompare {
-                input: sc_path(sc_rds(&root, input)?)?,
+                input,
                 samples,
                 conditions: conditions.clone(),
                 settings: *settings,
-                directory: sc_path(output)?,
+                output,
+                directory,
+            }
+        }
+        QuickRequest::ScPathways {
+            input,
+            organism,
+            cutoffs,
+            settings,
+            directory,
+        } => {
+            if sandhill_proto::symbols_package(organism).is_none() {
+                bail!("Choose human or mouse genes for Pathways.");
+            }
+            if !matches!(
+                settings.db.as_str(),
+                "GO_BP" | "GO_CC" | "GO_MF" | "KEGG" | "Reactome" | "WikiPathway" | "TRRUST"
+            ) {
+                bail!("Choose a gene set database for Pathways.");
+            }
+            if !valid_cutoffs(*cutoffs)
+                || !(settings.term_padj > 0. && settings.term_padj <= 1.)
+                || settings.min_size == 0
+                || settings.min_size > settings.max_size
+            {
+                bail!(
+                    "Choose valid gene and term cutoffs, and gene set sizes of at least 1, the smallest no larger than the largest."
+                );
+            }
+            let root = folder.canonicalize()?;
+            let directory = sc_output_dir(&root, directory, SC_PATHWAYS)?;
+            sc_output_dir(&root, SC_GENESETS, SC_GENESETS)?;
+            QuickRequest::ScPathways {
+                input: sc_path(sc_rds(&root, input)?)?,
+                organism: organism.clone(),
+                cutoffs: *cutoffs,
+                settings: settings.clone(),
+                directory,
             }
         }
     })
 }
 
 pub(super) const PSEUDOBULK: &str = "results/pseudobulk";
+pub(super) const SC_PATHWAYS: &str = "results/pathways";
+pub(super) const SC_GENESETS: &str = "results/genesets";
+
+fn valid_cutoffs(cutoffs: sandhill_proto::QuickCutoffs) -> bool {
+    cutoffs.padj > 0. && cutoffs.padj <= 1. && cutoffs.lfc.is_finite() && cutoffs.lfc >= 0.
+}
+
+fn sc_output_dir(root: &Path, directory: &str, expected: &str) -> Result<String> {
+    let output = root.join(expected);
+    if sc_relative(root, directory)? != expected
+        || !fs::symlink_metadata(root.join("results")).is_ok_and(|m| m.is_dir())
+        || !match fs::symlink_metadata(&output) {
+            Ok(info) => info.is_dir(),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        }
+    {
+        bail!("Choose a folder for {expected} inside the analysis.");
+    }
+    sc_path(output)
+}
 
 fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
     if samples.is_empty() {
@@ -593,11 +638,19 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         QuickRequest::ScCompare {
             input,
             samples,
+            output,
             directory,
             ..
         } => {
             relative(input)?;
             relative_samples(samples)?;
+            relative(output)?;
+            relative(directory)?;
+        }
+        QuickRequest::ScPathways {
+            input, directory, ..
+        } => {
+            relative(input)?;
             relative(directory)?;
         }
         _ => {}
@@ -726,7 +779,7 @@ struct DeTable {
 }
 
 #[derive(Deserialize)]
-struct PbTable {
+struct ScTable {
     #[serde(flatten)]
     table: RawTable,
     file: String,
@@ -932,23 +985,15 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
                 summary.recognition.kind = QuickTableKind::Unknown;
                 result.table = Some(summary);
             }
-            let tables: Vec<PbTable> = serde_json::from_value(reply["tables"].take())
-                .context("the condition comparison tables can't be read")?;
-            result.tables.reserve(tables.len());
-            for raw in tables {
-                let file = Path::new(&raw.file);
-                if !file.starts_with(PSEUDOBULK)
-                    || file.extension().is_none_or(|ext| ext != "csv")
-                    || file
-                        .components()
-                        .any(|c| !matches!(c, std::path::Component::Normal(_)))
-                {
-                    bail!("The template returned an unexpected condition comparison table.");
-                }
-                let mut table = raw.table.recognized(raw.file, None);
-                table.recognition.kind = QuickTableKind::Results;
-                result.tables.push(table);
-            }
+            result.tables = sc_tables(reply["tables"].take(), PSEUDOBULK, QuickTableKind::Results)?;
+        }
+        QuickRequest::ScPathways { .. } => {
+            result.sentence = sc_sentence(&reply)?;
+            result.tables = sc_tables(
+                reply["tables"].take(),
+                SC_PATHWAYS,
+                QuickTableKind::Enrichment,
+            )?;
         }
         QuickRequest::ScRead { .. }
         | QuickRequest::ScQuality { .. }
@@ -958,6 +1003,30 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
         }
     }
     Ok(result)
+}
+
+fn sc_tables(raw: Value, directory: &str, kind: QuickTableKind) -> Result<Vec<QuickTable>> {
+    let tables: Vec<ScTable> =
+        serde_json::from_value(raw).context("the single-cell result tables can't be read")?;
+    tables
+        .into_iter()
+        .map(|raw| {
+            let file = Path::new(&raw.file);
+            if !file.starts_with(directory)
+                || file.extension().is_none_or(|ext| ext != "csv")
+                || inside(Path::new(""), &raw.file).is_err()
+            {
+                bail!("The template returned an unexpected single-cell result table.");
+            }
+            let mut table = raw.table.recognized(raw.file, None);
+            table.recognition.kind = if table.name == "pb_shares" {
+                QuickTableKind::Unknown
+            } else {
+                kind
+            };
+            Ok(table)
+        })
+        .collect()
 }
 
 fn sc_sentence(reply: &Value) -> Result<Option<String>> {
@@ -1126,9 +1195,16 @@ pub fn recorded_line(request: &QuickRequest) -> Result<String> {
 }
 
 /// Replay once with the per-type plots returned instead of printed.
-pub(super) fn compare_report_line(request: &QuickRequest) -> Result<String> {
+pub(super) fn sc_report_line(
+    request: &QuickRequest,
+    variable: &str,
+    genesets: Option<&str>,
+) -> Result<String> {
+    let genesets = genesets.map_or_else(String::new, |file| {
+        format!("  request$genesets <- {}\n", r_string(file))
+    });
     Ok(format!(
-        "pb_report <- local({{\n  request <- jsonlite::fromJSON({}, simplifyVector = FALSE)\n  request$report <- TRUE\n  sandhill_quick(request)\n}})",
+        "{variable} <- local({{\n  request <- jsonlite::fromJSON({}, simplifyVector = FALSE)\n  request$report <- TRUE\n{genesets}  sandhill_quick(request)\n}})",
         r_single(&serde_json::to_string(request)?)
     ))
 }
@@ -1468,6 +1544,7 @@ mod tests {
             samples: vec![],
             conditions: vec!["control".into(), "stimulated".into()],
             settings: Default::default(),
+            output: "results/sc_compared.rds".into(),
             directory: directory.into(),
         };
         let request = compare(PSEUDOBULK);
@@ -1500,6 +1577,39 @@ mod tests {
         assert_eq!(out.tables[0].file, file);
         assert_eq!(out.tables[0].recognition.kind, QuickTableKind::Results);
         assert_eq!(out.facts["outputs"][0], file);
+    }
+
+    #[test]
+    fn single_cell_pathways_keeps_its_input_and_terms_tables_portable() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        fs::create_dir(root.join("results")).unwrap();
+        fs::write(root.join("results/sc_compared.rds"), "fixture").unwrap();
+        let request = QuickRequest::ScPathways {
+            input: "results/sc_compared.rds".into(),
+            organism: "human".into(),
+            cutoffs: Default::default(),
+            settings: Default::default(),
+            directory: SC_PATHWAYS.into(),
+        };
+        let resolved = resolve(&root, &request).unwrap();
+        assert_eq!(recorded(&root, &resolved).unwrap(), request);
+        std::os::unix::fs::symlink(dir.path(), root.join(SC_GENESETS)).unwrap();
+        assert!(resolve(&root, &request).is_err());
+
+        let file = format!("{SC_PATHWAYS}/T_cells/treated_vs_control_up.csv");
+        let response = |file: &str| {
+            json!({
+                "sentence": "Found one term.",
+                "facts": {"pathways": []},
+                "tables": [{"name": "pw_T_cells_treated_vs_control_up", "rows": 1,
+                            "columns": [], "file": file}],
+            })
+        };
+        let out = result(&request, response(&file)).unwrap();
+        assert_eq!(out.tables[0].file, file);
+        assert_eq!(out.tables[0].recognition.kind, QuickTableKind::Enrichment);
+        assert!(result(&request, response("results/pathways/../../other.csv")).is_err());
     }
 
     #[test]

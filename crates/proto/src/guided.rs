@@ -412,34 +412,52 @@ pub struct ScSample {
     pub condition: Option<String>,
 }
 
-/// Which cells the quality check keeps. Each cutoff is worked out from the
-/// data, per sample, `mads` median absolute deviations from the median
-/// (genes and counts per cell on a log scale, below; % mitochondrial,
-/// above), unless the user set a number for every sample.
+/// Which cells the quality check keeps, with scop's `RunCellQC` in each
+/// sample (Juanjose, 2026-11-22; `docs/design/scop-plan.md`): outliers by
+/// scop's rules, `lower_mads` median absolute deviations below or
+/// `upper_mads` above the sample's median log10 counts and genes (and its
+/// genes-for-counts rule, `lower_mads` below); % mitochondrial above
+/// `max_mito`; doublets found with scDblFinder when `doublets`; and, only
+/// when the user sets them, fewest genes and counts. scop's own fixed 3000
+/// counts and 1000 genes are never used.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScCutoffs {
-    #[serde(default = "default_mads")]
-    pub mads: f64,
+    #[serde(default = "default_lower_mads")]
+    pub lower_mads: f64,
+    #[serde(default = "default_upper_mads")]
+    pub upper_mads: f64,
+    /// Percent, 0 to 100.
+    #[serde(default = "default_max_mito")]
+    pub max_mito: f64,
+    #[serde(default = "default_true")]
+    pub doublets: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_genes: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_counts: Option<f64>,
-    /// Percent, 0 to 100.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub max_mito: Option<f64>,
 }
 
-fn default_mads() -> f64 {
-    3.0
+fn default_lower_mads() -> f64 {
+    2.5
+}
+
+fn default_upper_mads() -> f64 {
+    5.0
+}
+
+fn default_max_mito() -> f64 {
+    20.0
 }
 
 impl Default for ScCutoffs {
     fn default() -> Self {
         Self {
-            mads: default_mads(),
+            lower_mads: default_lower_mads(),
+            upper_mads: default_upper_mads(),
+            max_mito: default_max_mito(),
+            doublets: true,
             min_genes: None,
             min_counts: None,
-            max_mito: None,
         }
     }
 }
@@ -452,7 +470,7 @@ pub struct ScClusterSettings {
     pub dims: u32,
     #[serde(default = "default_resolution")]
     pub resolution: f64,
-    /// Correct for Sample Differences: `IntegrateLayers` with Harmony.
+    /// Correct for Sample Differences: scop's `RunIntegration` with Harmony.
     #[serde(default)]
     pub integrate: bool,
 }
@@ -485,23 +503,20 @@ pub struct ScClusterName {
     pub markers: Vec<String>,
 }
 
-/// How Compare conditions runs (`docs/design/pseudobulk-plan.md`): a
-/// sample with fewer than `min_cells` cells of a cell type is left out of
-/// it; a cell type is compared when every condition keeps at least 2
-/// samples. The rest is Find Changed Genes's choices, with its defaults.
+/// How Compare conditions runs (`docs/design/pseudobulk-plan.md`, with scop
+/// since `docs/design/scop-plan.md`): a sample with fewer than `min_cells`
+/// cells of a cell type is left out of it; a cell type is compared when
+/// every condition keeps at least 2 samples. `method` and `cutoffs` are
+/// scop's `RunDEtest` choices (it has no fold-change shrinking and no limma
+/// quality weights).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScCompareSettings {
-    /// 10, the default of `min_cells` in muscat's `pbDS`.
+    /// 10, the default of `min_cells` in muscat's `pbDS` and of
+    /// `min.cells.sample` in scop's `RunDEtest`.
     #[serde(default = "default_min_cells")]
     pub min_cells: u32,
     #[serde(default)]
     pub method: crate::QuickDeMethod,
-    /// DESeq2 only: displayed log2 fold changes shrunk with apeglm.
-    #[serde(default = "default_true")]
-    pub shrink: bool,
-    /// limma only: sample quality weights.
-    #[serde(default = "default_true")]
-    pub quality_weights: bool,
     #[serde(default)]
     pub cutoffs: crate::QuickCutoffs,
 }
@@ -519,9 +534,57 @@ impl Default for ScCompareSettings {
         Self {
             min_cells: default_min_cells(),
             method: crate::QuickDeMethod::default(),
-            shrink: true,
-            quality_weights: true,
             cutoffs: crate::QuickCutoffs::default(),
         }
     }
+}
+
+/// How single-cell Pathways runs, with scop (`docs/design/scop-plan.md`):
+/// over-representation (`RunEnrichment`) of the genes higher and lower
+/// apart, or GSEA (`RunGSEA`), for every compared cell type and comparison.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScPathwaysSettings {
+    #[serde(default)]
+    pub method: ScEnrichMethod,
+    /// scop's gene set name (`PrepareDB`'s `db`): `GO_BP` (the default),
+    /// `GO_CC`, `GO_MF`, `KEGG`, `Reactome`, `WikiPathway` or `TRRUST`.
+    #[serde(default = "default_sc_db")]
+    pub db: String,
+    /// Terms pass with an adjusted p below this.
+    #[serde(default = "default_term_padj")]
+    pub term_padj: f64,
+    #[serde(default = "default_min_size")]
+    pub min_size: u32,
+    #[serde(default = "default_max_size")]
+    pub max_size: u32,
+    /// GO only: merge similar terms.
+    #[serde(default)]
+    pub simplify: bool,
+}
+
+fn default_sc_db() -> String {
+    "GO_BP".into()
+}
+
+impl Default for ScPathwaysSettings {
+    fn default() -> Self {
+        Self {
+            method: ScEnrichMethod::default(),
+            db: default_sc_db(),
+            term_padj: default_term_padj(),
+            min_size: default_min_size(),
+            max_size: default_max_size(),
+            simplify: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScEnrichMethod {
+    /// Over-representation, `RunEnrichment`.
+    #[default]
+    Ora,
+    /// `RunGSEA`, every tested gene ranked.
+    Gsea,
 }

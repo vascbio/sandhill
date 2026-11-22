@@ -40,6 +40,15 @@ impl Source {
 /// pin moves.
 pub const PUBOMIXR: &str = "vascbio/PubOmixR@58e2355bf9b8a59faa629ce502c433169997f5e0";
 
+/// scop's reviewed API revision (see `docs/design/scop-plan.md`).
+pub(super) const SCOP: &str = "mengxu98/scop@b889fd7c43324cfe0037bb31b23a9957ebf1abbc";
+const THISUTILS: &str = "mengxu98/thisutils@6a1fc8eb68b645b0b754321134a246adf850e423";
+const THISPLOT: &str = "mengxu98/thisplot@fe560df455779f1936978372a126f58314f34f72";
+
+/// Install the pinned dependencies before the package whose Remotes list
+/// would otherwise choose their current GitHub revisions.
+pub(super) const SCOP_PINS: &[&str] = &[THISUTILS, THISPLOT, SCOP];
+
 /// The packages Quick Tools uses: `(name, where from, what for)`.
 /// The organism packages for gene symbols are large and installed only
 /// when wanted (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`), as
@@ -79,8 +88,18 @@ pub const PACKAGES: &[(&str, Source, QuickTool)] = &[
     ("msigdbr", Source::Cran, QuickTool::MoreEnrichment),
     ("Seurat", Source::Cran, QuickTool::SingleCell),
     ("SeuratObject", Source::Cran, QuickTool::SingleCell),
+    (
+        "thisutils",
+        Source::Github(THISUTILS),
+        QuickTool::SingleCell,
+    ),
+    ("thisplot", Source::Github(THISPLOT), QuickTool::SingleCell),
+    ("scop", Source::Github(SCOP), QuickTool::SingleCell),
+    ("scDblFinder", Source::Bioconductor, QuickTool::SingleCell),
     ("hdf5r", Source::Cran, QuickTool::MoreSingleCell),
     ("harmony", Source::Cran, QuickTool::MoreSingleCell),
+    ("speckle", Source::Bioconductor, QuickTool::MoreSingleCell),
+    ("enrichit", Source::Cran, QuickTool::MoreSingleCell),
 ];
 
 /// Where a package of [`PACKAGES`] installs from.
@@ -592,6 +611,16 @@ mod tests {
             ),
             ("hdf5r", QuickPackageSource::Cran, QuickTool::MoreSingleCell),
             (
+                "scDblFinder",
+                QuickPackageSource::Bioconductor,
+                QuickTool::SingleCell,
+            ),
+            (
+                "speckle",
+                QuickPackageSource::Bioconductor,
+                QuickTool::MoreSingleCell,
+            ),
+            (
                 "harmony",
                 QuickPackageSource::Cran,
                 QuickTool::MoreSingleCell,
@@ -604,6 +633,11 @@ mod tests {
         assert!(find("ggridges").version.is_none());
         assert_eq!(github_pin("PubOmixR"), Some(PUBOMIXR));
         assert_eq!(pinned_name(PUBOMIXR), Some("PubOmixR"));
+        for (&pin, name) in SCOP_PINS.iter().zip(["thisutils", "thisplot", "scop"]) {
+            assert_eq!(github_pin(name), Some(pin));
+            assert_eq!(pinned_name(pin), Some(name));
+            assert_eq!(find(name).tool, QuickTool::SingleCell);
+        }
         assert_eq!(github_pin("ggplot2"), None);
     }
 }

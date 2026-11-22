@@ -17,11 +17,13 @@ use super::{Quick, factors, merge};
 use crate::workbench::Workbench;
 
 pub(crate) mod compare;
+pub(crate) mod pathways;
 
 const FILTERED: &str = "results/sc_filtered.rds";
 const CLUSTERED: &str = "results/sc_clustered.rds";
 const MARKERS: &str = "sc_markers";
 const NAMED: &str = "results/sc_named.rds";
+const COMPARED: &str = "results/sc_compared.rds";
 const NAMES_CSV: &str = "results/sc_cluster_names.csv";
 const REPLICATES: &str =
     "Clusters describe cell types; comparing conditions needs several samples per condition.";
@@ -32,6 +34,7 @@ pub(crate) struct ScGuide {
     pub sheet_error: Option<String>,
     pub form: Option<ScForm>,
     pub compare: Option<compare::CompareForm>,
+    pub pathways: Option<pathways::PathwaysForm>,
     pub names: HashMap<String, NameField>,
     pub suggestions: HashMap<String, ScClusterName>,
 }
@@ -45,10 +48,12 @@ pub(crate) struct ScForm {
 }
 
 pub(crate) struct CutoffFields {
-    pub mads: Entity<InputState>,
+    pub lower_mads: Entity<InputState>,
+    pub upper_mads: Entity<InputState>,
     pub min_genes: Entity<InputState>,
     pub min_counts: Entity<InputState>,
     pub max_mito: Entity<InputState>,
+    pub doublets: bool,
 }
 
 pub(crate) struct NameField {
@@ -74,9 +79,14 @@ pub(crate) struct QualitySample {
     pub low_genes: u64,
     pub low_counts: u64,
     pub high_mito: u64,
+    pub high_genes: Option<u64>,
+    pub high_counts: Option<u64>,
+    pub doublets: Option<u64>,
     pub min_genes: Option<f64>,
     pub min_counts: Option<f64>,
     pub max_mito: Option<f64>,
+    pub max_genes: Option<f64>,
+    pub max_counts: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -358,22 +368,41 @@ fn nonnegative(value: &str, max: f64) -> Option<f64> {
     (value.is_finite() && (0.0..=max).contains(&value)).then_some(value)
 }
 
+fn cutoff_values(
+    lower_mads: &str,
+    upper_mads: &str,
+    max_mito: &str,
+    doublets: bool,
+    min_genes: &str,
+    min_counts: &str,
+) -> Option<ScCutoffs> {
+    let optional = |text: &str| {
+        if text.trim().is_empty() {
+            Some(None)
+        } else {
+            nonnegative(text, f64::INFINITY).map(Some)
+        }
+    };
+    Some(ScCutoffs {
+        lower_mads: nonnegative(lower_mads, f64::INFINITY)?,
+        upper_mads: nonnegative(upper_mads, f64::INFINITY)?,
+        max_mito: nonnegative(max_mito, 100.0)?,
+        doublets,
+        min_genes: optional(min_genes)?,
+        min_counts: optional(min_counts)?,
+    })
+}
+
 impl CutoffFields {
     pub fn value(&self, cx: &App) -> Option<ScCutoffs> {
-        let optional = |field: &Entity<InputState>, max| {
-            let value = field.read(cx).value();
-            if value.trim().is_empty() {
-                Some(None)
-            } else {
-                nonnegative(&value, max).map(Some)
-            }
-        };
-        Some(ScCutoffs {
-            mads: nonnegative(&self.mads.read(cx).value(), f64::INFINITY)?,
-            min_genes: optional(&self.min_genes, f64::INFINITY)?,
-            min_counts: optional(&self.min_counts, f64::INFINITY)?,
-            max_mito: optional(&self.max_mito, 100.0)?,
-        })
+        cutoff_values(
+            &self.lower_mads.read(cx).value(),
+            &self.upper_mads.read(cx).value(),
+            &self.max_mito.read(cx).value(),
+            self.doublets,
+            &self.min_genes.read(cx).value(),
+            &self.min_counts.read(cx).value(),
+        )
     }
 }
 
@@ -418,6 +447,7 @@ impl Workbench {
         match read {
             Ok(mut analysis) => {
                 analysis.add_missing_steps();
+                pathways::outdate_legacy(&mut analysis);
                 quick.de.each_by_default = true;
                 if analysis.kind == GuidedKind::SingleCell {
                     let settings = last_cluster_settings(&analysis);
@@ -439,6 +469,7 @@ impl Workbench {
                         integrate: settings.integrate,
                     });
                     quick.sc.compare = Some(compare::CompareForm::new(&analysis));
+                    quick.sc.pathways = Some(pathways::PathwaysForm::new(&analysis, window, cx));
                 }
                 quick.analysis = Some(analysis);
                 self.sc_fill_names(window, cx);
@@ -569,18 +600,21 @@ impl Workbench {
             field(
                 window,
                 cx,
-                "from the data",
+                "not used",
                 n.map(|n| n.to_string()).unwrap_or_default(),
             )
         };
         let fields = CutoffFields {
-            mads: field(window, cx, "", cutoffs.mads.to_string()),
+            lower_mads: field(window, cx, "", cutoffs.lower_mads.to_string()),
+            upper_mads: field(window, cx, "", cutoffs.upper_mads.to_string()),
             min_genes: optional(window, cx, cutoffs.min_genes),
             min_counts: optional(window, cx, cutoffs.min_counts),
-            max_mito: optional(window, cx, cutoffs.max_mito),
+            max_mito: field(window, cx, "", cutoffs.max_mito.to_string()),
+            doublets: cutoffs.doublets,
         };
         for input in [
-            &fields.mads,
+            &fields.lower_mads,
+            &fields.upper_mads,
             &fields.min_genes,
             &fields.min_counts,
             &fields.max_mito,
@@ -594,6 +628,17 @@ impl Workbench {
         }
         form.cutoff_fields = Some(fields);
         cx.notify();
+    }
+
+    pub(crate) fn sc_toggle_doublets(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if let Some(fields) = self
+            .quick_mut()
+            .and_then(|q| q.sc.form.as_mut())
+            .and_then(|form| form.cutoff_fields.as_mut())
+        {
+            fields.doublets = enabled;
+            cx.notify();
+        }
     }
 
     pub(crate) fn sc_close_cutoffs(&mut self, apply: bool, cx: &mut Context<Self>) {
@@ -802,7 +847,9 @@ impl Workbench {
                         QuickRequest::ScNames { output, .. } => {
                             vec![output.clone(), NAMES_CSV.into()]
                         }
-                        QuickRequest::ScCompare { .. } => facts_list(&facts["outputs"]),
+                        QuickRequest::ScCompare { .. } | QuickRequest::ScPathways { .. } => {
+                            facts_list(&facts["outputs"])
+                        }
                         _ => unreachable!(),
                     }
                 } else {
@@ -862,7 +909,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cluster, ReadSample, change_cutoffs, names_request, sample_checks, samples,
+        Cluster, ReadSample, change_cutoffs, cutoff_values, names_request, sample_checks, samples,
         validate_suggestion,
     };
     use sandhill_proto::{
@@ -1043,6 +1090,46 @@ mod tests {
                     markers: vec![]
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn scop_cutoffs_take_two_deviations_and_optional_minima() {
+        assert_eq!(
+            cutoff_values("2.5", "5", "20", true, "", " ").unwrap(),
+            ScCutoffs::default(),
+        );
+        assert_eq!(
+            cutoff_values("3", "6", "12", false, "", "123").unwrap(),
+            ScCutoffs {
+                lower_mads: 3.0,
+                upper_mads: 6.0,
+                max_mito: 12.0,
+                doublets: false,
+                min_genes: None,
+                min_counts: Some(123.0),
+            },
+        );
+        assert!(cutoff_values("3", "6", "101", false, "", "").is_none());
+    }
+
+    #[test]
+    fn old_quality_request_loads_with_scop_defaults_and_keeps_explicit_cutoffs() {
+        let request: QuickRequest = serde_json::from_value(serde_json::json!({
+            "action": "sc_quality", "samples": [], "output": "results/sc_filtered.rds",
+            "cutoffs": { "mads": 3, "min_genes": 200, "max_mito": 18 },
+        }))
+        .unwrap();
+        let QuickRequest::ScQuality { cutoffs, .. } = request else {
+            panic!("not quality")
+        };
+        assert_eq!(
+            cutoffs,
+            ScCutoffs {
+                min_genes: Some(200.0),
+                max_mito: 18.0,
+                ..ScCutoffs::default()
+            }
         );
     }
 

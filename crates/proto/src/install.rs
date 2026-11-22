@@ -336,7 +336,7 @@ pub const KITS: &[Kit] = &[
     Kit {
         id: "singlecell-r",
         label: "Single-cell in R",
-        about: "Seurat, joining batches, SCTransform, the Bioconductor single-cell tools, finding doublets.",
+        about: "Seurat, joining batches, SCTransform, finding doublets and comparing cell-type shares.",
         r: &[
             ("Seurat", false),
             ("SeuratObject", false),
@@ -346,6 +346,7 @@ pub const KITS: &[Kit] = &[
             ("scater", true),
             ("scran", true),
             ("scDblFinder", true),
+            ("speckle", true),
         ],
         python: &[],
         conda_only: &[],

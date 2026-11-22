@@ -248,7 +248,7 @@ pub(crate) fn enrich_request(
     })
 }
 
-pub(crate) fn validate_choices(choices: &QuickEnrichChoices) -> Result<(), &'static str> {
+fn validate_choices(choices: &QuickEnrichChoices) -> Result<(), &'static str> {
     if choices.sets == QuickGeneSets::Gmt && choices.gmt.is_none() {
         return Err("Choose a GMT file of gene symbols first.");
     }

@@ -804,7 +804,7 @@ impl Workbench {
     /// step's `plot` requests, so the report draws them too; with
     /// `step_sentence`, what they say becomes the step's sentence. One run
     /// for them all: a second can't start while the first draws.
-    pub(super) fn guided_plots_into(
+    fn guided_plots_into(
         &mut self,
         id: GuidedStepId,
         plot: QuickPlot,
@@ -1062,6 +1062,7 @@ impl Workbench {
                 }
                 if let Some(Ok(mut analysis)) = read {
                     analysis.add_missing_steps();
+                    super::single_cell::pathways::outdate_legacy(&mut analysis);
                     quick.analysis = Some(analysis);
                 }
                 cx.notify();

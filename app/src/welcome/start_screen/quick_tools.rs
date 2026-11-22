@@ -57,6 +57,8 @@ fn more_single_cell_purpose(name: &str) -> &'static str {
     match name {
         "hdf5r" => "for .h5 matrices",
         "harmony" => "to correct for sample differences",
+        "speckle" => "to test changes in cell type shares",
+        "enrichit" => "for single-cell GSEA",
         _ => "for other single-cell choices",
     }
 }

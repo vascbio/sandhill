@@ -146,10 +146,10 @@ differs, this wins.
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), copies only the filtered matrix into
   `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
-  sample after the folder Cell Ranger wrote. Its steps: Your samples
+  sample after the folder Cell Ranger wrote. Add Samples… picks several
+  at once (Juanjose, 2026-11-22). Its steps: Your samples
   (cells, genes, raw counts, organism from MT-/mt- names, conditions),
-  Quality check (cutoffs worked out per sample, 3 median absolute
-  deviations, changeable; doublets not checked is always said), Clusters
+  Quality check, Clusters
   (30 PCA dimensions, resolution 0.5, optional Correct for Sample
   Differences with Harmony; clusters counted from 1), Marker genes
   (exploratory, never evidence of a condition's effect), Name the
@@ -157,19 +157,32 @@ differs, this wins.
   at least two of the cluster's top markers and takes a click), Compare
   conditions and Pathways (below), Report.
   Each step reads the files the step before saved (`results/*.rds`),
-  never the session's objects, and the plots take the bulk look.
+  never the session's objects.
+  scop does the work (Juanjose, 2026-11-22; `docs/design/scop-plan.md`):
+  every single-cell step where scop has a function runs it (`RunCellQC`,
+  `RunStandardWorkflow` or `RunIntegration`, `RunDEtest`,
+  `RunProportionTest`, `RunEnrichment`), with scop's figures in D3
+  colours; scop is pinned to a commit and moved on purpose. The Quality
+  check uses scop's outlier rule in each sample (2.5 median absolute
+  deviations below or 5 above the median log10 counts and genes), more
+  than 20% mitochondrial, and removes doublets found with scDblFinder; all
+  changeable, and scop's fixed 3000 counts and 1000 genes are never used.
+  (This replaces Sandhill's 3-deviation cutoffs and "doublets not
+  checked" of 2026-11-21.)
   Compare conditions in a single-cell analysis (Juanjose, 2026-11-22;
   `docs/design/pseudobulk-plan.md`): each sample's cells of a cell type
   are added up (pseudobulk), so the test compares samples, never cells.
   Cell types are the names from Name the clusters (clusters of one name
   together, each "Unknown" apart). A sample with fewer than 10 cells of a
   type is left out of it, and a type is compared only when every
-  condition keeps 2 samples; then Find Changed Genes runs with its
-  defaults, `~ condition`. With one sample in a condition, the step says
-  why it can't test and shows only each sample's share of each cell type;
-  with one condition, it is skipped. Pathways runs for every compared cell
-  type with changed genes. A change in a cell type's share is shown,
-  never tested.
+  condition keeps 2 samples; then scop's `RunDEtest` runs with DESeq2
+  (or edgeR, limma), `~ condition`. With one sample in a condition, the
+  step says why it can't test and shows only each sample's share of each
+  cell type; with one condition, it is skipped. When every condition has
+  2 samples, propeller tests whether each cell type's share changed (this
+  replaces "shown, never tested" of earlier the same day). Pathways runs
+  for every compared cell type with changed genes, with scop's
+  enrichment; bulk keeps PubOmixR.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or

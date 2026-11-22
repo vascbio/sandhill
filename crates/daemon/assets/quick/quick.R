@@ -632,8 +632,9 @@ sandhill_quick <- local({
                     combat_seq = "sva", combat_ref = c("edgeR", "matrixStats"))))
   }
 
-  differential <- function(request, tab = get_table(request$table)) {
+  differential <- function(request) {
     s <- request$settings
+    tab <- get_table(request$table)
     samples <- strings(s$samples)
     gene_cols <- unique(c(s$gene, s$label))
     if (any(gene_cols %in% samples)) fail("The gene columns cannot be sample columns.")
@@ -693,12 +694,12 @@ sandhill_quick <- local({
                        details, paste0("R ", getRversion(), "; ", versions, ".")), collapse = " ")
 
     if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
-    save <- function(name, values, changed = NULL, file = NULL) {
+    save <- function(name, values, changed = NULL) {
       values <- as.data.frame(values, check.names = FALSE)
       output <- cbind(tab[gene_cols], values)
       unique_cols <- make.unique(c(names(values), gene_cols))
       names(output) <- c(tail(unique_cols, length(gene_cols)), names(values))
-      if (is.null(file)) file <- paste0(name, ".csv")
+      file <- paste0(name, ".csv")
       tryCatch(utils::write.csv(output, file.path(s$directory, file), row.names = FALSE, na = ""),
                error = function(e) fail("Could not write the differential expression table to the session's results folder."))
       assign(name, output, envir = .GlobalEnv)
@@ -710,9 +711,9 @@ sandhill_quick <- local({
       # than the threshold (Juanjose, 2026-11-21), as PubOmixR counts them.
       changed <- stats$padj < s$cutoffs$padj
       if (!omnibus) changed <- changed & abs(stats$log2FoldChange) > s$cutoffs$lfc
-      save(out$name, stats, sum(changed, na.rm = TRUE), out$file)
+      save(out$name, stats, sum(changed, na.rm = TRUE))
     }, s$outputs, fitted$results)
-    results <- c(results, list(save(s$normalized, fitted$norm, file = s$normalized_file)))
+    results <- c(results, list(save(s$normalized, fitted$norm)))
     list(tables = I(results), facts = list(formula = paste0(formula, reduced), test = test, methods = methods))
   }
 
@@ -761,7 +762,7 @@ sandhill_quick <- local({
     list(tested = tested, up = up, down = down, lfc = lfc, p_cutoff = p_cutoff, omnibus = omnibus)
   }
 
-  de_plots <- function(plot, tab, s, output, draw = TRUE, title = NULL) {
+  de_plots <- function(plot, tab, s, output) {
     fc <- column(tab, s$fc, "fold change", numeric = TRUE)
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
     changes <- de_changes(fc, padj, s)
@@ -833,7 +834,7 @@ sandhill_quick <- local({
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
       args <- list(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = title)
+                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = NULL)
       if (!is.null(comparison)) {
         if ("title_up" %in% names(formals(PubOmixR::vizVolcano))) {
           args$title_up <- paste("Higher in", comparison$higher)
@@ -842,15 +843,8 @@ sandhill_quick <- local({
           args$xlab <- fc_label
         }
       }
-      if (!draw) {
-        # PubOmixR prints before returning the plot. In a report, draw to a
-        # device without a file so the plot can be printed in its own chunk.
-        grDevices::pdf(file = NULL)
-        device <- grDevices::dev.cur()
-        on.exit(grDevices::dev.off(device), add = TRUE)
-      }
-      figure <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
-      return(if (draw) list(facts = facts) else list(facts = facts, plot = figure))
+      suppressMessages(do.call(PubOmixR::vizVolcano, args))
+      return(list(facts = facts))
     }
     status <- rep("unchanged", length(fc))
     status[up] <- "up"
@@ -1550,7 +1544,10 @@ sandhill_quick <- local({
 
   # Guided single-cell steps take their inputs from disk, including on replay.
   sc_versions <- function(packages) {
-    versions <- vapply(packages, function(p) paste(p, utils::packageVersion(p)), character(1))
+    versions <- vapply(unique(packages), function(p) {
+      paste0(p, " ", utils::packageVersion(p),
+             if (p == "scop") " (source pin b889fd7c43324cfe0037bb31b23a9957ebf1abbc)")
+    }, character(1))
     paste0("Software: ", paste(c(R.version.string, versions), collapse = "; "), ".")
   }
 
@@ -1729,6 +1726,9 @@ sandhill_quick <- local({
       if (sum(cells) != rule$kept || any(recalculated$nCount_RNA[cells] <= 0) ||
           any(recalculated$nCount_RNA[cells] < rule$min_counts) ||
           any(recalculated$nFeature_RNA[cells] < rule$min_genes) ||
+          any(recalculated$nCount_RNA[cells] > rule$max_counts) ||
+          any(recalculated$nFeature_RNA[cells] > rule$max_genes) ||
+          (!is.null(metadata$CellQC) && any(metadata$CellQC[cells] != "Pass" | is.na(metadata$CellQC[cells]))) ||
           (!is.null(rule$max_mito) && (anyNA(recalculated$percent.mt[cells]) ||
                                       any(recalculated$percent.mt[cells] > rule$max_mito)))) {
         fail(paste0("Sample '", rule$sample, "' no longer matches its retained cell count or quality cutoffs."))
@@ -1782,55 +1782,78 @@ sandhill_quick <- local({
     }
   }
 
-  sc_violin <- function(values, thresholds, metric, title) {
-    observations <- data.frame(sample = values$sample, value = values[[metric]])
-    observations <- observations[is.finite(observations$value), , drop = FALSE]
-    cuts <- data.frame(sample = seq_along(thresholds), value = thresholds)
+  sc_qc_limit <- function(x, mads, log10_scale = FALSE) {
+    x <- x[is.finite(x)]
+    if (!length(x)) return(NULL)
+    cut <- stats::median(x) + mads * stats::mad(x, constant = 1.4826)
+    if (log10_scale) {
+      cut <- 10^cut
+      # Inverting log10 can put a cutoff a few ulps to either side of a whole count.
+      if (is.finite(cut) && abs(cut - round(cut)) <= 16 * .Machine$double.eps * cut) cut <- round(cut)
+    }
+    if (is.finite(cut)) cut
+  }
+
+  sc_violin <- function(sc, facts, metric, keys, title) {
+    sample <- sc[[]]$sample
+    values <- sc[[]][[metric]]
+    cuts <- do.call(rbind, lapply(keys, function(key) {
+      data.frame(sample = levels(sample), value = vapply(facts, function(x) {
+        if (is.null(x[[key]])) NA_real_ else x[[key]]
+      }, numeric(1)))
+    }))
     cuts <- cuts[is.finite(cuts$value), , drop = FALSE]
-    p <- ggplot2::ggplot(observations, ggplot2::aes(x = sample, y = value))
-    if (nrow(observations)) {
-      by_sample <- split(observations$value, observations$sample, drop = TRUE)
-      varied <- names(by_sample)[vapply(by_sample, function(x) any(x != x[1L]), logical(1))]
-      p <- p + ggplot2::geom_violin(data = observations[observations$sample %in% varied, , drop = FALSE],
-                                   ggplot2::aes(fill = sample), linewidth = 0.25) +
-        ggplot2::geom_point(data = observations[!duplicated(observations$sample) &
-                                                 !observations$sample %in% varied, , drop = FALSE],
-                            ggplot2::aes(fill = sample), shape = 21, size = 2.5)
+    measured <- is.finite(values)
+    sizes <- tabulate(sample[measured], nbins = nlevels(sample))
+    violin <- measured & sizes[sample] >= 2L
+    p <- if (any(violin)) {
+      limits <- range(c(values[measured], cuts$value))
+      scop::FeatureStatPlot(sc, stat.by = metric, group.by = "sample", cells = colnames(sc)[violin],
+                            plot_type = "violin", palette = "d3-category10",
+                            palcolor = group_palette(sample)[sizes >= 2L], add_stat = "median",
+                            title = title, xlab = "Sample", ylab = title, legend.position = "none",
+                            y.min = limits[1L], y.max = limits[2L], verbose = FALSE, force = TRUE)
     } else {
-      p <- p + ggplot2::annotate("text", x = (1 + nlevels(values$sample)) / 2, y = 0,
-                                 label = "Not measured")
+      ggplot2::ggplot() + scop::theme_scop() + ggplot2::labs(title = title, x = "Sample", y = title)
+    }
+    if (any(sizes == 1L)) {
+      other <- data.frame(sample = sample[measured & !violin], value = values[measured & !violin])
+      p <- p + ggplot2::geom_point(data = other, ggplot2::aes(x = sample, y = value), inherit.aes = FALSE,
+                                  colour = unname(group_palette(sample)[as.character(other$sample)]), size = 2)
+    }
+    if (any(sizes == 0L)) {
+      missing <- data.frame(sample = levels(sample)[sizes == 0L],
+                            y = if (any(measured)) stats::median(values[measured]) else 0)
+      p <- p + ggplot2::geom_text(data = missing, ggplot2::aes(x = sample, y = y),
+                                  label = "Not measured", inherit.aes = FALSE, size = 3)
     }
     if (nrow(cuts)) {
-      p <- p + ggplot2::geom_segment(data = cuts, inherit.aes = FALSE,
-                                    ggplot2::aes(x = sample - 0.24, xend = sample + 0.24, y = value, yend = value),
-                                    linetype = "dashed", linewidth = 0.5)
+      p <- p + ggplot2::geom_errorbar(data = cuts, inherit.aes = FALSE, width = 0.55, linetype = "dashed",
+                                     ggplot2::aes(x = sample, ymin = value, ymax = value))
     }
-    p + ggplot2::scale_x_discrete(limits = levels(values$sample)) +
-      ggplot2::scale_fill_manual(values = group_palette(values$sample)) +
-      ggplot2::labs(title = title, x = NULL, y = title) + plot_theme(angled_x = TRUE, legend = "none")
+    # Keep cutoff bars and labels in sample order, including unmeasured groups.
+    x_scale <- p$scales$get_scales("x")
+    if (is.null(x_scale)) p <- p + ggplot2::scale_x_discrete(limits = levels(sample))
+    else x_scale$limits <- levels(sample)
+    p
   }
 
   sc_quality <- function(request) {
     samples <- request$samples
-    packages <- sc_packages(c(sc_sample_packages(samples), "Matrix", "ggplot2", "patchwork", "ggsci"))
-    mads <- request$cutoffs$mads
-    if (is.null(mads)) mads <- 3
+    s <- request$cutoffs
+    lower <- if (is.null(s$lower_mads)) 2.5 else s$lower_mads
+    upper <- if (is.null(s$upper_mads)) 5 else s$upper_mads
+    max_mito <- if (is.null(s$max_mito)) 20 else s$max_mito
+    doublets <- is.null(s$doublets) || isTRUE(s$doublets)
+    packages <- sc_packages(c(sc_sample_packages(samples), "scop", "thisutils", "Matrix", "ggplot2",
+                              "patchwork", "ggsci", "geomtextpath", if (doublets) "scDblFinder"))
     limits <- function(x, upper = Inf) is.null(x) || (is.finite(x) && x >= 0 && x <= upper)
-    if (!limits(mads) || !limits(request$cutoffs$min_genes) || !limits(request$cutoffs$min_counts) ||
-        !limits(request$cutoffs$max_mito, 100)) {
+    if (!limits(lower) || !limits(upper) || !limits(s$min_genes) || !limits(s$min_counts) || !limits(max_mito, 100)) {
       fail("Quality cutoffs and MADs must be finite and nonnegative. Maximum mitochondrial percent is 0 to 100.")
     }
-    mad <- function(x) stats::mad(x, constant = 1.4826)
-    lower <- function(x, override) {
-      if (!is.null(override)) return(override)
-      x <- log10(x[x > 0])
-      if (!length(x)) return(NULL)
-      cut <- 10^(stats::median(x) - mads * mad(x))
-      # An inverse log transform can land a few ulps above a whole count.
-      if (abs(cut - round(cut)) <= 4 * .Machine$double.eps * max(1, cut)) cut <- round(cut)
-      cut
+    checks <- if (doublets) list() else {
+      list(sc_check("warning", "Doublets weren't checked: some clusters may be pairs of cells."))
     }
-    checks <- list(sc_check("warning", "Doublets weren't checked: some clusters may be pairs of cells."))
     add <- function(outcome, text) checks[[length(checks) + 1L]] <<- sc_check(outcome, text)
     checked <- lapply(samples, function(sample) {
       input <- sc_input(sample)
@@ -1840,129 +1863,198 @@ sandhill_quick <- local({
       mito <- sc_mito(input$genes$gene_symbol)
       qc <- sc_qc_values(counts, mito)
       if (any(!is.finite(qc$nCount_RNA))) fail(paste0(label, " has nonfinite total RNA counts."))
-      min_genes <- lower(qc$nFeature_RNA, request$cutoffs$min_genes)
-      min_counts <- lower(qc$nCount_RNA, request$cutoffs$min_counts)
-      max_mito <- NULL
       if (!any(mito)) {
         add("warning", paste0(label, ": % mitochondrial couldn't be measured: no gene names start with MT- or mt-."))
-      } else if (any(is.finite(qc$percent.mt))) {
-        measured <- qc$percent.mt[is.finite(qc$percent.mt)]
-        max_mito <- request$cutoffs$max_mito
-        if (is.null(max_mito)) max_mito <- stats::median(measured) + mads * mad(measured)
-      } else {
+      } else if (!any(is.finite(qc$percent.mt))) {
         add("warning", paste0(label, ": % mitochondrial couldn't be measured: all cells have zero counts."))
       }
-      low_genes <- if (is.null(min_genes)) qc$nFeature_RNA == 0 else qc$nFeature_RNA < min_genes
-      low_counts <- qc$nCount_RNA == 0
-      if (!is.null(min_counts)) low_counts <- low_counts | qc$nCount_RNA < min_counts
-      high_mito <- rep(FALSE, ncol(counts))
-      if (!is.null(max_mito)) high_mito <- !is.na(qc$percent.mt) & qc$percent.mt > max_mito
-      keep <- !(low_genes | low_counts | high_mito)
-      cells <- ncol(counts)
-      kept <- sum(keep)
+      assay <- SeuratObject::CreateAssay5Object(counts = counts, min.cells = 0, min.features = 0)
+      object <- SeuratObject::CreateSeuratObject(counts = assay, project = sample$name)
+      for (key in names(qc)) {
+        reported <- object[[]][[key]]
+        if (!is.null(reported) && !sc_same_values(reported, qc[[key]])) {
+          fail(paste0(label, ": Seurat's ", key, " values do not match the raw RNA counts."))
+        }
+        object[[key]] <- qc[[key]]
+      }
+      object[["sample"]] <- sample$name
+      object[["condition"]] <- if (is.null(sample$condition) || !nzchar(trimws(sample$condition))) {
+        NA_character_
+      } else sample$condition
+      list(object = SeuratObject::RenameCells(object, add.cell.id = sample$name), genes = input$genes)
+    })
+    objects <- lapply(checked, `[[`, "object")
+    all_cells <- unlist(lapply(objects, colnames), use.names = FALSE)
+    if (!sc_ids(all_cells)) fail("Cell IDs must be unique after adding sample prefixes.")
+    features <- unique(do.call(rbind, lapply(checked, function(x) cbind(feature = rownames(x$genes), x$genes))))
+    if (!sc_ids(features$feature) || !sc_ids(features$gene_id)) {
+      fail("The samples disagree on which gene IDs and names correspond. Use matching Cell Ranger references.")
+    }
+    differing <- any(vapply(checked, function(x) nrow(x$genes) != nrow(features), logical(1)))
+    if (differing) add("warning", paste("Samples have different feature sets.",
+                                        "When their counts are joined, an unmeasured gene is represented as zero."))
+    sc <- if (length(objects) == 1L) objects[[1L]] else merge(objects[[1L]], y = objects[-1L], merge.data = FALSE)
+    columns <- c("sample", "condition", "nCount_RNA", "nFeature_RNA", "percent.mt")
+    metadata <- do.call(rbind, lapply(objects, function(x) x[[]][columns]))
+    if (!identical(colnames(sc), all_cells) || !identical(sc[[]][columns], metadata)) {
+      fail("Merging samples changed cell order or sample metadata.")
+    }
+    rownames(features) <- features$feature
+    features <- features[rownames(sc[["RNA"]]), c("gene_id", "gene_symbol"), drop = FALSE]
+    sc[["RNA"]] <- SeuratObject::AddMetaData(sc[["RNA"]], features)
+    positive <- metadata$nCount_RNA > 0
+    lower_rule <- sprintf("%.17g", lower)
+    upper_rule <- sprintf("%.17g", upper)
+    rules <- c(paste0("log10_nCount:", c("lower:", "higher:"), c(lower_rule, upper_rule)),
+               paste0("log10_nFeature:", c("lower:", "higher:"), c(lower_rule, upper_rule)),
+               paste0("featurecount_dist:lower:", lower_rule))
+    seed <- 11L
+    qc <- data.frame(row.names = all_cells)
+    if (any(positive)) {
+      # Empty barcodes cannot be scored by scDblFinder or used in log10 QC.
+      # With those excluded, call doublets before applying any other filter.
+      measured <- SeuratObject::JoinLayers(sc, assay = "RNA")
+      if (!all(positive)) measured <- subset(measured, cells = all_cells[positive])
+      mito <- sc_mito(features$gene_symbol)
+      mito_pattern <- if (identical(mito, sc_mito(rownames(features)))) c("^MT-", "^mt-")
+        else if (any(mito)) paste0("^", gsub("([][{}()+*^$|\\\\?.])", "\\\\\\1", rownames(features)[mito]), "$")
+        else "^$"
+      assessed <- scop::RunCellQC(measured, assay = "RNA", split.by = "sample", return_filtered = FALSE,
+                                 qc_metrics = c(if (doublets) "doublets", "outlier", "mito",
+                                                if (!is.null(s$min_counts)) "umi",
+                                                if (!is.null(s$min_genes)) "gene"),
+                                 db_method = "scDblFinder", db_coefficient = 0.01, seed = seed,
+                                 outlier_threshold = rules, UMI_threshold = s$min_counts, gene_threshold = s$min_genes,
+                                 mito_threshold = max_mito, mito_pattern = mito_pattern, verbose = FALSE)
+      assessed <- assessed[[]]
+      if (!setequal(rownames(assessed), all_cells[positive])) fail("Quality check changed the cells being assessed.")
+      at <- match(all_cells, rownames(assessed))
+      measured_mito <- is.finite(metadata$percent.mt)
+      if (!sc_same_values(assessed$nCount_RNA[at[positive]], metadata$nCount_RNA[positive]) ||
+          !sc_same_values(assessed$nFeature_RNA[at[positive]], metadata$nFeature_RNA[positive]) ||
+          !sc_same_values(assessed$percent.mito[at[measured_mito]], metadata$percent.mt[measured_mito])) {
+        fail("Quality check changed per-cell metrics calculated from the raw RNA counts.")
+      }
+      qc <- assessed[at, setdiff(names(assessed), names(sc[[]])), drop = FALSE]
+      rownames(qc) <- all_cells
+    }
+    status <- function(key, value = "Fail") {
+      if (is.null(qc[[key]])) rep(FALSE, length(all_cells)) else qc[[key]] %in% value
+    }
+    flagged <- lapply(make.names(rules), status, value = TRUE)
+    failed <- list(low_counts = !positive | flagged[[1L]] | status("umi_qc"),
+                   high_counts = flagged[[2L]], low_genes = !positive | flagged[[3L]] | status("gene_qc"),
+                   high_genes = flagged[[4L]], low_genes_for_counts = flagged[[5L]],
+                   high_mito = is.finite(metadata$percent.mt) & status("mito_qc"),
+                   doublets = status("db_qc"))
+    keep <- positive & status("CellQC", "Pass")
+    if (!identical(keep, !Reduce(`|`, failed))) fail("The quality check and its exclusion reasons do not agree.")
+    qc$CellQC <- factor(ifelse(keep, "Pass", "Fail"), levels = c("Pass", "Fail"))
+    if (is.null(qc$featurecount_dist)) qc$featurecount_dist <- NA_real_
+    sc <- SeuratObject::AddMetaData(sc, qc)
+    facts <- lapply(seq_along(samples), function(i) {
+      sample <- samples[[i]]$name
+      index <- which(metadata$sample == sample)
+      cells <- length(index)
+      kept <- sum(keep[index])
+      label <- paste0("Sample '", sample, "'")
       if (!kept) {
         add("fail", paste0(label, " kept no cells. Review its quality cutoffs."))
       } else if (kept < cells / 2) {
         add("warning", paste0(label, " kept fewer than half of its cells (", sc_number(kept), " of ",
                               sc_number(cells), "). Review its quality cutoffs."))
       }
-      fact <- list(sample = sample$name, cells = cells, kept = kept, low_genes = sum(low_genes),
-                   low_counts = sum(low_counts), high_mito = sum(high_mito),
-                   min_genes = min_genes, min_counts = min_counts, max_mito = max_mito)
-      shown <- data.frame(sample = sample$name, genes = qc$nFeature_RNA,
-                          counts = qc$nCount_RNA, mito = qc$percent.mt)
-      sc <- NULL
-      if (kept) {
-        condition <- if (is.null(sample$condition) || !nzchar(trimws(sample$condition))) NA_character_ else sample$condition
-        assay <- SeuratObject::CreateAssay5Object(counts = counts, min.cells = 0, min.features = 0)
-        sc <- SeuratObject::CreateSeuratObject(counts = assay, project = sample$name)
-        for (key in c("nCount_RNA", "nFeature_RNA")) {
-          reported <- sc[[]][[key]]
-          if (!is.null(reported) && !sc_same_values(reported, qc[[key]])) {
-            fail(paste0(label, ": Seurat's ", key, " values do not match the raw RNA counts."))
-          }
-        }
-        sc[["nCount_RNA"]] <- qc$nCount_RNA
-        sc[["nFeature_RNA"]] <- qc$nFeature_RNA
-        sc[["percent.mt"]] <- qc$percent.mt
-        sc[["sample"]] <- sample$name
-        sc[["condition"]] <- condition
-        cells_kept <- colnames(counts)[keep]
-        sc <- subset(sc, cells = cells_kept)
-        expected <- counts[, cells_kept, drop = FALSE]
-        if (!sc_same_counts(expected, sc_layer(sc, "counts")) ||
-            !identical(rownames(sc[[]]), cells_kept) ||
-            !sc_same_values(sc[[]]$percent.mt, qc$percent.mt[keep])) {
-          fail(paste0(label, ": filtering changed its retained raw counts, cell order or metadata."))
-        }
-        sc <- SeuratObject::RenameCells(sc, add.cell.id = sample$name)
-      }
-      list(object = sc, fact = fact, shown = shown, genes = input$genes)
+      # scop publishes the flags, not the numeric bounds. Reconstruct the same
+      # per-sample median +/- MAD limits from its log metrics and loess residuals.
+      combine_min <- function(x, fixed) if (length(c(x, fixed))) max(c(x, fixed))
+      counts <- qc$log10_nCount_RNA[index]
+      genes <- qc$log10_nFeature_RNA[index]
+      n <- lapply(failed, function(x) sum(x[index]))
+      if (!doublets) n["doublets"] <- list(NULL)
+      c(list(sample = sample, cells = cells, kept = kept), n,
+        list(min_genes = combine_min(sc_qc_limit(genes, -lower, TRUE), s$min_genes),
+             min_counts = combine_min(sc_qc_limit(counts, -lower, TRUE), s$min_counts),
+             max_genes = sc_qc_limit(genes, upper, TRUE), max_counts = sc_qc_limit(counts, upper, TRUE),
+             min_genes_for_counts = sc_qc_limit(qc$featurecount_dist[index], -lower),
+             max_mito = if (any(is.finite(metadata$percent.mt[index]))) max_mito))
     })
-    facts <- lapply(checked, `[[`, "fact")
-    displayed <- do.call(rbind, lapply(checked, `[[`, "shown"))
-    displayed$sample <- factor(displayed$sample, levels = vapply(facts, `[[`, character(1), "sample"))
-    plotted <- Map(function(metric, key, title) {
-      cut <- vapply(facts, function(x) if (is.null(x[[key]])) NA_real_ else x[[key]], numeric(1))
-      sc_violin(displayed, cut, metric, title)
-    }, c("genes", "counts", "mito"), c("min_genes", "min_counts", "max_mito"),
-    c("Genes per cell", "Counts per cell", "% mitochondrial"))
-    print(patchwork::wrap_plots(plotted, nrow = 1))
     sentences <- vapply(facts, function(x) {
       paste0(if (length(facts) > 1L) paste0(x$sample, ": "),
              "Kept ", sc_number(x$kept), " of ", sc_number(x$cells), " cells: ",
-             sc_number(x$low_genes), " had few genes, ", sc_number(x$low_counts), " few counts",
-             if (is.null(x$max_mito)) "; % mitochondrial was not measured."
-             else paste0(", ", sc_number(x$high_mito), " high % mitochondrial."))
+             sc_number(x$low_genes), " had few genes, ", sc_number(x$low_counts), " few counts, ",
+             sc_number(x$high_genes), " many genes, ", sc_number(x$high_counts), " many counts, ",
+             sc_number(x$low_genes_for_counts), " few genes for their counts",
+             if (is.null(x$max_mito)) "; % mitochondrial was not measured"
+             else paste0(", ", sc_number(x$high_mito), " high % mitochondrial"),
+             if (doublets) paste0("; ", sc_number(x$doublets), " called as doublets"), ".")
     }, character(1))
     applied <- vapply(seq_along(facts), function(i) {
       x <- facts[[i]]
       n <- nrow(checked[[i]]$genes)
       paste0(x$sample, " (", basename(samples[[i]]$path), "): ", x$cells, " cells and ", n, " genes before, ",
-             x$kept, " cells and ", if (x$kept) n else 0L, " genes kept; minimum genes ",
-             sc_cutoff_text(x$min_genes), ", minimum counts ", sc_cutoff_text(x$min_counts),
+             x$kept, " cells and ", if (x$kept) n else 0L, " genes kept; genes ",
+             sc_cutoff_text(x$min_genes), " to ", sc_cutoff_text(x$max_genes), ", counts ",
+             sc_cutoff_text(x$min_counts), " to ", sc_cutoff_text(x$max_counts),
+             ", minimum genes-for-counts residual ", sc_cutoff_text(x$min_genes_for_counts),
              ", maximum mitochondrial percent ", sc_cutoff_text(x$max_mito), ".")
     }, character(1))
-    methods <- paste(c("Gene Expression raw counts were read from filtered Cell Ranger matrices as gene names, with original feature IDs retained.",
-                       "Genes detected, total counts and mitochondrial percent (MT- or mt- prefixes) were recalculated from counts.",
-                       paste0("Unless overridden, per-sample lower cutoffs were 10^(median minus ", mads,
-                              " MADs) on log10 positive values, and the upper mitochondrial cutoff was the median plus ",
-                              mads, " MADs (MAD constant 1.4826)."),
-                       "Zero-count cells cannot be normalized and were counted under low counts. Exclusion reasons can overlap.",
-                       applied, "Doublets were not assessed.", sc_versions(packages)), collapse = " ")
+    methods <- paste(c(
+      "Gene Expression raw counts were read from filtered Cell Ranger matrices as gene names, with original feature IDs retained.",
+      "Genes detected, total counts and mitochondrial percent (MT- or mt- prefixes) were recalculated from counts.",
+      paste0("scop RunCellQC assessed each sample separately (seed ", seed, ")."),
+      paste0("scop's rules: outliers ", lower, " deviations below or ", upper,
+             " above each sample's median counts and genes; more than ", max_mito, "% mitochondrial; ",
+             if (doublets) "doublets found with scDblFinder." else "doublets not checked."),
+      paste0("Counts and genes were assessed on the log10 scale (MAD constant 1.4826), including outliers ",
+             lower, " MADs below the median residual from loess of log10 genes on log10 counts."),
+      if (!is.null(s$min_genes)) paste0("An additional minimum of ", s$min_genes, " genes was applied."),
+      if (!is.null(s$min_counts)) paste0("An additional minimum of ", s$min_counts, " counts was applied."),
+      if (doublets) "scDblFinder ran on nonempty cells before filtering, with an expected doublet rate of 1% per 1,000 cells in each sample.",
+      "Empty barcodes were not assessed and were counted under few genes and few counts. Exclusion reasons can overlap.",
+      applied, sc_versions(packages)), collapse = " ")
+    sample_levels <- vapply(samples, `[[`, character(1), "name")
+    plotted <- sc
+    plotted[["sample"]] <- factor(metadata$sample, levels = sample_levels)
+    print(patchwork::wrap_plots(list(
+      sc_violin(plotted, facts, "nFeature_RNA", c("min_genes", "max_genes"), "Genes per cell"),
+      sc_violin(plotted, facts, "nCount_RNA", c("min_counts", "max_counts"), "Counts per cell"),
+      sc_violin(plotted, facts, "percent.mt", "max_mito", "% mitochondrial"),
+      sc_violin(plotted, facts, "featurecount_dist", "min_genes_for_counts", "Genes-for-counts residual")
+    ), ncol = 2L))
+    reason <- c(low_counts = "Few counts", high_counts = "Many counts", low_genes = "Few genes",
+                high_genes = "Many genes", low_genes_for_counts = "Few genes for counts",
+                high_mito = "High % mitochondrial", doublets = "Doublets")
+    present <- names(failed)[vapply(failed, any, logical(1))]
+    reason_plot <- function(title, selected = all_cells) {
+      scop::CellStatPlot(plotted, stat.by = "CellQC", group.by = "sample", cells = selected,
+                        plot_type = "bar", stat_type = "count", keep_empty = TRUE,
+                        palette = "d3-category10", title = title, xlab = "Sample", ylab = "Cells",
+                        legend.position = "none", force = TRUE)
+    }
+    if (length(present)) {
+      print(patchwork::wrap_plots(lapply(present, function(key) reason_plot(reason[[key]], all_cells[failed[[key]]])),
+                                 ncol = min(length(present), 3L)) +
+              patchwork::plot_annotation(title = "Why cells failed quality checks",
+                                         subtitle = "A cell can be counted under more than one reason."))
+    } else {
+      print(reason_plot("No cells failed quality checks"))
+    }
     if (all(vapply(facts, function(x) x$kept > 0L, logical(1)))) {
-      objects <- lapply(checked, `[[`, "object")
-      all_cells <- unlist(lapply(objects, colnames), use.names = FALSE)
-      if (!sc_ids(all_cells)) fail("Cell IDs must be unique after adding sample prefixes.")
-      features <- do.call(rbind, lapply(checked, function(x) cbind(feature = rownames(x$genes), x$genes)))
-      features <- unique(features)
-      if (!sc_ids(features$feature) || !sc_ids(features$gene_id)) {
-        fail("The samples disagree on which gene IDs and names correspond. Use matching Cell Ranger references.")
-      }
-      differing <- any(vapply(checked, function(x) nrow(x$genes) != nrow(features), logical(1)))
-      if (differing) add("warning", paste("Samples have different feature sets.",
-                                          "When their counts are joined, an unmeasured gene is represented as zero."))
-      sc <- if (length(objects) == 1L) objects[[1L]] else {
-        merge(objects[[1L]], y = objects[-1L], merge.data = FALSE)
-      }
-      columns <- c("sample", "condition", "nCount_RNA", "nFeature_RNA", "percent.mt")
-      expected_metadata <- do.call(rbind, lapply(objects, function(x) x[[]][columns]))
-      if (!identical(colnames(sc), all_cells) || !identical(sc[[]][columns], expected_metadata)) {
-        fail("Merging samples changed cell order or sample metadata.")
+      sc <- subset(sc, cells = all_cells[keep])
+      if (!identical(colnames(sc), all_cells[keep]) || !identical(sc[[]][columns], metadata[keep, , drop = FALSE])) {
+        fail("Filtering changed cell order or sample metadata.")
       }
       layers <- sc_layers(sc, "counts")
       if (length(layers) != length(objects) ||
           !all(vapply(seq_along(layers), function(i) {
             measured <- sc_layer(sc, layers[i])
             source <- sc_layer(objects[[i]], "counts")
+            retained <- colnames(source)[keep[match(colnames(source), all_cells)]]
             setequal(rownames(measured), rownames(source)) &&
-              sc_same_counts(source, measured[rownames(source), , drop = FALSE])
+              sc_same_counts(source[, retained, drop = FALSE], measured[rownames(source), , drop = FALSE])
           }, logical(1)))) {
-        fail("Merging samples changed the retained raw RNA counts or feature/cell alignment.")
+        fail("Quality check changed the retained raw RNA counts or feature/cell alignment.")
       }
-      rownames(features) <- features$feature
-      sc[["RNA"]] <- SeuratObject::AddMetaData(sc[["RNA"]],
-                                               features[rownames(sc[["RNA"]]), c("gene_id", "gene_symbol"), drop = FALSE])
       SeuratObject::Misc(sc, slot = "sandhill_qc") <- facts
       sc_save(sc, request$output)
       assign("sc", sc, envir = .GlobalEnv)
@@ -1993,90 +2085,132 @@ sandhill_quick <- local({
     clusters
   }
 
-  sc_umap <- function(embedding, group, title, legend, labels = NULL) {
-    points <- data.frame(x = embedding[, 1L], y = embedding[, 2L], group = group)
-    p <- ggplot2::ggplot(points, ggplot2::aes(x, y, colour = group)) +
-      ggplot2::geom_point(size = 0.55, alpha = 0.8) +
-      ggplot2::scale_colour_manual(values = group_palette(group), na.value = "grey60",
-                                   labels = function(x) ifelse(is.na(x), "Not recorded", x)) +
-      ggplot2::coord_equal() + ggplot2::labs(x = "UMAP 1", y = "UMAP 2", title = title, colour = legend)
+  sc_umap <- function(sc, group, title, legend, labels = NULL) {
+    colours <- group_palette(group)
+    if (anyNA(group)) {
+      group <- addNA(group)
+      missing <- make.unique(c(names(colours), "Not recorded"))[nlevels(group)]
+      levels(group)[is.na(levels(group))] <- missing
+      colours <- c(colours, stats::setNames("grey60", missing))
+    }
+    sc[[".sandhill_umap_group"]] <- group
+    p <- scop::CellDimPlot(sc, reduction = "umap", group.by = ".sandhill_umap_group",
+                           palette = "d3-category10", palcolor = colours, pt.size = 0.55, pt.alpha = 0.8,
+                           title = title, xlab = "UMAP 1", ylab = "UMAP 2", legend.title = legend,
+                           legend.position = if (is.null(legend)) "none" else "bottom",
+                           legend.direction = "horizontal", show_stat = FALSE, force = TRUE, verbose = FALSE)
     if (!is.null(labels)) {
-      centres <- stats::aggregate(points[c("x", "y")], list(cluster = labels$cluster), stats::median)
+      # Center each label by cluster, not by name: several clusters can share one name.
+      points <- as.data.frame(SeuratObject::Embeddings(sc[["umap"]])[, 1:2, drop = FALSE])
+      names(points) <- c("x", "y")
+      centres <- stats::aggregate(points, list(cluster = labels$cluster), stats::median)
       centres$label <- labels$name[match(centres$cluster, labels$levels)]
       p <- p + ggplot2::geom_label(data = centres, ggplot2::aes(x, y, label = label), inherit.aes = FALSE,
                                   size = 3.2, fill = "white", linewidth = 0.15)
     }
-    finish_plot(p, NULL, legend = if (is.null(legend)) "none" else "bottom")
+    print(p)
   }
 
   sc_cluster <- function(request) {
     s <- request$settings
     integrate <- isTRUE(s$integrate)
-    packages <- sc_packages(c("Matrix", "ggplot2", "ggsci", if (integrate) "harmony"))
+    packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci", "proxyC", "uwot", if (integrate) "harmony"))
     dims <- if (is.null(s$dims)) 30L else s$dims
     resolution <- if (is.null(s$resolution)) 0.5 else s$resolution
     if (!is.finite(dims) || dims < 1 || dims != trunc(dims)) fail("Choose a positive whole number of PCA dimensions.")
+    if (dims < 2) fail("Two-dimensional UMAP needs at least two PCA dimensions.")
     if (!is.finite(resolution) || resolution < 0) fail("Choose a nonnegative clustering resolution.")
     sc <- sc_open(request$input)
     if (length(sc_layers(sc, "data"))) fail("Clustering needs the raw counts saved by Quality check.")
     metadata <- sc[[]]
+    feature_columns <- c("gene_id", "gene_symbol")
+    features <- sc[["RNA"]][[]][feature_columns]
     sample <- factor(metadata$sample, levels = unique(metadata$sample))
     if (integrate && nlevels(sample) < 2L) fail("Correct for Sample Differences needs at least two samples.")
     sc <- SeuratObject::JoinLayers(sc, assay = "RNA")
     counts <- sc_layer(sc, "counts")
-    sc_verify_qc(sc, counts, SeuratObject::Misc(sc, slot = "sandhill_qc"))
-    if (integrate) sc[["RNA"]] <- split(sc[["RNA"]], f = sample, layers = "counts")
+    rules <- SeuratObject::Misc(sc, slot = "sandhill_qc")
+    sc_verify_qc(sc, counts, rules)
     few_pcs <- function(n) {
       fail(paste0("Asked for ", dims, " PCA dimensions, but only ", n, " are available. Choose fewer dimensions."))
     }
     bound <- min(ncol(sc) - 1L, nrow(sc[["RNA"]]) - 1L, 50L)
     if (dims > bound) few_pcs(bound)
-    sc <- Seurat::NormalizeData(sc, assay = "RNA", normalization.method = "LogNormalize",
-                                scale.factor = 10000, verbose = FALSE)
-    sc <- Seurat::FindVariableFeatures(sc, assay = "RNA", selection.method = "vst", nfeatures = 2000L, verbose = FALSE)
-    variable <- SeuratObject::VariableFeatures(sc[["RNA"]])
-    npcs <- min(bound, length(variable) - 1L)
-    if (dims > npcs) few_pcs(max(0L, npcs))
-    sc <- Seurat::ScaleData(sc, assay = "RNA", features = variable, verbose = FALSE)
-    sc <- Seurat::RunPCA(sc, assay = "RNA", features = variable, npcs = npcs, seed.use = 42L, verbose = FALSE)
-    pca <- sc_embedding(sc, "pca")
-    if (dims > ncol(pca)) few_pcs(ncol(pca))
-    deviation <- SeuratObject::Stdev(sc[["pca"]])
-    if (!length(deviation) || any(!is.finite(deviation))) fail("PCA did not return finite variation.")
-    usable <- sum(deviation > max(deviation) * max(dim(pca), length(variable)) * .Machine$double.eps)
-    if (dims > usable) few_pcs(usable)
-    reduction <- "pca"
+    use_dims <- seq_len(dims)
+    seed <- 42L
+    k <- min(20L, ncol(sc) - 1L)
+    umap_k <- min(30L, ncol(sc) - 1L)
+    umap_params <- list(n.neighbors = umap_k, return.model = FALSE)
     if (integrate) {
+      # scop can reuse a joined LogNormalize layer. This retains Seurat's
+      # normalization command and the original assay metadata.
+      sc <- scop::NormalizeData(sc, assay = "RNA", normalization.method = "LogNormalize",
+                                scale.factor = 10000, verbose = FALSE)
       harmony_clusters <- max(2L, min(round(ncol(sc) / 30), 100L))
-      set.seed(42L)
-      sc <- Seurat::IntegrateLayers(sc, method = Seurat::HarmonyIntegration, assay = "RNA",
-                                    orig.reduction = "pca", new.reduction = "harmony",
-                                    nclust = harmony_clusters, verbose = FALSE)
-      sc_embedding(sc, "harmony", dims)
-      sc <- SeuratObject::JoinLayers(sc, assay = "RNA")
-      reduction <- "harmony"
+      sc <- scop::RunIntegration(srt_merge = sc, batch = "sample", integration_methods = "Harmony",
+                                  assay = "RNA", do_normalization = FALSE,
+                                  linear_reduction_dims = bound, linear_reduction_dims_use = use_dims,
+                                  nonlinear_reduction_dims = 2L, nonlinear_reduction_params = umap_params,
+                                  neighbor_k = k, cluster_resolution = resolution, seed = seed, verbose = FALSE,
+                                  RunHarmony_params = list(nclust = harmony_clusters, seed.use = seed))
+      pca_name <- "Harmonypca"
+      umap_name <- "HarmonyUMAP2D"
+      cluster_key <- "Harmonyclusters"
+    } else {
+      sc <- scop::RunStandardWorkflow(sc, prefix = "", assay = "RNA", do_normalization = TRUE,
+                                      linear_reduction_dims = bound, linear_reduction_dims_use = use_dims,
+                                      force_linear_reduction = TRUE, nonlinear_reduction_dims = 2L,
+                                      nonlinear_reduction_params = umap_params, neighbor_k = k,
+                                      cluster_resolution = resolution, seed = seed, verbose = FALSE)
+      pca_name <- "pca"
+      umap_name <- "UMAP2D"
+      cluster_key <- "clusters"
+    }
+    if (!identical(sc[[]][names(metadata)], metadata) ||
+        !identical(sc[["RNA"]][[]][feature_columns], features) ||
+        !identical(SeuratObject::Misc(sc, slot = "sandhill_qc"), rules)) {
+      fail("Clustering changed the saved cell metadata, feature metadata or quality rules.")
     }
     if (!sc_same_counts(counts, sc_layer(sc, "counts"))) fail("Clustering changed the raw RNA counts.")
     rm(counts)
     sc_expression(sc)
-    use_dims <- seq_len(dims)
-    k <- min(20L, ncol(sc) - 1L)
-    umap_k <- min(30L, ncol(sc) - 1L)
-    set.seed(42L)
-    sc <- Seurat::FindNeighbors(sc, reduction = reduction, dims = use_dims, k.param = k,
-                                nn.method = "annoy", n.trees = 50L, annoy.metric = "euclidean",
-                                prune.SNN = 1 / 15, verbose = FALSE)
-    sc <- Seurat::FindClusters(sc, resolution = resolution, algorithm = 1L, random.seed = 0L, verbose = FALSE)
-    sc <- Seurat::RunUMAP(sc, reduction = reduction, dims = use_dims, umap.method = "uwot",
-                          n.neighbors = umap_k, metric = "cosine", min.dist = 0.3, seed.use = 42L, verbose = FALSE)
-    embedding <- sc_embedding(sc, "umap", 2L)
-    ids <- droplevels(SeuratObject::Idents(sc))
-    numbers <- suppressWarnings(as.integer(levels(ids)))
-    if (!length(numbers) || anyNA(numbers) || any(numbers < 0L) || is.unsorted(numbers, strictly = TRUE)) {
-      fail("Seurat did not produce numeric cluster labels.")
+    pca <- sc_embedding(sc, pca_name)
+    deviation <- SeuratObject::Stdev(sc[[pca_name]])
+    variable <- SeuratObject::VariableFeatures(sc[["RNA"]])
+    if (!length(deviation) || any(!is.finite(deviation))) fail("PCA did not return finite variation.")
+    usable <- sum(deviation > max(deviation) * max(dim(pca), length(variable)) * .Machine$double.eps)
+    if (dims > usable) few_pcs(usable)
+    sc_embedding(sc, umap_name, 2L)
+    umap <- sc[[umap_name]]
+    sc[[umap_name]] <- NULL
+    if (integrate) {
+      sc_embedding(sc, "Harmony", dims)
+      corrected <- sc[["Harmony"]]
+      pca_reduction <- sc[[pca_name]]
+      sc[["Harmony"]] <- NULL
+      sc[["HarmonypcaUMAP2D"]] <- NULL
+      sc[[pca_name]] <- NULL
+      SeuratObject::Key(pca_reduction) <- "PC_"
+      SeuratObject::Key(corrected) <- "harmony_"
+      SeuratObject::Misc(corrected, slot = "reduction_use") <- "pca"
+      SeuratObject::Misc(umap, slot = "reduction_use") <- "harmony"
+      sc[["pca"]] <- pca_reduction
+      sc[["harmony"]] <- corrected
+    } else {
+      sc[["pcaUMAP2D"]] <- NULL
     }
-    labels <- as.character(numbers + 1L)
-    sc[["cluster"]] <- factor(labels[ids], levels = labels)
+    SeuratObject::Key(umap) <- "UMAP_"
+    sc[["umap"]] <- umap
+    SeuratObject::Misc(sc, slot = "Default_reduction") <- "umap"
+    found <- sc[[]][[cluster_key]]
+    if (!is.factor(found) || anyNA(found) || length(found) != ncol(sc) ||
+        anyNA(suppressWarnings(as.integer(levels(found))))) {
+      fail("scop did not produce numeric cluster labels.")
+    }
+    ids <- droplevels(found)
+    # scop reorders multi-cluster identities to start at one, but a
+    # one-cluster result can still carry Seurat's zero-based label.
+    sc[["cluster"]] <- factor(as.integer(ids), levels = seq_len(nlevels(ids)))
     SeuratObject::Idents(sc) <- "cluster"
     cluster <- sc_partition(sc)
     by_sample <- table(cluster, sample)
@@ -2098,26 +2232,27 @@ sandhill_quick <- local({
       ggplot2::labs(title = paste0("PCA elbow plot: ", dims, " dimensions used"), x = "Principal component")
     finish_plot(elbow, NULL)
     cluster_labels <- paste("Cluster", levels(cluster))
-    sc_umap(embedding, factor(cluster_labels[cluster], levels = cluster_labels), "UMAP by cluster", NULL,
+    sc_umap(sc, factor(cluster_labels[cluster], levels = cluster_labels), "UMAP by cluster", NULL,
             list(cluster = cluster, levels = levels(cluster), name = cluster_labels))
-    if (nlevels(sample) > 1L) sc_umap(embedding, sample, "UMAP by sample", "Sample")
+    if (nlevels(sample) > 1L) sc_umap(sc, sample, "UMAP by sample", "Sample")
     condition <- factor(metadata$condition, levels = unique(metadata$condition[!is.na(metadata$condition)]))
-    if (nlevels(condition) > 1L) sc_umap(embedding, condition, "UMAP by condition", "Condition")
+    if (nlevels(condition) > 1L) sc_umap(sc, condition, "UMAP by condition", "Condition")
     sc_save(sc, request$output)
     assign("sc", sc, envir = .GlobalEnv)
     methods <- paste(c(
       paste0("Read the quality-filtered ", basename(request$input), ". The original RNA counts and per-cell quality metrics were checked."),
-      if (integrate) "RNA layers were split by sample." else "RNA layers were joined.",
-      paste0("RNA was LogNormalize-normalized to 10,000 counts per cell. Variable genes were selected with vst ",
-             "(up to 2,000; ", length(variable), " selected) and scaled. RunPCA used ", ncol(pca),
-             " components (up to 50, seed 42)."),
-      if (integrate) paste0("HarmonyIntegration corrected the PCA embedding by sample (seed 42, ", harmony_clusters,
-                            " Harmony centroids), then RNA layers were joined. Harmony did not replace RNA expression values."),
+      paste0("scop ", if (integrate) "RunIntegration with Harmony" else "RunStandardWorkflow",
+             " used joined RNA, LogNormalize to 10,000 counts per cell, and scaled vst variable genes (",
+             length(variable), " selected). PCA returned ", ncol(pca), " components (seed ", seed, ")."),
+      if (integrate) paste0("Harmony corrected dimensions 1 to ", dims, " by sample (seed ", seed, ", ",
+                            harmony_clusters, " centroids). Harmony did not replace RNA expression values. ",
+                            "Variable genes were selected across samples."),
       if (integrate && nlevels(condition) > 1L) "Correction by sample can also remove real condition-associated variation.",
-      paste0("FindNeighbors used dimensions 1 to ", dims, " of ", reduction, " (Annoy Euclidean, 50 trees, k = ", k,
-             ", SNN pruning 1/15, R seed set to 42). FindClusters used Louvain at resolution ", resolution, " (seed 0)."),
-      paste0("RunUMAP used the same dimensions (uwot, cosine, ", umap_k, " neighbours, minimum distance 0.3, seed 42). ",
-             "Seurat cluster IDs were increased by one for display."),
+      paste0("The ", if (integrate) "Harmony" else "PCA", " embedding supplied dimensions 1 to ", dims,
+             " for the Annoy Euclidean neighbour graph (k = ", k, ") and Louvain clustering at resolution ",
+             resolution, " (Seurat seed 0)."),
+      paste0("UMAP used the same dimensions (uwot, cosine, ", umap_k, " neighbours, minimum distance 0.3, seed ",
+             seed, "). Clusters were numbered from one."),
       sc_versions(packages)), collapse = " ")
     list(sentence = paste0(sc_number(nlevels(cluster)), " clusters from ", sc_number(ncol(sc)), " cells, using ",
                            dims, " PCA dimensions at resolution ", resolution, ". Saved ", basename(request$output), "."),
@@ -2160,35 +2295,44 @@ sandhill_quick <- local({
   }
 
   sc_markers <- function(request) {
-    packages <- sc_packages(c("Matrix", "ggplot2"))
+    packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci"))
     sc <- sc_clustered(request$input)
     expression <- sc_expression(sc)
     cluster <- sc[[]]$cluster
     ids <- levels(cluster)
-    SeuratObject::Idents(sc) <- "cluster"
+    presto <- length(ids) >= 2L && requireNamespace("presto", quietly = TRUE)
+    marker_seed <- 1L
     empty <- data.frame(cluster = character(), gene = character(), avg_log2FC = numeric(),
                         pct.1 = numeric(), pct.2 = numeric(), p_val = numeric(), p_val_adj = numeric())
     tab <- if (length(ids) >= 2L) {
-      Seurat::FindAllMarkers(sc, assay = "RNA", slot = "data", test.use = "wilcox", only.pos = TRUE,
-                             min.pct = 0.25, logfc.threshold = 0.25, return.thresh = 0.01,
-                             random.seed = 1L, densify = FALSE, verbose = FALSE)
+      sc <- scop::RunDEtest(sc, assay = "RNA", layer = "data", group.by = "cluster", markers_type = "all",
+                            test.use = "wilcox", only.pos = TRUE, min.pct = 0.25, fc.threshold = 2^0.25,
+                            p.adjust.method = "bonferroni", seed = marker_seed, verbose = FALSE)
+      result <- SeuratObject::Tool(sc, slot = "DEtest_cluster")[["AllMarkers_wilcox"]]
+      if (!is.data.frame(result)) fail("scop did not return a marker table.")
+      result
     }
     checks <- list()
     if (is.null(tab) || !nrow(tab)) {
       tab <- empty
     } else {
-      if (!all(names(empty) %in% names(tab))) fail("Seurat did not return the expected marker statistics.")
+      names(tab)[names(tab) == "group1"] <- "cluster"
+      if (!all(names(empty) %in% names(tab))) fail("scop did not return the expected marker statistics.")
       tab <- tab[, names(empty), drop = FALSE]
       tab$cluster <- as.character(tab$cluster)
       tab$gene <- as.character(tab$gene)
       expected <- pmin(1, tab$p_val * nrow(expression))
+      # scop's non-presto path adjusts its result rows. Keep the same
+      # Bonferroni family (all RNA features) on either backend.
+      if (!presto) tab$p_val_adj <- expected
       if (!all(tab$cluster %in% ids) || !all(tab$gene %in% rownames(expression)) ||
           anyDuplicated(tab[c("cluster", "gene")]) ||
-          any(!is.finite(tab$avg_log2FC) | tab$avg_log2FC < 0.25) ||
-          any(!is.finite(tab$p_val) | tab$p_val < 0 | tab$p_val >= 0.01) ||
+          any(!is.finite(tab$avg_log2FC) | tab$avg_log2FC <= 0) ||
+          any(!is.finite(tab$p_val) | tab$p_val < 0 | tab$p_val > 1) ||
           !identical(as.numeric(tab$p_val_adj), as.numeric(expected))) {
         fail("Marker IDs, fold changes or Bonferroni p-values do not match the normalized RNA analysis.")
       }
+      tab <- tab[tab$p_val < 0.01 & tab$avg_log2FC >= 0.25, , drop = FALSE]
       keep <- rep(FALSE, nrow(tab))
       for (rows in split(seq_len(nrow(tab)), tab$cluster)) {
         in_cluster <- cluster == tab$cluster[rows[1L]]
@@ -2198,9 +2342,9 @@ sandhill_quick <- local({
         pct1 <- inside / sum(in_cluster)
         pct2 <- (overall - inside) / sum(!in_cluster)
         if (!sc_same_values(round(pct1, 3L), tab$pct.1[rows]) || !sc_same_values(round(pct2, 3L), tab$pct.2[rows])) {
-          fail("Seurat marker detection fractions do not match the normalized RNA layer.")
+          fail("scop marker detection fractions do not match the normalized RNA layer.")
         }
-        # Seurat's min.pct prefilter also admits genes detected in 25% of the
+        # scop's min.pct prefilter also admits genes detected in 25% of the
         # comparison cells. Apply the unrounded within-cluster requirement.
         keep[rows] <- pct1 >= 0.25
       }
@@ -2225,14 +2369,16 @@ sandhill_quick <- local({
     })
     shown <- unique(unlist(lapply(top, function(x) utils::head(as.character(x$genes), 3L)), use.names = FALSE))
     if (length(shown)) {
-      key <- SeuratObject::Key(sc[["RNA"]])
-      p <- Seurat::DotPlot(sc, features = paste0(key, shown), assay = "RNA",
-                            scale = FALSE, scale.min = 0, scale.max = 100) +
-        ggplot2::scale_x_discrete(labels = function(x) substring(x, nchar(key) + 1L)) +
-        ggplot2::scale_y_discrete(labels = function(x) paste("Cluster", x)) +
-        ggplot2::labs(title = "Top cluster marker genes", x = NULL, y = NULL) +
-        ggplot2::guides(colour = ggplot2::guide_colourbar(title = "Log of mean normalized expression"))
-      finish_plot(p, NULL, angled_x = TRUE)
+      need_packages("ComplexHeatmap")
+      packages <- c(packages, "ComplexHeatmap")
+      colours <- group_palette(cluster)
+      p <- scop::GroupHeatmap(sc, features = shown, group.by = "cluster", assay = "RNA", layer = "data",
+                              exp_method = "raw", exp_legend_title = "Mean log-normalized RNA",
+                              add_dot = TRUE, group_palette = "d3-category10", group_palcolor = colours,
+                              heatmap_palcolor = c("#F7FBFF", unname(colours[1L])),
+                              show_row_names = TRUE, show_column_names = TRUE, nlabel = 0L,
+                              column_title = "Top cluster marker genes", verbose = FALSE)
+      print(p$plot)
     }
     output <- request$output
     directory <- if (is.null(request$directory)) "results" else request$directory
@@ -2240,14 +2386,13 @@ sandhill_quick <- local({
     sc_write_csv(tab, output)
     leaders <- vapply(top, function(x) paste0("Cluster ", x$cluster, ": ",
                                                if (length(x$genes)) x$genes[1L] else "none"), character(1))
-    presto <- length(ids) >= 2L && requireNamespace("presto", quietly = TRUE)
     methods <- paste(c(
       paste0("Markers used the normalized RNA data layer in ", basename(request$input), "."),
-      if (length(ids) >= 2L) paste0("FindAllMarkers compared each cluster with all other cells using the Wilcoxon rank-sum test",
-                                   if (presto) " with presto", ".")
+      if (length(ids) >= 2L) paste0("scop RunDEtest compared each cluster with all other cells using the Wilcoxon rank-sum test (",
+                                   if (presto) "presto" else "Seurat/stats", ", seed ", marker_seed, ").")
       else "No test was possible because only one cluster was present.",
       "Markers were screened at raw p < 0.01, log2 fold change at least 0.25 and detection in at least 25% of the cluster's cells.",
-      paste0("Seurat's Bonferroni adjustment used all ", nrow(expression), " RNA genes per comparison, not only exported genes. ",
+      paste0("Bonferroni adjustment used all ", nrow(expression), " RNA genes per comparison, not only exported genes. ",
              "Markers were ranked by adjusted p-value, then larger log2 fold change."),
       "Markers describe clusters formed from the same data. Cells are not independent biological replicates; this is not evidence of differences between conditions or independent validation of the clusters.",
       sc_versions(c(packages, if (presto) "presto"))), collapse = " ")
@@ -2259,7 +2404,7 @@ sandhill_quick <- local({
   }
 
   sc_names <- function(request) {
-    packages <- sc_packages(c("Matrix", "ggplot2", "ggsci"))
+    packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci"))
     sc <- sc_clustered(request$input)
     expression <- sc_expression(sc)
     cluster <- sc[[]]$cluster
@@ -2296,7 +2441,7 @@ sandhill_quick <- local({
       fail("Cluster names did not align with the cells in the saved clustering.")
     }
     directory <- if (is.null(request$directory)) "results" else request$directory
-    sc_umap(sc_embedding(sc, "umap", 2L), sc[[]]$cell_type, "UMAP by named cluster", "Cell type",
+    sc_umap(sc, sc[[]]$cell_type, "UMAP by named cluster", "Cell type",
             list(cluster = cluster, levels = ids, name = summary$name))
     sc_save(sc, request$output)
     sc_write_csv(summary, file.path(directory, "sc_cluster_names.csv"))
@@ -2332,9 +2477,77 @@ sandhill_quick <- local({
     names
   }
 
-  sc_compare_paths <- function(directory, folders, files) {
-    links <- Sys.readlink(c(dirname(directory), directory, file.path(directory, folders), file.path(directory, files)))
-    if (any(!is.na(links) & nzchar(links))) fail("Compare conditions cannot write results through a symbolic link.")
+  sc_result_paths <- function(directory, folders = character(), files = character()) {
+    paths <- c(dirname(directory), directory,
+               if (length(folders)) file.path(directory, folders),
+               if (length(files)) file.path(directory, files))
+    links <- Sys.readlink(paths)
+    if (any(!is.na(links) & nzchar(links))) fail("Single-cell results cannot use a symbolic link.")
+  }
+
+  sc_comparison_names <- function(cell_types, conditions, prefix, directions = "") {
+    folders <- sc_compare_unique(sc_compare_basename(cell_types), 255L, file_names = TRUE)
+    safe <- sc_compare_unique(sc_compare_basename(conditions), 119L, file_names = TRUE)
+    stems <- paste0(safe[-1L], "_vs_", safe[1L])
+    bases <- outer(folders, stems, function(f, s) make.names(paste(prefix, f, s, sep = "_")))
+    suffixes <- ifelse(nzchar(directions), paste0("_", directions), "")
+    bases <- sc_compare_unique(as.vector(bases), 241L - max(nchar(suffixes)))
+    list(folders = folders, stems = stems,
+         tables = array(as.vector(outer(bases, suffixes, paste0)),
+                        dim = c(length(folders), length(stems), length(directions))))
+  }
+
+  sc_compare_cutoffs <- function(cutoffs) {
+    p <- cutoffs$padj
+    fc <- cutoffs$lfc
+    if (length(p) != 1L || !is.finite(p) || p <= 0 || p > 1 ||
+        length(fc) != 1L || !is.finite(fc) || fc < 0) {
+      fail("Choose an adjusted p-value cutoff above 0 and at most 1 and a nonnegative log2 fold change cutoff.")
+    }
+    list(padj = as.double(p), lfc = as.double(fc))
+  }
+
+  sc_compare_genes <- function(markers, key) {
+    if (nrow(markers)) {
+      markers <- markers[markers$group1 == key, , drop = FALSE]
+      markers <- markers[order(markers$p_val_adj, markers$p_val, markers$gene), , drop = FALSE]
+    }
+    # Pinned scop makes group1 the reference and reports group2 / group1.
+    # Keep the native result in the RDS; expose the requested higher / lower.
+    fc <- -as.double(markers$avg_log2FC)
+    data.frame(gene = as.character(markers$gene), log2FoldChange = fc,
+               pvalue = as.double(markers$p_val), padj = as.double(markers$p_val_adj),
+               average_expression = as.double(markers$ave_expr),
+               pct_higher = as.double(markers$pct.1), pct_lower = as.double(markers$pct.2))
+  }
+
+  sc_no_results_plot <- function(label, title) {
+    ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0, label = label) +
+      ggplot2::labs(title = title) + ggplot2::theme_void()
+  }
+
+  sc_share_test <- function(sc, pairs, higher, lower, colours) {
+    if (!length(pairs)) return(list())
+    # Use internal condition keys because scop reserves "_vs_" as a delimiter.
+    sc <- scop::RunProportionTest(sc, group.by = "cell_type", split.by = "condition",
+                                  sample.by = "sample", comparison = pairs, proportion_method = "propeller",
+                                  seed = 42L, verbose = FALSE)
+    native <- sc@tools[["ProportionTest"]][["results"]]
+    keys <- vapply(pairs, paste, character(1), collapse = "_vs_")
+    figures <- scop::ProportionTestPlot(sc, comparison = keys, proportion_method = "propeller",
+                                      ylab = "Log2 ratio of mean sample shares", cols.increase = colours[2L],
+                                      cols.decrease = colours[1L], log2FD_threshold = 0, combine = FALSE,
+                                      seed = 42L, verbose = FALSE)
+    tables <- lapply(seq_along(keys), function(j) {
+      result <- native[[keys[j]]]
+      data.frame(cell_type = result$clusters, higher = higher[j], lower = lower,
+                 log2_ratio = result$obs_log2FD, padj = result$FDR,
+                 log2_ratio_low = result$boot_CI_2.5, log2_ratio_high = result$boot_CI_97.5)
+    })
+    for (j in seq_along(keys)) {
+      figures[[keys[j]]] <- figures[[keys[j]]] + ggplot2::labs(title = paste(higher[j], "vs", lower))
+    }
+    list(table = do.call(rbind, tables), plots = figures)
   }
 
   sc_compare <- function(request) {
@@ -2360,6 +2573,7 @@ sandhill_quick <- local({
     if (!is.finite(min_cells) || min_cells < 1 || min_cells != trunc(min_cells)) {
       fail("Choose a positive whole number of cells per sample.")
     }
+    cutoffs <- sc_compare_cutoffs(s$cutoffs)
     unassigned <- samples[is.na(assigned)]
     methods <- c(
       "Raw RNA counts were summed within each sample and named cell type (pseudobulk); clusters with the same name were combined and Unknown clusters were kept separate.",
@@ -2371,9 +2585,11 @@ sandhill_quick <- local({
     if (length(unique(assigned[!is.na(assigned)])) < 2L) {
       sentence <- paste("Your samples are all in one condition, so there is nothing to compare.",
                         "Give each sample its condition in Your samples to compare them.")
-      facts <- list(cell_types = I(list()), checks = I(list(sc_check("fail", sentence))),
+      facts <- list(cell_types = I(list()), shares = I(list()), checks = I(list(sc_check("fail", sentence))),
                     methods = paste("No differential expression test was run.", sc_versions(packages)), outputs = I(character()))
-      return(list(sentence = sentence, facts = facts, tables = I(list())))
+      result <- list(sentence = sentence, facts = facts, tables = I(list()))
+      if (isTRUE(request$report)) result$volcanoes <- list()
+      return(result)
     }
 
     cluster <- sc_partition(sc)
@@ -2391,7 +2607,11 @@ sandhill_quick <- local({
     cell_types <- labels[first]
     unknown <- cell_types == "Unknown"
     cell_types[unknown] <- paste0("Unknown (cluster ", levels(cluster)[first[unknown]], ")")
-    folders <- sc_compare_unique(sc_compare_basename(cell_types), 255L, file_names = TRUE)
+    path_labels <- cell_types
+    naming <- sc_comparison_names(cell_types, conditions, "pb")
+    folders <- naming$folders
+    # A user-provided name can otherwise coincide with a generated Unknown label.
+    cell_types <- make.unique(cell_types, sep = " #")
 
     sample_order <- order(match(assigned, conditions), na.last = NA, method = "radix")
     sample_names <- samples[sample_order]
@@ -2409,12 +2629,13 @@ sandhill_quick <- local({
     keep <- cells >= min_cells
     abundance_warning <- paste("Genes changed in a cell type say what changed inside those cells.",
                      "A change in how many cells there are of a type is not tested here; the shares figure only shows it.")
-    checks <- list(sc_check("warning", abundance_warning))
+    checks <- list()
     if (shares_only) {
       sentence <- paste(global_reason,
                         "With one sample, a difference between conditions can't be told apart from a difference between samples.",
                         "The figure shows each sample's share of each cell type.")
       checks <- c(list(sc_check("fail", sentence)), checks)
+      checks[[length(checks) + 1L]] <- sc_check("warning", abundance_warning)
     }
     facts <- lapply(seq_along(cell_types), function(i) {
       sizes <- tabulate(group[keep[, i]], nbins = length(conditions))
@@ -2438,25 +2659,43 @@ sandhill_quick <- local({
     comparison_labels <- paste(higher, "vs", lower)
     portable <- "results/pseudobulk"
     directory <- request$directory
-    s$batch <- list(mode = "none")
-    plot_packages <- c("ggplot2", "ggsci", if (!shares_only) "ggrepel", if (any(compared)) "PubOmixR")
-    need_packages(c(plot_packages, if (any(compared)) de_packages(s)))
-    condition_safe <- sc_compare_unique(sc_compare_basename(conditions), 119L, file_names = TRUE)
-    stems <- paste0(condition_safe[-1L], "_vs_", condition_safe[1L])
-    changed_files <- paste0("changed_", stems, ".csv")
-    table_bases <- outer(folders, c(stems, "normalized"), function(f, c) make.names(paste0("pb_", f, "_", c)))
-    # Leave room for the Pathways suffix on the resulting R variable.
-    table_names <- matrix(sc_compare_unique(as.vector(table_bases), 241L), nrow = length(folders))
-    normalized_file <- "normalized.csv"
+    report <- isTRUE(request$report)
+    method <- switch(s$method, deseq2 = "DESeq2", edger = "edgeR", limma = "limma",
+                     fail("Choose DESeq2, edgeR or limma for Compare conditions."))
+    # A single cell type in a pair has share one in every sample, so propeller cannot test it.
+    share_pairs <- if (!shares_only) which(vapply(higher, function(level) {
+      sum(colSums(cells[group %in% c(level, lower), , drop = FALSE]) > 0L) > 1L
+    }, logical(1))) else integer()
+    if (!shares_only && length(share_pairs) < length(higher)) {
+      missing <- setdiff(seq_along(higher), share_pairs)
+      checks[[length(checks) + 1L]] <- sc_check("warning", paste0(
+        "propeller needs at least two cell types to test whether the shares changed. Not tested: ",
+        paste(comparison_labels[missing], collapse = ", "), "."))
+    }
+    plot_packages <- c("scop", "ggplot2", "ggsci", "geomtextpath",
+                       if (!shares_only) "ggrepel", if (length(share_pairs) > 1L) "patchwork")
+    test_packages <- c(if (any(compared)) c(method, if (method == "limma") "edgeR"),
+                       if (length(share_pairs)) "speckle")
+    need_packages(unique(c(plot_packages, test_packages)))
+    changed_files <- paste0("changed_", naming$stems, ".csv")
     count_files <- c("counts.csv", "samples.csv")
-    files <- c("summary.csv", if (!shares_only) unlist(lapply(seq_along(folders), function(i) {
-      file.path(folders[i], c(count_files, if (compared[i]) c(changed_files, normalized_file)))
-    }), use.names = FALSE))
-    sc_compare_paths(directory, if (!shares_only) folders else character(), files)
+    files <- c("summary.csv", if (length(share_pairs)) "shares.csv",
+               if (!shares_only) unlist(lapply(seq_along(folders), function(i) {
+                 file.path(folders[i], c(count_files, if (compared[i]) changed_files))
+               }), use.names = FALSE))
+    sc_result_paths(directory, if (!shares_only) folders else character(), files)
+    sc_result_paths(dirname(request$output), files = basename(request$output))
 
-    plots <- list()
+    condition_keys <- paste0("condition", seq_along(conditions))
+    type_keys <- paste0("type", seq_along(cell_types))
+    sc[["condition"]] <- condition_keys[match(assigned[match(metadata$sample, samples)], conditions)]
+    sc[["cell_type"]] <- factor(cell_types[cell_type], levels = cell_types)
+    names_by_gene <- sc[["RNA"]][[]]$gene_symbol
+    names(names_by_gene) <- rownames(sc[["RNA"]])
+    de <- stats::setNames(vector("list", length(higher)), naming$stems)
     tables <- list()
-    de_methods <- character()
+    plots <- list()
+    colours <- unname(group_palette(factor(c("first", "second"), levels = c("first", "second"))))
     if (!shares_only) {
       if (!identical(sc_layers(sc, "counts"), "counts")) {
         sc <- SeuratObject::JoinLayers(sc, assay = "RNA", layers = "counts", new = "counts")
@@ -2464,15 +2703,23 @@ sandhill_quick <- local({
       counts <- sc_layer(sc, "counts")
       if (!inherits(counts, "dgCMatrix")) fail("Compare conditions needs sparse raw RNA counts.")
       sc_verify_qc(sc, counts, SeuratObject::Misc(sc, slot = "sandhill_qc"))
-      bulk <- counts %*% Matrix::sparseMatrix(i = used, j = group_id, x = 1, dims = c(ncol(counts), length(cells)))
-      genes <- rownames(counts)
-      rm(sc, counts)
+      # Have scop/Seurat sum raw counts for the exported counts and diagnostics.
+      # Keep grouping keys independent of user-provided sample or cell type names.
+      aggregate_keys <- paste0("g", seq_along(cells))
+      aggregate_group <- rep(NA_character_, ncol(sc))
+      aggregate_group[used] <- aggregate_keys[group_id]
+      sc[["sandhill_aggregate"]] <- aggregate_group
+      bulk <- scop::AggregateExpression(sc, assays = "RNA", group.by = "sandhill_aggregate", verbose = FALSE)[["RNA"]]
+      sc[["sandhill_aggregate"]] <- NULL
+      genes <- rownames(bulk)
+      rm(counts)
       pca <- vector("list", length(cell_types))
       for (i in seq_along(cell_types)) {
         selected <- which(keep[, i])
         kept_samples <- sample_names[selected]
         kept_groups <- as.character(group[selected])
-        x <- as.matrix(bulk[, ns * (i - 1L) + selected, drop = FALSE])
+        keys <- aggregate_keys[ns * (i - 1L) + selected]
+        x <- as.matrix(bulk[, keys, drop = FALSE])
         colnames(x) <- kept_samples
         counts_table <- data.frame(gene = genes, x, check.names = FALSE)
         names(counts_table) <- c("gene", kept_samples)
@@ -2495,47 +2742,50 @@ sandhill_quick <- local({
             }
           }
         }
-        if (!compared[i]) next
-
-        # The CSV preserves the sample names. Disambiguate a sample called
-        # "gene" from the identifier column only inside the bulk template.
-        counts_table <- utils::read.csv(file.path(dir, count_files[1L]), check.names = FALSE, na.strings = NULL,
-                                        colClasses = c("character", rep("numeric", length(kept_samples))))
-        sample_sheet <- utils::read.csv(file.path(dir, count_files[2L]), colClasses = "character", na.strings = NULL)
-        if (!identical(names(counts_table), c("gene", sample_sheet$sample)) ||
-            !identical(sample_sheet$sample, kept_samples) || !identical(sample_sheet$condition, kept_groups)) {
-          fail("The saved counts and sample sheet do not match the samples included in this cell type.")
+      }
+      rm(bulk)
+      if (any(compared)) {
+        sc[["sandhill_de_type"]] <- ifelse(compared[cell_type], type_keys[cell_type], NA_character_)
+        tool <- "DEtest_sandhill_de_type"
+        for (j in seq_along(higher)) {
+          sc <- scop::RunDEtest(sc, group.by = "sandhill_de_type", group1 = condition_keys[j + 1L],
+                                group2 = condition_keys[1L], sample_col = "sample", condition_col = "condition",
+                                min.cells.sample = min_cells, test.use = method, layer = "counts", assay = "RNA",
+                                only.pos = FALSE, fc.threshold = 1, p.adjust.method = "BH", seed = 42L, verbose = FALSE)
+          # scop stores one result per grouping column and method, not per contrast.
+          de[[j]] <- sc@tools[[tool]][[paste0("AllMarkers_", method)]]
+          sc@tools[[tool]] <- NULL
         }
-        names(counts_table) <- make.unique(names(counts_table))
-        s$samples <- names(counts_table)[-1L]
-        s$gene <- "gene"
-        s$design <- list(formula = "~ condition", factors = list(list(
-          name = "condition", levels = conditions, assignments = Map(c, s$samples, sample_sheet$condition))))
-        s$directory <- dir
-        s$normalized <- table_names[i, ncol(table_names)]
-        s$normalized_file <- normalized_file
-        s$outputs <- lapply(seq_along(higher), function(j) {
-          list(name = table_names[i, j], file = changed_files[j],
-               contrast = list(kind = "levels", factor = "condition", higher = higher[j], lower = lower),
-               comparison = list(higher = higher[j], lower = lower))
-        })
-        result <- differential(list(settings = s), tab = counts_table)
-        de_methods <- c(de_methods, result$facts$methods)
-        facts[[i]]$comparisons <- I(lapply(seq_along(higher), function(j) {
-          out <- s$outputs[[j]]
-          tab <- get_table(out$name)
-          changes <- de_changes(tab$log2FoldChange, tab$padj, s)
-          file <- file.path(portable, folders[i], out$file)
-          tables[[length(tables) + 1L]] <<- c(result$tables[[j]]$table, list(file = file))
-          plots[[length(plots) + 1L]] <<- list(
-            name = out$name, title = paste0(cell_types[i], ": ", comparison_labels[j]),
-            settings = list(gene = s$gene, fc = "log2FoldChange", padj = "padj",
-                            mean = if (s$method == "deseq2") "baseMean" else "AveExpr",
-                            mean_log = s$method != "deseq2", cutoffs = s$cutoffs, comparison = out$comparison),
-            tested = sum(changes$tested))
-          list(higher = higher[j], lower = lower, table = out$name, file = file, tested = sum(changes$tested),
-               up = length(changes$up), down = length(changes$down))
-        }))
+        threshold <- sprintf("abs(avg_log2FC) > %.17g & p_val_adj < %.17g", cutoffs$lfc, cutoffs$padj)
+        for (i in which(compared)) {
+          facts[[i]]$comparisons <- I(lapply(seq_along(higher), function(j) {
+            tab <- sc_compare_genes(de[[j]], type_keys[i])
+            changes <- de_changes(tab$log2FoldChange, tab$padj, list(cutoffs = cutoffs))
+            name <- naming$tables[i, j, 1L]
+            relative <- file.path(folders[i], changed_files[j])
+            file <- file.path(portable, relative)
+            if (method == "DESeq2") tab$average_expression <- expm1(log(10) * tab$average_expression)
+            names(tab)[names(tab) == "average_expression"] <- if (method == "DESeq2") "baseMean" else "AveExpr"
+            sc_write_csv(tab, file.path(directory, relative))
+            tables[[length(tables) + 1L]] <<- c(describe_table(name, tab), list(file = file))
+            title <- if (!report) paste0(cell_types[i], ": ", comparison_labels[j])
+            if (any(changes$tested)) {
+              tested <- changes$tested
+              r <- data.frame(gene = tab$gene[tested], avg_log2FC = tab$log2FoldChange[tested],
+                              p_val = tab$pvalue[tested], p_val_adj = tab$padj[tested])
+              figure <- scop::VolcanoPlot(res = r, DE_threshold = threshold,
+                                          x_metric = "avg_log2FC", y_metric = "p_val_adj",
+                                          xlab = paste0("Log2 fold change (", comparison_labels[j], ")"),
+                                          ylab = "-log10 adjusted p-value", palcolor = c(colours[1L], "grey90", colours[2L]),
+                                          verbose = FALSE) + ggplot2::labs(title = title)
+            } else {
+              figure <- sc_no_results_plot("No genes had a fold change and an adjusted p-value.", title)
+            }
+            plots[[name]] <<- figure
+            list(higher = higher[j], lower = lower, table = name, file = file, tested = sum(changes$tested),
+                 up = length(changes$up), down = length(changes$down))
+          }))
+        }
       }
     }
 
@@ -2593,44 +2843,351 @@ sandhill_quick <- local({
         ggplot2::labs(title = "Sample PCA by cell type", x = "PC1", y = "PC2", colour = "Condition")
       finish_plot(p, NULL)
     }
-    shares <- data.frame(sample = factor(rep(sample_names, times = length(folders)), levels = sample_names),
-                         folder = factor(rep(folders, each = ns), levels = folders),
-                         percent = as.vector(100 * cells / rowSums(cells)))
-    p <- ggplot2::ggplot(shares, ggplot2::aes(sample, percent, fill = folder)) + ggplot2::geom_col() +
-      ggplot2::scale_fill_manual(values = group_palette(shares$folder), labels = type_labels) +
-      ggplot2::labs(title = "Each sample's share of each cell type", x = NULL, y = "Share of cells (%)", fill = "Cell type")
-    finish_plot(p, NULL, angled_x = TRUE)
-
-    report <- isTRUE(request$report)
-    volcanoes <- list()
-    for (plot in plots) {
-      if (plot$tested) {
-        volcano <- de_plots("volcano", get_table(plot$name), plot$settings, NULL,
-                            draw = !report, title = if (!report) plot$title)$plot
-      } else {
-        volcano <- ggplot2::ggplot() + ggplot2::annotate("text", x = 0, y = 0, label = "No genes had a fold change and an adjusted p-value.") +
-          ggplot2::labs(title = if (!report) plot$title, x = "log2 fold change", y = "-log10 adjusted p-value") + plot_theme()
-        if (!report) print(volcano)
-      }
-      if (report) volcanoes[[plot$name]] <- volcano
+    sc[["sample"]] <- factor(metadata$sample, levels = c(sample_names, unassigned))
+    print(scop::CellStatPlot(sc, stat.by = "cell_type", group.by = "sample",
+                             cells = colnames(sc)[used], plot_type = "bar", stat_type = "percent",
+                             palcolor = group_palette(sc[[]]$cell_type), NA_stat = FALSE,
+                             title = "Each sample's share of each cell type", xlab = "Sample",
+                             ylab = "Share of cells (%)", seed = 42L) +
+          ggplot2::guides(fill = ggplot2::guide_legend(title = "Cell type")))
+    pairs <- lapply(share_pairs, function(j) c(condition_keys[j + 1L], condition_keys[1L]))
+    share_result <- sc_share_test(sc, pairs, higher[share_pairs], lower, colours)
+    shares <- list()
+    if (length(share_result)) {
+      tab <- share_result$table
+      sc_write_csv(tab, file.path(directory, "shares.csv"))
+      tables[[length(tables) + 1L]] <- c(describe_table("pb_shares", tab), list(file = file.path(portable, "shares.csv")))
+      shares <- lapply(seq_len(nrow(tab)), function(i) as.list(tab[i, 1:5]))
+      print(if (length(share_result$plots) == 1L) share_result$plots[[1L]] else
+        patchwork::wrap_plots(share_result$plots, guides = "collect"))
     }
-    methods <- paste(c(if (shares_only) "No differential expression test was run.",
+
+    # Pathways depends only on this artifact, not on Console variables or CSV rounding.
+    # Retain the exact cutoffs and native, unfiltered statistics for every contrast.
+    archive <- list(cutoffs = cutoffs, cell_types = cell_types, labels = path_labels, conditions = conditions,
+                    method = method, min_cells = min_cells, compared = compared, symbols = names_by_gene, de = de)
+    tryCatch(saveRDS(archive, request$output), error = function(e) {
+      fail(paste0("Could not save ", basename(request$output), ": ", conditionMessage(e)))
+    })
+    output <- request$output
+    if (startsWith(output, "/")) {
+      root <- sub("/$", "", dirname(dirname(directory)))
+      output <- substring(output, nchar(root) + 2L)
+    }
+
+    if (!report) for (figure in plots) print(figure)
+    methods <- paste(c(if (!any(compared)) "No differential expression test was run.",
                        methods,
                        if (!shares_only) paste("Summary cell counts include assigned samples below the cutoff.",
                                               "PCA used log2(CPM + 1) from the 500 most variable genes, or all genes if fewer.",
                                               "The sample similarity check used Pearson correlation on the variable genes."),
-                       if (any(compared)) paste("The ~ condition design was unpaired; donor IDs were not modeled.",
-                                                "P-values were adjusted within each cell type and comparison.",
-                                                "The tested column counts genes with a finite fold change and adjusted p-value."),
+                       if (any(compared)) paste0(
+                         "scop's RunDEtest compared each condition against the reference using ",
+                         switch(method, DESeq2 = "DESeq2's Wald test with ratio or positive-count size factors",
+                                edgeR = "edgeR's quasi-likelihood F-test with TMM normalization",
+                                limma = "limma-voom's moderated t-test with TMM normalization"), ". ",
+                         "Each comparison used an unpaired ~ condition design. Donor IDs and batch were not modeled. ",
+                         if (method != "DESeq2") "Genes with low expression were filtered with edgeR's filterByExpr. ",
+                         "Benjamini-Hochberg correction was applied within each cell type and comparison. ",
+                         "The tested column counts genes with a finite fold change and adjusted p-value. ",
+                         "Displayed fold changes are unshrunk; changed genes have an adjusted p below ", cutoffs$padj,
+                         " and an absolute log2 fold change above ", cutoffs$lfc, "."),
+                       if (length(shares)) paste(
+                         "propeller tests whether each cell type's share changed between conditions, using the samples as replicates.",
+                         "scop used speckle's unpaired moderated t-test on logit-transformed shares and BH adjustment across cell types per comparison.",
+                         "Effects are log2 ratios of mean sample shares with 95% percentile bootstrap intervals (1,000 resamples).",
+                         "The seed was 42."),
                        if (any(!compared)) paste0("Not compared: ", paste(paste(cell_types[!compared],
                          vapply(facts[!compared], `[[`, character(1), "reason"), sep = ": "), collapse = "; "),
                          if (!shares_only) "."),
-                       unique(de_methods), sc_versions(c(packages, plot_packages))), collapse = " ")
+                       sc_versions(unique(c(packages, plot_packages, test_packages)))), collapse = " ")
     result <- list(sentence = sentence, table = describe_table("pb_summary", summary), tables = I(tables),
-                   facts = list(cell_types = I(facts), checks = I(checks), methods = methods,
-                                outputs = I(file.path(portable, files))))
-    if (report) result$volcanoes <- volcanoes
+                   facts = list(cell_types = I(facts), shares = I(shares), checks = I(checks), methods = methods,
+                                outputs = I(c(file.path(portable, files), output))))
+    if (report) result$volcanoes <- plots
     result
+  }
+
+  sc_pathway_genesets <- function(directory, db, organism, species, report, recorded) {
+    sc_result_paths(directory)
+    prefix <- paste(db, organism, sep = "-")
+    pattern <- paste0("^", prefix, "-([A-Za-z0-9_.-]+)\\.gmt$")
+    saved <- if (report && !is.null(recorded)) recorded else
+      sort(list.files(directory, pattern = pattern), decreasing = TRUE)
+    if (report && (!length(saved) || !grepl(pattern, saved[1L]))) {
+      fail("The saved gene set file is missing. Run Pathways again before making the report.")
+    }
+    if (length(saved)) {
+      name <- saved[1L]
+      sc_result_paths(directory, files = name)
+      if (!file.exists(file.path(directory, name))) {
+        fail(paste0("The saved gene set file ", name, " is missing. Run Pathways again before making the report."))
+      }
+    } else {
+      prepared <- scop::PrepareDB(species = species, db = db, db_IDtypes = "symbol", verbose = FALSE)
+      found <- prepared[[species]][[db]]
+      mapping <- found$TERM2GENE[, c("Term", "symbol"), drop = FALSE]
+      if (is.null(mapping) || !nrow(mapping)) fail(paste0("No ", db, " gene sets were found for ", organism, "."))
+      valid <- function(x) !is.na(x) & nzchar(x) & !grepl("[\t\r\n]", x)
+      mapping <- mapping[valid(mapping$Term) & valid(mapping$symbol), , drop = FALSE]
+      if (!nrow(mapping)) fail(paste0("No ", db, " gene sets were found for ", organism, "."))
+      genes <- lapply(split(mapping$symbol, mapping$Term), function(x) sort(unique(x)))
+      ids <- names(genes)
+      descriptions <- found$TERM2NAME$Name[match(ids, found$TERM2NAME$Term)]
+      descriptions <- trimws(gsub("[\t\r\n]+", " ", descriptions))
+      unnamed <- is.na(descriptions) | !nzchar(descriptions)
+      descriptions[unnamed] <- ids[unnamed]
+      version <- gsub("[^A-Za-z0-9_.-]", "_", paste(as.character(found$version), collapse = "_"))
+      version <- if (nzchar(version)) substr(version, 1L, 128L) else "unknown"
+      name <- paste0(prefix, "-", version, ".gmt")
+      sc_result_paths(directory, files = name)
+      if (!dir.exists(directory)) dir.create(directory, recursive = TRUE)
+      part <- tempfile(".sandhill-gmt-", tmpdir = directory)
+      on.exit(unlink(part))
+      written <- tryCatch({
+        writeLines(paste(ids, descriptions, vapply(genes, paste, character(1), collapse = "\t"), sep = "\t"), part)
+        file.rename(part, file.path(directory, name))
+      }, error = function(e) FALSE)
+      if (!isTRUE(written)) fail("Could not save the gene sets in the results folder.")
+    }
+    # GMT stores the stable term ID, its description, then the gene symbols.
+    lines <- readLines(file.path(directory, name), warn = FALSE, encoding = "UTF-8")
+    parts <- strsplit(lines[nzchar(lines)], "\t", fixed = TRUE)
+    if (!length(parts) || any(lengths(parts) < 3L)) fail(paste0(name, " is not a gene set GMT file."))
+    ids <- vapply(parts, `[`, character(1), 1L)
+    descriptions <- vapply(parts, `[`, character(1), 2L)
+    genes <- lapply(parts, function(row) row[-c(1L, 2L)])
+    t2g <- unique(data.frame(Term = rep(ids, lengths(genes)), symbol = unlist(genes, use.names = FALSE)))
+    t2g <- t2g[nzchar(t2g$Term) & nzchar(t2g$symbol), , drop = FALSE]
+    if (!nrow(t2g)) fail(paste0(name, " has no gene sets."))
+    t2n <- data.frame(Term = ids, Name = ifelse(nzchar(descriptions), descriptions, ids))
+    list(file = file.path("results", "genesets", name), version = sub(pattern, "\\1", name),
+         TERM2GENE = t2g, TERM2NAME = t2n[!duplicated(t2n$Term), , drop = FALSE])
+  }
+
+  sc_pathway_terms <- function(result, direction, gsea, cutoff, sem_data) {
+    tab <- result$enrichment
+    if (is.null(tab) || !nrow(tab) || !any(tab$Groups == direction)) {
+      if (gsea) {
+        return(data.frame(ID = character(), Description = character(), setSize = integer(),
+                          enrichmentScore = numeric(), NES = numeric(), pvalue = numeric(),
+                          p.adjust = numeric(), core_enrichment = character(), Groups = character()))
+      }
+      return(data.frame(ID = character(), Description = character(), GeneRatio = character(), BgRatio = character(),
+                        FoldEnrichment = numeric(), pvalue = numeric(), p.adjust = numeric(), geneID = character(),
+                        Count = integer(), Groups = character()))
+    }
+    tab <- tab[tab$Groups == direction, , drop = FALSE]
+    if (!is.null(sem_data)) {
+      # Supplying TERM2GENE makes scop call the database "custom", so its GO
+      # branch cannot run. Use the same simplify method on the saved GMT's results.
+      native <- result$results[[paste0(direction, "-custom")]]
+      if (gsea) native@setType <- sem_data@ont else native@ontology <- sem_data@ont
+      passing <- which(is.finite(tab$p.adjust) & tab$p.adjust < cutoff)
+      groups <- if (gsea) split(passing, sign(tab$NES[passing])) else list(passing)
+      keep <- rep(TRUE, nrow(tab))
+      for (rows in groups) {
+        if (length(rows) < 2L) next
+        native@result <- tab[rows, , drop = FALSE]
+        simplified <- clusterProfiler::simplify(native, cutoff = 0.7, measure = "Wang", semData = sem_data)
+        keep[rows] <- tab$ID[rows] %in% simplified@result$ID
+      }
+      tab <- tab[keep, , drop = FALSE]
+    }
+    tab[order(tab$p.adjust, tab$pvalue, tab$ID), , drop = FALSE]
+  }
+
+  sc_pathway_plot <- function(tab, gsea, higher, lower, direction, db, cutoff, title) {
+    tab <- tab[is.finite(tab$p.adjust) & tab$p.adjust < cutoff, , drop = FALSE]
+    if (!nrow(tab)) return(sc_no_results_plot("No terms passed the adjusted p-value cutoff.", title))
+    if (gsea) {
+      tab$Count <- lengths(strsplit(tab$core_enrichment, "/", fixed = TRUE))
+      tab$Groups <- ifelse(tab$NES > 0, paste("Higher in", higher), paste("Higher in", lower))
+    } else {
+      tab$Groups <- paste("Higher in", if (direction == "up") higher else lower)
+    }
+    scop::EnrichmentPlot(res = list(enrichment = tab), db = db, plot_type = if (gsea) "bar" else "dot",
+                         split_by = "Groups", color_by = "Groups", padjustCutoff = cutoff,
+                         palette = "d3-category10", seed = 42L, verbose = FALSE) + ggplot2::labs(title = title)
+  }
+
+  sc_pathways <- function(request) {
+    cutoffs <- sc_compare_cutoffs(request$cutoffs)
+    invalid <- function() fail("Run Compare conditions to make the saved results for Pathways.")
+    archive <- tryCatch(readRDS(request$input), error = function(e) invalid())
+    if (!is.list(archive) || !is.character(archive$cell_types) || !sc_ids(archive$cell_types) ||
+        !is.character(archive$labels) || anyNA(archive$labels) || any(!nzchar(archive$labels)) ||
+        length(archive$labels) != length(archive$cell_types) ||
+        !is.character(archive$conditions) || length(archive$conditions) < 2L || !sc_ids(archive$conditions) ||
+        !is.logical(archive$compared) || anyNA(archive$compared) ||
+        length(archive$compared) != length(archive$cell_types) || !is.character(archive$symbols) ||
+        !is.list(archive$de) || length(archive$de) != length(archive$conditions) - 1L ||
+        (any(archive$compared) && !all(vapply(archive$de, is.data.frame, logical(1))))) invalid()
+    if (!identical(cutoffs, archive$cutoffs)) {
+      fail("The gene cutoffs do not match the saved Compare conditions results. Run Compare conditions again.")
+    }
+
+    s <- request$settings
+    gsea <- switch(s$method, ora = FALSE, gsea = TRUE, fail("Choose over-representation or GSEA for Pathways."))
+    db <- s$db
+    if (!db %in% c("GO_BP", "GO_CC", "GO_MF", "KEGG", "Reactome", "WikiPathway", "TRRUST")) {
+      fail("Choose a supported gene set database for Pathways.")
+    }
+    organism <- request$organism
+    species <- switch(organism, human = "Homo_sapiens", mouse = "Mus_musculus",
+                      fail("Pathways are available for human and mouse genes only."))
+    simplify <- isTRUE(s$simplify)
+    if (simplify && !startsWith(db, "GO_")) fail("Only Gene Ontology terms can be simplified.")
+    directory <- request$directory
+    portable <- "results/pathways"
+    report <- isTRUE(request$report)
+    directions <- if (gsea) "gsea" else c("up", "down")
+    versions <- c("scop", if (gsea) c("clusterProfiler", "fgsea"), if (simplify) c("clusterProfiler", "GOSemSim", "GO.db"))
+    need_packages(unique(c(versions, "ggplot2", if (!gsea && !report) "patchwork")))
+    if (gsea && !"by" %in% names(formals(clusterProfiler::GSEA))) {
+      need_packages("enrichit")
+      if (!"as_gseaResult" %in% getNamespaceExports("enrichit")) {
+        fail("Update the R package enrichit to run GSEA with this version of clusterProfiler.")
+      }
+      versions <- c(versions, "enrichit")
+    }
+    sem_data <- if (simplify) GOSemSim::godata(ont = sub("^GO_", "", db), computeIC = FALSE)
+    naming <- sc_comparison_names(archive$labels, archive$conditions, "pw", directions)
+    lower <- archive$conditions[1L]
+    higher <- archive$conditions[-1L]
+    cache <- NULL
+    tables <- pathways <- checks <- plots <- list()
+    outputs <- character()
+    if (gsea) set.seed(42L)
+    for (i in which(archive$compared)) {
+      folder <- naming$folders[i]
+      cell_type <- archive$cell_types[i]
+      for (j in seq_along(higher)) {
+        title <- paste0(cell_type, ": ", higher[j], " vs ", lower)
+        fact <- list(cell_type = cell_type, folder = folder, higher = higher[j], lower = lower,
+                     up = 0L, down = 0L, tables = list())
+        de <- sc_compare_genes(archive$de[[j]], paste0("type", i))
+        symbols <- unname(archive$symbols[de$gene])
+        tested <- which(is.finite(de$log2FoldChange) & is.finite(de$padj) & is.finite(de$pvalue) &
+                        !is.na(symbols) & nzchar(symbols))
+        # For repeated symbols, choose the most expressed tested row, not the one
+        # with the smallest p-value. This also avoids counting one gene twice.
+        if (anyDuplicated(symbols[tested])) {
+          tested <- tested[order(-de$average_expression[tested], de$gene[tested])]
+          tested <- tested[!duplicated(symbols[tested])]
+        }
+        de <- de[tested, , drop = FALSE]
+        symbols <- symbols[tested]
+        if (gsea) {
+          score <- sign(de$log2FoldChange) * -log10(pmax(de$pvalue, .Machine$double.xmin))
+          inputs <- list(gsea = symbols)
+          if (length(score) < 2L || !any(score != score[1L])) {
+            checks[[length(checks) + 1L]] <- sc_check("warning", paste0(title, ": no usable ranking of tested genes."))
+            inputs$gsea <- character()
+          }
+        } else {
+          changes <- de_changes(de$log2FoldChange, de$padj, list(cutoffs = cutoffs))
+          inputs <- list(up = symbols[changes$up], down = symbols[changes$down])
+          for (d in which(lengths(inputs) == 0L)) {
+            checks[[length(checks) + 1L]] <- sc_check("warning", paste0(
+              title, ": no genes were higher in ", c(higher[j], lower)[d], " at the Compare conditions cutoffs."))
+          }
+        }
+
+        active <- which(lengths(inputs) > 0L)
+        figures <- list()
+        if (length(active)) {
+          if (is.null(cache)) cache <- sc_pathway_genesets(file.path(dirname(directory), "genesets"),
+                                                           db, organism, species, report, request$genesets)
+          result <- NULL
+          term_genes <- cache$TERM2GENE
+          if (gsea) {
+            if (any(term_genes$symbol %in% symbols)) {
+              result <- scop::RunGSEA(geneID = symbols, geneScore = score, geneID_groups = rep("gsea", length(score)),
+                                     species = species, db = db, TERM2GENE = term_genes, TERM2NAME = cache$TERM2NAME,
+                                     minGSSize = s$min_size, maxGSSize = s$max_size, verbose = FALSE)
+            }
+          } else {
+            # scop has no universe argument. Intersecting the annotation with
+            # tested symbols gives the correct background of annotated tested genes.
+            term_genes <- term_genes[term_genes$symbol %in% symbols, , drop = FALSE]
+            annotated <- lapply(inputs, intersect, y = unique(term_genes$symbol))
+            if (any(lengths(annotated))) {
+              result <- scop::RunEnrichment(geneID = unlist(annotated, use.names = FALSE),
+                                            geneID_groups = rep(directions, lengths(annotated)),
+                                            species = species, db = db, TERM2GENE = term_genes, TERM2NAME = cache$TERM2NAME,
+                                            backend = if (simplify) "r" else "cpp",
+                                            minGSSize = s$min_size, maxGSSize = s$max_size, verbose = FALSE)
+            }
+          }
+          for (d in active) {
+            direction <- directions[d]
+            tab <- sc_pathway_terms(result, direction, gsea, s$term_padj, sem_data)
+            tab$Database <- rep(db, nrow(tab))
+            tab$Version <- rep(cache$version, nrow(tab))
+            passing <- is.finite(tab$p.adjust) & tab$p.adjust < s$term_padj
+            if (gsea) {
+              fact$up <- sum(passing & tab$NES > 0, na.rm = TRUE)
+              fact$down <- sum(passing & tab$NES < 0, na.rm = TRUE)
+            } else {
+              fact[[direction]] <- sum(passing)
+            }
+            name <- naming$tables[i, j, d]
+            relative <- file.path(folder, paste0(naming$stems[j], "_", direction, ".csv"))
+            file <- file.path(portable, relative)
+            sc_result_paths(directory, folder, relative)
+            caption <- if (gsea) "Gene set enrichment" else paste("Higher in", c(higher[j], lower)[d])
+            figure <- sc_pathway_plot(tab, gsea, higher[j], lower, direction, db, s$term_padj,
+                                      if (!report) caption)
+            saved <- flat_table(tab)
+            names(saved)[1:2] <- c("term_id", "term_name")
+            sc_write_csv(saved, file.path(directory, relative))
+            tables[[length(tables) + 1L]] <- c(describe_table(name, saved), list(file = file))
+            fact$tables[[length(fact$tables) + 1L]] <- list(direction = direction, table = name, file = file)
+            outputs <- c(outputs, file)
+            figures[[name]] <- figure
+          }
+        }
+        fact$tables <- I(fact$tables)
+        pathways[[length(pathways) + 1L]] <- fact
+        if (report) {
+          plots <- c(plots, figures)
+        } else if (length(figures) == 1L) {
+          print(figures[[1L]] + ggplot2::labs(title = title))
+        } else if (length(figures) > 1L) {
+          print(patchwork::wrap_plots(figures) + patchwork::plot_annotation(title = title))
+        }
+      }
+    }
+    genesets <- if (is.null(cache)) character() else cache$file
+    terms <- sum(vapply(pathways, function(fact) fact$up + fact$down, numeric(1)))
+    sentence <- if (!length(pathways)) {
+      "No cell types were compared, so there were no pathways to test."
+    } else if (!length(tables)) {
+      if (gsea) "No comparison had a usable ranking of tested genes." else "No genes passed the Compare conditions cutoffs."
+    } else if (!terms) {
+      "No terms passed the adjusted p-value cutoff."
+    } else {
+      paste0(sc_number(terms), if (terms == 1L) " term passed" else " terms passed", " the adjusted p-value cutoff.")
+    }
+    methods <- paste(c(
+      if (gsea) paste("scop's RunGSEA ranked all tested gene symbols by sign of the log2 fold change times",
+                      "-log10 of the raw p-value, using seed 42. Positive enrichment favours the non-reference condition.")
+      else paste0("scop's RunEnrichment tested higher and lower genes separately per cell type and comparison. ",
+                  "Genes passed with an adjusted p below ", cutoffs$padj, " and an absolute log2 fold change above ",
+                  cutoffs$lfc, ". The background was the tested gene symbols present in the saved database."),
+      "For repeated symbols, the most expressed tested row represented each gene.",
+      if (!is.null(cache)) paste0("Gene sets: ", db, " for ", species, ", version ", cache$version, ", read from ", cache$file, "."),
+      if (!is.null(cache)) paste0("Gene set sizes were limited to ", s$min_size, " to ", s$max_size,
+                                 " genes in the analysis background. Terms passed with a Benjamini-Hochberg adjusted p below ",
+                                 s$term_padj, ", adjusted per analysis."),
+      if (simplify) "Redundant passing GO terms were simplified using Wang similarity (cutoff 0.7).",
+      sc_versions(unique(versions))), collapse = " ")
+    out <- list(sentence = sentence, tables = I(tables),
+                facts = list(pathways = I(pathways), genesets = I(genesets), outputs = I(c(genesets, outputs)),
+                             checks = I(checks), methods = methods))
+    if (report) out$plots <- plots
+    out
   }
 
   workbook_names <- function(nms) {
@@ -2675,6 +3232,7 @@ sandhill_quick <- local({
     if (request$action == "sc_markers") return(sc_markers(request))
     if (request$action == "sc_names") return(sc_names(request))
     if (request$action == "sc_compare") return(sc_compare(request))
+    if (request$action == "sc_pathways") return(sc_pathways(request))
     if (request$action == "enrich") return(enrich(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)

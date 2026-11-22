@@ -1174,13 +1174,16 @@ pub enum QuickRequest {
     /// names start `MT-` or `mt-`), and `facts.organism` (`human`,
     /// `mouse`, or absent when the names don't say). Writes nothing.
     ScRead { samples: Vec<crate::ScSample> },
-    /// Single-cell, "Quality check": genes, counts and % mitochondrial per
-    /// cell, violin plots per sample with each sample's cutoffs drawn, and
-    /// the cells kept, saved as `output` (`results/sc_filtered.rds`).
+    /// Single-cell, "Quality check", with scop's `RunCellQC` in each sample
+    /// (see [`crate::ScCutoffs`]): genes, counts and % mitochondrial per
+    /// cell as violin plots per sample with its cutoffs drawn, doublets,
+    /// and the cells kept, saved as `output` (`results/sc_filtered.rds`).
     /// Returns `facts.samples`: `[{sample, cells, kept, low_genes,
-    /// low_counts, high_mito, min_genes, min_counts, max_mito}]`,
-    /// `facts.checks` as [`crate::GuidedCheck`]s (doublets not checked is
-    /// one, a warning, always) and `facts.methods`.
+    /// low_counts, high_genes, high_counts, high_mito, doublets, min_genes,
+    /// min_counts, max_genes, max_counts, max_mito}]` (a cell may fail more
+    /// than one), `facts.checks` as [`crate::GuidedCheck`]s (doublets not
+    /// checked is a warning when `cutoffs.doublets` is off) and
+    /// `facts.methods`.
     ScQuality {
         samples: Vec<crate::ScSample>,
         #[serde(default)]
@@ -1188,23 +1191,25 @@ pub enum QuickRequest {
         output: String,
     },
     /// Single-cell, "Clusters": from `input` (`results/sc_filtered.rds`),
+    /// scop's `RunStandardWorkflow` (or `RunIntegration` with Harmony):
     /// normalising, variable genes, PCA (an elbow plot), neighbours,
-    /// clusters and a UMAP (by cluster; by sample and by condition when
-    /// there are several), saved as `output` (`results/sc_clustered.rds`).
-    /// Returns `facts.clusters` `[{cluster, cells, samples: {sample: n}}]`,
-    /// `facts.checks` (a cluster of almost only one sample is a warning)
-    /// and `facts.methods` with the seeds.
+    /// clusters numbered from 1 and a UMAP (scop's `CellDimPlot`, by
+    /// cluster; by sample and by condition when there are several), saved
+    /// as `output` (`results/sc_clustered.rds`). Returns `facts.clusters`
+    /// `[{cluster, cells, samples: {sample: n}}]`, `facts.checks` (a
+    /// cluster of almost only one sample is a warning) and `facts.methods`
+    /// with the seeds.
     ScCluster {
         input: String,
         #[serde(default)]
         settings: crate::ScClusterSettings,
         output: String,
     },
-    /// Single-cell, "Marker genes": `FindAllMarkers` on `input`
-    /// (`results/sc_clustered.rds`): positive markers in at least 25% of a
-    /// cluster's cells, log2 fold change at least 0.25, written as
+    /// Single-cell, "Marker genes": scop's `RunDEtest` (Wilcoxon) on
+    /// `input` (`results/sc_clustered.rds`): positive markers in at least
+    /// 25% of a cluster's cells, log2 fold change at least 0.25, written as
     /// `results/<table>.csv` and the R variable `table`, returned in
-    /// [`QuickResult::table`]; a dot plot of the top markers. Returns
+    /// [`QuickResult::table`]; a figure of the top markers. Returns
     /// `facts.top`: `[{cluster, genes}]` (five per cluster),
     /// `facts.checks` and `facts.methods`.
     ScMarkers { input: String, table: String },
@@ -1217,34 +1222,69 @@ pub enum QuickRequest {
         names: Vec<crate::ScClusterName>,
         output: String,
     },
-    /// Single-cell, "Compare conditions" (`docs/design/pseudobulk-plan.md`):
-    /// on `input` (`results/sc_named.rds`), each sample's raw counts summed
-    /// per cell type (the names of Name the clusters; clusters of one name
-    /// together, each "Unknown" cluster apart as "Unknown (cluster N)").
-    /// `conditions` are the levels in order, the first the reference; with
-    /// three or more, each is compared with the reference. Every cell type
-    /// where each condition keeps at least 2 samples of `settings.min_cells`
-    /// cells runs the Find Changed Genes template (`~ condition`) on its own
-    /// files in `directory` (`results/pseudobulk`): `<folder>/counts.csv`,
-    /// `<folder>/samples.csv` and its outputs. Writes `summary.csv`, also
-    /// the R variable `pb_summary` and [`QuickResult::table`]; each changed
-    /// genes table is an R variable in [`QuickResult::tables`]. Figures: genes
-    /// higher and lower per cell type, a volcano per cell type and
-    /// comparison, the summed samples' PCA per cell type, and each sample's
-    /// share of each cell type. With a condition of one sample, only the
-    /// shares figure, and a failed check saying why. Returns
-    /// `facts.cell_types`: `[{cell_type, folder, compared, reason, cells,
-    /// samples: {condition: n}, left_out: [sample], comparisons:
-    /// [{higher, lower, table, file, tested, up, down}]}]`, `facts.checks`
-    /// and `facts.methods`.
+    /// Single-cell, "Compare conditions" (`docs/design/pseudobulk-plan.md`,
+    /// with scop since `docs/design/scop-plan.md`): on `input`
+    /// (`results/sc_named.rds`), scop's `RunDEtest` on each sample's summed
+    /// counts per cell type (the names of Name the clusters; clusters of
+    /// one name together, each "Unknown" cluster apart as "Unknown (cluster
+    /// N)"), with `settings.method`. `conditions` are the levels in order,
+    /// the first the reference; with three or more, each is compared with
+    /// the reference. A cell type is compared where each condition keeps at
+    /// least 2 samples of `settings.min_cells` cells. Saves the object with
+    /// scop's results as `output` (`results/sc_compared.rds`), and in
+    /// `directory` (`results/pseudobulk`) `<folder>/changed_<higher>_vs_
+    /// <lower>.csv` per compared cell type and comparison, `summary.csv`
+    /// (also the R variable `pb_summary` and [`QuickResult::table`]) and,
+    /// when every condition has 2 samples, `shares.csv`: scop's
+    /// `RunProportionTest` with propeller. Each changed genes table is an R
+    /// variable in [`QuickResult::tables`]. Figures (scop's): genes higher
+    /// and lower per cell type, a volcano per cell type and comparison, and
+    /// each sample's share of each cell type with propeller's result. With
+    /// a condition of one sample, only the shares figure, and a failed
+    /// check saying why. Returns `facts.cell_types`: `[{cell_type, folder,
+    /// compared, reason, cells, samples: {condition: n}, left_out: [sample],
+    /// comparisons: [{higher, lower, table, file, tested, up, down}]}]`,
+    /// `facts.shares`: `[{cell_type, higher, lower, log2_ratio, padj}]`,
+    /// `facts.outputs` (every file written), `facts.checks` and
+    /// `facts.methods`.
     ScCompare {
         input: String,
         samples: Vec<crate::ScSample>,
         conditions: Vec<String>,
         #[serde(default)]
         settings: crate::ScCompareSettings,
+        /// Defaults for a request recorded before scop (2026-11-22).
+        #[serde(default = "default_sc_compared")]
+        output: String,
         directory: String,
     },
+    /// Single-cell, "Pathways", with scop (`docs/design/scop-plan.md`): on
+    /// `input` (`results/sc_compared.rds`), for every compared cell type and
+    /// comparison, over-representation of the genes higher and of those
+    /// lower (adjusted p below `cutoffs.padj`, |log2 fold change| greater
+    /// than `cutoffs.lfc`, Compare conditions' cutoffs) or GSEA, on
+    /// `settings.db` for `organism` (`human` or `mouse`). The gene sets
+    /// used are saved once as `results/genesets/<db>-<organism>-<version>.gmt`.
+    /// Writes each terms table in `directory` (`results/pathways`) as
+    /// `<folder>/<higher>_vs_<lower>_<up|down|gsea>.csv`, each an R variable
+    /// in [`QuickResult::tables`]; scop's enrichment figure per cell type and
+    /// comparison. Returns `facts.pathways`: `[{cell_type, folder, higher,
+    /// lower, up, down, tables: [{direction, table, file}]}]` (`up` and
+    /// `down`: terms passing), `facts.genesets` (files), `facts.outputs`,
+    /// `facts.checks` and `facts.methods`.
+    ScPathways {
+        input: String,
+        organism: String,
+        #[serde(default)]
+        cutoffs: QuickCutoffs,
+        #[serde(default)]
+        settings: crate::ScPathwaysSettings,
+        directory: String,
+    },
+}
+
+fn default_sc_compared() -> String {
+    "results/sc_compared.rds".into()
 }
 
 /// The organism package that has gene symbols for `organism`.
