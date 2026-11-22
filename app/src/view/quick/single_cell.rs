@@ -1,0 +1,432 @@
+//! The single-cell Guide uses the same rows, inputs and checks as the bulk Guide.
+
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::InputState;
+use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScCutoffs};
+
+use super::guided::check_line;
+use super::*;
+use crate::quick::Quick;
+use crate::quick::single_cell as sc;
+
+fn count(n: u64) -> String {
+    let mut text = n.to_string();
+    let mut i = text.len();
+    while i > 3 {
+        i -= 3;
+        text.insert(i, ',');
+    }
+    text
+}
+
+fn cutoff_text(cutoffs: ScCutoffs) -> String {
+    let base = format!(
+        "Cutoffs from the data: {} median absolute deviations from each sample's median.",
+        cutoffs.mads
+    );
+    let mut overrides = Vec::new();
+    if let Some(n) = cutoffs.min_genes {
+        overrides.push(format!("minimum {n} genes"));
+    }
+    if let Some(n) = cutoffs.min_counts {
+        overrides.push(format!("minimum {n} counts"));
+    }
+    if let Some(n) = cutoffs.max_mito {
+        overrides.push(format!("maximum {n}% mitochondrial"));
+    }
+    if overrides.is_empty() {
+        base
+    } else if overrides.len() == 3 {
+        format!("Cutoffs you chose: {}.", overrides.join(", "))
+    } else {
+        format!("{base} Your overrides: {}.", overrides.join(", "))
+    }
+}
+
+fn displayed_cutoff(value: Option<f64>, suffix: &str) -> String {
+    match value {
+        Some(n) if n > 0.0 && n < 0.01 => format!("<0.01{suffix}"),
+        Some(n) => {
+            format!("{n:.2}")
+                .trim_end_matches('0')
+                .trim_end_matches('.')
+                .to_owned()
+                + suffix
+        }
+        None => "Not measured".into(),
+    }
+}
+
+fn quality_row(metric: &str, removed: String, cutoff: String, p: &Palette) -> Div {
+    h_flex()
+        .gap(px(look::GAP_4))
+        .child(div().flex_1().min_w_0().child(metric.to_owned()))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .text_color(p.muted)
+                .child(removed),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_right()
+                .text_color(p.muted)
+                .child(cutoff),
+        )
+}
+
+fn quality_table(row: sc::QualitySample, p: &Palette) -> Div {
+    let mito = row
+        .max_mito
+        .map(|_| count(row.high_mito))
+        .unwrap_or_else(|| "Not measured".into());
+    v_flex()
+        .gap(px(look::GAP_2))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+            "{} · {} of {} cells kept",
+            row.sample,
+            count(row.kept),
+            count(row.cells)
+        )))
+        .child(quality_row("Reason", "Removed".into(), "Cutoff".into(), p))
+        .child(quality_row(
+            "Few genes",
+            count(row.low_genes),
+            displayed_cutoff(row.min_genes, ""),
+            p,
+        ))
+        .child(quality_row(
+            "Few counts",
+            count(row.low_counts),
+            displayed_cutoff(row.min_counts, ""),
+            p,
+        ))
+        .child(quality_row(
+            "High % mito.",
+            mito,
+            displayed_cutoff(row.max_mito, "%"),
+            p,
+        ))
+}
+
+fn number_field(label: &'static str, input: &Entity<InputState>, disabled: bool) -> Div {
+    h_flex()
+        .gap(px(look::GAP_8))
+        .child(div().flex_1().min_w_0().child(label))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(Input::new(input).small().disabled(disabled)),
+        )
+}
+
+impl Workbench {
+    pub(super) fn render_sc_step(
+        &self,
+        q: &Quick,
+        step: &GuidedStep,
+        busy: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let Some(analysis) = sc::analysis(q) else {
+            return div();
+        };
+        let mut body = v_flex().gap(px(look::GAP_6));
+        if !sc::ready_before(analysis, step.id) {
+            return body.child(
+                div()
+                    .text_color(p.muted)
+                    .child("Finish the earlier steps first."),
+            );
+        }
+        let Some(form) = &q.sc.form else { return body };
+        let several = sc::input_names(q).nth(1).is_some();
+        match step.id {
+            GuidedStepId::Samples => {
+                let read = sc::read_samples(step);
+                if read.is_empty() {
+                    return if q.not_ready {
+                        body.child(
+                            div()
+                                .text_color(p.muted)
+                                .child("Set up R to read the Cell Ranger samples."),
+                        )
+                    } else if busy || q.sc.sheet_loading {
+                        body.child(
+                            div()
+                                .text_color(p.muted)
+                                .child("Reading the Cell Ranger samples…"),
+                        )
+                    } else {
+                        body.child(
+                            h_flex().child(
+                                Button::new("sc-read-samples")
+                                    .small()
+                                    .primary()
+                                    .label("Read Samples")
+                                    .on_click(cx.listener(|this, _, _, cx| this.sc_read(cx))),
+                            ),
+                        )
+                    };
+                }
+                let checks = self.sc_sample_checks();
+                let blocked =
+                    checks.is_empty() || checks.iter().any(|c| c.outcome == GuidedOutcome::Fail);
+                body = body
+                    .children(read.iter().map(|s| {
+                        div().child(format!(
+                            "{}: {} cells, {} genes",
+                            s.sample,
+                            count(s.cells),
+                            count(s.genes)
+                        ))
+                    }))
+                    .child(div().text_color(p.muted).child(sc::organism(step, &read)));
+                body = body.children(
+                    q.sc.sheet_error
+                        .iter()
+                        .map(|problem| div().text_color(p.warn).child(problem.clone())),
+                );
+                if !blocked && !busy && !q.sc.sheet_loading {
+                    let table = sc::sample_table(q);
+                    body = body.child(self.render_sample_factors(&table, cx));
+                }
+                return body
+                    .children(checks.iter().map(|check| check_line(check, p)))
+                    .child(
+                        h_flex().child(
+                            Button::new("sc-samples-continue")
+                                .small()
+                                .primary()
+                                .label("Continue")
+                                .disabled(blocked || busy || q.sc.sheet_loading)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.sc_continue_samples(cx)),
+                                ),
+                        ),
+                    );
+            }
+            GuidedStepId::Quality => {
+                body = body.child(cutoff_text(form.cutoffs));
+                if let Some(fields) = &form.cutoff_fields {
+                    body = body
+                        .child(number_field(
+                            "Median absolute deviations",
+                            &fields.mads,
+                            busy,
+                        ))
+                        .child(number_field("Minimum genes", &fields.min_genes, busy))
+                        .child(number_field("Minimum counts", &fields.min_counts, busy))
+                        .child(number_field(
+                            "Maximum % mitochondrial",
+                            &fields.max_mito,
+                            busy,
+                        ))
+                        .child(
+                            h_flex()
+                                .flex_wrap()
+                                .gap(px(look::GAP_8))
+                                .child(
+                                    Button::new("sc-cutoffs-cancel")
+                                        .small()
+                                        .label("Cancel")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.sc_close_cutoffs(false, cx)
+                                        })),
+                                )
+                                .child(
+                                    Button::new("sc-cutoffs-apply")
+                                        .small()
+                                        .primary()
+                                        .label("Apply Cutoffs")
+                                        .disabled(busy || fields.value(cx).is_none())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.sc_close_cutoffs(true, cx)
+                                        })),
+                                ),
+                        );
+                } else {
+                    body = body.child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_8))
+                            .child(
+                                Button::new("sc-quality-cutoffs")
+                                    .small()
+                                    .label("Change Cutoffs…")
+                                    .disabled(busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.sc_open_cutoffs(window, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("sc-quality-run")
+                                    .small()
+                                    .primary()
+                                    .label("Run the Quality Check")
+                                    .disabled(busy)
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.sc_run_quality(cx)),
+                                    ),
+                            ),
+                    );
+                }
+            }
+            GuidedStepId::Clusters => {
+                body = body
+                    .child(number_field("PCA dimensions", &form.dims, busy))
+                    .child(div().text_color(p.muted).child("More dimensions keep finer differences; fewer keep the strongest."))
+                    .child(number_field("Resolution", &form.resolution, busy))
+                    .child(div().text_color(p.muted).child("Higher resolution makes more, smaller clusters; lower makes fewer, larger ones."));
+                if several {
+                    body = body
+                        .child(
+                            Checkbox::new("sc-cluster-harmony")
+                                .label("Correct for Sample Differences")
+                                .checked(form.integrate)
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, enabled: &bool, _, cx| {
+                                    this.sc_set_integration(*enabled, cx)
+                                })),
+                        )
+                        .child(
+                            div()
+                                .text_color(p.muted)
+                                .child("Uses Harmony to join samples before clustering."),
+                        );
+                }
+                body = body.child(
+                    h_flex().child(
+                        Button::new("sc-cluster-run")
+                            .small()
+                            .primary()
+                            .label("Find Clusters")
+                            .disabled(busy || form.cluster_settings(cx).is_none())
+                            .on_click(cx.listener(|this, _, _, cx| this.sc_run_clusters(cx))),
+                    ),
+                );
+            }
+            GuidedStepId::Markers => {
+                body = body.child(div().text_color(p.muted).child(
+                    "Markers describe clusters; they aren't evidence that a condition changed a gene."
+                )).child(h_flex().child(Button::new("sc-marker-run").small().primary()
+                    .label("Find Marker Genes").disabled(busy)
+                    .on_click(cx.listener(|this, _, _, cx| this.sc_run_markers(cx)))));
+            }
+            GuidedStepId::Names => {
+                let clusters = sc::clusters(analysis);
+                body = body
+                    .children(clusters.iter().enumerate().filter_map(|(ix, c)| {
+                        let field = q.sc.names.get(&c.cluster)?;
+                        let markers = if c.genes.is_empty() {
+                            "No top markers".into()
+                        } else {
+                            c.genes.join(", ")
+                        };
+                        let mut row = v_flex()
+                            .gap(px(look::GAP_4))
+                            .child(div().child(format!(
+                                "Cluster {} · {} cells · {markers}",
+                                c.cluster,
+                                count(c.cells)
+                            )))
+                            .child(Input::new(&field.input).small().disabled(busy));
+                        if let Some(suggestion) = q.sc.suggestions.get(&c.cluster) {
+                            let cluster = c.cluster.clone();
+                            row = row.child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .gap(px(look::GAP_4))
+                                    .child(div().text_color(p.muted).child(format!(
+                                        "AI suggests {}, from {}",
+                                        suggestion.name,
+                                        suggestion.markers.join(", ")
+                                    )))
+                                    .child(
+                                        Button::new(("sc-use-name", ix))
+                                            .small()
+                                            .label("Use")
+                                            .disabled(busy)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.sc_use_suggestion(&cluster, window, cx)
+                                            })),
+                                    ),
+                            );
+                        }
+                        Some(row)
+                    }))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_8))
+                            .child(
+                                Button::new("sc-save-names")
+                                    .small()
+                                    .primary()
+                                    .label("Save Names")
+                                    .disabled(busy || clusters.is_empty())
+                                    .on_click(cx.listener(|this, _, _, cx| this.sc_run_names(cx))),
+                            )
+                            .children(q.ai_ready.then(|| {
+                                Button::new("sc-ask-names")
+                                    .small()
+                                    .label("Suggest Names with AI")
+                                    .disabled(busy || clusters.is_empty())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.sc_ask_for_names(window, cx)
+                                    }))
+                            })),
+                    );
+            }
+            _ => unreachable!("not a single-cell template step"),
+        }
+        if step.status != GuidedStatus::OutOfDate {
+            body = body.children(step.sentence.clone());
+            if step.id == GuidedStepId::Quality {
+                body = body.children(
+                    sc::quality_samples(step)
+                        .into_iter()
+                        .map(|row| quality_table(row, p)),
+                );
+                if !step.facts.is_null() {
+                    body = body.child(
+                        div()
+                            .text_color(p.muted)
+                            .child("A cell can be counted under more than one reason."),
+                    );
+                }
+            }
+            body = body.children(step.checks.iter().enumerate().map(|(ix, check)| {
+                let line = check_line(check, p);
+                if step.id == GuidedStepId::Clusters
+                    && several
+                    && !form.integrate
+                    && check.outcome == GuidedOutcome::Warning
+                    && check.text.contains("Correct for Sample Differences")
+                {
+                    v_flex().gap(px(look::GAP_4)).child(line).child(
+                        h_flex().child(
+                            Button::new(("sc-try-harmony", ix))
+                                .small()
+                                .label("Correct for Sample Differences")
+                                .disabled(busy || form.cluster_settings(cx).is_none())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sc_set_integration(true, cx);
+                                    this.sc_run_clusters(cx);
+                                })),
+                        ),
+                    )
+                } else {
+                    line
+                }
+            }));
+        }
+        body
+    }
+}

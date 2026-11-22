@@ -3,6 +3,7 @@
 //! See `docs/design/quick-tools-plan.md`.
 
 pub(crate) mod archive;
+mod cell_ranger;
 pub(crate) mod env_actions;
 mod env_check;
 pub(crate) mod env_updates;
@@ -35,6 +36,21 @@ mod upgrades;
 /// The proxy Sandhill's downloads go through; the app's own downloads
 /// (servers' files) use it too.
 pub use sources::proxy;
+
+fn hash_file(hash: &mut sha2::Sha256, path: &std::path::Path) -> std::io::Result<()> {
+    use sha2::Digest;
+    use std::io::Read;
+
+    let mut file = std::fs::File::open(path)?;
+    let mut buffer = [0; 128 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            return Ok(());
+        }
+        hash.update(&buffer[..n]);
+    }
+}
 
 #[cfg(test)]
 #[path = "../../tests/common/mod.rs"]

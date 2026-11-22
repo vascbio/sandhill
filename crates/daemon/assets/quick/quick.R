@@ -1518,6 +1518,770 @@ sandhill_quick <- local({
     list(facts = facts)
   }
 
+  # Guided single-cell steps take their inputs from disk, including on replay.
+  sc_versions <- function(packages) {
+    versions <- vapply(packages, function(p) paste(p, utils::packageVersion(p)), character(1))
+    paste0("Software: ", paste(c(R.version.string, versions), collapse = "; "), ".")
+  }
+
+  sc_number <- function(x) format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+  sc_cutoff_text <- function(x) if (is.null(x)) "not measured" else sprintf("%.6g", x)
+  sc_mito <- function(genes) grepl("^(MT-|mt-)", genes)
+  sc_check <- function(outcome, text) list(outcome = outcome, text = text)
+  sc_ids <- function(x) length(x) > 0L && !anyNA(x) && all(nzchar(x)) && !anyDuplicated(x)
+  sc_raw <- function(x) all(is.finite(x@x) & x@x >= 0 & x@x == trunc(x@x))
+
+  sc_packages <- function(extra = character()) {
+    packages <- c("Seurat", "SeuratObject", extra)
+    need_packages(packages)
+    if (utils::packageVersion("Seurat") < "5.0.0" || utils::packageVersion("SeuratObject") < "5.0.0") {
+      fail("Single-cell analysis needs Seurat 5 and SeuratObject 5 or newer.")
+    }
+    packages
+  }
+
+  sc_sample_packages <- function(samples) {
+    if (!length(samples)) fail("Choose at least one Cell Ranger sample.")
+    if (!sc_ids(vapply(samples, `[[`, character(1), "name"))) fail("Sample names must be nonempty and unique.")
+    if (any(vapply(samples, function(s) grepl("\\.h5$", s$path, ignore.case = TRUE), logical(1)))) "hdf5r"
+  }
+
+  sc_features <- function(id, symbol, type = NULL) {
+    if (!length(id) || length(id) != length(symbol) ||
+        (!is.null(type) && (length(type) != length(id) || anyNA(type) || any(!nzchar(type))))) {
+      fail("The feature IDs, names and types do not match.")
+    }
+    keep <- if (is.null(type)) rep(TRUE, length(id)) else type == "Gene Expression"
+    if (!any(keep)) fail("The matrix has no Gene Expression features.")
+    if (!sc_ids(id[keep])) fail("Gene Expression feature IDs must be present and unique.")
+    missing <- is.na(symbol) | !nzchar(symbol)
+    labels <- symbol
+    labels[missing] <- id[missing]
+    list(keep = keep, labels = make.unique(labels),
+         id = id[keep], symbol = labels[keep])
+  }
+
+  sc_mex <- function(path) {
+    pick <- function(names) {
+      files <- file.path(path, names)
+      found <- files[file.exists(files)]
+      if (!length(found)) fail(paste0("Missing ", names[1L], " in the Cell Ranger matrix folder."))
+      found[1L]
+    }
+    features <- pick(c("features.tsv", "features.tsv.gz", "genes.tsv"))
+    barcodes <- pick(c("barcodes.tsv", "barcodes.tsv.gz"))
+    matrix <- pick(c("matrix.mtx", "matrix.mtx.gz"))
+    tsv <- function(file) table_input(file, function(input) {
+      utils::read.delim(input, header = FALSE, colClasses = "character", quote = "",
+                        comment.char = "", na.strings = "", check.names = FALSE)
+    })
+    tab <- tsv(features)
+    if (ncol(tab) < 2L) fail("The feature file needs a gene ID and name for each row.")
+    genes <- sc_features(tab[[1L]], tab[[2L]], if (ncol(tab) >= 3L) tab[[3L]])
+    trio <- basename(c(features, barcodes, matrix))
+    canonical <- identical(trio, c("genes.tsv", "barcodes.tsv", "matrix.mtx")) ||
+      (identical(trio, c("features.tsv.gz", "barcodes.tsv.gz", "matrix.mtx.gz")) &&
+       !file.exists(file.path(path, "genes.tsv")))
+    if (canonical) {
+      counts <- Seurat::Read10X(path)
+    } else {
+      # Read10X requires all three files in one of its two fixed layouts.
+      # Read the resolved files directly for the other layouts, without copying them.
+      cells <- tsv(barcodes)[[1L]]
+      counts <- table_input(matrix, Matrix::readMM)
+      if (!identical(dim(counts), c(length(genes$keep), length(cells)))) {
+        fail("Matrix dimensions do not match the features and barcodes.")
+      }
+      dimnames(counts) <- list(genes$labels, cells)
+      counts <- counts[genes$keep, , drop = FALSE]
+    }
+    list(counts = counts, genes = genes)
+  }
+
+  sc_h5_features <- function(path) {
+    h5 <- hdf5r::H5File$new(path, mode = "r")
+    on.exit(h5$close_all())
+    if (h5$exists("matrix")) {
+      type <- if (h5$exists("matrix/features/feature_type")) h5[["matrix/features/feature_type"]][]
+      return(sc_features(h5[["matrix/features/id"]][], h5[["matrix/features/name"]][], type))
+    }
+    genomes <- names(h5)
+    if (length(genomes) != 1L) fail("Choose an HDF5 matrix containing a single genome.")
+    sc_features(h5[[paste0(genomes, "/genes")]][], h5[[paste0(genomes, "/gene_names")]][])
+  }
+
+  sc_input <- function(sample) {
+    tryCatch({
+      path <- sample$path
+      if (any(strsplit(path, "/", fixed = TRUE)[[1L]] %in%
+              c("raw_feature_bc_matrix", "raw_feature_bc_matrix.h5", "raw_gene_bc_matrices"))) {
+        fail("This is the raw matrix, with empty droplets. Choose filtered_feature_bc_matrix.")
+      }
+      if (grepl("\\.h5$", path, ignore.case = TRUE)) {
+        genes <- sc_h5_features(path)
+        counts <- Seurat::Read10X_h5(path)
+      } else {
+        mex <- sc_mex(path)
+        counts <- mex$counts
+        genes <- mex$genes
+      }
+      if (is.list(counts)) counts <- counts[["Gene Expression"]]
+      if (!inherits(counts, "sparseMatrix") || !sc_ids(colnames(counts)) ||
+          !identical(rownames(counts), genes$labels[genes$keep])) {
+        fail("The Gene Expression matrix needs nonempty, unique barcodes and rows matching the feature file.")
+      }
+      counts <- methods::as(counts, "CsparseMatrix")
+      if (!inherits(counts, "dgCMatrix")) fail("The Gene Expression matrix must contain numeric counts.")
+      # Use Assay5-safe display names while keeping the original feature IDs and symbols.
+      labels <- make.unique(gsub("[_|]", "-", rownames(counts)))
+      rownames(counts) <- labels
+      list(counts = counts, genes = data.frame(gene_id = genes$id, gene_symbol = genes$symbol,
+                                              row.names = labels, stringsAsFactors = FALSE))
+    }, error = function(e) fail(paste0("Sample '", sample$name, "': ", conditionMessage(e))))
+  }
+
+  sc_read <- function(request) {
+    samples <- request$samples
+    sc_packages(c(sc_sample_packages(samples), "Matrix"))
+    human <- mouse <- FALSE
+    facts <- lapply(samples, function(sample) {
+      input <- sc_input(sample)
+      symbols <- input$genes$gene_symbol
+      human <<- human || any(startsWith(symbols, "MT-"))
+      mouse <<- mouse || any(startsWith(symbols, "mt-"))
+      list(sample = sample$name, cells = ncol(input$counts), genes = nrow(input$counts),
+           raw = sc_raw(input$counts), mito_genes = sum(sc_mito(symbols)))
+    })
+    organism <- if (human && !mouse) "human" else if (mouse && !human) "mouse"
+    parts <- vapply(facts, function(x) {
+      paste0(x$sample, ": ", sc_number(x$cells), " cells, ", sc_number(x$genes), " genes",
+             if (!x$raw) " (not whole, nonnegative counts)")
+    }, character(1))
+    list(sentence = paste0(paste(parts, collapse = "; "), ".",
+                           if (is.null(organism)) " Organism could not be determined from the gene names."
+                           else paste0(" Gene names suggest ", organism, ".")),
+         facts = c(list(samples = I(facts)), if (!is.null(organism)) list(organism = organism)))
+  }
+
+  sc_layer <- function(sc, layer) SeuratObject::LayerData(sc[["RNA"]], layer = layer)
+  sc_layers <- function(sc, base) {
+    layers <- SeuratObject::Layers(sc[["RNA"]])
+    layers[layers == base | startsWith(layers, paste0(base, "."))]
+  }
+
+  sc_qc_values <- function(counts, mito) {
+    total <- Matrix::colSums(counts)
+    detect <- Matrix::colSums(counts > 0)
+    percent <- rep(NA_real_, length(total))
+    positive <- total > 0
+    if (any(mito)) percent[positive] <- 100 * (Matrix::colSums(counts[mito, positive, drop = FALSE]) / total[positive])
+    list(nCount_RNA = unname(total), nFeature_RNA = unname(detect), percent.mt = percent)
+  }
+
+  sc_same_values <- function(x, y) isTRUE(all.equal(unname(x), unname(y), tolerance = 1e-12))
+  sc_same_counts <- function(x, y) {
+    identical(x, y) || (identical(dimnames(x), dimnames(y)) &&
+                        identical(Matrix::drop0(x), Matrix::drop0(y)))
+  }
+
+  sc_verify_qc <- function(sc, counts, rules) {
+    metadata <- sc[[]]
+    features <- sc[["RNA"]][[]]
+    if (!identical(colnames(counts), rownames(metadata)) || !identical(rownames(counts), rownames(features)) ||
+        !identical(unique(metadata$sample), vapply(rules, `[[`, character(1), "sample")) ||
+        !sc_ids(features$gene_id) || !sc_raw(counts)) {
+      fail("The saved cells, samples, features or raw RNA counts do not match the quality check.")
+    }
+    recalculated <- sc_qc_values(counts, sc_mito(features$gene_symbol))
+    for (rule in rules) {
+      cells <- metadata$sample == rule$sample
+      recalculated$percent.mt[cells] <- if (is.null(rule$max_mito)) NA_real_ else recalculated$percent.mt[cells]
+      if (sum(cells) != rule$kept || any(recalculated$nCount_RNA[cells] <= 0) ||
+          any(recalculated$nCount_RNA[cells] < rule$min_counts) ||
+          any(recalculated$nFeature_RNA[cells] < rule$min_genes) ||
+          (!is.null(rule$max_mito) && (anyNA(recalculated$percent.mt[cells]) ||
+                                      any(recalculated$percent.mt[cells] > rule$max_mito)))) {
+        fail(paste0("Sample '", rule$sample, "' no longer matches its retained cell count or quality cutoffs."))
+      }
+    }
+    for (key in names(recalculated)) {
+      if (!sc_same_values(metadata[[key]], recalculated[[key]])) {
+        fail(paste0("The saved ", key, " values do not match the raw RNA counts."))
+      }
+    }
+  }
+
+  sc_open <- function(input) {
+    sc <- tryCatch(readRDS(input), error = function(e) {
+      fail(paste0("Could not read ", basename(input), ": ", conditionMessage(e)))
+    })
+    if (!inherits(sc, "Seurat") || !inherits(sc[["RNA"]], "Assay5") ||
+        !sc_ids(colnames(sc)) || !sc_ids(rownames(sc[["RNA"]])) ||
+        !identical(colnames(sc), rownames(sc[[]])) || !length(sc_layers(sc, "counts")) ||
+        !length(SeuratObject::Misc(sc, slot = "sandhill_qc")) ||
+        !identical(methods::validObject(sc, test = TRUE), TRUE)) {
+      fail(paste0(basename(input), " is not a valid guided single-cell result with raw RNA and aligned metadata."))
+    }
+    SeuratObject::DefaultAssay(sc) <- "RNA"
+    sc
+  }
+
+  sc_save <- function(sc, output) {
+    if (!dir.exists(dirname(output))) dir.create(dirname(output), recursive = TRUE)
+    tryCatch(saveRDS(sc, output), error = function(e) {
+      fail(paste0("Could not save ", basename(output), ": ", conditionMessage(e)))
+    })
+    saved <- sc_open(output)
+    if (!identical(sc[[]], saved[[]]) || !identical(sc[["RNA"]][[]], saved[["RNA"]][[]]) ||
+        !identical(SeuratObject::Misc(sc, slot = "sandhill_qc"), SeuratObject::Misc(saved, slot = "sandhill_qc"))) {
+      fail(paste0("Metadata did not round-trip in ", basename(output), "."))
+    }
+    for (base in c("counts", "data")) {
+      layers <- sc_layers(sc, base)
+      if (!identical(layers, sc_layers(saved, base)) ||
+          !all(vapply(layers, function(layer) identical(sc_layer(sc, layer), sc_layer(saved, layer)), logical(1)))) {
+        fail(paste0("RNA ", base, " did not round-trip in ", basename(output), "."))
+      }
+    }
+    reductions <- SeuratObject::Reductions(sc)
+    if (!identical(reductions, SeuratObject::Reductions(saved)) ||
+        !all(vapply(reductions, function(r) {
+          identical(SeuratObject::Embeddings(sc[[r]]), SeuratObject::Embeddings(saved[[r]]))
+        }, logical(1)))) {
+      fail(paste0("Embeddings did not round-trip in ", basename(output), "."))
+    }
+  }
+
+  sc_violin <- function(values, thresholds, metric, title) {
+    observations <- data.frame(sample = values$sample, value = values[[metric]])
+    observations <- observations[is.finite(observations$value), , drop = FALSE]
+    cuts <- data.frame(sample = seq_along(thresholds), value = thresholds)
+    cuts <- cuts[is.finite(cuts$value), , drop = FALSE]
+    p <- ggplot2::ggplot(observations, ggplot2::aes(x = sample, y = value))
+    if (nrow(observations)) {
+      by_sample <- split(observations$value, observations$sample, drop = TRUE)
+      varied <- names(by_sample)[vapply(by_sample, function(x) any(x != x[1L]), logical(1))]
+      p <- p + ggplot2::geom_violin(data = observations[observations$sample %in% varied, , drop = FALSE],
+                                   ggplot2::aes(fill = sample), linewidth = 0.25) +
+        ggplot2::geom_point(data = observations[!duplicated(observations$sample) &
+                                                 !observations$sample %in% varied, , drop = FALSE],
+                            ggplot2::aes(fill = sample), shape = 21, size = 2.5)
+    } else {
+      p <- p + ggplot2::annotate("text", x = (1 + nlevels(values$sample)) / 2, y = 0,
+                                 label = "Not measured")
+    }
+    if (nrow(cuts)) {
+      p <- p + ggplot2::geom_segment(data = cuts, inherit.aes = FALSE,
+                                    ggplot2::aes(x = sample - 0.24, xend = sample + 0.24, y = value, yend = value),
+                                    linetype = "dashed", linewidth = 0.5)
+    }
+    p + ggplot2::scale_x_discrete(limits = levels(values$sample)) +
+      ggplot2::scale_fill_manual(values = group_palette(values$sample)) +
+      ggplot2::labs(title = title, x = NULL, y = title) + plot_theme(angled_x = TRUE, legend = "none")
+  }
+
+  sc_quality <- function(request) {
+    samples <- request$samples
+    packages <- sc_packages(c(sc_sample_packages(samples), "Matrix", "ggplot2", "patchwork", "ggsci"))
+    mads <- request$cutoffs$mads
+    if (is.null(mads)) mads <- 3
+    limits <- function(x, upper = Inf) is.null(x) || (is.finite(x) && x >= 0 && x <= upper)
+    if (!limits(mads) || !limits(request$cutoffs$min_genes) || !limits(request$cutoffs$min_counts) ||
+        !limits(request$cutoffs$max_mito, 100)) {
+      fail("Quality cutoffs and MADs must be finite and nonnegative. Maximum mitochondrial percent is 0 to 100.")
+    }
+    mad <- function(x) stats::mad(x, constant = 1.4826)
+    lower <- function(x, override) {
+      if (!is.null(override)) return(override)
+      x <- log10(x[x > 0])
+      if (!length(x)) return(NULL)
+      cut <- 10^(stats::median(x) - mads * mad(x))
+      # An inverse log transform can land a few ulps above a whole count.
+      if (abs(cut - round(cut)) <= 4 * .Machine$double.eps * max(1, cut)) cut <- round(cut)
+      cut
+    }
+    checks <- list(sc_check("warning", "Doublets weren't checked: some clusters may be pairs of cells."))
+    add <- function(outcome, text) checks[[length(checks) + 1L]] <<- sc_check(outcome, text)
+    checked <- lapply(samples, function(sample) {
+      input <- sc_input(sample)
+      counts <- input$counts
+      label <- paste0("Sample '", sample$name, "'")
+      if (!sc_raw(counts)) fail(paste0(label, " needs finite, whole, nonnegative raw counts."))
+      mito <- sc_mito(input$genes$gene_symbol)
+      qc <- sc_qc_values(counts, mito)
+      if (any(!is.finite(qc$nCount_RNA))) fail(paste0(label, " has nonfinite total RNA counts."))
+      min_genes <- lower(qc$nFeature_RNA, request$cutoffs$min_genes)
+      min_counts <- lower(qc$nCount_RNA, request$cutoffs$min_counts)
+      max_mito <- NULL
+      if (!any(mito)) {
+        add("warning", paste0(label, ": % mitochondrial couldn't be measured: no gene names start with MT- or mt-."))
+      } else if (any(is.finite(qc$percent.mt))) {
+        measured <- qc$percent.mt[is.finite(qc$percent.mt)]
+        max_mito <- request$cutoffs$max_mito
+        if (is.null(max_mito)) max_mito <- stats::median(measured) + mads * mad(measured)
+      } else {
+        add("warning", paste0(label, ": % mitochondrial couldn't be measured: all cells have zero counts."))
+      }
+      low_genes <- if (is.null(min_genes)) qc$nFeature_RNA == 0 else qc$nFeature_RNA < min_genes
+      low_counts <- qc$nCount_RNA == 0
+      if (!is.null(min_counts)) low_counts <- low_counts | qc$nCount_RNA < min_counts
+      high_mito <- rep(FALSE, ncol(counts))
+      if (!is.null(max_mito)) high_mito <- !is.na(qc$percent.mt) & qc$percent.mt > max_mito
+      keep <- !(low_genes | low_counts | high_mito)
+      cells <- ncol(counts)
+      kept <- sum(keep)
+      if (!kept) {
+        add("fail", paste0(label, " kept no cells. Review its quality cutoffs."))
+      } else if (kept < cells / 2) {
+        add("warning", paste0(label, " kept fewer than half of its cells (", sc_number(kept), " of ",
+                              sc_number(cells), "). Review its quality cutoffs."))
+      }
+      fact <- list(sample = sample$name, cells = cells, kept = kept, low_genes = sum(low_genes),
+                   low_counts = sum(low_counts), high_mito = sum(high_mito),
+                   min_genes = min_genes, min_counts = min_counts, max_mito = max_mito)
+      shown <- data.frame(sample = sample$name, genes = qc$nFeature_RNA,
+                          counts = qc$nCount_RNA, mito = qc$percent.mt)
+      sc <- NULL
+      if (kept) {
+        condition <- if (is.null(sample$condition) || !nzchar(trimws(sample$condition))) NA_character_ else sample$condition
+        assay <- SeuratObject::CreateAssay5Object(counts = counts, min.cells = 0, min.features = 0)
+        sc <- SeuratObject::CreateSeuratObject(counts = assay, project = sample$name)
+        for (key in c("nCount_RNA", "nFeature_RNA")) {
+          reported <- sc[[]][[key]]
+          if (!is.null(reported) && !sc_same_values(reported, qc[[key]])) {
+            fail(paste0(label, ": Seurat's ", key, " values do not match the raw RNA counts."))
+          }
+        }
+        sc[["nCount_RNA"]] <- qc$nCount_RNA
+        sc[["nFeature_RNA"]] <- qc$nFeature_RNA
+        sc[["percent.mt"]] <- qc$percent.mt
+        sc[["sample"]] <- sample$name
+        sc[["condition"]] <- condition
+        cells_kept <- colnames(counts)[keep]
+        sc <- subset(sc, cells = cells_kept)
+        expected <- counts[, cells_kept, drop = FALSE]
+        if (!sc_same_counts(expected, sc_layer(sc, "counts")) ||
+            !identical(rownames(sc[[]]), cells_kept) ||
+            !sc_same_values(sc[[]]$percent.mt, qc$percent.mt[keep])) {
+          fail(paste0(label, ": filtering changed its retained raw counts, cell order or metadata."))
+        }
+        sc <- SeuratObject::RenameCells(sc, add.cell.id = sample$name)
+      }
+      list(object = sc, fact = fact, shown = shown, genes = input$genes)
+    })
+    facts <- lapply(checked, `[[`, "fact")
+    displayed <- do.call(rbind, lapply(checked, `[[`, "shown"))
+    displayed$sample <- factor(displayed$sample, levels = vapply(facts, `[[`, character(1), "sample"))
+    plotted <- Map(function(metric, key, title) {
+      cut <- vapply(facts, function(x) if (is.null(x[[key]])) NA_real_ else x[[key]], numeric(1))
+      sc_violin(displayed, cut, metric, title)
+    }, c("genes", "counts", "mito"), c("min_genes", "min_counts", "max_mito"),
+    c("Genes per cell", "Counts per cell", "% mitochondrial"))
+    print(patchwork::wrap_plots(plotted, nrow = 1))
+    sentences <- vapply(facts, function(x) {
+      paste0(if (length(facts) > 1L) paste0(x$sample, ": "),
+             "Kept ", sc_number(x$kept), " of ", sc_number(x$cells), " cells: ",
+             sc_number(x$low_genes), " had few genes, ", sc_number(x$low_counts), " few counts",
+             if (is.null(x$max_mito)) "; % mitochondrial was not measured."
+             else paste0(", ", sc_number(x$high_mito), " high % mitochondrial."))
+    }, character(1))
+    applied <- vapply(seq_along(facts), function(i) {
+      x <- facts[[i]]
+      n <- nrow(checked[[i]]$genes)
+      paste0(x$sample, " (", basename(samples[[i]]$path), "): ", x$cells, " cells and ", n, " genes before, ",
+             x$kept, " cells and ", if (x$kept) n else 0L, " genes kept; minimum genes ",
+             sc_cutoff_text(x$min_genes), ", minimum counts ", sc_cutoff_text(x$min_counts),
+             ", maximum mitochondrial percent ", sc_cutoff_text(x$max_mito), ".")
+    }, character(1))
+    methods <- paste(c("Gene Expression raw counts were read from filtered Cell Ranger matrices as gene names, with original feature IDs retained.",
+                       "Genes detected, total counts and mitochondrial percent (MT- or mt- prefixes) were recalculated from counts.",
+                       paste0("Unless overridden, per-sample lower cutoffs were 10^(median minus ", mads,
+                              " MADs) on log10 positive values, and the upper mitochondrial cutoff was the median plus ",
+                              mads, " MADs (MAD constant 1.4826)."),
+                       "Zero-count cells cannot be normalized and were counted under low counts. Exclusion reasons can overlap.",
+                       applied, "Doublets were not assessed.", sc_versions(packages)), collapse = " ")
+    if (all(vapply(facts, function(x) x$kept > 0L, logical(1)))) {
+      objects <- lapply(checked, `[[`, "object")
+      all_cells <- unlist(lapply(objects, colnames), use.names = FALSE)
+      if (!sc_ids(all_cells)) fail("Cell IDs must be unique after adding sample prefixes.")
+      features <- do.call(rbind, lapply(checked, function(x) cbind(feature = rownames(x$genes), x$genes)))
+      features <- unique(features)
+      if (!sc_ids(features$feature) || !sc_ids(features$gene_id)) {
+        fail("The samples disagree on which gene IDs and names correspond. Use matching Cell Ranger references.")
+      }
+      differing <- any(vapply(checked, function(x) nrow(x$genes) != nrow(features), logical(1)))
+      if (differing) add("warning", paste("Samples have different feature sets.",
+                                          "When their counts are joined, an unmeasured gene is represented as zero."))
+      sc <- if (length(objects) == 1L) objects[[1L]] else {
+        merge(objects[[1L]], y = objects[-1L], merge.data = FALSE)
+      }
+      columns <- c("sample", "condition", "nCount_RNA", "nFeature_RNA", "percent.mt")
+      expected_metadata <- do.call(rbind, lapply(objects, function(x) x[[]][columns]))
+      if (!identical(colnames(sc), all_cells) || !identical(sc[[]][columns], expected_metadata)) {
+        fail("Merging samples changed cell order or sample metadata.")
+      }
+      layers <- sc_layers(sc, "counts")
+      if (length(layers) != length(objects) ||
+          !all(vapply(seq_along(layers), function(i) {
+            measured <- sc_layer(sc, layers[i])
+            source <- sc_layer(objects[[i]], "counts")
+            setequal(rownames(measured), rownames(source)) &&
+              sc_same_counts(source, measured[rownames(source), , drop = FALSE])
+          }, logical(1)))) {
+        fail("Merging samples changed the retained raw RNA counts or feature/cell alignment.")
+      }
+      rownames(features) <- features$feature
+      sc[["RNA"]] <- SeuratObject::AddMetaData(sc[["RNA"]],
+                                               features[rownames(sc[["RNA"]]), c("gene_id", "gene_symbol"), drop = FALSE])
+      SeuratObject::Misc(sc, slot = "sandhill_qc") <- facts
+      sc_save(sc, request$output)
+      assign("sc", sc, envir = .GlobalEnv)
+      sentences <- c(sentences, paste0("Saved ", basename(request$output), "."))
+    }
+    list(sentence = paste(sentences, collapse = " "),
+         facts = list(samples = I(facts), checks = I(checks), methods = methods))
+  }
+
+  sc_embedding <- function(sc, reduction, dimensions = 1L) {
+    if (!reduction %in% SeuratObject::Reductions(sc)) fail(paste0("The ", reduction, " embedding is missing."))
+    x <- SeuratObject::Embeddings(sc[[reduction]])
+    if (!identical(rownames(x), colnames(sc)) || ncol(x) < dimensions || any(!is.finite(x))) {
+      fail(paste0("The ", reduction, " embedding is nonfinite, too small or out of step with the cells."))
+    }
+    x
+  }
+
+  sc_partition <- function(sc) {
+    clusters <- sc[[]]$cluster
+    numbers <- suppressWarnings(as.integer(levels(clusters)))
+    if (!is.factor(clusters) || anyNA(clusters) || !length(numbers) || anyNA(numbers) ||
+        any(numbers < 1L) || is.unsorted(numbers, strictly = TRUE) ||
+        any(tabulate(clusters, nbins = nlevels(clusters)) == 0L) ||
+        !identical(as.character(SeuratObject::Idents(sc)), as.character(clusters))) {
+      fail("The saved cluster labels do not match the cell identities. Run Clusters again.")
+    }
+    clusters
+  }
+
+  sc_umap <- function(embedding, group, title, legend, labels = NULL) {
+    points <- data.frame(x = embedding[, 1L], y = embedding[, 2L], group = group)
+    p <- ggplot2::ggplot(points, ggplot2::aes(x, y, colour = group)) +
+      ggplot2::geom_point(size = 0.55, alpha = 0.8) +
+      ggplot2::scale_colour_manual(values = group_palette(group), na.value = "grey60",
+                                   labels = function(x) ifelse(is.na(x), "Not recorded", x)) +
+      ggplot2::coord_equal() + ggplot2::labs(x = "UMAP 1", y = "UMAP 2", title = title, colour = legend)
+    if (!is.null(labels)) {
+      centres <- stats::aggregate(points[c("x", "y")], list(cluster = labels$cluster), stats::median)
+      centres$label <- labels$name[match(centres$cluster, labels$levels)]
+      p <- p + ggplot2::geom_label(data = centres, ggplot2::aes(x, y, label = label), inherit.aes = FALSE,
+                                  size = 3.2, fill = "white", linewidth = 0.15)
+    }
+    finish_plot(p, NULL, legend = if (is.null(legend)) "none" else "bottom")
+  }
+
+  sc_cluster <- function(request) {
+    s <- request$settings
+    integrate <- isTRUE(s$integrate)
+    packages <- sc_packages(c("Matrix", "ggplot2", "ggsci", if (integrate) "harmony"))
+    dims <- if (is.null(s$dims)) 30L else s$dims
+    resolution <- if (is.null(s$resolution)) 0.5 else s$resolution
+    if (!is.finite(dims) || dims < 1 || dims != trunc(dims)) fail("Choose a positive whole number of PCA dimensions.")
+    if (!is.finite(resolution) || resolution < 0) fail("Choose a nonnegative clustering resolution.")
+    sc <- sc_open(request$input)
+    if (length(sc_layers(sc, "data"))) fail("Clustering needs the raw counts saved by Quality check.")
+    metadata <- sc[[]]
+    sample <- factor(metadata$sample, levels = unique(metadata$sample))
+    if (integrate && nlevels(sample) < 2L) fail("Correct for Sample Differences needs at least two samples.")
+    sc <- SeuratObject::JoinLayers(sc, assay = "RNA")
+    counts <- sc_layer(sc, "counts")
+    sc_verify_qc(sc, counts, SeuratObject::Misc(sc, slot = "sandhill_qc"))
+    if (integrate) sc[["RNA"]] <- split(sc[["RNA"]], f = sample, layers = "counts")
+    few_pcs <- function(n) {
+      fail(paste0("Asked for ", dims, " PCA dimensions, but only ", n, " are available. Choose fewer dimensions."))
+    }
+    bound <- min(ncol(sc) - 1L, nrow(sc[["RNA"]]) - 1L, 50L)
+    if (dims > bound) few_pcs(bound)
+    sc <- Seurat::NormalizeData(sc, assay = "RNA", normalization.method = "LogNormalize",
+                                scale.factor = 10000, verbose = FALSE)
+    sc <- Seurat::FindVariableFeatures(sc, assay = "RNA", selection.method = "vst", nfeatures = 2000L, verbose = FALSE)
+    variable <- SeuratObject::VariableFeatures(sc[["RNA"]])
+    npcs <- min(bound, length(variable) - 1L)
+    if (dims > npcs) few_pcs(max(0L, npcs))
+    sc <- Seurat::ScaleData(sc, assay = "RNA", features = variable, verbose = FALSE)
+    sc <- Seurat::RunPCA(sc, assay = "RNA", features = variable, npcs = npcs, seed.use = 42L, verbose = FALSE)
+    pca <- sc_embedding(sc, "pca")
+    if (dims > ncol(pca)) few_pcs(ncol(pca))
+    deviation <- SeuratObject::Stdev(sc[["pca"]])
+    if (!length(deviation) || any(!is.finite(deviation))) fail("PCA did not return finite variation.")
+    usable <- sum(deviation > max(deviation) * max(dim(pca), length(variable)) * .Machine$double.eps)
+    if (dims > usable) few_pcs(usable)
+    reduction <- "pca"
+    if (integrate) {
+      harmony_clusters <- max(2L, min(round(ncol(sc) / 30), 100L))
+      set.seed(42L)
+      sc <- Seurat::IntegrateLayers(sc, method = Seurat::HarmonyIntegration, assay = "RNA",
+                                    orig.reduction = "pca", new.reduction = "harmony",
+                                    nclust = harmony_clusters, verbose = FALSE)
+      sc_embedding(sc, "harmony", dims)
+      sc <- SeuratObject::JoinLayers(sc, assay = "RNA")
+      reduction <- "harmony"
+    }
+    if (!sc_same_counts(counts, sc_layer(sc, "counts"))) fail("Clustering changed the raw RNA counts.")
+    rm(counts)
+    sc_expression(sc)
+    use_dims <- seq_len(dims)
+    k <- min(20L, ncol(sc) - 1L)
+    umap_k <- min(30L, ncol(sc) - 1L)
+    set.seed(42L)
+    sc <- Seurat::FindNeighbors(sc, reduction = reduction, dims = use_dims, k.param = k,
+                                nn.method = "annoy", n.trees = 50L, annoy.metric = "euclidean",
+                                prune.SNN = 1 / 15, verbose = FALSE)
+    sc <- Seurat::FindClusters(sc, resolution = resolution, algorithm = 1L, random.seed = 0L, verbose = FALSE)
+    sc <- Seurat::RunUMAP(sc, reduction = reduction, dims = use_dims, umap.method = "uwot",
+                          n.neighbors = umap_k, metric = "cosine", min.dist = 0.3, seed.use = 42L, verbose = FALSE)
+    embedding <- sc_embedding(sc, "umap", 2L)
+    ids <- droplevels(SeuratObject::Idents(sc))
+    numbers <- suppressWarnings(as.integer(levels(ids)))
+    if (!length(numbers) || anyNA(numbers) || any(numbers < 0L) || is.unsorted(numbers, strictly = TRUE)) {
+      fail("Seurat did not produce numeric cluster labels.")
+    }
+    labels <- as.character(numbers + 1L)
+    sc[["cluster"]] <- factor(labels[ids], levels = labels)
+    SeuratObject::Idents(sc) <- "cluster"
+    cluster <- sc_partition(sc)
+    by_sample <- table(cluster, sample)
+    checks <- list()
+    clusters <- lapply(seq_len(nrow(by_sample)), function(i) {
+      sizes <- as.integer(by_sample[i, ])
+      total <- sum(sizes)
+      most <- which.max(sizes)
+      id <- rownames(by_sample)[i]
+      if (length(sizes) > 1L && total >= 20L && sizes[most] >= 0.9 * total) {
+        checks[[length(checks) + 1L]] <<- sc_check("warning", paste0(
+          "Cluster ", id, " has ", sizes[most], " of ", total, " cells from ", colnames(by_sample)[most],
+          ". Correct for Sample Differences may help, unless this is a sample-specific cell type."))
+      }
+      list(cluster = id, cells = total, samples = as.list(stats::setNames(sizes, colnames(by_sample))))
+    })
+    elbow <- Seurat::ElbowPlot(sc, ndims = ncol(pca)) +
+      ggplot2::geom_vline(xintercept = dims, linetype = "dashed", colour = col_down) +
+      ggplot2::labs(title = paste0("PCA elbow plot: ", dims, " dimensions used"), x = "Principal component")
+    finish_plot(elbow, NULL)
+    cluster_labels <- paste("Cluster", levels(cluster))
+    sc_umap(embedding, factor(cluster_labels[cluster], levels = cluster_labels), "UMAP by cluster", NULL,
+            list(cluster = cluster, levels = levels(cluster), name = cluster_labels))
+    if (nlevels(sample) > 1L) sc_umap(embedding, sample, "UMAP by sample", "Sample")
+    condition <- factor(metadata$condition, levels = unique(metadata$condition[!is.na(metadata$condition)]))
+    if (nlevels(condition) > 1L) sc_umap(embedding, condition, "UMAP by condition", "Condition")
+    sc_save(sc, request$output)
+    assign("sc", sc, envir = .GlobalEnv)
+    methods <- paste(c(
+      paste0("Read the quality-filtered ", basename(request$input), ". The original RNA counts and per-cell quality metrics were checked."),
+      if (integrate) "RNA layers were split by sample." else "RNA layers were joined.",
+      paste0("RNA was LogNormalize-normalized to 10,000 counts per cell. Variable genes were selected with vst ",
+             "(up to 2,000; ", length(variable), " selected) and scaled. RunPCA used ", ncol(pca),
+             " components (up to 50, seed 42)."),
+      if (integrate) paste0("HarmonyIntegration corrected the PCA embedding by sample (seed 42, ", harmony_clusters,
+                            " Harmony centroids), then RNA layers were joined. Harmony did not replace RNA expression values."),
+      if (integrate && nlevels(condition) > 1L) "Correction by sample can also remove real condition-associated variation.",
+      paste0("FindNeighbors used dimensions 1 to ", dims, " of ", reduction, " (Annoy Euclidean, 50 trees, k = ", k,
+             ", SNN pruning 1/15, R seed set to 42). FindClusters used Louvain at resolution ", resolution, " (seed 0)."),
+      paste0("RunUMAP used the same dimensions (uwot, cosine, ", umap_k, " neighbours, minimum distance 0.3, seed 42). ",
+             "Seurat cluster IDs were increased by one for display."),
+      sc_versions(packages)), collapse = " ")
+    list(sentence = paste0(sc_number(nlevels(cluster)), " clusters from ", sc_number(ncol(sc)), " cells, using ",
+                           dims, " PCA dimensions at resolution ", resolution, ". Saved ", basename(request$output), "."),
+         facts = list(clusters = I(clusters), checks = I(checks), methods = methods))
+  }
+
+  sc_clustered <- function(input) {
+    sc <- sc_open(input)
+    if (!identical(sc_layers(sc, "counts"), "counts") || !identical(sc_layers(sc, "data"), "data")) {
+      fail("Use the joined raw counts and normalized RNA saved by Clusters.")
+    }
+    sc_verify_qc(sc, sc_layer(sc, "counts"), SeuratObject::Misc(sc, slot = "sandhill_qc"))
+    sc_partition(sc)
+    sc_embedding(sc, "pca")
+    sc_embedding(sc, "umap", 2L)
+    if ("harmony" %in% SeuratObject::Reductions(sc)) sc_embedding(sc, "harmony")
+    sc
+  }
+
+  sc_expression <- function(sc) {
+    normalization <- grep("(^|::)NormalizeData[.]RNA$", SeuratObject::Command(sc), value = TRUE)
+    if (length(normalization) != 1L ||
+        !identical(SeuratObject::Command(sc, normalization, value = "normalization.method"), "LogNormalize") ||
+        !isTRUE(SeuratObject::Command(sc, normalization, value = "scale.factor") == 10000)) {
+      fail("RNA must be LogNormalize expression from Clusters, with a scale factor of 10,000.")
+    }
+    x <- sc_layer(sc, "data")
+    if (!inherits(x, "dgCMatrix") || !identical(dimnames(x), dimnames(sc[["RNA"]])) ||
+        any(!is.finite(x@x) | x@x < 0)) {
+      fail("The normalized RNA data layer is missing, misaligned or contains invalid values. Run Clusters again.")
+    }
+    x
+  }
+
+  sc_write_csv <- function(tab, output) {
+    if (!dir.exists(dirname(output))) dir.create(dirname(output), recursive = TRUE)
+    tryCatch(utils::write.csv(tab, output, row.names = FALSE, na = ""), error = function(e) {
+      fail(paste0("Could not write ", basename(output), ": ", conditionMessage(e)))
+    })
+  }
+
+  sc_markers <- function(request) {
+    packages <- sc_packages(c("Matrix", "ggplot2"))
+    sc <- sc_clustered(request$input)
+    expression <- sc_expression(sc)
+    cluster <- sc[[]]$cluster
+    ids <- levels(cluster)
+    SeuratObject::Idents(sc) <- "cluster"
+    empty <- data.frame(cluster = character(), gene = character(), avg_log2FC = numeric(),
+                        pct.1 = numeric(), pct.2 = numeric(), p_val = numeric(), p_val_adj = numeric())
+    tab <- if (length(ids) >= 2L) {
+      Seurat::FindAllMarkers(sc, assay = "RNA", slot = "data", test.use = "wilcox", only.pos = TRUE,
+                             min.pct = 0.25, logfc.threshold = 0.25, return.thresh = 0.01,
+                             random.seed = 1L, densify = FALSE, verbose = FALSE)
+    }
+    checks <- list()
+    if (is.null(tab) || !nrow(tab)) {
+      tab <- empty
+    } else {
+      if (!all(names(empty) %in% names(tab))) fail("Seurat did not return the expected marker statistics.")
+      tab <- tab[, names(empty), drop = FALSE]
+      tab$cluster <- as.character(tab$cluster)
+      tab$gene <- as.character(tab$gene)
+      expected <- pmin(1, tab$p_val * nrow(expression))
+      if (!all(tab$cluster %in% ids) || !all(tab$gene %in% rownames(expression)) ||
+          anyDuplicated(tab[c("cluster", "gene")]) ||
+          any(!is.finite(tab$avg_log2FC) | tab$avg_log2FC < 0.25) ||
+          any(!is.finite(tab$p_val) | tab$p_val < 0 | tab$p_val >= 0.01) ||
+          !identical(as.numeric(tab$p_val_adj), as.numeric(expected))) {
+        fail("Marker IDs, fold changes or Bonferroni p-values do not match the normalized RNA analysis.")
+      }
+      keep <- rep(FALSE, nrow(tab))
+      for (rows in split(seq_len(nrow(tab)), tab$cluster)) {
+        in_cluster <- cluster == tab$cluster[rows[1L]]
+        detected <- expression[tab$gene[rows], , drop = FALSE] > 0
+        inside <- Matrix::rowSums(detected[, in_cluster, drop = FALSE])
+        overall <- Matrix::rowSums(detected)
+        pct1 <- inside / sum(in_cluster)
+        pct2 <- (overall - inside) / sum(!in_cluster)
+        if (!sc_same_values(round(pct1, 3L), tab$pct.1[rows]) || !sc_same_values(round(pct2, 3L), tab$pct.2[rows])) {
+          fail("Seurat marker detection fractions do not match the normalized RNA layer.")
+        }
+        # Seurat's min.pct prefilter also admits genes detected in 25% of the
+        # comparison cells. Apply the unrounded within-cluster requirement.
+        keep[rows] <- pct1 >= 0.25
+      }
+      tab <- tab[keep, , drop = FALSE]
+      tab <- tab[order(match(tab$cluster, ids), tab$p_val_adj, -tab$avg_log2FC, tab$gene, method = "radix"), , drop = FALSE]
+      rownames(tab) <- NULL
+    }
+    if (nrow(tab)) {
+      checks[[1L]] <- sc_check("pass", paste0("Marker detection fractions and Bonferroni p-values were checked against all ",
+                                            sc_number(nrow(expression)), " genes in the normalized RNA layer."))
+    }
+    top <- lapply(ids, function(id) {
+      genes <- utils::head(tab$gene[tab$cluster == id], 5L)
+      if (!length(genes)) {
+        n <- sum(cluster == id)
+        reason <- if (length(ids) == 1L) "there is no other cluster to compare it with."
+          else if (min(n, ncol(sc) - n) < 3L) "the Wilcoxon test needs at least three cells on each side."
+          else "no markers were returned with these filters."
+        checks[[length(checks) + 1L]] <<- sc_check("warning", paste0("Cluster ", id, ": ", reason))
+      }
+      list(cluster = id, genes = I(genes))
+    })
+    shown <- unique(unlist(lapply(top, function(x) utils::head(as.character(x$genes), 3L)), use.names = FALSE))
+    if (length(shown)) {
+      key <- SeuratObject::Key(sc[["RNA"]])
+      p <- Seurat::DotPlot(sc, features = paste0(key, shown), assay = "RNA",
+                            scale = FALSE, scale.min = 0, scale.max = 100) +
+        ggplot2::scale_x_discrete(labels = function(x) substring(x, nchar(key) + 1L)) +
+        ggplot2::scale_y_discrete(labels = function(x) paste("Cluster", x)) +
+        ggplot2::labs(title = "Top cluster marker genes", x = NULL, y = NULL) +
+        ggplot2::guides(colour = ggplot2::guide_colourbar(title = "Log of mean normalized expression"))
+      finish_plot(p, NULL, angled_x = TRUE)
+    }
+    output <- request$output
+    directory <- if (is.null(request$directory)) "results" else request$directory
+    if (is.null(output)) output <- file.path(directory, paste0(request$table, ".csv"))
+    sc_write_csv(tab, output)
+    leaders <- vapply(top, function(x) paste0("Cluster ", x$cluster, ": ",
+                                               if (length(x$genes)) x$genes[1L] else "none"), character(1))
+    presto <- length(ids) >= 2L && requireNamespace("presto", quietly = TRUE)
+    methods <- paste(c(
+      paste0("Markers used the normalized RNA data layer in ", basename(request$input), "."),
+      if (length(ids) >= 2L) paste0("FindAllMarkers compared each cluster with all other cells using the Wilcoxon rank-sum test",
+                                   if (presto) " with presto", ".")
+      else "No test was possible because only one cluster was present.",
+      "Markers were screened at raw p < 0.01, log2 fold change at least 0.25 and detection in at least 25% of the cluster's cells.",
+      paste0("Seurat's Bonferroni adjustment used all ", nrow(expression), " RNA genes per comparison, not only exported genes. ",
+             "Markers were ranked by adjusted p-value, then larger log2 fold change."),
+      "Markers describe clusters formed from the same data. Cells are not independent biological replicates; this is not evidence of differences between conditions or independent validation of the clusters.",
+      sc_versions(c(packages, if (presto) "presto"))), collapse = " ")
+    assign("sc", sc, envir = .GlobalEnv)
+    list(sentence = paste0(sc_number(nrow(tab)), " exploratory markers from ", basename(request$input), ". ",
+                           paste(leaders, collapse = "; "), ". These describe clusters, not differences between conditions."),
+         table = describe_table(request$table, tab),
+         facts = list(top = I(top), checks = I(checks), methods = methods))
+  }
+
+  sc_names <- function(request) {
+    packages <- sc_packages(c("Matrix", "ggplot2", "ggsci"))
+    sc <- sc_clustered(request$input)
+    expression <- sc_expression(sc)
+    cluster <- sc[[]]$cluster
+    ids <- levels(cluster)
+    given <- vapply(request$names, `[[`, character(1), "cluster")
+    unknown <- setdiff(given, ids)
+    missing <- setdiff(ids, given)
+    duplicates <- unique(given[duplicated(given)])
+    problems <- c(if (length(unknown)) paste("Unknown cluster:", paste(sQuote(unknown), collapse = ", ")),
+                  if (length(missing)) paste("Missing cluster:", paste(missing, collapse = ", ")),
+                  if (length(duplicates)) paste("Cluster named more than once:", paste(duplicates, collapse = ", ")))
+    if (length(problems)) fail(paste0(paste(problems, collapse = "; "), "."))
+    chosen <- request$names[match(ids, given)]
+    names <- trimws(vapply(chosen, `[[`, character(1), "name"))
+    names[!nzchar(names)] <- "Unknown"
+    markers <- lapply(chosen, function(x) unique(strings(x$markers)))
+    evidence <- vapply(seq_along(ids), function(i) {
+      genes <- markers[[i]]
+      prefix <- paste0("Cluster ", ids[i], ": ", names[i], ".")
+      if (!length(genes)) return(paste(prefix, "No supporting markers were recorded."))
+      missing <- setdiff(genes, rownames(expression))
+      if (length(missing)) fail(paste0("Cluster ", ids[i], " has markers not found in RNA: ", paste(missing, collapse = ", "), "."))
+      values <- expression[genes, cluster == ids[i], drop = FALSE]
+      pct <- 100 * Matrix::rowSums(values > 0) / ncol(values)
+      average <- Matrix::rowMeans(values)
+      paste0(prefix, " Recorded markers: ",
+             paste(sprintf("%s (%.1f%% of cells; mean log-normalized expression %.3g)", genes, pct, average),
+                   collapse = ", "), ".")
+    }, character(1))
+    summary <- data.frame(cluster = ids, name = names, cells = tabulate(cluster, nbins = length(ids)),
+                          markers = vapply(markers, paste, character(1), collapse = "; "))
+    sc[["cell_type"]] <- factor(summary$name[cluster], levels = unique(summary$name))
+    if (!identical(as.character(sc[[]]$cell_type), summary$name[cluster]) || sum(summary$cells) != ncol(sc)) {
+      fail("Cluster names did not align with the cells in the saved clustering.")
+    }
+    directory <- if (is.null(request$directory)) "results" else request$directory
+    sc_umap(sc_embedding(sc, "umap", 2L), sc[[]]$cell_type, "UMAP by named cluster", "Cell type",
+            list(cluster = cluster, levels = ids, name = summary$name))
+    sc_save(sc, request$output)
+    sc_write_csv(summary, file.path(directory, "sc_cluster_names.csv"))
+    assign("sc", sc, envir = .GlobalEnv)
+    unnamed <- sum(summary$name == "Unknown")
+    list(sentence = paste0("Named ", sc_number(length(ids) - unnamed), " of ", sc_number(length(ids)), " clusters from ",
+                           basename(request$input), if (unnamed) paste0("; ", unnamed, " left Unknown"),
+                           ". Saved ", basename(request$output), " and sc_cluster_names.csv."),
+         facts = list(methods = paste(c(
+           "Clusters were named by the user from their marker genes. Empty labels were saved as Unknown.",
+           evidence,
+           "Marker summaries were recalculated from normalized RNA for the named cluster. Names are user interpretations; tissue references, conflicting evidence and biological validity were not independently reviewed.",
+           sc_versions(packages)), collapse = " ")))
+  }
+
   workbook_names <- function(nms) {
     used <- character()
     for (i in seq_along(nms)) {
@@ -1554,6 +2318,11 @@ sandhill_quick <- local({
     }
     if (request$action == "differential") return(differential(request))
     if (request$action == "quality") return(quality_checks(request))
+    if (request$action == "sc_read") return(sc_read(request))
+    if (request$action == "sc_quality") return(sc_quality(request))
+    if (request$action == "sc_cluster") return(sc_cluster(request))
+    if (request$action == "sc_markers") return(sc_markers(request))
+    if (request$action == "sc_names") return(sc_names(request))
     if (request$action == "enrich") return(enrich(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)

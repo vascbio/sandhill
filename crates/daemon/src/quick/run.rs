@@ -10,12 +10,14 @@ use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     GeneIds, GuidedCheck, GuidedOutcome, Known, QuickColumn, QuickComparison, QuickDeBatch,
     QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
-    QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues, hex,
+    QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues, ScSample,
+    hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
+use super::cell_ranger;
 use super::folder::inside;
 
 /// The templates (`assets/quick/quick.R`).
@@ -60,8 +62,9 @@ pub fn define_code() -> String {
         r#"if (!identical(get0(".sandhill_quick_digest", envir = globalenv(), inherits = FALSE), "{digest}")) {{
   assign(".sandhill_quick", local({{
     eval(parse(text = {script}))
-    function(json, token) {{
+    function(json, token, directory = NULL) {{
       request <- jsonlite::fromJSON(json, simplifyVector = FALSE)
+      if (!is.null(directory)) request$directory <- directory
       result <- sandhill_quick(request)
       text <- as.character(jsonlite::toJSON(result, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
       cat("\nSANDHILL_QUICK_", token, ":", text, "\n", sep = "")
@@ -293,12 +296,215 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 settings,
             }
         }
+        QuickRequest::ScRead { samples } => QuickRequest::ScRead {
+            samples: sc_samples(&folder.canonicalize()?, samples)?,
+        },
+        QuickRequest::ScQuality {
+            samples,
+            cutoffs,
+            output,
+        } => {
+            if [
+                Some(cutoffs.mads),
+                cutoffs.min_genes,
+                cutoffs.min_counts,
+                cutoffs.max_mito,
+            ]
+            .into_iter()
+            .flatten()
+            .any(|n| !n.is_finite() || n < 0.)
+                || cutoffs.max_mito.is_some_and(|n| n > 100.)
+            {
+                bail!(
+                    "Choose non-negative quality cutoffs and a mitochondrial cutoff of at most 100%."
+                );
+            }
+            let root = folder.canonicalize()?;
+            QuickRequest::ScQuality {
+                samples: sc_samples(&root, samples)?,
+                cutoffs: *cutoffs,
+                output: sc_path(sc_write_at(&root, output, "rds")?)?,
+            }
+        }
+        QuickRequest::ScCluster {
+            input,
+            settings,
+            output,
+        } => {
+            if !(1..=50).contains(&settings.dims) {
+                bail!("Choose between 1 and 50 PCA dimensions.");
+            }
+            if !settings.resolution.is_finite() || settings.resolution < 0. {
+                bail!("Choose a non-negative clustering resolution.");
+            }
+            let (input, output) = sc_rds_pair(&folder.canonicalize()?, input, output)?;
+            QuickRequest::ScCluster {
+                input,
+                settings: *settings,
+                output,
+            }
+        }
+        QuickRequest::ScMarkers { input, table } => {
+            if !r_name(table)
+                || table.eq_ignore_ascii_case("sc_cluster_names")
+                || matches!(
+                    table.as_str(),
+                    "sc" | "if"
+                        | "else"
+                        | "repeat"
+                        | "while"
+                        | "function"
+                        | "for"
+                        | "in"
+                        | "next"
+                        | "break"
+                        | "TRUE"
+                        | "FALSE"
+                        | "NULL"
+                        | "Inf"
+                        | "NaN"
+                        | "NA"
+                        | "NA_integer_"
+                        | "NA_real_"
+                        | "NA_complex_"
+                        | "NA_character_"
+                )
+            {
+                bail!("Choose a different R table name for the marker genes.");
+            }
+            let root = folder.canonicalize()?;
+            sc_write_at(&root, &format!("results/{table}.csv"), "csv")?;
+            QuickRequest::ScMarkers {
+                input: sc_path(sc_rds(&root, input)?)?,
+                table: table.clone(),
+            }
+        }
+        QuickRequest::ScNames {
+            input,
+            names,
+            output,
+        } => {
+            let root = folder.canonicalize()?;
+            sc_write_at(&root, "results/sc_cluster_names.csv", "csv")?;
+            let (input, output) = sc_rds_pair(&root, input, output)?;
+            QuickRequest::ScNames {
+                input,
+                names: names.clone(),
+                output,
+            }
+        }
     })
 }
 
+fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
+    if samples.is_empty() {
+        bail!("Choose at least one filtered Cell Ranger matrix.");
+    }
+    let mut names = std::collections::HashSet::with_capacity(samples.len());
+    samples
+        .iter()
+        .map(|sample| {
+            if sample.name.trim().is_empty() || !names.insert(&sample.name) {
+                bail!("Each single-cell sample needs a different name.");
+            }
+            cell_ranger::reject_raw(Path::new(&sample.path))?;
+            let path = inside(root, sc_relative(root, &sample.path)?)?;
+            let at = sc_read_at(root, &path)?;
+            cell_ranger::reject_raw(&at)?;
+            if !cell_ranger::is_h5(&path) {
+                let files = cell_ranger::matrix_files(&at).with_context(|| {
+                    format!(
+                        "{} isn't a filtered Cell Ranger .h5 file or matrix folder.",
+                        sample.path
+                    )
+                })?;
+                for file in files {
+                    let entry = sc_read_at(root, &at.join(file))?;
+                    cell_ranger::reject_raw(&entry)?;
+                }
+            }
+            Ok(ScSample {
+                path: sc_path(path)?,
+                name: sample.name.clone(),
+                condition: sample.condition.clone(),
+            })
+        })
+        .collect()
+}
+
+fn sc_relative<'a>(root: &Path, file: &'a str) -> Result<&'a str> {
+    let path = Path::new(file);
+    if path.is_relative() {
+        return Ok(file);
+    }
+    path.strip_prefix(root)
+        .ok()
+        .and_then(Path::to_str)
+        .with_context(|| format!("{file} isn't inside the analysis folder."))
+}
+
+fn sc_read_at(root: &Path, path: &Path) -> Result<PathBuf> {
+    let at = path.canonicalize().with_context(|| {
+        format!(
+            "{} couldn't be found in the analysis folder.",
+            path.display()
+        )
+    })?;
+    if !at.starts_with(root) {
+        bail!("{} isn't inside the analysis folder.", path.display());
+    }
+    Ok(at)
+}
+
+fn sc_rds(root: &Path, input: &str) -> Result<PathBuf> {
+    let at = sc_read_at(root, &inside(root, sc_relative(root, input)?)?)?;
+    if Path::new(input).extension().is_none_or(|ext| ext != "rds") || !at.is_file() {
+        bail!("{input} isn't a saved single-cell .rds file.");
+    }
+    Ok(at)
+}
+
+fn sc_write_at(root: &Path, file: &str, extension: &str) -> Result<PathBuf> {
+    let results = root.join("results");
+    let at = inside(root, sc_relative(root, file)?)?;
+    let valid_parent = || {
+        at.parent()
+            .and_then(|p| p.canonicalize().ok())
+            .is_some_and(|parent| parent.is_dir() && parent.starts_with(&results))
+    };
+    if !at.starts_with(&results)
+        || at.extension().is_none_or(|ext| ext != extension)
+        || !fs::symlink_metadata(&results).is_ok_and(|m| m.is_dir())
+        || !valid_parent()
+        || !match fs::symlink_metadata(&at) {
+            Ok(info) => info.is_file(),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        }
+    {
+        bail!("Choose a .{extension} file in the analysis's results folder.");
+    }
+    Ok(at)
+}
+
+fn sc_path(path: PathBuf) -> Result<String> {
+    path.into_os_string()
+        .into_string()
+        .ok()
+        .context("a file name in the analysis folder can't be read")
+}
+
+fn sc_rds_pair(root: &Path, input: &str, output: &str) -> Result<(String, String)> {
+    let input = sc_rds(root, input)?;
+    let output = sc_write_at(root, output, "rds")?;
+    if fs::canonicalize(&output).is_ok_and(|path| path == input) {
+        bail!("Choose a different .rds file for this step's result.");
+    }
+    Ok((sc_path(input)?, sc_path(output)?))
+}
+
 /// `request` as `steps.R` and the guided record keep it, so they run
-/// wherever the folder goes: a GMT file from outside the folder by its copy
-/// in `data/`, one inside by its path there.
+/// wherever the folder goes: absolute single-cell paths inside the folder
+/// become relative, and a GMT file from outside is used by its copy in `data/`.
 pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     let mut request = request.clone();
     if let QuickRequest::Enrich { settings, .. } = &mut request
@@ -308,6 +514,33 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
     {
         let (_, relative) = project_gmt(folder, gmt, false)?;
         settings.choices.gmt = Some(relative);
+    }
+    let relative = |file: &mut String| -> Result<()> {
+        if Path::new(file).is_absolute() {
+            *file = sc_relative(folder, file)?.to_owned();
+        }
+        Ok(())
+    };
+    let relative_samples = |samples: &mut [ScSample]| -> Result<()> {
+        samples
+            .iter_mut()
+            .try_for_each(|sample| relative(&mut sample.path))
+    };
+    match &mut request {
+        QuickRequest::ScRead { samples } => relative_samples(samples)?,
+        QuickRequest::ScQuality {
+            samples, output, ..
+        } => {
+            relative_samples(samples)?;
+            relative(output)?;
+        }
+        QuickRequest::ScCluster { input, output, .. }
+        | QuickRequest::ScNames { input, output, .. } => {
+            relative(input)?;
+            relative(output)?;
+        }
+        QuickRequest::ScMarkers { input, .. } => relative(input)?,
+        _ => {}
     }
     Ok(request)
 }
@@ -374,10 +607,19 @@ fn r_name(name: &str) -> bool {
 }
 
 /// The line a run shows: `.sandhill_quick('{"action":…}', 'token')`.
-pub fn visible_code(request: &QuickRequest, token: &str) -> Result<String> {
+pub fn visible_code(request: &QuickRequest, token: &str, folder: &Path) -> Result<String> {
     let json = serde_json::to_string(request)?;
+    let directory = match request {
+        QuickRequest::ScMarkers { .. } | QuickRequest::ScNames { .. } => {
+            format!(
+                ", directory = {}",
+                r_string(&folder.join("results").to_string_lossy())
+            )
+        }
+        _ => String::new(),
+    };
     Ok(format!(
-        ".sandhill_quick({}, {})",
+        ".sandhill_quick({}, {}{directory})",
         r_single(&json),
         r_single(token)
     ))
@@ -424,9 +666,12 @@ struct DeTable {
 
 /// The run's result, from the template's reply to `request` (as the app
 /// sent it, with names relative to the session folder).
-pub fn result(request: &QuickRequest, reply: Value) -> Result<QuickResult> {
+pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
     let mut result = QuickResult {
-        facts: reply.get("facts").cloned().unwrap_or(Value::Null),
+        facts: reply
+            .get_mut("facts")
+            .map(Value::take)
+            .unwrap_or(Value::Null),
         output: reply
             .get("output")
             .and_then(Value::as_str)
@@ -591,8 +836,35 @@ pub fn result(request: &QuickRequest, reply: Value) -> Result<QuickResult> {
                 enrich_sentence(&result.facts)
             };
         }
+        QuickRequest::ScMarkers { table, .. } => {
+            let raw: RawTable = serde_json::from_value(reply["table"].take())
+                .context("the marker table can't be read")?;
+            if raw.name != *table {
+                bail!("The template returned an unexpected marker table.");
+            }
+            let mut markers = raw.recognized(format!("results/{table}.csv"), None);
+            // One row per cluster and gene, not a comparison of conditions.
+            markers.recognition.kind = QuickTableKind::Unknown;
+            result.table = Some(markers);
+            result.sentence = sc_sentence(&reply)?;
+        }
+        QuickRequest::ScRead { .. }
+        | QuickRequest::ScQuality { .. }
+        | QuickRequest::ScCluster { .. }
+        | QuickRequest::ScNames { .. } => {
+            result.sentence = sc_sentence(&reply)?;
+        }
     }
     Ok(result)
+}
+
+fn sc_sentence(reply: &Value) -> Result<Option<String>> {
+    Ok(Some(
+        reply["sentence"]
+            .as_str()
+            .context("the single-cell summary is missing")?
+            .to_owned(),
+    ))
 }
 
 /// "15,890 of 16,525 genes got a symbol; 635 have none and keep their
@@ -709,6 +981,7 @@ pub fn record_step(folder: &Path, request: &QuickRequest) -> Result<()> {
             | QuickRequest::Factors { .. }
             | QuickRequest::DeCoefficients { .. }
             | QuickRequest::Quality { .. }
+            | QuickRequest::ScRead { .. }
     ) {
         return Ok(());
     }
@@ -956,7 +1229,7 @@ mod tests {
             sheet: None,
             name: "de_results".into(),
         };
-        let line = visible_code(&request, "abc").unwrap();
+        let line = visible_code(&request, "abc", Path::new("/tmp")).unwrap();
         assert_eq!(
             line,
             r#".sandhill_quick('{"action":"load","file":"/tmp/it\'s.csv","name":"de_results"}', 'abc')"#
@@ -975,6 +1248,103 @@ mod tests {
         assert_eq!(resolved, load("/tmp/session/de.csv", "de"));
         assert!(resolve(folder, &load("../x.csv", "de")).is_err());
         assert!(resolve(folder, &load("de.csv", "system('rm')")).is_err());
+    }
+
+    #[test]
+    fn single_cell_uses_local_matrices_and_only_writes_under_results() {
+        use std::os::unix::fs::symlink;
+
+        let temp = tempfile::tempdir().unwrap();
+        let project = temp.path().join("Project");
+        let outside = temp.path().join("Elsewhere");
+        fs::create_dir_all(project.join("results")).unwrap();
+        fs::create_dir_all(project.join("data/matrix")).unwrap();
+        fs::create_dir(&outside).unwrap();
+        for name in [
+            "results/filtered.rds",
+            "data/matrix/barcodes.tsv",
+            "data/matrix/features.tsv",
+        ] {
+            fs::write(project.join(name), "fixture").unwrap();
+        }
+        fs::write(outside.join("matrix.mtx"), "outside").unwrap();
+        symlink(
+            outside.join("matrix.mtx"),
+            project.join("data/matrix/matrix.mtx"),
+        )
+        .unwrap();
+        symlink(&outside, project.join("results/escape")).unwrap();
+        let quality = |output: &str| QuickRequest::ScQuality {
+            samples: vec![ScSample {
+                name: "animal_1".into(),
+                path: "data/matrix".into(),
+                condition: None,
+            }],
+            cutoffs: Default::default(),
+            output: output.into(),
+        };
+        assert!(resolve(&project, &quality("results/filtered.rds")).is_err());
+        fs::remove_file(project.join("data/matrix/matrix.mtx")).unwrap();
+        fs::write(project.join("data/matrix/matrix.mtx"), "fixture").unwrap();
+        for output in [
+            "filtered.rds",
+            "results/filtered.csv",
+            "results/escape/out.rds",
+        ] {
+            assert!(resolve(&project, &quality(output)).is_err(), "{output}");
+        }
+        assert!(resolve(&project, &quality("results/filtered.rds")).is_ok());
+        let cluster = |output: &str| QuickRequest::ScCluster {
+            input: "results/filtered.rds".into(),
+            settings: Default::default(),
+            output: output.into(),
+        };
+        assert!(resolve(&project, &cluster("results/filtered.rds")).is_err());
+        assert!(resolve(&project, &cluster("results/clustered.rds")).is_ok());
+        let markers = |table: &str| QuickRequest::ScMarkers {
+            input: "results/filtered.rds".into(),
+            table: table.into(),
+        };
+        for table in ["../markers", "sc", "SC_CLUSTER_NAMES", "if"] {
+            assert!(resolve(&project, &markers(table)).is_err(), "{table}");
+        }
+        let resolved = resolve(&project, &markers("markers")).unwrap();
+        let live = visible_code(&resolved, "r1", &project).unwrap();
+        assert!(live.contains("directory = "), "{live}");
+        assert!(
+            !recorded_line(&markers("markers"))
+                .unwrap()
+                .contains(&*project.to_string_lossy())
+        );
+    }
+
+    #[test]
+    fn single_cell_results_keep_the_sentence_facts_and_table() {
+        let request = QuickRequest::ScMarkers {
+            input: "results/sc_clustered.rds".into(),
+            table: "markers".into(),
+        };
+        let facts = json!({"top": [{"cluster": "1", "genes": ["A", "B"]}]});
+        let sentence = "2 markers: Cluster 1, A. These markers describe clusters, not differences between conditions.";
+        let result = result(
+            &request,
+            json!({
+                "sentence": sentence, "facts": facts,
+                "table": {"name": "markers", "rows": 2, "columns": []}
+            }),
+        )
+        .unwrap();
+        assert_eq!(result.sentence.as_deref(), Some(sentence));
+        assert_eq!(result.facts, facts);
+        let table = result.table.unwrap();
+        assert_eq!(table.file, "results/markers.csv");
+        assert_eq!(table.rows, 2);
+        let dir = tempfile::tempdir().unwrap();
+        record_step(dir.path(), &QuickRequest::ScRead { samples: vec![] }).unwrap();
+        assert!(!dir.path().join("steps.R").exists());
+        record_step(dir.path(), &request).unwrap();
+        let steps = fs::read_to_string(dir.path().join("steps.R")).unwrap();
+        assert!(steps.contains(&recorded_line(&request).unwrap()));
     }
 
     #[test]

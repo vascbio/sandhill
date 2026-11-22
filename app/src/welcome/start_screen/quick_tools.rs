@@ -34,6 +34,8 @@ enum PackageRow {
     Enrichment,
     /// One package of the other enrichment choices.
     MoreEnrichment(String),
+    SingleCell,
+    MoreSingleCell(String),
     Card,
     Retry(Section),
 }
@@ -48,6 +50,14 @@ fn more_enrichment_purpose(name: &str) -> &'static str {
         "geneset" => "for KEGG, Reactome and WikiPathways, and GO for GSEA",
         "msigdbr" => "for transcription factor targets (GTRD)",
         _ => "for other enrichment choices",
+    }
+}
+
+fn more_single_cell_purpose(name: &str) -> &'static str {
+    match name {
+        "hdf5r" => "for .h5 matrices",
+        "harmony" => "to correct for sample differences",
+        _ => "for other single-cell choices",
     }
 }
 
@@ -428,6 +438,16 @@ impl AppWindow {
                 QuickTool::MoreEnrichment,
                 format!("Find Enriched Pathways {}", more_enrichment_purpose(name)),
             ),
+            PackageRow::SingleCell => {
+                (QuickTool::SingleCell, "Single-cell analyses need it".into())
+            }
+            PackageRow::MoreSingleCell(name) => (
+                QuickTool::MoreSingleCell,
+                format!(
+                    "Single-cell analyses use it {}",
+                    more_single_cell_purpose(name)
+                ),
+            ),
             PackageRow::Card | PackageRow::Retry(_) => return,
         };
         let packages = found
@@ -439,6 +459,7 @@ impl AppWindow {
                     && match &row {
                         PackageRow::Symbols(name) => p.name == *name || p.name == "AnnotationDbi",
                         PackageRow::MoreEnrichment(name) => p.name == *name,
+                        PackageRow::MoreSingleCell(name) => p.name == *name,
                         _ => true,
                     }
             })
@@ -1821,6 +1842,8 @@ impl AppWindow {
             PackageRow::Symbols(name) => format!("quick-symbols-{name}").into(),
             PackageRow::Enrichment => "quick-install-enrichment".into(),
             PackageRow::MoreEnrichment(name) => format!("quick-more-enrichment-{name}").into(),
+            PackageRow::SingleCell => "quick-install-single-cell".into(),
+            PackageRow::MoreSingleCell(name) => format!("quick-more-single-cell-{name}").into(),
             PackageRow::Card | PackageRow::Retry(_) => unreachable!(),
         };
         if let Some(panel) = self.quick_package_panel(&at, p, cx) {
@@ -2078,6 +2101,14 @@ impl AppWindow {
                     ),
                     p.muted,
                 ),
+                None if pkg.tool == QuickTool::SingleCell => (
+                    "not installed: single-cell analyses need it".to_string(),
+                    p.muted,
+                ),
+                None if pkg.tool == QuickTool::MoreSingleCell => (
+                    format!("not installed: {}", more_single_cell_purpose(&pkg.name)),
+                    p.muted,
+                ),
                 None => ("not installed, needed later".to_string(), p.muted),
                 Some(_) if pkg.by_sandhill => ("installed by Sandhill".into(), p.muted),
                 Some(_) => ("yours".into(), p.muted),
@@ -2171,6 +2202,7 @@ impl AppWindow {
         };
         let differential = of_tool(QuickTool::Differential, true);
         let enrichment = of_tool(QuickTool::Enrichment, true);
+        let single_cell = of_tool(QuickTool::SingleCell, true);
         v_flex()
             .child(head)
             .child(
@@ -2240,6 +2272,66 @@ impl AppWindow {
                 }
             })
             .children(more_enrichment)
+            .child({
+                let detail = if single_cell.is_empty() {
+                    format!(
+                        "Installed: {}.",
+                        of_tool(QuickTool::SingleCell, false).join(", ")
+                    )
+                } else {
+                    format!(
+                        "Single-cell analyses need it. Missing: {}.",
+                        single_cell.join(", ")
+                    )
+                };
+                let row = look::settings_row(
+                    "For single-cell RNA-seq",
+                    Some(look::settings_detail(detail, p)),
+                );
+                if single_cell.is_empty() {
+                    row.into_any_element()
+                } else {
+                    self.quick_package_offer(
+                        row,
+                        PackageRow::SingleCell,
+                        "Install Missing Packages…",
+                        busy,
+                        p,
+                        cx,
+                    )
+                }
+            })
+            .children(
+                readiness
+                    .packages
+                    .iter()
+                    .filter(|pkg| pkg.tool == QuickTool::MoreSingleCell)
+                    .map(|pkg| {
+                        let row = look::settings_row(
+                            format!("{} {}", pkg.name, more_single_cell_purpose(&pkg.name)),
+                            Some(look::settings_detail(
+                                if pkg.version.is_some() {
+                                    "Installed."
+                                } else {
+                                    "Install it only when you need it."
+                                },
+                                p,
+                            )),
+                        );
+                        if pkg.version.is_some() {
+                            row.into_any_element()
+                        } else {
+                            self.quick_package_offer(
+                                row,
+                                PackageRow::MoreSingleCell(pkg.name.clone()),
+                                "Install…",
+                                busy,
+                                p,
+                                cx,
+                            )
+                        }
+                    }),
+            )
             .into_any_element()
     }
 

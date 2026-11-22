@@ -202,10 +202,23 @@ impl Agents {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.ask(text, vec![cell], window, cx);
+    }
+
+    pub(crate) fn ask_about_analysis(
+        &mut self,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask(text, Vec::new(), window, cx);
+    }
+
+    fn ask(&mut self, text: String, refs: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
         if self.show != Show::New && self.current().is_none() {
             self.show = Show::New;
         }
-        self.say(text, vec![cell], window, cx);
+        self.say(text, refs, window, cx);
         cx.notify();
     }
 

@@ -1,0 +1,225 @@
+//! The filtered gene expression files that may be brought into a guided project.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use sandhill_proto::{GuidedInput, GuidedInputRole, hex};
+use sha2::{Digest, Sha256};
+
+const FILTERED: &str = "filtered_feature_bc_matrix";
+const FILTERED_H5: &str = "filtered_feature_bc_matrix.h5";
+const RAW: &str = "This is the raw matrix, with empty droplets. Choose filtered_feature_bc_matrix.";
+
+fn raw_name(name: &str) -> bool {
+    [
+        "raw_feature_bc_matrix",
+        "raw_feature_bc_matrix.h5",
+        "raw_gene_bc_matrices",
+    ]
+    .iter()
+    .any(|raw| name.eq_ignore_ascii_case(raw))
+}
+
+pub(super) fn reject_raw(path: &Path) -> Result<()> {
+    if path.iter().filter_map(|part| part.to_str()).any(raw_name) {
+        bail!("{RAW}");
+    }
+    Ok(())
+}
+
+pub(super) fn is_h5(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
+        && path.is_file()
+}
+
+/// The three filenames, in name order, with the same preference as the R reader.
+pub(super) fn matrix_files(dir: &Path) -> Option<[&'static str; 3]> {
+    let find = |names: &[&'static str]| names.iter().copied().find(|name| dir.join(name).is_file());
+    let mut files = [
+        find(&["barcodes.tsv", "barcodes.tsv.gz"])?,
+        find(&["features.tsv", "features.tsv.gz", "genes.tsv"])?,
+        find(&["matrix.mtx", "matrix.mtx.gz"])?,
+    ];
+    files.sort_unstable();
+    Some(files)
+}
+
+pub(super) struct Matrix {
+    path: PathBuf,
+    files: Option<[&'static str; 3]>,
+}
+
+impl Matrix {
+    pub(super) fn resolve(input: &str) -> Result<Self> {
+        let choose = || {
+            format!(
+                "Choose a filtered Cell Ranger .h5 file, matrix folder, outs folder or run folder. {input} isn't one."
+            )
+        };
+        let path = Path::new(input);
+        if !path.is_absolute() {
+            bail!("{} isn't a full path. {}", path.display(), choose());
+        }
+        reject_raw(path)?;
+        reject_raw(&path.canonicalize().with_context(choose)?)?;
+        let (path, files) = if is_h5(path) {
+            (path.to_path_buf(), None)
+        } else {
+            let outs = if path.file_name().is_some_and(|name| name == "outs") {
+                Some(path.to_path_buf())
+            } else if path.join("outs").is_dir() {
+                Some(path.join("outs"))
+            } else {
+                None
+            };
+            if let Some(outs) = outs {
+                let h5 = outs.join(FILTERED_H5);
+                let folder = outs.join(FILTERED);
+                if is_h5(&h5) {
+                    (h5, None)
+                } else if let Some(files) = matrix_files(&folder) {
+                    (folder, Some(files))
+                } else {
+                    reject_unfiltered_folder(&outs)?;
+                    bail!("{}", choose());
+                }
+            } else if let Some(files) = matrix_files(path) {
+                (path.to_path_buf(), Some(files))
+            } else if path.is_dir() {
+                reject_unfiltered_folder(path)?;
+                let mut matrix = None;
+                for entry in fs::read_dir(path)? {
+                    let entry = entry?.path();
+                    if let Some(files) = matrix_files(&entry) {
+                        if matrix.is_some() {
+                            bail!(
+                                "{} has more than one matrix folder. Choose the filtered matrix for one genome.",
+                                path.display()
+                            );
+                        }
+                        matrix = Some((entry, Some(files)));
+                    }
+                }
+                matrix.with_context(choose)?
+            } else {
+                bail!("{}", choose());
+            }
+        };
+        reject_raw(&path.canonicalize()?)?;
+        if let Some(files) = files {
+            for name in files {
+                reject_raw(&path.join(name).canonicalize()?)?;
+            }
+        }
+        Ok(Self { path, files })
+    }
+
+    pub(super) fn sample_name(&self) -> String {
+        let dirs = if self.files.is_some() {
+            self.path.as_path()
+        } else {
+            self.path.parent().unwrap_or(&self.path)
+        };
+        let run = dirs
+            .ancestors()
+            .find(|path| path.file_name().is_some_and(|name| name == "outs"))
+            .and_then(Path::parent)
+            .and_then(Path::file_name);
+        let name = run.or_else(|| {
+            dirs.ancestors().find_map(|dir| {
+                let name = dir.file_name()?;
+                let generic = matches!(
+                    name.to_str(),
+                    Some("outs" | FILTERED | "filtered_gene_bc_matrices")
+                ) || name.to_str().is_some_and(genome_name);
+                (!(generic || dir == dirs && self.only_matrix_in(dir))).then_some(name)
+            })
+        });
+        let safe: String = name
+            .unwrap_or_default()
+            .to_string_lossy()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let safe = safe.trim_start_matches('.');
+        if safe.is_empty() { "sample" } else { safe }.to_owned()
+    }
+
+    fn only_matrix_in(&self, dir: &Path) -> bool {
+        fs::read_dir(dir).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|entry| match &self.files {
+                    Some(files) => files.iter().any(|name| entry.file_name() == *name),
+                    None => entry.path() == self.path,
+                })
+            })
+        })
+    }
+
+    pub(super) fn copy_to(self, data: &Path, sample: String) -> Result<GuidedInput> {
+        let dir = data.join(&sample);
+        fs::create_dir(&dir)?;
+        let mut hash = Sha256::new();
+        let basename = if let Some(files) = self.files {
+            let matrix = dir.join(FILTERED);
+            fs::create_dir(&matrix)?;
+            for name in files {
+                let dest = matrix.join(name);
+                copy(&self.path.join(name), &dest)?;
+                hash.update(name.as_bytes());
+                super::hash_file(&mut hash, &dest)?;
+            }
+            FILTERED
+        } else {
+            let dest = dir.join(FILTERED_H5);
+            copy(&self.path, &dest)?;
+            super::hash_file(&mut hash, &dest)?;
+            FILTERED_H5
+        };
+        Ok(GuidedInput {
+            role: GuidedInputRole::CellRanger,
+            file: format!("data/{sample}/{basename}"),
+            sha256: hex(&hash.finalize()),
+            source: self.path.to_string_lossy().into_owned(),
+            sample: Some(sample),
+        })
+    }
+}
+
+fn reject_unfiltered_folder(dir: &Path) -> Result<()> {
+    for entry in fs::read_dir(dir)? {
+        if entry?.file_name().to_str().is_some_and(raw_name) {
+            bail!("{RAW}");
+        }
+    }
+    Ok(())
+}
+
+fn genome_name(name: &str) -> bool {
+    [
+        "hg", "grch", "mm", "grcm", "rn", "danrer", "dm", "ce", "saccer",
+    ]
+    .iter()
+    .any(|prefix| {
+        name.get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+            && name
+                .as_bytes()
+                .get(prefix.len())
+                .is_some_and(u8::is_ascii_digit)
+    })
+}
+
+fn copy(source: &Path, dest: &Path) -> Result<()> {
+    fs::copy(source, dest)
+        .with_context(|| format!("cannot copy {} into the analysis", source.display()))?;
+    Ok(())
+}

@@ -140,8 +140,23 @@ differs, this wins.
   Which layout, the open panes and the column widths are this Mac's, per
   project. Ordinary projects have no Guide tab. Start an Analysis asks
   "What do you have?" (data from my own experiment, a table someone gave
-  me, a project folder); bulk RNA-seq from a count table comes first,
-  then single-cell RNA-seq with Seurat from Cell Ranger output.
+  me, a project folder); bulk RNA-seq from a count table, and single-cell
+  RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
+  FASTQ). A single-cell analysis takes one Cell Ranger output per sample
+  (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
+  folder or its `.h5`), copies only the filtered matrix into
+  `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
+  sample after the folder Cell Ranger wrote. Its steps: Your samples
+  (cells, genes, raw counts, organism from MT-/mt- names, conditions),
+  Quality check (cutoffs worked out per sample, 3 median absolute
+  deviations, changeable; doublets not checked is always said), Clusters
+  (30 PCA dimensions, resolution 0.5, optional Correct for Sample
+  Differences with Harmony; clusters counted from 1), Marker genes
+  (exploratory, never evidence of a condition's effect), Name the
+  clusters (the user's names, "Unknown" allowed; an AI suggestion names
+  at least two of the cluster's top markers and takes a click), Report.
+  Each step reads the files the step before saved (`results/*.rds`),
+  never the session's objects, and the plots take the bulk look.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or

@@ -4,7 +4,7 @@
 
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{
-    GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest,
+    GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest,
 };
 
 use super::*;
@@ -14,8 +14,13 @@ use crate::quick::guided::{
 use crate::quick::pathways::enrich_runs;
 
 /// What a step is for, on its line before it runs.
-fn purpose(id: GuidedStepId) -> &'static str {
+fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Samples if single_cell => "cells, genes and conditions",
+        GuidedStepId::Quality if single_cell => "which cells to keep",
+        GuidedStepId::Clusters => "which cells are alike",
+        GuidedStepId::Markers => "the genes that stand out in each cluster",
+        GuidedStepId::Names => "what each cluster may be",
         GuidedStepId::Samples => "which group each sample is in",
         GuidedStepId::Quality => "how alike the samples are",
         GuidedStepId::Changed => "the genes that differ between groups",
@@ -25,8 +30,23 @@ fn purpose(id: GuidedStepId) -> &'static str {
 }
 
 /// What the open step explains first.
-fn explanation(id: GuidedStepId) -> &'static str {
+fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Samples if single_cell => {
+            "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
+        }
+        GuidedStepId::Quality if single_cell => {
+            "Check genes, counts and mitochondrial RNA per cell. Very low counts or high mitochondrial RNA can be signs of poor quality."
+        }
+        GuidedStepId::Clusters => {
+            "Seurat groups cells with similar gene expression and draws a map of the groups."
+        }
+        GuidedStepId::Markers => {
+            "Look for genes expressed more in each cluster than in the other cells."
+        }
+        GuidedStepId::Names => {
+            "Use marker genes to name each cluster, or leave its name as Unknown."
+        }
         GuidedStepId::Samples => {
             "Finding changed genes compares groups of samples. Check which group each sample is in; a sample sheet fills this in. Batches, such as samples prepared on different days, can be another factor."
         }
@@ -46,8 +66,20 @@ fn explanation(id: GuidedStepId) -> &'static str {
 }
 
 /// What to look at in the step's figures, once it has run.
-fn look_at(step: &GuidedStep) -> Option<&'static str> {
+fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
     match step.id {
+        GuidedStepId::Quality if single_cell => Some(
+            "where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others.",
+        ),
+        GuidedStepId::Clusters => Some(
+            "where the PCA line flattens, and whether the same clusters mix samples on the UMAP map.",
+        ),
+        GuidedStepId::Markers => Some(
+            "larger dots mean more cells express the gene; darker dots show higher average expression.",
+        ),
+        GuidedStepId::Names => Some(
+            "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
+        ),
         GuidedStepId::Quality => Some(
             "in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.",
         ),
@@ -68,7 +100,7 @@ fn look_at(step: &GuidedStep) -> Option<&'static str> {
     }
 }
 
-fn check_line(check: &GuidedCheck, p: &Palette) -> Div {
+pub(super) fn check_line(check: &GuidedCheck, p: &Palette) -> Div {
     let (name, colour) = match check.outcome {
         GuidedOutcome::Pass => ("step.done", p.ok),
         GuidedOutcome::Warning => ("warning", p.warn),
@@ -96,12 +128,18 @@ impl Workbench {
             return div().into_any_element();
         };
         let open = open_step(analysis, q.step_open);
+        let single_cell = analysis.kind == GuidedKind::SingleCell;
         let organism = q.card.organism.as_ref().and_then(Known::usable).cloned();
         let samples = self
             .guided_counts()
             .and_then(|t| t.samples.as_ref())
             .and_then(Known::usable)
             .map(Vec::len);
+        let samples = if single_cell {
+            Some(crate::quick::single_cell::input_names(q).count())
+        } else {
+            samples
+        };
         let sub = [
             Some(analysis.kind.label().to_string()),
             organism,
@@ -154,6 +192,11 @@ impl Workbench {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let single_cell = self
+            .quick
+            .as_ref()
+            .and_then(crate::quick::single_cell::analysis)
+            .is_some();
         let mark: AnyElement = match step.status {
             GuidedStatus::Done => icon("step.done")
                 .size(px(look::ICON))
@@ -186,8 +229,8 @@ impl Workbench {
             GuidedStatus::Done => step
                 .sentence
                 .clone()
-                .unwrap_or_else(|| purpose(step.id).to_string()),
-            GuidedStatus::NotRun => purpose(step.id).to_string(),
+                .unwrap_or_else(|| purpose(step.id, single_cell).to_string()),
+            GuidedStatus::NotRun => purpose(step.id, single_cell).to_string(),
         };
         let id = step.id;
         h_flex()
@@ -229,6 +272,7 @@ impl Workbench {
         let Some(q) = &self.quick else {
             return div();
         };
+        let single_cell = crate::quick::single_cell::analysis(q).is_some();
         let busy = q.busy.is_some() || q.loaded_in.is_none();
         let ran = finished(step.status);
         let mut body = v_flex()
@@ -236,10 +280,17 @@ impl Workbench {
             .pl(px(look::ICON + look::GAP_8 + look::GAP_6))
             .pr(px(look::GAP_6))
             .pb(px(look::GAP_8))
-            .child(div().text_color(p.muted).child(explanation(step.id)));
+            .child(
+                div()
+                    .text_color(p.muted)
+                    .child(explanation(step.id, single_cell)),
+            );
         let id = step.id;
         let run_label = |first: &'static str| if ran { "Run Again" } else { first };
         match step.id {
+            id if single_cell && id != GuidedStepId::Report => {
+                body = body.child(self.render_sc_step(q, step, busy, p, cx));
+            }
             GuidedStepId::Samples => {
                 let counts = self.guided_counts().cloned();
                 match &counts {
@@ -481,15 +532,19 @@ impl Workbench {
                     body = body.child(row);
                 }
             }
+            GuidedStepId::Clusters | GuidedStepId::Markers | GuidedStepId::Names => unreachable!(),
         }
-        if ran && let Some(text) = look_at(step) {
+        if ran && let Some(text) = look_at(step, single_cell) {
             body = body.child(
                 div()
                     .text_color(p.muted)
                     .child(format!("What to look at: {text}")),
             );
         }
-        if ran && step.id != GuidedStepId::Report {
+        if ran
+            && step.id != GuidedStepId::Report
+            && !(single_cell && step.id == GuidedStepId::Samples)
+        {
             body = body.child(
                 h_flex().child(
                     Button::new("guided-continue")
@@ -505,25 +560,29 @@ impl Workbench {
         }
         if let Some(error) = &q.error {
             body = body.child(div().text_color(p.err).child(error.clone()));
-            if error.contains("Missing R packages") {
-                body = body.child(
-                    h_flex().child(
-                        Button::new("guided-open-ready")
-                            .small()
-                            .label("Open R and Python")
-                            .on_click(|_, _, cx| {
-                                cx.defer(|cx| {
-                                    crate::shell::app_window::show_welcome(
-                                        Some(crate::welcome::start_screen::StartMode::Ready(
-                                            sandhill_link::LOCAL.into(),
-                                        )),
-                                        cx,
-                                    )
-                                });
-                            }),
-                    ),
-                );
-            }
+        }
+        if (q.not_ready && single_cell)
+            || q.error
+                .as_deref()
+                .is_some_and(|error| error.contains("Missing R packages"))
+        {
+            body = body.child(
+                h_flex().child(
+                    Button::new("guided-open-ready")
+                        .small()
+                        .label("Open R and Python")
+                        .on_click(|_, _, cx| {
+                            cx.defer(|cx| {
+                                crate::shell::app_window::show_welcome(
+                                    Some(crate::welcome::start_screen::StartMode::Ready(
+                                        sandhill_link::LOCAL.into(),
+                                    )),
+                                    cx,
+                                )
+                            });
+                        }),
+                ),
+            );
         }
         body
     }

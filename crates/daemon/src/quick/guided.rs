@@ -3,9 +3,9 @@
 //! and the report written from that record. The app runs the steps as
 //! Quick Tools templates in the project's R session and saves the record.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -17,6 +17,7 @@ use sandhill_proto::{
 };
 use sha2::{Digest, Sha256};
 
+use super::cell_ranger::Matrix;
 use super::folder::{self, inside};
 use super::run;
 
@@ -28,22 +29,34 @@ const RENDER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How much of Quarto's output a failed render gives back.
 const RENDER_LINES: usize = 20;
 
-/// Makes `parent/name` for a `kind` analysis of `counts` and an optional
+/// Makes `parent/name` for a `kind` analysis of `inputs` and an optional
 /// sample `sheet`: `data/` with their copies, `results/`, the Explore card
 /// and the record. Returns the folder's canonical path.
 pub fn create(
     kind: GuidedKind,
     parent: &str,
     name: &str,
-    counts: &str,
+    inputs: &[String],
     sheet: Option<&str>,
 ) -> Result<PathBuf> {
-    let mut inputs = vec![(GuidedInputRole::Counts, folder::table_path(counts)?)];
+    let mut tables = Vec::new();
+    let matrices = match (kind, inputs) {
+        (GuidedKind::BulkRnaseq, [counts]) => {
+            tables.push((GuidedInputRole::Counts, folder::table_path(counts)?));
+            Vec::new()
+        }
+        (GuidedKind::BulkRnaseq, _) => bail!("Choose exactly one count table for bulk RNA-seq."),
+        (GuidedKind::SingleCell, []) => bail!("Choose at least one filtered Cell Ranger matrix."),
+        (GuidedKind::SingleCell, paths) => paths
+            .iter()
+            .map(|path| Matrix::resolve(path))
+            .collect::<Result<Vec<_>>>()?,
+    };
     if let Some(sheet) = sheet {
-        inputs.push((GuidedInputRole::SampleSheet, folder::table_path(sheet)?));
+        tables.push((GuidedInputRole::SampleSheet, folder::table_path(sheet)?));
     }
     // Compared without case: a Mac's disk usually ignores it.
-    if let [(_, counts), (_, sheet)] = inputs.as_slice()
+    if let [(_, counts), (_, sheet)] = tables.as_slice()
         && counts
             .file_name()
             .zip(sheet.file_name())
@@ -62,8 +75,24 @@ pub fn create(
         fs::create_dir(&data)?;
         fs::create_dir(dest.join("results"))?;
         fs::create_dir(dest.join(".sandhill"))?;
-        let mut copied = Vec::with_capacity(inputs.len());
-        for (role, source) in &inputs {
+        let mut copied = Vec::with_capacity(tables.len() + matrices.len());
+        let mut names: HashSet<_> = tables
+            .iter()
+            .filter_map(|(_, path)| path.file_name())
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .collect();
+        for matrix in matrices {
+            let base = matrix.sample_name();
+            let mut sample = base.clone();
+            for suffix in 2.. {
+                if names.insert(sample.to_ascii_lowercase()) {
+                    break;
+                }
+                sample = format!("{base}_{suffix}");
+            }
+            copied.push(matrix.copy_to(&data, sample)?);
+        }
+        for (role, source) in &tables {
             let file_name = source
                 .file_name()
                 .context("an input has no file name")?
@@ -77,6 +106,7 @@ pub fn create(
                 file: format!("data/{file_name}"),
                 sha256: file_sha256(&to)?,
                 source: source.to_string_lossy().into_owned(),
+                sample: None,
             });
         }
         // The app recognises the tables when it loads `data/`.
@@ -343,6 +373,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             let role = match input.role {
                 GuidedInputRole::Counts => "the count table",
                 GuidedInputRole::SampleSheet => "the sample sheet",
+                GuidedInputRole::CellRanger => "a filtered Cell Ranger matrix",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -368,7 +399,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         out.push_str(&format!(
             "## {}\n\n{}\n\n",
             step.id.label(),
-            explanation(step.id)
+            explanation(analysis.kind, step.id)
         ));
         if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
             out.push_str(&format!("{}\n\n", sentence.trim()));
@@ -402,6 +433,17 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
                 lines.join("\n")
             ));
         }
+        for request in &step.requests {
+            let file = match request {
+                QuickRequest::ScMarkers { table, .. } => format!("results/{table}.csv"),
+                QuickRequest::ScNames { .. } => "results/sc_cluster_names.csv".into(),
+                _ => continue,
+            };
+            let file = serde_json::to_string(&file).expect("a string always serializes");
+            out.push_str(&format!(
+                "```{{r}}\n#| echo: false\nknitr::kable(utils::head(utils::read.csv({file})))\n```\n\n"
+            ));
+        }
     }
 
     let methods: Vec<&str> = done
@@ -413,10 +455,9 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
     if !methods.is_empty() {
         out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
     }
-    let all = methods.join(" ");
     let cited: Vec<&str> = REFERENCES
         .iter()
-        .filter(|(package, _)| all.contains(package))
+        .filter(|(package, _)| methods.iter().any(|method| names_package(method, package)))
         .map(|(_, reference)| *reference)
         .collect();
     if !cited.is_empty() {
@@ -426,6 +467,13 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
     out
+}
+
+fn names_package(methods: &str, package: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    methods.match_indices(package).any(|(start, _)| {
+        !methods[..start].ends_with(word) && !methods[start + package.len()..].starts_with(word)
+    })
 }
 
 /// Which comparison each table belongs to, "GBM vs control": the results
@@ -503,8 +551,14 @@ fn step_chunks(
 }
 
 /// What each step is for and how to read its figures, in the report.
-fn explanation(id: GuidedStepId) -> &'static str {
+fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
     match id {
+        GuidedStepId::Samples if kind == GuidedKind::SingleCell => {
+            "Each filtered Cell Ranger matrix is one sample. It records how many molecules of each gene were counted in each cell. The gene names can sometimes indicate the organism, and the sample sheet can name the condition each sample came from."
+        }
+        GuidedStepId::Quality if kind == GuidedKind::SingleCell => {
+            "Each violin shows how a quality measure varies across cells in a sample. The dashed lines mark the cutoffs. Cells with too few genes, too few counts, or too high a percentage of mitochondrial counts are left out; a cell can fail more than one check."
+        }
         GuidedStepId::Samples => {
             "This step reads the count table and says which group each sample belongs to. The groups are what the analysis compares: the first group of each factor is the reference, and fold changes say how much higher or lower a gene is in another group than in the reference."
         }
@@ -517,6 +571,15 @@ fn explanation(id: GuidedStepId) -> &'static str {
         GuidedStepId::Pathways => {
             "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the changed genes. Over-representation analysis, the default, tests the genes higher and the genes lower apart: does either list hold more genes of a gene set than chance would give, against all the genes tested? In its dot plots each row is a term: further right means a larger share of the changed genes belongs to it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. GSEA instead ranks every tested gene, from most clearly higher to most clearly lower, and asks whether a gene set's genes gather at either end, so it needs no cutoff for changed genes. A positive normalized enrichment score (NES) means a gene set's genes tend to be higher, a negative one lower."
         }
+        GuidedStepId::Clusters => {
+            "This step groups cells with similar gene expression. The elbow plot shows how much variation each PCA dimension captures and marks the last dimension used. Each dot on the UMAP is a cell. Nearby cells tend to have similar expression, but distances between whole clusters need not be meaningful. Colours by sample or condition help you see where the groups mix."
+        }
+        GuidedStepId::Markers => {
+            "Marker genes are more highly expressed in a cluster than in the other cells. A larger dot means more cells express a gene; a stronger colour means higher average normalized expression. These markers describe the clusters and are not evidence of differences between conditions."
+        }
+        GuidedStepId::Names => {
+            "The names are the user's interpretations of the clusters from their marker genes, not verified cell identities. A cluster can remain Unknown when the evidence is weak."
+        }
         GuidedStepId::Report => "",
     }
 }
@@ -525,6 +588,18 @@ fn explanation(id: GuidedStepId) -> &'static str {
 /// name them. Each from R's `citation()` on Juanjose's Mac (R 4.6.2,
 /// 2026-11-21) or the source's own page on citing it, read that day.
 const REFERENCES: &[(&str, &str)] = &[
+    (
+        "Seurat",
+        "Hao Y et al. (2023). Dictionary learning for integrative, multimodal and scalable single-cell analysis. *Nature Biotechnology*. <https://doi.org/10.1038/s41587-023-01767-y>.",
+    ),
+    (
+        "harmony",
+        "Patikas N et al. (2026). *harmony: Fast, Sensitive, and Accurate Integration of Single Cell Data*. R package. <https://doi.org/10.32614/CRAN.package.harmony>.",
+    ),
+    (
+        "presto",
+        "Korsunsky I, Nathan A, Millard N and Raychaudhuri S (2024). *presto: Fast Functions for Differential Expression using Wilcox and AUC*. R package.",
+    ),
     (
         "DESeq2",
         "Love MI, Huber W and Anders S (2014). Moderated estimation of fold change and dispersion for RNA-seq data with DESeq2. *Genome Biology* 15:550.",
@@ -618,16 +693,8 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 fn file_sha256(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path)?;
     let mut hash = Sha256::new();
-    let mut buffer = [0; 128 * 1024];
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buffer[..n]);
-    }
+    super::hash_file(&mut hash, path)?;
     Ok(hex(&hash.finalize()))
 }
 
@@ -659,7 +726,7 @@ mod tests {
             GuidedKind::BulkRnaseq,
             &dir.to_string_lossy(),
             "Treated vs control",
-            &counts,
+            &[counts],
             Some(&sheet),
         )
         .unwrap()
@@ -722,13 +789,20 @@ mod tests {
             GuidedKind::BulkRnaseq,
             &parent,
             "Treated vs control",
-            &counts,
+            std::slice::from_ref(&counts),
             None,
         )
         .unwrap_err();
         assert!(taken.to_string().contains("already there"), "{taken:#}");
         assert!(
-            create(GuidedKind::BulkRnaseq, &parent, "../up", &counts, None).is_err(),
+            create(
+                GuidedKind::BulkRnaseq,
+                &parent,
+                "../up",
+                std::slice::from_ref(&counts),
+                None
+            )
+            .is_err(),
             "a name is one folder"
         );
 
@@ -739,7 +813,7 @@ mod tests {
             GuidedKind::BulkRnaseq,
             &locked.to_string_lossy(),
             "Mine",
-            &counts,
+            std::slice::from_ref(&counts),
             Some(&sheet),
         )
         .unwrap_err();
@@ -757,7 +831,7 @@ mod tests {
             GuidedKind::BulkRnaseq,
             &parent,
             "Twice",
-            &counts,
+            &[counts],
             Some(&same.to_string_lossy()),
         )
         .unwrap_err();
@@ -766,6 +840,236 @@ mod tests {
             !dir.path().join("Twice").exists(),
             "nothing is made when refused"
         );
+    }
+
+    fn matrix(dir: &Path, files: [&str; 3]) -> String {
+        fs::create_dir_all(dir).unwrap();
+        for file in files {
+            fs::write(dir.join(file), file.as_bytes()).unwrap();
+        }
+        dir.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn single_cell_copies_only_the_filtered_matrices_and_names_the_samples() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path();
+        let source = parent.join("sources");
+        let outs = source.join("A/Treated #1/outs");
+        let h5 = outs.join("filtered_feature_bc_matrix.h5");
+        let plain = ["barcodes.tsv", "features.tsv", "matrix.mtx"];
+        let gzip = ["barcodes.tsv.gz", "features.tsv.gz", "matrix.mtx.gz"];
+        let v2 = ["barcodes.tsv", "genes.tsv", "matrix.mtx"];
+        matrix(&outs.join("filtered_feature_bc_matrix"), gzip);
+        fs::write(&h5, "counts").unwrap();
+        fs::write(outs.join("possorted_genome_bam.bam"), "not brought in").unwrap();
+        let h5_direct = source.join("donor.h5");
+        fs::write(&h5_direct, "other counts").unwrap();
+        let folder = matrix(&source.join("B/Treated #1/selected matrix"), plain);
+        let run = source.join("Controls");
+        let run_matrix = matrix(&run.join("outs/filtered_feature_bc_matrix"), gzip);
+        fs::write(
+            Path::new(&run_matrix).join("unrelated.bam"),
+            "not brought in",
+        )
+        .unwrap();
+        let pbmc = source.join("pbmc3k/filtered_gene_bc_matrices");
+        let genome = matrix(&pbmc.join("hg19"), v2);
+        let (_, sheet) = inputs(parent);
+        let strings = [
+            h5_direct.to_string_lossy().into_owned(),
+            outs.to_string_lossy().into_owned(),
+            folder,
+            run.to_string_lossy().into_owned(),
+            genome.clone(),
+            pbmc.to_string_lossy().into_owned(),
+        ];
+        let project = create(
+            GuidedKind::SingleCell,
+            &parent.to_string_lossy(),
+            "Single cells",
+            &strings,
+            Some(&sheet),
+        )
+        .unwrap();
+        let record = read(&project).unwrap();
+        assert_eq!(record.kind, GuidedKind::SingleCell);
+        assert!(
+            record
+                .steps
+                .iter()
+                .map(|s| s.id)
+                .eq(GuidedKind::SingleCell.steps().iter().copied())
+        );
+        let expected = [
+            (
+                "sources",
+                "filtered_feature_bc_matrix.h5",
+                strings[0].as_str(),
+            ),
+            (
+                "Treated__1",
+                "filtered_feature_bc_matrix.h5",
+                h5.to_str().unwrap(),
+            ),
+            (
+                "Treated__1_2",
+                "filtered_feature_bc_matrix",
+                strings[2].as_str(),
+            ),
+            (
+                "Controls",
+                "filtered_feature_bc_matrix",
+                run_matrix.as_str(),
+            ),
+            ("pbmc3k", "filtered_feature_bc_matrix", genome.as_str()),
+            ("pbmc3k_2", "filtered_feature_bc_matrix", genome.as_str()),
+        ];
+        for (input, (sample, basename, source)) in record.inputs.iter().zip(expected) {
+            assert_eq!(input.role, GuidedInputRole::CellRanger);
+            assert_eq!(input.sample.as_deref(), Some(sample));
+            assert_eq!(input.source, source);
+            assert_eq!(input.file, format!("data/{sample}/{basename}"));
+            let at = project.join(&input.file);
+            assert_eq!(fs::read_dir(at.parent().unwrap()).unwrap().count(), 1);
+            if at.is_dir() {
+                let mut files: Vec<_> = fs::read_dir(&at)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .collect();
+                files.sort();
+                let mut sha = Sha256::new();
+                assert_eq!(files.len(), 3);
+                for file in files {
+                    let bytes = fs::read(Path::new(source).join(&file)).unwrap();
+                    assert_eq!(bytes, fs::read(at.join(&file)).unwrap());
+                    sha.update(file.as_bytes());
+                    sha.update(bytes);
+                }
+                assert_eq!(input.sha256, hex(&sha.finalize()));
+            } else {
+                assert_eq!(fs::read(&at).unwrap(), fs::read(source).unwrap());
+                assert_eq!(input.sha256, file_sha256(&at).unwrap());
+            }
+        }
+        assert_eq!(record.inputs.len(), expected.len() + 1);
+        let sheet = record.inputs.last().unwrap();
+        assert_eq!(sheet.role, GuidedInputRole::SampleSheet);
+        assert_eq!(sheet.file, "data/samples.tsv");
+        assert!(project.join(&sheet.file).is_file());
+        assert!(folder::card(&project).unwrap().tables.is_empty());
+    }
+
+    #[test]
+    fn bulk_requires_one_count_table_and_single_cell_refuses_unfiltered_or_ambiguous_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let parent = dir.path().to_string_lossy();
+        let (counts, sheet) = inputs(dir.path());
+        for choices in [vec![], vec![counts, sheet]] {
+            let err = create(
+                GuidedKind::BulkRnaseq,
+                &parent,
+                "No project",
+                &choices,
+                None,
+            )
+            .unwrap_err();
+            assert!(
+                err.to_string().contains("exactly one count table"),
+                "{err:#}"
+            );
+        }
+        let raw = dir.path().join("run/outs/raw_feature_bc_matrix.h5");
+        let raw_v2 = dir.path().join("raw_gene_bc_matrices/hg19");
+        let v2 = ["barcodes.tsv", "genes.tsv", "matrix.mtx"];
+        matrix(&raw_v2, v2);
+        fs::create_dir_all(raw.parent().unwrap()).unwrap();
+        fs::write(&raw, "raw counts").unwrap();
+        for path in [&raw, &raw_v2, &dir.path().join("run")] {
+            let err = create(
+                GuidedKind::SingleCell,
+                &parent,
+                "No project",
+                &[path.to_string_lossy().into()],
+                None,
+            )
+            .unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                "This is the raw matrix, with empty droplets. Choose filtered_feature_bc_matrix."
+            );
+        }
+        let genomes = dir.path().join("genomes");
+        matrix(&genomes.join("hg19"), v2);
+        matrix(&genomes.join("mm10"), v2);
+        let err = create(
+            GuidedKind::SingleCell,
+            &parent,
+            "No project",
+            &[genomes.to_string_lossy().into()],
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Choose the filtered matrix for one genome.")
+        );
+        let err = create(
+            GuidedKind::SingleCell,
+            &parent,
+            "No project",
+            &["missing".into()],
+            None,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("Choose a filtered Cell Ranger"));
+        assert!(!dir.path().join("No project").exists());
+    }
+
+    #[test]
+    fn single_cell_report_explains_its_steps_and_cites_only_the_methods_used() {
+        let mut analysis = worked();
+        analysis.kind = GuidedKind::SingleCell;
+        analysis.steps = analysis
+            .kind
+            .steps()
+            .iter()
+            .map(|&id| {
+                let mut step = GuidedStep::new(id);
+                step.status = GuidedStatus::Done;
+                step
+            })
+            .collect();
+        analysis.steps[1].methods = Some("SeuratObject implements the assay.".into());
+        analysis.steps[2].methods = Some("Seurat normalized RNA counts.".into());
+        analysis.steps[3].methods = Some("Wilcoxon from Seurat.".into());
+        analysis.steps[4].requests = vec![QuickRequest::ScNames {
+            input: "results/sc_clustered.rds".into(),
+            output: "results/sc_named.rds".into(),
+            names: Vec::new(),
+        }];
+        let date = "2026-11-21";
+        let text = report_text(&analysis, date);
+        for explanation in [
+            "Each filtered Cell Ranger matrix",
+            "Each violin",
+            "The elbow plot",
+            "These markers describe the clusters",
+            "user's interpretations",
+            "results/sc_cluster_names.csv",
+        ] {
+            assert!(text.contains(explanation), "{text}");
+        }
+        assert!(text.contains("10.1038/s41587-023-01767-y"));
+        assert!(!text.contains("CRAN.package.harmony"));
+        assert!(!text.contains("Korsunsky I, Nathan A"));
+        analysis.steps[2].methods = Some("Corrected with harmony 2.0.5.".into());
+        analysis.steps[3].methods = Some("Wilcoxon from presto 1.0.0.".into());
+        let text = report_text(&analysis, date);
+        assert!(!text.contains("10.1038/s41587-023-01767-y"), "{text}");
+        assert!(text.contains("CRAN.package.harmony"));
+        assert!(text.contains("Korsunsky I, Nathan A"));
+        assert!(!text.contains(['—', '–']));
     }
 
     #[test]
@@ -866,6 +1170,7 @@ mod tests {
                 file: "data/counts.csv".into(),
                 sha256: "0123456789abcdef0123".into(),
                 source: "/Users/a/counts.csv".into(),
+                sample: None,
             }],
             steps,
             report_file: None,

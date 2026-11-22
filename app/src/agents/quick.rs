@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::{Agents, Mention, Show, turned_off};
 use crate::look::{self, Palette};
+use crate::quick::single_cell;
 use crate::quick::{
     Quick, from_label, ids_label, kind_label, missing, plot_label, plots_for, values_label,
 };
@@ -232,13 +233,13 @@ impl Workbench {
                 .as_mut()
                 .context("Open this session in Explore a Table first.")?;
             match tool {
-                QuickAgentTool::State => Ok(state(quick)),
+                QuickAgentTool::State => Ok(state(quick, cx)),
                 QuickAgentTool::Suggest => {
                     anyhow::ensure!(
                         quick.card_read,
                         "Wait for the Explore card to finish loading."
                     );
-                    let input = serde_json::from_value::<QuickSuggestion>(request.params)
+                    let mut input = serde_json::from_value::<QuickSuggestion>(request.params)
                         .context("The suggestion does not match the Explore card's facts.")?;
                     let name = input.table.as_deref().or(quick.shown.as_deref());
                     let table =
@@ -247,8 +248,32 @@ impl Workbench {
                         input.table.is_none() || table.is_some(),
                         "No loaded table has that name. Use a table name from quick_state."
                     );
-                    let reply = suggest(&mut quick.card, table, input);
-                    Ok(reply)
+                    let names = input.cluster_names.take();
+                    let mut reply = suggest(&mut quick.card, table, input);
+                    if let Some(names) = names {
+                        let kind = quick.analysis.as_ref().map(|a| a.kind);
+                        let clusters = single_cell::analysis(quick)
+                            .map(single_cell::clusters)
+                            .unwrap_or_default();
+                        let mut accepted = false;
+                        for mut name in names {
+                            match single_cell::validate_suggestion(kind, &clusters, &name) {
+                                Ok(()) => {
+                                    name.name = name.name.trim().to_owned();
+                                    quick.sc.suggestions.insert(name.cluster.clone(), name);
+                                    accepted = true;
+                                }
+                                Err(reason) => reply.skipped.push(json!({
+                                    "fact": "cluster_names", "cluster": name.cluster, "reason": reason,
+                                })),
+                            }
+                        }
+                        if accepted {
+                            reply.set.push("cluster_names");
+                            cx.notify();
+                        }
+                    }
+                    Ok(reply.into_json())
                 }
                 QuickAgentTool::Make => {
                     let input = serde_json::from_value::<QuickMake>(request.params)
@@ -268,7 +293,9 @@ impl Workbench {
             Ok(_) if tool == QuickAgentTool::Make => return, // The template answers when it finishes.
             Ok(result)
                 if tool == QuickAgentTool::Suggest
-                    && result["set"].as_array().is_some_and(|set| !set.is_empty()) =>
+                    && result["set"]
+                        .as_array()
+                        .is_some_and(|set| set.iter().any(|field| field != "cluster_names")) =>
             {
                 self.quick_save_card_answer(Some((id, result)), cx);
                 cx.notify();
@@ -294,7 +321,7 @@ impl Workbench {
     }
 }
 
-fn state(quick: &Quick) -> Value {
+fn state(quick: &Quick, cx: &App) -> Value {
     let card = &quick.card;
     let templates: Vec<_> = quick
         .tables
@@ -319,7 +346,7 @@ fn state(quick: &Quick) -> Value {
             Some(json!({"table": table.name, "plots": plots}))
         })
         .collect();
-    json!({
+    let mut state = json!({
         "card": {
             "tables": card.tables,
             "organism": card.organism,
@@ -336,7 +363,15 @@ fn state(quick: &Quick) -> Value {
         "busy": quick.busy,
         "ready": quick.card_read && quick.loaded_in.is_some() && quick.busy.is_none(),
         "error": quick.error,
-    })
+    });
+    if let Some(analysis) = single_cell::analysis(quick) {
+        state["clusters"] = Value::Array(single_cell::clusters(analysis).into_iter().map(|cluster| {
+            let label = quick.sc.names.get(&cluster.cluster).map(|field| field.label(cx))
+                .filter(|label| !label.is_empty());
+            json!({"cluster": cluster.cluster, "cells": cluster.cells, "top_markers": cluster.genes, "name": label})
+        }).collect());
+    }
+    state
 }
 
 #[derive(Default)]
@@ -346,6 +381,10 @@ struct Suggested {
 }
 
 impl Suggested {
+    fn into_json(self) -> Value {
+        json!({"set": self.set, "skipped": self.skipped})
+    }
+
     fn skip(&mut self, fact: &'static str, reason: &'static str) {
         self.skipped.push(json!({"fact": fact, "reason": reason}));
     }
@@ -375,7 +414,7 @@ impl Suggested {
     }
 }
 
-fn suggest(card: &mut QuickCard, loaded: Option<&QuickTable>, input: QuickSuggestion) -> Value {
+fn suggest(card: &mut QuickCard, loaded: Option<&QuickTable>, input: QuickSuggestion) -> Suggested {
     let mut reply = Suggested::default();
     let text = |name: &String| !name.trim().is_empty();
     let mut table =
@@ -483,7 +522,7 @@ fn suggest(card: &mut QuickCard, loaded: Option<&QuickTable>, input: QuickSugges
                 .all(|(i, sample)| column(sample) && !samples[..i].contains(sample)),
         "List distinct sample columns from the loaded table."
     );
-    json!({"set": reply.set, "skipped": reply.skipped})
+    reply
 }
 
 pub(crate) struct Suggestion<'a> {
@@ -652,7 +691,8 @@ mod tests {
                 comparison: Some(guess.clone()),
                 ..Default::default()
             },
-        );
+        )
+        .into_json();
         assert_eq!(report["set"], json!(["comparison"]));
         assert_eq!(report["skipped"][0]["fact"], "organism");
         assert_eq!(card.organism.as_ref().unwrap().value, "human");

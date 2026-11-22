@@ -77,6 +77,10 @@ pub const PACKAGES: &[(&str, Source, QuickTool)] = &[
     ("gprofiler2", Source::Cran, QuickTool::MoreEnrichment),
     ("geneset", Source::Cran, QuickTool::MoreEnrichment),
     ("msigdbr", Source::Cran, QuickTool::MoreEnrichment),
+    ("Seurat", Source::Cran, QuickTool::SingleCell),
+    ("SeuratObject", Source::Cran, QuickTool::SingleCell),
+    ("hdf5r", Source::Cran, QuickTool::MoreSingleCell),
+    ("harmony", Source::Cran, QuickTool::MoreSingleCell),
 ];
 
 /// Where a package of [`PACKAGES`] installs from.
@@ -579,6 +583,18 @@ mod tests {
                 "DESeq2",
                 QuickPackageSource::Bioconductor,
                 QuickTool::Differential,
+            ),
+            ("Seurat", QuickPackageSource::Cran, QuickTool::SingleCell),
+            (
+                "SeuratObject",
+                QuickPackageSource::Cran,
+                QuickTool::SingleCell,
+            ),
+            ("hdf5r", QuickPackageSource::Cran, QuickTool::MoreSingleCell),
+            (
+                "harmony",
+                QuickPackageSource::Cran,
+                QuickTool::MoreSingleCell,
             ),
         ] {
             let package = find(name);

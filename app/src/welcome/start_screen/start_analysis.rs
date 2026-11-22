@@ -18,7 +18,7 @@ pub(crate) enum Stage {
     Question,
     /// The kind of experiment.
     Kind,
-    /// The count table and an optional sample sheet.
+    /// The experiment's inputs and an optional sample sheet.
     Files,
     /// The analysis's name and the folder it goes in.
     Place,
@@ -26,9 +26,12 @@ pub(crate) enum Stage {
 
 pub(crate) struct AnalysisSetup {
     pub stage: Stage,
+    kind: GuidedKind,
     pub counts: Option<String>,
+    samples: Vec<String>,
+    removing_sample: Option<usize>,
     pub sheet: Option<String>,
-    /// Where the analysis goes: the count table's folder at first.
+    /// Where the analysis goes: near the first input at first.
     pub parent: Option<String>,
     pub name: Entity<InputState>,
     pub creating: bool,
@@ -39,12 +42,22 @@ impl AnalysisSetup {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<AppWindow>) -> Self {
         Self {
             stage: Stage::default(),
+            kind: GuidedKind::BulkRnaseq,
             counts: None,
+            samples: Vec::new(),
+            removing_sample: None,
             sheet: None,
             parent: None,
             name: cx.new(|cx| InputState::new(window, cx).placeholder("Treated vs control")),
             creating: false,
             problem: None,
+        }
+    }
+
+    fn inputs(&self) -> &[String] {
+        match self.kind {
+            GuidedKind::BulkRnaseq => self.counts.as_slice(),
+            GuidedKind::SingleCell => &self.samples,
         }
     }
 }
@@ -97,6 +110,28 @@ fn file_line(label: &'static str, path: Option<&str>, p: &Palette) -> Div {
                 .text_color(if path.is_some() { p.text } else { p.muted })
                 .child(path.map_or("None chosen".to_string(), str::to_string)),
         )
+}
+
+/// The run folder rather than `outs`, an inner matrix folder, or the HDF5 file itself.
+fn sample_folder(path: &std::path::Path) -> &std::path::Path {
+    let folder = if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        path
+    };
+    let run = folder
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|name| name == "outs"));
+    if let Some(run) = run {
+        return run.parent().unwrap_or(run);
+    }
+    if folder
+        .file_name()
+        .is_some_and(|name| name == "filtered_feature_bc_matrix")
+    {
+        return folder.parent().unwrap_or(folder);
+    }
+    folder
 }
 
 impl AppWindow {
@@ -176,32 +211,89 @@ impl AppWindow {
                         "Gene expression across samples, starting from a count table (one column of counts per sample).",
                         &p,
                     )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.start.analysis.stage = Stage::Files;
-                        cx.notify();
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.analysis_kind(GuidedKind::BulkRnaseq, window, cx)
                     })),
                 )
-                .child(div().text_color(p.muted).child(
-                    "Single-cell RNA-seq comes next. Starting from FASTQ files needs a server, and comes later.",
-                ))
+                .child(
+                    choice(
+                        "analysis-single-cell",
+                        "Single-cell RNA-seq",
+                        "Cells and their genes, starting from Cell Ranger output (one folder per sample).",
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.analysis_kind(GuidedKind::SingleCell, window, cx)
+                    })),
+                )
                 .child(h_flex().child(self.analysis_back(Stage::Question, cx))),
             Stage::Files => page
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("Your files"))
-                .child(div().text_color(p.muted).child(
-                    "The count table your core facility gave you, as CSV, TSV, text or Excel, gzipped or not. A sample sheet says which group each sample is in; without one, you make the groups in the next step.",
-                ))
-                .child(file_line("Count table", setup.counts.as_deref(), &p))
+                .when(setup.kind == GuidedKind::BulkRnaseq, |page| {
+                    page.child(div().text_color(p.muted).child(
+                        "The count table your core facility gave you, as CSV, TSV, text or Excel, gzipped or not. A sample sheet says which group each sample is in; without one, you make the groups in the next step.",
+                    ))
+                    .child(file_line("Count table", setup.counts.as_deref(), &p))
+                })
+                .when(setup.kind == GuidedKind::SingleCell, |page| {
+                    page.child(div().text_color(p.muted).child(
+                        "Choose each sample's outs folder, its filtered_feature_bc_matrix folder or the .h5 file. Only the filtered matrix is copied.",
+                    ))
+                    .children(setup.samples.iter().enumerate().map(|(ix, path)| {
+                        let row = h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_8))
+                            .child(div().flex_1().min_w_0().child(path.clone()));
+                        if setup.removing_sample == Some(ix) {
+                            row.child("Remove this sample?")
+                                .child(Button::new(("analysis-cancel-remove", ix)).small().label("Cancel")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.start.analysis.removing_sample = None;
+                                        cx.notify();
+                                    })))
+                                .child(Button::new(("analysis-confirm-remove", ix)).small().danger().label("Remove")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        let setup = &mut this.start.analysis;
+                                        setup.samples.remove(ix);
+                                        setup.removing_sample = None;
+                                        if ix == 0 {
+                                            setup.parent = None;
+                                            setup.name.update(cx, |input, cx| input.set_value("", window, cx));
+                                        }
+                                        cx.notify();
+                                    })))
+                        } else {
+                            row.child(Button::new(("analysis-remove-sample", ix)).small().label("Remove")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.start.analysis.removing_sample = Some(ix);
+                                    cx.notify();
+                                })))
+                        }
+                    }))
+                    .child(div().text_color(p.muted).child(
+                        "A sample sheet can say which condition each sample is in.",
+                    ))
+                })
                 .child(file_line("Sample sheet", setup.sheet.as_deref(), &p))
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap(px(look::GAP_8))
                         .child(self.analysis_back(Stage::Kind, cx))
                         .child(
-                            Button::new("analysis-choose-counts")
+                            Button::new("analysis-choose-input")
                                 .small()
-                                .label("Choose the Count Table…")
+                                .label(if setup.kind == GuidedKind::SingleCell {
+                                    "Add a Sample…"
+                                } else {
+                                    "Choose the Count Table…"
+                                })
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.analysis_choose(false, cx)
+                                    if this.start.analysis.kind == GuidedKind::SingleCell {
+                                        this.analysis_add_sample(cx);
+                                    } else {
+                                        this.analysis_choose(false, cx);
+                                    }
                                 })),
                         )
                         .child(
@@ -224,7 +316,7 @@ impl AppWindow {
                                 .small()
                                 .primary()
                                 .label("Continue")
-                                .disabled(setup.counts.is_none())
+                                .disabled(setup.inputs().is_empty())
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.analysis_to_place(window, cx)
                                 })),
@@ -278,6 +370,19 @@ impl AppWindow {
         .into_any_element()
     }
 
+    fn analysis_kind(&mut self, kind: GuidedKind, window: &mut Window, cx: &mut Context<Self>) {
+        let setup = &mut self.start.analysis;
+        if setup.kind != kind || setup.inputs().is_empty() {
+            setup.parent = None;
+            setup
+                .name
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        setup.kind = kind;
+        setup.stage = Stage::Files;
+        cx.notify();
+    }
+
     fn analysis_back(&self, to: Stage, cx: &mut Context<Self>) -> Button {
         Button::new("analysis-back")
             .small()
@@ -285,6 +390,7 @@ impl AppWindow {
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.start.analysis.stage = to;
                 this.start.analysis.problem = None;
+                this.start.analysis.removing_sample = None;
                 cx.notify();
             }))
     }
@@ -315,23 +421,71 @@ impl AppWindow {
         .detach();
     }
 
-    /// From the files to their name and place: the count table's folder,
-    /// and a name from its file at first.
+    fn analysis_add_sample(&mut self, cx: &mut Context<Self>) {
+        let picked = choose_local_path("Add a Sample", true, true, cx);
+        cx.spawn(async move |this, cx| {
+            let Some(path) = picked.await else { return };
+            this.update(cx, |this, cx| {
+                let setup = &mut this.start.analysis;
+                let input = std::path::Path::new(&path);
+                setup.problem = if setup.samples.contains(&path) {
+                    Some("That sample is already on the list.".into())
+                } else if input.is_dir()
+                    || input
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
+                {
+                    setup.samples.push(path);
+                    None
+                } else {
+                    Some("Choose a Cell Ranger folder or an .h5 file.".into())
+                };
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// From the files to their name and place, based on the first input.
     fn analysis_to_place(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let setup = &mut self.start.analysis;
-        let Some(counts) = setup.counts.clone() else {
+        let Some(first) = setup.inputs().first() else {
             return;
         };
-        let path = std::path::Path::new(&counts);
+        let path = std::path::Path::new(first);
+        let (parent, stem) = match setup.kind {
+            GuidedKind::BulkRnaseq => {
+                let name = crate::panes::files::base_name(first);
+                (
+                    path.parent(),
+                    sandhill_proto::quick_table_stem(name)
+                        .unwrap_or(name)
+                        .into(),
+                )
+            }
+            GuidedKind::SingleCell => {
+                let folder = sample_folder(path);
+                let stem = folder
+                    .file_name()
+                    .map_or_else(|| "sample".into(), |name| name.to_string_lossy());
+                (folder.parent(), stem)
+            }
+        };
+        let name = setup
+            .name
+            .read(cx)
+            .value()
+            .trim()
+            .is_empty()
+            .then(|| format!("{stem} analysis"));
         if setup.parent.is_none() {
-            setup.parent = path.parent().map(|p| p.to_string_lossy().into_owned());
+            setup.parent = parent.map(|p| p.to_string_lossy().into_owned());
         }
-        if setup.name.read(cx).value().trim().is_empty() {
-            let stem = crate::panes::files::base_name(&counts);
-            let stem = sandhill_proto::quick_table_stem(stem).unwrap_or(stem);
-            setup.name.update(cx, |input, cx| {
-                input.set_value(format!("{stem} analysis"), window, cx)
-            });
+        if let Some(name) = name {
+            setup
+                .name
+                .update(cx, |input, cx| input.set_value(name, window, cx));
         }
         setup.stage = Stage::Place;
         setup.problem = None;
@@ -367,7 +521,7 @@ impl AppWindow {
             return;
         };
         let setup = &mut self.start.analysis;
-        let (Some(counts), Some(parent)) = (setup.counts.clone(), setup.parent.clone()) else {
+        let Some(parent) = setup.parent.clone().filter(|_| !setup.inputs().is_empty()) else {
             return;
         };
         let name = setup.name.read(cx).value().trim().to_string();
@@ -379,10 +533,10 @@ impl AppWindow {
         setup.creating = true;
         setup.problem = None;
         let created = daemon.call::<String>(Call::GuidedCreate {
-            kind: GuidedKind::BulkRnaseq,
+            kind: setup.kind,
             parent,
             name,
-            counts,
+            inputs: setup.inputs().to_vec(),
             sheet: setup.sheet.clone(),
         });
         cx.notify();
@@ -395,6 +549,8 @@ impl AppWindow {
                     Ok(folder) => {
                         setup.stage = Stage::Question;
                         setup.counts = None;
+                        setup.samples.clear();
+                        setup.removing_sample = None;
                         setup.sheet = None;
                         setup.parent = None;
                         cx.defer(move |cx| crate::shell::app_window::open_quick(folder, None, cx));

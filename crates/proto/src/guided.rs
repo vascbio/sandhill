@@ -38,6 +38,9 @@ pub struct GuidedAnalysis {
 pub enum GuidedKind {
     /// Bulk RNA-seq from a count table.
     BulkRnaseq,
+    /// Single-cell RNA-seq with Seurat from Cell Ranger output (phase 3,
+    /// Juanjose, 2026-11-21; `docs/design/guided-analysis-plan.md`, section 4).
+    SingleCell,
 }
 
 impl GuidedKind {
@@ -51,12 +54,21 @@ impl GuidedKind {
                 GuidedStepId::Pathways,
                 GuidedStepId::Report,
             ],
+            Self::SingleCell => &[
+                GuidedStepId::Samples,
+                GuidedStepId::Quality,
+                GuidedStepId::Clusters,
+                GuidedStepId::Markers,
+                GuidedStepId::Names,
+                GuidedStepId::Report,
+            ],
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::BulkRnaseq => "Bulk RNA-seq",
+            Self::SingleCell => "Single-cell RNA-seq",
         }
     }
 }
@@ -65,12 +77,19 @@ impl GuidedKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuidedInput {
     pub role: GuidedInputRole,
-    /// Relative to the project: `data/<file name>`.
+    /// Relative to the project: `data/<file name>`; a Cell Ranger matrix
+    /// is `data/<sample>/filtered_feature_bc_matrix.h5` or the folder
+    /// `data/<sample>/filtered_feature_bc_matrix`.
     pub file: String,
-    /// The SHA-256 of the copy.
+    /// The SHA-256 of the copy; of a folder, of its files' names and bytes
+    /// in name order.
     pub sha256: String,
     /// Where it was copied from.
     pub source: String,
+    /// [`GuidedInputRole::CellRanger`]: the sample's name, from the folder
+    /// Cell Ranger wrote (the one holding `outs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sample: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +97,9 @@ pub struct GuidedInput {
 pub enum GuidedInputRole {
     Counts,
     SampleSheet,
+    /// One sample's filtered Cell Ranger matrix (never its BAM or raw
+    /// matrix).
+    CellRanger,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -85,13 +107,20 @@ pub enum GuidedInputRole {
 pub enum GuidedStepId {
     /// Which samples belong to which group, and batches.
     Samples,
-    /// Library sizes, PCA and sample correlation, with their checks.
+    /// Bulk: library sizes, PCA and sample correlation; single-cell: genes,
+    /// counts and % mitochondrial per cell, and the cells kept.
     Quality,
     /// Find changed genes (Explore's Find Changed Genes).
     Changed,
     /// Enriched gene sets of the changed genes (Explore's Find Enriched
     /// Pathways): over-representation or GSEA.
     Pathways,
+    /// Single-cell: normalising, PCA, clusters and the UMAP.
+    Clusters,
+    /// Single-cell: each cluster's marker genes.
+    Markers,
+    /// Single-cell: the user's names for the clusters.
+    Names,
     /// `report.qmd`, and `report.html` when rendered.
     Report,
 }
@@ -103,6 +132,9 @@ impl GuidedStepId {
             Self::Quality => "Quality check",
             Self::Changed => "Find changed genes",
             Self::Pathways => "Pathways",
+            Self::Clusters => "Clusters",
+            Self::Markers => "Marker genes",
+            Self::Names => "Name the clusters",
             Self::Report => "Report",
         }
     }
@@ -144,6 +176,11 @@ pub struct GuidedStep {
     /// Samples left out at this step, with the user's reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<GuidedLeftOut>,
+    /// The numbers the step's run returned (its template's `facts`), kept
+    /// so the Guide can show them after the project reopens: a single-cell
+    /// step's samples, cells kept, clusters and top markers.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub facts: serde_json::Value,
 }
 
 impl GuidedStep {
@@ -157,6 +194,7 @@ impl GuidedStep {
             sentence: None,
             methods: None,
             left_out: Vec::new(),
+            facts: serde_json::Value::Null,
         }
     }
 }
@@ -334,4 +372,90 @@ impl QuickGeneSets {
     pub const fn is_go(self) -> bool {
         matches!(self, Self::GoBp | Self::GoCc | Self::GoMf)
     }
+}
+
+/// One sample of a single-cell analysis, as the Sc requests take it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScSample {
+    pub name: String,
+    /// Its Cell Ranger matrix, relative to the project: a `.h5` file or a
+    /// folder of `matrix.mtx`, `barcodes.tsv` and `features.tsv` (or
+    /// `genes.tsv`), gzipped or not.
+    pub path: String,
+    /// Its condition from the sample factors, when the user gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<String>,
+}
+
+/// Which cells the quality check keeps. Each cutoff is worked out from the
+/// data, per sample, `mads` median absolute deviations from the median
+/// (genes and counts per cell on a log scale, below; % mitochondrial,
+/// above), unless the user set a number for every sample.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ScCutoffs {
+    #[serde(default = "default_mads")]
+    pub mads: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_genes: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_counts: Option<f64>,
+    /// Percent, 0 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mito: Option<f64>,
+}
+
+fn default_mads() -> f64 {
+    3.0
+}
+
+impl Default for ScCutoffs {
+    fn default() -> Self {
+        Self {
+            mads: default_mads(),
+            min_genes: None,
+            min_counts: None,
+            max_mito: None,
+        }
+    }
+}
+
+/// How the clusters are found: PCA dimensions used, the clustering
+/// resolution, and whether samples are joined with Harmony first.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ScClusterSettings {
+    #[serde(default = "default_dims")]
+    pub dims: u32,
+    #[serde(default = "default_resolution")]
+    pub resolution: f64,
+    /// Correct for Sample Differences: `IntegrateLayers` with Harmony.
+    #[serde(default)]
+    pub integrate: bool,
+}
+
+fn default_dims() -> u32 {
+    30
+}
+
+fn default_resolution() -> f64 {
+    0.5
+}
+
+impl Default for ScClusterSettings {
+    fn default() -> Self {
+        Self {
+            dims: default_dims(),
+            resolution: default_resolution(),
+            integrate: false,
+        }
+    }
+}
+
+/// A name for a cluster, the user's or the AI's: an AI suggestion names
+/// at least two of the cluster's top marker genes behind it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScClusterName {
+    pub cluster: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<String>,
 }

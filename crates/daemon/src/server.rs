@@ -406,10 +406,10 @@ impl Daemon {
                 kind,
                 parent,
                 name,
-                counts,
+                inputs,
                 sheet,
             } => {
-                self.guided_create(kind, parent, name, counts, sheet)
+                self.guided_create(kind, parent, name, inputs, sheet)
                     .await?
             }
             Call::GuidedRead { project } => self.guided_read(project).await?,

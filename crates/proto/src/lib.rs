@@ -1219,15 +1219,20 @@ pub enum Call {
         request: QuickRequest,
     },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
-    /// the folder `parent/name` with `data/` (copies of `counts` and the
-    /// optional `sheet`, both absolute paths), `results/`, an Explore card
-    /// and `.sandhill/analysis.json`, and trusts it. Refuses a name already
-    /// taken or a folder it can't write. Returns the new folder's path.
+    /// the folder `parent/name` with `data/` (copies of `inputs` and the
+    /// optional `sheet`, all absolute paths), `results/`, an Explore card
+    /// and `.sandhill/analysis.json`, and trusts it. `inputs`: bulk, the
+    /// one count table; single-cell, one Cell Ranger output per sample (an
+    /// `outs` folder or the folder above it, a `filtered_feature_bc_matrix`
+    /// folder or its `.h5` file), of which only the filtered matrix is
+    /// copied. Refuses a name already taken, a folder it can't write, a raw
+    /// (unfiltered) matrix, and inputs it can't use. Returns the new
+    /// folder's path.
     GuidedCreate {
         kind: GuidedKind,
         parent: String,
         name: String,
-        counts: String,
+        inputs: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<String>,
     },

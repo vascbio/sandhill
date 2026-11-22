@@ -11,6 +11,7 @@ use sandhill_proto::{
     QuickCutoffs, QuickDifferentialTable, QuickFactor, QuickFrom, QuickPlot, QuickPlotBatch,
     QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues,
 };
+use sandhill_proto::{GuidedAnalysis, GuidedInputRole};
 use sandhill_proto::{
     QuickArchiveCounts, QuickArchiveOpened, QuickArchiveSelection, quick_archive_stem,
     quick_table_stem,
@@ -24,6 +25,7 @@ use crate::workbench::{Session, Workbench};
 pub(crate) mod differential;
 pub(crate) mod guided;
 pub(crate) mod pathways;
+pub(crate) mod single_cell;
 
 /// A fact on the card that can be opened to change it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +149,7 @@ pub(crate) struct Quick {
     pub pending_counts: Option<QuickArchiveCounts>,
     /// The project's guided analysis (`quick::guided`), when it has one.
     pub analysis: Option<sandhill_proto::GuidedAnalysis>,
+    pub sc: single_cell::ScGuide,
     /// The step open in the Guide; else the first not done.
     pub step_open: Option<sandhill_proto::GuidedStepId>,
     /// The report last written.
@@ -813,12 +816,20 @@ impl Workbench {
                 }
             }
         }
-        self.guided_read(cx);
+        let analysis = guided::has_record(&project).then(|| {
+            daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+                project: project.clone(),
+            })
+        });
         let read = daemon.call::<QuickCard>(Call::QuickCard { project });
         let generation = self.generation;
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
             let read = read.await;
+            let analysis = match analysis {
+                Some(read) => Some(read.await),
+                None => None,
+            };
             cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
                     if this.generation != generation {
@@ -832,6 +843,9 @@ impl Workbench {
                             }
                         }
                         quick.card_read = true;
+                    }
+                    if let Some(analysis) = analysis {
+                        this.sc_load_record(analysis, window, cx);
                     }
                     this.quick_show_enrichment_numbers(window, cx);
                     this.quick_session_changed(cx);
@@ -1121,9 +1135,19 @@ impl Workbench {
             {
                 return None;
             }
-            sheet_columns(q)
-                .into_iter()
-                .find(|(table, _)| new_names.contains(table))
+            let sc = single_cell::analysis(q);
+            let supplied = sc.and_then(|a| {
+                a.inputs
+                    .iter()
+                    .find(|i| i.role == GuidedInputRole::SampleSheet)
+            });
+            sheet_columns(q).into_iter().find(|(name, _)| {
+                new_names.contains(name)
+                    && (sc.is_none()
+                        || supplied.is_some_and(|i| {
+                            q.tables.iter().any(|t| t.name == *name && t.file == i.file)
+                        }))
+            })
         });
         if let Some((table, key)) = found {
             let from = if from_import.is_some() {
@@ -1140,6 +1164,7 @@ impl Workbench {
                 "A sample sheet needs a column with sample names and at least one other column for a factor.".into(),
             );
         }
+        self.sc_maybe_read(cx);
         cx.notify();
     }
 
@@ -1157,6 +1182,14 @@ impl Workbench {
         let Some(session) = self.quick.as_ref().and_then(|q| q.loaded_in.clone()) else {
             return;
         };
+        if let Some(quick) = self.quick_mut()
+            && single_cell::analysis(quick).is_some()
+        {
+            quick.sc.sheet_loading = true;
+            quick.sc.sheet_error = None;
+            cx.notify();
+        }
+        let generation = self.generation;
         let read = daemon.call::<QuickResult>(Call::QuickRun {
             session,
             project,
@@ -1165,17 +1198,32 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let read = read.await;
             this.update(cx, |this, cx| {
+                if this.generation != generation {
+                    return;
+                }
                 let Some(quick) = &mut this.quick else {
                     return;
                 };
+                quick.sc.sheet_loading = false;
+                let sc = single_cell::analysis(quick).is_some();
                 match read {
                     Ok(result) if !result.factors.is_empty() => {
-                        let overlaps = quick.card.tables.iter()
-                            .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
-                            .flatten()
-                            .any(|sample| result.factors.iter().any(|f| f.assignments.iter().any(|(s, _)| s == sample)));
-                        if !overlaps && from == QuickFrom::Told && quick.card.tables.iter().any(|t| t.samples.is_some()) {
-                            quick.error = Some("None of the sample sheet's samples match the sample columns in this session.".into());
+                        let matches_sample = |sample: &String| result.factors.iter()
+                            .any(|f| f.assignments.iter().any(|(s, _)| s == sample));
+                        let overlaps = if sc {
+                            single_cell::input_names(quick).any(matches_sample)
+                        } else {
+                            quick.card.tables.iter()
+                                .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
+                                .flatten()
+                                .any(matches_sample)
+                        };
+                        if !overlaps && (sc || from == QuickFrom::Told && quick.card.tables.iter().any(|t| t.samples.is_some())) {
+                            if sc {
+                                quick.sc.sheet_error = Some("None of the sample sheet's samples match the Cell Ranger samples.".into());
+                            } else {
+                                quick.error = Some("None of the sample sheet's samples match the sample columns in this session.".into());
+                            }
                         } else if from == QuickFrom::Told || quick.card.factors.as_ref().is_none_or(|f| f.from != QuickFrom::Told) {
                             let mut incoming = result.factors;
                             let previous = usable(&quick.card.factors).unwrap_or_default();
@@ -1186,11 +1234,22 @@ impl Workbench {
                             }
                             quick.card.factors = Some(Known { value: incoming, from });
                             this.quick_save_card(cx);
+                            this.sc_conditions_changed(cx);
                         }
                     }
-                    Ok(_) => quick.error = Some("The sample sheet has no sample factors.".into()),
-                    Err(err) => quick.error = Some(format!("{err:#}")),
+                    other => {
+                        let problem = match other {
+                            Ok(_) => "The sample sheet has no sample factors.".into(),
+                            Err(err) => format!("{err:#}"),
+                        };
+                        if sc {
+                            quick.sc.sheet_error = Some(problem);
+                        } else {
+                            quick.error = Some(problem);
+                        }
+                    }
                 }
+                this.sc_maybe_read(cx);
                 cx.notify();
             })
             .ok();
@@ -1312,6 +1371,9 @@ impl Workbench {
             quick.open = None;
         }
         self.quick_save_card(cx);
+        if stays {
+            self.sc_conditions_changed(cx);
+        }
         cx.notify();
     }
 
@@ -2158,27 +2220,40 @@ impl Workbench {
 
 /// Pickable sample sheets and their sample-name columns.
 pub(crate) fn sheet_columns(quick: &Quick) -> Vec<(String, String)> {
+    let supplied = single_cell::analysis(quick)
+        .and_then(|analysis| {
+            analysis
+                .inputs
+                .iter()
+                .find(|i| i.role == GuidedInputRole::SampleSheet)
+        })
+        .map(|input| input.file.as_str());
     quick
         .card
         .tables
         .iter()
-        .filter(|t| t.kind.usable() == Some(&QuickTableKind::SampleSheet))
+        .filter(|t| {
+            t.kind.usable() == Some(&QuickTableKind::SampleSheet)
+                || supplied == Some(t.file.as_str())
+        })
         .filter_map(|t| {
             let loaded = quick.tables.iter().find(|l| l.name == t.name)?;
-            Some((t.name.clone(), sheet_key(loaded, &quick.card)?))
+            Some((t.name.clone(), sheet_key(loaded, quick)?))
         })
         .collect()
 }
 
-fn sheet_key(table: &QuickTable, card: &QuickCard) -> Option<String> {
+fn sheet_key(table: &QuickTable, quick: &Quick) -> Option<String> {
     if table.columns.len() < 2 {
         return None;
     }
-    let samples: std::collections::HashSet<_> = card
+    let samples: std::collections::HashSet<_> = quick
+        .card
         .tables
         .iter()
         .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
         .flatten()
+        .chain(single_cell::input_names(quick))
         .map(String::as_str)
         .collect();
     let matched = table
@@ -2205,7 +2280,7 @@ fn take_imported_sheet(quick: &mut Quick, new_names: &[String]) -> Option<(Strin
         let Some(loaded) = quick.tables.iter().find(|t| &t.name == name) else {
             continue;
         };
-        let Some(key) = sheet_key(loaded, &quick.card) else {
+        let Some(key) = sheet_key(loaded, quick) else {
             continue;
         };
         if let Some(entry) = quick.card.tables.iter_mut().find(|t| &t.name == name) {

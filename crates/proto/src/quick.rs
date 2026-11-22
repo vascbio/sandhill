@@ -25,6 +25,12 @@ pub enum QuickTool {
     /// GMT files), each package installed only when a choice needs it
     /// (Juanjose, 2026-11-21; `docs/design/pubomixr-plan.md`).
     MoreEnrichment,
+    /// A single-cell analysis: Seurat (Juanjose, 2026-11-21).
+    SingleCell,
+    /// The single-cell choices' own packages, installed only when needed:
+    /// hdf5r for `.h5` matrices, harmony to correct for sample
+    /// differences.
+    MoreSingleCell,
 }
 
 /// Where a Quick Tools R package installs from.
@@ -764,6 +770,10 @@ pub struct QuickSuggestion {
     pub term: Option<String>,
     pub count: Option<String>,
     pub ratio: Option<String>,
+    /// A single-cell analysis: names for its clusters, each with at least
+    /// two of the cluster's top marker genes behind it; they wait in the
+    /// Guide's Name the clusters step for the user's click.
+    pub cluster_names: Option<Vec<crate::ScClusterName>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1157,6 +1167,55 @@ pub enum QuickRequest {
     Enrich {
         table: String,
         settings: Box<crate::QuickEnrichSettings>,
+    },
+    /// Single-cell, "Your samples": reads each sample's matrix. Returns
+    /// `facts.samples`: `[{sample, cells, genes, raw, mito_genes}]` (`raw`:
+    /// every value a whole number of at least 0; `mito_genes`: how many
+    /// names start `MT-` or `mt-`), and `facts.organism` (`human`,
+    /// `mouse`, or absent when the names don't say). Writes nothing.
+    ScRead { samples: Vec<crate::ScSample> },
+    /// Single-cell, "Quality check": genes, counts and % mitochondrial per
+    /// cell, violin plots per sample with each sample's cutoffs drawn, and
+    /// the cells kept, saved as `output` (`results/sc_filtered.rds`).
+    /// Returns `facts.samples`: `[{sample, cells, kept, low_genes,
+    /// low_counts, high_mito, min_genes, min_counts, max_mito}]`,
+    /// `facts.checks` as [`crate::GuidedCheck`]s (doublets not checked is
+    /// one, a warning, always) and `facts.methods`.
+    ScQuality {
+        samples: Vec<crate::ScSample>,
+        #[serde(default)]
+        cutoffs: crate::ScCutoffs,
+        output: String,
+    },
+    /// Single-cell, "Clusters": from `input` (`results/sc_filtered.rds`),
+    /// normalising, variable genes, PCA (an elbow plot), neighbours,
+    /// clusters and a UMAP (by cluster; by sample and by condition when
+    /// there are several), saved as `output` (`results/sc_clustered.rds`).
+    /// Returns `facts.clusters` `[{cluster, cells, samples: {sample: n}}]`,
+    /// `facts.checks` (a cluster of almost only one sample is a warning)
+    /// and `facts.methods` with the seeds.
+    ScCluster {
+        input: String,
+        #[serde(default)]
+        settings: crate::ScClusterSettings,
+        output: String,
+    },
+    /// Single-cell, "Marker genes": `FindAllMarkers` on `input`
+    /// (`results/sc_clustered.rds`): positive markers in at least 25% of a
+    /// cluster's cells, log2 fold change at least 0.25, written as
+    /// `results/<table>.csv` and the R variable `table`, returned in
+    /// [`QuickResult::table`]; a dot plot of the top markers. Returns
+    /// `facts.top`: `[{cluster, genes}]` (five per cluster),
+    /// `facts.checks` and `facts.methods`.
+    ScMarkers { input: String, table: String },
+    /// Single-cell, "Name the clusters": `names` (every cluster, "Unknown"
+    /// allowed) on `input` (`results/sc_clustered.rds`), a UMAP labelled by
+    /// name, saved as `output` (`results/sc_named.rds`) and
+    /// `results/sc_cluster_names.csv`. Returns `facts.methods`.
+    ScNames {
+        input: String,
+        names: Vec<crate::ScClusterName>,
+        output: String,
     },
 }
 

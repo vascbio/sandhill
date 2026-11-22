@@ -10,6 +10,16 @@ Phase 2 built on 2026-11-21: Start an Analysis for bulk RNA-seq from a
 count table, Find Enriched Pathways in Explore a Table, and the report.
 "Your samples" became the Guide's first step instead of a set-up step in
 Welcome (3.2 says why); Juanjose still reads the step texts before it ships.
+Juanjose was happy with the bulk analysis on 2026-11-21 and started phase 3
+the same day: Cell Ranger output before FASTQ (9 asked which comes
+first), single-cell plots in the same look as bulk (PubOmixR's style,
+ggsci D3 colours for clusters and samples), and the colleague trial
+goes ahead alongside it.
+Phase 3 built on 2026-11-22: Start an Analysis for single-cell RNA-seq
+from Cell Ranger output, the six steps of section 4, and AI suggestions
+of cluster names that take a click. Each step saves a Seurat object in
+`results/` (`sc_filtered.rds`, `sc_clustered.rds`, `sc_named.rds`) that
+the next step reads, so renaming clusters doesn't redo clustering.
 
 ## Why
 
@@ -354,8 +364,8 @@ Written into the decision files, with the date, once approved.
   Ranger output covers the usual first case.
 - **Comparing conditions within single-cell clusters** (pseudobulk). It
   needs at least two samples per condition; it comes after phase 3.
-- **Pathways for organisms other than human and mouse,** and KEGG,
-  Reactome or ranked enrichment (GSEA), as in Explore's plan.
+- **Pathways for organisms other than human and mouse.** (KEGG, Reactome
+  and GSEA came with PubOmixR on 2026-11-21: `pubomixr-plan.md`.)
 - **Guided analyses on servers.** Phases 1 to 3 are for This Mac, as
   Explore a Table is.
 - **Python (Scanpy) for single-cell.**

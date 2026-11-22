@@ -27,7 +27,7 @@ pub(crate) fn step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&Guide
     analysis.steps.iter().find(|s| s.id == id)
 }
 
-fn step_mut(analysis: &mut GuidedAnalysis, id: GuidedStepId) -> Option<&mut GuidedStep> {
+pub(super) fn step_mut(analysis: &mut GuidedAnalysis, id: GuidedStepId) -> Option<&mut GuidedStep> {
     analysis.steps.iter_mut().find(|s| s.id == id)
 }
 
@@ -70,7 +70,7 @@ fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId
     analysis.steps.get(at + 1).map(|s| s.id)
 }
 
-fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
+pub(super) fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {
     GuidedCheck {
         outcome,
         text: text.into(),
@@ -351,40 +351,6 @@ pub(crate) fn pathways_text(results: &[(QuickCardTable, QuickComparison)]) -> Op
 }
 
 impl Workbench {
-    /// Reads the project's guided analysis, when it has one.
-    pub(crate) fn guided_read(&mut self, cx: &mut Context<Self>) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
-            return;
-        };
-        if !has_record(&project) {
-            return;
-        }
-        let read = daemon.call::<GuidedAnalysis>(Call::GuidedRead { project });
-        let generation = self.generation;
-        cx.spawn(async move |this, cx| {
-            let read = read.await;
-            this.update(cx, |this, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                if let Some(quick) = this.quick_mut() {
-                    match read {
-                        Ok(analysis) => {
-                            quick.analysis = Some(analysis);
-                            quick.de.each_by_default = true;
-                        }
-                        Err(err) => {
-                            quick.error = Some(format!("The analysis can't be read: {err:#}"))
-                        }
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     /// The count table on the card: the input copied into `data/`.
     pub(crate) fn guided_counts(&self) -> Option<&QuickCardTable> {
         let quick = self.quick.as_ref()?;
@@ -424,10 +390,17 @@ impl Workbench {
             quick.step_open = Some(id);
             quick.error = None;
         }
+        if id == GuidedStepId::Samples {
+            self.sc_maybe_read(cx);
+        }
         cx.notify();
     }
 
-    fn guided_update(&mut self, f: impl FnOnce(&mut GuidedAnalysis), cx: &mut Context<Self>) {
+    pub(super) fn guided_update(
+        &mut self,
+        f: impl FnOnce(&mut GuidedAnalysis),
+        cx: &mut Context<Self>,
+    ) {
         let Some(analysis) = self.quick_mut().and_then(|q| q.analysis.as_mut()) else {
             return;
         };

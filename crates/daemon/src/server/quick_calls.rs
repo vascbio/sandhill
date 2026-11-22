@@ -691,7 +691,7 @@ impl Daemon {
         )
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(&resolved, &token)?;
+        let code = run::visible_code(&resolved, &token, &root)?;
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
         let started = handle
@@ -729,6 +729,13 @@ impl Daemon {
         }
         let reply = run::reply(&stdout, &token)?;
         let mut result = run::result(&request, reply)?;
+        if matches!(request, QuickRequest::ScQuality { .. })
+            && result.facts["checks"]
+                .as_array()
+                .is_some_and(|checks| checks.iter().any(|check| check["outcome"] == "fail"))
+        {
+            return Ok(serde_json::to_value(result)?);
+        }
         // Recorded as asked, with names relative to the folder, so steps.R
         // still runs after the folder moves; a GMT file from elsewhere by
         // its copy in data/, which the result names too.
@@ -754,12 +761,12 @@ impl Daemon {
         kind: GuidedKind,
         parent: String,
         name: String,
-        counts: String,
+        inputs: Vec<String>,
         sheet: Option<String>,
     ) -> Result<Value> {
         let journal = self.journal.clone();
         let made = blocking(move || {
-            let made = guided::create(kind, &parent, &name, &counts, sheet.as_deref())?;
+            let made = guided::create(kind, &parent, &name, &inputs, sheet.as_deref())?;
             projects::trust::trust(&journal, &made.to_string_lossy())?;
             Ok(made)
         })

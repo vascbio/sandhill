@@ -17,6 +17,9 @@ Call quick_state first to see the tables, what Sandhill recognized, the facts th
 accepted and what each plot needs. Use plain words and say what the data cannot show. \
 Never name which group is higher unless the card has a Found or Told comparison. \
 Use quick_suggest to fill unknown facts when you have evidence; explain why. \
+For a single-cell analysis, suggest a cluster name only with at least two of that cluster's \
+top markers from quick_state. Use Unknown when the evidence is weak, and never treat a reference \
+from another tissue as proof. Cluster names are interpretations the user confirms. \
 Suggestions do not count until the user clicks Accept. Use quick_make for plots and tables \
 that have a Sandhill template, and explain the result from the numbers it returns. \
 For a plot without a template, only write your own R code if the user asks; use the \
@@ -97,7 +100,15 @@ pub(super) fn tool_list() -> [Value; 3] {
                 "values": {"enum": ["counts", "normalized", "logged"]},
                 "term": {"type": "string", "description": "Term name column."},
                 "count": {"type": "string", "description": "Gene count column."},
-                "ratio": {"type": "string", "description": "Gene ratio column."}
+                "ratio": {"type": "string", "description": "Gene ratio column."},
+                "cluster_names": {"type": "array", "description": "Single-cell cluster names for the user to confirm. Use Unknown when evidence is weak.", "items": {
+                    "type": "object", "required": ["cluster", "name", "markers"], "additionalProperties": false, "properties": {
+                        "cluster": {"type": "string", "description": "The cluster number from quick_state."},
+                        "name": {"type": "string"},
+                        "markers": {"type": "array", "items": {"type": "string"}, "uniqueItems": true,
+                            "description": "For an identified cell type, at least two of this cluster's top marker genes from quick_state."}
+                    }
+                }}
             }},
         }),
         json!({

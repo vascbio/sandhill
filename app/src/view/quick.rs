@@ -14,6 +14,7 @@ use crate::quick::{self, Edit, Item};
 mod differential;
 mod guided;
 mod pathways;
+mod single_cell;
 
 /// The width of a fact's name on the card.
 const FACT_LABEL: f32 = 92.;
