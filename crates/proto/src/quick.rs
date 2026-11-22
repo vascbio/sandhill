@@ -15,19 +15,37 @@ pub enum QuickTool {
     Plot,
     /// Quick Analysis: differential expression.
     Differential,
-    /// Quick Analysis: enrichment.
+    /// Quick Analysis: enrichment with PubOmixR's default, over-
+    /// representation with clusterProfiler (Juanjose, 2026-11-21).
     Enrichment,
     /// Gene symbols for Ensembl and Entrez IDs: the organism packages,
     /// installed only when needed (Juanjose, 2026-11-19).
     Symbols,
+    /// The other enrichment choices (GSEA, g:Profiler, downloaded gene sets,
+    /// GMT files), each package installed only when a choice needs it
+    /// (Juanjose, 2026-11-21; `docs/design/pubomixr-plan.md`).
+    MoreEnrichment,
+}
+
+/// Where a Quick Tools R package installs from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "from")]
+pub enum QuickPackageSource {
+    Cran,
+    /// Through BiocManager.
+    Bioconductor,
+    /// `remotes::install_github(repo)`, `repo` being `owner/name@commit`:
+    /// a pinned commit.
+    Github {
+        repo: String,
+    },
 }
 
 /// One R package Quick Tools uses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickPackage {
     pub name: String,
-    /// Installed through BiocManager rather than from CRAN.
-    pub bioconductor: bool,
+    pub source: QuickPackageSource,
     pub tool: QuickTool,
     /// The installed version, if it is installed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -611,7 +629,7 @@ pub struct QuickComparison {
 pub struct QuickCutoffs {
     /// Adjusted p-value below this.
     pub padj: f64,
-    /// |log2 fold change| at least this.
+    /// |log2 fold change| greater than this (Juanjose, 2026-11-21).
     pub lfc: f64,
 }
 
@@ -687,6 +705,9 @@ pub struct QuickCard {
     pub factors: Option<Known<Vec<QuickFactor>>>,
     #[serde(default)]
     pub cutoffs: QuickCutoffs,
+    /// Find Enriched Pathways' last choices in this project.
+    #[serde(default)]
+    pub enrichment: crate::QuickEnrichChoices,
     /// The tables' own paths, as opened, in order.
     #[serde(default)]
     pub sources: Vec<String>,
@@ -771,9 +792,22 @@ pub enum QuickPlot {
     Correlation,
     VariableHeatmap,
     GeneByGroup,
-    // From enrichment results.
+    // From enrichment tables of any program, drawn by Sandhill.
     EnrichDot,
     EnrichBar,
+    // From a `QuickRequest::Enrich` result, `table` being its `object`,
+    // drawn by PubOmixR's `vizEnrichment` (Juanjose, 2026-11-21).
+    /// Over-representation: dot plots of the terms of the genes higher and
+    /// lower, side by side.
+    EnrichmentDot,
+    /// Over-representation: one divergent bar plot, higher to the right.
+    EnrichmentBar,
+    /// GSEA: NES against significance, the top gene sets labelled.
+    GseaVolcano,
+    /// GSEA: the leading-edge genes' fold changes per gene set.
+    GseaRidge,
+    /// GSEA: one divergent bar plot of NES.
+    GseaBar,
 }
 
 /// Everything a template reads. Column names refer to `table`; the app
@@ -1107,12 +1141,19 @@ pub enum QuickRequest {
         table: String,
         settings: Box<QuickSettings>,
     },
-    /// Gene Ontology over-representation of a differential expression
-    /// results `table` (see [`crate::QuickEnrichSettings`]). Writes
-    /// `results/<up>.csv` and `results/<down>.csv`, assigns both R
-    /// variables, and returns them in [`QuickResult::tables`] with
-    /// `facts.up`, `facts.down` (terms found), `facts.tested` (genes) and
-    /// `facts.methods`, a methods sentence for the report.
+    /// Enrichment of a differential expression results `table` with
+    /// PubOmixR (see [`crate::QuickEnrichSettings`]). Writes each of
+    /// `tables` as `results/<name>.csv` (over-representation: the terms of
+    /// the genes higher, then lower; GSEA: its gene sets) and assigns them,
+    /// returned in [`QuickResult::tables`]; assigns `object` and saves it as
+    /// `results/<object>.rds`. Downloaded gene sets are saved once as
+    /// `results/genesets/<source>-<organism>-<date>.gmt`. Returns
+    /// `facts.up`, `facts.down` (terms, or gene sets with a positive and a
+    /// negative NES), over-representation's `facts.tested`,
+    /// `facts.up_genes` and `facts.down_genes`, GSEA's `facts.ranked`,
+    /// `facts.no_symbol` (genes left out without a gene symbol),
+    /// `facts.methods`, a methods paragraph for the report, and with a GMT
+    /// file of the user's `facts.gmt`, its path in the folder as recorded.
     Enrich {
         table: String,
         settings: Box<crate::QuickEnrichSettings>,

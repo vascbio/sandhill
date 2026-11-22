@@ -1,8 +1,10 @@
 //! A guided bulk RNA-seq analysis against a real R kernel: the folder made
 //! beside the count table and trusted alone, the quality checks, changed
-//! genes, Gene Ontology pathways and the report, rendered when Quarto can.
-//! Each part skips (and says so) without IRkernel or the R packages it
-//! needs.
+//! genes with PubOmixR's volcano plot, pathways with PubOmixR
+//! (over-representation with clusterProfiler on GO biological process, and
+//! GSEA with fgsea on a GMT file from outside the folder) and the report,
+//! rendered when Quarto can. Nothing needs internet. Each part skips (and
+//! says so) without IRkernel or the R packages it needs.
 
 mod common;
 
@@ -15,8 +17,9 @@ use sandhill_proto::{
     Call, GeneIds, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLeftOut, GuidedOutcome,
     GuidedReportWritten, GuidedStatus, GuidedStepId, QuickComparison, QuickCutoffs, QuickDeBatch,
     QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
-    QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickResult, QuickSettings,
-    QuickTableKind, QuickValues, SessionInfo, TrustedFolder,
+    QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickGeneSets,
+    QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues, SessionInfo,
+    TrustedFolder,
 };
 use serde_json::Value;
 use tokio::net::UnixListener;
@@ -69,10 +72,25 @@ async fn missing(r: &Path, wanted: &[&str]) -> Option<Vec<String>> {
     )
 }
 
+/// 12345 as "12,345", as the methods write counts.
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Six samples of 1,580 genes: 40 type I interferon genes 8 times higher
 /// and 40 DNA replication genes 8 times lower in trt_1 and trt_2; trt_3 is
 /// made like a control; ctrl_3 has a fifth of the reads. Real human
-/// Ensembl IDs when org.Hs.eg.db is there, made-up ones otherwise.
+/// Ensembl IDs when org.Hs.eg.db is there, made-up ones otherwise; with
+/// it, `sets.gmt` has three gene sets of symbols: the higher genes, the
+/// lower ones and 40 unchanged ones.
 const FIXTURE: &str = r#"
 set.seed(1)
 if (requireNamespace("org.Hs.eg.db", quietly = TRUE)) {
@@ -102,6 +120,14 @@ colnames(counts) <- samples
 utils::write.csv(data.frame(gene = genes, counts, check.names = FALSE), "counts.csv", row.names = FALSE)
 utils::write.csv(data.frame(sample = samples, group = rep(c("control", "treated"), each = 3L)),
                  "samples.csv", row.names = FALSE)
+if (requireNamespace("org.Hs.eg.db", quietly = TRUE)) {
+  symbols <- function(ids) unique(stats::na.omit(unname(suppressMessages(
+    AnnotationDbi::mapIds(db, ids, "SYMBOL", "ENSEMBL")))))
+  writeLines(c(paste(c("Interferon signalling (test)", "TEST:1", symbols(up)), collapse = "\t"),
+               paste(c("DNA replication (test)", "TEST:2", symbols(down)), collapse = "\t"),
+               paste(c("Unchanged genes (test)", "TEST:3", utils::head(symbols(others), 40L)), collapse = "\t")),
+             "sets.gmt")
+}
 "#;
 
 /// Quarto where the daemon looks first, when it answers.
@@ -159,9 +185,18 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             missing(&r, &wanted).await.unwrap_or(packages.clone())
         }
     };
-    let plot_packages = lacks(&["ggplot2", "ggrepel", "pheatmap"]).await;
+    let plot_packages = lacks(&["ggplot2", "ggrepel", "pheatmap", "PubOmixR"]).await;
     let de_packages = lacks(&["DESeq2"]).await;
-    let go_packages = lacks(&["clusterProfiler", "org.Hs.eg.db"]).await;
+    let pathway_packages = lacks(&[
+        "PubOmixR",
+        "clusterProfiler",
+        "org.Hs.eg.db",
+        "tibble",
+        "patchwork",
+        "fgsea",
+        "ggridges",
+    ])
+    .await;
     let render_packages = lacks(&["knitr", "rmarkdown"]).await;
     let plots = plot_packages.is_empty();
     if !plots {
@@ -450,8 +485,8 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         ];
         changed = true;
 
-        if !go_packages.is_empty() {
-            eprintln!("skipping pathways: R lacks {}", go_packages.join(", "));
+        if !pathway_packages.is_empty() {
+            eprintln!("skipping pathways: R lacks {}", pathway_packages.join(", "));
         } else {
             let load_results = QuickRequest::Load {
                 file: "results/treated_vs_control.csv".into(),
@@ -460,36 +495,57 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             };
             let results = run(load_results.clone()).await.unwrap().table.unwrap();
             assert_eq!(results.recognition.kind, QuickTableKind::Results);
-            let enrich = QuickRequest::Enrich {
-                table: "de".into(),
-                settings: Box::new(QuickEnrichSettings {
-                    gene: "gene".into(),
-                    ids: GeneIds::Ensembl,
-                    organism: "human".into(),
-                    fc: "log2FoldChange".into(),
-                    padj: "padj".into(),
-                    cutoffs: QuickCutoffs::default(),
-                    up: "go_up".into(),
-                    down: "go_down".into(),
-                    directory: "results".into(),
-                }),
+            let comparison = QuickComparison {
+                higher: "treated".into(),
+                lower: "control".into(),
             };
-            let enriched = run(enrich.clone()).await.unwrap();
-            assert!(project.join("results/go_up.csv").is_file());
-            assert!(project.join("results/go_down.csv").is_file());
+            let enrich =
+                |choices: QuickEnrichChoices, object: &str, tables: &[&str]| QuickRequest::Enrich {
+                    table: "de".into(),
+                    settings: Box::new(QuickEnrichSettings {
+                        gene: "gene".into(),
+                        ids: GeneIds::Ensembl,
+                        organism: "human".into(),
+                        fc: "log2FoldChange".into(),
+                        padj: "padj".into(),
+                        pvalue: Some("pvalue".into()),
+                        cutoffs: QuickCutoffs::default(),
+                        choices,
+                        comparison: Some(comparison.clone()),
+                        object: object.into(),
+                        tables: tables.iter().map(|t| t.to_string()).collect(),
+                        directory: "results".into(),
+                    }),
+                };
+            let plot_of = |plot: QuickPlot, table: &str| QuickRequest::Plot {
+                plot,
+                table: table.into(),
+                settings: Box::new(QuickSettings {
+                    comparison: Some(comparison.clone()),
+                    ..QuickSettings::default()
+                }),
+                output: None,
+            };
+
+            // Over-representation with clusterProfiler on GO biological
+            // process (PubOmixR's default), offline.
+            let ora = enrich(QuickEnrichChoices::default(), "go", &["go_up", "go_down"]);
+            let enriched = run(ora.clone()).await.unwrap();
+            for file in ["results/go_up.csv", "results/go_down.csv", "results/go.rds"] {
+                assert!(project.join(file).is_file(), "{file}");
+            }
             let [up, down] = enriched.tables.as_slice() else {
                 panic!("two pathway tables: {:?}", enriched.tables);
             };
             assert_eq!((up.name.as_str(), down.name.as_str()), ("go_up", "go_down"));
             assert_eq!(up.file, "results/go_up.csv");
             for table in [up, down] {
-                assert_eq!(
-                    table.recognition.kind,
-                    QuickTableKind::Enrichment,
-                    "{}",
-                    table.name
-                );
-                assert_eq!(table.recognition.tool.as_deref(), Some("clusterProfiler"));
+                let found = &table.recognition;
+                assert_eq!(found.kind, QuickTableKind::Enrichment, "{}", table.name);
+                assert_eq!(found.tool.as_deref(), Some("clusterProfiler"));
+                assert_eq!(found.term.as_deref(), Some("term_name"));
+                assert_eq!(found.padj.as_deref(), Some("p.adjust"));
+                assert_eq!(found.ratio.as_deref(), Some("GeneRatio"));
             }
             let facts = &enriched.facts;
             assert!(facts["up"].as_u64().unwrap() > 0, "{facts}");
@@ -499,13 +555,43 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             assert_eq!(up.rows, facts["up"].as_u64().unwrap());
             let tested = facts["tested"].as_u64().unwrap();
             assert!((1000..=1580).contains(&tested), "{facts}");
+            // The background is the genes tested: no term counts more
+            // genes behind it than were tested (GO knows some 18,000).
+            let denominators = Command::new(&r)
+                .args([
+                    "-e",
+                    "x <- rbind(read.csv('results/go_up.csv'), read.csv('results/go_down.csv')); cat(range(as.integer(sub('.*/', '', x$BgRatio))))",
+                ])
+                .current_dir(project)
+                .output()
+                .await
+                .unwrap();
+            let denominators: Vec<u64> = String::from_utf8_lossy(&denominators.stdout)
+                .split_whitespace()
+                .map(|n| n.parse().unwrap())
+                .collect();
+            assert!(
+                denominators.len() == 2 && denominators[0] > 0 && denominators[1] <= tested,
+                "{denominators:?} against {tested} tested"
+            );
+            let methods = facts["methods"].as_str().unwrap().to_string();
+            for said in [
+                "Over-representation analysis with clusterProfiler",
+                "PubOmixR's runEnrichment",
+                "|log2 fold change| above 1",
+                &format!("against the {} genes tested", thousands(tested)),
+                "Gene Ontology biological process terms from org.Hs.eg.db",
+                "PubOmixR 0.1.0",
+            ] {
+                assert!(methods.contains(said), "{said}: {methods}");
+            }
             let sentence = enriched.sentence.unwrap();
             assert!(sentence.contains("for the genes higher and "), "{sentence}");
             assert!(sentence.ends_with(" genes tested."), "{sentence}");
             let steps_r = std::fs::read_to_string(project.join("steps.R")).unwrap();
             assert!(steps_r.contains(r#""action":"enrich""#), "{steps_r}");
 
-            let mut pathway_requests = vec![load_results, enrich];
+            let mut pathway_requests = vec![load_results, ora];
             if plots {
                 let found = &up.recognition;
                 let dot = QuickRequest::Plot {
@@ -522,13 +608,107 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 };
                 run(dot.clone()).await.unwrap();
                 pathway_requests.push(dot);
+                for plot in [QuickPlot::EnrichmentDot, QuickPlot::EnrichmentBar] {
+                    let drawn = plot_of(plot, "go");
+                    let result = run(drawn.clone()).await.unwrap();
+                    assert_eq!(result.sentence, None);
+                    pathway_requests.push(drawn);
+                }
             }
+
+            // GSEA with fgsea on a GMT file from outside the folder: copied
+            // into data/ and recorded there; seeded, so a second run gives
+            // the same table.
+            let gmt = downloads.join("sets.gmt");
+            let gsea = enrich(
+                QuickEnrichChoices {
+                    method: QuickEnrichMethod::Fgsea,
+                    sets: QuickGeneSets::Gmt,
+                    gmt: Some(gmt.to_string_lossy().into_owned()),
+                    ..QuickEnrichChoices::default()
+                },
+                "gsea",
+                &["gsea_sets"],
+            );
+            let ranked = run(gsea.clone()).await.unwrap();
+            assert_eq!(
+                std::fs::read(project.join("data/sets.gmt")).unwrap(),
+                std::fs::read(&gmt).unwrap()
+            );
+            assert_eq!(ranked.facts["gmt"], "data/sets.gmt", "{}", ranked.facts);
+            assert!(project.join("results/gsea.rds").is_file());
+            let [sets] = ranked.tables.as_slice() else {
+                panic!("one GSEA table: {:?}", ranked.tables);
+            };
+            assert_eq!(sets.file, "results/gsea_sets.csv");
+            let found = &sets.recognition;
+            assert_eq!(found.kind, QuickTableKind::Enrichment);
+            assert_eq!(found.tool.as_deref(), Some("fgsea"));
+            assert_eq!(found.term.as_deref(), Some("term_name"));
+            assert_eq!(found.count.as_deref(), Some("size"));
+            let facts = &ranked.facts;
+            assert_eq!(facts["up"], Value::from(1), "{facts}");
+            assert_eq!(facts["down"], Value::from(1), "{facts}");
+            let gsea_sentence = ranked.sentence.unwrap();
+            assert!(
+                gsea_sentence
+                    .starts_with("1 gene set higher in treated and 1 higher in control, from "),
+                "{gsea_sentence}"
+            );
+            assert!(gsea_sentence.ends_with(" genes ranked."), "{gsea_sentence}");
+            let gsea_methods = facts["methods"].as_str().unwrap().to_string();
+            for said in [
+                "Gene set enrichment analysis with fgsea",
+                "the gene sets of the GMT file sets.gmt",
+                "set.seed(1)",
+            ] {
+                assert!(gsea_methods.contains(said), "{said}: {gsea_methods}");
+            }
+            let first = std::fs::read(project.join("results/gsea_sets.csv")).unwrap();
+            run(gsea.clone()).await.unwrap();
+            assert_eq!(
+                std::fs::read(project.join("results/gsea_sets.csv")).unwrap(),
+                first,
+                "the same data give the same GSEA table"
+            );
+            let steps_r = std::fs::read_to_string(project.join("steps.R")).unwrap();
+            assert!(steps_r.contains(r#""gmt":"data/sets.gmt""#), "{steps_r}");
+            assert!(
+                !steps_r.contains(&*downloads.to_string_lossy()),
+                "{steps_r}"
+            );
+            pathway_requests.push(gsea);
+            if plots {
+                for plot in [
+                    QuickPlot::GseaVolcano,
+                    QuickPlot::GseaRidge,
+                    QuickPlot::GseaBar,
+                ] {
+                    let drawn = plot_of(plot, "gsea");
+                    run(drawn.clone()).await.unwrap();
+                    pathway_requests.push(drawn);
+                }
+                let wrong = run(plot_of(QuickPlot::EnrichmentDot, "gsea"))
+                    .await
+                    .unwrap_err();
+                assert!(
+                    format!("{wrong:#}").contains("This is a GSEA result; use the GSEA plots."),
+                    "{wrong:#}"
+                );
+            }
+
             let pathways_step = &mut analysis.steps[step(GuidedStepId::Pathways)];
             pathways_step.status = GuidedStatus::Done;
             pathways_step.requests = pathway_requests;
-            pathways_step.sentence = Some(sentence);
-            pathways_step.methods = facts["methods"].as_str().map(str::to_string);
-            pathways_step.outputs = vec!["results/go_up.csv".into(), "results/go_down.csv".into()];
+            pathways_step.sentence = Some(format!("{sentence} {gsea_sentence}"));
+            pathways_step.methods = Some(format!("{methods}\n\n{gsea_methods}"));
+            pathways_step.outputs = vec![
+                "results/go_up.csv".into(),
+                "results/go_down.csv".into(),
+                "results/go.rds".into(),
+                "results/gsea_sets.csv".into(),
+                "results/gsea.rds".into(),
+            ];
             pathways = true;
         }
     }
@@ -558,6 +738,22 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     assert_eq!(report.contains("Genome Biology"), changed);
     assert_eq!(report.contains("## Pathways"), pathways);
     assert_eq!(report.contains("clusterProfiler 4.0"), pathways);
+    if pathways {
+        for cited in [
+            "Fast gene set enrichment analysis",
+            "https://github.com/vascbio/PubOmixR",
+            "Gene ontology: tool for the unification of biology",
+            "set.seed(1)",
+            // Recorded by its copy in the folder, so the report runs
+            // anywhere.
+            r#""gmt":"data/sets.gmt""#,
+        ] {
+            assert!(report.contains(cited), "{cited}:\n{report}");
+        }
+        assert!(!report.contains(&*downloads.to_string_lossy()), "{report}");
+        assert!(!report.contains("g:Profiler: interoperable"));
+    }
+    assert!(!report.contains('\u{2013}') && !report.contains('\u{2014}'));
     let saved: GuidedAnalysis = client
         .call(Call::GuidedRead {
             project: folder.clone(),

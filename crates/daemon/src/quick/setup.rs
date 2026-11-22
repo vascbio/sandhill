@@ -8,35 +8,99 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Result, bail};
 use sandhill_proto::{
-    KernelspecInfo, QUICK_R_MIN, QuickAgent, QuickPackage, QuickR, QuickReadiness, QuickTool,
-    RLibrary, RSource,
+    KernelspecInfo, QUICK_R_MIN, QuickAgent, QuickPackage, QuickPackageSource, QuickR,
+    QuickReadiness, QuickTool, RLibrary, RSource,
 };
 
 use super::record;
 use crate::kernelspecs::{self, Search};
 use crate::terminal::Launch;
 
-/// The packages Quick Tools uses: `(name, from Bioconductor, what for)`.
+/// Where a package of [`PACKAGES`] installs from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Cran,
+    Bioconductor,
+    /// `remotes::install_github` of `owner/name@commit`: a pinned commit.
+    Github(&'static str),
+}
+
+impl Source {
+    fn proto(self) -> QuickPackageSource {
+        match self {
+            Self::Cran => QuickPackageSource::Cran,
+            Self::Bioconductor => QuickPackageSource::Bioconductor,
+            Self::Github(repo) => QuickPackageSource::Github { repo: repo.into() },
+        }
+    }
+}
+
+/// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
+/// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
+/// pin moves.
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@7604a8ba480a062b6544c1841a730c0c92ae1fd6";
+
+/// The packages Quick Tools uses: `(name, where from, what for)`.
 /// The organism packages for gene symbols are large and installed only
-/// when wanted (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`).
-pub const PACKAGES: &[(&str, bool, QuickTool)] = &[
-    ("jsonlite", false, QuickTool::Plot),
-    ("ggplot2", false, QuickTool::Plot),
-    ("ggrepel", false, QuickTool::Plot),
-    ("pheatmap", false, QuickTool::Plot),
-    ("readxl", false, QuickTool::Plot),
-    ("writexl", false, QuickTool::Plot),
-    ("svglite", false, QuickTool::Plot),
-    ("DESeq2", true, QuickTool::Differential),
-    ("edgeR", true, QuickTool::Differential),
-    ("limma", true, QuickTool::Differential),
-    ("apeglm", true, QuickTool::Differential),
-    ("sva", true, QuickTool::Differential),
-    ("RUVSeq", true, QuickTool::Differential),
-    ("AnnotationDbi", true, QuickTool::Symbols),
-    ("org.Hs.eg.db", true, QuickTool::Symbols),
-    ("org.Mm.eg.db", true, QuickTool::Symbols),
+/// when wanted (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`), as
+/// are the packages of the other enrichment choices (Juanjose, 2026-11-21).
+pub const PACKAGES: &[(&str, Source, QuickTool)] = &[
+    ("jsonlite", Source::Cran, QuickTool::Plot),
+    ("ggplot2", Source::Cran, QuickTool::Plot),
+    ("ggrepel", Source::Cran, QuickTool::Plot),
+    ("pheatmap", Source::Cran, QuickTool::Plot),
+    ("readxl", Source::Cran, QuickTool::Plot),
+    ("writexl", Source::Cran, QuickTool::Plot),
+    ("svglite", Source::Cran, QuickTool::Plot),
+    // It draws the volcano plots.
+    ("PubOmixR", Source::Github(PUBOMIXR), QuickTool::Plot),
+    ("DESeq2", Source::Bioconductor, QuickTool::Differential),
+    ("edgeR", Source::Bioconductor, QuickTool::Differential),
+    ("limma", Source::Bioconductor, QuickTool::Differential),
+    ("apeglm", Source::Bioconductor, QuickTool::Differential),
+    ("sva", Source::Bioconductor, QuickTool::Differential),
+    ("RUVSeq", Source::Bioconductor, QuickTool::Differential),
+    (
+        "clusterProfiler",
+        Source::Bioconductor,
+        QuickTool::Enrichment,
+    ),
+    ("tibble", Source::Cran, QuickTool::Enrichment),
+    ("patchwork", Source::Cran, QuickTool::Enrichment),
+    ("AnnotationDbi", Source::Bioconductor, QuickTool::Symbols),
+    ("org.Hs.eg.db", Source::Bioconductor, QuickTool::Symbols),
+    ("org.Mm.eg.db", Source::Bioconductor, QuickTool::Symbols),
+    ("fgsea", Source::Bioconductor, QuickTool::MoreEnrichment),
+    ("ggridges", Source::Cran, QuickTool::MoreEnrichment),
+    ("gprofiler2", Source::Cran, QuickTool::MoreEnrichment),
+    ("geneset", Source::Cran, QuickTool::MoreEnrichment),
+    ("msigdbr", Source::Cran, QuickTool::MoreEnrichment),
 ];
+
+/// Where a package of [`PACKAGES`] installs from.
+pub fn source_of(name: &str) -> Option<Source> {
+    PACKAGES
+        .iter()
+        .find(|(known, ..)| *known == name)
+        .map(|&(_, source, _)| source)
+}
+
+/// The pinned `owner/name@commit` a package of [`PACKAGES`] installs
+/// from GitHub.
+pub fn github_pin(name: &str) -> Option<&'static str> {
+    match source_of(name)? {
+        Source::Github(repo) => Some(repo),
+        _ => None,
+    }
+}
+
+/// The package of [`PACKAGES`] pinned to `repo`.
+pub fn pinned_name(repo: &str) -> Option<&'static str> {
+    PACKAGES
+        .iter()
+        .find(|&&(_, source, _)| matches!(source, Source::Github(pinned) if pinned == repo))
+        .map(|&(name, ..)| name)
+}
 
 /// One command for both the Agents page and the install job it starts.
 pub(crate) fn agent_install(kind: &str) -> Option<(&'static str, &'static str)> {
@@ -111,28 +175,7 @@ pub fn readiness(
     });
     let installed = r.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
     let r = r.map(|(r, _)| r);
-    let packages = PACKAGES
-        .iter()
-        .map(|&(name, bioconductor, tool)| {
-            let found = installed.iter().find(|(n, ..)| n == name);
-            let version = found.map(|(_, v, _)| v.clone());
-            let library = found.map(|(.., l)| l.clone());
-            QuickPackage {
-                name: name.to_string(),
-                bioconductor,
-                tool,
-                by_sandhill: installed_by_sandhill.iter().any(|i| {
-                    i.kind == record::R_PACKAGE
-                        && i.ours
-                        && i.name == name
-                        && Some(&i.version) == version.as_ref()
-                        && Some(&i.place) == library.as_ref()
-                }),
-                version,
-                library,
-            }
-        })
-        .collect();
+    let packages = quick_packages(&installed, &installed_by_sandhill);
     let npm = crate::agents::find("npm").is_some();
     let agents = ["claude", "codex"]
         .into_iter()
@@ -169,6 +212,38 @@ pub fn readiness(
         developer_tools,
         interrupted: super::interrupted::list(record_path),
     }
+}
+
+/// [`PACKAGES`] as Getting Ready lists them, with where each installs
+/// from and the version R found (`installed`: name, version, library). A
+/// GitHub package counts as installed whatever its commit: the report
+/// states the commit it ran with.
+fn quick_packages(
+    installed: &[(String, String, String)],
+    by_sandhill: &[sandhill_proto::QuickInstalled],
+) -> Vec<QuickPackage> {
+    PACKAGES
+        .iter()
+        .map(|&(name, source, tool)| {
+            let found = installed.iter().find(|(n, ..)| n == name);
+            let version = found.map(|(_, v, _)| v.clone());
+            let library = found.map(|(.., l)| l.clone());
+            QuickPackage {
+                name: name.to_string(),
+                source: source.proto(),
+                tool,
+                by_sandhill: by_sandhill.iter().any(|i| {
+                    i.kind == record::R_PACKAGE
+                        && i.ours
+                        && i.name == name
+                        && Some(&i.version) == version.as_ref()
+                        && Some(&i.place) == library.as_ref()
+                }),
+                version,
+                library,
+            }
+        })
+        .collect()
 }
 
 /// Where an R came from, by where it is installed.
@@ -443,5 +518,74 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("bin")).unwrap();
         assert_eq!(source(&dir.path().join("bin/R")), RSource::Conda);
         assert_eq!(source(Path::new("/usr/bin/R")), RSource::Other);
+    }
+
+    #[test]
+    fn getting_ready_lists_each_package_with_where_it_installs_from() {
+        let library = "/opt/homebrew/lib/R/4.6/site-library".to_string();
+        let installed = vec![
+            ("PubOmixR".to_string(), "0.1.0".to_string(), library.clone()),
+            ("fgsea".to_string(), "1.38.0".to_string(), library.clone()),
+        ];
+        let packages = quick_packages(&installed, &[]);
+        let find = |name: &str| packages.iter().find(|p| p.name == name).unwrap();
+        // Installed whatever its commit; installed from its pinned commit.
+        let pubomixr = find("PubOmixR");
+        assert_eq!(pubomixr.version.as_deref(), Some("0.1.0"));
+        assert_eq!(pubomixr.library.as_deref(), Some(library.as_str()));
+        assert_eq!(pubomixr.tool, QuickTool::Plot);
+        assert_eq!(
+            pubomixr.source,
+            QuickPackageSource::Github {
+                repo: "vascbio/PubOmixR@7604a8ba480a062b6544c1841a730c0c92ae1fd6".into()
+            }
+        );
+        for (name, source, tool) in [
+            (
+                "clusterProfiler",
+                QuickPackageSource::Bioconductor,
+                QuickTool::Enrichment,
+            ),
+            ("tibble", QuickPackageSource::Cran, QuickTool::Enrichment),
+            ("patchwork", QuickPackageSource::Cran, QuickTool::Enrichment),
+            (
+                "fgsea",
+                QuickPackageSource::Bioconductor,
+                QuickTool::MoreEnrichment,
+            ),
+            (
+                "ggridges",
+                QuickPackageSource::Cran,
+                QuickTool::MoreEnrichment,
+            ),
+            (
+                "gprofiler2",
+                QuickPackageSource::Cran,
+                QuickTool::MoreEnrichment,
+            ),
+            (
+                "geneset",
+                QuickPackageSource::Cran,
+                QuickTool::MoreEnrichment,
+            ),
+            (
+                "msigdbr",
+                QuickPackageSource::Cran,
+                QuickTool::MoreEnrichment,
+            ),
+            (
+                "DESeq2",
+                QuickPackageSource::Bioconductor,
+                QuickTool::Differential,
+            ),
+        ] {
+            let package = find(name);
+            assert_eq!((&package.source, package.tool), (&source, tool), "{name}");
+        }
+        assert!(find("fgsea").version.is_some());
+        assert!(find("ggridges").version.is_none());
+        assert_eq!(github_pin("PubOmixR"), Some(PUBOMIXR));
+        assert_eq!(pinned_name(PUBOMIXR), Some("PubOmixR"));
+        assert_eq!(github_pin("ggplot2"), None);
     }
 }

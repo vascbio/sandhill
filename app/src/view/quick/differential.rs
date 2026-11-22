@@ -35,7 +35,7 @@ fn update<T: Clone + 'static>(
         )
 }
 
-fn note(p: &Palette, text: impl Into<SharedString>) -> Div {
+pub(super) fn note(p: &Palette, text: impl Into<SharedString>) -> Div {
     div().text_color(p.muted).child(text.into())
 }
 

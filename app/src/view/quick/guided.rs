@@ -3,10 +3,15 @@
 //! Run, what it found, its checks and what to look at.
 
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use sandhill_proto::{GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId};
+use sandhill_proto::{
+    GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest,
+};
 
 use super::*;
-use crate::quick::guided::{comparisons_text, enrich_request, finished, open_step, pathways_text};
+use crate::quick::guided::{
+    comparison_label, comparisons_text, cutoffs_text, finished, open_step, pathways_text,
+};
+use crate::quick::pathways::enrich_runs;
 
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId) -> &'static str {
@@ -32,7 +37,7 @@ fn explanation(id: GuidedStepId) -> &'static str {
             "DESeq2 compares the groups and gives each gene a fold change and an adjusted p-value. Change… has the other methods, designs and batch handling."
         }
         GuidedStepId::Pathways => {
-            "Gene Ontology terms shared by more of the changed genes than chance would give, for the genes higher and lower apart, with every tested gene as the background."
+            "Pathways and other gene sets that stand out among the changed genes. The usual choices are picked; change them if you like."
         }
         GuidedStepId::Report => {
             "One document with every step's figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it."
@@ -41,16 +46,23 @@ fn explanation(id: GuidedStepId) -> &'static str {
 }
 
 /// What to look at in the step's figures, once it has run.
-fn look_at(id: GuidedStepId) -> Option<&'static str> {
-    match id {
+fn look_at(step: &GuidedStep) -> Option<&'static str> {
+    match step.id {
         GuidedStepId::Quality => Some(
             "in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.",
         ),
         GuidedStepId::Changed => Some(
             "genes far out and high up in the volcano plot changed the most and most surely; grey ones didn't pass the cutoffs.",
         ),
+        GuidedStepId::Pathways
+            if enrich_runs(&step.requests).any(|(_, s)| s.choices.method.is_gsea()) =>
+        {
+            Some(
+                "in the GSEA volcano plot, each point is a gene set: to the right its genes sit mostly among those higher, to the left among those lower; the higher up, the surer.",
+            )
+        }
         GuidedStepId::Pathways => Some(
-            "each dot is a term: further right, more of the changed genes are in it; its colour shows how sure.",
+            "in the dot plots, each dot is a term: further right, a larger share of the changed genes are in it; bigger dots hold more genes, and the colour shows how sure.",
         ),
         _ => None,
     }
@@ -293,13 +305,55 @@ impl Workbench {
             }
             GuidedStepId::Changed => {
                 let counts = self.guided_counts().cloned();
+                let request = counts
+                    .as_ref()
+                    .and_then(|table| self.guided_changed_request(table, &mut Vec::new(), cx));
                 // What Find Changed Genes will compare, before it runs.
-                let compares = counts
-                    .as_ref()
-                    .and_then(|table| self.guided_changed_request(table, &mut Vec::new(), cx))
-                    .as_ref()
-                    .and_then(comparisons_text);
+                let compares = request.as_ref().and_then(comparisons_text);
+                // The cutoffs of the run recorded, else of the next one.
+                let differential = if ran {
+                    step.requests
+                        .iter()
+                        .find(|r| matches!(r, QuickRequest::Differential { .. }))
+                } else {
+                    request.as_ref()
+                };
+                let omnibus = matches!(
+                    differential,
+                    Some(QuickRequest::Differential { settings, .. }) if settings.reduced.is_some()
+                );
+                let editing = q.open == Some(Item::Cutoffs);
                 body = body.children(compares).child(
+                    h_flex()
+                        .gap(px(look::GAP_8))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(cutoffs_text(q.card.cutoffs, omnibus)),
+                        )
+                        .child(
+                            Button::new("guided-cutoffs")
+                                .small()
+                                .label(if editing {
+                                    "Hide Cutoffs"
+                                } else {
+                                    "Change Cutoffs…"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.quick_toggle(Item::Cutoffs, cx)
+                                })),
+                        ),
+                );
+                if editing {
+                    body = body.child(self.render_cutoffs_editor(
+                        omnibus,
+                        busy,
+                        |this, cutoffs, cx| this.guided_change_cutoffs(cutoffs, cx),
+                        cx,
+                    ));
+                }
+                body = body.child(
                     h_flex()
                         .gap(px(look::GAP_8))
                         .child(
@@ -343,27 +397,32 @@ impl Workbench {
                 let blocked = if results.is_empty() {
                     Some("Find changed genes first.")
                 } else {
-                    let taken: Vec<String> = q.card.tables.iter().map(|t| t.name.clone()).collect();
                     results
                         .iter()
-                        .find_map(|(table, _)| enrich_request(&q.card, table, &taken).err())
+                        .find_map(|(table, _)| self.quick_enrich_request(table, &[], cx).err())
                 };
-                body = body.children(pathways_text(&results));
-                if let Some(message) = blocked {
-                    body = body.child(div().text_color(p.warn).child(message));
-                }
-                body = body.child(
-                    h_flex().child(
-                        Button::new("guided-pathways-run")
-                            .small()
-                            .primary()
-                            .label(run_label("Find Enriched Pathways"))
-                            .disabled(busy || blocked.is_some())
-                            .on_click(cx.listener(|this, _, _, cx| this.guided_run_pathways(cx))),
-                    ),
-                );
+                body = body
+                    .children(pathways_text(&results))
+                    .child(self.render_pathways(
+                        blocked,
+                        run_label("Find Enriched Pathways"),
+                        Workbench::guided_run_pathways,
+                        cx,
+                    ));
                 if ran {
-                    body = body.children(step.sentence.clone());
+                    // Each comparison's plots, found again from the record.
+                    let results: Vec<_> = enrich_runs(&step.requests)
+                        .map(|(table, settings)| {
+                            let label = settings
+                                .comparison
+                                .as_ref()
+                                .map_or_else(|| table.clone(), comparison_label);
+                            (label, settings.clone())
+                        })
+                        .collect();
+                    body = body
+                        .children(step.sentence.clone())
+                        .children(self.render_pathway_plots(results, cx));
                 }
             }
             GuidedStepId::Report => {
@@ -421,7 +480,7 @@ impl Workbench {
                 }
             }
         }
-        if ran && let Some(text) = look_at(step.id) {
+        if ran && let Some(text) = look_at(step) {
             body = body.child(
                 div()
                     .text_color(p.muted)

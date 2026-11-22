@@ -89,7 +89,8 @@ pub enum GuidedStepId {
     Quality,
     /// Find changed genes (Explore's Find Changed Genes).
     Changed,
-    /// Gene Ontology over-representation of the changed genes.
+    /// Enriched gene sets of the changed genes (Explore's Find Enriched
+    /// Pathways): over-representation or GSEA.
     Pathways,
     /// `report.qmd`, and `report.html` when rendered.
     Report,
@@ -192,25 +193,145 @@ pub struct GuidedReportWritten {
     pub rendered: Option<String>,
 }
 
-/// Settings of [`QuickRequest::Enrich`]: Gene Ontology over-representation
-/// of a differential expression results table with clusterProfiler's
-/// `enrichGO`, all three ontologies, up and down genes tested apart, the
-/// background being every gene tested.
+/// Settings of [`QuickRequest::Enrich`]: enrichment of a differential
+/// expression results table with PubOmixR's `runEnrichment` (Juanjose,
+/// 2026-11-21; `docs/design/pubomixr-plan.md`). Over-representation tests
+/// the genes higher and lower apart against every gene tested; GSEA ranks
+/// every tested gene by sign(log2 fold change) × -log10(p-value).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct QuickEnrichSettings {
-    /// The gene ID column and what its IDs are.
+    /// The gene ID column and what its IDs are; the template maps Ensembl
+    /// and Entrez IDs to symbols, which PubOmixR needs.
     pub gene: String,
     pub ids: crate::GeneIds,
     /// `human` or `mouse`.
     pub organism: String,
     pub fc: String,
     pub padj: String,
+    /// The raw p-values: GSEA ranks by them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pvalue: Option<String>,
+    /// Which genes count as changed, for over-representation: adjusted p
+    /// below `padj` and |log2 fold change| greater than `lfc`.
     #[serde(default)]
     pub cutoffs: crate::QuickCutoffs,
-    /// R variables (and `results/<name>.csv`) for the terms of the genes
-    /// higher and lower.
-    pub up: String,
-    pub down: String,
+    #[serde(default)]
+    pub choices: QuickEnrichChoices,
+    /// What the results compare, for plot titles and sentences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<crate::QuickComparison>,
+    /// The R variable holding `runEnrichment`'s result, also saved as
+    /// `results/<object>.rds`; the Enrichment and Gsea plots draw from it.
+    pub object: String,
+    /// R variables (and `results/<name>.csv`): over-representation's terms
+    /// of the genes higher, then lower; GSEA's one table of gene sets.
+    pub tables: Vec<String>,
     /// Relative to the project until resolved by the daemon: `results`.
     pub directory: String,
+}
+
+/// How enrichment runs; Find Enriched Pathways' choices, kept on the card.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuickEnrichChoices {
+    #[serde(default)]
+    pub method: QuickEnrichMethod,
+    #[serde(default)]
+    pub sets: QuickGeneSets,
+    /// With [`QuickGeneSets::Gmt`]: the user's GMT file of gene symbols.
+    /// A file outside the project is copied into `data/` when the request
+    /// runs, and recorded by its path there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gmt: Option<String>,
+    /// Terms or gene sets pass with an adjusted p below this.
+    #[serde(default = "default_term_padj")]
+    pub term_padj: f64,
+    /// Gene sets of this many genes, inclusive.
+    #[serde(default = "default_min_size")]
+    pub min_size: u32,
+    #[serde(default = "default_max_size")]
+    pub max_size: u32,
+    /// Merge similar GO terms (`clusterProfiler::simplify`); only
+    /// over-representation with clusterProfiler on GO.
+    #[serde(default)]
+    pub simplify: bool,
+}
+
+fn default_term_padj() -> f64 {
+    0.05
+}
+
+fn default_min_size() -> u32 {
+    10
+}
+
+fn default_max_size() -> u32 {
+    500
+}
+
+impl Default for QuickEnrichChoices {
+    fn default() -> Self {
+        Self {
+            method: QuickEnrichMethod::default(),
+            sets: QuickGeneSets::default(),
+            gmt: None,
+            term_padj: default_term_padj(),
+            min_size: default_min_size(),
+            max_size: default_max_size(),
+            simplify: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickEnrichMethod {
+    /// Over-representation with clusterProfiler, offline for GO.
+    #[default]
+    ClusterProfiler,
+    /// Over-representation with g:Profiler: the gene lists go to the
+    /// g:Profiler website.
+    GProfiler,
+    /// Gene set enrichment analysis with fgsea, seeded.
+    Fgsea,
+}
+
+impl QuickEnrichMethod {
+    pub const fn is_gsea(self) -> bool {
+        matches!(self, Self::Fgsea)
+    }
+}
+
+/// The gene sets tested.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuickGeneSets {
+    /// GO biological process (Juanjose, 2026-11-21: the default).
+    #[default]
+    GoBp,
+    GoCc,
+    GoMf,
+    /// KEGG pathways.
+    Kegg,
+    Reactome,
+    WikiPathways,
+    Transfac,
+    /// [`QuickEnrichChoices::gmt`].
+    Gmt,
+}
+
+impl QuickGeneSets {
+    pub const ALL: [Self; 8] = [
+        Self::GoBp,
+        Self::GoCc,
+        Self::GoMf,
+        Self::Kegg,
+        Self::Reactome,
+        Self::WikiPathways,
+        Self::Transfac,
+        Self::Gmt,
+    ];
+
+    pub const fn is_go(self) -> bool {
+        matches!(self, Self::GoBp | Self::GoCc | Self::GoMf)
+    }
 }

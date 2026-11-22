@@ -115,8 +115,8 @@ differs, this wins.
   day; `docs/design/quick-tools-plan.md`): Start → Explore a Table takes
   tables, Getting Ready checks for R, its kernel and the packages and
   installs what is missing, and Recent lists the tables explored. Make
-  Plots and Find Changed Genes work from the Guide; Find Enriched
-  Pathways (GO) comes next. They run Sandhill's own R templates (R only);
+  Plots, Find Changed Genes and Find Enriched Pathways (2026-11-21) work
+  from the Guide. They run Sandhill's own R templates (R only);
   everything works without an AI account. Sandhill carries no R or
   packages. An AI suggestion takes a click before a plot uses it.
   Guided projects in the main window (Juanjose, 2026-11-21;
@@ -252,14 +252,31 @@ differs, this wins.
   its AI switch shared by Explore windows retired on 2026-11-21 for the
   main window's guided layout.
   Explore's plot style (Juanjose, 2026-11-19): Sandhill's own plots take the
-  look of PubOmixR, Juanjose's package (private on GitHub): `theme_classic`
-  at 13 pt, a thin black frame, black axis text, no grid; up red
-  `#E41A1C`, down blue `#1F78B4`, their light shades, grey for the rest;
-  dashed grey cutoff lines with bold counts; enrichment dots outlined in
-  black, red to white, on banded rows. When PubOmixR is installed, the
-  volcano plot is its own `vizVolcano()`; recipes still run without it.
-  Its enrichment functions need `runEnrichment()` output, so enrichment
-  tables use the copied look only.
+  look of PubOmixR, Juanjose's package (public on GitHub since 2026-11-21):
+  `theme_classic` at 13 pt, a thin black frame, black axis text, no grid;
+  up red `#E41A1C`, down blue `#1F78B4`, their light shades, grey for the
+  rest; dashed grey cutoff lines with bold counts; enrichment dots outlined
+  in black, red to white, on banded rows. PubOmixR itself (Juanjose,
+  2026-11-21; `docs/design/pubomixr-plan.md`, replacing "recipes still run
+  without it") draws the volcano plot (`vizVolcano()`) and the plots of
+  Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
+  (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
+  commit. Enrichment tables from other programs keep Sandhill's copy of
+  the look. A gene counts as changed when its adjusted p is below the
+  cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
+  2026-11-21; it was "at least"), the same rule as PubOmixR's.
+  Find Enriched Pathways' choices (Juanjose, 2026-11-21), in Explore and in a
+  guided analysis: over-representation with clusterProfiler (default) or
+  g:Profiler (which sends the gene lists to its website, and says so), or
+  GSEA with fgsea (seeded); gene sets GO biological process (default), GO
+  cellular component or molecular function, KEGG, Reactome, WikiPathways,
+  transcription factor targets (TRANSFAC with g:Profiler, MSigDB's GTRD
+  sets otherwise), or the user's own GMT file; the term cutoff, gene set
+  sizes and merging similar GO terms. Over-representation's background is
+  every gene tested. Downloaded gene sets are saved in the project as GMT
+  files and used from there, so results repeat offline. A guided analysis
+  shows and edits the changed-genes cutoffs in its Find changed genes
+  step.
   Gene symbols (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`):
   for a gene column of Ensembl or Entrez IDs in a human or mouse table,
   the card offers Add Gene Symbols. It adds a `symbol` column beside the

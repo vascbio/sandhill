@@ -54,8 +54,18 @@ pub fn recognise(columns: &[QuickColumn]) -> QuickRecognition {
         found.tool = tool.map(str::to_owned);
         found.term = Some(term.name.clone());
         found.padj = Some(adjusted.name.clone());
-        found.count = column_name(scan.count.or(scan.intersection));
-        found.ratio = column_name(scan.gene_ratio.or(scan.ratio));
+        // fgsea counts a gene set's genes in `size`; g:Profiler's precision
+        // is the share of the query in the term, its gene ratio.
+        found.count = column_name(
+            scan.count
+                .or(scan.intersection)
+                .or(scan.set_size.filter(|_| tool == Some("fgsea"))),
+        );
+        found.ratio = column_name(
+            scan.gene_ratio
+                .or(scan.ratio)
+                .or(scan.precision.filter(|_| tool == Some("g:Profiler"))),
+        );
     } else if let Some(sample) = scan.sample_sheet_id() {
         found.kind = QuickTableKind::SampleSheet;
         found.sample_column = Some(sample.name.clone());
@@ -115,11 +125,17 @@ struct Scan<'a> {
     sample_id: Option<(bool, &'a QuickColumn)>,
     category_distinct: Option<u64>,
     term: Option<&'a QuickColumn>,
+    /// fgsea's term name; a term column says it better.
+    pathway: Option<&'a QuickColumn>,
     term_id: Option<&'a QuickColumn>,
     term_named_id: Option<&'a QuickColumn>,
     count: Option<&'a QuickColumn>,
     intersection: Option<&'a QuickColumn>,
     ratio: Option<&'a QuickColumn>,
+    precision: Option<&'a QuickColumn>,
+    set_size: Option<&'a QuickColumn>,
+    nes: bool,
+    leading_edge: bool,
     gene_ratio: Option<&'a QuickColumn>,
     background_ratio: bool,
     gene_lists: bool,
@@ -227,10 +243,11 @@ impl<'a> Scan<'a> {
             "length" => self.feature_counts |= 0b1_0000,
             "chrom" | "chromosome" | "position" | "width" | "genelength" | "genebiotype"
             | "biotype" | "type" | "index" | "rowid" | "genedescription" | "annotation" => {}
-            "term" | "description" | "termname" | "pathway" if text => {
+            "term" | "description" | "termname" if text => {
                 self.term = self.term.or(Some(column));
                 self.david_term |= key == "term";
             }
+            "pathway" if text => self.pathway = self.pathway.or(Some(column)),
             "termid" | "native" | "goid" | "pathwayid" if text => {
                 self.term_id = self.term_id.or(Some(column));
                 if key == "termid" || key == "native" {
@@ -242,7 +259,18 @@ impl<'a> Scan<'a> {
             "generatio" => self.gene_ratio = self.gene_ratio.or(Some(column)),
             "bgratio" => self.background_ratio = true,
             "ratio" => self.ratio = self.ratio.or(Some(column)),
-            "termsize" | "querysize" | "effectivedomainsize" | "precision" | "recall" => {}
+            "precision" => self.precision = self.precision.or(numeric),
+            "termsize" | "querysize" | "effectivedomainsize" | "recall" => {}
+            // fgsea's normalized enrichment score, gene set size and leading
+            // edge genes; the numbers count as other numbers do.
+            "nes" | "size" => {
+                self.nes |= key == "nes" && numeric.is_some();
+                if key == "size" {
+                    self.set_size = self.set_size.or(numeric);
+                }
+                self.samples.extend(numeric);
+            }
+            "leadingedge" => self.leading_edge |= text,
             "source" => self.source |= text,
             "condition" | "group" | "treatment" | "batch" | "sex" | "gender" | "replicate"
             | "genotype" | "phenotype" | "tissue" | "timepoint" | "category" => {
@@ -354,9 +382,11 @@ impl<'a> Scan<'a> {
 
     fn enrichment(&self) -> Option<(&'a QuickColumn, &'a QuickColumn, Option<&'static str>)> {
         let gprofiler = self.term_named_id.is_some() && self.intersection.is_some() && self.source;
-        let term = self.term.or(self.term_id)?;
+        let term = self.term.or(self.pathway).or(self.term_id)?;
         let tool = if gprofiler {
             Some("g:Profiler")
+        } else if self.nes && self.leading_edge {
+            Some("fgsea")
         } else if self.gene_ratio.is_some()
             && (self.background_ratio || (self.gene_lists && self.count.is_some()))
         {

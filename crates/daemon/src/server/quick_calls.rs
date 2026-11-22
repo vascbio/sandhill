@@ -728,10 +728,17 @@ impl Daemon {
             }
         }
         let reply = run::reply(&stdout, &token)?;
-        let result = run::result(&request, reply)?;
+        let mut result = run::result(&request, reply)?;
         // Recorded as asked, with names relative to the folder, so steps.R
-        // still runs after the folder moves.
-        let step = request.clone();
+        // still runs after the folder moves; a GMT file from elsewhere by
+        // its copy in data/, which the result names too.
+        let step = run::recorded(&root, &request)?;
+        if let QuickRequest::Enrich { settings, .. } = &step
+            && settings.choices.sets == sandhill_proto::QuickGeneSets::Gmt
+            && let Some(gmt) = &settings.choices.gmt
+        {
+            result.facts["gmt"] = Value::String(gmt.clone());
+        }
         blocking(move || {
             run::record_step(&root, &step)?;
             folder::mirror(&root)

@@ -313,7 +313,8 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// A kept session's writes, copied from Sandhill's storage to where it was
-/// kept: `results/`, `steps.R` and the card. Nothing when not kept.
+/// kept: `results/`, the GMT files copied into `data/`, `steps.R` and the
+/// card. Nothing when not kept.
 pub fn mirror(scratch: &Path) -> Result<()> {
     let card = card(scratch)?;
     let Some(kept) = card.kept.clone().filter(|_| card.scratch) else {
@@ -324,6 +325,9 @@ pub fn mirror(scratch: &Path) -> Result<()> {
         return Ok(());
     }
     copy_dir(&scratch.join("results"), &kept.join("results"))?;
+    if scratch.join("data").is_dir() {
+        copy_dir(&scratch.join("data"), &kept.join("data"))?;
+    }
     for file in ["steps.R", ".sandhill/quick.R"] {
         let from = scratch.join(file);
         if from.is_file() {

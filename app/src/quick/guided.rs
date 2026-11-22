@@ -8,13 +8,14 @@
 
 use gpui_kit::*;
 use sandhill_proto::{
-    Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable,
-    QuickComparison, QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickResult,
+    Call, GUIDED_RECORD, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable,
+    QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest, QuickResult,
     QuickTableKind, QuickValues,
 };
 
-use super::{add_differential_table, factors, merge, settings, usable, variable_name};
+use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
+use super::{add_differential_table, factors, merge, settings, usable};
 use crate::workbench::Workbench;
 
 /// Whether the project on this Mac carries a guided analysis.
@@ -226,42 +227,86 @@ pub(crate) fn groups_text(factors: &[QuickFactor], left_out: &[String]) -> Strin
         .join(". ")
 }
 
-/// The Gene Ontology request for a results `table`, or what it still needs.
-pub(crate) fn enrich_request(
-    card: &QuickCard,
-    table: &QuickCardTable,
-    taken: &[String],
-) -> Result<QuickRequest, &'static str> {
-    let organism = usable(&card.organism)
-        .filter(|o| o == "human" || o == "mouse")
-        .ok_or("Pathways need human or mouse genes for now: the Gene Ontology comes from the organism's own package. Say which on the card.")?;
-    let gene = usable(&table.gene).ok_or("Say which column has the gene IDs first.")?;
-    let ids: GeneIds = usable(&table.gene_ids)
-        .ok_or("Say whether the gene IDs are Ensembl, Entrez or gene symbols first.")?;
-    let fc = usable(&table.fc).ok_or("Say which column has the fold change first.")?;
-    let padj = usable(&table.padj).ok_or("Say which column has the adjusted p-value first.")?;
-    let up = variable_name(&format!("{}_go_up", table.name), None, taken);
-    let mut taken = taken.to_vec();
-    taken.push(up.clone());
-    let down = variable_name(&format!("{}_go_down", table.name), None, &taken);
-    Ok(QuickRequest::Enrich {
-        table: table.name.clone(),
-        settings: Box::new(QuickEnrichSettings {
-            gene,
-            ids,
-            organism,
-            fc,
-            padj,
-            cutoffs: card.cutoffs,
-            up,
-            down,
-            directory: "results".into(),
-        }),
-    })
+/// The cutoffs line of Find Changed Genes: "Changed: adjusted p below 0.05
+/// and more than 2-fold (|log2 fold change| above 1)." An omnibus test
+/// uses the adjusted p only.
+pub(crate) fn cutoffs_text(cutoffs: QuickCutoffs, omnibus: bool) -> String {
+    if omnibus {
+        return format!("Changed: adjusted p below {}.", cutoffs.padj);
+    }
+    if cutoffs.lfc <= 0. {
+        return format!(
+            "Changed: adjusted p below {} and |log2 fold change| above 0.",
+            cutoffs.padj
+        );
+    }
+    let fold = format!("{:.2}", 2f64.powf(cutoffs.lfc));
+    let fold = fold.trim_end_matches('0').trim_end_matches('.');
+    format!(
+        "Changed: adjusted p below {} and more than {fold}-fold (|log2 fold change| above {}).",
+        cutoffs.padj, cutoffs.lfc
+    )
+}
+
+/// New cutoffs once Find Changed Genes ran, without running DESeq2 again:
+/// its recorded Differential and Volcano requests take them; returns the
+/// volcano plots to draw again. Pathways is out of date when it ran
+/// over-representation (GSEA ranks every gene, cutoffs or not), and the
+/// report when it was written.
+pub(crate) fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec<QuickRequest> {
+    let Some(changed) = step_mut(analysis, GuidedStepId::Changed).filter(|s| finished(s.status))
+    else {
+        return Vec::new();
+    };
+    for request in &mut changed.requests {
+        match request {
+            QuickRequest::Differential { settings, .. } => settings.cutoffs = cutoffs,
+            QuickRequest::Plot {
+                plot: QuickPlot::Volcano,
+                settings,
+                ..
+            } => settings.cutoffs = cutoffs,
+            _ => {}
+        }
+    }
+    let volcanoes = changed
+        .requests
+        .iter()
+        .filter(|r| {
+            matches!(
+                r,
+                QuickRequest::Plot {
+                    plot: QuickPlot::Volcano,
+                    ..
+                }
+            )
+        })
+        .cloned()
+        .collect();
+    if let Some(pathways) = step_mut(analysis, GuidedStepId::Pathways)
+        && finished(pathways.status)
+        && enrich_runs(&pathways.requests).any(|(_, s)| !s.choices.method.is_gsea())
+    {
+        pathways.status = GuidedStatus::OutOfDate;
+    }
+    if let Some(report) = step_mut(analysis, GuidedStepId::Report)
+        && finished(report.status)
+    {
+        report.status = GuidedStatus::OutOfDate;
+    }
+    volcanoes
+}
+
+/// A step's `plot` requests become `requests`: drawn again, they replace
+/// the ones recorded rather than add to them.
+pub(crate) fn put_plots(step: &mut GuidedStep, plot: QuickPlot, requests: Vec<QuickRequest>) {
+    step.requests
+        .retain(|r| !matches!(r, QuickRequest::Plot { plot: p, .. } if *p == plot));
+    step.requests.extend(requests);
 }
 
 /// "GBM vs control": genes higher are higher in GBM.
-fn comparison_label(c: &QuickComparison) -> String {
+pub(crate) fn comparison_label(c: &QuickComparison) -> String {
     format!("{} vs {}", c.higher, c.lower)
 }
 
@@ -416,7 +461,7 @@ impl Workbench {
     /// Runs `requests` one after another in the project's R session, then
     /// `done` with what each returned. The first failure stops them and
     /// shows in the Guide.
-    fn guided_run(
+    pub(super) fn guided_run(
         &mut self,
         busy: &str,
         requests: Vec<QuickRequest>,
@@ -505,7 +550,7 @@ impl Workbench {
         ))
     }
 
-    fn guided_fail(&mut self, message: &str, cx: &mut Context<Self>) {
+    pub(super) fn guided_fail(&mut self, message: &str, cx: &mut Context<Self>) {
         if let Some(quick) = self.quick_mut() {
             quick.error = Some(message.into());
         }
@@ -736,38 +781,52 @@ impl Workbench {
                     },
                     cx,
                 );
-                this.guided_plots_into(GuidedStepId::Changed, QuickPlot::Volcano, compared, cx);
+                let volcanoes = this.guided_volcanoes(compared);
+                this.guided_plots_into(
+                    GuidedStepId::Changed,
+                    QuickPlot::Volcano,
+                    volcanoes,
+                    false,
+                    cx,
+                );
             },
             cx,
         );
     }
 
-    /// Draws `plot` from each `(table, what it shows)` and adds the requests
-    /// to the step's, so the report draws them too. One run for them all:
-    /// a second can't start while the first draws.
-    fn guided_plots_into(
-        &mut self,
-        id: GuidedStepId,
-        plot: QuickPlot,
-        tables: Vec<(String, String)>,
-        cx: &mut Context<Self>,
-    ) {
+    /// A volcano plot request for each `(results table, what it shows)`.
+    fn guided_volcanoes(&self, tables: Vec<(String, String)>) -> Vec<(QuickRequest, String)> {
         let Some(quick) = &self.quick else {
-            return;
+            return Vec::new();
         };
-        let (requests, labels): (Vec<QuickRequest>, Vec<String>) = tables
+        tables
             .into_iter()
             .filter_map(|(table, label)| {
                 let card_table = quick.card.tables.iter().find(|t| t.name == table)?;
                 let request = QuickRequest::Plot {
-                    plot,
+                    plot: QuickPlot::Volcano,
                     settings: Box::new(settings(&quick.card, card_table, "")),
                     table,
                     output: None,
                 };
                 Some((request, label))
             })
-            .unzip();
+            .collect()
+    }
+
+    /// Draws each `(plot request, what it shows)` and records them as the
+    /// step's `plot` requests, so the report draws them too; with
+    /// `step_sentence`, what they say becomes the step's sentence. One run
+    /// for them all: a second can't start while the first draws.
+    fn guided_plots_into(
+        &mut self,
+        id: GuidedStepId,
+        plot: QuickPlot,
+        plots: Vec<(QuickRequest, String)>,
+        step_sentence: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
         if requests.is_empty() {
             return;
         }
@@ -780,13 +839,17 @@ impl Workbench {
                     .zip(&results)
                     .filter_map(|(label, r)| Some(format!("{label}: {}", r.sentence.as_ref()?)))
                     .collect();
+                let said = (!said.is_empty()).then(|| said.join(" "));
                 if let Some(quick) = this.quick_mut() {
-                    quick.sentence = (!said.is_empty()).then(|| said.join(" "));
+                    quick.sentence.clone_from(&said);
                 }
                 this.guided_update(
                     |analysis| {
                         if let Some(step) = step_mut(analysis, id) {
-                            step.requests.extend(requests);
+                            put_plots(step, plot, requests);
+                            if step_sentence && said.is_some() {
+                                step.sentence = said;
+                            }
                         }
                     },
                     cx,
@@ -794,6 +857,44 @@ impl Workbench {
             },
             cx,
         );
+    }
+
+    /// New cutoffs from the Changed genes step: kept on the card for the
+    /// next run. Once the step ran, DESeq2 isn't run again: its recorded
+    /// requests take the cutoffs, the volcano plots are drawn again and say
+    /// the step's sentence, and the steps that used them are out of date.
+    pub(crate) fn guided_change_cutoffs(&mut self, cutoffs: QuickCutoffs, cx: &mut Context<Self>) {
+        let Some(quick) = self.quick_mut() else {
+            return;
+        };
+        quick.open = None;
+        if quick.card.cutoffs == cutoffs {
+            return cx.notify();
+        }
+        quick.card.cutoffs = cutoffs;
+        let volcanoes = quick
+            .analysis
+            .as_mut()
+            .map(|analysis| recut(analysis, cutoffs))
+            .unwrap_or_default();
+        self.quick_save_card(cx);
+        self.guided_save(cx);
+        let plots = volcanoes
+            .into_iter()
+            .map(|request| {
+                let label = match &request {
+                    QuickRequest::Plot {
+                        table, settings, ..
+                    } => settings
+                        .comparison
+                        .as_ref()
+                        .map_or_else(|| table.clone(), comparison_label),
+                    _ => String::new(),
+                };
+                (request, label)
+            })
+            .collect();
+        self.guided_plots_into(GuidedStepId::Changed, QuickPlot::Volcano, plots, true, cx);
     }
 
     /// The results tables step 3 wrote, one per comparison in its order, as
@@ -821,25 +922,23 @@ impl Workbench {
             .collect()
     }
 
-    /// Step 4: Gene Ontology terms of each comparison's changed genes, then
-    /// their dot plots.
+    /// Step 4: Find Enriched Pathways for each comparison's results, with
+    /// the choices on the card, then each result's first plot.
     pub(crate) fn guided_run_pathways(&mut self, cx: &mut Context<Self>) {
         let results = self.guided_results();
         if results.is_empty() {
             return self.guided_fail("Find changed genes first.", cx);
         }
-        let Some(quick) = &self.quick else {
-            return;
-        };
-        let mut taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
+        let mut taken = self.quick_enrich_taken();
         let mut requests = Vec::new();
         for (table, _) in &results {
-            let enrich = match enrich_request(&quick.card, table, &taken) {
+            let enrich = match self.quick_enrich_request(table, &taken, cx) {
                 Ok(request) => request,
                 Err(message) => return self.guided_fail(message, cx),
             };
             if let QuickRequest::Enrich { settings, .. } = &enrich {
-                taken.extend([settings.up.clone(), settings.down.clone()]);
+                taken.push(settings.object.clone());
+                taken.extend(settings.tables.iter().cloned());
             }
             // Each comparison's table loads again from results/ first.
             requests.push(QuickRequest::Load {
@@ -857,6 +956,7 @@ impl Workbench {
                 let mut said = Vec::new();
                 let mut outputs = Vec::new();
                 let mut plots = Vec::new();
+                let mut first = None;
                 let mut methods = None;
                 let enriched = requests
                     .iter()
@@ -871,16 +971,16 @@ impl Workbench {
                         said.push(format!("{label}: {sentence}"));
                     }
                     outputs.extend(result.tables.iter().map(|t| t.file.clone()));
+                    outputs.push(format!("{}/{}.rds", settings.directory, settings.object));
                     if methods.is_none() {
                         methods = result.facts["methods"].as_str().map(str::to_string);
                     }
-                    for name in this.guided_add_tables(result, cx) {
-                        let side = if name == settings.up {
-                            &c.higher
-                        } else {
-                            &c.lower
-                        };
-                        plots.push((name, format!("{label}, genes higher in {side}")));
+                    this.quick_keep_gmt(result);
+                    this.guided_add_tables(result, cx);
+                    let plot = result_plots(settings.choices.method)[0];
+                    first = Some(plot);
+                    if found_any(result) {
+                        plots.push((plot_request(plot, settings), label));
                     }
                 }
                 this.guided_update(
@@ -896,14 +996,20 @@ impl Workbench {
                     },
                     cx,
                 );
-                this.guided_plots_into(GuidedStepId::Pathways, QuickPlot::EnrichDot, plots, cx);
+                if let Some(plot) = first {
+                    this.guided_plots_into(GuidedStepId::Pathways, plot, plots, false, cx);
+                }
             },
             cx,
         );
     }
 
     /// Puts the tables a run made on the card; returns those with rows.
-    fn guided_add_tables(&mut self, result: &QuickResult, cx: &mut Context<Self>) -> Vec<String> {
+    pub(super) fn guided_add_tables(
+        &mut self,
+        result: &QuickResult,
+        cx: &mut Context<Self>,
+    ) -> Vec<String> {
         let Some(quick) = self.quick_mut() else {
             return Vec::new();
         };
@@ -918,38 +1024,6 @@ impl Workbench {
         }
         self.quick_save_card(cx);
         made
-    }
-
-    /// Explore's Find Enriched Pathways, from the results table shown.
-    pub(crate) fn quick_enrich(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.quick_table().cloned() else {
-            return;
-        };
-        let Some(quick) = &self.quick else {
-            return;
-        };
-        let taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
-        let request = match enrich_request(&quick.card, &table, &taken) {
-            Ok(request) => request,
-            Err(message) => return self.guided_fail(message, cx),
-        };
-        self.guided_run(
-            "Finding enriched pathways…",
-            vec![request],
-            |this, _, results, window, cx| {
-                let result = results.last().cloned().unwrap_or_default();
-                let made = this.guided_add_tables(&result, cx);
-                if let Some(quick) = this.quick_mut() {
-                    quick.sentence = result.sentence.clone();
-                }
-                let session = this.quick.as_ref().and_then(|q| q.loaded_in.clone());
-                if let (Some(first), Some(session)) = (made.first(), session) {
-                    this.quick_show(session, first.clone(), window, cx);
-                    let _ = this.quick_run_plot(QuickPlot::EnrichDot, Some(first), "", None, cx);
-                }
-            },
-            cx,
-        );
     }
 
     /// Step 5: writes `report.qmd`, and with `render` its HTML.
@@ -1015,10 +1089,15 @@ impl Workbench {
 mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
     use super::super::differential::DeForm;
-    use super::{comparisons_text, open_step, outdate_after, sample_checks, step_mut};
+    use super::{
+        comparisons_text, cutoffs_text, open_step, outdate_after, put_plots, recut, sample_checks,
+        step, step_mut,
+    };
     use sandhill_proto::{
-        GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
-        GuidedStepId, Known, QuickCard, QuickCardTable, QuickFactor, QuickTableKind, QuickValues,
+        GeneIds, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
+        GuidedStepId, Known, QuickCard, QuickCardTable, QuickCutoffs, QuickEnrichChoices,
+        QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest,
+        QuickSettings, QuickTableKind, QuickValues,
     };
 
     fn counts(values: QuickValues) -> QuickCardTable {
@@ -1211,5 +1290,123 @@ mod tests {
         );
         // Explore a Table keeps its one comparison at first.
         assert_eq!(said(false).as_deref(), Some("Compares GBM vs control."));
+    }
+
+    /// Every step done: Find Changed Genes with two volcano plots, then
+    /// Pathways with `method`.
+    fn ran_with(method: QuickEnrichMethod) -> GuidedAnalysis {
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("gene".to_string()));
+        let card = QuickCard {
+            factors: Some(Known::told(vec![groups()])),
+            ..QuickCard::default()
+        };
+        let differential = DeForm::default()
+            .request(&card, &table, "", "", &mut Vec::new())
+            .expect("a comparison");
+        let volcano = |table: &str| QuickRequest::Plot {
+            plot: QuickPlot::Volcano,
+            table: table.into(),
+            settings: Box::new(QuickSettings::default()),
+            output: None,
+        };
+        let enrich = QuickRequest::Enrich {
+            table: "de".into(),
+            settings: Box::new(QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: GeneIds::Ensembl,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
+                cutoffs: QuickCutoffs::default(),
+                choices: QuickEnrichChoices {
+                    method,
+                    ..QuickEnrichChoices::default()
+                },
+                comparison: None,
+                object: "de_go_bp".into(),
+                tables: vec!["de_go_bp_gsea".into()],
+                directory: "results".into(),
+            }),
+        };
+        let mut analysis = GuidedAnalysis {
+            version: 1,
+            kind: GuidedKind::BulkRnaseq,
+            name: "Treated vs control".into(),
+            inputs: Vec::new(),
+            steps: GuidedKind::BulkRnaseq
+                .steps()
+                .iter()
+                .map(|id| GuidedStep {
+                    status: GuidedStatus::Done,
+                    ..GuidedStep::new(*id)
+                })
+                .collect(),
+            report_file: None,
+            report_sha256: None,
+        };
+        step_mut(&mut analysis, GuidedStepId::Changed)
+            .unwrap()
+            .requests = vec![differential, volcano("de_a"), volcano("de_b")];
+        step_mut(&mut analysis, GuidedStepId::Pathways)
+            .unwrap()
+            .requests = vec![enrich];
+        analysis
+    }
+
+    fn status(analysis: &GuidedAnalysis, id: GuidedStepId) -> GuidedStatus {
+        step(analysis, id).unwrap().status
+    }
+
+    #[test]
+    fn new_cutoffs_replace_the_recorded_ones_and_outdate_over_representation_only() {
+        let cutoffs = QuickCutoffs {
+            padj: 0.01,
+            lfc: 2.,
+        };
+        let mut ora = ran_with(QuickEnrichMethod::ClusterProfiler);
+        let recorded = step(&ora, GuidedStepId::Changed).unwrap().requests.len();
+        let volcanoes = recut(&mut ora, cutoffs);
+        assert_eq!(volcanoes.len(), 2);
+        for request in &step(&ora, GuidedStepId::Changed).unwrap().requests {
+            let now = match request {
+                QuickRequest::Differential { settings, .. } => settings.cutoffs,
+                QuickRequest::Plot { settings, .. } => settings.cutoffs,
+                other => unreachable!("{other:?}"),
+            };
+            assert_eq!(now, cutoffs);
+        }
+        // Drawn again, the volcano plots replace the recorded ones.
+        let changed = step_mut(&mut ora, GuidedStepId::Changed).unwrap();
+        put_plots(changed, QuickPlot::Volcano, volcanoes);
+        assert_eq!(changed.requests.len(), recorded);
+        assert_eq!(status(&ora, GuidedStepId::Changed), GuidedStatus::Done);
+        assert_eq!(
+            status(&ora, GuidedStepId::Pathways),
+            GuidedStatus::OutOfDate
+        );
+        assert_eq!(status(&ora, GuidedStepId::Report), GuidedStatus::OutOfDate);
+
+        // GSEA ranks every gene: the cutoffs don't change it.
+        let mut gsea = ran_with(QuickEnrichMethod::Fgsea);
+        recut(&mut gsea, cutoffs);
+        assert_eq!(status(&gsea, GuidedStepId::Pathways), GuidedStatus::Done);
+        assert_eq!(status(&gsea, GuidedStepId::Report), GuidedStatus::OutOfDate);
+
+        assert_eq!(
+            cutoffs_text(QuickCutoffs::default(), false),
+            "Changed: adjusted p below 0.05 and more than 2-fold (|log2 fold change| above 1)."
+        );
+        assert_eq!(
+            cutoffs_text(
+                QuickCutoffs {
+                    padj: 0.1,
+                    lfc: 0.585
+                },
+                false
+            ),
+            "Changed: adjusted p below 0.1 and more than 1.5-fold (|log2 fold change| above 0.585)."
+        );
     }
 }

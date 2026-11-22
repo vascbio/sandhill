@@ -23,7 +23,7 @@ use super::run;
 /// The record's version this daemon reads and writes.
 const VERSION: u32 = 1;
 const REPORT: &str = "report.qmd";
-/// Rendering runs every step again, DESeq2 and enrichGO included.
+/// Rendering runs every step again, DESeq2 and enrichment included.
 const RENDER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How much of Quarto's output a failed render gives back.
 const RENDER_LINES: usize = 20;
@@ -115,8 +115,10 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
 }
 
 /// Saves what the app ran. The folder's name, its inputs and the report
-/// last written stay the daemon's, as they were made.
-pub fn save(project: &Path, analysis: GuidedAnalysis) -> Result<()> {
+/// last written stay the daemon's, as they were made. A GMT file the
+/// requests name from outside the folder is kept by its copy in `data/`,
+/// so the report runs anywhere.
+pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
     let stored = read(project)?;
     if analysis.version != VERSION {
         bail!(
@@ -148,6 +150,15 @@ pub fn save(project: &Path, analysis: GuidedAnalysis) -> Result<()> {
     for output in analysis.steps.iter().flat_map(|step| &step.outputs) {
         if inside(project, output).is_err() {
             bail!("{output} isn't a file in the analysis folder.");
+        }
+    }
+    for request in analysis
+        .steps
+        .iter_mut()
+        .flat_map(|step| step.requests.iter_mut())
+    {
+        if let Ok(kept) = run::recorded(project, request) {
+            *request = kept;
         }
     }
     save_record(
@@ -418,7 +429,8 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
 }
 
 /// Which comparison each table belongs to, "GBM vs control": the results
-/// tables of Find Changed Genes, then the pathway tables made from them.
+/// tables of Find Changed Genes, then the pathway tables and results made
+/// from them.
 fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
     let requests = || analysis.steps.iter().flat_map(|step| &step.requests);
     let mut of = HashMap::new();
@@ -434,8 +446,9 @@ fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
         if let QuickRequest::Enrich { table, settings } = request
             && let Some(comparison) = of.get(table).cloned()
         {
-            of.insert(settings.up.clone(), comparison.clone());
-            of.insert(settings.down.clone(), comparison);
+            for name in settings.tables.iter().chain([&settings.object]) {
+                of.insert(name.clone(), comparison.clone());
+            }
         }
     }
     of
@@ -502,13 +515,15 @@ fn explanation(id: GuidedStepId) -> &'static str {
             "This step tests every gene for a difference in expression between the groups compared, and adjusts the p-values for testing thousands of genes at once. In the volcano plot each dot is a gene: further from the middle means a larger fold change, higher up means stronger evidence, and the coloured genes pass the cutoffs. The MA plot shows each gene's fold change against its average expression, so you can see whether the changes rest on genes with few reads."
         }
         GuidedStepId::Pathways => {
-            "This step asks whether the changed genes include more genes of a Gene Ontology term (a biological process, cellular component or molecular function) than chance would give, against all the genes tested. The genes higher and those lower are tested apart. In the dot plot each row is a term: further right means a larger share of the changed genes belongs to it, a bigger dot means more genes, and a redder dot a smaller adjusted p-value."
+            "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the changed genes. Over-representation analysis, the default, tests the genes higher and the genes lower apart: does either list hold more genes of a gene set than chance would give, against all the genes tested? In its dot plots each row is a term: further right means a larger share of the changed genes belongs to it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. GSEA instead ranks every tested gene, from most clearly higher to most clearly lower, and asks whether a gene set's genes gather at either end, so it needs no cutoff for changed genes. A positive normalized enrichment score (NES) means a gene set's genes tend to be higher, a negative one lower."
         }
         GuidedStepId::Report => "",
     }
 }
 
-/// The packages the report cites when the methods name them.
+/// The packages and gene set sources the report cites when the methods
+/// name them. Each from R's `citation()` on Juanjose's Mac (R 4.6.2,
+/// 2026-11-21) or the source's own page on citing it, read that day.
 const REFERENCES: &[(&str, &str)] = &[
     (
         "DESeq2",
@@ -522,9 +537,66 @@ const REFERENCES: &[(&str, &str)] = &[
         "limma",
         "Ritchie ME et al. (2015). limma powers differential expression analyses for RNA-sequencing and microarray studies. *Nucleic Acids Research* 43:e47.",
     ),
+    // citation("PubOmixR") credits Juanjose.
+    (
+        "PubOmixR",
+        "Juanjose (2026). PubOmixR: Publication-Quality Omics Visualization and Enrichment Analysis. R package, https://github.com/vascbio/PubOmixR.",
+    ),
     (
         "clusterProfiler",
         "Wu T et al. (2021). clusterProfiler 4.0: a universal enrichment tool for interpreting omics data. *The Innovation* 2:100141.",
+    ),
+    // citation("fgsea").
+    (
+        "fgsea",
+        "Korotkevich G, Sukhov V and Sergushichev A (2019). Fast gene set enrichment analysis. *bioRxiv* doi:10.1101/060012.",
+    ),
+    // https://biit.cs.ut.ee/gprofiler/page/citing, then citation("gprofiler2").
+    (
+        "g:Profiler",
+        "Kolberg L, Raudvere U, Kuzmin I, Adler P, Vilo J and Peterson H (2023). g:Profiler: interoperable web service for functional enrichment analysis and gene identifier mapping (2023 update). *Nucleic Acids Research* doi:10.1093/nar/gkad347.",
+    ),
+    (
+        "g:Profiler",
+        "Kolberg L, Raudvere U, Kuzmin I, Vilo J and Peterson H (2020). gprofiler2: an R package for gene list functional enrichment analysis and namespace conversion toolset g:Profiler. *F1000Research* 9 (ELIXIR):709.",
+    ),
+    // https://geneontology.org/docs/go-citation-policy/
+    (
+        "Gene Ontology",
+        "Ashburner et al. (2000). Gene ontology: tool for the unification of biology. *Nature Genetics* 25(1):25-9. doi:10.1038/75556.",
+    ),
+    (
+        "Gene Ontology",
+        "The Gene Ontology Consortium (2025). The Gene Ontology knowledgebase in 2026. *Nucleic Acids Research* gkaf1292. doi:10.1093/nar/gkaf1292.",
+    ),
+    // https://www.kegg.jp/kegg/kegg1.html
+    (
+        "KEGG",
+        "Kanehisa M, Furumichi M, Sato Y, Matsuura Y and Ishiguro-Watanabe M (2027). KEGG for characterizing genomes and pathways in the biosphere. *Nucleic Acids Research* 55:gkag1042. doi:10.1093/nar/gkag1042.",
+    ),
+    (
+        "KEGG",
+        "Kanehisa M and Goto S (2000). KEGG: Kyoto Encyclopedia of Genes and Genomes. *Nucleic Acids Research* 28:27-30.",
+    ),
+    // https://reactome.org/cite
+    (
+        "Reactome",
+        "Ragueneau E et al. (2025). The Reactome Knowledgebase 2026. *Nucleic Acids Research* doi:10.1093/nar/gkaf1223.",
+    ),
+    // https://www.wikipathways.org/cite.html
+    (
+        "WikiPathways",
+        "Agrawal A et al. (2024). WikiPathways 2024: next generation pathway database. *Nucleic Acids Research* doi:10.1093/nar/gkad960.",
+    ),
+    // https://www.gsea-msigdb.org/gsea/msigdb/index.jsp, the papers' own
+    // titles and pages from their DOIs.
+    (
+        "MSigDB",
+        "Subramanian A, Tamayo P et al. (2005). Gene set enrichment analysis: a knowledge-based approach for interpreting genome-wide expression profiles. *PNAS* 102(43):15545-15550.",
+    ),
+    (
+        "MSigDB",
+        "Liberzon A et al. (2011). Molecular signatures database (MSigDB) 3.0. *Bioinformatics* 27(12):1739-1740.",
     ),
 ];
 
@@ -565,7 +637,8 @@ mod tests {
     use sandhill_proto::{
         GeneIds, GuidedCheck, GuidedLeftOut, QuickComparison, QuickCutoffs, QuickDeBatch,
         QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
-        QuickEnrichSettings, QuickPlot, QuickSettings, QuickValues,
+        QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickGeneSets, QuickPlot,
+        QuickSettings, QuickValues,
     };
     use std::os::unix::fs::PermissionsExt;
 
@@ -932,9 +1005,12 @@ mod tests {
                 organism: "human".into(),
                 fc: "log2FoldChange".into(),
                 padj: "padj".into(),
+                pvalue: None,
                 cutoffs: QuickCutoffs::default(),
-                up: format!("{table}_go_up"),
-                down: format!("{table}_go_down"),
+                choices: QuickEnrichChoices::default(),
+                comparison: None,
+                object: format!("{table}_pathways"),
+                tables: vec![format!("{table}_go_up"), format!("{table}_go_down")],
                 directory: "results".into(),
             }),
         };
@@ -976,7 +1052,9 @@ mod tests {
             load(g),
             enrich(g),
             plot(QuickPlot::EnrichDot, &format!("{m}_go_up")),
+            plot(QuickPlot::EnrichmentDot, &format!("{m}_pathways")),
             plot(QuickPlot::EnrichDot, &format!("{g}_go_down")),
+            plot(QuickPlot::EnrichmentBar, &format!("{g}_pathways")),
         ];
         let text = report_text(&analysis, "2026-11-21");
         let line = |request: &QuickRequest| run::recorded_line(request).unwrap();
@@ -996,10 +1074,12 @@ mod tests {
             line(&load(m)),
             line(&enrich(m)),
             line(&plot(QuickPlot::EnrichDot, &format!("{m}_go_up"))),
+            line(&plot(QuickPlot::EnrichmentDot, &format!("{m}_pathways"))),
             "### GBM vs control".into(),
             line(&load(g)),
             line(&enrich(g)),
             line(&plot(QuickPlot::EnrichDot, &format!("{g}_go_down"))),
+            line(&plot(QuickPlot::EnrichmentBar, &format!("{g}_pathways"))),
             "## Methods".into(),
         ] {
             let found = text[from..]
@@ -1009,5 +1089,88 @@ mod tests {
         }
         let quality = &text[text.find("## Quality check").unwrap()..text.find("## Find").unwrap()];
         assert!(!quality.contains("###"), "one chunk without comparisons");
+    }
+
+    #[test]
+    fn the_report_cites_the_pathway_tools_and_gene_sets_its_methods_name() {
+        let cited = |methods: &str| {
+            let mut analysis = worked();
+            analysis.steps[3].status = GuidedStatus::Done;
+            analysis.steps[3].methods = Some(methods.into());
+            let text = report_text(&analysis, "2026-11-21");
+            assert!(!text.contains('\u{2013}') && !text.contains('\u{2014}'));
+            text
+        };
+        let ora = cited(
+            "Over-representation analysis with clusterProfiler, run through PubOmixR's runEnrichment: the 40 genes higher and the 40 genes lower (adjusted p below 0.05 and |log2 fold change| above 1) were tested apart against the 1,559 genes tested (the background), for Gene Ontology biological process terms from org.Hs.eg.db 3.23.1. R 4.6.2; PubOmixR 0.1.0 (commit 7604a8b), clusterProfiler 4.20.3, org.Hs.eg.db 3.23.1.",
+        );
+        for used in [
+            "clusterProfiler 4.0",
+            "https://github.com/vascbio/PubOmixR",
+            "Gene ontology: tool for the unification of biology",
+            "The Gene Ontology knowledgebase in 2026",
+        ] {
+            assert!(ora.contains(used), "{used}");
+        }
+        for unused in [
+            "Fast gene set enrichment analysis",
+            "g:Profiler: interoperable",
+            "Kyoto Encyclopedia",
+            "Reactome Knowledgebase",
+            "WikiPathways 2024",
+            "MSigDB) 3.0",
+        ] {
+            assert!(!ora.contains(unused), "{unused}");
+        }
+        let gsea = cited(
+            "Gene set enrichment analysis with fgsea, run through PubOmixR's runEnrichment: the 1,559 genes with a p-value were ranked and tested for KEGG pathways, downloaded through the geneset package on 2026-11-21 and saved as results/genesets/kegg-human-2026-11-21.gmt. fgsea ran after set.seed(1).",
+        );
+        assert!(gsea.contains("Fast gene set enrichment analysis"));
+        assert!(gsea.contains("Kyoto Encyclopedia"));
+        assert!(!gsea.contains("clusterProfiler 4.0"));
+        assert!(!gsea.contains("Gene ontology: tool"));
+        let gost = cited(
+            "Over-representation analysis with g:Profiler (gprofiler2's gost), run through PubOmixR's runEnrichment, for transcription factor targets from MSigDB (collection C3, TFT:GTRD).",
+        );
+        assert!(gost.contains("g:Profiler: interoperable"));
+        assert!(gost.contains("gprofiler2: an R package"));
+        assert!(gost.contains("Molecular signatures database (MSigDB) 3.0"));
+    }
+
+    #[test]
+    fn a_saved_analysis_keeps_a_gmt_file_by_its_copy_in_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let outside = dir.path().join("sets.gmt");
+        fs::write(&outside, "Mine\tTEST:1\tA\tB\n").unwrap();
+        let mut analysis = read(&project).unwrap();
+        analysis.steps[3].requests = vec![QuickRequest::Enrich {
+            table: "de".into(),
+            settings: Box::new(QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: GeneIds::Symbol,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
+                cutoffs: QuickCutoffs::default(),
+                choices: QuickEnrichChoices {
+                    method: QuickEnrichMethod::Fgsea,
+                    sets: QuickGeneSets::Gmt,
+                    gmt: Some(outside.to_string_lossy().into_owned()),
+                    ..QuickEnrichChoices::default()
+                },
+                comparison: None,
+                object: "gsea".into(),
+                tables: vec!["gsea_sets".into()],
+                directory: "results".into(),
+            }),
+        }];
+        save(&project, analysis).unwrap();
+        let QuickRequest::Enrich { settings, .. } = &read(&project).unwrap().steps[3].requests[0]
+        else {
+            panic!("an enrichment");
+        };
+        assert_eq!(settings.choices.gmt.as_deref(), Some("data/sets.gmt"));
     }
 }

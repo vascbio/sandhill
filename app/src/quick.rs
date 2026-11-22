@@ -23,6 +23,7 @@ use crate::workbench::{Session, Workbench};
 
 pub(crate) mod differential;
 pub(crate) mod guided;
+pub(crate) mod pathways;
 
 /// A fact on the card that can be opened to change it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +72,10 @@ pub(crate) struct Inputs {
     pub gene: Entity<InputState>,
     pub padj: Entity<InputState>,
     pub lfc: Entity<InputState>,
+    /// Find Enriched Pathways' numbers: terms' adjusted p, gene set sizes.
+    pub term_padj: Entity<InputState>,
+    pub min_size: Entity<InputState>,
+    pub max_size: Entity<InputState>,
     /// The kept folder's name.
     pub keep_name: Entity<InputState>,
     /// Why a sample is left out of a guided analysis.
@@ -148,6 +153,9 @@ pub(crate) struct Quick {
     pub report: Option<sandhill_proto::GuidedReportWritten>,
     /// A sample chosen to leave out, waiting for its reason.
     pub leaving_out: Option<String>,
+    /// Explore's Find Enriched Pathways runs in this session, for their
+    /// plots.
+    pub enriched: Vec<QuickRequest>,
 }
 
 pub(crate) fn is_table(name: &str) -> bool {
@@ -313,6 +321,11 @@ pub(crate) fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::GeneByGroup => "One gene by group",
         QuickPlot::EnrichDot => "Dot plot of terms",
         QuickPlot::EnrichBar => "Bar plot of terms",
+        QuickPlot::EnrichmentDot => "Dot plots of terms, higher and lower",
+        QuickPlot::EnrichmentBar => "Bar plot of terms, higher and lower",
+        QuickPlot::GseaVolcano => "GSEA volcano plot",
+        QuickPlot::GseaRidge => "GSEA ridge plot",
+        QuickPlot::GseaBar => "GSEA bar plot",
     }
 }
 
@@ -460,6 +473,12 @@ pub(crate) fn missing(
             need(usable(&table.term).is_some(), "the term column");
             need(usable(&table.padj).is_some(), "the adjusted p-value column");
         }
+        // Drawn from a Find Enriched Pathways result, not a table.
+        QuickPlot::EnrichmentDot
+        | QuickPlot::EnrichmentBar
+        | QuickPlot::GseaVolcano
+        | QuickPlot::GseaRidge
+        | QuickPlot::GseaBar => need(false, "a Find Enriched Pathways result"),
     }
     needs
 }
@@ -650,7 +669,7 @@ pub(crate) fn readme(card: &QuickCard, session: &str) -> Vec<(String, String)> {
     rows.push((
         "Cutoffs".into(),
         format!(
-            "Changed genes have an adjusted p-value below {} and a log2 fold change of at least {} either way.",
+            "Changed genes have an adjusted p-value below {} and a log2 fold change above {} either way.",
             card.cutoffs.padj, card.cutoffs.lfc
         ),
     ));
@@ -675,10 +694,10 @@ pub(crate) fn readme(card: &QuickCard, session: &str) -> Vec<(String, String)> {
 /// The methods paragraph written beside the workbook.
 pub(crate) fn methods(card: &QuickCard) -> String {
     let mut text = String::from(
-        "Methods\n\nTables were read and plotted in R with Sandhill's fixed templates (ggplot2, ggrepel, pheatmap, readxl, writexl).",
+        "Methods\n\nTables were read and plotted in R with Sandhill's fixed templates (ggplot2, ggrepel, pheatmap, readxl, writexl; volcano plots with PubOmixR).",
     );
     text.push_str(&format!(
-        " For a single comparison, genes were counted as changed when their adjusted p-value was below {} and their absolute log2 fold change was at least {}. Omnibus tests use only the adjusted p-value cutoff.",
+        " For a single comparison, genes were counted as changed when their adjusted p-value was below {} and their absolute log2 fold change was above {}. Omnibus tests use only the adjusted p-value cutoff.",
         card.cutoffs.padj, card.cutoffs.lfc
     ));
     if let Some(c) = usable(&card.comparison) {
@@ -743,6 +762,9 @@ impl Workbench {
                 gene: field("Gene, like STAT1", window, cx),
                 padj: field("0.05", window, cx),
                 lfc: field("1", window, cx),
+                term_padj: field("0.05", window, cx),
+                min_size: field("10", window, cx),
+                max_size: field("500", window, cx),
                 keep_name: field("Folder name", window, cx),
                 reason: field("Why, for the report", window, cx),
             };
@@ -750,6 +772,15 @@ impl Workbench {
                 cx.subscribe_in(field, window, |_, _, event: &InputEvent, _, cx| {
                     if matches!(event, InputEvent::Change) {
                         cx.notify();
+                    }
+                })
+                .detach();
+            }
+            // Pathway numbers are kept on the card as they are typed.
+            for field in [&inputs.term_padj, &inputs.min_size, &inputs.max_size] {
+                cx.subscribe_in(field, window, |this, _, event: &InputEvent, _, cx| {
+                    if matches!(event, InputEvent::Change) {
+                        this.quick_keep_typed_enrichment(cx);
                     }
                 })
                 .detach();
@@ -785,21 +816,28 @@ impl Workbench {
         self.guided_read(cx);
         let read = daemon.call::<QuickCard>(Call::QuickCard { project });
         let generation = self.generation;
+        let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
             let read = read.await;
-            this.update(cx, |this, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                if let Some(quick) = this.quick_mut() {
-                    match read {
-                        Ok(card) => quick.card = card,
-                        Err(err) => quick.error = Some(format!("The card can't be read: {err:#}")),
+            cx.update_window(handle, |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    if this.generation != generation {
+                        return;
                     }
-                    quick.card_read = true;
-                }
-                this.quick_session_changed(cx);
-                cx.notify();
+                    if let Some(quick) = this.quick_mut() {
+                        match read {
+                            Ok(card) => quick.card = card,
+                            Err(err) => {
+                                quick.error = Some(format!("The card can't be read: {err:#}"))
+                            }
+                        }
+                        quick.card_read = true;
+                    }
+                    this.quick_show_enrichment_numbers(window, cx);
+                    this.quick_session_changed(cx);
+                    cx.notify();
+                })
+                .ok();
             })
             .ok();
         })

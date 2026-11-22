@@ -1,6 +1,7 @@
 # Enrichment choices and plots with PubOmixR
 
-Juanjose, 2026-11-21. Status: draft, waiting for Juanjose's approval.
+Juanjose, 2026-11-21. Status: approved by Juanjose (2026-11-21), with "greater
+than" as the rule for changed genes in both Sandhill and PubOmixR.
 
 Juanjose asked (2026-11-21) which thresholds the volcano plot and enrichment
 use, whether users can change them, which gene sets enrichment uses,
@@ -25,7 +26,7 @@ analysis; GO biological process is the default; g:Profiler is offered.
 
 ### Find changed genes (guided step 3)
 - A line under the step says the cutoffs: "Changed: adjusted p below
-  0.05 and at least 2-fold (|log2 fold change| at least 1). Change…".
+  0.05 and more than 2-fold (|log2 fold change| above 1). Change…".
   Change… shows the two numbers to edit.
 - Changing them redraws the volcano plots and makes Pathways out of date
   when it used over-representation (GSEA doesn't use them). DESeq2 isn't
@@ -46,8 +47,10 @@ Pathways without changing anything.
     sign(log2 fold change) × -log10(p-value), so the changed-genes
     cutoffs don't apply; the step says so.
 - **Gene sets:** GO biological process (default), GO cellular component,
-  GO molecular function, KEGG pathways, Reactome, WikiPathways, TRANSFAC,
-  or the user's own GMT file (Choose a File…). Human and mouse, as now.
+  GO molecular function, KEGG pathways, Reactome, WikiPathways,
+  transcription factor targets (TRANSFAC with g:Profiler; with the others
+  PubOmixR uses MSigDB's GTRD sets, found while building), or the user's
+  own GMT file (Choose a File…). Human and mouse, as now.
 - **Cutoffs:** terms with adjusted p below 0.05 (default); gene sets of
   10 to 500 genes (default); "Merge similar GO terms" (PubOmixR's
   `simplify`, off by default, GO only).
@@ -128,12 +131,13 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
 ## Asked of PubOmixR (Juanjose)
 1. A `universe` argument for over-representation, used by every backend
    (`enrichGO`, `enricher`, and `custom_bg` for `gost`). Agreed
-   2026-11-21.
-2. One rule for "changed": PubOmixR keeps genes with |log2 fold change|
-   greater than the threshold, Sandhill at least the threshold. A gene at
-   exactly 2-fold is counted by one and not the other. Either side can
-   change; Sandhill would follow PubOmixR (greater than) unless Juanjose
-   prefers "at least" in both.
+   2026-11-21. Not in PubOmixR yet (its latest commit, 7604a8b of
+   2026-09-27, is the one pinned); the template passes the background
+   through `...` until it is.
+2. One rule for "changed" (Juanjose, 2026-11-21): adjusted p below the
+   cutoff and |log2 fold change| greater than the threshold, as PubOmixR
+   already does. Sandhill changes from "at least" to "greater than"
+   everywhere it counts or colours changed genes.
 
 ## What could make this wrong
 - Downloads need internet the first time a database is used; offline, the

@@ -127,7 +127,13 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
         install::prefer(&mut plan.tools, &install::prefs(record), target.language());
     }
     let has_files = packages.iter().any(|name| Path::new(name).is_absolute());
-    let compatible = |tool| !has_files || tool != Conda;
+    // GitHub packages always use R's own installer, also in conda's R.
+    let has_github = is_r
+        && *action != PackageAction::Remove
+        && packages
+            .iter()
+            .any(|name| github_repo(name) || setup::github_pin(name).is_some());
+    let compatible = |tool| !(has_files || has_github) || tool != Conda;
     let mut selected = match *tool {
         Some(choice) => plan.tools.iter().find(|info| info.tool == choice)
             .with_context(|| format!("{} isn't available for this folder. Choose another tool.", choice.label()))?,
@@ -135,6 +141,9 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
     }
     .clone();
     if !compatible(selected.tool) {
+        if has_github {
+            bail!("Choose R's own installer to install packages from GitHub.");
+        }
         bail!("Choose R's own installer, pip or uv to install a downloaded package file.");
     }
     if packages.is_empty() {
@@ -151,7 +160,14 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
                 return Ok(spec.as_str());
             }
             let name = if is_r {
-                if record::r_name(spec) || (*action != PackageAction::Remove && github_repo(spec)) {
+                if *action != PackageAction::Remove
+                    && let Some(repo) = setup::github_pin(spec)
+                {
+                    // Its pinned commit.
+                    Some(repo)
+                } else if record::r_name(spec)
+                    || (*action != PackageAction::Remove && github_repo(spec))
+                {
                     Some(spec.as_str())
                 } else {
                     None
@@ -283,7 +299,10 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
                     .then(|| r_archive_name(name))
                     .flatten();
                 plan.packages.push(package(
-                    label.as_deref().unwrap_or_else(|| file_label(name)),
+                    label
+                        .as_deref()
+                        .or(setup::pinned_name(name))
+                        .unwrap_or_else(|| file_label(name)),
                     name,
                     source,
                     version,
@@ -499,14 +518,22 @@ pub(super) fn writable(path: &Path) -> bool {
     })
 }
 
+/// `owner/name` on GitHub, optionally pinned: `owner/name@ref`, the ref a
+/// commit, tag or branch.
 pub(super) fn github_repo(name: &str) -> bool {
     let part = |s: &str| {
         s.starts_with(|c: char| c.is_ascii_alphanumeric())
             && s.bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
     };
-    name.split_once('/')
-        .is_some_and(|(owner, repo)| part(owner) && part(repo))
+    let (repo, reference) = match name.split_once('@') {
+        Some((repo, reference)) => (repo, Some(reference)),
+        None => (name, None),
+    };
+    reference.is_none_or(part)
+        && repo
+            .split_once('/')
+            .is_some_and(|(owner, repo)| part(owner) && part(repo))
 }
 
 pub(super) fn package_file(text: &str, is_r: bool) -> Result<()> {
@@ -611,9 +638,7 @@ fn pinned(spec: &str, name: &str) -> Option<String> {
 }
 
 pub(super) fn bioconductor(name: &str) -> bool {
-    setup::PACKAGES
-        .iter()
-        .any(|&(n, bioc, _)| n == name && bioc)
+    setup::source_of(name) == Some(setup::Source::Bioconductor)
         || kits()
             .flat_map(|kit| kit.r)
             .any(|&(n, bioc)| bioc && n.eq_ignore_ascii_case(name))
@@ -764,9 +789,12 @@ fn conda_r_package(
             continue;
         }
         // These names are already known, and don't need a network request to plan.
-        if setup::PACKAGES
-            .iter()
-            .any(|&(n, bioc, _)| name == n && bioc == (source == "bioconda"))
+        let wanted = if source == "bioconda" {
+            setup::Source::Bioconductor
+        } else {
+            setup::Source::Cran
+        };
+        if setup::source_of(name) == Some(wanted)
             || kits()
                 .flat_map(|kit| kit.r)
                 .any(|&(n, bioc)| name.eq_ignore_ascii_case(n) && bioc == (source == "bioconda"))
@@ -1144,6 +1172,7 @@ fn github_match(folder: &Path, name: &str, wanted: &str) -> bool {
     let Some((owner, repo)) = wanted.split_once('/') else {
         return false;
     };
+    let repo = repo.split_once('@').map_or(repo, |(repo, _)| repo);
     fs::read_to_string(folder.join(name).join("DESCRIPTION")).is_ok_and(|description| {
         record::r_field(&description, "RemoteUsername")
             .is_some_and(|v| v.eq_ignore_ascii_case(owner))
@@ -1246,6 +1275,107 @@ mod tests {
         assert!(!record::r_name("../lib"));
         assert!(github_repo("some-owner/a.repo"));
         assert!(!github_repo("../repo"));
+        assert!(github_repo(setup::PUBOMIXR));
+        assert!(github_repo("owner/repo@v1.2.0"));
+        for refused in [
+            "owner/repo@",
+            "owner/repo@a/b",
+            "owner@ref",
+            "owner/repo@-x",
+        ] {
+            assert!(!github_repo(refused), "{refused}");
+        }
+    }
+
+    #[test]
+    fn pubomixr_installs_its_pinned_commit_with_rs_installer_also_in_conda() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let prefix = tmp.path().canonicalize().unwrap().join("env");
+        let library = prefix.join("lib/R/library");
+        for dir in [
+            prefix.join("bin"),
+            prefix.join("conda-meta"),
+            library.clone(),
+        ] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let set = |path: &Path, body: &str| {
+            fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        set(&prefix.join("bin/R"), "echo 'R version 4.6.2'");
+        set(
+            &prefix.join("bin/Rscript"),
+            "printf 'SANDHILL\\tmac.binary\\tTRUE\\t/test\\n'",
+        );
+        set(&prefix.join("bin/mamba"), "echo '2.0.5'");
+        let change = PackageChange {
+            action: Install,
+            target: InstallTarget::R {
+                r: prefix.join("bin/R").to_string_lossy().into_owned(),
+                library: library.to_string_lossy().into_owned(),
+            },
+            packages: vec!["PubOmixR".into()],
+            tool: None,
+            reason: String::new(),
+        };
+        let planned = plan(&Search::default(), None, change.clone());
+        assert_eq!(planned.refused, None);
+        assert!(
+            planned.tools.iter().any(|t| t.tool == InstallTool::Conda),
+            "{:?}",
+            planned.tools
+        );
+        assert_eq!(planned.change.tool, Some(InstallTool::R));
+        let [package] = planned.packages.as_slice() else {
+            panic!("{:?}", planned.packages);
+        };
+        assert_eq!(
+            (
+                package.name.as_str(),
+                package.spec.as_str(),
+                package.source.as_str()
+            ),
+            ("PubOmixR", setup::PUBOMIXR, "GitHub")
+        );
+        assert!(
+            planned.command.contains(
+                "remotes::install_github(repo, lib = lib, upgrade = \"never\", repos = repos)"
+            ),
+            "{}",
+            planned.command
+        );
+        assert!(
+            planned.command.contains(
+                "github <- c(\"vascbio/PubOmixR@7604a8ba480a062b6544c1841a730c0c92ae1fd6\")"
+            ),
+            "{}",
+            planned.command
+        );
+        let refused = plan(
+            &Search::default(),
+            None,
+            PackageChange {
+                tool: Some(InstallTool::Conda),
+                ..change.clone()
+            },
+        );
+        assert_eq!(
+            refused.refused.as_deref(),
+            Some("Choose R's own installer to install packages from GitHub.")
+        );
+        // Removed by its name.
+        let removed = plan(
+            &Search::default(),
+            None,
+            PackageChange {
+                action: Remove,
+                tool: Some(InstallTool::R),
+                ..change
+            },
+        );
+        assert_eq!(removed.packages[0].spec, "PubOmixR");
     }
 
     fn mirror() -> Sources {

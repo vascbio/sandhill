@@ -2,15 +2,15 @@
 //! the templates once per session (quietly), the one visible line each run
 //! shows, its result, the plain sentence about a plot, and `steps.R`.
 
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GeneIds, GuidedCheck, GuidedOutcome, Known, QuickColumn, QuickDeBatch, QuickDifferentialInfo,
-    QuickDifferentialTable, QuickPlot, QuickPlotBatch, QuickRequest, QuickResult, QuickSettings,
-    QuickTable, QuickTableKind, QuickValues, hex,
+    GeneIds, GuidedCheck, GuidedOutcome, Known, QuickColumn, QuickComparison, QuickDeBatch,
+    QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
+    QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues, hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -239,10 +239,22 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             if !r_name(table) {
                 bail!("Choose a differential expression results table.");
             }
-            if settings.up == settings.down
-                || [&settings.up, &settings.down]
-                    .into_iter()
-                    .any(|name| !r_name(name) || name == table)
+            let wanted = if settings.choices.method.is_gsea() {
+                1
+            } else {
+                2
+            };
+            if settings.tables.len() != wanted {
+                bail!(
+                    "Over-representation makes two tables, for the genes higher and lower, and GSEA one."
+                );
+            }
+            let mut names = std::collections::HashSet::new();
+            if settings
+                .tables
+                .iter()
+                .chain([&settings.object])
+                .any(|name| !r_name(name) || name == table || !names.insert(name))
             {
                 bail!("Choose a different name for each new table.");
             }
@@ -252,10 +264,29 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             if settings.directory != "results" {
                 bail!("Pathway tables must be saved in the results folder.");
             }
-            for name in [&settings.up, &settings.down] {
+            for name in &settings.tables {
                 inside(folder, &format!("results/{name}.csv"))?;
             }
+            inside(folder, &format!("results/{}.rds", settings.object))?;
+            let choices = &settings.choices;
+            if !(choices.term_padj > 0. && choices.term_padj <= 1.) {
+                bail!("Choose an adjusted p-value cutoff for terms between 0 and 1.");
+            }
+            if choices.min_size == 0 || choices.min_size > choices.max_size {
+                bail!(
+                    "Choose gene set sizes of at least 1, the smallest no larger than the largest."
+                );
+            }
             let mut settings = settings.clone();
+            if settings.choices.sets == QuickGeneSets::Gmt {
+                let gmt = settings
+                    .choices
+                    .gmt
+                    .as_deref()
+                    .context("Choose a GMT file of gene symbols.")?;
+                let (at, _) = project_gmt(folder, gmt, true)?;
+                settings.choices.gmt = Some(at.to_string_lossy().into_owned());
+            }
             settings.directory = full(&settings.directory)?;
             QuickRequest::Enrich {
                 table: table.clone(),
@@ -263,6 +294,74 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             }
         }
     })
+}
+
+/// `request` as `steps.R` and the guided record keep it, so they run
+/// wherever the folder goes: a GMT file from outside the folder by its copy
+/// in `data/`, one inside by its path there.
+pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
+    let mut request = request.clone();
+    if let QuickRequest::Enrich { settings, .. } = &mut request
+        && settings.choices.sets == QuickGeneSets::Gmt
+        && let Some(gmt) = settings.choices.gmt.as_deref()
+        && Path::new(gmt).is_absolute()
+    {
+        let (_, relative) = project_gmt(folder, gmt, false)?;
+        settings.choices.gmt = Some(relative);
+    }
+    Ok(request)
+}
+
+/// A GMT file for the folder's enrichment: its full path, and its path
+/// relative to the folder. A file outside the folder is used from
+/// `data/<its name>`, copied there when `copy` (the same file already there
+/// is reused; a different one of that name is refused).
+fn project_gmt(folder: &Path, gmt: &str, copy: bool) -> Result<(PathBuf, String)> {
+    let path = Path::new(gmt);
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gmt"))
+    {
+        bail!("Choose a GMT file of gene symbols (a file ending in .gmt).");
+    }
+    if !path.is_absolute() {
+        let at = inside(folder, gmt)?;
+        if copy && !at.is_file() {
+            bail!("{gmt} isn't a file in the folder.");
+        }
+        return Ok((at, gmt.to_string()));
+    }
+    let root = fs::canonicalize(folder).unwrap_or_else(|_| folder.to_path_buf());
+    let source = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Ok(relative) = source.strip_prefix(&root)
+        && let Some(relative) = relative.to_str()
+    {
+        return Ok((source.clone(), relative.to_string()));
+    }
+    let name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .context("Choose a GMT file of gene symbols.")?;
+    let data = folder.join("data");
+    let to = data.join(name);
+    if copy {
+        let bytes = fs::read(&source).with_context(|| format!("{gmt} can't be read."))?;
+        match fs::read(&to) {
+            Ok(there) if there == bytes => {}
+            Ok(_) => bail!(
+                "A different file named {name} is already in the data folder. Rename one of them first."
+            ),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir_all(&data)?;
+                let part = data.join(format!(".{name}.part"));
+                fs::write(&part, &bytes)
+                    .and_then(|()| fs::rename(&part, &to))
+                    .with_context(|| format!("cannot copy {name} into the data folder"))?;
+            }
+            Err(err) => return Err(err).with_context(|| format!("cannot read data/{name}")),
+        }
+    }
+    Ok((to, format!("data/{name}")))
 }
 
 /// A syntactic R name Sandhill makes: a letter, then letters, digits, `_`
@@ -480,13 +579,17 @@ pub fn result(request: &QuickRequest, reply: Value) -> Result<QuickResult> {
             let tables: Vec<RawTable> = serde_json::from_value(reply["tables"].clone())
                 .context("the pathway tables can't be read")?;
             for raw in tables {
-                if raw.name != settings.up && raw.name != settings.down {
+                if !settings.tables.contains(&raw.name) {
                     bail!("The template returned an unexpected table.");
                 }
                 let file = format!("{}/{}.csv", settings.directory, raw.name);
                 result.tables.push(raw.recognized(file, None));
             }
-            result.sentence = enrich_sentence(&result.facts);
+            result.sentence = if settings.choices.method.is_gsea() {
+                gsea_sentence(settings.comparison.as_ref(), &result.facts)
+            } else {
+                enrich_sentence(&result.facts)
+            };
         }
     }
     Ok(result)
@@ -548,11 +651,52 @@ fn enrich_sentence(facts: &Value) -> Option<String> {
     let tested = number(facts, "tested")?;
     let terms = if up == 1 { "term" } else { "terms" };
     Some(format!(
-        "{} {terms} for the genes higher and {} for those lower, from {} genes tested.",
+        "{} {terms} for the genes higher and {} for those lower, from {} genes tested.{}",
         thousands(up),
         thousands(down),
-        thousands(tested)
+        thousands(tested),
+        left_out(facts)
     ))
+}
+
+/// "18 gene sets higher in GBM and 6 higher in control, from 15,310 genes
+/// ranked.", else by the sign of the normalized enrichment score.
+fn gsea_sentence(comparison: Option<&QuickComparison>, facts: &Value) -> Option<String> {
+    let up = number(facts, "up")?;
+    let down = number(facts, "down")?;
+    let ranked = number(facts, "ranked")?;
+    let sets = if up == 1 { "gene set" } else { "gene sets" };
+    let found = match comparison {
+        Some(c) => format!(
+            "{} {sets} higher in {} and {} higher in {}",
+            thousands(up),
+            c.higher,
+            thousands(down),
+            c.lower
+        ),
+        None => format!(
+            "{} {sets} with a positive NES and {} negative",
+            thousands(up),
+            thousands(down)
+        ),
+    };
+    Some(format!(
+        "{found}, from {} genes ranked.{}",
+        thousands(ranked),
+        left_out(facts)
+    ))
+}
+
+/// " 635 genes without a gene symbol are left out.", when some are.
+fn left_out(facts: &Value) -> String {
+    match number(facts, "no_symbol").unwrap_or(0) {
+        0 => String::new(),
+        1 => " 1 gene without a gene symbol is left out.".into(),
+        n => format!(
+            " {} genes without a gene symbol are left out.",
+            thousands(n)
+        ),
+    }
 }
 
 /// Adds a run to the session's `steps.R`, which with `.sandhill/quick.R`
@@ -674,7 +818,7 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
                 ));
             }
             let mut text = format!(
-                "{} of {} genes pass the cutoffs (adjusted p below {}, at least {}): ",
+                "{} of {} genes pass the cutoffs (adjusted p below {}, more than {}): ",
                 thousands(up + down),
                 thousands(tested),
                 cut.padj,
@@ -784,6 +928,12 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
             }
             text
         }
+        // The step's own sentence says what was found.
+        QuickPlot::EnrichmentDot
+        | QuickPlot::EnrichmentBar
+        | QuickPlot::GseaVolcano
+        | QuickPlot::GseaRidge
+        | QuickPlot::GseaBar => return None,
     };
     if let Some(batch) = facts["batch"].as_str() {
         summary.push_str(&format!(" {batch}."));
@@ -794,7 +944,9 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sandhill_proto::{QuickComparison, QuickCutoffs, QuickEnrichSettings};
+    use sandhill_proto::{
+        QuickComparison, QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings,
+    };
     use serde_json::json;
 
     #[test]
@@ -843,7 +995,7 @@ mod tests {
         let unknown = sentence(QuickPlot::Volcano, &settings, &facts).unwrap();
         assert_eq!(
             unknown,
-            "1,234 of 18,234 genes pass the cutoffs (adjusted p below 0.05, at least 2-fold): 610 with a positive fold change, 624 negative. The table doesn't say which group is higher. Most significant: IFIT1, MX1 and ISG15 up; COL1A1 down. 12 genes have no adjusted p-value and are left out."
+            "1,234 of 18,234 genes pass the cutoffs (adjusted p below 0.05, more than 2-fold): 610 with a positive fold change, 624 negative. The table doesn't say which group is higher. Most significant: IFIT1, MX1 and ISG15 up; COL1A1 down. 12 genes have no adjusted p-value and are left out."
         );
         settings.comparison = Some(QuickComparison {
             higher: "treated".into(),
@@ -860,7 +1012,12 @@ mod tests {
         assert_eq!(thousands(1234567), "1,234,567");
     }
 
-    fn enrich(up: &str, down: &str, organism: &str, directory: &str) -> QuickRequest {
+    fn enrich_with(
+        method: QuickEnrichMethod,
+        tables: &[&str],
+        organism: &str,
+        directory: &str,
+    ) -> QuickRequest {
         QuickRequest::Enrich {
             table: "de".into(),
             settings: Box::new(QuickEnrichSettings {
@@ -869,11 +1026,33 @@ mod tests {
                 organism: organism.into(),
                 fc: "log2FoldChange".into(),
                 padj: "padj".into(),
+                pvalue: Some("pvalue".into()),
                 cutoffs: QuickCutoffs::default(),
-                up: up.into(),
-                down: down.into(),
+                choices: QuickEnrichChoices {
+                    method,
+                    ..QuickEnrichChoices::default()
+                },
+                comparison: None,
+                object: "pathways".into(),
+                tables: tables.iter().map(|name| name.to_string()).collect(),
                 directory: directory.into(),
             }),
+        }
+    }
+
+    fn enrich(up: &str, down: &str, organism: &str, directory: &str) -> QuickRequest {
+        enrich_with(
+            QuickEnrichMethod::ClusterProfiler,
+            &[up, down],
+            organism,
+            directory,
+        )
+    }
+
+    fn choices(request: &mut QuickRequest) -> &mut QuickEnrichChoices {
+        match request {
+            QuickRequest::Enrich { settings, .. } => &mut settings.choices,
+            _ => unreachable!("an enrichment"),
         }
     }
 
@@ -886,15 +1065,112 @@ mod tests {
             panic!("still an enrichment");
         };
         assert_eq!(settings.directory, "/tmp/session/results");
+        let gsea =
+            |tables: &[&str]| enrich_with(QuickEnrichMethod::Fgsea, tables, "human", "results");
+        assert!(resolve(folder, &gsea(&["gsea"])).is_ok());
+        let mut too_strict = enrich("go_up", "go_down", "human", "results");
+        choices(&mut too_strict).term_padj = 0.;
+        let mut sizes = enrich("go_up", "go_down", "human", "results");
+        choices(&mut sizes).min_size = 600;
         for refused in [
             enrich("go_up", "go_down", "human", "elsewhere"),
             enrich("go_up", "go_up", "human", "results"),
             enrich("de", "go_down", "human", "results"),
             enrich("go up", "go_down", "human", "results"),
             enrich("go_up", "go_down", "zebrafish", "results"),
+            // The object is a new name too.
+            enrich("pathways", "go_down", "human", "results"),
+            // Two tables for over-representation, one for GSEA.
+            enrich_with(
+                QuickEnrichMethod::ClusterProfiler,
+                &["go_up"],
+                "human",
+                "results",
+            ),
+            gsea(&["gsea_up", "gsea_down"]),
+            too_strict,
+            sizes,
         ] {
             assert!(resolve(folder, &refused).is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn a_gmt_file_from_elsewhere_is_copied_into_data_and_recorded_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("project");
+        fs::create_dir_all(&folder).unwrap();
+        let downloads = dir.path().join("Downloads");
+        fs::create_dir_all(&downloads).unwrap();
+        let outside = downloads.join("sets.gmt");
+        fs::write(&outside, "Interferon\tTEST:1\tIFIT1\tMX1\n").unwrap();
+        let with_gmt = |gmt: Option<&Path>| {
+            let mut request = enrich_with(QuickEnrichMethod::Fgsea, &["gsea"], "human", "results");
+            let choices = choices(&mut request);
+            choices.sets = QuickGeneSets::Gmt;
+            choices.gmt = gmt.map(|path| path.to_string_lossy().into_owned());
+            request
+        };
+        let gmt_of = |request: &QuickRequest| match request {
+            QuickRequest::Enrich { settings, .. } => settings.choices.gmt.clone().unwrap(),
+            _ => unreachable!("an enrichment"),
+        };
+
+        let request = with_gmt(Some(&outside));
+        let copy = folder.join("data/sets.gmt");
+        assert_eq!(
+            gmt_of(&resolve(&folder, &request).unwrap()),
+            copy.to_string_lossy()
+        );
+        assert_eq!(fs::read(&copy).unwrap(), fs::read(&outside).unwrap());
+        let kept = recorded(&folder, &request).unwrap();
+        assert_eq!(gmt_of(&kept), "data/sets.gmt");
+        record_step(&folder, &kept).unwrap();
+        let steps = fs::read_to_string(folder.join("steps.R")).unwrap();
+        assert!(steps.contains(r#""gmt":"data/sets.gmt""#), "{steps}");
+        assert!(!steps.contains("Downloads"), "{steps}");
+        // The same file again is the same copy.
+        assert!(resolve(&folder, &request).is_ok());
+
+        // Another file of that name is refused, and the copy kept.
+        let other = dir.path().join("Other/sets.gmt");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::write(&other, "Replication\tTEST:2\tMCM2\n").unwrap();
+        let err = resolve(&folder, &with_gmt(Some(&other))).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("A different file named sets.gmt is already in the data folder"),
+            "{err:#}"
+        );
+        assert_eq!(fs::read(&copy).unwrap(), fs::read(&outside).unwrap());
+
+        // A file in the folder is used where it is, by its path there.
+        let own = folder.join("genesets/mine.gmt");
+        fs::create_dir_all(own.parent().unwrap()).unwrap();
+        fs::write(&own, "Mine\tTEST:3\tA\n").unwrap();
+        let request = with_gmt(Some(&own));
+        assert_eq!(
+            Path::new(&gmt_of(&resolve(&folder, &request).unwrap())),
+            fs::canonicalize(&own).unwrap()
+        );
+        assert_eq!(
+            gmt_of(&recorded(&folder, &request).unwrap()),
+            "genesets/mine.gmt"
+        );
+        let mut relative = with_gmt(None);
+        choices(&mut relative).gmt = Some("genesets/mine.gmt".into());
+        assert_eq!(
+            gmt_of(&resolve(&folder, &relative).unwrap()),
+            own.to_string_lossy()
+        );
+        assert_eq!(recorded(&folder, &relative).unwrap(), relative);
+
+        let mut wrong = with_gmt(None);
+        for gmt in ["../sets.gmt", "genesets/missing.gmt", "sets.txt"] {
+            choices(&mut wrong).gmt = Some(gmt.into());
+            assert!(resolve(&folder, &wrong).is_err(), "{gmt}");
+        }
+        assert!(resolve(&folder, &with_gmt(None)).is_err());
     }
 
     /// A column as the template describes it.
@@ -903,20 +1179,20 @@ mod tests {
             "examples": [], "whole": kind == "number", "patterns": patterns})
     }
 
-    /// enrichGO's columns, with `rows` terms.
+    /// clusterProfiler's columns as PubOmixR gives them, with `rows` terms.
     fn go_table(name: &str, rows: u64) -> Value {
         let text = |n: &str, patterns: Value| described(n, "text", rows, patterns);
         let number = |n: &str| described(n, "number", rows, json!({}));
         json!({"name": name, "rows": rows, "columns": [
-            text("ONTOLOGY", json!({"symbol": rows})),
-            text("ID", json!({"go": rows})),
-            text("Description", json!({})),
+            text("term_id", json!({"go": rows})),
+            text("term_name", json!({})),
             text("GeneRatio", json!({"ratio": rows})),
             text("BgRatio", json!({"ratio": rows})),
             number("RichFactor"), number("FoldEnrichment"), number("zScore"),
             number("pvalue"), number("p.adjust"), number("qvalue"),
             text("geneID", json!({"gene_lists": rows})),
             number("Count"),
+            text("source", json!({})),
         ]})
     }
 
@@ -925,7 +1201,8 @@ mod tests {
         let request = enrich("go_up", "go_down", "human", "results");
         let reply = json!({
             "tables": [go_table("go_up", 12), go_table("go_down", 0)],
-            "facts": {"up": 12, "down": 0, "tested": 15310, "up_genes": 40, "down_genes": 3}
+            "facts": {"up": 12, "down": 0, "tested": 15310, "up_genes": 40, "down_genes": 3,
+                "no_symbol": 0}
         });
         let result = result(&request, reply).unwrap();
         assert_eq!(
@@ -941,7 +1218,7 @@ mod tests {
             let found = &table.recognition;
             assert_eq!(found.kind, QuickTableKind::Enrichment, "{}", table.name);
             assert_eq!(found.tool.as_deref(), Some("clusterProfiler"));
-            assert_eq!(found.term.as_deref(), Some("Description"));
+            assert_eq!(found.term.as_deref(), Some("term_name"));
             assert_eq!(found.padj.as_deref(), Some("p.adjust"));
             assert_eq!(found.count.as_deref(), Some("Count"));
             assert_eq!(found.ratio.as_deref(), Some("GeneRatio"));
@@ -954,6 +1231,56 @@ mod tests {
         let steps = std::fs::read_to_string(dir.path().join("steps.R")).unwrap();
         assert!(steps.contains(r#""action":"enrich""#), "{steps}");
         assert!(steps.contains(r#""directory":"results""#), "{steps}");
+    }
+
+    #[test]
+    fn gsea_says_which_group_its_gene_sets_are_higher_in() {
+        let mut request = enrich_with(QuickEnrichMethod::Fgsea, &["gsea"], "human", "results");
+        let rows = 24;
+        let text = |n: &str, patterns: Value| described(n, "text", rows, patterns);
+        let number = |n: &str| described(n, "number", rows, json!({}));
+        let table = json!({"name": "gsea", "rows": rows, "columns": [
+            text("pathway", json!({})), text("term_id", json!({"pathway": rows})),
+            text("source", json!({})), text("term_name", json!({})),
+            number("pval"), number("padj"), number("log2err"), number("ES"), number("NES"),
+            number("size"), text("leadingEdge", json!({"gene_lists": rows})),
+        ]});
+        let reply = json!({"tables": [table],
+            "facts": {"up": 18, "down": 6, "ranked": 15310, "no_symbol": 635}});
+        let found = result(&request, reply.clone()).unwrap();
+        assert_eq!(
+            found.sentence.as_deref(),
+            Some(
+                "18 gene sets with a positive NES and 6 negative, from 15,310 genes ranked. 635 genes without a gene symbol are left out."
+            )
+        );
+        let recognition = &found.tables[0].recognition;
+        assert_eq!(recognition.kind, QuickTableKind::Enrichment);
+        assert_eq!(recognition.tool.as_deref(), Some("fgsea"));
+        assert_eq!(recognition.term.as_deref(), Some("term_name"));
+        assert_eq!(recognition.padj.as_deref(), Some("padj"));
+        assert_eq!(recognition.count.as_deref(), Some("size"));
+        if let QuickRequest::Enrich { settings, .. } = &mut request {
+            settings.comparison = Some(QuickComparison {
+                higher: "GBM".into(),
+                lower: "control".into(),
+            });
+        }
+        let mut facts = reply.clone();
+        facts["facts"]["no_symbol"] = json!(0);
+        assert_eq!(
+            result(&request, facts).unwrap().sentence.as_deref(),
+            Some("18 gene sets higher in GBM and 6 higher in control, from 15,310 genes ranked.")
+        );
+        // Its plots leave the saying to the step.
+        assert_eq!(
+            sentence(
+                QuickPlot::GseaVolcano,
+                &QuickSettings::default(),
+                &json!({"up": 1})
+            ),
+            None
+        );
     }
 
     #[test]

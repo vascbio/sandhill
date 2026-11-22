@@ -8,8 +8,8 @@ use sandhill_link::LOCAL;
 use sandhill_proto::{
     EnvAction, EnvActionPlan, FailureFix, InstallPrefs, InstallTool, InstalledKey,
     InterruptedInstall, NewRuntime, PYTHON_ENV_NAME, PYTHON_SETS, PYTHON_VERSIONS, PackageAction,
-    PackageChange, PackagePlan, QuickInstalled, QuickInstalling, QuickReadiness, QuickTool,
-    RuntimePlan, python_env_name_ok,
+    PackageChange, PackagePlan, QuickInstalled, QuickInstalling, QuickPackageSource,
+    QuickReadiness, QuickTool, RuntimePlan, python_env_name_ok,
 };
 
 use crate::install_confirm::{self as review, Choice, Job, Review};
@@ -31,8 +31,24 @@ enum PackageRow {
     Plots,
     ChangedGenes,
     Symbols(String),
+    Enrichment,
+    /// One package of the other enrichment choices.
+    MoreEnrichment(String),
     Card,
     Retry(Section),
+}
+
+/// What each package of the other enrichment choices is for (Juanjose,
+/// 2026-11-21).
+fn more_enrichment_purpose(name: &str) -> &'static str {
+    match name {
+        "fgsea" => "for GSEA and gene set files",
+        "ggridges" => "for GSEA ridge plots",
+        "gprofiler2" => "for g:Profiler",
+        "geneset" => "for KEGG, Reactome and WikiPathways, and GO for GSEA",
+        "msigdbr" => "for transcription factor targets (GTRD)",
+        _ => "for other enrichment choices",
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -387,15 +403,30 @@ impl AppWindow {
             )
         };
         let (tool, reason) = match &row {
-            PackageRow::Plots => (QuickTool::Plot, "Explore a Table needs it to make plots"),
-            PackageRow::ChangedGenes => (QuickTool::Differential, "Find Changed Genes needs it"),
+            PackageRow::Plots => (
+                QuickTool::Plot,
+                "Explore a Table needs it to make plots".to_string(),
+            ),
+            PackageRow::ChangedGenes => (
+                QuickTool::Differential,
+                "Find Changed Genes needs it".into(),
+            ),
             PackageRow::Symbols(name) => (
                 QuickTool::Symbols,
                 if name == "org.Hs.eg.db" {
                     "Gene symbols for human genes"
                 } else {
                     "Gene symbols for mouse genes"
-                },
+                }
+                .into(),
+            ),
+            PackageRow::Enrichment => (
+                QuickTool::Enrichment,
+                "Find Enriched Pathways needs it".into(),
+            ),
+            PackageRow::MoreEnrichment(name) => (
+                QuickTool::MoreEnrichment,
+                format!("Find Enriched Pathways {}", more_enrichment_purpose(name)),
             ),
             PackageRow::Card | PackageRow::Retry(_) => return,
         };
@@ -407,6 +438,7 @@ impl AppWindow {
                     && p.tool == tool
                     && match &row {
                         PackageRow::Symbols(name) => p.name == *name || p.name == "AnnotationDbi",
+                        PackageRow::MoreEnrichment(name) => p.name == *name,
                         _ => true,
                     }
             })
@@ -420,7 +452,7 @@ impl AppWindow {
             target,
             packages,
             tool: None,
-            reason: reason.into(),
+            reason,
         };
         let automatic = review::automatic_tool(&change, &found.prefs);
         change.tool = automatic;
@@ -954,7 +986,7 @@ impl AppWindow {
                 "Find Enriched Pathways",
                 vec![offer_row(
                     "From differential expression results",
-                    "Gene Ontology terms of the genes higher and lower, human or mouse, with clusterProfiler.",
+                    "Over-representation or GSEA on GO, KEGG, Reactome, WikiPathways, transcription factor targets or your own gene sets, human or mouse, with PubOmixR.",
                     &p,
                 )],
                 &p,
@@ -1787,6 +1819,8 @@ impl AppWindow {
             PackageRow::Plots => SharedString::from("quick-install-packages"),
             PackageRow::ChangedGenes => "quick-install-differential".into(),
             PackageRow::Symbols(name) => format!("quick-symbols-{name}").into(),
+            PackageRow::Enrichment => "quick-install-enrichment".into(),
+            PackageRow::MoreEnrichment(name) => format!("quick-more-enrichment-{name}").into(),
             PackageRow::Card | PackageRow::Retry(_) => unreachable!(),
         };
         if let Some(panel) = self.quick_package_panel(&at, p, cx) {
@@ -2033,6 +2067,17 @@ impl AppWindow {
                     "not installed: for finding changed genes, when you need them".to_string(),
                     p.muted,
                 ),
+                None if pkg.tool == QuickTool::Enrichment => (
+                    "not installed: for finding enriched pathways, when you need them".to_string(),
+                    p.muted,
+                ),
+                None if pkg.tool == QuickTool::MoreEnrichment => (
+                    format!(
+                        "not installed: {}, when you need it",
+                        more_enrichment_purpose(&pkg.name)
+                    ),
+                    p.muted,
+                ),
                 None => ("not installed, needed later".to_string(), p.muted),
                 Some(_) if pkg.by_sandhill => ("installed by Sandhill".into(), p.muted),
                 Some(_) => ("yours".into(), p.muted),
@@ -2042,14 +2087,22 @@ impl AppWindow {
                 .as_ref()
                 .map(|lib| format!(", in {lib}"))
                 .unwrap_or_default();
+            // PubOmixR isn't on CRAN or Bioconductor: say where it comes from.
+            let from = match &pkg.source {
+                QuickPackageSource::Github { repo } => format!(
+                    " · from GitHub ({})",
+                    repo.split_once('@').map_or(repo.as_str(), |(repo, _)| repo)
+                ),
+                QuickPackageSource::Cran | QuickPackageSource::Bioconductor => String::new(),
+            };
             h_flex()
                 .gap(px(look::GAP_8))
                 .text_size(px(look::small()))
                 .child(div().flex_none().child(pkg.name.clone()))
                 .child(div().flex_1().min_w_0().truncate().text_color(color).child(
                     match &pkg.version {
-                        Some(version) => format!("{version}: {state}{place}"),
-                        None => state,
+                        Some(version) => format!("{version}: {state}{place}{from}"),
+                        None => format!("{state}{from}"),
                     },
                 ))
         });
@@ -2085,12 +2138,39 @@ impl AppWindow {
                 )
             })
             .collect::<Vec<_>>();
-        let differential: Vec<_> = readiness
+        // Each package of the other enrichment choices installs on its own.
+        let more_enrichment = readiness
             .packages
             .iter()
-            .filter(|pkg| pkg.tool == QuickTool::Differential && pkg.version.is_none())
-            .map(|pkg| pkg.name.as_str())
-            .collect();
+            .filter(|pkg| pkg.tool == QuickTool::MoreEnrichment && pkg.version.is_none())
+            .map(|pkg| {
+                let row = look::settings_row(
+                    format!("{} {}", pkg.name, more_enrichment_purpose(&pkg.name)),
+                    Some(look::settings_detail(
+                        "Find Enriched Pathways needs it only for these choices.",
+                        p,
+                    )),
+                );
+                self.quick_package_offer(
+                    row,
+                    PackageRow::MoreEnrichment(pkg.name.clone()),
+                    "Install…",
+                    busy,
+                    p,
+                    cx,
+                )
+            })
+            .collect::<Vec<_>>();
+        let of_tool = |tool: QuickTool, missing: bool| -> Vec<&str> {
+            readiness
+                .packages
+                .iter()
+                .filter(|pkg| pkg.tool == tool && (!missing || pkg.version.is_none()))
+                .map(|pkg| pkg.name.as_str())
+                .collect()
+        };
+        let differential = of_tool(QuickTool::Differential, true);
+        let enrichment = of_tool(QuickTool::Enrichment, true);
         v_flex()
             .child(head)
             .child(
@@ -2127,6 +2207,39 @@ impl AppWindow {
                     )
                 }
             })
+            .child({
+                let detail = if enrichment.is_empty() {
+                    let all = of_tool(QuickTool::Enrichment, false);
+                    match all.as_slice() {
+                        [rest @ .., last] if !rest.is_empty() => {
+                            format!("{} and {last} are installed.", rest.join(", "))
+                        }
+                        _ => format!("{} is installed.", all.join("")),
+                    }
+                } else {
+                    format!(
+                        "Missing: {}. Install these when you want to find enriched pathways.",
+                        enrichment.join(", ")
+                    )
+                };
+                let row = look::settings_row(
+                    "For finding enriched pathways",
+                    Some(look::settings_detail(detail, p)),
+                );
+                if enrichment.is_empty() {
+                    row.into_any_element()
+                } else {
+                    self.quick_package_offer(
+                        row,
+                        PackageRow::Enrichment,
+                        "Install Missing Packages…",
+                        busy,
+                        p,
+                        cx,
+                    )
+                }
+            })
+            .children(more_enrichment)
             .into_any_element()
     }
 

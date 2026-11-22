@@ -224,6 +224,26 @@ sandhill_quick <- local({
     labels
   }
 
+  # Each ID's gene symbols from the organism's Bioconductor package, IDs
+  # with none left out: Ensembl IDs without their version ending, or
+  # Entrez IDs.
+  id_symbols <- function(org, keytype, ids) {
+    db <- getExportedValue(org, org)
+    wanted <- unique(ids[!is.na(ids) & nzchar(ids)])
+    known <- intersect(wanted, AnnotationDbi::keys(db, keytype = keytype))
+    found <- if (length(known)) {
+      suppressMessages(AnnotationDbi::mapIds(db, keys = known, column = "SYMBOL", keytype = keytype,
+                                             multiVals = "list"))
+    } else list()
+    Filter(function(x) length(x) && !all(is.na(x)), found)
+  }
+
+  # The first symbol of each of `ids`, NA when it has none.
+  first_symbols <- function(found, ids) {
+    first <- vapply(found, function(x) as.character(x[!is.na(x)][1L]), character(1))
+    unname(first[ids])
+  }
+
   # Adds the gene symbols for an Ensembl or Entrez ID column, from the
   # organism's Bioconductor package, as a column beside it.
   add_symbols <- function(request) {
@@ -236,16 +256,8 @@ sandhill_quick <- local({
     written <- as.character(column(tab, request$column, "gene IDs"))
     ids <- trimws(written)
     if (keytype == "ENSEMBL") ids <- sub("\\.[0-9]+$", "", ids)
-    db <- getExportedValue(org, org)
-    wanted <- unique(ids[!is.na(ids) & nzchar(ids)])
-    known <- intersect(wanted, AnnotationDbi::keys(db, keytype = keytype))
-    found <- if (length(known)) {
-      suppressMessages(AnnotationDbi::mapIds(db, keys = known, column = "SYMBOL", keytype = keytype,
-                                             multiVals = "list"))
-    } else list()
-    found <- Filter(function(x) length(x) && !all(is.na(x)), found)
-    first <- vapply(found, function(x) as.character(x[!is.na(x)][1L]), character(1))
-    symbol <- unname(first[ids])
+    found <- id_symbols(org, keytype, ids)
+    symbol <- first_symbols(found, ids)
     mapped <- sum(!is.na(symbol))
     # A gene with no symbol keeps its ID, as the table writes it, rather
     # than NA (Juanjose, 2026-11-19).
@@ -690,8 +702,10 @@ sandhill_quick <- local({
            gene = names(output)[1L], label = if (length(gene_cols) > 1L) names(output)[2L], changed = changed)
     }
     results <- Map(function(out, stats) {
+      # Changed: adjusted p below the cutoff and |log2 fold change| greater
+      # than the threshold (Juanjose, 2026-11-21), as PubOmixR counts them.
       changed <- stats$padj < s$cutoffs$padj
-      if (!omnibus) changed <- changed & abs(stats$log2FoldChange) >= s$cutoffs$lfc
+      if (!omnibus) changed <- changed & abs(stats$log2FoldChange) > s$cutoffs$lfc
       save(out$name, stats, sum(changed, na.rm = TRUE))
     }, s$outputs, fitted$results)
     results <- c(results, list(save(s$normalized, fitted$norm)))
@@ -708,10 +722,6 @@ sandhill_quick <- local({
   col_down_light <- "#A6CEE3"
   col_ns <- "grey70"
   border_width <- 0.2
-  darken <- function(col, factor = 0.7) {
-    rgb <- grDevices::col2rgb(col) * factor
-    grDevices::rgb(rgb[1, ], rgb[2, ], rgb[3, ], maxColorValue = 255)
-  }
   plot_theme <- function(angled_x = FALSE, legend = "bottom") {
     theme <- ggplot2::theme_classic(base_size = 13) +
       ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5),
@@ -742,8 +752,10 @@ sandhill_quick <- local({
     p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
     if (lfc < 0 || p_cutoff < 0 || p_cutoff > 1) fail("Choose a nonnegative fold change and an adjusted p-value between 0 and 1.")
     significant <- tested & padj < p_cutoff
-    up <- which(significant & fc >= lfc & (!omnibus | fc > 0))
-    down <- which(significant & fc <= -lfc & fc < lfc)
+    # Changed: |log2 fold change| greater than the threshold (Juanjose,
+    # 2026-11-21), as PubOmixR counts them; with no threshold, any change.
+    up <- which(significant & fc > lfc)
+    down <- which(significant & fc < -lfc)
     best <- function(rows, n) {
       rows[utils::head(order(padj[rows], rows), n)]
     }
@@ -794,53 +806,30 @@ sandhill_quick <- local({
       return(finish_plot(p, facts))
     }
 
+    rows <- which(tested)
+    if (plot == "volcano") {
+      # PubOmixR's volcano plot (Juanjose, 2026-11-21), which counts and colours
+      # with the same rule.
+      v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
+      if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
+      if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
+        v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
+      }
+      suppressMessages(PubOmixR::vizVolcano(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
+                                            top_n_labels = if (is.null(s$gene)) 0L else 10L,
+                                            xlab = fc_label, title = NULL))
+      return(list(facts = facts))
+    }
     status <- rep("unchanged", length(fc))
     status[up] <- "up"
     status[down] <- "down"
-    rows <- which(tested)
-    if (plot == "volcano") {
-      # PubOmixR's own volcano plot when it is installed; the same look
-      # drawn here otherwise, so a recipe runs on any computer.
-      if (requireNamespace("PubOmixR", quietly = TRUE)) {
-        v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
-        if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
-        if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
-          v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
-        }
-        suppressMessages(PubOmixR::vizVolcano(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-                                              top_n_labels = if (is.null(s$gene)) 0L else 10L,
-                                              xlab = fc_label, title = NULL))
-        return(list(facts = facts))
-      }
-      d <- data.frame(fc = fc[rows], p = -log10(pmax(padj[rows], 1e-300)), change = factor(status[rows], keys))
-      p <- ggplot2::ggplot(d, ggplot2::aes(x = fc, y = p, colour = change)) +
-        ggplot2::geom_vline(xintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-        ggplot2::geom_hline(yintercept = -log10(max(p_cutoff, 1e-300)), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-        ggplot2::geom_point(size = 1.2, alpha = 0.7) +
-        # The counts above the outer zones, as PubOmixR places them.
-        ggplot2::annotate("text", x = c((min(d$fc) - lfc) / 2, (lfc + max(d$fc)) / 2),
-                          y = -0.02 * max(d$p) + 1.12 * max(d$p) * 0.95,
-                          label = c(length(down), length(up)), colour = darken(c(col_down, col_up)),
-                          size = 4.5, fontface = "bold") +
-        ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(0.02, 0.10))) +
-        ggplot2::labs(x = fc_label, y = "-log10 adjusted p-value")
-      if (!is.null(s$gene) && length(c(top_up, top_down))) {
-        selected <- c(top_up, top_down)
-        labels <- d[match(selected, rows), , drop = FALSE]
-        labels$gene <- gene_labels(tab, s, selected)
-        p <- p + ggrepel::geom_text_repel(data = labels, ggplot2::aes(label = gene),
-                                         colour = darken(colours[as.character(labels$change)]),
-                                         max.overlaps = Inf, seed = 42L, size = 3.5, show.legend = FALSE)
-      }
-    } else {
-      average <- column(tab, s[["mean"]], "average expression", numeric = TRUE)
-      rows <- rows[is.finite(average[rows]) & (isTRUE(s$mean_log) | average[rows] > 0)]
-      d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
-      p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
-        ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
-        ggplot2::geom_point(size = 1.2, alpha = 0.7) + ggplot2::labs(x = "Average expression", y = fc_label)
-      if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
-    }
+    average <- column(tab, s[["mean"]], "average expression", numeric = TRUE)
+    rows <- rows[is.finite(average[rows]) & (isTRUE(s$mean_log) | average[rows] > 0)]
+    d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
+    p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
+      ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
+      ggplot2::geom_point(size = 1.2, alpha = 0.7) + ggplot2::labs(x = "Average expression", y = fc_label)
+    if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
     finish_plot(p + ggplot2::scale_colour_manual(name = NULL, values = colours, limits = keys,
                                                  labels = change_labels), facts)
   }
@@ -1128,71 +1117,379 @@ sandhill_quick <- local({
     list(facts = list(checks = I(checks), libraries = I(libraries), methods = methods))
   }
 
-  # The columns enrichGO gives, for a direction with no genes or no terms.
-  no_terms <- function() {
-    data.frame(ONTOLOGY = character(), ID = character(), Description = character(),
-               GeneRatio = character(), BgRatio = character(), RichFactor = numeric(),
-               FoldEnrichment = numeric(), zScore = numeric(), pvalue = numeric(),
-               p.adjust = numeric(), qvalue = numeric(), geneID = character(), Count = integer(),
-               check.names = FALSE, stringsAsFactors = FALSE)
+  # Find Enriched Pathways (Juanjose, 2026-11-21; docs/design/pubomixr-plan.md):
+  # PubOmixR's runEnrichment with the user's method, gene sets and cutoffs.
+
+  # The gene sets to test (QuickGeneSets): what PubOmixR calls them, the
+  # label of the results' source column, the stem of their saved file, their
+  # name in messages and what the methods call them.
+  gene_sets <- function(sets) {
+    switch(sets,
+      go_bp = list(geneset = "GO", sub = "BP", label = "GO:BP", stem = "go-bp", name = "GO biological process",
+                   what = "Gene Ontology biological process terms"),
+      go_cc = list(geneset = "GO", sub = "CC", label = "GO:CC", stem = "go-cc", name = "GO cellular component",
+                   what = "Gene Ontology cellular component terms"),
+      go_mf = list(geneset = "GO", sub = "MF", label = "GO:MF", stem = "go-mf", name = "GO molecular function",
+                   what = "Gene Ontology molecular function terms"),
+      kegg = list(geneset = "KEGG", sub = "pathway", label = "KEGG", stem = "kegg", name = "KEGG",
+                  what = "KEGG pathways"),
+      reactome = list(geneset = "Reactome", label = "Reactome", stem = "reactome", name = "Reactome",
+                      what = "Reactome pathways"),
+      wiki_pathways = list(geneset = "WikiPathways", label = "WikiPathways", stem = "wikipathways",
+                           name = "WikiPathways", what = "WikiPathways pathways"),
+      # PubOmixR's TRANSFAC for clusterProfiler and fgsea: MSigDB's
+      # transcription factor targets from GTRD.
+      transfac = list(geneset = "TRANSFAC", label = "TRANSFAC", stem = "transfac", name = "TRANSFAC",
+                      what = "transcription factor targets from MSigDB (collection C3, TFT:GTRD)"),
+      gmt = list(gmt = TRUE),
+      fail("Choose the gene sets to test."))
   }
 
-  # Gene Ontology over-representation of a results table's genes higher and
-  # lower, tested apart, against every gene tested.
-  enrich_go <- function(request) {
+  # A database's gene sets for `organism`, as PubOmixR fetches them, in gene
+  # symbols: one row per term ID, its name and a gene. Entrez IDs are mapped
+  # to symbols with the organism package. geneset downloads into a folder
+  # of its own, removed afterwards: the saved GMT file is the copy kept.
+  download_gene_sets <- function(info, organism, org) {
+    if (info$geneset == "TRANSFAC") {
+      found <- msigdbr::msigdbr(species = switch(organism, human = "Homo sapiens", mouse = "Mus musculus"),
+                                collection = "C3", subcollection = "TFT:GTRD")
+      return(data.frame(id = found$gs_id, name = found$gs_name, gene = found$gene_symbol))
+    }
+    dir <- tempfile("sandhill-genesets-")
+    on.exit(unlink(dir, recursive = TRUE))
+    got <- switch(info$geneset,
+      GO = geneset::getGO(org = organism, ont = tolower(info$sub), data_dir = dir),
+      KEGG = geneset::getKEGG(org = switch(organism, human = "hsa", mouse = "mmu"), category = "pathway",
+                              data_dir = dir),
+      Reactome = geneset::getReactome(org = organism, data_dir = dir),
+      WikiPathways = geneset::getWiki(org = organism, data_dir = dir))
+    id <- as.character(got$geneset$id)
+    gene <- as.character(got$geneset$gene)
+    if (info$geneset != "GO") {
+      symbols <- AnnotationDbi::mapIds(getExportedValue(org, org), keys = unique(gene), keytype = "ENTREZID",
+                                       column = "SYMBOL", multiVals = "first")
+      gene <- unname(symbols[gene])
+    }
+    data.frame(id = id, name = got$geneset_name$name[match(id, got$geneset_name$id)], gene = gene)
+  }
+
+  # A database's gene sets, downloaded once into the results folder as
+  # genesets/<source>-<organism>-<date>.gmt in gene symbols, each line the
+  # term's readable name (unique), then its ID, so later runs and the
+  # report test the same sets, offline. The newest saved file is used.
+  saved_gene_sets <- function(info, organism, org, directory, offline) {
+    folder <- file.path(directory, "genesets")
+    pattern <- paste0("^", info$stem, "-", organism, "-([0-9]{4}-[0-9]{2}-[0-9]{2})\\.gmt$")
+    saved <- sort(list.files(folder, pattern = pattern), decreasing = TRUE)
+    if (length(saved)) {
+      return(list(file = file.path(folder, saved[1L]), date = sub(pattern, "\\1", saved[1L]), downloaded = FALSE))
+    }
+    need_packages(if (info$geneset == "TRANSFAC") "msigdbr" else c("geneset", if (info$geneset != "GO") c("AnnotationDbi", org)))
+    found <- tryCatch(suppressMessages(download_gene_sets(info, organism, org)),
+                      error = function(e) fail(paste0("Downloading the ", info$name, " gene sets needs internet. ", offline)))
+    found <- found[!is.na(found$id) & nzchar(found$id) & !is.na(found$gene) & nzchar(found$gene), , drop = FALSE]
+    if (!nrow(found)) fail(paste0("No ", info$name, " gene sets were found for ", organism, "."))
+    genes <- lapply(split(found$gene, found$id), function(g) sort(unique(g)))
+    id <- names(genes)
+    name <- trimws(gsub("[\t\r\n]+", " ", found$name[match(id, found$id)]))
+    unnamed <- is.na(name) | !nzchar(name)
+    name[unnamed] <- id[unnamed]
+    twice <- name %in% name[duplicated(name)]
+    name[twice] <- paste0(name[twice], " (", id[twice], ")")
+    date <- format(Sys.Date())
+    if (!dir.exists(folder)) dir.create(folder, recursive = TRUE)
+    file <- file.path(folder, paste0(info$stem, "-", organism, "-", date, ".gmt"))
+    part <- paste0(file, ".part")
+    on.exit(unlink(part))
+    written <- tryCatch({
+      writeLines(paste(name, id, vapply(genes, paste, character(1), collapse = "\t"), sep = "\t"), part)
+      file.rename(part, file)
+    }, error = function(e) FALSE)
+    if (!isTRUE(written)) fail("Could not save the gene sets in the results folder.")
+    list(file = file, date = date, downloaded = TRUE)
+  }
+
+  # The second column of a GMT file by term name: the term IDs, in the
+  # gene sets Sandhill saves.
+  gmt_ids <- function(file) {
+    parts <- strsplit(readLines(file, warn = FALSE), "\t", fixed = TRUE)
+    parts <- parts[lengths(parts) > 1L]
+    stats::setNames(vapply(parts, `[`, character(1), 2L), vapply(parts, `[`, character(1), 1L))
+  }
+
+  # A results table as written: a plain data frame, list columns (gost's
+  # parents, fgsea's leading edge) as "/"-joined text.
+  flat_table <- function(df) {
+    df <- as.data.frame(df, stringsAsFactors = FALSE)
+    for (name in names(df)) {
+      if (is.list(df[[name]])) {
+        df[[name]] <- vapply(df[[name]], function(x) paste(as.character(unlist(x)), collapse = "/"), character(1))
+      }
+    }
+    rownames(df) <- NULL
+    df
+  }
+
+  # The columns each method gives, for a table without results.
+  no_terms <- function(method) {
+    text <- character()
+    number <- numeric()
+    whole <- integer()
+    switch(method,
+      clusterProfiler = data.frame(term_id = text, term_name = text, GeneRatio = text, BgRatio = text,
+                                   RichFactor = number, FoldEnrichment = number, zScore = number, pvalue = number,
+                                   p.adjust = number, qvalue = number, geneID = text, Count = whole, source = text,
+                                   check.names = FALSE),
+      gost = data.frame(query = text, significant = logical(), p_value = number, term_size = whole,
+                        query_size = whole, intersection_size = whole, precision = number, recall = number,
+                        term_id = text, source = text, term_name = text, effective_domain_size = whole,
+                        source_order = whole, parents = text),
+      fgsea = data.frame(pathway = text, term_id = text, source = text, term_name = text, pval = number,
+                         padj = number, log2err = number, ES = number, NES = number, size = whole,
+                         leadingEdge = text))
+  }
+
+  # Enrichment of a differential expression results table: over-
+  # representation of the genes higher and lower, tested apart against
+  # every gene tested, or GSEA of every gene ranked by its fold change's
+  # sign and p-value.
+  enrich <- function(request) {
     s <- request$settings
+    choices <- s$choices
+    method <- switch(choices$method, cluster_profiler = "clusterProfiler", g_profiler = "gost", fgsea = "fgsea",
+                     fail("Choose clusterProfiler, g:Profiler or fgsea."))
+    gsea <- method == "fgsea"
     org <- switch(s$organism, human = "org.Hs.eg.db", mouse = "org.Mm.eg.db",
                   fail("Pathways are available for human and mouse genes only."))
-    key_type <- switch(s$ids, ensembl = "ENSEMBL", entrez = "ENTREZID", symbol = "SYMBOL",
-                       fail("Choose whether the gene IDs are Ensembl, Entrez or gene symbols."))
-    need_packages(c("clusterProfiler", org))
-    tab <- get_table(request$table)
-    ids <- trimws(as.character(column(tab, s$gene, "gene IDs")))
-    if (key_type == "ENSEMBL") ids <- sub("\\.[0-9]+$", "", ids)
-    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
-    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    info <- gene_sets(choices$sets)
+    own_gmt <- isTRUE(info$gmt)
+    # GO for clusterProfiler's over-representation comes from the organism
+    # package, and g:Profiler has its own; the rest are downloaded once.
+    download <- !own_gmt && method != "gost" && (gsea || info$geneset != "GO")
+    org_go <- !own_gmt && method == "clusterProfiler" && info$geneset == "GO"
+    tables <- strings(s$tables)
+    if (length(tables) != if (gsea) 1L else 2L) fail("Over-representation makes two tables and GSEA one.")
     p_cutoff <- if (is.null(s$cutoffs$padj)) 0.05 else s$cutoffs$padj
     lfc <- if (is.null(s$cutoffs$lfc)) 1 else s$cutoffs$lfc
     if (lfc < 0 || p_cutoff < 0 || p_cutoff > 1) fail("Choose a nonnegative fold change and an adjusted p-value between 0 and 1.")
-    tested <- !is.na(padj) & !is.na(ids) & nzchar(ids)
-    universe <- unique(ids[tested])
-    if (!length(universe)) fail("No genes have an adjusted p-value.")
-    significant <- tested & padj < p_cutoff & is.finite(fc)
-    # Counted as the volcano plot counts them, so the numbers agree.
-    up_genes <- unique(ids[significant & fc >= lfc])
-    down_genes <- unique(ids[significant & fc <= -lfc & fc < lfc])
-    db <- getExportedValue(org, org)
-    terms <- function(genes) {
-      found <- if (length(genes)) {
-        suppressMessages(clusterProfiler::enrichGO(genes, OrgDb = db, keyType = key_type, ont = "ALL",
-                                                   pvalueCutoff = 0.05, pAdjustMethod = "BH",
-                                                   universe = universe, qvalueCutoff = 0.2,
-                                                   readable = key_type != "SYMBOL"))
+    term_padj <- if (is.null(choices$term_padj)) 0.05 else choices$term_padj
+    min_size <- if (is.null(choices$min_size)) 10L else as.integer(choices$min_size)
+    max_size <- if (is.null(choices$max_size)) 500L else as.integer(choices$max_size)
+    if (term_padj <= 0 || term_padj > 1) fail("Choose an adjusted p-value cutoff for terms between 0 and 1.")
+    if (min_size < 1L || min_size > max_size) fail("Choose gene set sizes of at least 1, the smallest no larger than the largest.")
+    simplify <- isTRUE(choices$simplify) && org_go
+    gmt <- if (own_gmt) choices$gmt
+    if (own_gmt && (is.null(gmt) || !file.exists(gmt))) fail("Choose a GMT file of gene symbols.")
+    # The organism package for GO with clusterProfiler and for gene symbols;
+    # saved_gene_sets asks for its own when it downloads.
+    need_packages(unique(c("PubOmixR", "tibble", if (org_go || s$ids != "symbol") org,
+                           if (s$ids != "symbol") "AnnotationDbi",
+                           switch(method, clusterProfiler = "clusterProfiler", gost = "gprofiler2", fgsea = "fgsea"),
+                           # PubOmixR reads GMT files with fgsea.
+                           if (method != "gost" && (own_gmt || download)) "fgsea")))
+
+    tab <- get_table(request$table)
+    ids <- trimws(as.character(column(tab, s$gene, "gene IDs")))
+    fc <- column(tab, s$fc, "fold change", numeric = TRUE)
+    padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
+    pvalue <- column(tab, s$pvalue, "p-values", optional = TRUE, numeric = TRUE)
+    if (gsea && is.null(pvalue)) fail("GSEA ranks genes by their p-values; say which column has them.")
+    symbol <- if (s$ids == "symbol") ids else {
+      keytype <- switch(s$ids, ensembl = "ENSEMBL", entrez = "ENTREZID",
+                        fail("Choose whether the gene IDs are Ensembl, Entrez or gene symbols."))
+      if (keytype == "ENSEMBL") ids <- sub("\\.[0-9]+$", "", ids)
+      first_symbols(id_symbols(org, keytype, ids), ids)
+    }
+    # Tested: a fold change and an adjusted p-value, and for GSEA a p-value.
+    tested <- is.finite(fc) & is.finite(padj) & (!gsea | is.finite(pvalue))
+    if (any(padj[tested] < 0 | padj[tested] > 1)) fail("Adjusted p-values must be between 0 and 1.")
+    if (gsea && any(pvalue[tested] < 0 | pvalue[tested] > 1)) fail("P-values must be between 0 and 1.")
+    named <- !is.na(symbol) & nzchar(symbol)
+    no_symbol <- sum(tested & !named)
+    input <- data.frame(symbol = symbol, log2FoldChange = fc, padj = padj, stringsAsFactors = FALSE)
+    if (!is.null(pvalue)) input$pvalue <- pvalue
+    if (is.numeric(tab[["baseMean"]])) input$baseMean <- tab[["baseMean"]]
+    input <- input[tested & named, , drop = FALSE]
+    # One row per symbol, the smallest adjusted p kept, as PubOmixR does.
+    input <- input[order(input$padj), , drop = FALSE]
+    input <- input[!duplicated(input$symbol), , drop = FALSE]
+    rownames(input) <- NULL
+    if (!nrow(input)) fail("No genes have a gene symbol and the values enrichment needs.")
+    universe <- input$symbol
+    up_genes <- sum(input$padj < p_cutoff & input$log2FoldChange > lfc)
+    down_genes <- sum(input$padj < p_cutoff & input$log2FoldChange < -lfc)
+
+    label <- if (own_gmt) basename(gmt) else info$label
+    saved <- NULL
+    if (download) {
+      offline <- if (gsea) "Over-representation with clusterProfiler on GO biological process works offline." else
+        "GO biological process works offline."
+      saved <- saved_gene_sets(info, s$organism, org, s$directory, offline)
+      gmt <- saved$file
+    }
+    args <- list(input, method = method, species = s$organism, split_by_direction = TRUE, simplify = simplify,
+                 lfc_col = "log2FoldChange", padj_col = "padj", pvalue_col = "pvalue", gene_col = "symbol",
+                 DEG_lfc_threshold = lfc, DEG_padj_threshold = p_cutoff, enrichment_p = "padj",
+                 enrichment_p_cutoff = term_padj, minGSSize = min_size, maxGSSize = max_size)
+    if (is.null(gmt)) {
+      args$geneset <- info$geneset
+      args$subcategory <- info$sub
+    } else {
+      args$gmt_file <- gmt
+    }
+    # The background, every gene tested, goes through `...`: PubOmixR has
+    # no universe argument yet (Juanjose, 2026-11-21).
+    if (method == "clusterProfiler") args$universe <- universe
+    if (method == "gost") args$custom_bg <- universe
+    if (gsea) set.seed(1)
+    res <- if (method == "gost") {
+      tryCatch(suppressMessages(do.call(PubOmixR::runEnrichment, args)),
+               error = function(e) fail(paste0("g:Profiler couldn't be reached (it needs internet): ", conditionMessage(e))))
+    } else suppressMessages(do.call(PubOmixR::runEnrichment, args))
+    if (gsea && is.null(res)) fail(paste0("No gene sets were found in ", label, "."))
+    if (is.null(res)) res <- list(up = NULL, down = NULL)
+
+    # Readable sources, and the term IDs of the gene sets Sandhill saved.
+    term_ids <- if (!is.null(saved)) gmt_ids(saved$file)
+    relabel <- function(df, key) {
+      if (is.null(df) || !nrow(df)) return(df)
+      df$source <- rep(label, nrow(df))
+      if (!is.null(term_ids)) df$term_id <- unname(term_ids[df[[key]]])
+      df
+    }
+    if (gsea) {
+      res$result <- relabel(res$result, "pathway")
+    } else {
+      for (side in c("up", "down")) {
+        if (method == "gost") {
+          if (!is.null(res[[side]]$result)) res[[side]]$result <- relabel(res[[side]]$result, "term_id")
+        } else if (!is.null(res[[side]])) {
+          res[[side]] <- relabel(res[[side]], "term_id")
+        }
       }
-      out <- if (!is.null(found)) as.data.frame(found)
-      if (is.null(out) || !ncol(out)) out <- no_terms()
-      rownames(out) <- NULL
-      out
     }
-    up <- terms(up_genes)
-    down <- terms(down_genes)
+    found <- function(x) if (method == "gost") x$result else x
+    written <- function(df, other) {
+      if (!is.null(df) && nrow(df)) return(flat_table(df))
+      if (!is.null(other) && nrow(other)) return(flat_table(other[0L, , drop = FALSE]))
+      no_terms(method)
+    }
+    out <- if (gsea) list(written(res$result, NULL)) else
+      list(written(found(res$up), found(res$down)), written(found(res$down), found(res$up)))
+
     if (!dir.exists(s$directory)) dir.create(s$directory, recursive = TRUE)
-    save <- function(name, out) {
-      tryCatch(utils::write.csv(out, file.path(s$directory, paste0(name, ".csv")), row.names = FALSE, na = ""),
+    save <- function(name, df) {
+      tryCatch(utils::write.csv(df, file.path(s$directory, paste0(name, ".csv")), row.names = FALSE, na = ""),
                error = function(e) fail("Could not write the pathway table to the results folder."))
-      describe_table(name, out)
+      describe_table(name, df)
     }
-    versions <- paste(vapply(c("clusterProfiler", org), function(pkg) paste(pkg, utils::packageVersion(pkg)), character(1)),
-                      collapse = ", ")
-    methods <- paste0("Gene Ontology over-representation (biological process, cellular component and molecular ",
-                      "function) with clusterProfiler's enrichGO: the ", length(up_genes), " genes higher and the ",
-                      length(down_genes), " genes lower (adjusted p below ", p_cutoff, ", log2 fold change at least ",
-                      lfc, " either way) were tested apart against the ", length(universe), " genes tested; ",
-                      "terms with a Benjamini-Hochberg adjusted p below 0.05 and a q-value below 0.2 were kept. R ",
-                      getRversion(), "; ", versions, ".")
-    list(tables = I(list(save(s$up, up), save(s$down, down))),
-         facts = list(up = nrow(up), down = nrow(down), tested = length(universe),
-                      up_genes = length(up_genes), down_genes = length(down_genes), methods = methods))
+    assign(s$object, res, envir = .GlobalEnv)
+    tryCatch(saveRDS(res, file.path(s$directory, paste0(s$object, ".rds"))),
+             error = function(e) fail("Could not save the enrichment result to the results folder."))
+    saved_tables <- Map(save, tables, out, USE.NAMES = FALSE)
+
+    count <- function(n) format(n, big.mark = ",", scientific = FALSE, trim = TRUE)
+    genes <- function(n) paste(count(n), if (n == 1) "gene" else "genes")
+    version <- function(pkg) paste(pkg, utils::packageVersion(pkg))
+    pubomixr <- version("PubOmixR")
+    sha <- utils::packageDescription("PubOmixR")$RemoteSha
+    if (!is.null(sha) && nzchar(sha)) pubomixr <- paste0(pubomixr, " (commit ", substr(sha, 1L, 7L), ")")
+    what <- if (own_gmt) paste("the gene sets of the GMT file", label) else
+      if (method == "gost" && info$geneset == "TRANSFAC") "TRANSFAC transcription factor binding sites" else info$what
+    where <- if (!is.null(saved)) {
+      paste0(", downloaded through ", if (info$geneset == "TRANSFAC") "msigdbr" else "the geneset package", " on ",
+             saved$date, " and saved as ", file.path(basename(s$directory), "genesets", basename(saved$file)))
+    } else if (own_gmt) {
+      if (method == "gost") ", uploaded to g:Profiler" else ""
+    } else if (method == "gost") {
+      meta <- if (!is.null(res$up$meta)) res$up$meta else res$down$meta
+      release <- meta$version
+      if (is.null(release)) {
+        release <- tryCatch(gprofiler2::get_version_info(organism = switch(s$organism, human = "hsapiens",
+                                                                            mouse = "mmusculus"))$gprofiler_version,
+                            error = function(e) NULL)
+      }
+      paste0(" from g:Profiler (its database version ", if (is.null(release)) "not given" else release,
+             "; g:Profiler's results can change when it updates its data)")
+    } else if (org_go) paste(" from", version(org)) else ""
+    packages <- c(pubomixr, version(switch(method, clusterProfiler = "clusterProfiler", gost = "gprofiler2",
+                                           fgsea = "fgsea")),
+                  if (org_go || s$ids != "symbol" || isTRUE(saved$downloaded) && info$geneset != "GO" &&
+                      info$geneset != "TRANSFAC") version(org),
+                  if (isTRUE(saved$downloaded)) version(if (info$geneset == "TRANSFAC") "msigdbr" else "geneset"))
+    left_out <- if (no_symbol) paste(genes(no_symbol), "without a gene symbol were left out.")
+    software <- paste0("R ", getRversion(), "; ", paste(unique(packages), collapse = ", "), ".")
+
+    if (gsea) {
+      result <- res$result
+      methods <- paste(c(
+        paste0("Gene set enrichment analysis with fgsea, run through PubOmixR's runEnrichment: the ",
+               genes(nrow(input)), " with a p-value were ranked by sign(log2 fold change) \u00d7 -log10(p-value) ",
+               "and tested for ", what, where, ", in gene sets of ", min_size, " to ", max_size, " genes. ",
+               "Gene sets with a Benjamini-Hochberg adjusted p below ", term_padj, " were kept."),
+        "fgsea ran after set.seed(1), so the same data give the same results.", left_out, software), collapse = " ")
+      return(list(tables = I(saved_tables),
+                  facts = list(up = sum(result$NES > 0), down = sum(result$NES < 0), ranked = nrow(input),
+                               no_symbol = no_symbol, methods = methods)))
+    }
+    tool <- if (method == "gost") "g:Profiler (gprofiler2's gost)" else "clusterProfiler"
+    adjusted <- if (method == "gost") "a g:SCS adjusted p" else "a Benjamini-Hochberg adjusted p"
+    methods <- paste(c(
+      paste0("Over-representation analysis with ", tool, ", run through PubOmixR's runEnrichment: the ",
+             genes(up_genes), " higher and the ", genes(down_genes), " lower (adjusted p below ", p_cutoff,
+             " and |log2 fold change| above ", lfc, ") were tested apart against the ", genes(length(universe)),
+             " tested (the background), for ", what, where, "."),
+      paste0("Terms with ", adjusted, " below ", term_padj, " were kept",
+             if (method != "gost") paste0(", from gene sets of ", min_size, " to ", max_size, " genes"), "."),
+      if (simplify) "Similar GO terms were merged with clusterProfiler's simplify.",
+      left_out, software), collapse = " ")
+    list(tables = I(saved_tables),
+         facts = list(up = nrow(out[[1L]]), down = nrow(out[[2L]]), tested = length(universe),
+                      up_genes = up_genes, down_genes = down_genes, no_symbol = no_symbol, methods = methods))
+  }
+
+  # The plots of a Find Enriched Pathways result, `name` being its object:
+  # PubOmixR's vizEnrichment, from the session's variable, else the saved
+  # results/<name>.rds, so they draw again after a restart.
+  enrichment_plots <- function(plot, name, s) {
+    res <- get0(name, envir = .GlobalEnv, inherits = FALSE)
+    if (is.null(res)) {
+      file <- file.path("results", paste0(name, ".rds"))
+      if (!file.exists(file)) fail(paste0("Could not find the pathways result '", name, "'. Find enriched pathways again."))
+      res <- readRDS(file)
+    }
+    listed <- is.list(res) && !is.data.frame(res)
+    kind <- if (listed && all(c("result", "ranks") %in% names(res))) "gsea" else
+      if (listed && all(c("up", "down") %in% names(res))) "ora" else ""
+    gsea <- plot %in% c("gsea_volcano", "gsea_ridge", "gsea_bar")
+    if (!nzchar(kind)) fail(paste0("'", name, "' isn't a result of Find Enriched Pathways."))
+    if (gsea && kind == "ora") fail("This is an over-representation result; use the over-representation plots.")
+    if (!gsea && kind == "gsea") fail("This is a GSEA result; use the GSEA plots.")
+    comparison <- s$comparison
+    title <- if (!is.null(comparison)) paste(comparison$higher, "vs", comparison$lower)
+    if (gsea) {
+      result <- res$result
+      if (is.null(result) || !nrow(result)) fail("No gene sets passed the cutoff, so there is nothing to plot.")
+      facts <- list(up = sum(result$NES > 0), down = sum(result$NES < 0))
+      p <- PubOmixR::vizEnrichment(res, type = switch(plot, gsea_volcano = "volcano", gsea_ridge = "ridge", gsea_bar = "bar"),
+                                   title = title)
+    } else {
+      terms <- function(x) {
+        df <- if (is.data.frame(x)) x else x$result
+        if (is.null(df)) 0L else nrow(df)
+      }
+      facts <- list(up = terms(res$up), down = terms(res$down))
+      if (!facts$up && !facts$down) fail("No terms passed the cutoff, so there is nothing to plot.")
+      p <- if (plot == "enrichment_dot") {
+        titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
+          paste("Higher in", c(comparison$higher, comparison$lower))
+        PubOmixR::vizEnrichment(res, type = "dot", title_up = titles[1L], title_down = titles[2L])
+      } else {
+        PubOmixR::vizEnrichment(res, type = "bar", title = title)
+      }
+    }
+    print(p)
+    list(facts = facts)
   }
 
   workbook_names <- function(nms) {
@@ -1231,7 +1528,7 @@ sandhill_quick <- local({
     }
     if (request$action == "differential") return(differential(request))
     if (request$action == "quality") return(quality_checks(request))
-    if (request$action == "enrich") return(enrich_go(request))
+    if (request$action == "enrich") return(enrich(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
       key <- as.character(column(tab, request$key, "the samples"))
@@ -1254,7 +1551,14 @@ sandhill_quick <- local({
     s <- request$settings
     need_packages(switch(plot, top_genes = character(), results_heatmap = "pheatmap", variable_heatmap = "pheatmap",
                          correlation = "pheatmap", pca = c("ggplot2", "ggrepel"),
-                         volcano = c("ggplot2", if (!is.null(s$gene)) "ggrepel"), "ggplot2"))
+                         volcano = c("PubOmixR", "ggplot2", if (!is.null(s$gene)) "ggrepel"),
+                         enrichment_dot = c("PubOmixR", "ggplot2", "patchwork"),
+                         gsea_volcano = c("PubOmixR", "ggplot2", "ggrepel"),
+                         gsea_ridge = c("PubOmixR", "ggplot2", "ggridges"),
+                         enrichment_bar = , gsea_bar = c("PubOmixR", "ggplot2"), "ggplot2"))
+    if (plot %in% c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
+      return(enrichment_plots(plot, request$table, s))
+    }
     tab <- get_table(request$table)
     if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) return(de_plots(plot, tab, s, request$output))
     if (plot %in% c("enrich_dot", "enrich_bar")) return(enrich_plots(plot, tab, s))

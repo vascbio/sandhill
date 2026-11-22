@@ -228,5 +228,61 @@
       {"name":"humidity","kind":"number","missing":0,"distinct":3,"min":44.1,"max":72.2}
     ],
     "expect": {"kind":"unknown","gene":null,"samples":[],"values":null,"question":"What are these numbers?"}
+  },
+  {
+    "name": "PubOmixR's clusterProfiler over-representation, as Sandhill writes it",
+    "columns": [
+      {"name":"term_id","kind":"text","missing":0,"distinct":203,"examples":["GO:0060337","GO:0071357"],"patterns":{"go":203}},
+      {"name":"term_name","kind":"text","missing":0,"distinct":203,"examples":["Type i interferon-mediated signaling pathway","Cellular response to type i interferon"],"patterns":{"symbol":3}},
+      {"name":"GeneRatio","kind":"text","missing":0,"distinct":27,"examples":["40/40","19/40"],"patterns":{"ratio":203}},
+      {"name":"BgRatio","kind":"text","missing":0,"distinct":96,"examples":["40/807","41/807"],"patterns":{"ratio":203}},
+      {"name":"RichFactor","kind":"number","missing":0,"distinct":142,"min":0.076,"max":1},
+      {"name":"FoldEnrichment","kind":"number","missing":0,"distinct":143,"min":1.53,"max":20.18},
+      {"name":"zScore","kind":"number","missing":0,"distinct":164,"min":2.46,"max":28.39},
+      {"name":"pvalue","kind":"number","missing":0,"distinct":164,"min":1.2e-68,"max":0.016},
+      {"name":"p.adjust","kind":"number","missing":0,"distinct":154,"min":3.7e-66,"max":0.049},
+      {"name":"qvalue","kind":"number","missing":0,"distinct":154,"min":7.3e-67,"max":0.0097},
+      {"name":"geneID","kind":"text","missing":0,"distinct":127,"examples":["IFNA8/DCST1/NLRC5/SAMHD1/OASL"],"patterns":{"gene_lists":203}},
+      {"name":"Count","kind":"number","missing":0,"distinct":27,"whole":true,"min":3,"max":40},
+      {"name":"source","kind":"text","missing":0,"distinct":1,"examples":["GO:BP"]}
+    ],
+    "expect": {"kind":"enrichment","tool":"clusterProfiler","term":"term_name","padj":"p.adjust","count":"Count","ratio":"GeneRatio","gene":null}
+  },
+  {
+    "name": "PubOmixR's g:Profiler over-representation, parents flattened",
+    "columns": [
+      {"name":"query","kind":"text","missing":0,"distinct":1,"examples":["query_1"],"patterns":{"symbol":166}},
+      {"name":"significant","kind":"logical","missing":0,"distinct":1,"examples":["TRUE"]},
+      {"name":"p_value","kind":"number","missing":0,"distinct":137,"min":2.2e-72,"max":0.04},
+      {"name":"term_size","kind":"number","missing":0,"distinct":98,"whole":true,"min":5,"max":887},
+      {"name":"query_size","kind":"number","missing":0,"distinct":1,"whole":true,"min":40,"max":40},
+      {"name":"intersection_size","kind":"number","missing":0,"distinct":25,"whole":true,"min":5,"max":40},
+      {"name":"precision","kind":"number","missing":0,"distinct":25,"min":0.125,"max":1},
+      {"name":"recall","kind":"number","missing":0,"distinct":126,"min":0.045,"max":1},
+      {"name":"term_id","kind":"text","missing":0,"distinct":166,"examples":["GO:0071357","GO:0060337"],"patterns":{"go":166}},
+      {"name":"source","kind":"text","missing":0,"distinct":1,"examples":["GO:BP"]},
+      {"name":"term_name","kind":"text","missing":0,"distinct":166,"examples":["Cellular response to type i interferon"],"patterns":{"symbol":3}},
+      {"name":"effective_domain_size","kind":"number","missing":0,"distinct":1,"whole":true,"min":1533,"max":1533},
+      {"name":"source_order","kind":"number","missing":0,"distinct":166,"whole":true,"min":427,"max":21725},
+      {"name":"parents","kind":"text","missing":1,"distinct":143,"examples":["GO:0034340/GO:0071345","GO:0071357/GO:0140888"],"patterns":{"go":51}}
+    ],
+    "expect": {"kind":"enrichment","tool":"g:Profiler","term":"term_name","padj":"p_value","count":"intersection_size","ratio":"precision","gene":null}
+  },
+  {
+    "name": "PubOmixR's fgsea GSEA, the leading edge flattened",
+    "columns": [
+      {"name":"pathway","kind":"text","missing":0,"distinct":2,"examples":["Interferon (test)","Replication (test)"]},
+      {"name":"term_id","kind":"logical","missing":2,"distinct":0,"examples":[]},
+      {"name":"source","kind":"text","missing":0,"distinct":1,"examples":["sets.gmt"],"patterns":{"symbol":2}},
+      {"name":"term_name","kind":"text","missing":0,"distinct":2,"examples":["Interferon (test)","Replication (test)"]},
+      {"name":"pval","kind":"number","missing":0,"distinct":1,"min":1e-50,"max":1e-50},
+      {"name":"padj","kind":"number","missing":0,"distinct":1,"min":1.5e-50,"max":1.5e-50},
+      {"name":"log2err","kind":"logical","missing":2,"distinct":0,"examples":[]},
+      {"name":"ES","kind":"number","missing":0,"distinct":2,"whole":true,"min":-1,"max":1},
+      {"name":"NES","kind":"number","missing":0,"distinct":2,"min":-2.24,"max":2.39},
+      {"name":"size","kind":"number","missing":0,"distinct":1,"whole":true,"min":40,"max":40},
+      {"name":"leadingEdge","kind":"text","missing":0,"distinct":2,"examples":["IFNK/TTLL12/SP100/EIF4E2","CAMSAP3/PNKP/RAD18/JADE2"],"patterns":{"gene_lists":2}}
+    ],
+    "expect": {"kind":"enrichment","tool":"fgsea","term":"term_name","padj":"padj","count":"size","ratio":null,"gene":null}
   }
 ]

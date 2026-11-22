@@ -3,13 +3,17 @@
 //! of the main window's left panel (`docs/design/guided-analysis-plan.md`).
 
 use gpui_kit::component::Disableable as _;
-use sandhill_proto::{Known, QuickColumnKind, QuickPlot, QuickTableKind, QuickValues};
+use sandhill_proto::{
+    Known, QuickColumnKind, QuickCutoffs, QuickPlot, QuickTableKind, QuickValues,
+};
 
 use super::*;
+use crate::quick::pathways::{enrich_runs, run_label};
 use crate::quick::{self, Edit, Item};
 
 mod differential;
 mod guided;
+mod pathways;
 
 /// The width of a fact's name on the card.
 const FACT_LABEL: f32 = 92.;
@@ -215,8 +219,9 @@ impl Workbench {
             .into_any_element()
     }
 
-    /// Gene Ontology terms of a results table's changed genes, up and down
-    /// apart, with what it still needs (Juanjose, 2026-11-21).
+    /// Find Enriched Pathways for a results table: the choices, what they
+    /// still need, and the plots of the session's results from it (Juanjose,
+    /// 2026-11-21).
     fn render_find_pathways(
         &self,
         table: &sandhill_proto::QuickCardTable,
@@ -226,24 +231,27 @@ impl Workbench {
         let Some(q) = &self.quick else {
             return div().into_any_element();
         };
-        let taken: Vec<String> = q.card.tables.iter().map(|t| t.name.clone()).collect();
-        let blocked = crate::quick::guided::enrich_request(&q.card, table, &taken).err();
-        let busy = q.busy.is_some() || q.loaded_in.is_none();
+        let blocked = self.quick_enrich_request(table, &[], cx).err();
+        let results: Vec<_> = enrich_runs(&q.enriched)
+            .filter(|(from, _)| **from == table.name)
+            .map(|(_, settings)| (run_label(settings), settings.clone()))
+            .collect();
         v_flex()
-            .gap(px(look::GAP_4))
-            .child(div().text_color(p.muted).child(
-                "Gene Ontology terms shared by more of the changed genes than chance would give, for the genes higher and lower apart, with every tested gene as the background.",
+            .gap(px(look::GAP_6))
+            .child(self.render_pathways(
+                blocked,
+                "Find Enriched Pathways",
+                Workbench::quick_enrich,
+                cx,
             ))
-            .children(blocked.map(|message| div().text_color(p.warn).child(message)))
-            .child(
-                h_flex().child(
-                    Button::new("quick-enrich")
-                        .small()
-                        .label("Find Enriched Pathways")
-                        .disabled(busy || blocked.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.quick_enrich(cx))),
-                ),
-            )
+            .when(!results.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(p.muted)
+                        .child("Plots of the results found here:"),
+                )
+            })
+            .children(self.render_pathway_plots(results, cx))
             .into_any_element()
     }
 
@@ -465,7 +473,7 @@ impl Workbench {
                             format!("adjusted p below {}", q.card.cutoffs.padj)
                         } else {
                             format!(
-                                "adjusted p below {}, |log2 fold change| at least {}",
+                                "adjusted p below {}, |log2 fold change| above {}",
                                 q.card.cutoffs.padj, q.card.cutoffs.lfc
                             )
                         },
@@ -869,56 +877,80 @@ impl Workbench {
             }
             Item::Cutoffs => {
                 let omnibus = table.differential.as_ref().is_some_and(|info| info.omnibus);
-                let inputs = q.inputs.as_ref().map(|i| (i.padj.clone(), i.lfc.clone()));
-                v_flex()
-                    .gap(px(look::GAP_4))
-                    .children(inputs.map(|(padj, lfc)| {
-                        h_flex()
-                            .gap(px(look::GAP_4))
-                            .child(div().flex_none().child("Adjusted p below"))
-                            .child(div().flex_1().child(Input::new(&padj).small()))
-                            .when(!omnibus, |row| {
-                                row.child(div().flex_none().child("log2 fold change"))
-                                    .child(div().flex_1().child(Input::new(&lfc).small()))
-                            })
-                    }))
-                    .child(
-                        Button::new("quick-save-cutoffs")
-                            .small()
-                            .label("Save")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                let now = this
-                                    .quick
-                                    .as_ref()
-                                    .map(|q| q.card.cutoffs)
-                                    .unwrap_or_default();
-                                let padj = this
-                                    .quick_input(|i| &i.padj, cx)
-                                    .trim()
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|v| *v > 0. && *v <= 1.)
-                                    .unwrap_or(now.padj);
-                                let lfc = if omnibus {
-                                    now.lfc
-                                } else {
-                                    this.quick_input(|i| &i.lfc, cx)
-                                        .trim()
-                                        .parse::<f64>()
-                                        .ok()
-                                        .filter(|v| *v >= 0.)
-                                        .unwrap_or(now.lfc)
-                                };
-                                this.quick_edit(Edit::Cutoffs(padj, lfc), cx);
-                            })),
-                    )
-                    .into_any_element()
+                self.render_cutoffs_editor(
+                    omnibus,
+                    false,
+                    |this, cutoffs, cx| {
+                        this.quick_edit(Edit::Cutoffs(cutoffs.padj, cutoffs.lfc), cx)
+                    },
+                    cx,
+                )
             }
         };
         div()
             .pl(px(look::GAP_8))
             .py(px(look::GAP_4))
             .child(body)
+            .into_any_element()
+    }
+
+    /// The two cutoffs to type, and Save, which hands them to `save`
+    /// (Explore's card and the guided Changed genes step). An omnibus test
+    /// has only the adjusted p. A number that doesn't fit keeps the one now.
+    pub(super) fn render_cutoffs_editor(
+        &self,
+        omnibus: bool,
+        busy: bool,
+        save: fn(&mut Workbench, QuickCutoffs, &mut Context<Workbench>),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(q) = &self.quick else {
+            return div().into_any_element();
+        };
+        let inputs = q.inputs.as_ref().map(|i| (i.padj.clone(), i.lfc.clone()));
+        v_flex()
+            .gap(px(look::GAP_4))
+            .children(inputs.map(|(padj, lfc)| {
+                h_flex()
+                    .gap(px(look::GAP_4))
+                    .child(div().flex_none().child("Adjusted p below"))
+                    .child(div().flex_1().child(Input::new(&padj).small()))
+                    .when(!omnibus, |row| {
+                        row.child(div().flex_none().child("|log2 fold change| above"))
+                            .child(div().flex_1().child(Input::new(&lfc).small()))
+                    })
+            }))
+            .child(
+                Button::new("quick-save-cutoffs")
+                    .small()
+                    .label("Save")
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let now = this
+                            .quick
+                            .as_ref()
+                            .map(|q| q.card.cutoffs)
+                            .unwrap_or_default();
+                        let padj = this
+                            .quick_input(|i| &i.padj, cx)
+                            .trim()
+                            .parse::<f64>()
+                            .ok()
+                            .filter(|v| *v > 0. && *v <= 1.)
+                            .unwrap_or(now.padj);
+                        let lfc = if omnibus {
+                            now.lfc
+                        } else {
+                            this.quick_input(|i| &i.lfc, cx)
+                                .trim()
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|v| *v >= 0.)
+                                .unwrap_or(now.lfc)
+                        };
+                        save(this, QuickCutoffs { padj, lfc }, cx);
+                    })),
+            )
             .into_any_element()
     }
 
