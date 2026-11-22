@@ -195,10 +195,12 @@ impl RenderOnce for Radio {
         } else {
             (cx.theme().input, cx.theme().input.opacity(0.5))
         };
-        let (border_color, bg) = if disabled {
-            (border_color.opacity(0.5), bg.opacity(0.5))
-        } else {
-            (border_color, bg)
+        // Sandhill: a disabled pick sits on the checkbox's neutral box, so its
+        // mark (muted text colour) reads in both themes.
+        let (border_color, bg) = match (disabled, checked) {
+            (true, true) => (cx.theme().input, cx.theme().secondary),
+            (true, false) => (border_color.opacity(0.5), bg.opacity(0.5)),
+            (false, _) => (border_color, bg),
         };
 
         self.base

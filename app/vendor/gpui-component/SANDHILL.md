@@ -45,6 +45,11 @@ kept as Sandhill had them plus 0.10's own small changes to them, the
   retaining separate parsers and trees. Building Python's queries for each
   newly visible notebook cell stalled scrolling; grammar/query changes replace
   the cached template rather than reusing stale captures.
+- `src/checkbox.rs` and `src/radio.rs` (2026-11-22): a disabled box or
+  radio that is ticked keeps a readable mark: the neutral `secondary`
+  fill with an `input` edge, and the mark in `muted_foreground` at full
+  strength. Kit drew half-strength white on half-strength `primary`, which
+  Juanjose couldn't make out in either theme (installed kits in R and Python).
 
 Everything else is unchanged. Return to the crates.io release once upstream
 offers the same, and remove the patch.

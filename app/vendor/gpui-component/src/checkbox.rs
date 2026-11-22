@@ -227,8 +227,11 @@ pub(crate) fn checkbox_check_icon(
         window,
         cx,
     );
+    // Sandhill: a disabled mark keeps full strength in the muted text colour,
+    // on the neutral box below; half-strength white on half-strength primary
+    // was too faint to read in either theme.
     let color = if disabled {
-        cx.theme().primary_foreground.opacity(0.5)
+        cx.theme().muted_foreground
     } else {
         cx.theme().primary_foreground
     };
@@ -283,8 +286,8 @@ impl RenderOnce for Checkbox {
 
         let unchecked_border = cx.theme().input;
         let checked_color = cx.theme().primary;
-        let disabled_indicator_color = if filled {
-            checked_color.opacity(0.5)
+        let disabled_border = if filled {
+            cx.theme().input
         } else {
             unchecked_border.opacity(0.5)
         };
@@ -358,8 +361,8 @@ impl RenderOnce for Checkbox {
                             })
                             .disabled(|style| {
                                 style
-                                    .border_color(disabled_indicator_color)
-                                    .when(filled, |style| style.bg(disabled_indicator_color))
+                                    .border_color(disabled_border)
+                                    .when(filled, |style| style.bg(cx.theme().secondary))
                             })
                     })
                     .child(checkbox_check_icon(

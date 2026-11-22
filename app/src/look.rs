@@ -1095,6 +1095,32 @@ pub(crate) fn inset_scrollbar<H: gpui_kit::component::scroll::ScrollbarHandle + 
         )
 }
 
+/// Whether a box scrolling inside a scrolling page took a wheel turn of
+/// `dy` (negative moves down), so the page must not scroll too. Its own
+/// scroll listener runs first: it adds a turn that can move it, unclamped,
+/// and skips one that can't (at its top or bottom, or when it fits),
+/// leaving `offset` where it was. `max` is how far down it can go. A turn
+/// that lands exactly on an end reads as skipped, so the page moves once
+/// with it.
+pub(crate) fn box_takes(offset: Pixels, max: Pixels, dy: Pixels) -> bool {
+    !dy.is_zero() && (offset + dy).clamp(-max, px(0.)) != offset
+}
+
+/// A box that scrolls inside a scrolling page keeps the wheel while it can
+/// move, so the page doesn't scroll along with it; at its ends, and when it
+/// fits, the wheel goes on to the page.
+pub(crate) fn inner_scroll(list: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
+    let inner = scroll.clone();
+    list.overflow_y_scroll()
+        .track_scroll(scroll)
+        .on_scroll(move |event, window, cx| {
+            let dy = event.delta.pixel_delta(window.line_height()).y;
+            if box_takes(inner.offset().y, inner.max_offset().y, dy) {
+                cx.stop_propagation();
+            }
+        })
+}
+
 /// Minimal scroll to expose a target below an overlaid header. Oversize cells
 /// align at the safe top instead of hiding their beginning behind the toolbar.
 pub(crate) fn header_scroll_offset(
@@ -1146,6 +1172,31 @@ mod header_tests {
                 px(inset - 110.),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod wheel_tests {
+    use super::box_takes;
+    use gpui_kit::px;
+
+    #[test]
+    fn inner_boxes_hand_the_wheel_on_at_their_ends() {
+        let max = px(300.);
+        // At the top: up was skipped and goes to the page; down moved it.
+        assert!(!box_takes(px(0.), max, px(10.)));
+        assert!(box_takes(px(-10.), max, px(-10.)));
+        // In the middle the box takes both ways.
+        assert!(box_takes(px(-90.), max, px(10.)));
+        assert!(box_takes(px(-110.), max, px(-10.)));
+        // Past the bottom by a turn that moved it: kept.
+        assert!(box_takes(px(-305.), max, px(-10.)));
+        // At the bottom: down was skipped and goes on; up moved it.
+        assert!(!box_takes(px(-300.), max, px(-10.)));
+        assert!(box_takes(px(-290.), max, px(10.)));
+        // A box that fits never takes it, nor a sideways turn.
+        assert!(!box_takes(px(0.), px(0.), px(-10.)));
+        assert!(!box_takes(px(-100.), max, px(0.)));
     }
 }
 

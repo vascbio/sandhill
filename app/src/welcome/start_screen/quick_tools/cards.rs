@@ -49,6 +49,8 @@ struct OpenCard {
     update_request: Option<Task<()>>,
     updates: Option<Result<Vec<PackageUpdate>, String>>,
     kits: HashSet<&'static str>,
+    /// The panel's list of packages, updates or problems.
+    list_scroll: ScrollHandle,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -178,15 +180,19 @@ fn card_body() -> Div {
         .py(px(look::PANE_PAD_Y))
 }
 
-fn package_list(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .w_full()
-        .min_w_0()
-        .max_h(px(look::row() * 6.))
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
+/// The open panel's list scrolls on its own: the page stays put while the
+/// pointer is over it and it can still move.
+fn package_list(id: &'static str, scroll: &ScrollHandle) -> Stateful<Div> {
+    look::inner_scroll(
+        div()
+            .id(id)
+            .w_full()
+            .min_w_0()
+            .max_h(px(look::row() * 6.))
+            .flex()
+            .flex_col(),
+        scroll,
+    )
 }
 
 impl AppWindow {
@@ -318,6 +324,7 @@ impl AppWindow {
                 update_request: None,
                 updates: None,
                 kits: HashSet::new(),
+                list_scroll: ScrollHandle::new(),
             });
         }
         cx.notify();
@@ -388,6 +395,7 @@ impl AppWindow {
         q.cards.new_offers = false;
         if let Some(card) = &mut q.cards.open {
             card.panel = panel;
+            card.list_scroll = ScrollHandle::new();
             if panel == Panel::Updates && card.update_request.is_none() {
                 self.quick_load_updates(cx);
             }
@@ -1151,7 +1159,7 @@ impl AppWindow {
                         self.quick_add_packages(card, open, found.prefs.mode, blocked, p, cx)
                     }
                     Panel::Updates => self.quick_env_updates(card, open, blocked, p, cx),
-                    Panel::Check => self.quick_env_check(card, blocked, p, cx),
+                    Panel::Check => self.quick_env_check(card, open, blocked, p, cx),
                     Panel::Kits => self.quick_env_kits(card, open, blocked, p, cx),
                 };
                 rows.push(panel.into_any_element());
@@ -1557,55 +1565,57 @@ impl AppWindow {
             Some(Ok(hits)) if hits.is_empty() => {
                 body.child(look::settings_detail("No packages found.", p))
             }
-            Some(Ok(hits)) => body.child(package_list("env-search-results").children(
-                hits.iter().enumerate().map(|(ix, hit)| {
-                    let checked = open
-                        .selected
-                        .iter()
-                        .any(|picked| picked.name == hit.name && picked.tool == hit.tool);
-                    let meta = [
-                        hit.version.as_deref(),
-                        Some(hit.source.as_str()),
-                        hit.installed.as_ref().map(|_| "installed"),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                    let checkbox = Checkbox::new(("env-package-hit", ix))
-                        .label(hit.name.clone())
-                        .checked(checked)
-                        .disabled(busy)
-                        .on_click({
-                            let hit = hit.clone();
-                            cx.listener(move |this, on: &bool, _, cx| {
-                                if let Some(open) = &mut this.start.quick.cards.open {
-                                    open.selected.retain(|picked| picked.name != hit.name);
-                                    if *on {
-                                        open.selected.push(hit.clone());
+            Some(Ok(hits)) => body.child(
+                package_list("env-search-results", &open.list_scroll).children(
+                    hits.iter().enumerate().map(|(ix, hit)| {
+                        let checked = open
+                            .selected
+                            .iter()
+                            .any(|picked| picked.name == hit.name && picked.tool == hit.tool);
+                        let meta = [
+                            hit.version.as_deref(),
+                            Some(hit.source.as_str()),
+                            hit.installed.as_ref().map(|_| "installed"),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                        let checkbox = Checkbox::new(("env-package-hit", ix))
+                            .label(hit.name.clone())
+                            .checked(checked)
+                            .disabled(busy)
+                            .on_click({
+                                let hit = hit.clone();
+                                cx.listener(move |this, on: &bool, _, cx| {
+                                    if let Some(open) = &mut this.start.quick.cards.open {
+                                        open.selected.retain(|picked| picked.name != hit.name);
+                                        if *on {
+                                            open.selected.push(hit.clone());
+                                        }
+                                        cx.notify();
                                     }
-                                    cx.notify();
-                                }
+                                })
+                            });
+                        v_flex()
+                            .border_t_1()
+                            .border_color(p.line)
+                            .py(px(look::GAP_6))
+                            .pr(px(look::GAP_8))
+                            .min_w_0()
+                            .child(
+                                h_flex()
+                                    .gap(px(look::GAP_8))
+                                    .justify_between()
+                                    .child(checkbox)
+                                    .child(look::settings_detail(meta, p)),
+                            )
+                            .when(!hit.title.is_empty(), |d| {
+                                d.child(look::settings_detail(hit.title.clone(), p).truncate())
                             })
-                        });
-                    v_flex()
-                        .border_t_1()
-                        .border_color(p.line)
-                        .py(px(look::GAP_6))
-                        .pr(px(look::GAP_8))
-                        .min_w_0()
-                        .child(
-                            h_flex()
-                                .gap(px(look::GAP_8))
-                                .justify_between()
-                                .child(checkbox)
-                                .child(look::settings_detail(meta, p)),
-                        )
-                        .when(!hit.title.is_empty(), |d| {
-                            d.child(look::settings_detail(hit.title.clone(), p).truncate())
-                        })
-                }),
-            )),
+                    }),
+                ),
+            ),
         }
     }
 
@@ -1728,7 +1738,7 @@ impl AppWindow {
             .collect::<Vec<_>>();
         libraries.sort_unstable();
         libraries.dedup();
-        let mut list = package_list("env-update-results");
+        let mut list = package_list("env-update-results", &open.list_scroll);
         for library in libraries {
             if is_r(card) {
                 list = list.child(
@@ -1788,6 +1798,7 @@ impl AppWindow {
     fn quick_env_check(
         &self,
         card: &EnvCard,
+        open: &OpenCard,
         busy: bool,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -1796,7 +1807,7 @@ impl AppWindow {
         let Some(check) = &card.check else {
             return body.child(look::settings_detail("No check results yet.", p));
         };
-        let mut problems = package_list("env-check-results");
+        let mut problems = package_list("env-check-results", &open.list_scroll);
         for (ix, problem) in check.problems.iter().enumerate() {
             let problem_row = look::settings_row(
                 problem.package.clone(),

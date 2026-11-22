@@ -3,16 +3,6 @@
 use super::*;
 use gpui_kit::component::input::RopeExt as _;
 
-/// Whether a box of outputs took a wheel turn of `dy` (negative moves
-/// down), so the notebook must not scroll too. Its own scroll listener runs
-/// first: it adds a turn that can move it, unclamped, and skips one that
-/// can't (at its top or bottom, or when it fits), leaving `offset` where it
-/// was. `max` is how far down it can go. A turn that lands exactly on an
-/// end reads as skipped, so the notebook moves once with it.
-fn box_takes(offset: Pixels, max: Pixels, dy: Pixels) -> bool {
-    !dy.is_zero() && (offset + dy).clamp(-max, px(0.)) != offset
-}
-
 fn cell_text(open: &Open, ix: usize, cx: &App) -> String {
     open.editors[ix].read(cx).value().to_string()
 }
@@ -846,7 +836,11 @@ impl Workbench {
                                     .w_full()
                                     .on_scroll(move |event, window, cx| {
                                         let dy = event.delta.pixel_delta(window.line_height()).y;
-                                        if box_takes(inner.offset().y, inner.max_offset().y, dy) {
+                                        if look::box_takes(
+                                            inner.offset().y,
+                                            inner.max_offset().y,
+                                            dy,
+                                        ) {
                                             cx.stop_propagation();
                                         }
                                     })
@@ -1093,29 +1087,5 @@ impl Workbench {
                 _ => note("Loading the plot…".into()),
             },
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::box_takes;
-    use gpui_kit::px;
-    #[test]
-    fn outputs_hand_the_wheel_on_at_their_ends() {
-        let max = px(300.);
-        // At the top: up was skipped and goes to the notebook; down moved it.
-        assert!(!box_takes(px(0.), max, px(10.)));
-        assert!(box_takes(px(-10.), max, px(-10.)));
-        // In the middle the box takes both ways.
-        assert!(box_takes(px(-90.), max, px(10.)));
-        assert!(box_takes(px(-110.), max, px(-10.)));
-        // Past the bottom by a turn that moved it: kept.
-        assert!(box_takes(px(-305.), max, px(-10.)));
-        // At the bottom: down was skipped and goes on; up moved it.
-        assert!(!box_takes(px(-300.), max, px(-10.)));
-        assert!(box_takes(px(-290.), max, px(10.)));
-        // A box that fits never takes it, nor a sideways turn.
-        assert!(!box_takes(px(0.), px(0.), px(-10.)));
-        assert!(!box_takes(px(-100.), max, px(0.)));
     }
 }

@@ -807,8 +807,10 @@ impl AppWindow {
 
     /// The Start screen's title strip, floating over the top of both columns:
     /// the window can be dragged by it, and the theme switch sits at its
-    /// right, then on Linux the window buttons. Welcome draws no project
-    /// capsules; its sidebar lists projects.
+    /// right, then on Linux the window buttons. Over the page it wears the
+    /// floating bars' 82% backdrop, so a page scrolled beneath it shows
+    /// faintly instead of running through the theme switch. Welcome draws no
+    /// project capsules; its sidebar lists projects.
     fn start_title_bar(&self, window: &Window, cx: &App) -> impl IntoElement {
         let p = *Palette::get(cx);
         div()
@@ -817,6 +819,15 @@ impl AppWindow {
             .left_0()
             .h(px(look::TITLE_BAR))
             .w_full()
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(SIDEBAR_WIDTH))
+                    .right_0()
+                    .bg(Hsla { a: 0.82, ..p.bg }),
+            )
             .child(
                 div()
                     .id("start-drag")
