@@ -54,6 +54,9 @@ pub(crate) struct CutoffFields {
     pub min_counts: Entity<InputState>,
     pub max_mito: Entity<InputState>,
     pub doublets: bool,
+    pub remove_hb: bool,
+    pub max_hb: Entity<InputState>,
+    pub max_ribo: Entity<InputState>,
 }
 
 pub(crate) struct NameField {
@@ -87,6 +90,12 @@ pub(crate) struct QualitySample {
     pub max_mito: Option<f64>,
     pub max_genes: Option<f64>,
     pub max_counts: Option<f64>,
+    pub high_hb: Option<u64>,
+    pub high_ribo: Option<u64>,
+    pub max_hb: Option<f64>,
+    pub max_ribo: Option<f64>,
+    pub median_hb: Option<f64>,
+    pub median_ribo: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -368,41 +377,55 @@ fn nonnegative(value: &str, max: f64) -> Option<f64> {
     (value.is_finite() && (0.0..=max).contains(&value)).then_some(value)
 }
 
-fn cutoff_values(
-    lower_mads: &str,
-    upper_mads: &str,
-    max_mito: &str,
+struct CutoffValues<'a> {
+    lower_mads: &'a str,
+    upper_mads: &'a str,
+    max_mito: &'a str,
     doublets: bool,
-    min_genes: &str,
-    min_counts: &str,
-) -> Option<ScCutoffs> {
-    let optional = |text: &str| {
-        if text.trim().is_empty() {
-            Some(None)
-        } else {
-            nonnegative(text, f64::INFINITY).map(Some)
-        }
-    };
-    Some(ScCutoffs {
-        lower_mads: nonnegative(lower_mads, f64::INFINITY)?,
-        upper_mads: nonnegative(upper_mads, f64::INFINITY)?,
-        max_mito: nonnegative(max_mito, 100.0)?,
-        doublets,
-        min_genes: optional(min_genes)?,
-        min_counts: optional(min_counts)?,
-    })
+    min_genes: &'a str,
+    min_counts: &'a str,
+    remove_hb: bool,
+    max_hb: &'a str,
+    max_ribo: &'a str,
+}
+
+impl CutoffValues<'_> {
+    fn parse(&self) -> Option<ScCutoffs> {
+        let optional = |text: &str, max| {
+            if text.trim().is_empty() {
+                Some(None)
+            } else {
+                nonnegative(text, max).map(Some)
+            }
+        };
+        Some(ScCutoffs {
+            lower_mads: nonnegative(self.lower_mads, f64::INFINITY)?,
+            upper_mads: nonnegative(self.upper_mads, f64::INFINITY)?,
+            max_mito: nonnegative(self.max_mito, 100.0)?,
+            doublets: self.doublets,
+            min_genes: optional(self.min_genes, f64::INFINITY)?,
+            min_counts: optional(self.min_counts, f64::INFINITY)?,
+            remove_hb: self.remove_hb,
+            max_hb: nonnegative(self.max_hb, 100.0)?,
+            max_ribo: optional(self.max_ribo, 100.0)?,
+        })
+    }
 }
 
 impl CutoffFields {
     pub fn value(&self, cx: &App) -> Option<ScCutoffs> {
-        cutoff_values(
-            &self.lower_mads.read(cx).value(),
-            &self.upper_mads.read(cx).value(),
-            &self.max_mito.read(cx).value(),
-            self.doublets,
-            &self.min_genes.read(cx).value(),
-            &self.min_counts.read(cx).value(),
-        )
+        CutoffValues {
+            lower_mads: &self.lower_mads.read(cx).value(),
+            upper_mads: &self.upper_mads.read(cx).value(),
+            max_mito: &self.max_mito.read(cx).value(),
+            doublets: self.doublets,
+            min_genes: &self.min_genes.read(cx).value(),
+            min_counts: &self.min_counts.read(cx).value(),
+            remove_hb: self.remove_hb,
+            max_hb: &self.max_hb.read(cx).value(),
+            max_ribo: &self.max_ribo.read(cx).value(),
+        }
+        .parse()
     }
 }
 
@@ -611,6 +634,14 @@ impl Workbench {
             min_counts: optional(window, cx, cutoffs.min_counts),
             max_mito: field(window, cx, "", cutoffs.max_mito.to_string()),
             doublets: cutoffs.doublets,
+            remove_hb: cutoffs.remove_hb,
+            max_hb: field(window, cx, "", cutoffs.max_hb.to_string()),
+            max_ribo: field(
+                window,
+                cx,
+                "50",
+                cutoffs.max_ribo.map(|n| n.to_string()).unwrap_or_default(),
+            ),
         };
         for input in [
             &fields.lower_mads,
@@ -618,6 +649,8 @@ impl Workbench {
             &fields.min_genes,
             &fields.min_counts,
             &fields.max_mito,
+            &fields.max_hb,
+            &fields.max_ribo,
         ] {
             cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
                 if matches!(event, InputEvent::Change) {
@@ -630,13 +663,17 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(crate) fn sc_toggle_doublets(&mut self, enabled: bool, cx: &mut Context<Self>) {
+    pub(crate) fn sc_change_cutoff_switch(
+        &mut self,
+        change: impl FnOnce(&mut CutoffFields),
+        cx: &mut Context<Self>,
+    ) {
         if let Some(fields) = self
             .quick_mut()
             .and_then(|q| q.sc.form.as_mut())
             .and_then(|form| form.cutoff_fields.as_mut())
         {
-            fields.doublets = enabled;
+            change(fields);
             cx.notify();
         }
     }
@@ -909,7 +946,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cluster, ReadSample, change_cutoffs, cutoff_values, names_request, sample_checks, samples,
+        Cluster, CutoffValues, ReadSample, change_cutoffs, names_request, sample_checks, samples,
         validate_suggestion,
     };
     use sandhill_proto::{
@@ -1094,23 +1131,41 @@ mod tests {
     }
 
     #[test]
-    fn scop_cutoffs_take_two_deviations_and_optional_minima() {
+    fn scop_cutoffs_parse_optional_minima_and_ribosomal_cutoff() {
+        let mut values = CutoffValues {
+            lower_mads: "2.5",
+            upper_mads: "5",
+            max_mito: "20",
+            doublets: true,
+            min_genes: "",
+            min_counts: " ",
+            remove_hb: false,
+            max_hb: "5",
+            max_ribo: "",
+        };
+        assert_eq!(values.parse().unwrap(), ScCutoffs::default());
+
+        values.remove_hb = true;
+        values.max_hb = " 7.5 ";
+        values.max_ribo = "50";
+        values.min_counts = "123";
+        values.doublets = false;
         assert_eq!(
-            cutoff_values("2.5", "5", "20", true, "", " ").unwrap(),
-            ScCutoffs::default(),
-        );
-        assert_eq!(
-            cutoff_values("3", "6", "12", false, "", "123").unwrap(),
+            values.parse().unwrap(),
             ScCutoffs {
-                lower_mads: 3.0,
-                upper_mads: 6.0,
-                max_mito: 12.0,
                 doublets: false,
-                min_genes: None,
                 min_counts: Some(123.0),
+                remove_hb: true,
+                max_hb: 7.5,
+                max_ribo: Some(50.0),
+                ..ScCutoffs::default()
             },
         );
-        assert!(cutoff_values("3", "6", "101", false, "", "").is_none());
+        values.max_ribo = "101";
+        assert!(values.parse().is_none());
+        values.max_ribo = "";
+        values.max_hb = "-1";
+        assert!(values.parse().is_none());
     }
 
     #[test]

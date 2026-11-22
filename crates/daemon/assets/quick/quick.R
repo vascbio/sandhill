@@ -1696,13 +1696,28 @@ sandhill_quick <- local({
     layers[layers == base | startsWith(layers, paste0(base, "."))]
   }
 
-  sc_qc_values <- function(counts, mito) {
+  sc_hb <- function(symbols) {
+    # Globin chains, not hemoglobin-like prefixes, loci or pseudogenes.
+    symbols %in% c("HBA1", "HBA2", "HBB", "HBD", "HBE1", "HBG1", "HBG2", "HBM", "HBQ1", "HBZ",
+                   "Hba-a1", "Hba-a2", "Hba-x", "Hbb-b1", "Hbb-b2", "Hbb-bh1", "Hbb-bh2",
+                   "Hbb-bs", "Hbb-bt", "Hbb-y", "Hbq1a", "Hbq1b", "Hbz")
+  }
+
+  sc_ribo <- function(symbols) grepl("^(RP[SL]|Rp[sl])[0-9]", symbols)
+
+  sc_qc_values <- function(counts, symbols) {
     total <- Matrix::colSums(counts)
-    detect <- Matrix::colSums(counts > 0)
-    percent <- rep(NA_real_, length(total))
     positive <- total > 0
-    if (any(mito)) percent[positive] <- 100 * (Matrix::colSums(counts[mito, positive, drop = FALSE]) / total[positive])
-    list(nCount_RNA = unname(total), nFeature_RNA = unname(detect), percent.mt = percent)
+    percent <- function(features) {
+      out <- rep(NA_real_, length(total))
+      if (any(features)) {
+        out[positive] <- Matrix::colSums(counts[features, positive, drop = FALSE]) / total[positive] * 100
+      }
+      out
+    }
+    list(nCount_RNA = unname(total), nFeature_RNA = unname(Matrix::colSums(counts > 0)),
+         percent.mt = percent(sc_mito(symbols)), percent.hb = percent(sc_hb(symbols)),
+         percent.ribo = percent(sc_ribo(symbols)))
   }
 
   sc_same_values <- function(x, y) isTRUE(all.equal(unname(x), unname(y), tolerance = 1e-12))
@@ -1719,10 +1734,17 @@ sandhill_quick <- local({
         !sc_ids(features$gene_id) || !sc_raw(counts)) {
       fail("The saved cells, samples, features or raw RNA counts do not match the quality check.")
     }
-    recalculated <- sc_qc_values(counts, sc_mito(features$gene_symbol))
+    recalculated <- sc_qc_values(counts, features$gene_symbol)
+    # Older RDS files only carried mitochondrial percent.
+    if (is.null(rules[[1L]]$max_hb)) recalculated[c("percent.hb", "percent.ribo")] <- NULL
     for (rule in rules) {
       cells <- metadata$sample == rule$sample
       recalculated$percent.mt[cells] <- if (is.null(rule$max_mito)) NA_real_ else recalculated$percent.mt[cells]
+      if (!is.null(rule$max_hb)) {
+        if (is.null(rule$median_hb)) recalculated$percent.hb[cells] <- NA_real_
+        if (is.null(rule$median_ribo)) recalculated$percent.ribo[cells] <- NA_real_
+      }
+      over <- function(values, limit) !is.null(limit) && any(values[cells] > limit, na.rm = TRUE)
       if (sum(cells) != rule$kept || any(recalculated$nCount_RNA[cells] <= 0) ||
           any(recalculated$nCount_RNA[cells] < rule$min_counts) ||
           any(recalculated$nFeature_RNA[cells] < rule$min_genes) ||
@@ -1730,7 +1752,9 @@ sandhill_quick <- local({
           any(recalculated$nFeature_RNA[cells] > rule$max_genes) ||
           (!is.null(metadata$CellQC) && any(metadata$CellQC[cells] != "Pass" | is.na(metadata$CellQC[cells]))) ||
           (!is.null(rule$max_mito) && (anyNA(recalculated$percent.mt[cells]) ||
-                                      any(recalculated$percent.mt[cells] > rule$max_mito)))) {
+                                      any(recalculated$percent.mt[cells] > rule$max_mito))) ||
+          (isTRUE(rule$remove_hb) && over(recalculated$percent.hb, rule$max_hb)) ||
+          over(recalculated$percent.ribo, rule$max_ribo)) {
         fail(paste0("Sample '", rule$sample, "' no longer matches its retained cell count or quality cutoffs."))
       }
     }
@@ -1797,12 +1821,12 @@ sandhill_quick <- local({
   sc_violin <- function(sc, facts, metric, keys, title) {
     sample <- sc[[]]$sample
     values <- sc[[]][[metric]]
-    cuts <- do.call(rbind, lapply(keys, function(key) {
-      data.frame(sample = levels(sample), value = vapply(facts, function(x) {
-        if (is.null(x[[key]])) NA_real_ else x[[key]]
-      }, numeric(1)))
-    }))
-    cuts <- cuts[is.finite(cuts$value), , drop = FALSE]
+    cutoff <- function(key) vapply(facts, function(x) {
+      if (is.null(x[[key]])) NA_real_ else x[[key]]
+    }, numeric(1))
+    cuts <- data.frame(sample = rep(levels(sample), length(keys)),
+                       value = as.numeric(unlist(lapply(keys, cutoff), use.names = FALSE)))
+    cuts <- cuts[is.finite(cuts$value) & cuts$sample %in% sample[is.finite(values)], , drop = FALSE]
     measured <- is.finite(values)
     sizes <- tabulate(sample[measured], nbins = nlevels(sample))
     violin <- measured & sizes[sample] >= 2L
@@ -1845,11 +1869,15 @@ sandhill_quick <- local({
     upper <- if (is.null(s$upper_mads)) 5 else s$upper_mads
     max_mito <- if (is.null(s$max_mito)) 20 else s$max_mito
     doublets <- is.null(s$doublets) || isTRUE(s$doublets)
+    remove_hb <- isTRUE(s$remove_hb)
+    max_hb <- if (is.null(s$max_hb)) 5 else s$max_hb
+    max_ribo <- s$max_ribo
     packages <- sc_packages(c(sc_sample_packages(samples), "scop", "thisutils", "Matrix", "ggplot2",
                               "patchwork", "ggsci", "geomtextpath", if (doublets) "scDblFinder"))
     limits <- function(x, upper = Inf) is.null(x) || (is.finite(x) && x >= 0 && x <= upper)
-    if (!limits(lower) || !limits(upper) || !limits(s$min_genes) || !limits(s$min_counts) || !limits(max_mito, 100)) {
-      fail("Quality cutoffs and MADs must be finite and nonnegative. Maximum mitochondrial percent is 0 to 100.")
+    if (!limits(lower) || !limits(upper) || !limits(s$min_genes) || !limits(s$min_counts) ||
+        !all(vapply(list(max_mito, max_hb, max_ribo), limits, logical(1), upper = 100))) {
+      fail("Quality cutoffs and MADs must be finite and nonnegative. Percentage cutoffs must be between 0 and 100.")
     }
     checks <- if (doublets) list() else {
       list(sc_check("warning", "Doublets weren't checked: some clusters may be pairs of cells."))
@@ -1861,7 +1889,7 @@ sandhill_quick <- local({
       label <- paste0("Sample '", sample$name, "'")
       if (!sc_raw(counts)) fail(paste0(label, " needs finite, whole, nonnegative raw counts."))
       mito <- sc_mito(input$genes$gene_symbol)
-      qc <- sc_qc_values(counts, mito)
+      qc <- sc_qc_values(counts, input$genes$gene_symbol)
       if (any(!is.finite(qc$nCount_RNA))) fail(paste0(label, " has nonfinite total RNA counts."))
       if (!any(mito)) {
         add("warning", paste0(label, ": % mitochondrial couldn't be measured: no gene names start with MT- or mt-."))
@@ -1894,7 +1922,7 @@ sandhill_quick <- local({
     if (differing) add("warning", paste("Samples have different feature sets.",
                                         "When their counts are joined, an unmeasured gene is represented as zero."))
     sc <- if (length(objects) == 1L) objects[[1L]] else merge(objects[[1L]], y = objects[-1L], merge.data = FALSE)
-    columns <- c("sample", "condition", "nCount_RNA", "nFeature_RNA", "percent.mt")
+    columns <- c("sample", "condition", "nCount_RNA", "nFeature_RNA", "percent.mt", "percent.hb", "percent.ribo")
     metadata <- do.call(rbind, lapply(objects, function(x) x[[]][columns]))
     if (!identical(colnames(sc), all_cells) || !identical(sc[[]][columns], metadata)) {
       fail("Merging samples changed cell order or sample metadata.")
@@ -1902,6 +1930,10 @@ sandhill_quick <- local({
     rownames(features) <- features$feature
     features <- features[rownames(sc[["RNA"]]), c("gene_id", "gene_symbol"), drop = FALSE]
     sc[["RNA"]] <- SeuratObject::AddMetaData(sc[["RNA"]], features)
+    hb <- sc_hb(features$gene_symbol)
+    ribo <- sc_ribo(features$gene_symbol)
+    hb_gene <- rownames(features)[hb]
+    ribo_gene <- rownames(features)[ribo]
     positive <- metadata$nCount_RNA > 0
     lower_rule <- sprintf("%.17g", lower)
     upper_rule <- sprintf("%.17g", upper)
@@ -1921,18 +1953,28 @@ sandhill_quick <- local({
         else "^$"
       assessed <- scop::RunCellQC(measured, assay = "RNA", split.by = "sample", return_filtered = FALSE,
                                  qc_metrics = c(if (doublets) "doublets", "outlier", "mito",
+                                                if (remove_hb && length(hb_gene)) "hb",
+                                                if (!is.null(max_ribo) && length(ribo_gene)) "ribo",
                                                 if (!is.null(s$min_counts)) "umi",
                                                 if (!is.null(s$min_genes)) "gene"),
                                  db_method = "scDblFinder", db_coefficient = 0.01, seed = seed,
                                  outlier_threshold = rules, UMI_threshold = s$min_counts, gene_threshold = s$min_genes,
-                                 mito_threshold = max_mito, mito_pattern = mito_pattern, verbose = FALSE)
+                                 mito_threshold = max_mito, mito_pattern = mito_pattern,
+                                 hb_gene = if (length(hb_gene)) hb_gene, hb_pattern = "^$",
+                                 hb_range = c(0, max_hb), ribo_gene = ribo_gene,
+                                 ribo_threshold = max_ribo, verbose = FALSE)
       assessed <- assessed[[]]
       if (!setequal(rownames(assessed), all_cells[positive])) fail("Quality check changed the cells being assessed.")
       at <- match(all_cells, rownames(assessed))
-      measured_mito <- is.finite(metadata$percent.mt)
+      matches_percent <- function(field, expected) {
+        measured <- is.finite(expected)
+        !any(measured) || sc_same_values(assessed[[field]][at[measured]], expected[measured])
+      }
       if (!sc_same_values(assessed$nCount_RNA[at[positive]], metadata$nCount_RNA[positive]) ||
           !sc_same_values(assessed$nFeature_RNA[at[positive]], metadata$nFeature_RNA[positive]) ||
-          !sc_same_values(assessed$percent.mito[at[measured_mito]], metadata$percent.mt[measured_mito])) {
+          !matches_percent("percent.mito", metadata$percent.mt) ||
+          !matches_percent("percent.hb", metadata$percent.hb) ||
+          !matches_percent("percent.ribo", metadata$percent.ribo)) {
         fail("Quality check changed per-cell metrics calculated from the raw RNA counts.")
       }
       qc <- assessed[at, setdiff(names(assessed), names(sc[[]])), drop = FALSE]
@@ -1942,10 +1984,19 @@ sandhill_quick <- local({
       if (is.null(qc[[key]])) rep(FALSE, length(all_cells)) else qc[[key]] %in% value
     }
     flagged <- lapply(make.names(rules), status, value = TRUE)
+    above <- function(values, cutoff) is.finite(values) & values > cutoff
+    high_hb <- above(metadata$percent.hb, max_hb)
+    hb_failed <- status("hb_qc")
+    ribo_failed <- status("ribo_qc")
+    if (remove_hb && !identical(high_hb, hb_failed)) fail("scop's hemoglobin flags do not match the cutoff.")
+    if (!is.null(max_ribo) && !identical(above(metadata$percent.ribo, max_ribo), ribo_failed)) {
+      fail("scop's ribosomal flags do not match the cutoff.")
+    }
     failed <- list(low_counts = !positive | flagged[[1L]] | status("umi_qc"),
                    high_counts = flagged[[2L]], low_genes = !positive | flagged[[3L]] | status("gene_qc"),
                    high_genes = flagged[[4L]], low_genes_for_counts = flagged[[5L]],
                    high_mito = is.finite(metadata$percent.mt) & status("mito_qc"),
+                   high_hb = hb_failed, high_ribo = ribo_failed,
                    doublets = status("db_qc"))
     keep <- positive & status("CellQC", "Pass")
     if (!identical(keep, !Reduce(`|`, failed))) fail("The quality check and its exclusion reasons do not agree.")
@@ -1970,13 +2021,26 @@ sandhill_quick <- local({
       counts <- qc$log10_nCount_RNA[index]
       genes <- qc$log10_nFeature_RNA[index]
       n <- lapply(failed, function(x) sum(x[index]))
+      n$high_hb <- sum(high_hb[index])
+      if (is.null(max_ribo)) n["high_ribo"] <- list(NULL)
+      if (!remove_hb && n$high_hb * 100 >= cells) {
+        add("warning", paste0(label, ": ", sc_number(n$high_hb), " of ", sc_number(cells),
+                              " cells had more than ", max_hb, "% hemoglobin. Consider Remove red blood cells."))
+      }
+      measured_median <- function(values) {
+        values <- values[index]
+        if (any(is.finite(values))) stats::median(values, na.rm = TRUE)
+      }
       if (!doublets) n["doublets"] <- list(NULL)
       c(list(sample = sample, cells = cells, kept = kept), n,
         list(min_genes = combine_min(sc_qc_limit(genes, -lower, TRUE), s$min_genes),
              min_counts = combine_min(sc_qc_limit(counts, -lower, TRUE), s$min_counts),
              max_genes = sc_qc_limit(genes, upper, TRUE), max_counts = sc_qc_limit(counts, upper, TRUE),
              min_genes_for_counts = sc_qc_limit(qc$featurecount_dist[index], -lower),
-             max_mito = if (any(is.finite(metadata$percent.mt[index]))) max_mito))
+             max_mito = if (any(is.finite(metadata$percent.mt[index]))) max_mito,
+             max_hb = max_hb, max_ribo = max_ribo, remove_hb = remove_hb,
+             median_hb = measured_median(metadata$percent.hb),
+             median_ribo = measured_median(metadata$percent.ribo)))
     })
     sentences <- vapply(facts, function(x) {
       paste0(if (length(facts) > 1L) paste0(x$sample, ": "),
@@ -1986,6 +2050,10 @@ sandhill_quick <- local({
              sc_number(x$low_genes_for_counts), " few genes for their counts",
              if (is.null(x$max_mito)) "; % mitochondrial was not measured"
              else paste0(", ", sc_number(x$high_mito), " high % mitochondrial"),
+             if (!is.null(x$median_hb)) paste0("; ", sc_number(x$high_hb), " above ", max_hb,
+                                               "% hemoglobin", if (remove_hb) " (removed)" else " (reported only)"),
+             if (!is.null(x$max_ribo) && !is.null(x$median_ribo)) paste0("; ", sc_number(x$high_ribo),
+                                               " above ", x$max_ribo, "% ribosomal"),
              if (doublets) paste0("; ", sc_number(x$doublets), " called as doublets"), ".")
     }, character(1))
     applied <- vapply(seq_along(facts), function(i) {
@@ -2001,6 +2069,15 @@ sandhill_quick <- local({
     methods <- paste(c(
       "Gene Expression raw counts were read from filtered Cell Ranger matrices as gene names, with original feature IDs retained.",
       "Genes detected, total counts and mitochondrial percent (MT- or mt- prefixes) were recalculated from counts.",
+      paste0("Hemoglobin percent used these named globin genes: ",
+             if (length(hb_gene)) paste(sort(unique(features$gene_symbol[hb])), collapse = ", ") else "none found", "."),
+      paste0("Ribosomal percent used cytosolic RPS/RPL (Rps/Rpl in mouse) followed by a number, ",
+             "not mitochondrial MRPS/MRPL. Genes used: ",
+             if (length(ribo_gene)) paste(sort(unique(features$gene_symbol[ribo])), collapse = ", ") else "none found", "."),
+      if (remove_hb) paste0("Cells above ", max_hb, "% hemoglobin were removed where hemoglobin could be measured.")
+        else "Hemoglobin percent was reported only; it did not filter cells.",
+      if (!is.null(max_ribo)) paste0("Cells above ", max_ribo, "% ribosomal were removed where ribosomal percent could be measured.")
+        else "Ribosomal percent was reported only; it did not filter cells.",
       paste0("scop RunCellQC assessed each sample separately (seed ", seed, ")."),
       paste0("scop's rules: outliers ", lower, " deviations below or ", upper,
              " above each sample's median counts and genes; more than ", max_mito, "% mitochondrial; ",
@@ -2019,11 +2096,14 @@ sandhill_quick <- local({
       sc_violin(plotted, facts, "nFeature_RNA", c("min_genes", "max_genes"), "Genes per cell"),
       sc_violin(plotted, facts, "nCount_RNA", c("min_counts", "max_counts"), "Counts per cell"),
       sc_violin(plotted, facts, "percent.mt", "max_mito", "% mitochondrial"),
+      sc_violin(plotted, facts, "percent.hb", if (remove_hb) "max_hb", "% hemoglobin"),
+      sc_violin(plotted, facts, "percent.ribo", if (!is.null(max_ribo)) "max_ribo", "% ribosomal"),
       sc_violin(plotted, facts, "featurecount_dist", "min_genes_for_counts", "Genes-for-counts residual")
     ), ncol = 2L))
     reason <- c(low_counts = "Few counts", high_counts = "Many counts", low_genes = "Few genes",
                 high_genes = "Many genes", low_genes_for_counts = "Few genes for counts",
-                high_mito = "High % mitochondrial", doublets = "Doublets")
+                high_mito = "High % mitochondrial", high_hb = "High % hemoglobin",
+                high_ribo = "High % ribosomal", doublets = "Doublets")
     present <- names(failed)[vapply(failed, any, logical(1))]
     reason_plot <- function(title, selected = all_cells) {
       scop::CellStatPlot(plotted, stat.by = "CellQC", group.by = "sample", cells = selected,

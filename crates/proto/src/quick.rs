@@ -1175,14 +1175,22 @@ pub enum QuickRequest {
     /// `mouse`, or absent when the names don't say). Writes nothing.
     ScRead { samples: Vec<crate::ScSample> },
     /// Single-cell, "Quality check", with scop's `RunCellQC` in each sample
-    /// (see [`crate::ScCutoffs`]): genes, counts and % mitochondrial per
-    /// cell as violin plots per sample with its cutoffs drawn, doublets,
-    /// and the cells kept, saved as `output` (`results/sc_filtered.rds`).
-    /// Returns `facts.samples`: `[{sample, cells, kept, low_genes,
-    /// low_counts, high_genes, high_counts, high_mito, doublets, min_genes,
-    /// min_counts, max_genes, max_counts, max_mito}]` (a cell may fail more
-    /// than one), `facts.checks` as [`crate::GuidedCheck`]s (doublets not
-    /// checked is a warning when `cutoffs.doublets` is off) and
+    /// (see [`crate::ScCutoffs`]): genes, counts, % mitochondrial, %
+    /// hemoglobin and % ribosomal per cell as violin plots per sample with
+    /// its cutoffs drawn, doublets, and the cells kept, saved as `output`
+    /// (`results/sc_filtered.rds`). Hemoglobin genes are the named
+    /// hemoglobin genes, never a prefix (`HB[^P]` would take HBEGF and
+    /// HBS1L); ribosomal genes are the cytosolic RPS/RPL genes, never the
+    /// mitochondrial MRPS/MRPL. Returns `facts.samples`: `[{sample, cells,
+    /// kept, low_genes, low_counts, high_genes, high_counts, high_mito,
+    /// high_hb, high_ribo, doublets, min_genes, min_counts, max_genes,
+    /// max_counts, max_mito, max_hb, max_ribo, median_hb, median_ribo}]` (a
+    /// cell may fail more than one; `high_hb` counts cells above `max_hb`
+    /// whether or not they were removed; `max_ribo` and `high_ribo` only
+    /// with a ribosomal cutoff), `facts.checks` as [`crate::GuidedCheck`]s
+    /// (doublets not checked is a warning when `cutoffs.doublets` is off;
+    /// with `remove_hb` off, a sample with at least 1% of its cells above
+    /// `max_hb` is a warning suggesting Remove red blood cells) and
     /// `facts.methods`.
     ScQuality {
         samples: Vec<crate::ScSample>,

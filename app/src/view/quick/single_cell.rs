@@ -29,10 +29,19 @@ fn cutoff_text(cutoffs: ScCutoffs) -> String {
     } else {
         "doublets not checked"
     };
-    let base = format!(
+    let mut text = format!(
         "scop's rules: outliers {} deviations below or {} above each sample's median counts and genes; more than {}% mitochondrial; {doublets}.",
         cutoffs.lower_mads, cutoffs.upper_mads, cutoffs.max_mito,
     );
+    if cutoffs.remove_hb {
+        text.push_str(&format!(
+            " Cells above {}% hemoglobin removed (red blood cells).",
+            cutoffs.max_hb
+        ));
+    }
+    if let Some(n) = cutoffs.max_ribo {
+        text.push_str(&format!(" Cells above {n}% ribosomal removed."));
+    }
     let mut overrides = Vec::new();
     if let Some(n) = cutoffs.min_genes {
         overrides.push(format!("minimum {n} genes"));
@@ -40,11 +49,10 @@ fn cutoff_text(cutoffs: ScCutoffs) -> String {
     if let Some(n) = cutoffs.min_counts {
         overrides.push(format!("minimum {n} counts"));
     }
-    if overrides.is_empty() {
-        base
-    } else {
-        format!("{base} Also: {}.", overrides.join(", "))
+    if !overrides.is_empty() {
+        text.push_str(&format!(" Also: {}.", overrides.join(", ")));
     }
+    text
 }
 
 fn displayed_cutoff(value: Option<f64>, suffix: &str) -> String {
@@ -81,6 +89,13 @@ fn quality_row(metric: &str, removed: String, cutoff: String, p: &Palette) -> Di
                 .text_color(p.muted)
                 .child(cutoff),
         )
+}
+
+fn above_cutoff(count_above: Option<u64>, cutoff: Option<f64>) -> String {
+    match (count_above, cutoff) {
+        (Some(n), Some(pct)) => format!("{} above {pct}%", count(n)),
+        _ => String::new(),
+    }
 }
 
 fn quality_table(row: sc::QualitySample, doublets_checked: bool, p: &Palette) -> Div {
@@ -139,6 +154,24 @@ fn quality_table(row: sc::QualitySample, doublets_checked: bool, p: &Palette) ->
                 "Not checked".into()
             },
             if doublets_checked { "scDblFinder" } else { "" }.into(),
+            p,
+        ))
+        .child(quality_row(
+            "Read share",
+            "Median".into(),
+            "Cells above cutoff".into(),
+            p,
+        ))
+        .child(quality_row(
+            "% hemoglobin",
+            displayed_cutoff(row.median_hb, "%"),
+            above_cutoff(row.high_hb, row.max_hb),
+            p,
+        ))
+        .child(quality_row(
+            "% ribosomal",
+            displayed_cutoff(row.median_ribo, "%"),
+            above_cutoff(row.high_ribo, row.max_ribo),
             p,
         ))
 }
@@ -269,9 +302,38 @@ impl Workbench {
                                         .checked(fields.doublets)
                                         .disabled(busy)
                                         .on_change(cx.listener(|this, enabled: &bool, _, cx| {
-                                            this.sc_toggle_doublets(*enabled, cx);
+                                            this.sc_change_cutoff_switch(
+                                                |fields| fields.doublets = *enabled,
+                                                cx,
+                                            );
                                         })),
                                 ),
+                        )
+                        .child(
+                            h_flex()
+                                .gap(px(look::GAP_8))
+                                .child("Remove red blood cells")
+                                .child(
+                                    Switch::new("sc-remove-red-blood-cells")
+                                        .small()
+                                        .color(p.accent)
+                                        .accessibility_label("Remove red blood cells")
+                                        .checked(fields.remove_hb)
+                                        .disabled(busy)
+                                        .on_change(cx.listener(|this, enabled: &bool, _, cx| {
+                                            this.sc_change_cutoff_switch(
+                                                |fields| fields.remove_hb = *enabled,
+                                                cx,
+                                            );
+                                        })),
+                                ),
+                        )
+                        .child(number_field("Most % hemoglobin", &fields.max_hb, busy))
+                        .child(number_field("Most % ribosomal", &fields.max_ribo, busy))
+                        .child(
+                            div()
+                                .text_color(p.muted)
+                                .child("Leave % ribosomal empty to show it without filtering."),
                         )
                         .child(number_field("Fewest genes", &fields.min_genes, busy))
                         .child(number_field("Fewest counts", &fields.min_counts, busy))

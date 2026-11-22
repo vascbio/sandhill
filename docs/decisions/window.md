@@ -168,7 +168,12 @@ differs, this wins.
   than 20% mitochondrial, and removes doublets found with scDblFinder; all
   changeable, and scop's fixed 3000 counts and 1000 genes are never used.
   (This replaces Sandhill's 3-deviation cutoffs and "doublets not
-  checked" of 2026-11-21.)
+  checked" of 2026-11-21.) It also always shows % hemoglobin and %
+  ribosomal per cell (Juanjose, 2026-11-22): Remove red blood cells (above 5%
+  hemoglobin) is a switch, off at first, suggested when at least 1% of a
+  sample's cells are above it; ribosomal reads are shown, never used,
+  unless the user sets a cutoff. Both count named genes only (the
+  hemoglobin genes, not HBEGF or HBS1L; cytosolic RPS/RPL, not MRPS/MRPL).
   Compare conditions in a single-cell analysis (Juanjose, 2026-11-22;
   `docs/design/pseudobulk-plan.md`): each sample's cells of a cell type
   are added up (pseudobulk), so the test compares samples, never cells.

@@ -947,6 +947,7 @@ fn synthetic_sc_cutoffs() -> ScCutoffs {
         doublets: false,
         min_genes: Some(60.0),
         min_counts: Some(100.0),
+        ..ScCutoffs::default()
     }
 }
 
@@ -1054,6 +1055,15 @@ if (mode == 'compare') {
   write.table(do.call(rbind, annotation), con, sep = '\t', row.names = FALSE, quote = FALSE)
   close(con)
   write.csv(data.frame(sample = samples, condition = conditions), 'samples.csv', row.names = FALSE)
+} else if (mode == 'hb_ribo') {
+  genes[background[1:6]] <- c('HBA1', 'HBEGF', 'HBS1L', 'RPL3', 'MRPL3', 'MRPS5')
+  x <- counts(populations)
+  # All four sets are good cells under the other quality rules.
+  x['HBA1', 1:4] <- 900
+  x['RPL3', 5:8] <- 2000
+  x[c('HBEGF', 'HBS1L'), 9:12] <- 500
+  x[c('MRPL3', 'MRPS5'), 13:16] <- 500
+  write_mtx(x, 'hb_ribo/filtered_feature_bc_matrix')
 } else {
   write_mtx(counts(populations), 'batch_a/filtered_feature_bc_matrix')
   writeLines('synthetic sample A', 'batch_a/notes.txt')
@@ -1356,6 +1366,93 @@ fn assert_cluster_facts(result: &QuickResult, samples: &[ScSample], total: u64) 
     assert!(ids.iter().copied().eq(1..=ids.len() as u64), "{facts}");
     assert_eq!(cells, total, "{facts}");
     ids
+}
+
+#[tokio::test]
+async fn guided_single_cell_hemoglobin_and_ribosomal_filters_are_opt_in() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = single_cell_r(dir.path(), "the hemoglobin and ribosomal QC test").await else {
+        return;
+    };
+    let inputs = dir.path().join("inputs");
+    fs::create_dir(&inputs).unwrap();
+    let fixture = dir.path().join("make-10x.R");
+    fs::write(&fixture, SC_FIXTURE).unwrap();
+    let made = r
+        .script()
+        .arg(fixture)
+        .arg("hb_ribo")
+        .current_dir(&inputs)
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        made.status.success(),
+        "10x fixture: {}",
+        String::from_utf8_lossy(&made.stderr)
+    );
+    let (_daemon, client) = r.start(dir.path()).await;
+    let project = ScProject::create(
+        &client,
+        dir.path(),
+        "Hemoglobin and ribosomal QC",
+        &[inputs.join("hb_ribo/filtered_feature_bc_matrix")],
+        None,
+    )
+    .await;
+    let analysis = project.read().await;
+    let input = &analysis.inputs[0];
+    let name = input.sample.as_deref().unwrap();
+    let cutoffs = synthetic_sc_cutoffs();
+    let filtered = "results/with_hb_and_ribo.rds";
+    for (output, remove_hb, max_ribo) in [(SC_FILTERED, false, None), (filtered, true, Some(50.0))]
+    {
+        let result = project
+            .quick(QuickRequest::ScQuality {
+                samples: vec![ScSample {
+                    name: name.into(),
+                    path: input.file.clone(),
+                    condition: None,
+                }],
+                cutoffs: ScCutoffs {
+                    remove_hb,
+                    max_ribo,
+                    ..cutoffs
+                },
+                output: output.into(),
+            })
+            .await
+            .unwrap();
+        let facts = sample_facts(&result, name);
+        // Three low-gene cells also contain >5% HBA1; the reasons overlap.
+        assert_eq!(facts["high_hb"], 7, "{facts}");
+        assert_eq!(facts["max_hb"], 5.0, "{facts}");
+        assert_eq!(facts["kept"], if remove_hb { 280 } else { 288 }, "{facts}");
+        assert_eq!(
+            facts["high_ribo"].as_u64(),
+            remove_hb.then_some(4),
+            "{facts}"
+        );
+        assert_eq!(facts["max_ribo"].as_f64(), max_ribo, "{facts}");
+        let checks: Vec<GuidedCheck> =
+            serde_json::from_value(result.facts["checks"].clone()).unwrap();
+        let hb_warning = checks.iter().any(|check| {
+            check.outcome == GuidedOutcome::Warning
+                && check.text.contains("Consider Remove red blood cells.")
+        });
+        assert_eq!(hb_warning, !remove_hb, "{checks:?}");
+    }
+    offline_sc(&r, project.path(), r"
+        suppressPackageStartupMessages(library(Seurat))
+        args <- commandArgs(trailingOnly = TRUE)
+        original <- readRDS(args[1L])
+        filtered <- readRDS(args[2L])
+        barcodes <- function(sc) sub('^.*_', '', colnames(sc))
+        stopifnot(identical(setdiff(barcodes(original), barcodes(filtered)), sprintf('ACCT%04d-1', 1:8)))
+        stopifnot(all(filtered$percent.hb <= 5),
+                  all(filtered$percent.ribo <= 50),
+                  all(filtered$hb_qc == 'Pass'), all(filtered$ribo_qc == 'Pass'))
+    ", &[SC_FILTERED, filtered]).await;
 }
 
 #[tokio::test]
@@ -1922,19 +2019,49 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
         }
         lower_upper_genes <- limits(Matrix::colSums(counts > 0))
         lower_upper_counts <- limits(Matrix::colSums(counts))
-        jsonlite::write_json(as.list(setNames(c(lower_upper_genes, lower_upper_counts),
-          c('min_genes', 'max_genes', 'min_counts', 'max_counts'))),
+        symbols <- read.delim(file.path(args[1L], 'genes.tsv'), header = FALSE, colClasses = 'character')[, 2L]
+        globins <- symbols %in% c('HBA1', 'HBA2', 'HBB', 'HBD', 'HBE1', 'HBG1', 'HBG2', 'HBM', 'HBQ1', 'HBZ')
+        cytosolic <- grepl('^RP[SL][0-9]', symbols)
+        excluded_hb <- symbols %in% c('HBEGF', 'HBS1L')
+        excluded_ribo <- grepl('^MRP[SL][0-9]', symbols)
+        totals <- Matrix::colSums(counts)
+        h <- Matrix::colSums(counts[globins, ])/totals*100
+        r <- Matrix::colSums(counts[cytosolic, ])/totals*100
+        at <- match(sub('^pbmc3k_', '', colnames(filtered)), colnames(counts))
+        stopifnot(!anyNA(at),
+                  any(Matrix::colSums(counts[excluded_hb, at]) > 0),
+                  any(Matrix::colSums(counts[excluded_ribo, at]) > 0),
+                  isTRUE(all.equal(unname(filtered$percent.hb), unname(h[at]))),
+                  isTRUE(all.equal(unname(filtered$percent.ribo), unname(r[at]))))
+        jsonlite::write_json(as.list(setNames(c(lower_upper_genes, lower_upper_counts, median(h), median(r), sum(h > 5)),
+          c('min_genes', 'max_genes', 'min_counts', 'max_counts', 'median_hb', 'median_ribo', 'high_hb'))),
           stdout(), auto_unbox = TRUE, digits = NA)
         ",
         &[input.file.as_str(), SC_FILTERED, &kept.to_string()],
     )
     .await;
     let limits: Value = serde_json::from_slice(&limits).unwrap();
-    for key in ["min_genes", "max_genes", "min_counts", "max_counts"] {
+    for key in [
+        "min_genes",
+        "max_genes",
+        "min_counts",
+        "max_counts",
+        "median_hb",
+        "median_ribo",
+    ] {
         let got = qc[key].as_f64().unwrap();
         let want = limits[key].as_f64().unwrap();
         assert!((got - want).abs() <= 1e-10 * want, "{key}: {got} vs {want}");
     }
+    assert_eq!(qc["max_hb"], 5.0);
+    assert!(qc["max_ribo"].is_null() && qc["high_ribo"].is_null());
+    assert_eq!(qc["high_hb"].as_f64(), limits["high_hb"].as_f64());
+    eprintln!(
+        "PBMC3k QC: median hemoglobin {:.4}%, median ribosomal {:.4}%, {} cells above 5% hemoglobin",
+        qc["median_hb"].as_f64().unwrap(),
+        qc["median_ribo"].as_f64().unwrap(),
+        qc["high_hb"]
+    );
     let failed = [
         "low_genes",
         "low_counts",
@@ -1979,6 +2106,10 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
         "{qmd}"
     );
     assert!(qmd.contains("10.12688/f1000research.73600.2"), "{qmd}");
+    assert!(
+        qmd.contains("hemoglobin and cytosolic ribosomal percentages"),
+        "{qmd}"
+    );
 
     let before_cluster = project.plots().await;
     let clustered = project

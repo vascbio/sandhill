@@ -724,7 +724,7 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
             "Each filtered Cell Ranger matrix is one sample. It records how many molecules of each gene were counted in each cell. The gene names can sometimes indicate the organism, and the sample sheet can name the condition each sample came from."
         }
         GuidedStepId::Quality if kind == GuidedKind::SingleCell => {
-            "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet. The violins show each sample's measurements and the cutoff lines. The summary shows why cells were left out; a cell can fail more than one check."
+            "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet. The violins also show hemoglobin and cytosolic ribosomal percentages. Only the cutoffs in use are drawn. The summary shows why cells were left out; a cell can fail more than one check."
         }
         GuidedStepId::Samples => {
             "This step reads the count table and says which group each sample belongs to. The groups are what the analysis compares: the first group of each factor is the reference, and fold changes say how much higher or lower a gene is in another group than in the reference."
@@ -1288,7 +1288,7 @@ mod tests {
         legacy["steps"][1]["requests"] = serde_json::json!([{
             "action": "sc_quality",
             "samples": [],
-            "cutoffs": { "mads": 3.0 },
+            "cutoffs": { "mads": 3.0, "lower_mads": 2.5, "upper_mads": 5.0, "max_mito": 20.0, "doublets": true },
             "output": "results/sc_filtered.rds"
         }]);
         fs::write(

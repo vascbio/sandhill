@@ -417,9 +417,12 @@ pub struct ScSample {
 /// scop's rules, `lower_mads` median absolute deviations below or
 /// `upper_mads` above the sample's median log10 counts and genes (and its
 /// genes-for-counts rule, `lower_mads` below); % mitochondrial above
-/// `max_mito`; doublets found with scDblFinder when `doublets`; and, only
-/// when the user sets them, fewest genes and counts. scop's own fixed 3000
-/// counts and 1000 genes are never used.
+/// `max_mito`; doublets found with scDblFinder when `doublets`; red blood
+/// cells (% hemoglobin above `max_hb`) when `remove_hb`; % ribosomal above
+/// `max_ribo` only when set; and, only when the user sets them, fewest
+/// genes and counts. % hemoglobin and % ribosomal are always measured and
+/// shown (Juanjose, 2026-11-22). scop's own fixed 3000 counts and 1000 genes
+/// are never used.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ScCutoffs {
     #[serde(default = "default_lower_mads")]
@@ -435,6 +438,15 @@ pub struct ScCutoffs {
     pub min_genes: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_counts: Option<f64>,
+    /// "Remove red blood cells", off at first.
+    #[serde(default)]
+    pub remove_hb: bool,
+    /// Percent, scop's 5.
+    #[serde(default = "default_max_hb")]
+    pub max_hb: f64,
+    /// Percent; unset, ribosomal reads are shown, never used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_ribo: Option<f64>,
 }
 
 fn default_lower_mads() -> f64 {
@@ -449,6 +461,10 @@ fn default_max_mito() -> f64 {
     20.0
 }
 
+fn default_max_hb() -> f64 {
+    5.0
+}
+
 impl Default for ScCutoffs {
     fn default() -> Self {
         Self {
@@ -458,6 +474,9 @@ impl Default for ScCutoffs {
             doublets: true,
             min_genes: None,
             min_counts: None,
+            remove_hb: false,
+            max_hb: default_max_hb(),
+            max_ribo: None,
         }
     }
 }

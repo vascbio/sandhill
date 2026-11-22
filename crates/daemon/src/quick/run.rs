@@ -309,16 +309,20 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 Some(cutoffs.upper_mads),
                 cutoffs.min_genes,
                 cutoffs.min_counts,
-                Some(cutoffs.max_mito),
             ]
             .into_iter()
             .flatten()
             .any(|n| !n.is_finite() || n < 0.)
-                || cutoffs.max_mito > 100.
+                || [
+                    Some(cutoffs.max_mito),
+                    Some(cutoffs.max_hb),
+                    cutoffs.max_ribo,
+                ]
+                .into_iter()
+                .flatten()
+                .any(|n| !(0. ..=100.).contains(&n))
             {
-                bail!(
-                    "Choose non-negative quality cutoffs and a mitochondrial cutoff of at most 100%."
-                );
+                bail!("Choose non-negative quality cutoffs and percentages between 0 and 100.");
             }
             let root = folder.canonicalize()?;
             QuickRequest::ScQuality {
@@ -1480,6 +1484,22 @@ mod tests {
             assert!(resolve(&project, &quality(output)).is_err(), "{output}");
         }
         assert!(resolve(&project, &quality("results/filtered.rds")).is_ok());
+        let mut request = quality("results/filtered.rds");
+        for (max_hb, max_ribo, valid) in [
+            (0., Some(100.), true),
+            (100., Some(0.), true),
+            (-1., None, false),
+            (101., None, false),
+            (5., Some(f64::NAN), false),
+            (5., Some(101.), false),
+        ] {
+            let QuickRequest::ScQuality { cutoffs, .. } = &mut request else {
+                unreachable!();
+            };
+            cutoffs.max_hb = max_hb;
+            cutoffs.max_ribo = max_ribo;
+            assert_eq!(resolve(&project, &request).is_ok(), valid, "{request:?}");
+        }
         let cluster = |output: &str| QuickRequest::ScCluster {
             input: "results/filtered.rds".into(),
             settings: Default::default(),
