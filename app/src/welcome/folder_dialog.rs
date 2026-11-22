@@ -888,18 +888,42 @@ pub(crate) fn choose_local_path(
     folders: bool,
     cx: &mut App,
 ) -> impl std::future::Future<Output = Option<String>> + use<> {
+    let picked = prompt_local_paths(prompt, files, folders, false, cx);
+    async move { picked.await.into_iter().next() }
+}
+
+/// [`choose_local_path`], letting the user pick several (⌘-click or
+/// ⇧-click); nothing when the window is cancelled.
+pub(crate) fn choose_local_paths(
+    prompt: &str,
+    files: bool,
+    folders: bool,
+    cx: &mut App,
+) -> impl std::future::Future<Output = Vec<String>> + use<> {
+    prompt_local_paths(prompt, files, folders, true, cx)
+}
+
+fn prompt_local_paths(
+    prompt: &str,
+    files: bool,
+    folders: bool,
+    multiple: bool,
+    cx: &mut App,
+) -> impl std::future::Future<Output = Vec<String>> + use<> {
     let picked = cx.prompt_for_paths(PathPromptOptions {
         files,
         directories: folders,
-        multiple: false,
+        multiple,
         prompt: Some(prompt.to_string().into()),
     });
     async move {
-        let paths = picked.await.ok()?.ok()??;
+        let Ok(Ok(Some(paths))) = picked.await else {
+            return Vec::new();
+        };
         paths
             .into_iter()
-            .next()
             .map(|path| path.to_string_lossy().into_owned())
+            .collect()
     }
 }
 

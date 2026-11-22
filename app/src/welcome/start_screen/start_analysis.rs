@@ -9,7 +9,7 @@ use sandhill_proto::GuidedKind;
 
 use super::quick_tools::page_title;
 use super::*;
-use crate::welcome::folder_dialog::choose_local_path;
+use crate::welcome::folder_dialog::{choose_local_path, choose_local_paths};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Stage {
@@ -237,7 +237,7 @@ impl AppWindow {
                 })
                 .when(setup.kind == GuidedKind::SingleCell, |page| {
                     page.child(div().text_color(p.muted).child(
-                        "Choose each sample's outs folder, its filtered_feature_bc_matrix folder or the .h5 file. Only the filtered matrix is copied.",
+                        "Choose each sample's outs folder, its filtered_feature_bc_matrix folder or the .h5 file; ⌘-click picks several at once. Only the filtered matrix is copied.",
                     ))
                     .children(setup.samples.iter().enumerate().map(|(ix, path)| {
                         let row = h_flex()
@@ -284,13 +284,13 @@ impl AppWindow {
                             Button::new("analysis-choose-input")
                                 .small()
                                 .label(if setup.kind == GuidedKind::SingleCell {
-                                    "Add a Sample…"
+                                    "Add Samples…"
                                 } else {
                                     "Choose the Count Table…"
                                 })
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if this.start.analysis.kind == GuidedKind::SingleCell {
-                                        this.analysis_add_sample(cx);
+                                        this.analysis_add_samples(cx);
                                     } else {
                                         this.analysis_choose(false, cx);
                                     }
@@ -421,24 +421,42 @@ impl AppWindow {
         .detach();
     }
 
-    fn analysis_add_sample(&mut self, cx: &mut Context<Self>) {
-        let picked = choose_local_path("Add a Sample", true, true, cx);
+    fn analysis_add_samples(&mut self, cx: &mut Context<Self>) {
+        let picked = choose_local_paths("Add Samples", true, true, cx);
         cx.spawn(async move |this, cx| {
-            let Some(path) = picked.await else { return };
+            let picked = picked.await;
+            if picked.is_empty() {
+                return;
+            }
             this.update(cx, |this, cx| {
                 let setup = &mut this.start.analysis;
-                let input = std::path::Path::new(&path);
-                setup.problem = if setup.samples.contains(&path) {
-                    Some("That sample is already on the list.".into())
-                } else if input.is_dir()
-                    || input
-                        .extension()
-                        .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
-                {
-                    setup.samples.push(path);
-                    None
-                } else {
-                    Some("Choose a Cell Ranger folder or an .h5 file.".into())
+                let mut already = 0;
+                let mut wrong = Vec::new();
+                for path in picked {
+                    let input = std::path::Path::new(&path);
+                    if setup.samples.contains(&path) {
+                        already += 1;
+                    } else if input.is_dir()
+                        || input
+                            .extension()
+                            .is_some_and(|ext| ext.eq_ignore_ascii_case("h5"))
+                    {
+                        setup.samples.push(path);
+                    } else {
+                        wrong.push(crate::panes::files::base_name(&path).to_string());
+                    }
+                }
+                setup.problem = match (wrong.as_slice(), already) {
+                    ([], 0) => None,
+                    ([], 1) => Some("That sample is already on the list.".into()),
+                    ([], n) => Some(format!("{n} of those samples are already on the list.")),
+                    ([one], _) => Some(format!(
+                        "{one} isn't a Cell Ranger folder or an .h5 file, so it wasn't added."
+                    )),
+                    (many, _) => Some(format!(
+                        "{} aren't Cell Ranger folders or .h5 files, so they weren't added.",
+                        many.join(", ")
+                    )),
                 };
                 cx.notify();
             })
