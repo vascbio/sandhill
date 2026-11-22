@@ -132,6 +132,11 @@ differs, this wins.
   "What do you have?" (data from my own experiment, a table someone gave
   me, a project folder); bulk RNA-seq from a count table comes first,
   then single-cell RNA-seq with Seurat from Cell Ranger output.
+  Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
+  names the reference, the group the others are compared with; Find
+  Changed Genes says what it compares before it runs and, with three or
+  more groups, starts with each group against the reference; Pathways
+  runs for every comparison, and the report gives each its own heading.
   Getting Ready (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`)
   always shows the whole card, not a single "Ready" line: R's version,
   where it came from (CRAN, Homebrew, conda or other) and its path, how it

@@ -6,7 +6,7 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{GuidedCheck, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId};
 
 use super::*;
-use crate::quick::guided::{enrich_request, finished, open_step};
+use crate::quick::guided::{comparisons_text, enrich_request, finished, open_step, pathways_text};
 
 /// What a step is for, on its line before it runs.
 fn purpose(id: GuidedStepId) -> &'static str {
@@ -293,7 +293,13 @@ impl Workbench {
             }
             GuidedStepId::Changed => {
                 let counts = self.guided_counts().cloned();
-                body = body.child(
+                // What Find Changed Genes will compare, before it runs.
+                let compares = counts
+                    .as_ref()
+                    .and_then(|table| self.guided_changed_request(table, &mut Vec::new(), cx))
+                    .as_ref()
+                    .and_then(comparisons_text);
+                body = body.children(compares).child(
                     h_flex()
                         .gap(px(look::GAP_8))
                         .child(
@@ -333,14 +339,16 @@ impl Workbench {
             }
             GuidedStepId::Pathways => {
                 // What the step still needs, before Run is offered.
-                let blocked = self
-                    .guided_results()
-                    .map(|table| {
-                        let taken: Vec<String> =
-                            q.card.tables.iter().map(|t| t.name.clone()).collect();
-                        enrich_request(&q.card, &table, &taken).err()
-                    })
-                    .unwrap_or(Some("Find changed genes first."));
+                let results = self.guided_results();
+                let blocked = if results.is_empty() {
+                    Some("Find changed genes first.")
+                } else {
+                    let taken: Vec<String> = q.card.tables.iter().map(|t| t.name.clone()).collect();
+                    results
+                        .iter()
+                        .find_map(|(table, _)| enrich_request(&q.card, table, &taken).err())
+                };
+                body = body.children(pathways_text(&results));
                 if let Some(message) = blocked {
                     body = body.child(div().text_color(p.warn).child(message));
                 }

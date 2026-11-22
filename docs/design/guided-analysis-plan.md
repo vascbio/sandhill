@@ -183,19 +183,24 @@ Continue or Change….
 3. **Find changed genes.** Find Changed Genes with its defaults: DESeq2;
    for one factor with two levels, "Compare two groups"; with more
    levels, "Each group against the reference"; for two factors, the
-   recommended start in its table. Change… opens the full Find Changed
-   Genes choices (method, ready-made designs, own formula, batch). It
-   makes a results table per comparison and the normalized values, then
-   the volcano and MA plots. Checks: raw counts; at least two samples
-   per group; batch not the same as group.
+   recommended start in its table. Before it runs, the step says what it
+   compares ("Compares metastasis vs control and GBM vs control.").
+   Change… opens the full Find Changed Genes choices (method, ready-made
+   designs, own formula, batch). It makes a results table per comparison
+   and the normalized values, then a volcano plot for each comparison.
+   Checks: raw counts; at least two samples per group; batch not the
+   same as group.
 4. **Pathways.** Gene Ontology over-representation with clusterProfiler's
-   `enrichGO`, as designed in Explore's phase 4 and built here: up and
-   down genes tested separately, all three ontologies, the background
-   being every gene tested in step 3, offline from org.Hs.eg.db or
-   org.Mm.eg.db. It makes the enrichment tables and a dot plot for each
-   direction. For an organism other than human or mouse, the step says
-   so and the analysis goes on to the report without it. The same
-   template gives Explore a Table its Find Enriched Pathways.
+   `enrichGO`, as designed in Explore's phase 4 and built here, for every
+   comparison of step 3: up and down genes tested separately, all three
+   ontologies, the background being every gene tested in step 3, offline
+   from org.Hs.eg.db or org.Mm.eg.db. It makes the enrichment tables and
+   a dot plot for each direction of each comparison. For an organism
+   other than human or mouse, the step says so and the analysis goes on
+   to the report without it. The same template gives Explore a Table its
+   Find Enriched Pathways.
+   In the report, a step of two or more comparisons gives each its own
+   heading, with its figures under it (Juanjose, 2026-11-21).
 5. **Report.** Writes `report.qmd` (3.5) and, with Render Report, makes
    `report.html` with Quarto. Without Quarto, the step offers it through
    R and Python's usual ask-before-installing row (conda-forge's quarto).

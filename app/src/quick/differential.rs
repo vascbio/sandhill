@@ -114,6 +114,9 @@ pub(crate) struct DeForm {
     pub batch_factor: Option<String>,
     pub shrink: bool,
     pub quality_weights: bool,
+    /// A guided analysis with three or more groups starts with each group
+    /// against the reference, so no group is left out (Juanjose, 2026-11-21).
+    pub each_by_default: bool,
 }
 
 #[derive(Clone)]
@@ -516,10 +519,18 @@ impl DeForm {
         (first, second)
     }
 
+    /// The ready-made design picked, else the first; see `each_by_default`.
     pub(crate) fn ready<'a>(&self, designs: &'a [ReadyDesign]) -> Option<&'a ReadyDesign> {
         designs
             .iter()
             .find(|d| Some(d.question) == self.question)
+            .or_else(|| {
+                designs.iter().find(|d| {
+                    self.each_by_default
+                        && d.question == Question::EachReference
+                        && d.effects.len() > 1
+                })
+            })
             .or_else(|| designs.first())
     }
 

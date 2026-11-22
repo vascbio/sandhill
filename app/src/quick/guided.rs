@@ -10,8 +10,8 @@ use gpui_kit::*;
 use sandhill_proto::{
     Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
     GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable,
-    QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickResult, QuickTableKind,
-    QuickValues,
+    QuickComparison, QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickResult,
+    QuickTableKind, QuickValues,
 };
 
 use super::{add_differential_table, factors, merge, settings, usable, variable_name};
@@ -190,7 +190,12 @@ pub(crate) fn sample_checks(
             .collect();
         checks.push(check(
             GuidedOutcome::Pass,
-            format!("{} groups: {}.", sizes.len(), listed.join(", ")),
+            format!(
+                "{} groups: {}. {} is the reference, the group the others are compared with; move another group to the top to change it.",
+                sizes.len(),
+                listed.join(", "),
+                groups.levels[0]
+            ),
         ));
     }
     checks
@@ -255,6 +260,51 @@ pub(crate) fn enrich_request(
     })
 }
 
+/// "GBM vs control": genes higher are higher in GBM.
+fn comparison_label(c: &QuickComparison) -> String {
+    format!("{} vs {}", c.higher, c.lower)
+}
+
+/// "a", "a and b", "a, b and c".
+fn listed(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What Find Changed Genes will compare, said before it runs (Juanjose,
+/// 2026-11-21): "Compares metastasis vs control and GBM vs control."
+pub(crate) fn comparisons_text(request: &QuickRequest) -> Option<String> {
+    let QuickRequest::Differential { settings, .. } = request else {
+        return None;
+    };
+    let pairs: Vec<String> = settings
+        .outputs
+        .iter()
+        .map(|o| comparison_label(&o.comparison))
+        .collect();
+    if pairs.is_empty() {
+        return None;
+    }
+    Some(if settings.reduced.is_some() {
+        format!(
+            "Tests for any difference among the groups, with fold changes for {}.",
+            listed(&pairs)
+        )
+    } else {
+        format!("Compares {}.", listed(&pairs))
+    })
+}
+
+/// What a pathway step runs for: "For metastasis vs control and GBM vs
+/// control."
+pub(crate) fn pathways_text(results: &[(QuickCardTable, QuickComparison)]) -> Option<String> {
+    let pairs: Vec<String> = results.iter().map(|(_, c)| comparison_label(c)).collect();
+    (!pairs.is_empty()).then(|| format!("For {}.", listed(&pairs)))
+}
+
 impl Workbench {
     /// Reads the project's guided analysis, when it has one.
     pub(crate) fn guided_read(&mut self, cx: &mut Context<Self>) {
@@ -274,7 +324,10 @@ impl Workbench {
                 }
                 if let Some(quick) = this.quick_mut() {
                     match read {
-                        Ok(analysis) => quick.analysis = Some(analysis),
+                        Ok(analysis) => {
+                            quick.analysis = Some(analysis);
+                            quick.de.each_by_default = true;
+                        }
                         Err(err) => {
                             quick.error = Some(format!("The analysis can't be read: {err:#}"))
                         }
@@ -600,15 +653,32 @@ impl Workbench {
         );
     }
 
-    /// Step 3: Find Changed Genes with the card's design (DESeq2 at first),
-    /// without the samples left out, then the volcano plot.
+    /// What Find Changed Genes runs: the card's design (DESeq2 at first),
+    /// without the samples left out; `None` until the choices are complete.
+    pub(crate) fn guided_changed_request(
+        &self,
+        table: &QuickCardTable,
+        taken: &mut Vec<String>,
+        cx: &App,
+    ) -> Option<QuickRequest> {
+        let quick = self.quick.as_ref()?;
+        let formula = self.quick_input(|i| &i.formula, cx);
+        let reduced = self.quick_input(|i| &i.reduced, cx);
+        let left_out = self.guided_left_out();
+        let mut request = quick
+            .de
+            .request(&quick.card, table, &formula, &reduced, taken)?;
+        if let QuickRequest::Differential { settings, .. } = &mut request {
+            settings.samples.retain(|s| !left_out.contains(s));
+        }
+        Some(request)
+    }
+
+    /// Step 3: Find Changed Genes, then a volcano plot for each comparison.
     pub(crate) fn guided_run_changed(&mut self, cx: &mut Context<Self>) {
         let Some((load, table)) = self.guided_load_counts() else {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
         };
-        let formula = self.quick_input(|i| &i.formula, cx);
-        let reduced = self.quick_input(|i| &i.reduced, cx);
-        let left_out = self.guided_left_out();
         let Some(quick) = &self.quick else {
             return;
         };
@@ -619,16 +689,9 @@ impl Workbench {
             .map(|t| t.name.clone())
             .chain(quick.outputs.iter().map(|(n, _)| n.clone()))
             .collect();
-        let Some(mut request) =
-            quick
-                .de
-                .request(&quick.card, &table, &formula, &reduced, &mut taken)
-        else {
+        let Some(request) = self.guided_changed_request(&table, &mut taken, cx) else {
             return self.guided_fail("Choose which groups to compare under Change… first.", cx);
         };
-        if let QuickRequest::Differential { settings, .. } = &mut request {
-            settings.samples.retain(|s| !left_out.contains(s));
-        }
         let gene_ids = usable(&table.gene_ids);
         self.guided_run(
             "Finding changed genes…",
@@ -640,7 +703,15 @@ impl Workbench {
                     .iter()
                     .map(|d| d.table.file.clone())
                     .collect();
-                let first = result.differential.first().map(|d| d.table.name.clone());
+                // The results tables, one per comparison; not the normalized one.
+                let compared: Vec<(String, String)> = result
+                    .differential
+                    .iter()
+                    .filter_map(|d| {
+                        let c = d.info.comparison.as_ref()?.usable()?;
+                        Some((d.table.name.clone(), comparison_label(c)))
+                    })
+                    .collect();
                 let session = this.quick.as_ref().and_then(|q| q.loaded_in.clone());
                 if let Some(quick) = this.quick_mut() {
                     for output in result.differential.clone() {
@@ -648,7 +719,7 @@ impl Workbench {
                     }
                 }
                 this.quick_save_card(cx);
-                if let (Some(name), Some(session)) = (&first, session) {
+                if let (Some((name, _)), Some(session)) = (compared.first(), session) {
                     this.quick_show(session, name.clone(), window, cx);
                 }
                 let methods = result.facts["methods"].as_str().map(str::to_string);
@@ -665,42 +736,52 @@ impl Workbench {
                     },
                     cx,
                 );
-                if let Some(name) = first {
-                    this.guided_plot_into(GuidedStepId::Changed, &name, QuickPlot::Volcano, cx);
-                }
+                this.guided_plots_into(GuidedStepId::Changed, QuickPlot::Volcano, compared, cx);
             },
             cx,
         );
     }
 
-    /// Draws `plot` from `table` and adds the request to the step's, so the
-    /// report draws it too.
-    fn guided_plot_into(
+    /// Draws `plot` from each `(table, what it shows)` and adds the requests
+    /// to the step's, so the report draws them too. One run for them all:
+    /// a second can't start while the first draws.
+    fn guided_plots_into(
         &mut self,
         id: GuidedStepId,
-        table: &str,
         plot: QuickPlot,
+        tables: Vec<(String, String)>,
         cx: &mut Context<Self>,
     ) {
         let Some(quick) = &self.quick else {
             return;
         };
-        let Some(card_table) = quick.card.tables.iter().find(|t| t.name == table) else {
+        let (requests, labels): (Vec<QuickRequest>, Vec<String>) = tables
+            .into_iter()
+            .filter_map(|(table, label)| {
+                let card_table = quick.card.tables.iter().find(|t| t.name == table)?;
+                let request = QuickRequest::Plot {
+                    plot,
+                    settings: Box::new(settings(&quick.card, card_table, "")),
+                    table,
+                    output: None,
+                };
+                Some((request, label))
+            })
+            .unzip();
+        if requests.is_empty() {
             return;
-        };
-        let request = QuickRequest::Plot {
-            plot,
-            table: table.to_string(),
-            settings: Box::new(settings(&quick.card, card_table, "")),
-            output: None,
-        };
+        }
         self.guided_run(
-            "Drawing the plot…",
-            vec![request],
+            "Drawing the plots…",
+            requests,
             move |this, requests, results, _, cx| {
-                let sentence = results.last().and_then(|r| r.sentence.clone());
+                let said: Vec<String> = labels
+                    .iter()
+                    .zip(&results)
+                    .filter_map(|(label, r)| Some(format!("{label}: {}", r.sentence.as_ref()?)))
+                    .collect();
                 if let Some(quick) = this.quick_mut() {
-                    quick.sentence = sentence;
+                    quick.sentence = (!said.is_empty()).then(|| said.join(" "));
                 }
                 this.guided_update(
                     |analysis| {
@@ -715,62 +796,107 @@ impl Workbench {
         );
     }
 
-    /// The results table step 3 wrote first, as loaded on the card.
-    pub(crate) fn guided_results(&self) -> Option<QuickCardTable> {
-        let quick = self.quick.as_ref()?;
-        let changed = step(quick.analysis.as_ref()?, GuidedStepId::Changed)?;
-        if !finished(changed.status) {
-            return None;
-        }
-        let file = changed.outputs.first()?;
-        quick
-            .card
-            .tables
+    /// The results tables step 3 wrote, one per comparison in its order, as
+    /// loaded on the card, with what each compares.
+    pub(crate) fn guided_results(&self) -> Vec<(QuickCardTable, QuickComparison)> {
+        let Some(quick) = &self.quick else {
+            return Vec::new();
+        };
+        let Some(changed) = quick
+            .analysis
+            .as_ref()
+            .and_then(|a| step(a, GuidedStepId::Changed))
+            .filter(|s| finished(s.status))
+        else {
+            return Vec::new();
+        };
+        changed
+            .outputs
             .iter()
-            .find(|t| &t.file == file && t.differential.is_some())
-            .cloned()
+            .filter_map(|file| {
+                let table = quick.card.tables.iter().find(|t| &t.file == file)?;
+                let c = table.differential.as_ref()?.comparison.as_ref()?.usable()?;
+                Some((table.clone(), c.clone()))
+            })
+            .collect()
     }
 
-    /// Step 4: Gene Ontology terms of the changed genes, then their dot plots.
+    /// Step 4: Gene Ontology terms of each comparison's changed genes, then
+    /// their dot plots.
     pub(crate) fn guided_run_pathways(&mut self, cx: &mut Context<Self>) {
-        let Some(results) = self.guided_results() else {
+        let results = self.guided_results();
+        if results.is_empty() {
             return self.guided_fail("Find changed genes first.", cx);
-        };
+        }
         let Some(quick) = &self.quick else {
             return;
         };
-        let taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
-        let enrich = match enrich_request(&quick.card, &results, &taken) {
-            Ok(request) => request,
-            Err(message) => return self.guided_fail(message, cx),
-        };
-        let load = QuickRequest::Load {
-            file: results.file.clone(),
-            sheet: None,
-            name: results.name.clone(),
-        };
+        let mut taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
+        let mut requests = Vec::new();
+        for (table, _) in &results {
+            let enrich = match enrich_request(&quick.card, table, &taken) {
+                Ok(request) => request,
+                Err(message) => return self.guided_fail(message, cx),
+            };
+            if let QuickRequest::Enrich { settings, .. } = &enrich {
+                taken.extend([settings.up.clone(), settings.down.clone()]);
+            }
+            // Each comparison's table loads again from results/ first.
+            requests.push(QuickRequest::Load {
+                file: table.file.clone(),
+                sheet: None,
+                name: table.name.clone(),
+            });
+            requests.push(enrich);
+        }
+        let comparisons: Vec<QuickComparison> = results.into_iter().map(|(_, c)| c).collect();
         self.guided_run(
             "Finding enriched pathways…",
-            vec![load, enrich],
-            |this, requests, results, _, cx| {
-                let result = results.last().cloned().unwrap_or_default();
-                let made = this.guided_add_tables(&result, cx);
+            requests,
+            move |this, requests, results, _, cx| {
+                let mut said = Vec::new();
+                let mut outputs = Vec::new();
+                let mut plots = Vec::new();
+                let mut methods = None;
+                let enriched = requests
+                    .iter()
+                    .zip(&results)
+                    .filter_map(|(request, result)| match request {
+                        QuickRequest::Enrich { settings, .. } => Some((settings, result)),
+                        _ => None,
+                    });
+                for ((settings, result), c) in enriched.zip(&comparisons) {
+                    let label = comparison_label(c);
+                    if let Some(sentence) = &result.sentence {
+                        said.push(format!("{label}: {sentence}"));
+                    }
+                    outputs.extend(result.tables.iter().map(|t| t.file.clone()));
+                    if methods.is_none() {
+                        methods = result.facts["methods"].as_str().map(str::to_string);
+                    }
+                    for name in this.guided_add_tables(result, cx) {
+                        let side = if name == settings.up {
+                            &c.higher
+                        } else {
+                            &c.lower
+                        };
+                        plots.push((name, format!("{label}, genes higher in {side}")));
+                    }
+                }
                 this.guided_update(
                     |analysis| {
                         if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
                             step.status = GuidedStatus::Done;
                             step.requests = requests;
-                            step.outputs = result.tables.iter().map(|t| t.file.clone()).collect();
-                            step.sentence = result.sentence.clone();
-                            step.methods = result.facts["methods"].as_str().map(str::to_string);
+                            step.outputs = outputs;
+                            step.sentence = (!said.is_empty()).then(|| said.join(" "));
+                            step.methods = methods;
                         }
                         outdate_after(analysis, GuidedStepId::Pathways);
                     },
                     cx,
                 );
-                for table in made {
-                    this.guided_plot_into(GuidedStepId::Pathways, &table, QuickPlot::EnrichDot, cx);
-                }
+                this.guided_plots_into(GuidedStepId::Pathways, QuickPlot::EnrichDot, plots, cx);
             },
             cx,
         );
@@ -888,10 +1014,11 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
-    use super::{open_step, outdate_after, sample_checks, step_mut};
+    use super::super::differential::DeForm;
+    use super::{comparisons_text, open_step, outdate_after, sample_checks, step_mut};
     use sandhill_proto::{
         GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
-        GuidedStepId, Known, QuickCardTable, QuickFactor, QuickTableKind, QuickValues,
+        GuidedStepId, Known, QuickCard, QuickCardTable, QuickFactor, QuickTableKind, QuickValues,
     };
 
     fn counts(values: QuickValues) -> QuickCardTable {
@@ -953,7 +1080,10 @@ mod tests {
     fn two_groups_of_three_raw_counts_pass() {
         let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups()], &[]);
         assert_eq!(outcomes(&checks), [GuidedOutcome::Pass]);
-        assert_eq!(checks[0].text, "2 groups: control (3), treated (3).");
+        assert_eq!(
+            checks[0].text,
+            "2 groups: control (3), treated (3). control is the reference, the group the others are compared with; move another group to the top to change it."
+        );
     }
 
     #[test]
@@ -1046,5 +1176,40 @@ mod tests {
             open_step(&analysis, Some(GuidedStepId::Samples)),
             Some(GuidedStepId::Samples)
         );
+    }
+
+    #[test]
+    fn three_groups_are_each_compared_with_the_reference_in_a_guided_analysis() {
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("gene".to_string()));
+        let card = QuickCard {
+            factors: Some(Known::told(vec![factor(
+                "group",
+                &[
+                    ("c1", "control"),
+                    ("c2", "control"),
+                    ("t1", "GBM"),
+                    ("t2", "GBM"),
+                    ("c3", "metastasis"),
+                    ("t3", "metastasis"),
+                ],
+            )])),
+            ..QuickCard::default()
+        };
+        let said = |each_by_default| {
+            let form = DeForm {
+                each_by_default,
+                ..DeForm::default()
+            };
+            form.request(&card, &table, "", "", &mut Vec::new())
+                .as_ref()
+                .and_then(comparisons_text)
+        };
+        assert_eq!(
+            said(true).as_deref(),
+            Some("Compares GBM vs control and metastasis vs control.")
+        );
+        // Explore a Table keeps its one comparison at first.
+        assert_eq!(said(false).as_deref(), Some("Compares GBM vs control."));
     }
 }

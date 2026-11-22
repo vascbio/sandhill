@@ -3,6 +3,7 @@
 //! and the report written from that record. The app runs the steps as
 //! Quick Tools templates in the project's R session and saves the record.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -12,7 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     GUIDED_RECORD, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, hex,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -351,6 +352,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
                 && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
         })
         .collect();
+    let comparisons = comparison_of_tables(analysis);
     for step in &done {
         out.push_str(&format!(
             "## {}\n\n{}\n\n",
@@ -378,13 +380,12 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             }
             out.push('\n');
         }
-        // Each line as steps.R records it.
-        let lines: Vec<String> = step
-            .requests
-            .iter()
-            .filter_map(|request| run::recorded_line(request).ok())
-            .collect();
-        if !lines.is_empty() {
+        // Each line as steps.R records it; a step that made two or more
+        // comparisons gives each its own heading.
+        for (comparison, lines) in step_chunks(&step.requests, &comparisons) {
+            if let Some(comparison) = comparison {
+                out.push_str(&format!("### {comparison}\n\n"));
+            }
             out.push_str(&format!(
                 "```{{r}}\n#| results: hide\n{}\n```\n\n",
                 lines.join("\n")
@@ -414,6 +415,78 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
     out
+}
+
+/// Which comparison each table belongs to, "GBM vs control": the results
+/// tables of Find Changed Genes, then the pathway tables made from them.
+fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
+    let requests = || analysis.steps.iter().flat_map(|step| &step.requests);
+    let mut of = HashMap::new();
+    for request in requests() {
+        if let QuickRequest::Differential { settings, .. } = request {
+            for output in &settings.outputs {
+                let c = &output.comparison;
+                of.insert(output.name.clone(), format!("{} vs {}", c.higher, c.lower));
+            }
+        }
+    }
+    for request in requests() {
+        if let QuickRequest::Enrich { table, settings } = request
+            && let Some(comparison) = of.get(table).cloned()
+        {
+            of.insert(settings.up.clone(), comparison.clone());
+            of.insert(settings.down.clone(), comparison);
+        }
+    }
+    of
+}
+
+/// A step's R lines in chunks: one, in order, for a step of one comparison
+/// or none; else the lines of no single comparison first (loading the
+/// counts, the model), then each comparison's under its name.
+fn step_chunks(
+    requests: &[QuickRequest],
+    comparisons: &HashMap<String, String>,
+) -> Vec<(Option<String>, Vec<String>)> {
+    let lines: Vec<(Option<&String>, String)> = requests
+        .iter()
+        .filter_map(|request| {
+            let line = run::recorded_line(request).ok()?;
+            let table = match request {
+                QuickRequest::Load { name, .. } => Some(name),
+                QuickRequest::Plot { table, .. } | QuickRequest::Enrich { table, .. } => {
+                    Some(table)
+                }
+                _ => None,
+            };
+            Some((table.and_then(|t| comparisons.get(t)), line))
+        })
+        .collect();
+    let mut named: Vec<&String> = Vec::new();
+    for comparison in lines.iter().filter_map(|(c, _)| *c) {
+        if !named.contains(&comparison) {
+            named.push(comparison);
+        }
+    }
+    if named.len() < 2 {
+        let all: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
+        return if all.is_empty() {
+            Vec::new()
+        } else {
+            vec![(None, all)]
+        };
+    }
+    let of = |wanted: Option<&String>| -> Vec<String> {
+        lines
+            .iter()
+            .filter(|(c, _)| *c == wanted)
+            .map(|(_, line)| line.clone())
+            .collect()
+    };
+    let mut chunks = vec![(None, of(None))];
+    chunks.extend(named.iter().map(|c| (Some((*c).clone()), of(Some(c)))));
+    chunks.retain(|(_, lines)| !lines.is_empty());
+    chunks
 }
 
 /// What each step is for and how to read its figures, in the report.
@@ -490,7 +563,9 @@ fn file_sha256(path: &Path) -> Result<String> {
 mod tests {
     use super::*;
     use sandhill_proto::{
-        GuidedCheck, GuidedLeftOut, QuickPlot, QuickRequest, QuickSettings, QuickValues,
+        GeneIds, GuidedCheck, GuidedLeftOut, QuickComparison, QuickCutoffs, QuickDeBatch,
+        QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
+        QuickEnrichSettings, QuickPlot, QuickSettings, QuickValues,
     };
     use std::os::unix::fs::PermissionsExt;
 
@@ -821,5 +896,118 @@ mod tests {
         assert!(!report_name("report-1.qmd"));
         assert!(!report_name("data/counts.csv"));
         assert!(!report_name("../report.qmd"));
+    }
+
+    #[test]
+    fn each_comparison_has_its_own_heading_with_its_own_figures() {
+        let output = |higher: &str| QuickDeOutput {
+            name: format!("counts_{higher}_vs_control"),
+            comparison: QuickComparison {
+                higher: higher.into(),
+                lower: "control".into(),
+            },
+            contrast: QuickDeContrast::Levels {
+                factor: "group".into(),
+                higher: higher.into(),
+                lower: "control".into(),
+                at: vec![],
+            },
+        };
+        let load = |name: &str| QuickRequest::Load {
+            file: format!("results/{name}.csv"),
+            sheet: None,
+            name: name.into(),
+        };
+        let plot = |plot, table: &str| QuickRequest::Plot {
+            plot,
+            table: table.into(),
+            settings: Box::default(),
+            output: None,
+        };
+        let enrich = |table: &str| QuickRequest::Enrich {
+            table: table.into(),
+            settings: Box::new(QuickEnrichSettings {
+                gene: "gene".into(),
+                ids: GeneIds::Ensembl,
+                organism: "human".into(),
+                fc: "log2FoldChange".into(),
+                padj: "padj".into(),
+                cutoffs: QuickCutoffs::default(),
+                up: format!("{table}_go_up"),
+                down: format!("{table}_go_down"),
+                directory: "results".into(),
+            }),
+        };
+        let differential = QuickRequest::Differential {
+            table: "counts".into(),
+            settings: Box::new(QuickDeSettings {
+                method: QuickDeMethod::Deseq2,
+                design: QuickDeDesign {
+                    formula: "~ group".into(),
+                    factors: vec![],
+                    numeric: None,
+                    combined: None,
+                },
+                reduced: None,
+                batch: QuickDeBatch::default(),
+                shrink: false,
+                quality_weights: false,
+                gene: "gene".into(),
+                label: None,
+                samples: vec![],
+                cutoffs: QuickCutoffs::default(),
+                outputs: vec![output("metastasis"), output("GBM")],
+                normalized: "counts_normalized".into(),
+                directory: "results".into(),
+            }),
+        };
+        let (m, g) = ("counts_metastasis_vs_control", "counts_GBM_vs_control");
+        let mut analysis = worked();
+        analysis.steps[2].requests = vec![
+            analysis.steps[0].requests[0].clone(),
+            differential.clone(),
+            plot(QuickPlot::Volcano, m),
+            plot(QuickPlot::Volcano, g),
+        ];
+        analysis.steps[3].status = GuidedStatus::Done;
+        analysis.steps[3].requests = vec![
+            load(m),
+            enrich(m),
+            load(g),
+            enrich(g),
+            plot(QuickPlot::EnrichDot, &format!("{m}_go_up")),
+            plot(QuickPlot::EnrichDot, &format!("{g}_go_down")),
+        ];
+        let text = report_text(&analysis, "2026-11-21");
+        let line = |request: &QuickRequest| run::recorded_line(request).unwrap();
+        // Everything in this order, each found after the one before.
+        let mut from = 0;
+        for needle in [
+            "## Quality check".to_string(),
+            "## Find changed genes".into(),
+            line(&analysis.steps[0].requests[0]),
+            line(&differential),
+            "### metastasis vs control".into(),
+            line(&plot(QuickPlot::Volcano, m)),
+            "### GBM vs control".into(),
+            line(&plot(QuickPlot::Volcano, g)),
+            "## Pathways".into(),
+            "### metastasis vs control".into(),
+            line(&load(m)),
+            line(&enrich(m)),
+            line(&plot(QuickPlot::EnrichDot, &format!("{m}_go_up"))),
+            "### GBM vs control".into(),
+            line(&load(g)),
+            line(&enrich(g)),
+            line(&plot(QuickPlot::EnrichDot, &format!("{g}_go_down"))),
+            "## Methods".into(),
+        ] {
+            let found = text[from..]
+                .find(&needle)
+                .unwrap_or_else(|| panic!("{needle} missing after byte {from}:\n{text}"));
+            from += found + needle.len();
+        }
+        let quality = &text[text.find("## Quality check").unwrap()..text.find("## Find").unwrap()];
+        assert!(!quality.contains("###"), "one chunk without comparisons");
     }
 }
