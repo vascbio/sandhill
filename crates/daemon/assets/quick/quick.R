@@ -834,11 +834,13 @@ sandhill_quick <- local({
                                                  labels = change_labels), facts)
   }
 
+  # Groups and other categories take ggsci's D3 colours (Juanjose,
+  # 2026-11-21): category10, category20 past ten, then more hues.
   group_palette <- function(groups) {
     levels <- levels(groups)
-    paired <- c(col_up, col_down, "#FF7F00", "#6A3D9A", col_up_light, col_down_light, "#33A02C", "#B2DF8A")
-    colours <- if (length(levels) <= length(paired)) paired[seq_along(levels)] else
-      c(paired, grDevices::hcl.colors(length(levels) - length(paired), "Dark 3"))
+    n <- length(levels)
+    colours <- if (n <= 10L) ggsci::pal_d3("category10")(max(n, 1L))[seq_len(n)] else
+      c(ggsci::pal_d3("category20")(20L), if (n > 20L) grDevices::hcl.colors(n - 20L, "Dark 3"))[seq_len(n)]
     stats::setNames(colours, levels)
   }
 
@@ -898,11 +900,20 @@ sandhill_quick <- local({
     x / spread
   }
 
-  draw_heatmap <- function(x, group, labels_row = rownames(x), title, bound = max(1, abs(x)), group_name = NULL) {
+  # Diverging around 0 (z-scores) up to `bound`, or with `range`, a
+  # sequential scale over the values' own span (correlations all above 0).
+  draw_heatmap <- function(x, group, labels_row = rownames(x), title, bound = max(1, abs(x)), group_name = NULL,
+                           range = NULL) {
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
     colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
-    gradient <- grDevices::colorRampPalette(c(col_down, col_down_light, "white", col_up_light, col_up))(100L)
-    invisible(pheatmap::pheatmap(x, color = gradient, breaks = seq(-bound, bound, length.out = 101L),
+    if (is.null(range)) {
+      gradient <- grDevices::colorRampPalette(c(col_down, col_down_light, "white", col_up_light, col_up))(100L)
+      breaks <- seq(-bound, bound, length.out = 101L)
+    } else {
+      gradient <- grDevices::colorRampPalette(c("white", col_up_light, col_up))(100L)
+      breaks <- seq(range[1L], range[2L], length.out = 101L)
+    }
+    invisible(pheatmap::pheatmap(x, color = gradient, breaks = breaks,
                                 cluster_rows = nrow(x) > 1L, annotation_col = annotation,
                                 annotation_colors = colours, labels_row = labels_row, main = title,
                                 border_color = NA, angle_col = 45, fontsize = 10,
@@ -967,7 +978,11 @@ sandhill_quick <- local({
       r <- stats::cor(varying)
       pairs <- which(lower.tri(r), arr.ind = TRUE)
       i <- which.min(r[pairs])
-      draw_heatmap(r, group, title = plot_title("Sample correlation", corrected$note), bound = 1, group_name = s$group_name)
+      # All above 0, as samples of one experiment usually are: the scale
+      # runs from the lowest correlation (down to the next 0.05) to 1.
+      low <- floor(min(r) * 20) / 20
+      draw_heatmap(r, group, title = plot_title("Sample correlation", corrected$note), group_name = s$group_name,
+                   bound = 1, range = if (low >= 0 && low < 1) c(low, 1))
       return(list(facts = list(lowest = list(a = colnames(r)[pairs[i, 2L]], b = colnames(r)[pairs[i, 1L]],
                                              r = round(r[pairs[i, , drop = FALSE]], 3L)), batch = corrected$note)))
     }
@@ -1550,8 +1565,10 @@ sandhill_quick <- local({
 
     plot <- request$plot
     s <- request$settings
-    need_packages(switch(plot, top_genes = character(), results_heatmap = "pheatmap", variable_heatmap = "pheatmap",
-                         correlation = "pheatmap", pca = c("ggplot2", "ggrepel"),
+    groups <- if (!is.null(s$groups) && length(s$groups)) "ggsci"
+    need_packages(switch(plot, top_genes = character(), results_heatmap = , variable_heatmap = ,
+                         correlation = c("pheatmap", groups), pca = c("ggplot2", "ggrepel", groups),
+                         library_sizes = , gene_by_group = c("ggplot2", groups),
                          volcano = c("PubOmixR", "ggplot2", if (!is.null(s$gene)) "ggrepel"),
                          enrichment_dot = c("PubOmixR", "ggplot2", "patchwork"),
                          gsea_volcano = c("PubOmixR", "ggplot2", "ggrepel"),

@@ -260,6 +260,7 @@ impl Workbench {
                                 Some(rows) => format!("{file}: {rows} genes, {samples} samples."),
                                 None => format!("{file}: {samples} samples."),
                             })
+                            .children(self.symbols_line(table, false, p, cx))
                             .child(self.render_sample_factors(table, cx));
                     }
                     None => {
@@ -353,34 +354,35 @@ impl Workbench {
                         cx,
                     ));
                 }
+                // With the choices open, their own Find Changed Genes runs
+                // this step; one button, not two.
+                let mut row = h_flex().gap(px(look::GAP_8));
+                if !q.show_differential {
+                    row = row.child(
+                        Button::new("guided-changed-run")
+                            .small()
+                            .primary()
+                            .label(run_label("Find Changed Genes"))
+                            .disabled(busy || counts.is_none())
+                            .on_click(cx.listener(|this, _, _, cx| this.guided_run_changed(cx))),
+                    );
+                }
                 body = body.child(
-                    h_flex()
-                        .gap(px(look::GAP_8))
-                        .child(
-                            Button::new("guided-changed-run")
-                                .small()
-                                .primary()
-                                .label(run_label("Find Changed Genes"))
-                                .disabled(busy || counts.is_none())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.guided_run_changed(cx)),
-                                ),
-                        )
-                        .child(
-                            Button::new("guided-changed-change")
-                                .small()
-                                .label(if q.show_differential {
-                                    "Hide Choices"
-                                } else {
-                                    "Change…"
-                                })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if let Some(quick) = &mut this.quick {
-                                        quick.show_differential = !quick.show_differential;
-                                    }
-                                    cx.notify();
-                                })),
-                        ),
+                    row.child(
+                        Button::new("guided-changed-change")
+                            .small()
+                            .label(if q.show_differential {
+                                "Hide Choices"
+                            } else {
+                                "Change…"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(quick) = &mut this.quick {
+                                    quick.show_differential = !quick.show_differential;
+                                }
+                                cx.notify();
+                            })),
+                    ),
                 );
                 if q.show_differential
                     && let Some(table) = &counts

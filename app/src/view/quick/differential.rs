@@ -639,7 +639,15 @@ impl Workbench {
                 .disabled(
                     busy || !can_run || !has_gene || (form.batch.named() && batch_factor.is_none()),
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.quick_analyze(cx))),
+                // In a guided analysis, the step's own run: it records the
+                // comparison and draws the volcano plots.
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if this.quick.as_ref().is_some_and(|q| q.analysis.is_some()) {
+                        this.guided_run_changed(cx)
+                    } else {
+                        this.quick_analyze(cx)
+                    }
+                })),
         )
         .into_any_element()
     }

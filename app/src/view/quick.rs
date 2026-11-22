@@ -430,7 +430,7 @@ impl Workbench {
             QuickTableKind::Results => {
                 card = card
                     .child(self.fact(Item::Gene, "Genes", gene, cx))
-                    .children(self.symbols_line(table, &p, cx))
+                    .children(self.symbols_line(table, true, &p, cx))
                     .child(self.fact(Item::Fc, "Fold change", column(&table.fc), cx))
                     .child(self.fact(Item::Padj, "Adjusted p", column(&table.padj), cx))
                     .child(self.fact(Item::Mean, "Average", column(&table.mean), cx));
@@ -486,7 +486,7 @@ impl Workbench {
                 let samples = table.samples.as_ref().and_then(Known::usable);
                 card = card
                     .child(self.fact(Item::Gene, "Genes", gene, cx))
-                    .children(self.symbols_line(table, &p, cx))
+                    .children(self.symbols_line(table, true, &p, cx))
                     .child(
                         div()
                             .pl(px(FACT_LABEL))
@@ -535,10 +535,12 @@ impl Workbench {
 
     /// Under the genes: gene symbols for Ensembl or Entrez IDs (Juanjose,
     /// 2026-11-19; `docs/design/gene-symbols-plan.md`): Add Gene Symbols,
-    /// or, once added, Use IDs Instead.
-    fn symbols_line(
+    /// or, once added, Use IDs Instead. `indent` lines it up with the
+    /// card's facts; the Guide's samples step has it flush.
+    pub(super) fn symbols_line(
         &self,
         table: &sandhill_proto::QuickCardTable,
+        indent: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -546,9 +548,10 @@ impl Workbench {
             return None;
         }
         let q = self.quick.as_ref()?;
-        let busy = q.busy.is_some();
+        let busy = q.busy.is_some() || q.loaded_in.is_none();
+        let name = table.name.clone();
         let line = h_flex()
-            .pl(px(FACT_LABEL))
+            .when(indent, |d| d.pl(px(FACT_LABEL)))
             .gap(px(look::GAP_8))
             .text_color(p.muted);
         if let Some(column) = table.labels.as_ref().and_then(Known::usable) {
@@ -565,7 +568,7 @@ impl Workbench {
                         .label("Use IDs Instead")
                         .disabled(busy)
                         .on_click(
-                            cx.listener(|this, _, _, cx| this.quick_edit(Edit::Labels(None), cx)),
+                            cx.listener(move |this, _, _, cx| this.quick_use_ids(name.clone(), cx)),
                         ),
                 )
                 .into_any_element(),
@@ -591,7 +594,9 @@ impl Workbench {
                     .primary()
                     .label("Add Gene Symbols")
                     .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| this.quick_add_symbols(cx))),
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.quick_add_symbols(name.clone(), cx)),
+                    ),
             )
             .into_any_element(),
         )

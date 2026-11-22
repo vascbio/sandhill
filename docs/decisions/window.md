@@ -256,7 +256,13 @@ differs, this wins.
   `theme_classic` at 13 pt, a thin black frame, black axis text, no grid;
   up red `#E41A1C`, down blue `#1F78B4`, their light shades, grey for the
   rest; dashed grey cutoff lines with bold counts; enrichment dots outlined
-  in black, red to white, on banded rows. PubOmixR itself (Juanjose,
+  in black, red to white, on banded rows. Groups and other categories take
+  ggsci's D3 colours (Juanjose, 2026-11-21): category10, category20 past ten.
+  The sample correlation heatmap's scale runs from the lowest correlation
+  (down to the next 0.05) to 1 when all are above 0, white to red; a
+  negative one brings back the -1 to 1 scale. In a guided analysis, Your
+  samples offers Add Gene Symbols for Ensembl or Entrez IDs, and each step
+  adds them again after reading the counts. PubOmixR itself (Juanjose,
   2026-11-21; `docs/design/pubomixr-plan.md`, replacing "recipes still run
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment

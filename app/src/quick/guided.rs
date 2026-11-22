@@ -15,7 +15,7 @@ use sandhill_proto::{
 };
 
 use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
-use super::{add_differential_table, factors, merge, settings, usable};
+use super::{add_differential_table, factors, merge, settings, symbols_request, usable};
 use crate::workbench::Workbench;
 
 /// Whether the project on this Mac carries a guided analysis.
@@ -537,17 +537,30 @@ impl Workbench {
     }
 
     /// Loads the count table again from `data/`, so a step never works on
-    /// what the Console changed.
-    fn guided_load_counts(&self) -> Option<(QuickRequest, QuickCardTable)> {
+    /// what the Console changed, and adds its gene symbols again when the
+    /// user added them.
+    fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
         let table = self.guided_counts()?.clone();
-        Some((
-            QuickRequest::Load {
-                file: table.file.clone(),
-                sheet: table.sheet.clone(),
-                name: table.name.clone(),
-            },
-            table,
-        ))
+        let organism = self.quick.as_ref().and_then(|q| usable(&q.card.organism));
+        let symbols = usable(&table.labels)
+            .and_then(|column| symbols_request(&table, organism.as_deref(), Some(column)));
+        let load = QuickRequest::Load {
+            file: table.file.clone(),
+            sheet: table.sheet.clone(),
+            name: table.name.clone(),
+        };
+        Some((std::iter::once(load).chain(symbols).collect(), table))
+    }
+
+    /// Gene symbols added to or taken from the count table: the steps that
+    /// name genes (changed genes onward) are out of date.
+    pub(crate) fn guided_labels_changed(&mut self, table: &str, cx: &mut Context<Self>) {
+        if self.guided_counts().is_some_and(|t| t.name == table) {
+            self.guided_update(
+                |analysis| outdate_after(analysis, GuidedStepId::Quality),
+                cx,
+            );
+        }
     }
 
     pub(super) fn guided_fail(&mut self, message: &str, cx: &mut Context<Self>) {
@@ -605,7 +618,7 @@ impl Workbench {
 
     /// Step 2: library sizes, PCA and sample correlation, and their checks.
     pub(crate) fn guided_run_quality(&mut self, cx: &mut Context<Self>) {
-        let Some((load, table)) = self.guided_load_counts() else {
+        let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
         };
         let Some(quick) = &self.quick else {
@@ -618,8 +631,7 @@ impl Workbench {
             settings: Box::new(settings.clone()),
             output: None,
         };
-        let requests = vec![
-            load,
+        requests.extend([
             plot(QuickPlot::LibrarySizes),
             plot(QuickPlot::Pca),
             plot(QuickPlot::Correlation),
@@ -627,7 +639,7 @@ impl Workbench {
                 table: table.name.clone(),
                 settings: Box::new(settings.clone()),
             },
-        ];
+        ]);
         self.guided_run(
             "Checking the samples…",
             requests,
@@ -721,7 +733,7 @@ impl Workbench {
 
     /// Step 3: Find Changed Genes, then a volcano plot for each comparison.
     pub(crate) fn guided_run_changed(&mut self, cx: &mut Context<Self>) {
-        let Some((load, table)) = self.guided_load_counts() else {
+        let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
         };
         let Some(quick) = &self.quick else {
@@ -737,10 +749,11 @@ impl Workbench {
         let Some(request) = self.guided_changed_request(&table, &mut taken, cx) else {
             return self.guided_fail("Choose which groups to compare under Change… first.", cx);
         };
+        requests.push(request);
         let gene_ids = usable(&table.gene_ids);
         self.guided_run(
             "Finding changed genes…",
-            vec![load, request],
+            requests,
             move |this, requests, results, window, cx| {
                 let result = results.last().cloned().unwrap_or_default();
                 let outputs: Vec<String> = result

@@ -185,7 +185,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             missing(&r, &wanted).await.unwrap_or(packages.clone())
         }
     };
-    let plot_packages = lacks(&["ggplot2", "ggrepel", "pheatmap", "PubOmixR"]).await;
+    let plot_packages = lacks(&["ggplot2", "ggrepel", "pheatmap", "ggsci", "PubOmixR"]).await;
     let de_packages = lacks(&["DESeq2"]).await;
     let pathway_packages = lacks(&[
         "PubOmixR",

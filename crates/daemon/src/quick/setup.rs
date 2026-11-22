@@ -49,6 +49,8 @@ pub const PACKAGES: &[(&str, Source, QuickTool)] = &[
     ("ggplot2", Source::Cran, QuickTool::Plot),
     ("ggrepel", Source::Cran, QuickTool::Plot),
     ("pheatmap", Source::Cran, QuickTool::Plot),
+    // Group colours: ggsci's D3 palettes (Juanjose, 2026-11-21).
+    ("ggsci", Source::Cran, QuickTool::Plot),
     ("readxl", Source::Cran, QuickTool::Plot),
     ("writexl", Source::Cran, QuickTool::Plot),
     ("svglite", Source::Cran, QuickTool::Plot),

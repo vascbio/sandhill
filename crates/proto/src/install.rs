@@ -294,6 +294,7 @@ pub const CORE_KIT: Kit = Kit {
         ("ggplot2", false),
         ("ggrepel", false),
         ("pheatmap", false),
+        ("ggsci", false),
         ("readxl", false),
         ("writexl", false),
         ("svglite", false),

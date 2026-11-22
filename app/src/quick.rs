@@ -1335,9 +1335,9 @@ impl Workbench {
             .unwrap_or_default()
     }
 
-    /// Adds gene symbols beside the shown table's gene IDs; plots then
-    /// label genes by them.
-    pub(crate) fn quick_add_symbols(&mut self, cx: &mut Context<Self>) {
+    /// Adds gene symbols beside `table`'s gene IDs; plots then label genes
+    /// by them.
+    pub(crate) fn quick_add_symbols(&mut self, table: String, cx: &mut Context<Self>) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
             return;
         };
@@ -1348,16 +1348,15 @@ impl Workbench {
             return;
         };
         let organism = usable(&quick.card.organism);
-        let Some(request) = self
-            .quick_table()
+        let Some(request) = quick
+            .card
+            .tables
+            .iter()
+            .find(|t| t.name == table)
             .and_then(|t| symbols_request(t, organism.as_deref(), None))
         else {
             return;
         };
-        let QuickRequest::Symbols { table, .. } = &request else {
-            return;
-        };
-        let table = table.clone();
         let added = daemon.call::<QuickResult>(Call::QuickRun {
             session,
             project,
@@ -1387,6 +1386,7 @@ impl Workbench {
                         quick.made = true;
                         apply(&mut quick.card, Some(&table), Edit::Labels(column));
                         this.quick_save_card(cx);
+                        this.guided_labels_changed(&table, cx);
                     }
                     Err(err) => quick.error = Some(format!("{err:#}")),
                 }
@@ -1395,6 +1395,17 @@ impl Workbench {
             .ok();
         })
         .detach();
+    }
+
+    /// Use IDs Instead: plots of `table` name genes by their IDs again.
+    pub(crate) fn quick_use_ids(&mut self, table: String, cx: &mut Context<Self>) {
+        let Some(quick) = &mut self.quick else {
+            return;
+        };
+        apply(&mut quick.card, Some(&table), Edit::Labels(None));
+        self.quick_save_card(cx);
+        self.guided_labels_changed(&table, cx);
+        cx.notify();
     }
 
     pub(crate) fn quick_analyze(&mut self, cx: &mut Context<Self>) {
