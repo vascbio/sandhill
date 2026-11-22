@@ -269,6 +269,22 @@ differs, this wins.
   (New Environment, Duplicate, Export, Import, Delete, asked in its row).
   Every action shows its plan and command before it runs. Claude Code and
   Codex moved to Manage → Agents.
+  A simpler R and Python page (Juanjose, 2026-11-22;
+  `docs/design/r-and-python-page-plan.md`): the page first answers
+  whether R and Python are ready. Where they come from is one line under
+  the title with Change…; the install tools move into Advanced, which
+  also holds the where-from choice; What Sandhill Installed is one closed
+  row with its count. A card is two lines, its name and status; a
+  problem shows there in amber with its one fix (Install…, Repair…,
+  Reinstall Packages…, Install IRkernel…), and a ready card has no
+  button. Opened, a card starts with "Ready for": one row per thing the
+  user does, the kits joined with Explore a Table's package groups,
+  ticked or with Add…, each opening to its packages. Then Add Packages…
+  (the search opens only then), Updates, Check and Repair and More, which
+  now holds Undo; Details (closed) holds the kernel, the package folders,
+  the size and the folder. This replaces the layout above (the choice's
+  two buttons at the top, the tools on the page, Undo Last Change as its
+  own row, the record always open).
   Switching to Sandhill's own (Juanjose, 2026-11-20): Sandhill asks whether
   its own R and Python start with only what Sandhill needs or also copy
   the packages of the user's current R and Python. A copy first shows a

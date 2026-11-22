@@ -7,7 +7,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use sandhill_proto::{EnvCard, EnvMode, InstallTarget, InstallTool, RSource};
+use sandhill_proto::{EnvCard, EnvKitPackage, EnvMode, InstallTarget, InstallTool, RSource};
 
 use super::{install, package_plan, record, setup, undo, upgrades};
 use crate::{irkernel, kernelspecs, own_env};
@@ -302,6 +302,37 @@ impl Environment {
     }
 }
 
+fn kit_packages(
+    r: bool,
+    versions: &record::Versions,
+    libraries: &HashMap<&str, &str>,
+) -> Vec<EnvKitPackage> {
+    let mut seen = BTreeSet::new();
+    package_plan::kits()
+        .flat_map(|kit| {
+            kit.r
+                .iter()
+                .filter(move |_| r)
+                .map(|&(name, _)| name)
+                .chain(kit.python.iter().filter(move |_| !r).map(|&(_, name)| name))
+        })
+        .filter(|&name| seen.insert(name))
+        .map(|name| {
+            let version = if r {
+                versions.get(name)
+            } else {
+                versions.get(&record::python_name(name))
+            };
+            EnvKitPackage {
+                name: name.into(),
+                installed: version.is_some(),
+                version: version.cloned(),
+                library: libraries.get(name).map(|&library| library.to_owned()),
+            }
+        })
+        .collect()
+}
+
 fn probe(
     found: Found,
     search: &Search,
@@ -383,11 +414,17 @@ fn probe(
         Vec::new()
     };
     let mut packages = record::Versions::new();
+    let mut package_libraries = HashMap::new();
     if r {
         for pkg in &library_packages {
             packages
                 .entry(pkg.name.clone())
                 .or_insert_with(|| pkg.version.clone());
+            if card_details {
+                package_libraries
+                    .entry(pkg.name.as_str())
+                    .or_insert(pkg.library.as_str());
+            }
         }
     } else {
         packages = package_plan::python_inventory(&program, &folder).unwrap_or_default();
@@ -568,6 +605,11 @@ fn probe(
             kernel,
             status,
             kits: kit_ids,
+            kit_packages: if card_details {
+                kit_packages(r, &packages, &package_libraries)
+            } else {
+                Vec::new()
+            },
             needs_repair,
             size_mb,
             packages: packages.len().try_into().unwrap_or(u32::MAX),
@@ -839,7 +881,40 @@ fn read_check(path: &Path, id: &str) -> Option<sandhill_proto::EnvCheck> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use std::collections::{BTreeSet, HashMap};
+    use std::fs;
+    use std::path::Path;
+
+    use super::{
+        Environment, activation_for, bioconductor, kit_packages, r_packages, status, wrong_r_build,
+    };
+
+    #[test]
+    fn kit_packages_report_missing_members_and_installed_metadata() {
+        let r = kit_packages(
+            true,
+            &[("DESeq2".into(), "1.50.2".into())].into(),
+            &HashMap::from([("DESeq2", "/r/library")]),
+        );
+        let installed = r.iter().find(|p| p.name == "DESeq2").unwrap();
+        assert!(installed.installed);
+        assert_eq!(installed.version.as_deref(), Some("1.50.2"));
+        assert_eq!(installed.library.as_deref(), Some("/r/library"));
+        assert!(r.iter().any(|p| p.name == "edgeR" && !p.installed));
+        assert!(!r.iter().any(|p| p.name == "scanpy"));
+
+        let python = kit_packages(
+            false,
+            &[("scikit-learn".into(), "1.9.0".into())].into(),
+            &HashMap::new(),
+        );
+        let installed = python.iter().find(|p| p.name == "scikit-learn").unwrap();
+        assert!(installed.installed);
+        assert_eq!(installed.version.as_deref(), Some("1.9.0"));
+        assert_eq!(installed.library, None);
+        assert!(python.iter().any(|p| p.name == "scanpy" && !p.installed));
+        assert_eq!(python.iter().filter(|p| p.name == "seaborn").count(), 1);
+    }
 
     #[test]
     fn status_prioritizes_repairs_and_explores_needs() {

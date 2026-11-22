@@ -6,7 +6,8 @@ use std::time::Duration;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use sandhill_proto::{
-    CORE_KIT, EnvCard, EnvMode, InstallTarget, KITS, Kit, PackageHit, PackageUpdate, RUpgrade,
+    CORE_KIT, EnvCard, EnvKitPackage, EnvMode, InstallTarget, KITS, Kit, PackageHit, PackageUpdate,
+    QuickPackage, QuickPackageSource, RUpgrade, UndoInfo,
 };
 
 use super::*;
@@ -41,6 +42,8 @@ impl State {
 struct OpenCard {
     id: String,
     panel: Panel,
+    details: bool,
+    ready_open: HashSet<&'static str>,
     input: Entity<InputState>,
     _watch: Subscription,
     search: Option<Task<()>>,
@@ -56,6 +59,7 @@ struct OpenCard {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Panel {
     #[default]
+    None,
     Add,
     Updates,
     Check,
@@ -70,6 +74,7 @@ enum More {
     Import,
     Delete,
     Terminal,
+    Undo,
 }
 
 #[derive(Clone)]
@@ -169,6 +174,355 @@ fn package_names_for_kit(kit: &Kit, r: bool, conda: bool) -> impl Iterator<Item 
 
 fn explore_program(found: &QuickReadiness) -> Option<&str> {
     found.r.as_ref().map(|r| r.path.as_str())
+}
+
+const EXPLORE_TABLE: &str = "explore-table";
+const EXPLORE_LABEL: &str = "Explore a Table";
+const QUARTO_NOTE: &str = "Quarto is installed separately. You can get it from quarto.org.";
+
+fn uses_explore(card: &EnvCard, found: &QuickReadiness) -> bool {
+    is_r(card) && explore_program(found) == Some(card.program.as_str())
+}
+
+fn explore_task(tool: QuickTool) -> &'static str {
+    match tool {
+        QuickTool::Plot => EXPLORE_TABLE,
+        QuickTool::Differential | QuickTool::Symbols => "bulk",
+        QuickTool::Enrichment | QuickTool::MoreEnrichment => "pathways",
+        QuickTool::SingleCell | QuickTool::MoreSingleCell => "singlecell-r",
+    }
+}
+
+fn applies(kit: &Kit, card: &EnvCard) -> bool {
+    if is_r(card) {
+        !kit.r.is_empty()
+    } else {
+        !kit.python.is_empty()
+    }
+}
+
+fn kit_ready(kit: &Kit, card: &EnvCard, found: &QuickReadiness) -> bool {
+    card.kits.iter().any(|id| id == kit.id)
+        && (!uses_explore(card, found)
+            || found
+                .packages
+                .iter()
+                .filter(|package| explore_task(package.tool) == kit.id)
+                .all(|package| package.version.is_some()))
+}
+
+struct ReadyPackage<'a> {
+    name: &'a str,
+    install_name: &'a str,
+    explore: Option<&'a QuickPackage>,
+    kit: Option<&'a EnvKitPackage>,
+}
+
+impl ReadyPackage<'_> {
+    fn installed(&self) -> Option<bool> {
+        self.explore
+            .map(|pkg| pkg.version.is_some())
+            .or_else(|| self.kit.map(|pkg| pkg.installed))
+    }
+}
+
+fn ready_packages<'a>(
+    card: &'a EnvCard,
+    found: &'a QuickReadiness,
+    id: &str,
+) -> Vec<ReadyPackage<'a>> {
+    let mut packages = Vec::new();
+    if uses_explore(card, found) {
+        packages.extend(
+            found
+                .packages
+                .iter()
+                .filter(|pkg| explore_task(pkg.tool) == id)
+                .map(|pkg| ReadyPackage {
+                    name: &pkg.name,
+                    install_name: &pkg.name,
+                    explore: Some(pkg),
+                    kit: None,
+                }),
+        );
+    }
+    if let Some(kit) = KITS.iter().find(|kit| kit.id == id) {
+        let r = is_r(card);
+        let conda = card
+            .tools
+            .first()
+            .is_some_and(|tool| tool.tool == InstallTool::Conda);
+        for (name, install_name) in
+            package_names_for_kit(kit, r, false).zip(package_names_for_kit(kit, r, conda))
+        {
+            if !packages.iter().any(|pkg| pkg.name == name) {
+                packages.push(ReadyPackage {
+                    name,
+                    install_name,
+                    explore: None,
+                    kit: card.kit_packages.iter().find(|pkg| pkg.name == name),
+                });
+            }
+        }
+    }
+    packages
+}
+
+fn ready_tasks<'a>(
+    card: &'a EnvCard,
+    found: &'a QuickReadiness,
+) -> impl Iterator<Item = (&'static str, &'static str, bool)> + 'a {
+    uses_explore(card, found)
+        .then(|| {
+            let ready = card.kernel.is_some()
+                && found.r.as_ref().is_some_and(|r| r.new_enough)
+                && found
+                    .packages
+                    .iter()
+                    .filter(|pkg| pkg.tool == QuickTool::Plot)
+                    .all(|pkg| pkg.version.is_some());
+            (EXPLORE_TABLE, EXPLORE_LABEL, ready)
+        })
+        .into_iter()
+        .chain(
+            KITS.iter()
+                .filter(move |kit| applies(kit, card))
+                .map(move |kit| (kit.id, kit.label, kit_ready(kit, card, found))),
+        )
+}
+
+fn package_detail(pkg: &ReadyPackage<'_>, card: &EnvCard, found: &QuickReadiness) -> String {
+    let mut detail = match pkg.installed() {
+        Some(false) => match pkg.explore.map(|pkg| pkg.tool) {
+            Some(QuickTool::Symbols) if pkg.name.starts_with("org.") => {
+                let organism = if pkg.name == "org.Hs.eg.db" {
+                    "human"
+                } else {
+                    "mouse"
+                };
+                format!("Not installed · gene symbols for {organism} genes, about 90 MB")
+            }
+            Some(QuickTool::MoreEnrichment) => {
+                format!("Not installed · {}", more_enrichment_purpose(pkg.name))
+            }
+            Some(QuickTool::MoreSingleCell) => {
+                format!("Not installed · {}", more_single_cell_purpose(pkg.name))
+            }
+            _ => "Not installed".into(),
+        },
+        Some(true) => {
+            let version = pkg
+                .explore
+                .and_then(|pkg| pkg.version.as_deref())
+                .or_else(|| pkg.kit.and_then(|pkg| pkg.version.as_deref()));
+            let library = pkg
+                .explore
+                .and_then(|pkg| pkg.library.as_deref())
+                .or_else(|| pkg.kit.and_then(|pkg| pkg.library.as_deref()));
+            let r = is_r(card);
+            let ours = pkg.explore.is_some_and(|pkg| pkg.by_sandhill)
+                || found.installed.iter().any(|item| {
+                    if !item.ours || version != Some(item.version.as_str()) {
+                        return false;
+                    }
+                    match item.kind.as_str() {
+                        "r-package" if r => {
+                            item.name == pkg.name && library == Some(item.place.as_str())
+                        }
+                        "conda-package" if r => {
+                            library.is_some_and(|lib| Path::new(lib).starts_with(&item.place))
+                                && item
+                                    .name
+                                    .strip_prefix("r-")
+                                    .or_else(|| item.name.strip_prefix("bioconductor-"))
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(pkg.name))
+                        }
+                        "conda-package" | "python-package" | "ipykernel" if !r => {
+                            item.place == card.folder
+                                && (item.name.eq_ignore_ascii_case(pkg.name)
+                                    || KITS.iter().flat_map(|kit| kit.python).any(
+                                        |&(conda, pypi)| item.name == conda && pkg.name == pypi,
+                                    ))
+                        }
+                        _ => false,
+                    }
+                });
+            let state = if ours {
+                "installed by Sandhill"
+            } else {
+                "yours"
+            };
+            let mut detail = version.map_or_else(
+                || state.to_owned(),
+                |version| format!("{version} · {state}"),
+            );
+            if let Some(library) = library {
+                detail.push_str(" · ");
+                detail.push_str(library);
+            }
+            detail
+        }
+        None => "Not checked".into(),
+    };
+    if let Some(QuickPackageSource::Github { repo }) = pkg.explore.map(|pkg| &pkg.source) {
+        detail.push_str(" · from GitHub (");
+        detail.push_str(repo.split_once('@').map_or(repo.as_str(), |(repo, _)| repo));
+        detail.push(')');
+    }
+    detail
+}
+
+fn python_parts(card: &EnvCard) -> (&str, &str) {
+    let name = card.name.strip_prefix("Python").unwrap_or("");
+    let version = name
+        .trim_start()
+        .split([' ', '(', '·'])
+        .next()
+        .unwrap_or_default();
+    let environment = name
+        .split_once(" (")
+        .and_then(|(_, env)| env.strip_suffix(')'))
+        .or_else(|| {
+            Path::new(&card.folder)
+                .file_name()
+                .and_then(|folder| folder.to_str())
+        })
+        .unwrap_or(&card.folder);
+    (version, environment)
+}
+
+fn python_title(version: &str, environment: &str) -> String {
+    if version.is_empty() {
+        format!("Python · {environment}")
+    } else {
+        let version = version.split_once('.').map_or(version, |(major, minor)| {
+            let end = minor
+                .find('.')
+                .map_or(version.len(), |end| major.len() + 1 + end);
+            &version[..end]
+        });
+        format!("Python {version} · {environment}")
+    }
+}
+
+fn card_title(card: &EnvCard, cards: &[EnvCard]) -> String {
+    if is_r(card) {
+        return card
+            .name
+            .split(" · ")
+            .next()
+            .unwrap_or(&card.name)
+            .to_owned();
+    }
+    let (version, environment) = python_parts(card);
+    if cards
+        .iter()
+        .any(|other| !is_r(other) && other.id != card.id && python_parts(other).1 == environment)
+    {
+        python_title(version, &card.folder)
+    } else {
+        python_title(version, environment)
+    }
+}
+
+fn undo_label(undo: Option<&UndoInfo>) -> Option<String> {
+    undo.map(|undo| format!("Undo {} ({})", undo.what, undo.date))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CardFix {
+    ExplorePackages,
+    Repair,
+    Reinstall,
+    Irkernel,
+    Ipykernel,
+    NewR,
+}
+
+impl CardFix {
+    fn label(self) -> &'static str {
+        match self {
+            Self::ExplorePackages => "Install…",
+            Self::Repair => "Repair…",
+            Self::Reinstall => "Reinstall Packages…",
+            Self::Irkernel => "Install IRkernel…",
+            Self::Ipykernel => "Add ipykernel…",
+            Self::NewR => "Install R…",
+        }
+    }
+}
+
+fn card_status(card: &EnvCard, found: &QuickReadiness) -> (String, Option<CardFix>) {
+    if !card.needs_repair.is_empty()
+        || card
+            .check
+            .as_ref()
+            .is_some_and(|check| check.problems.iter().any(|p| p.fix.is_some()))
+    {
+        let detail = if card.status.starts_with("Needs repair") {
+            card.status.clone()
+        } else {
+            "Needs repair".into()
+        };
+        return (detail, Some(CardFix::Repair));
+    }
+    if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
+        return (
+            format!("R was upgraded from {}", upgrade.version),
+            Some(CardFix::Reinstall),
+        );
+    }
+    let explore = uses_explore(card, found);
+    if explore {
+        let (new_enough, detail) = r_line(found);
+        if !new_enough {
+            return (detail, Some(CardFix::NewR));
+        }
+        let missing = found
+            .packages
+            .iter()
+            .filter(|pkg| pkg.tool == QuickTool::Plot && pkg.version.is_none())
+            .count();
+        if missing != 0 {
+            let packages = if missing == 1 { "package" } else { "packages" };
+            return (
+                format!("{missing} {packages} missing for {EXPLORE_LABEL}"),
+                Some(CardFix::ExplorePackages),
+            );
+        }
+    }
+    if card.kernel.is_none() {
+        let fix = if is_r(card) {
+            CardFix::Irkernel
+        } else {
+            CardFix::Ipykernel
+        };
+        let detail = if explore {
+            "Needs an R kernel for Explore a Table"
+        } else {
+            "No kernel found"
+        };
+        return (detail.into(), Some(fix));
+    }
+    let mut kits = KITS
+        .iter()
+        .filter(|kit| kit_ready(kit, card, found))
+        .map(|kit| kit.label);
+    let kit_count = kits.clone().count();
+    let text = match (explore, kit_count) {
+        (true, 0) => format!("Ready for {EXPLORE_LABEL}"),
+        (true, 1) => format!("Ready for {EXPLORE_LABEL} and {}", kits.next().unwrap()),
+        (true, _) => format!("Ready for {EXPLORE_LABEL} and {kit_count} kits"),
+        (false, 0) => "Ready for notebooks".into(),
+        (false, 1) => format!("Ready for {}", kits.next().unwrap()),
+        (false, 2) => format!(
+            "Ready for {} and {}",
+            kits.next().unwrap(),
+            kits.next().unwrap()
+        ),
+        (false, _) => format!("Ready for {kit_count} kits"),
+    };
+    (text, None)
 }
 
 fn card_body() -> Div {
@@ -315,7 +669,9 @@ impl AppWindow {
             });
             q.cards.open = Some(OpenCard {
                 id,
-                panel: Panel::Add,
+                panel: Panel::None,
+                details: false,
+                ready_open: HashSet::new(),
                 input,
                 _watch: watch,
                 search: None,
@@ -401,6 +757,78 @@ impl AppWindow {
             }
         }
         cx.notify();
+    }
+
+    fn quick_ensure_card(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .start
+            .quick
+            .cards
+            .open
+            .as_ref()
+            .is_none_or(|open| open.id != id)
+        {
+            self.quick_toggle_card(id.to_owned(), window, cx);
+        }
+    }
+
+    fn quick_fix_card(
+        &mut self,
+        id: &str,
+        fix: CardFix,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.quick_ensure_card(id, window, cx);
+        match fix {
+            CardFix::ExplorePackages => self.quick_add_ready(EXPLORE_TABLE, None, cx),
+            CardFix::Repair => {
+                let has_results = self
+                    .quick_card()
+                    .and_then(|card| card.check.as_ref())
+                    .is_some_and(|check| {
+                        check.problems.iter().any(|problem| problem.fix.is_some())
+                    });
+                self.quick_select_panel(Panel::Check, cx);
+                if !has_results {
+                    self.quick_ask_environment(EnvAction::Check { env: id.to_owned() }, cx);
+                }
+            }
+            CardFix::Reinstall => self.quick_reinstall_old(id.to_owned(), cx),
+            CardFix::Irkernel | CardFix::Ipykernel => {
+                let Some(card) = self.quick_card() else {
+                    return;
+                };
+                if !is_r(card)
+                    && let Some(prefix) = self
+                        .start
+                        .quick
+                        .readiness
+                        .as_ref()
+                        .and_then(|result| result.as_ref().ok())
+                        .and_then(|found| {
+                            found
+                                .python
+                                .bare
+                                .iter()
+                                .find(|env| env.prefix == card.folder)
+                        })
+                        .map(|env| env.prefix.clone())
+                {
+                    self.quick_ask_ipykernel(prefix, cx);
+                } else if card.kind == "own" {
+                    self.quick_begin_own_kits(fix == CardFix::Ipykernel, None, cx);
+                } else if is_r(card) {
+                    let canonical = card
+                        .id
+                        .strip_prefix("r:")
+                        .unwrap_or(&card.program)
+                        .to_owned();
+                    self.quick_plan_kernel(card.program.clone(), canonical, cx);
+                }
+            }
+            CardFix::NewR => self.quick_more_action(More::New, window, cx),
+        }
     }
 
     fn quick_card(&self) -> Option<&EnvCard> {
@@ -535,6 +963,77 @@ impl AppWindow {
         self.quick_request_packages(PackageRow::Card, libraries, changes, None, cx);
     }
 
+    fn quick_add_ready(&mut self, id: &'static str, only: Option<&str>, cx: &mut Context<Self>) {
+        let (Some(card), Some(Ok(found))) = (self.quick_card(), &self.start.quick.readiness) else {
+            return;
+        };
+        let packages = ready_packages(card, found, id);
+        let missing = packages.iter().filter(|pkg| {
+            pkg.installed() == Some(false)
+                && only.is_none_or(|name| {
+                    pkg.name == name || name.starts_with("org.") && pkg.name == "AnnotationDbi"
+                })
+        });
+        let python = !is_r(card);
+        let own = card.kind == "own" && found.prefs.mode == Some(EnvMode::Own);
+        if own
+            && only.is_none()
+            && let Some(kit) = KITS.iter().find(|kit| kit.id == id)
+            && !kit_ready(kit, card, found)
+            && missing
+                .clone()
+                .all(|pkg| package_names_for_kit(kit, !python, false).any(|name| name == pkg.name))
+        {
+            self.quick_begin_own_kits(python, Some(id), cx);
+            return;
+        }
+        let (target, libraries) = if own && !python {
+            let Some(r) = found.own.as_ref().and_then(|own| own.r.as_ref()) else {
+                return;
+            };
+            (environment::own_r_target(r), Vec::new())
+        } else {
+            let libraries = writable_libraries(card);
+            (card_target(card, &found.prefs, &libraries), libraries)
+        };
+        let conda = card
+            .tools
+            .first()
+            .is_some_and(|tool| tool.tool == InstallTool::Conda);
+        let needs_r_for_gsva = !python
+            && conda
+            && self.quick_local()
+            && cfg!(all(target_os = "macos", target_arch = "aarch64"));
+        let mut regular = Vec::new();
+        let mut with_r = Vec::new();
+        for pkg in missing {
+            let use_r = matches!(
+                pkg.explore.map(|pkg| &pkg.source),
+                Some(QuickPackageSource::Github { .. })
+            ) || needs_r_for_gsva && pkg.name == "GSVA";
+            let list = if use_r { &mut with_r } else { &mut regular };
+            list.push(pkg.install_name.to_owned());
+        }
+        let reason = if id == EXPLORE_TABLE {
+            "Explore a Table needs these packages to make plots"
+        } else {
+            "Added packages for a kit from R and Python"
+        };
+        let changes = [(regular, None), (with_r, Some(InstallTool::R))]
+            .into_iter()
+            .filter(|(packages, _)| !packages.is_empty())
+            .map(|(packages, tool)| PackageChange {
+                action: PackageAction::Install,
+                target: target.clone(),
+                packages,
+                tool,
+                reason: reason.into(),
+            })
+            .collect();
+        self.quick_select_panel(Panel::None, cx);
+        self.quick_request_packages(PackageRow::ReadyFor(id), libraries, changes, None, cx);
+    }
+
     pub(super) fn quick_start_card_job(
         &mut self,
         call: Call,
@@ -594,6 +1093,7 @@ impl AppWindow {
             (More::Export, Some(env)) => self.quick_choose_export(env, window, cx),
             (More::Delete, Some(env)) => self.quick_ask_environment(EnvAction::Delete { env }, cx),
             (More::Terminal, Some(env)) => self.quick_open_terminal(env, cx),
+            (More::Undo, Some(env)) => self.quick_ask_environment(EnvAction::Undo { env }, cx),
             _ => {}
         }
     }
@@ -631,9 +1131,8 @@ impl AppWindow {
         cx.notify();
     }
 
-    /// Reinstall Them: into the R's one changeable folder, or the folder
-    /// chosen when it has several.
-    fn quick_reinstall_old(&mut self, env: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Reinstall into the R's one changeable folder, or ask which folder.
+    fn quick_reinstall_old(&mut self, env: String, cx: &mut Context<Self>) {
         if self.start.quick.busy() {
             return;
         }
@@ -649,16 +1148,6 @@ impl AppWindow {
         else {
             return;
         };
-        if self
-            .start
-            .quick
-            .cards
-            .open
-            .as_ref()
-            .is_none_or(|open| open.id != env)
-        {
-            self.quick_toggle_card(env.clone(), window, cx);
-        }
         if let [library] = libraries.as_slice() {
             let library = library.clone();
             self.quick_ask_environment(EnvAction::ReinstallFromOldR { env, library }, cx);
@@ -669,14 +1158,11 @@ impl AppWindow {
         }
     }
 
-    /// "R was upgraded from 4.6. 312 packages from R 4.6 aren't installed
-    /// for this R." with Reinstall Them, then the folder choice when the
-    /// R has several.
+    /// Details of the earlier R and, if asked, the choice of a destination.
     fn quick_upgrade_rows(
         &self,
         card: &EnvCard,
         upgrade: &RUpgrade,
-        blocked: bool,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
@@ -703,24 +1189,12 @@ impl AppWindow {
                     p,
                 ))
             });
-        let env = card.id.clone();
         let asking = self.start.quick.confirm == Some(Confirm::Reinstall(card.id.clone()));
         let mut rows = vec![
             look::settings_row(
                 format!("R was upgraded from {}.", upgrade.version),
                 Some(detail),
             )
-            .when(!asking, |row| {
-                row.child(
-                    Button::new("env-reinstall-old")
-                        .small()
-                        .label("Reinstall Them…")
-                        .disabled(blocked)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.quick_reinstall_old(env.clone(), window, cx)
-                        })),
-                )
-            })
             .into_any_element(),
         ];
         if asking {
@@ -918,12 +1392,7 @@ impl AppWindow {
         let open = state.open.as_ref();
         let cards = state.list.as_ref().and_then(|result| result.as_ref().ok());
         let show_new = !q.cards.new_offers && open.is_none() && cards.is_some();
-        let mut head = h_flex()
-            .gap(px(look::GAP_6))
-            .px(px(look::PANE_PAD_X))
-            .pt(px(look::GAP_12))
-            .child(section_title("Environments", p))
-            .child(check_again(cx));
+        let mut head = h_flex().gap(px(look::GAP_6)).px(px(look::PANE_PAD_X));
         if show_new {
             head = head.child(
                 Button::new("env-new-top")
@@ -946,7 +1415,7 @@ impl AppWindow {
                     })),
             );
         }
-        let mut content = v_flex().gap(px(look::GAP_6)).child(head);
+        let mut content = v_flex().gap(px(look::GAP_6));
         if open.is_none() || state.job_card.as_deref() != open.map(|card| card.id.as_str()) {
             content = content.children(self.quick_install_in(Section::Cards, p, cx));
         }
@@ -958,18 +1427,53 @@ impl AppWindow {
                 content = content.child(look::settings_box(vec![panel.into_any_element()], p));
             }
         }
-        match &state.list {
+        content = match &state.list {
             None => content.child(look::settings_box(vec![look::settings_row("Looking for R and Python…", None).into_any_element()], p)),
             Some(Err(error)) => content.child(look::settings_box(vec![look::settings_row("Couldn't list environments", Some(look::settings_detail(error.clone(), p))).into_any_element()], p)),
-            Some(Ok(cards)) if cards.is_empty() => content.child(look::settings_box(vec![look::settings_row(
+            Some(Ok(cards)) if cards.is_empty() && found.python.bare.is_empty() => content.child(look::settings_box(vec![look::settings_row(
                 "No environments found",
                 Some(look::settings_detail(if own { "Choose where R and Python come from above to set up Sandhill's folder." }
                     else { "Set up R or add a Python environment to get started." }, p)),
             ).into_any_element()], p)),
             Some(Ok(cards)) => content.children(cards.iter().map(|card| {
-                self.quick_environment_card(card, open.filter(|open| open.id == card.id), found, busy, p, cx)
+                self.quick_environment_card(card, card_title(card, cards), found, busy, p, cx)
             })),
+        };
+        if let Some(cards) = cards.filter(|_| !state.new_offers) {
+            content = content.children(
+                found
+                    .python
+                    .bare
+                    .iter()
+                    .filter(|env| {
+                        !cards
+                            .iter()
+                            .any(|card| !is_r(card) && card.folder == env.prefix)
+                    })
+                    .map(|env| {
+                        let duplicate = found
+                            .python
+                            .bare
+                            .iter()
+                            .any(|other| other.prefix != env.prefix && other.name == env.name)
+                            || cards
+                                .iter()
+                                .any(|other| !is_r(other) && python_parts(other).1 == env.name);
+                        let title = python_title(
+                            &env.python,
+                            if duplicate { &env.prefix } else { &env.name },
+                        );
+                        let row = look::settings_row(
+                            title,
+                            Some(look::settings_detail("No kernel found", p).text_color(p.warn)),
+                        );
+                        let rows = vec![self.quick_ipykernel_row(env, row, busy, p, cx)];
+                        look::settings_box(rows, p)
+                            .id(SharedString::from(format!("bare-python-{}", env.prefix)))
+                    }),
+            );
         }
+        content.child(head.child(check_again(cx)))
     }
 
     fn quick_new_environment(
@@ -1005,7 +1509,7 @@ impl AppWindow {
                                 .label("Set Up…")
                                 .disabled(busy)
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.quick_begin_own_kits(python, cx);
+                                    this.quick_begin_own_kits(python, None, cx);
                                 })),
                         )
                         .into_any_element()
@@ -1020,41 +1524,20 @@ impl AppWindow {
     fn quick_environment_card(
         &self,
         card: &EnvCard,
-        open: Option<&OpenCard>,
+        title: String,
         found: &QuickReadiness,
         busy: bool,
         p: &Palette,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
+        let q = &self.start.quick;
+        let open = q.cards.open.as_ref().filter(|open| open.id == card.id);
+        let blocked = busy || q.reviewing.is_some() || q.cards.destination.is_some();
+        let (status, fix) = card_status(card, found);
         let id = card.id.clone();
-        let explore = is_r(card) && explore_program(found) == Some(card.program.as_str());
-        let size = if card.size_mb == 0 {
-            "Less than 1 MB".into()
-        } else {
-            format!("{} MB", card.size_mb)
-        };
         let head = look::settings_row(
-            card.name.clone(),
-            Some(
-                v_flex()
-                    .gap(px(look::GAP_2))
-                    .child(look::settings_detail(card.status.clone(), p))
-                    .when(explore, |d| {
-                        let (ready, reason) = r_line(found);
-                        d.child(look::settings_detail(
-                            if ready {
-                                "Used by Explore a Table".to_owned()
-                            } else {
-                                reason
-                            },
-                            p,
-                        ))
-                    })
-                    .child(look::settings_detail(
-                        format!("{size} · {}", card.folder),
-                        p,
-                    )),
-            ),
+            title,
+            Some(look::settings_detail(status, p).when(fix.is_some(), |d| d.text_color(p.warn))),
         )
         .id(SharedString::from(format!("environment-{}", card.id)))
         .cursor_pointer()
@@ -1062,6 +1545,19 @@ impl AppWindow {
         .on_click(
             cx.listener(move |this, _, window, cx| this.quick_toggle_card(id.clone(), window, cx)),
         )
+        .when_some(fix, |head, fix| {
+            let id = card.id.clone();
+            head.child(
+                Button::new("env-fix")
+                    .small()
+                    .label(fix.label())
+                    .disabled(blocked)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.quick_fix_card(&id, fix, window, cx);
+                    })),
+            )
+        })
         .child(
             Button::new("env-disclosure")
                 .small()
@@ -1088,10 +1584,27 @@ impl AppWindow {
                 }),
         );
         let mut rows = vec![head.into_any_element()];
-        if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
-            let q = &self.start.quick;
-            let blocked = busy || q.reviewing.is_some() || q.cards.destination.is_some();
-            rows.extend(self.quick_upgrade_rows(card, upgrade, blocked, p, cx));
+        if let Some(open) = open {
+            rows.push(self.quick_ready_for(card, open, found, blocked, p, cx));
+            rows.push(self.quick_card_actions(card, open, blocked, cx));
+            rows.push(
+                self.quick_card_details(card, open, blocked, p, cx)
+                    .into_any_element(),
+            );
+            if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
+                rows.extend(self.quick_upgrade_rows(card, upgrade, p, cx));
+            }
+            if let Some(QuickReview::Kernel(plan)) = &q.reviewing {
+                rows.push(self.quick_kernel_review(card, plan, busy, p, cx));
+            }
+            if let Some(env) = found
+                .python
+                .bare
+                .iter()
+                .find(|env| env.prefix == card.folder)
+            {
+                rows.extend(self.quick_ipykernel_review(env, busy, p, cx));
+            }
         }
         if let Some((_, error)) = self
             .start
@@ -1110,30 +1623,6 @@ impl AppWindow {
             );
         }
         if let Some(open) = open {
-            let q = &self.start.quick;
-            let reviewing = q.reviewing.is_some() || q.cards.destination.is_some();
-            let blocked = busy || reviewing;
-            rows.extend(self.quick_card_details(card, busy, p, cx));
-            rows.push(self.quick_card_actions(open, blocked, cx));
-            if let Some(undo) = &card.undo {
-                let id = card.id.clone();
-                rows.push(
-                    look::settings_row(format!("Undo: {} ({})", undo.what, undo.date), None)
-                        .child(
-                            Button::new("env-undo")
-                                .small()
-                                .label("Undo Last Change")
-                                .disabled(blocked)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.quick_ask_environment(
-                                        EnvAction::Undo { env: id.clone() },
-                                        cx,
-                                    )
-                                })),
-                        )
-                        .into_any_element(),
-                );
-            }
             if q.cards.job_card.as_deref() == Some(card.id.as_str()) {
                 rows.extend(self.quick_install_in(Section::Cards, p, cx));
             }
@@ -1155,35 +1644,140 @@ impl AppWindow {
                 );
             } else {
                 let panel = match open.panel {
+                    Panel::None => None,
                     Panel::Add => {
-                        self.quick_add_packages(card, open, found.prefs.mode, blocked, p, cx)
+                        Some(self.quick_add_packages(card, open, found.prefs.mode, blocked, p, cx))
                     }
-                    Panel::Updates => self.quick_env_updates(card, open, blocked, p, cx),
-                    Panel::Check => self.quick_env_check(card, open, blocked, p, cx),
-                    Panel::Kits => self.quick_env_kits(card, open, blocked, p, cx),
+                    Panel::Updates => Some(self.quick_env_updates(card, open, blocked, p, cx)),
+                    Panel::Check => Some(self.quick_env_check(card, open, blocked, p, cx)),
+                    Panel::Kits => Some(self.quick_env_kits(card, open, blocked, p, cx)),
                 };
-                rows.push(panel.into_any_element());
-            }
-            if explore {
-                let missing = found
-                    .packages
-                    .iter()
-                    .filter(|pkg| pkg.tool == QuickTool::Plot && pkg.version.is_none())
-                    .map(|pkg| pkg.name.as_str())
-                    .collect::<Vec<_>>();
-                rows.push(self.quick_packages_row(found, &missing, blocked, p, cx));
+                rows.extend(panel.map(IntoElement::into_any_element));
             }
         }
-        look::settings_box(rows, p)
+        look::settings_box(rows, p).id(SharedString::from(format!("env-card-{}", card.id)))
+    }
+
+    fn quick_ready_for(
+        &self,
+        card: &EnvCard,
+        open: &OpenCard,
+        found: &QuickReadiness,
+        busy: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let mut body = card_body().child(section_title("Ready for", p));
+        for (id, title, ready) in ready_tasks(card, found) {
+            let expanded = open.ready_open.contains(id);
+            let packages = (!ready || expanded).then(|| ready_packages(card, found, id));
+            let can_add = packages
+                .as_ref()
+                .is_some_and(|packages| packages.iter().any(|pkg| pkg.installed() == Some(false)));
+            let needs_quarto =
+                !ready && id == "plots" && is_r(card) && !card.kits.iter().any(|id| id == "plots");
+            let row = h_flex()
+                .id(id)
+                .w_full()
+                .min_h(px(look::row()))
+                .gap(px(look::GAP_6))
+                .cursor_pointer()
+                .hover(|row| row.bg(p.ink(look::ROW_HOVER)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(card) = &mut this.start.quick.cards.open {
+                        if !card.ready_open.remove(id) {
+                            card.ready_open.insert(id);
+                        }
+                        cx.notify();
+                    }
+                }))
+                .when(ready, |row| {
+                    row.child(icon("check").size(px(look::ICON)).text_color(p.ok))
+                })
+                .child(div().flex_1().min_w_0().child(title))
+                .when(!ready && (can_add || needs_quarto), |row| {
+                    let separate_quarto = needs_quarto && !can_add && card.kind != "own";
+                    row.child(
+                        Button::new("env-ready-add")
+                            .small()
+                            .label("Add…")
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                if separate_quarto {
+                                    cx.open_url("https://quarto.org/");
+                                } else {
+                                    this.quick_add_ready(id, None, cx);
+                                }
+                            })),
+                    )
+                })
+                .child(disclosure_icon(expanded, p));
+            body = body.child(row);
+            if expanded && let Some(packages) = packages {
+                let list = v_flex()
+                    .pl(px(look::GAP_12))
+                    .gap(px(look::GAP_2))
+                    .when(id == "plots" && is_r(card) && card.kind != "own", |list| {
+                        list.child(look::settings_detail(QUARTO_NOTE, p))
+                    })
+                    .children(packages.iter().enumerate().map(|(ix, pkg)| {
+                        let optional = pkg.installed() == Some(false)
+                            && pkg.explore.is_some_and(|pkg| {
+                                matches!(
+                                    pkg.tool,
+                                    QuickTool::MoreEnrichment | QuickTool::MoreSingleCell
+                                ) || pkg.tool == QuickTool::Symbols && pkg.name.starts_with("org.")
+                            });
+                        h_flex()
+                            .gap(px(look::GAP_8))
+                            .child(look::settings_label(
+                                pkg.name.to_owned(),
+                                Some(look::settings_detail(package_detail(pkg, card, found), p)),
+                            ))
+                            .when(optional, |row| {
+                                let name = pkg.name.to_owned();
+                                row.child(
+                                    Button::new(("env-ready-package-add", ix))
+                                        .small()
+                                        .label("Install…")
+                                        .disabled(busy)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.quick_add_ready(id, Some(&name), cx);
+                                        })),
+                                )
+                            })
+                    }));
+                body = body.child(list.id(SharedString::from(format!("{id}-packages"))));
+            }
+            body = body.children(self.quick_package_panel(&PackageRow::ReadyFor(id), p, cx));
+        }
+        body.into_any_element()
     }
 
     fn quick_card_details(
         &self,
         card: &EnvCard,
+        open: &OpenCard,
         busy: bool,
         p: &Palette,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> Stateful<Div> {
+        let head = look::settings_row("Details", None)
+            .id("env-details-toggle")
+            .cursor_pointer()
+            .hover(|row| row.bg(p.ink(look::ROW_HOVER)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(open) = &mut this.start.quick.cards.open {
+                    open.details = !open.details;
+                    cx.notify();
+                }
+            }))
+            .child(disclosure_icon(open.details, p));
+        let body = v_flex().id("env-details").child(head);
+        if !open.details {
+            return body;
+        }
         let kernel = look::settings_row(
             "Kernel",
             Some(look::settings_detail(
@@ -1194,23 +1788,18 @@ impl AppWindow {
                 p,
             )),
         );
-        let reviewing = &self.start.quick.reviewing;
-        let needs_kernel = is_r(card) && card.kernel.is_none() && card.kind != "own";
-        let kernel = if needs_kernel && !matches!(reviewing, Some(QuickReview::Kernel(_))) {
-            let program = card.program.clone();
-            let canonical = card.id.strip_prefix("r:").unwrap_or(&program).to_owned();
-            kernel.child(
+        let id = card.id.clone();
+        let kernel = kernel.when(is_r(card) && card.kernel.is_none(), |row| {
+            row.child(
                 Button::new("env-install-irkernel")
                     .small()
-                    .label("Install IRkernel…")
-                    .disabled(busy || reviewing.is_some())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.quick_plan_kernel(program.clone(), canonical.clone(), cx);
+                    .label(CardFix::Irkernel.label())
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.quick_fix_card(&id, CardFix::Irkernel, window, cx);
                     })),
             )
-        } else {
-            kernel
-        };
+        });
         let mut details = card_body().child(kernel.px(px(0.)).py(px(0.)));
         // Finder shows this computer's folders only.
         let local = self.quick_local();
@@ -1245,13 +1834,19 @@ impl AppWindow {
                         )
                     })
             }));
+        }
+        let folder = card.folder.clone();
+        let size = if card.size_mb == 0 {
+            "Less than 1 MB".into()
         } else {
-            let folder = card.folder.clone();
-            details = details.child(
+            format!("{} MB", card.size_mb)
+        };
+        body.child(
+            details.child(
                 h_flex()
                     .gap(px(look::GAP_6))
                     .child(
-                        look::settings_detail(format!("Folder: {}", card.folder), p)
+                        look::settings_detail(format!("{size} · {}", card.folder), p)
                             .flex_1()
                             .min_w_0(),
                     )
@@ -1263,41 +1858,27 @@ impl AppWindow {
                                 .on_click(move |_, _, cx| cx.reveal_path(Path::new(&folder))),
                         )
                     }),
-            );
-        }
-        let kits = std::iter::once(&CORE_KIT)
-            .chain(KITS)
-            .filter(|kit| card.kits.iter().any(|id| id == kit.id))
-            .map(|kit| kit.label)
-            .collect::<Vec<_>>();
-        if !kits.is_empty() {
-            details = details.child(look::settings_detail(
-                format!("Kits installed: {}", kits.join(", ")),
-                p,
-            ));
-        }
-        let mut rows = vec![details.into_any_element()];
-        if let Some(QuickReview::Kernel(plan)) = reviewing {
-            rows.push(self.quick_kernel_review(card, plan, busy, p, cx));
-        }
-        rows
+            ),
+        )
     }
 
     fn quick_card_actions(
         &self,
-        card: &OpenCard,
+        card: &EnvCard,
+        open: &OpenCard,
         busy: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let owner = cx.weak_entity();
         let env = card.id.clone();
+        let undo = undo_label(card.undo.as_ref());
         card_body()
             .child(
                 h_flex()
                     .flex_wrap()
                     .gap(px(look::GAP_6))
                     .children(
-                        [(Panel::Add, "Add Packages"), (Panel::Updates, "Updates")]
+                        [(Panel::Add, "Add Packages…"), (Panel::Updates, "Updates")]
                             .into_iter()
                             .map(|(panel, label)| {
                                 Button::new(label)
@@ -1306,9 +1887,9 @@ impl AppWindow {
                                     .disabled(busy)
                                     .when(
                                         !self.start.quick.cards.new_offers
-                                            && (card.panel == panel
+                                            && (open.panel == panel
                                                 || panel == Panel::Add
-                                                    && card.panel == Panel::Kits),
+                                                    && open.panel == Panel::Kits),
                                         |b| b.primary(),
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -1322,7 +1903,7 @@ impl AppWindow {
                             .label("Check and Repair")
                             .disabled(busy)
                             .when(
-                                card.panel == Panel::Check && !self.start.quick.cards.new_offers,
+                                open.panel == Panel::Check && !self.start.quick.cards.new_offers,
                                 |b| b.primary(),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1347,6 +1928,8 @@ impl AppWindow {
                                     (More::Delete, "Delete…"),
                                 ]
                                 .into_iter()
+                                .map(|(action, label)| (action, SharedString::from(label)))
+                                .chain(undo.iter().map(|label| (More::Undo, SharedString::from(label.clone()))))
                                 .fold(
                                     menu,
                                     |menu, (action, label)| {
@@ -1510,7 +2093,7 @@ impl AppWindow {
                     .on_click(cx.listener(|this, _, window, cx| this.quick_install_package_file(window, cx))))
                 .child(Button::new("env-package-kits").small().label("Add Kits…").disabled(busy)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if own { this.quick_begin_own_kits(python, cx) } else { this.quick_select_panel(Panel::Kits, cx) }
+                        if own { this.quick_begin_own_kits(python, None, cx) } else { this.quick_select_panel(Panel::Kits, cx) }
                     }))));
         if !open.selected.is_empty() {
             body = body.child(
@@ -1644,12 +2227,20 @@ impl AppWindow {
             if packages.is_empty() {
                 continue;
             }
-            let installed = card.kits.iter().any(|id| id == kit.id);
+            if card.kits.iter().any(|id| id == kit.id) {
+                body = body.child(
+                    h_flex()
+                        .gap(px(look::GAP_6))
+                        .child(icon("check").size(px(look::ICON)).text_color(p.ok))
+                        .child(kit.label),
+                );
+                continue;
+            }
             body = body.child(environment::kit_choice(
                 Checkbox::new(("env-kit", ix))
                     .label(kit.label)
-                    .checked(installed || open.kits.contains(kit.id))
-                    .disabled(busy || installed)
+                    .checked(open.kits.contains(kit.id))
+                    .disabled(busy)
                     .on_click(cx.listener(move |this, on: &bool, _, cx| {
                         if let Some(open) = &mut this.start.quick.cards.open {
                             if *on {
@@ -1660,20 +2251,13 @@ impl AppWindow {
                             cx.notify();
                         }
                     })),
-                if installed {
-                    "Already installed."
-                } else {
-                    kit.about
-                },
+                kit.about,
                 packages.join(", "),
                 p,
             ));
         }
         if r && open.kits.contains("plots") {
-            body = body.child(look::settings_detail(
-                "Quarto is installed separately. You can get it from quarto.org.",
-                p,
-            ));
+            body = body.child(look::settings_detail(QUARTO_NOTE, p));
         }
         body.child(
             h_flex()
@@ -1866,20 +2450,181 @@ impl AppWindow {
 
 #[cfg(test)]
 mod tests {
-    use sandhill_proto::{EnvCard, InstallTarget, InstallTool, PackageUpdate};
+    use sandhill_proto::{
+        EnvCard, EnvKitPackage, InstallTarget, InstallTool, PackageUpdate, QuickPackage,
+        QuickPackageSource, QuickReadiness, QuickTool, RUpgrade, UndoInfo,
+    };
 
-    use super::update_changes;
+    use super::{
+        CardFix, EXPLORE_TABLE, card_status, card_title, ready_packages, ready_tasks, undo_label,
+        update_changes,
+    };
 
     fn environment(language: &str) -> EnvCard {
         serde_json::from_value(serde_json::json!({
             "id": "test", "language": language, "name": "Test",
             "kind": "conda", "program": "/test/bin/runtime", "folder": "/test",
-            "status": "Ready", "tools": [
+            "status": "Ready", "kernel": "test", "tools": [
                 {"tool": "conda", "path": "/test/bin/conda"},
                 {"tool": "pip", "path": "/test/bin/python"}
             ]
         }))
         .unwrap()
+    }
+
+    fn readiness(card: &EnvCard) -> QuickReadiness {
+        serde_json::from_value(serde_json::json!({
+            "r": (card.language == "r").then(|| serde_json::json!({
+                "path": card.program, "version": "4.6.2", "new_enough": true,
+            })),
+            "packages": [],
+        }))
+        .unwrap()
+    }
+
+    fn explore_package(name: &str, tool: QuickTool, installed: bool) -> QuickPackage {
+        QuickPackage {
+            name: name.into(),
+            tool,
+            source: QuickPackageSource::Cran,
+            version: installed.then(|| "1".into()),
+            library: installed.then(|| "/test/library".into()),
+            by_sandhill: false,
+        }
+    }
+
+    #[test]
+    fn a_ready_card_has_no_fix_button() {
+        let mut r = environment("r");
+        let found = readiness(&r);
+        r.kits = ["bulk", "singlecell-r", "plots", "pathways"]
+            .map(String::from)
+            .to_vec();
+        assert_eq!(
+            card_status(&r, &found),
+            ("Ready for Explore a Table and 4 kits".into(), None)
+        );
+        let python = environment("python");
+        assert_eq!(
+            card_status(&python, &readiness(&python)),
+            ("Ready for notebooks".into(), None)
+        );
+    }
+
+    #[test]
+    fn each_card_problem_has_one_fix() {
+        let mut r = environment("r");
+        let mut found = readiness(&r);
+        found
+            .packages
+            .push(explore_package("ggplot2", QuickTool::Plot, false));
+        assert_eq!(
+            card_status(&r, &found),
+            (
+                "1 package missing for Explore a Table".into(),
+                Some(CardFix::ExplorePackages)
+            )
+        );
+        assert_eq!(CardFix::ExplorePackages.label(), "Install…");
+        r.needs_repair.push("ggplot2".into());
+        assert_eq!(card_status(&r, &found).1, Some(CardFix::Repair));
+        assert_eq!(CardFix::Repair.label(), "Repair…");
+        r.needs_repair.clear();
+        r.upgraded_from = Some(RUpgrade {
+            version: "4.5".into(),
+            libraries: Vec::new(),
+            packages: 1,
+        });
+        assert_eq!(card_status(&r, &found).1, Some(CardFix::Reinstall));
+        assert_eq!(CardFix::Reinstall.label(), "Reinstall Packages…");
+        r.upgraded_from = None;
+        found.packages[0].version = Some("1".into());
+        r.kernel = None;
+        assert_eq!(card_status(&r, &found).1, Some(CardFix::Irkernel));
+        assert_eq!(CardFix::Irkernel.label(), "Install IRkernel…");
+        found.r.as_mut().unwrap().new_enough = false;
+        assert_eq!(card_status(&r, &found).1, Some(CardFix::NewR));
+        let mut python = environment("python");
+        python.kernel = None;
+        assert_eq!(
+            card_status(&python, &readiness(&python)).1,
+            Some(CardFix::Ipykernel)
+        );
+        assert_eq!(CardFix::Ipykernel.label(), "Add ipykernel…");
+    }
+
+    #[test]
+    fn ready_for_joins_explore_and_kits_and_only_ticks_complete_rows() {
+        let mut r = environment("r");
+        let mut found = readiness(&r);
+        r.kits = vec!["bulk".into(), "pathways".into()];
+        r.kit_packages.push(EnvKitPackage {
+            name: "DESeq2".into(),
+            installed: true,
+            version: Some("1".into()),
+            library: None,
+        });
+        found.packages.extend([
+            explore_package("DESeq2", QuickTool::Differential, true),
+            explore_package("ggplot2", QuickTool::Plot, true),
+            explore_package("tibble", QuickTool::Enrichment, false),
+        ]);
+        assert_eq!(
+            ready_tasks(&r, &found).collect::<Vec<_>>(),
+            [
+                (EXPLORE_TABLE, "Explore a Table", true),
+                ("bulk", "Bulk RNA-seq", true),
+                ("singlecell-r", "Single-cell in R", false),
+                ("plots", "Plots and reports", false),
+                ("pathways", "Pathways and gene sets", false),
+            ]
+        );
+        assert_eq!(
+            ready_packages(&r, &found, "bulk")
+                .iter()
+                .filter(|pkg| pkg.name == "DESeq2")
+                .count(),
+            1
+        );
+        let pathways = ready_packages(&r, &found, "pathways");
+        assert!(
+            pathways
+                .iter()
+                .any(|pkg| pkg.name == "tibble" && pkg.installed() == Some(false))
+        );
+        found.packages[2].version = Some("1".into());
+        assert!(ready_tasks(&r, &found).any(|(id, _, ready)| id == "pathways" && ready));
+    }
+
+    #[test]
+    fn python_titles_distinguish_the_environment_even_with_the_same_short_name() {
+        let python = |folder: &str, name: &str| EnvCard {
+            id: format!("python:{folder}"),
+            name: format!("Python 3.12 ({name})"),
+            folder: folder.into(),
+            ..environment("python")
+        };
+        let cards = [
+            python("/envs/omicverse", "omicverse"),
+            python("/envs/scanpy", "scanpy"),
+        ];
+        assert_eq!(card_title(&cards[0], &cards), "Python 3.12 · omicverse");
+        assert_eq!(card_title(&cards[1], &cards), "Python 3.12 · scanpy");
+        let cards = [python("/one/.venv", ".venv"), python("/two/.venv", ".venv")];
+        assert_ne!(card_title(&cards[0], &cards), card_title(&cards[1], &cards));
+    }
+
+    #[test]
+    fn more_includes_undo_only_when_there_is_a_change() {
+        assert_eq!(undo_label(None), None);
+        let undo = UndoInfo {
+            what: "Install GSVA".into(),
+            date: "2026-11-22".into(),
+        };
+        assert_eq!(
+            undo_label(Some(&undo)).as_deref(),
+            Some("Undo Install GSVA (2026-11-22)")
+        );
     }
 
     fn update(name: &str, library: &str, source: &str) -> PackageUpdate {

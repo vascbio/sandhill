@@ -60,6 +60,7 @@ pub(super) struct State {
     flow: Option<Flow>,
     generation: u64,
     pub(super) switching: bool,
+    show_choices: bool,
     switch_error: Option<String>,
 }
 
@@ -304,14 +305,19 @@ impl AppWindow {
         .detach();
     }
 
-    pub(super) fn quick_begin_own_kits(&mut self, python: bool, cx: &mut Context<Self>) {
-        self.quick_begin_setup(Some(EnvMode::Own), Some(python), None, cx);
+    pub(super) fn quick_begin_own_kits(
+        &mut self,
+        python: bool,
+        kit: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        self.quick_begin_setup(Some(EnvMode::Own), Some((python, kit)), None, cx);
     }
 
     fn quick_begin_setup(
         &mut self,
         mode: Option<EnvMode>,
-        adding_for_python: Option<bool>,
+        adding: Option<(bool, Option<&'static str>)>,
         back_to: Option<Page>,
         cx: &mut Context<Self>,
     ) {
@@ -328,19 +334,25 @@ impl AppWindow {
         let Some(Ok(found)) = &q.readiness else {
             return;
         };
-        let (setup, step) = if let Some(python) = adding_for_python {
+        let (setup, step) = if let Some((python, kit)) = adding {
             let Some(own) = &found.own else { return };
+            let mut kits: Vec<_> = own
+                .kits
+                .iter()
+                .filter(|id| KITS.iter().any(|kit| kit.id == id.as_str()))
+                .cloned()
+                .collect();
+            if let Some(kit) = kit
+                && !kits.iter().any(|id| id == kit)
+            {
+                kits.push(kit.into());
+            }
             (
                 OwnSetup {
                     folder: own.folder.clone(),
                     r: !python,
                     python,
-                    kits: own
-                        .kits
-                        .iter()
-                        .filter(|id| KITS.iter().any(|kit| kit.id == id.as_str()))
-                        .cloned()
-                        .collect(),
+                    kits,
                     copy_from: Vec::new(),
                 },
                 Step::Kits,
@@ -370,7 +382,7 @@ impl AppWindow {
             mode,
             setup,
             back_to,
-            adding: adding_for_python.is_some(),
+            adding: adding.is_some(),
             plan: None,
             details: false,
             copy: false,
@@ -746,49 +758,92 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let state = &self.start.quick.environment;
-        let mut rows =
-            vec![look::settings_row("Sandhill's R and Python come from", None).into_any_element()];
-        rows.push(
-            h_flex()
-                .flex_wrap()
-                .gap(px(look::GAP_6))
-                .px(px(look::PANE_PAD_X))
-                .py(px(look::PANE_PAD_Y))
-                .children([EnvMode::Existing, EnvMode::Own].into_iter().map(|mode| {
-                    Button::new(mode_label(mode))
-                        .small()
-                        .label(mode_label(mode))
-                        .when(found.prefs.mode == Some(mode), |b| b.primary())
-                        .disabled(busy || state.switching || found.prefs.mode == Some(mode))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| {
-                                this.quick_change_mode(mode, None, cx)
-                            }),
-                        )
-                }))
-                .into_any_element(),
-        );
-        if found.prefs.mode.is_none() {
-            rows.push(
-                look::settings_row(
-                    "Set up R and Python",
-                    Some(look::settings_detail(
-                        "Choose where they come from and which kits to install.",
-                        p,
-                    )),
-                )
-                .child(
-                    Button::new("ready-start-setup")
-                        .small()
-                        .label("Set Up…")
-                        .disabled(busy || state.switching)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.quick_begin_setup(None, None, None, cx)
-                        })),
-                )
-                .into_any_element(),
+        let Some(mode) = found.prefs.mode else {
+            return look::settings_box(
+                vec![
+                    look::settings_row(
+                        "Set up R and Python",
+                        Some(look::settings_detail(
+                            "Choose where they come from and which kits to install.",
+                            p,
+                        )),
+                    )
+                    .child(
+                        Button::new("ready-start-setup")
+                            .small()
+                            .label("Set Up…")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.quick_begin_setup(None, None, None, cx)
+                            })),
+                    )
+                    .into_any_element(),
+                ],
+                p,
             );
-        }
+        };
+        let using = match mode {
+            EnvMode::Existing => format!("Using R and Python on {}", self.quick_place()),
+            EnvMode::Own => "Using Sandhill's own R and Python".into(),
+        };
+        v_flex()
+            .gap(px(look::GAP_6))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_6))
+                    .child(look::settings_detail(format!("{using} ·"), p))
+                    .child(
+                        Button::new("ready-change-mode")
+                            .small()
+                            .ghost()
+                            .label(if state.show_choices {
+                                "Close"
+                            } else {
+                                "Change…"
+                            })
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let state = &mut this.start.quick.environment;
+                                state.show_choices = !state.show_choices;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .when(state.show_choices, |body| {
+                body.child(self.quick_mode_choices(found, busy, "ready-mode", p, cx))
+            })
+    }
+
+    pub(super) fn quick_mode_choices(
+        &self,
+        found: &QuickReadiness,
+        busy: bool,
+        id: &'static str,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let state = &self.start.quick.environment;
+        let mut rows =
+            vec![
+                look::settings_row("Sandhill's R and Python come from", None).into_any_element(),
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_6))
+                    .px(px(look::PANE_PAD_X))
+                    .py(px(look::PANE_PAD_Y))
+                    .children([EnvMode::Existing, EnvMode::Own].into_iter().map(|mode| {
+                        let selected = found.prefs.mode == Some(mode);
+                        Button::new(mode_label(mode))
+                            .small()
+                            .label(mode_label(mode))
+                            .when(selected, |b| b.primary())
+                            .disabled(busy || selected)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.quick_change_mode(mode, None, cx)
+                            }))
+                    }))
+                    .into_any_element(),
+            ];
         if found.prefs.mode == Some(EnvMode::Own)
             && let Some(lock) = found.own.as_ref().and_then(|own| own.lock.as_ref())
         {
@@ -803,7 +858,7 @@ impl AppWindow {
                 .into_any_element(),
             );
         }
-        look::settings_box(rows, p)
+        look::settings_box(rows, p).id(id)
     }
 
     pub(super) fn quick_setup_page(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {

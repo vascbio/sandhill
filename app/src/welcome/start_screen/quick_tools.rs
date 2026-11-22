@@ -8,8 +8,8 @@ use sandhill_link::LOCAL;
 use sandhill_proto::{
     EnvAction, EnvActionPlan, FailureFix, InstallPrefs, InstallTool, InstalledKey,
     InterruptedInstall, NewRuntime, PYTHON_ENV_NAME, PYTHON_SETS, PYTHON_VERSIONS, PackageAction,
-    PackageChange, PackagePlan, QuickInstalled, QuickInstalling, QuickPackageSource,
-    QuickReadiness, QuickTool, RuntimePlan, python_env_name_ok,
+    PackageChange, PackagePlan, QuickCondaEnv, QuickInstalled, QuickInstalling, QuickReadiness,
+    QuickTool, RuntimePlan, python_env_name_ok,
 };
 
 use crate::install_confirm::{self as review, Choice, Job, Review};
@@ -28,14 +28,7 @@ const NODE: &str = "https://nodejs.org/";
 
 #[derive(Clone, PartialEq, Eq)]
 enum PackageRow {
-    Plots,
-    ChangedGenes,
-    Symbols(String),
-    Enrichment,
-    /// One package of the other enrichment choices.
-    MoreEnrichment(String),
-    SingleCell,
-    MoreSingleCell(String),
+    ReadyFor(&'static str),
     Card,
     Retry(Section),
 }
@@ -147,6 +140,7 @@ pub(crate) struct QuickPage {
     setting_prefs: bool,
     prefs_error: Option<String>,
     selected: HashSet<InstalledKey>,
+    record_open: bool,
     confirm: Option<Confirm>,
     environment: environment::State,
     cards: cards::State,
@@ -225,6 +219,7 @@ impl QuickPage {
         self.clear_review();
         self.prefs_error = None;
         self.selected.clear();
+        self.record_open = false;
         self.waiting.clear();
         self.python_form = None;
         self.show_locked = false;
@@ -390,96 +385,6 @@ impl AppWindow {
             .ok();
         })
         .detach();
-    }
-
-    fn quick_plan_packages(&mut self, row: PackageRow, cx: &mut Context<Self>) {
-        let Some(Ok(found)) = &self.start.quick.readiness else {
-            return;
-        };
-        let (target, libraries) = if found.prefs.mode == Some(sandhill_proto::EnvMode::Own) {
-            let Some(r) = found.own.as_ref().and_then(|own| own.r.as_ref()) else {
-                return;
-            };
-            (environment::own_r_target(r), Vec::new())
-        } else {
-            let Some(r) = &found.r else { return };
-            let libraries: Vec<_> = r
-                .libraries
-                .iter()
-                .filter(|l| l.writable)
-                .map(|l| l.path.clone())
-                .collect();
-            (
-                review::r_target(r.path.clone(), &libraries, &found.prefs),
-                libraries,
-            )
-        };
-        let (tool, reason) = match &row {
-            PackageRow::Plots => (
-                QuickTool::Plot,
-                "Explore a Table needs it to make plots".to_string(),
-            ),
-            PackageRow::ChangedGenes => (
-                QuickTool::Differential,
-                "Find Changed Genes needs it".into(),
-            ),
-            PackageRow::Symbols(name) => (
-                QuickTool::Symbols,
-                if name == "org.Hs.eg.db" {
-                    "Gene symbols for human genes"
-                } else {
-                    "Gene symbols for mouse genes"
-                }
-                .into(),
-            ),
-            PackageRow::Enrichment => (
-                QuickTool::Enrichment,
-                "Find Enriched Pathways needs it".into(),
-            ),
-            PackageRow::MoreEnrichment(name) => (
-                QuickTool::MoreEnrichment,
-                format!("Find Enriched Pathways {}", more_enrichment_purpose(name)),
-            ),
-            PackageRow::SingleCell => {
-                (QuickTool::SingleCell, "Single-cell analyses need it".into())
-            }
-            PackageRow::MoreSingleCell(name) => (
-                QuickTool::MoreSingleCell,
-                format!(
-                    "Single-cell analyses use it {}",
-                    more_single_cell_purpose(name)
-                ),
-            ),
-            PackageRow::Card | PackageRow::Retry(_) => return,
-        };
-        let packages = found
-            .packages
-            .iter()
-            .filter(|p| {
-                p.version.is_none()
-                    && p.tool == tool
-                    && match &row {
-                        PackageRow::Symbols(name) => p.name == *name || p.name == "AnnotationDbi",
-                        PackageRow::MoreEnrichment(name) => p.name == *name,
-                        PackageRow::MoreSingleCell(name) => p.name == *name,
-                        _ => true,
-                    }
-            })
-            .map(|p| p.name.clone())
-            .collect::<Vec<_>>();
-        if packages.is_empty() || self.start.quick.busy() {
-            return;
-        }
-        let mut change = PackageChange {
-            action: PackageAction::Install,
-            target,
-            packages,
-            tool: None,
-            reason,
-        };
-        let automatic = review::automatic_tool(&change, &found.prefs);
-        change.tool = automatic;
-        self.quick_request_packages(row, libraries, vec![change], automatic, cx);
     }
 
     fn quick_request_packages(
@@ -1043,6 +948,7 @@ impl AppWindow {
                 .is_some_and(Result::is_ok)
         {
             self.start.show_install_record = false;
+            self.start.quick.record_open = true;
             self.start.record_anchor.scroll_to(window, cx);
         }
         v_flex()
@@ -1050,7 +956,7 @@ impl AppWindow {
             .gap(px(look::GAP_12))
             .child(page_title(
                 "R and Python",
-                "See what is installed, add packages and check that your environments work.",
+                "Check that R and Python are ready for your analyses.",
                 &p,
             ))
             .children(self.quick_devices(cx))
@@ -1308,8 +1214,6 @@ impl AppWindow {
         };
         let busy = q.busy() || q.checking || q.setting_prefs || q.environment.switching;
         let own = readiness.prefs.mode == Some(sandhill_proto::EnvMode::Own);
-        let mut record = self.quick_record_rows(readiness, busy, p, cx);
-        record.extend(self.quick_install_in(Section::Record, p, cx));
         let progress = self.quick_install_in(Section::Environment, p, cx);
         let copy_report = readiness
             .own
@@ -1319,7 +1223,6 @@ impl AppWindow {
             .gap(px(look::GAP_6))
             .children(self.quick_interrupted(readiness, busy, p, cx))
             .child(self.quick_mode_card(readiness, busy, p, cx))
-            .child(self.quick_tools_box(readiness, p))
             .children(match copy_report {
                 Some((folder, report)) => {
                     Some(self.quick_copy_report(&folder.folder, report, busy, progress, p, cx))
@@ -1327,12 +1230,7 @@ impl AppWindow {
                 None => progress.map(|row| look::settings_box(vec![row], p)),
             })
             .child(self.quick_environment_cards(readiness, busy || q.cards.loading, own, p, cx))
-            .child(
-                heading("What Sandhill Installed", p)
-                    .id("quick-installed-heading")
-                    .anchor_scroll(Some(self.start.record_anchor.clone())),
-            )
-            .child(look::settings_box(record, p))
+            .child(self.quick_install_record(readiness, busy, p, cx))
             .child(self.quick_advanced(readiness, busy, p, cx))
             .into_any_element()
     }
@@ -1470,7 +1368,6 @@ impl AppWindow {
             ));
         }
         for env in &python.bare {
-            let asking = q.confirm == Some(Confirm::Ipykernel(env.prefix.clone()));
             let label = if env.python.is_empty() {
                 env.name.clone()
             } else {
@@ -1483,21 +1380,7 @@ impl AppWindow {
                     p,
                 )),
             );
-            rows.push(self.quick_confirm_row(
-                row,
-                asking,
-                &format!("ipykernel-{}", env.prefix),
-                "Add ipykernel…",
-                "Add",
-                env.command.clone(),
-                busy,
-                Confirm::Ipykernel(env.prefix.clone()),
-                Call::QuickAddIpykernel {
-                    prefix: env.prefix.clone(),
-                },
-                p,
-                cx,
-            ));
+            rows.push(self.quick_ipykernel_row(env, row, busy, p, cx));
         }
         let default_tool = if python.tool.is_some() {
             InstallTool::Conda
@@ -1829,41 +1712,6 @@ impl AppWindow {
         }
     }
 
-    fn quick_package_offer(
-        &self,
-        row: Div,
-        at: PackageRow,
-        label: &'static str,
-        busy: bool,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = match &at {
-            PackageRow::Plots => SharedString::from("quick-install-packages"),
-            PackageRow::ChangedGenes => "quick-install-differential".into(),
-            PackageRow::Symbols(name) => format!("quick-symbols-{name}").into(),
-            PackageRow::Enrichment => "quick-install-enrichment".into(),
-            PackageRow::MoreEnrichment(name) => format!("quick-more-enrichment-{name}").into(),
-            PackageRow::SingleCell => "quick-install-single-cell".into(),
-            PackageRow::MoreSingleCell(name) => format!("quick-more-single-cell-{name}").into(),
-            PackageRow::Card | PackageRow::Retry(_) => unreachable!(),
-        };
-        if let Some(panel) = self.quick_package_panel(&at, p, cx) {
-            v_flex().child(row).child(panel).into_any_element()
-        } else {
-            row.child(
-                Button::new(id)
-                    .small()
-                    .label(label)
-                    .disabled(busy)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.quick_plan_packages(at.clone(), cx)),
-                    ),
-            )
-            .into_any_element()
-        }
-    }
-
     fn quick_package_panel(
         &self,
         at: &PackageRow,
@@ -1888,73 +1736,80 @@ impl AppWindow {
         })
     }
 
-    /// A row whose action asks first: its button opens the question, which
-    /// shows the exact command, then Cancel and the action.
-    #[allow(clippy::too_many_arguments)]
-    fn quick_confirm_row(
+    fn quick_ask_ipykernel(&mut self, prefix: String, cx: &mut Context<Self>) {
+        self.start.quick.clear_review();
+        self.start.quick.python_form = None;
+        self.start.quick.confirm = Some(Confirm::Ipykernel(prefix));
+        cx.notify();
+    }
+
+    fn quick_ipykernel_row(
         &self,
+        env: &QuickCondaEnv,
         row: Div,
-        asking: bool,
-        id: &str,
-        ask_label: &'static str,
-        go_label: &'static str,
-        command: String,
         busy: bool,
-        confirm: Confirm,
-        call: Call,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        if !asking {
-            return row
-                .child(
-                    Button::new(SharedString::from(format!("{id}-ask")))
-                        .small()
-                        .label(ask_label)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.start.quick.clear_review();
-                            this.start.quick.python_form = None;
-                            this.start.quick.confirm = Some(confirm.clone());
-                            cx.notify();
-                        })),
-                )
-                .into_any_element();
+        if let Some(review) = self.quick_ipykernel_review(env, busy, p, cx) {
+            return v_flex().child(row).child(review).into_any_element();
         }
-        v_flex()
-            .child(
-                row.child(
-                    Button::new(SharedString::from(format!("{id}-cancel")))
-                        .small()
-                        .label("Cancel")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.start.quick.confirm = None;
-                            cx.notify();
-                        })),
+        let prefix = env.prefix.clone();
+        row.child(
+            Button::new(SharedString::from(format!("ipykernel-{}", env.prefix)))
+                .small()
+                .label("Add ipykernel…")
+                .disabled(busy)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.quick_ask_ipykernel(prefix.clone(), cx);
+                })),
+        )
+        .into_any_element()
+    }
+
+    fn quick_ipykernel_review(
+        &self,
+        env: &QuickCondaEnv,
+        busy: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !matches!(&self.start.quick.confirm, Some(Confirm::Ipykernel(prefix)) if prefix == &env.prefix)
+        {
+            return None;
+        }
+        let prefix = env.prefix.clone();
+        Some(
+            v_flex()
+                .child(
+                    look::settings_row("Add ipykernel?", None)
+                        .child(Self::quick_review_buttons(cx).0)
+                        .child(
+                            Button::new("ipykernel-go")
+                                .small()
+                                .primary()
+                                .label("Add")
+                                .disabled(busy)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.quick_start_card_job(
+                                        Call::QuickAddIpykernel {
+                                            prefix: prefix.clone(),
+                                        },
+                                        "Adding ipykernel".into(),
+                                        None,
+                                        cx,
+                                    );
+                                })),
+                        ),
                 )
                 .child(
-                    Button::new(SharedString::from(format!("{id}-go")))
-                        .small()
-                        .primary()
-                        .label(go_label)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.quick_start_card_job(
-                                call.clone(),
-                                "Adding ipykernel".into(),
-                                None,
-                                cx,
-                            );
-                        })),
-                ),
-            )
-            .child(
-                div()
-                    .px(px(look::PANE_PAD_X))
-                    .pb(px(look::PANE_PAD_Y))
-                    .child(review::command_block(&command, p)),
-            )
-            .into_any_element()
+                    div()
+                        .px(px(look::PANE_PAD_X))
+                        .pb(px(look::PANE_PAD_Y))
+                        .child(review::command_block(&env.command, p)),
+                )
+                .into_any_element(),
+        )
     }
 
     // Registering IRkernel uses the same offer and job as the kernel picker.
@@ -2051,290 +1906,6 @@ impl AppWindow {
             }));
         }
         body.into_any_element()
-    }
-
-    /// The packages: what is missing, with Install, then each package with
-    /// its version, its library, and whether Sandhill installed it.
-    fn quick_packages_row(
-        &self,
-        readiness: &QuickReadiness,
-        missing: &[&str],
-        busy: bool,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let detail = if missing.is_empty() {
-            "Every package for reading and plotting tables is installed.".to_string()
-        } else {
-            format!("Missing: {}.", missing.join(", "))
-        };
-        let head = look::settings_row("R packages", Some(look::settings_detail(detail, p)));
-        let head = if missing.is_empty() {
-            head.into_any_element()
-        } else {
-            self.quick_package_offer(
-                head,
-                PackageRow::Plots,
-                "Install Missing Packages…",
-                busy,
-                p,
-                cx,
-            )
-        };
-        let list = readiness.packages.iter().map(|pkg| {
-            let (state, color) = match &pkg.version {
-                None if pkg.tool == QuickTool::Plot => ("missing".to_string(), p.err),
-                None if pkg.tool == QuickTool::Symbols => (
-                    "not installed: for gene symbols, when you need them".to_string(),
-                    p.muted,
-                ),
-                None if pkg.tool == QuickTool::Differential => (
-                    "not installed: for finding changed genes, when you need them".to_string(),
-                    p.muted,
-                ),
-                None if pkg.tool == QuickTool::Enrichment => (
-                    "not installed: for finding enriched pathways, when you need them".to_string(),
-                    p.muted,
-                ),
-                None if pkg.tool == QuickTool::MoreEnrichment => (
-                    format!(
-                        "not installed: {}, when you need it",
-                        more_enrichment_purpose(&pkg.name)
-                    ),
-                    p.muted,
-                ),
-                None if pkg.tool == QuickTool::SingleCell => (
-                    "not installed: single-cell analyses need it".to_string(),
-                    p.muted,
-                ),
-                None if pkg.tool == QuickTool::MoreSingleCell => (
-                    format!("not installed: {}", more_single_cell_purpose(&pkg.name)),
-                    p.muted,
-                ),
-                None => ("not installed, needed later".to_string(), p.muted),
-                Some(_) if pkg.by_sandhill => ("installed by Sandhill".into(), p.muted),
-                Some(_) => ("yours".into(), p.muted),
-            };
-            let place = pkg
-                .library
-                .as_ref()
-                .map(|lib| format!(", in {lib}"))
-                .unwrap_or_default();
-            // PubOmixR isn't on CRAN or Bioconductor: say where it comes from.
-            let from = match &pkg.source {
-                QuickPackageSource::Github { repo } => format!(
-                    " · from GitHub ({})",
-                    repo.split_once('@').map_or(repo.as_str(), |(repo, _)| repo)
-                ),
-                QuickPackageSource::Cran | QuickPackageSource::Bioconductor => String::new(),
-            };
-            h_flex()
-                .gap(px(look::GAP_8))
-                .text_size(px(look::small()))
-                .child(div().flex_none().child(pkg.name.clone()))
-                .child(div().flex_1().min_w_0().truncate().text_color(color).child(
-                    match &pkg.version {
-                        Some(version) => format!("{version}: {state}{place}{from}"),
-                        None => format!("{state}{from}"),
-                    },
-                ))
-        });
-        // The organism packages are large: each installs on its own.
-        let symbols = readiness
-            .packages
-            .iter()
-            .filter(|pkg| pkg.tool == QuickTool::Symbols && pkg.version.is_none())
-            .filter(|pkg| pkg.name.starts_with("org."))
-            .map(|pkg| {
-                let organism = if pkg.name == "org.Hs.eg.db" {
-                    "human"
-                } else {
-                    "mouse"
-                };
-                let row = look::settings_row(
-                    format!("Gene symbols for {organism} genes"),
-                    Some(look::settings_detail(
-                        format!(
-                            "{} gives Explore a Table gene symbols, about 90 MB.",
-                            pkg.name
-                        ),
-                        p,
-                    )),
-                );
-                self.quick_package_offer(
-                    row,
-                    PackageRow::Symbols(pkg.name.clone()),
-                    "Install…",
-                    busy,
-                    p,
-                    cx,
-                )
-            })
-            .collect::<Vec<_>>();
-        // Each package of the other enrichment choices installs on its own.
-        let more_enrichment = readiness
-            .packages
-            .iter()
-            .filter(|pkg| pkg.tool == QuickTool::MoreEnrichment && pkg.version.is_none())
-            .map(|pkg| {
-                let row = look::settings_row(
-                    format!("{} {}", pkg.name, more_enrichment_purpose(&pkg.name)),
-                    Some(look::settings_detail(
-                        "Find Enriched Pathways needs it only for these choices.",
-                        p,
-                    )),
-                );
-                self.quick_package_offer(
-                    row,
-                    PackageRow::MoreEnrichment(pkg.name.clone()),
-                    "Install…",
-                    busy,
-                    p,
-                    cx,
-                )
-            })
-            .collect::<Vec<_>>();
-        let of_tool = |tool: QuickTool, missing: bool| -> Vec<&str> {
-            readiness
-                .packages
-                .iter()
-                .filter(|pkg| pkg.tool == tool && (!missing || pkg.version.is_none()))
-                .map(|pkg| pkg.name.as_str())
-                .collect()
-        };
-        let differential = of_tool(QuickTool::Differential, true);
-        let enrichment = of_tool(QuickTool::Enrichment, true);
-        let single_cell = of_tool(QuickTool::SingleCell, true);
-        v_flex()
-            .child(head)
-            .child(
-                v_flex()
-                    .px(px(look::PANE_PAD_X))
-                    .pb(px(look::PANE_PAD_Y))
-                    .gap(px(look::GAP_2))
-                    .children(list),
-            )
-            .children(symbols)
-            .child({
-                let detail = if differential.is_empty() {
-                    "DESeq2, edgeR, limma, apeglm, sva and RUVSeq are installed.".to_string()
-                } else {
-                    format!(
-                        "Missing: {}. Install these when you want to compare raw counts.",
-                        differential.join(", ")
-                    )
-                };
-                let row = look::settings_row(
-                    "For finding changed genes",
-                    Some(look::settings_detail(detail, p)),
-                );
-                if differential.is_empty() {
-                    row.into_any_element()
-                } else {
-                    self.quick_package_offer(
-                        row,
-                        PackageRow::ChangedGenes,
-                        "Install Missing Packages…",
-                        busy,
-                        p,
-                        cx,
-                    )
-                }
-            })
-            .child({
-                let detail = if enrichment.is_empty() {
-                    let all = of_tool(QuickTool::Enrichment, false);
-                    match all.as_slice() {
-                        [rest @ .., last] if !rest.is_empty() => {
-                            format!("{} and {last} are installed.", rest.join(", "))
-                        }
-                        _ => format!("{} is installed.", all.join("")),
-                    }
-                } else {
-                    format!(
-                        "Missing: {}. Install these when you want to find enriched pathways.",
-                        enrichment.join(", ")
-                    )
-                };
-                let row = look::settings_row(
-                    "For finding enriched pathways",
-                    Some(look::settings_detail(detail, p)),
-                );
-                if enrichment.is_empty() {
-                    row.into_any_element()
-                } else {
-                    self.quick_package_offer(
-                        row,
-                        PackageRow::Enrichment,
-                        "Install Missing Packages…",
-                        busy,
-                        p,
-                        cx,
-                    )
-                }
-            })
-            .children(more_enrichment)
-            .child({
-                let detail = if single_cell.is_empty() {
-                    format!(
-                        "Installed: {}.",
-                        of_tool(QuickTool::SingleCell, false).join(", ")
-                    )
-                } else {
-                    format!(
-                        "Single-cell analyses need it. Missing: {}.",
-                        single_cell.join(", ")
-                    )
-                };
-                let row = look::settings_row(
-                    "For single-cell RNA-seq",
-                    Some(look::settings_detail(detail, p)),
-                );
-                if single_cell.is_empty() {
-                    row.into_any_element()
-                } else {
-                    self.quick_package_offer(
-                        row,
-                        PackageRow::SingleCell,
-                        "Install Missing Packages…",
-                        busy,
-                        p,
-                        cx,
-                    )
-                }
-            })
-            .children(
-                readiness
-                    .packages
-                    .iter()
-                    .filter(|pkg| pkg.tool == QuickTool::MoreSingleCell)
-                    .map(|pkg| {
-                        let row = look::settings_row(
-                            format!("{} {}", pkg.name, more_single_cell_purpose(&pkg.name)),
-                            Some(look::settings_detail(
-                                if pkg.version.is_some() {
-                                    "Installed."
-                                } else {
-                                    "Install it only when you need it."
-                                },
-                                p,
-                            )),
-                        );
-                        if pkg.version.is_some() {
-                            row.into_any_element()
-                        } else {
-                            self.quick_package_offer(
-                                row,
-                                PackageRow::MoreSingleCell(pkg.name.clone()),
-                                "Install…",
-                                busy,
-                                p,
-                                cx,
-                            )
-                        }
-                    }),
-            )
-            .into_any_element()
     }
 
     fn quick_install_fix(&mut self, fix: FailureFix, window: &mut Window, cx: &mut Context<Self>) {
@@ -2581,6 +2152,38 @@ impl AppWindow {
                     .child(review::command_block(&agent.install, p)),
             )
             .into_any_element()
+    }
+
+    fn quick_install_record(
+        &self,
+        readiness: &QuickReadiness,
+        busy: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let open = self.start.quick.record_open;
+        let head = look::settings_row(record_title(readiness.installed.len()), None)
+            .id("quick-installed-heading")
+            .cursor_pointer()
+            .hover(|row| row.bg(p.ink(look::ROW_HOVER)))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.start.quick.record_open = !this.start.quick.record_open;
+                if !this.start.quick.record_open
+                    && this.start.quick.confirm == Some(Confirm::Remove)
+                {
+                    this.start.quick.confirm = None;
+                }
+                cx.notify();
+            }))
+            .child(disclosure_icon(open, p));
+        let mut rows = vec![head.into_any_element()];
+        if open {
+            rows.extend(self.quick_record_rows(readiness, busy, p, cx));
+            rows.extend(self.quick_install_in(Section::Record, p, cx));
+        }
+        look::settings_box(rows, p)
+            .id("quick-installed")
+            .anchor_scroll(Some(self.start.record_anchor.clone()))
     }
 
     fn quick_record_rows(
@@ -3034,6 +2637,24 @@ fn installed_group(item: &QuickInstalled) -> &'static str {
     }
 }
 
+fn record_title(count: usize) -> String {
+    match count {
+        0 => "What Sandhill installed · nothing yet".into(),
+        1 => "What Sandhill installed · 1 item".into(),
+        _ => format!("What Sandhill installed · {count} items"),
+    }
+}
+
+fn disclosure_icon(open: bool, p: &Palette) -> impl IntoElement {
+    icon(if open {
+        "chevron.down"
+    } else {
+        "chevron.right"
+    })
+    .size(px(look::ICON))
+    .text_color(p.muted)
+}
+
 fn check_again(cx: &mut Context<AppWindow>) -> Button {
     Button::new("quick-check")
         .small()
@@ -3062,9 +2683,14 @@ fn section_title(title: &'static str, p: &Palette) -> Div {
         .child(title)
 }
 
-fn heading(title: &'static str, p: &Palette) -> Div {
-    div()
-        .pt(px(look::GAP_12))
-        .px(px(look::PANE_PAD_X))
-        .child(section_title(title, p))
+#[cfg(test)]
+mod tests {
+    use super::record_title;
+
+    #[test]
+    fn closed_record_title_shows_the_count() {
+        assert_eq!(record_title(0), "What Sandhill installed · nothing yet");
+        assert_eq!(record_title(1), "What Sandhill installed · 1 item");
+        assert_eq!(record_title(12), "What Sandhill installed · 12 items");
+    }
 }

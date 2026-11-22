@@ -1,7 +1,5 @@
-//! R and Python → Advanced, collapsed at the bottom of the page: where
-//! packages are downloaded from and the system's proxy, the suggested tool
-//! for each language, each R's Bioconductor release, and Install Without
-//! Asking. A beginner never needs it: the suggested choice is always picked.
+//! R and Python → Advanced: the runtime choice, install tools and sources,
+//! the suggested tool, Bioconductor releases, and Install Without Asking.
 
 use sandhill_proto::{SourceInfo, SourcePrefs};
 
@@ -216,6 +214,8 @@ impl AppWindow {
         }
         let busy = busy || self.start.quick.setting_prefs;
         section
+            .child(self.quick_mode_choices(found, busy, "advanced-mode", p, cx))
+            .child(self.quick_tools_box(found, p))
             .child(look::settings_box(self.quick_source_rows(busy, p, cx), p))
             .child(look::settings_box(
                 self.quick_tool_rows(found, busy, p, cx),

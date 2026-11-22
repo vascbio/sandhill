@@ -570,6 +570,18 @@ pub struct EnvCheck {
     pub problems: Vec<EnvProblem>,
 }
 
+/// Installed status of a package belonging to an environment's kits.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnvKitPackage {
+    /// R package name or Python distribution name (as on PyPI).
+    pub name: String,
+    pub installed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub library: Option<String>,
+}
+
 /// One R or Python on this computer, as the R and Python page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnvCard {
@@ -598,6 +610,9 @@ pub struct EnvCard {
     /// The kits whose packages are all there.
     #[serde(default)]
     pub kits: Vec<String>,
+    /// The packages of this language's kits, including missing ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kit_packages: Vec<EnvKitPackage>,
     /// R packages built for another R version.
     #[serde(default)]
     pub needs_repair: Vec<String>,
