@@ -150,6 +150,9 @@ pub(crate) struct Start {
     /// A project's icon being chosen: host and folder.
     choosing_icon: Option<(String, String)>,
     project_menu: Option<ProjectMenu>,
+    /// A project folder being deleted, asked in its row first: host and
+    /// folder (Juanjose, 2026-11-21).
+    deleting_project: Option<(String, String)>,
     problem: Option<String>,
     opening: bool,
     /// Manage → Trusted Folders is shown: each connected device's list, or
@@ -233,6 +236,7 @@ impl Start {
             rename_input,
             choosing_icon: None,
             project_menu: None,
+            deleting_project: None,
             problem: None,
             opening: false,
             trusted: HashMap::new(),

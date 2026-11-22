@@ -38,7 +38,7 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@83d4c44439b1a133749880e95ab336423e5c5ba4";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@58e2355bf9b8a59faa629ce502c433169997f5e0";
 
 /// The packages Quick Tools uses: `(name, where from, what for)`.
 /// The organism packages for gene symbols are large and installed only
@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(
             pubomixr.source,
             QuickPackageSource::Github {
-                repo: "vascbio/PubOmixR@83d4c44439b1a133749880e95ab336423e5c5ba4".into()
+                repo: "vascbio/PubOmixR@58e2355bf9b8a59faa629ce502c433169997f5e0".into()
             }
         );
         for (name, source, tool) in [

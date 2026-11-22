@@ -91,6 +91,9 @@ pub fn copy_path(from: &str, to: &str) -> Result<FileWritten> {
 pub fn delete_path(path: &str, trash: bool) -> Result<Deleted> {
     let path = resolve(path)?;
     fs::symlink_metadata(&path).with_context(|| format!("cannot find {}", path.display()))?;
+    if let Some(home) = std::env::var_os("HOME") {
+        refuse_home(&path, Path::new(&home))?;
+    }
     let trashed_to = if trash {
         Some(Trash::here()?.put(&path)?.to_string_lossy().into_owned())
     } else {
@@ -101,6 +104,19 @@ pub fn delete_path(path: &str, trash: bool) -> Result<Deleted> {
         path: path.to_string_lossy().into_owned(),
         trashed_to,
     })
+}
+
+/// The home folder and every folder holding it are never deleted, whatever
+/// asks: a project or file row pointing there would take everything.
+fn refuse_home(path: &Path, home: &Path) -> Result<()> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    if real(home).starts_with(real(path)) {
+        bail!(
+            "{} holds the home folder, so Sandhill won't delete it.",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 pub fn read_bytes(path: &str, offset: u64, limit: Option<u64>) -> Result<FileBytes> {
@@ -527,5 +543,21 @@ mod tests {
 
         let mut budget = SizeBudget::default();
         assert_eq!(dir_size(&data, &mut budget), 16);
+    }
+
+    #[test]
+    fn the_home_folder_and_the_folders_holding_it_are_never_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("users/juanjose");
+        let project = home.join("projects/gbm");
+        fs::create_dir_all(&project).unwrap();
+        assert!(refuse_home(&home, &home).is_err());
+        assert!(refuse_home(&dir.path().join("users"), &home).is_err());
+        assert!(refuse_home(Path::new("/"), &home).is_err());
+        assert!(refuse_home(&project, &home).is_ok());
+        // The same folder through a link is still the home folder.
+        let link = dir.path().join("home-link");
+        std::os::unix::fs::symlink(&home, &link).unwrap();
+        assert!(refuse_home(&link, &home).is_err());
     }
 }

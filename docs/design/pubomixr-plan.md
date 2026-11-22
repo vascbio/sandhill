@@ -131,14 +131,19 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
 ## Asked of PubOmixR (Juanjose)
 1. A `universe` argument for over-representation, used by every backend
    (`enrichGO`, `enricher`, and `custom_bg` for `gost`). Agreed
-   2026-11-21 and added the same day (PubOmixR 83d4c44, now the pinned
-   commit), with the genes tested as its default. In the same commit:
-   GSEA plots colour by the run's cutoff, term names keep their capitals
-   ("Type I interferon"), and the author name gives "Juanjose".
+   2026-11-21 and added the same day (PubOmixR 83d4c44), with the genes
+   tested as its default. In the same commit: GSEA plots colour by the
+   run's cutoff, term names keep their capitals ("Type I interferon"),
+   and the author name gives "Juanjose".
 2. One rule for "changed" (Juanjose, 2026-11-21): adjusted p below the
    cutoff and |log2 fold change| greater than the threshold, as PubOmixR
    already does. Sandhill changes from "at least" to "greater than"
    everywhere it counts or colours changed genes.
+3. The volcano says which group is higher over each half ("Higher in
+   GBM", "Higher in control"), as the enrichment dot plot titles its
+   panels, and its axis is plain "log2 fold change" (Juanjose, 2026-11-21):
+   `vizVolcano()`'s `title_up` and `title_down`, PubOmixR 58e2355, now
+   the pinned commit.
 
 ## What could make this wrong
 - Downloads need internet the first time a database is used; offline, the

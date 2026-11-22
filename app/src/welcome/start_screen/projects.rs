@@ -58,6 +58,130 @@ impl AppWindow {
         .detach();
     }
 
+    /// Whether `path` is the device's home folder or holds it: never offered
+    /// for deleting (the daemon refuses it too).
+    fn holds_home(&self, host: &str, path: &str) -> bool {
+        self.start
+            .machines
+            .get(host)
+            .and_then(|m| m.home.as_deref())
+            .is_none_or(|home| std::path::Path::new(home).starts_with(path))
+    }
+
+    /// Deletes a project's folder after the user said so in its row: an
+    /// open one is closed first (asking about unsaved files and kernels as
+    /// closing does), then the folder goes to the device's Trash and the
+    /// project leaves the list.
+    fn delete_project(
+        &mut self,
+        host: String,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start.deleting_project = None;
+        let open = self
+            .projects_in_main(cx)
+            .into_iter()
+            .find(|(_, h, p)| *h == host && *p == path)
+            .map(|(id, ..)| id);
+        match open {
+            Some(id) => {
+                let delete = Box::new(move |cx: &mut App| {
+                    crate::shell::app_window::with_welcome(cx, move |welcome, _, cx| {
+                        welcome.trash_project(host, path, cx)
+                    });
+                });
+                self.ask_close_tab_then(id, Some(delete), window, cx);
+            }
+            None => self.trash_project(host, path, cx),
+        }
+        cx.notify();
+    }
+
+    fn trash_project(&mut self, host: String, path: String, cx: &mut Context<Self>) {
+        let Some(daemon) = self.machine_daemon(&host) else {
+            return;
+        };
+        let deleted = daemon.call::<sandhill_proto::Deleted>(Call::DeletePath {
+            path: path.clone(),
+            trash: true,
+        });
+        cx.spawn(async move |this, cx| {
+            let deleted = deleted.await;
+            this.update(cx, |this, cx| {
+                match deleted {
+                    Ok(_) => {
+                        if host == sandhill_link::LOCAL {
+                            crate::prefs::forget_quick_session(&path);
+                        }
+                        this.forget_project(host, path, cx);
+                    }
+                    Err(err) => this.start.problem = Some(format!("Deleting didn't work: {err:#}")),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Under a project's row while deleting it: "Delete gbm?" with Cancel
+    /// before the red Delete (the rule for one item, AGENTS.md).
+    fn delete_confirm(&self, host: &str, path: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.start.deleting_project.as_ref() != Some(&(host.to_string(), path.to_string())) {
+            return None;
+        }
+        let p = welcome_palette(cx);
+        let name = crate::panes::files::base_name(path).to_string();
+        let detail = if host == sandhill_link::LOCAL {
+            "It goes to the Trash, with everything in it.".to_string()
+        } else {
+            format!(
+                "It goes to the Trash on {}, with everything in it.",
+                host_label(host)
+            )
+        };
+        let (host, path) = (host.to_string(), path.to_string());
+        Some(
+            h_flex()
+                .px(px(look::PANE_PAD_X))
+                .pb(px(look::PANE_PAD_Y))
+                .gap(px(look::GAP_8))
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .child(format!("Delete {name}?"))
+                        .child(
+                            div()
+                                .text_size(px(look::small()))
+                                .text_color(p.muted)
+                                .child(detail),
+                        ),
+                )
+                .child(
+                    Button::new("project-delete-cancel")
+                        .small()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start.deleting_project = None;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Button::new("project-delete")
+                        .small()
+                        .danger()
+                        .label("Delete")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.delete_project(host.clone(), path.clone(), window, cx)
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn set_project_pin(
         &mut self,
         host: &str,
@@ -229,8 +353,10 @@ impl AppWindow {
         let close_open = menu.open;
         let (stop_host, stop_path) = (menu.host.clone(), menu.path.clone());
         let (forget_host, forget_path) = (menu.host.clone(), menu.path.clone());
+        let (delete_host, delete_path) = (menu.host.clone(), menu.path.clone());
         // A project with kernels running stays under Running until they stop.
         let can_forget = kernels.is_empty();
+        let can_delete = can_forget && !self.holds_home(&menu.host, &menu.path);
         let body = crate::agents::composer_view::popup(&p)
             .id("start-project-menu")
             .track_focus(&self.start.dialog_focus)
@@ -320,6 +446,22 @@ impl AppWindow {
                             window,
                             cx,
                         );
+                    }))
+                }),
+            )
+            .child(
+                item(
+                    "project-menu-delete",
+                    "delete",
+                    "Delete Folder…",
+                    can_delete,
+                )
+                .when(can_delete, |d| {
+                    d.on_click(cx.listener(move |this, _, _, cx| {
+                        this.start.project_menu = None;
+                        this.start.deleting_project =
+                            Some((delete_host.clone(), delete_path.clone()));
+                        cx.notify();
                     }))
                 }),
             )
@@ -780,7 +922,8 @@ impl AppWindow {
         let (forget_host, forget_path) = (entry.host.clone(), entry.path.clone());
         let running = entry.kernels + entry.agents > 0;
         let (open_host, open_path, open_id) = (entry.host.clone(), entry.path.clone(), entry.open);
-        h_flex()
+        let confirm = self.delete_confirm(&entry.host, &entry.path, cx);
+        let line = h_flex()
             .id(("project-entry", row))
             .group(group.clone())
             .w_full()
@@ -793,7 +936,9 @@ impl AppWindow {
             .cursor_pointer()
             .hover(move |d| d.bg(p.ink(look::ROW_HOVER)))
             .active(|d| d.opacity(0.8))
-            .when(!last, |d| d.border_b_1().border_color(p.line))
+            .when(!last && confirm.is_none(), |d| {
+                d.border_b_1().border_color(p.line)
+            })
             .child(
                 look::picture(&look::project_icon(&entry.host, &entry.path, &entry.name))
                     .size(px(look::ICON))
@@ -924,7 +1069,14 @@ impl AppWindow {
                 None => {
                     this.open_from_start(open_host.clone(), vec![open_path.clone()], window, cx)
                 }
-            }))
+            }));
+        v_flex()
+            .w_full()
+            .child(line)
+            .when_some(confirm, |d, confirm| {
+                d.child(confirm)
+                    .when(!last, |d| d.border_b_1().border_color(p.line))
+            })
             .into_any_element()
     }
 
@@ -1166,7 +1318,8 @@ impl AppWindow {
                 .child(opened_ago(project.opened_ms, now))
                 .into_any_element()
         };
-        h_flex()
+        let confirm = self.delete_confirm(host, &project.path, cx);
+        let line = h_flex()
             .id(SharedString::from(format!("recent-{row}")))
             .group(group.clone())
             .relative()
@@ -1325,7 +1478,11 @@ impl AppWindow {
                 if exists {
                     this.open_from_start(open_host.clone(), vec![open_path.clone()], window, cx);
                 }
-            }))
+            }));
+        v_flex()
+            .w_full()
+            .child(line)
+            .children(confirm)
             .into_any_element()
     }
 }

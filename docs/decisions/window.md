@@ -83,6 +83,12 @@ differs, this wins.
   tables included, has a × while the pointer is over it (always, when its
   folder is gone) that takes it off the list and leaves the folder as it
   is; a project with kernels running stays under Running until they stop.
+  The menu's Delete Folder… (Juanjose, 2026-11-21), in Recent and on a
+  device's page, asks in the row, "Delete gbm?", with Cancel before the
+  red Delete; the folder goes to that device's Trash with everything in
+  it, and the project leaves the list. An open project is closed first,
+  as closing asks; it isn't offered while kernels run, nor for the home
+  folder or a folder holding it, which the daemon also refuses.
   Closing a project with unsaved files or running kernels asks once: Save
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.

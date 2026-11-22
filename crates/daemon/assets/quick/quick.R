@@ -809,15 +809,25 @@ sandhill_quick <- local({
     rows <- which(tested)
     if (plot == "volcano") {
       # PubOmixR's volcano plot (Juanjose, 2026-11-21), which counts and colours
-      # with the same rule.
+      # with the same rule. Which group is higher is said over each half, as
+      # the enrichment dot plots say it, not in the axis title; a PubOmixR
+      # older than 58e2355 has no half titles, so the axis says it there.
       v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
       if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
-      suppressMessages(PubOmixR::vizVolcano(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-                                            top_n_labels = if (is.null(s$gene)) 0L else 10L,
-                                            xlab = fc_label, title = NULL))
+      args <- list(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
+                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = NULL)
+      if (!is.null(comparison)) {
+        if ("title_up" %in% names(formals(PubOmixR::vizVolcano))) {
+          args$title_up <- paste("Higher in", comparison$higher)
+          args$title_down <- paste("Higher in", comparison$lower)
+        } else {
+          args$xlab <- fc_label
+        }
+      }
+      suppressMessages(do.call(PubOmixR::vizVolcano, args))
       return(list(facts = facts))
     }
     status <- rep("unchanged", length(fc))

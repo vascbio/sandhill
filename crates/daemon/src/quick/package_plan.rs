@@ -1348,7 +1348,7 @@ mod tests {
         );
         assert!(
             planned.command.contains(
-                "github <- c(\"vascbio/PubOmixR@83d4c44439b1a133749880e95ab336423e5c5ba4\")"
+                "github <- c(\"vascbio/PubOmixR@58e2355bf9b8a59faa629ce502c433169997f5e0\")"
             ),
             "{}",
             planned.command
