@@ -2346,6 +2346,9 @@ impl AppWindow {
                 };
                 list = list.child(
                     look::settings_row(update.name.clone(), Some(look::settings_detail(detail, p)))
+                        // A row's least height is one line; in the capped
+                        // list it would shrink to that and its lines overlap.
+                        .flex_shrink_0()
                         .border_t_1()
                         .border_color(p.line)
                         .pl(px(0.))
@@ -2397,6 +2400,7 @@ impl AppWindow {
                 problem.package.clone(),
                 Some(look::settings_detail(problem.reason.clone(), p)),
             )
+            .flex_shrink_0()
             .pl(px(0.))
             .pr(px(look::GAP_8))
             .border_t_1()
