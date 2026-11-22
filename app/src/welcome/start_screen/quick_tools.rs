@@ -2622,9 +2622,12 @@ impl AppWindow {
                 let name = crate::panes::files::base_name(&path).to_string();
                 let folder = parent_of(&path);
                 let open_path = path.clone();
+                let forget = path.clone();
+                let group: SharedString = format!("quick-session-{ix}").into();
                 let mut row = v_flex().child(
                     h_flex()
                         .id(("quick-session", ix))
+                        .group(group.clone())
                         .w_full()
                         .min_h(px(look::row()))
                         .px(px(look::PANE_PAD_X))
@@ -2669,7 +2672,25 @@ impl AppWindow {
                                     q.deleting = None;
                                     cx.notify();
                                 }))
-                        }),
+                        })
+                        .child(
+                            super::projects::remove_button(
+                                format!("quick-session-forget-{ix}").into(),
+                                group,
+                                !found,
+                                p,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    crate::prefs::forget_quick_session(&forget);
+                                    let q = &mut this.start.quick;
+                                    q.actions = None;
+                                    q.deleting = None;
+                                    cx.notify();
+                                },
+                            )),
+                        ),
                 );
                 if q.deleting.as_deref() == Some(&path) {
                     let delete = path.clone();

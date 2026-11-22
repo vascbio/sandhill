@@ -297,10 +297,17 @@ impl Palette {
             accent_soft: c.accent,
             primary_text: c.primary_foreground,
             busy: c.info,
-            busy_soft: c.info_hover,
+            // Soft washes behind banners, as Kit's accent is made (Kit's
+            // `*_hover` colours are solid button fills, and text on them
+            // can't be read).
+            busy_soft: c
+                .background
+                .blend(c.info.opacity(if dark { 0.16 } else { 0.1 })),
             ok: c.success,
             err: c.danger,
-            err_soft: c.danger_hover,
+            err_soft: c
+                .background
+                .blend(c.danger.opacity(if dark { 0.16 } else { 0.1 })),
             chunk: c.muted,
             sel: c.selection,
             hover: c.list_hover,

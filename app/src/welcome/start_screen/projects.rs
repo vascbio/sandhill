@@ -5,6 +5,35 @@ use super::*;
 /// How many projects Recent lists under Opened before.
 const RECENTLY: usize = 8;
 
+/// A row's ×, shown while the pointer is over the row (always, when
+/// `shown`): takes the row off the list and leaves the folder as it is.
+pub(super) fn remove_button(
+    id: SharedString,
+    group: SharedString,
+    shown: bool,
+    p: &Palette,
+) -> Stateful<Div> {
+    let hover = p.ink(look::BUTTON_HOVER);
+    div()
+        .id(id)
+        .size(px(look::control_row()))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .text_color(p.muted)
+        .cursor_pointer()
+        .when(!shown, |d| {
+            d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+        })
+        .hover(move |d| d.bg(hover))
+        .tooltip(|w, cx| {
+            gpui_kit::component::tooltip::Tooltip::new("Remove from this list").build(w, cx)
+        })
+        .child(icon("close").size(px(look::ICON)))
+}
+
 impl AppWindow {
     pub(super) fn forget_project(&mut self, host: String, path: String, cx: &mut Context<Self>) {
         let Some(daemon) = self.machine_daemon(&host) else {
@@ -199,6 +228,9 @@ impl AppWindow {
         let save_open = menu.open;
         let close_open = menu.open;
         let (stop_host, stop_path) = (menu.host.clone(), menu.path.clone());
+        let (forget_host, forget_path) = (menu.host.clone(), menu.path.clone());
+        // A project with kernels running stays under Running until they stop.
+        let can_forget = kernels.is_empty();
         let body = crate::agents::composer_view::popup(&p)
             .id("start-project-menu")
             .track_focus(&self.start.dialog_focus)
@@ -271,6 +303,25 @@ impl AppWindow {
                         cx.notify();
                     }),
                 ),
+            )
+            .child(
+                item(
+                    "project-menu-forget",
+                    "close",
+                    "Remove from Recent",
+                    can_forget,
+                )
+                .when(can_forget, |d| {
+                    d.on_click(cx.listener(move |this, _, window, cx| {
+                        this.start.project_menu = None;
+                        this.ask_forget_project(
+                            forget_host.clone(),
+                            forget_path.clone(),
+                            window,
+                            cx,
+                        );
+                    }))
+                }),
             )
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.start.project_menu = None;
@@ -726,6 +777,8 @@ impl AppWindow {
                 .into_any_element()
         };
         let (pin_host, pin_path, pinned) = (entry.host.clone(), entry.path.clone(), entry.pinned);
+        let (forget_host, forget_path) = (entry.host.clone(), entry.path.clone());
+        let running = entry.kernels + entry.agents > 0;
         let (open_host, open_path, open_id) = (entry.host.clone(), entry.path.clone(), entry.open);
         h_flex()
             .id(("project-entry", row))
@@ -813,7 +866,7 @@ impl AppWindow {
                     .cursor_pointer()
                     .text_color(if pinned { p.accent } else { p.muted })
                     .when(!pinned, |d| {
-                        d.opacity(0.).group_hover(group, |s| s.opacity(1.))
+                        d.opacity(0.).group_hover(group.clone(), |s| s.opacity(1.))
                     })
                     .hover(move |d| d.bg(p.ink(look::BUTTON_HOVER)))
                     .tooltip(move |w, cx| {
@@ -830,6 +883,25 @@ impl AppWindow {
                         this.set_project_pin(&pin_host, &pin_path, !pinned, cx);
                     })),
             )
+            .when(!running, |d| {
+                d.child(
+                    remove_button(
+                        format!("project-entry-forget-{row}").into(),
+                        group,
+                        !entry.exists,
+                        &p,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.ask_forget_project(
+                            forget_host.clone(),
+                            forget_path.clone(),
+                            window,
+                            cx,
+                        );
+                    })),
+                )
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener({
@@ -1204,26 +1276,8 @@ impl AppWindow {
                 cx,
             ))
             .child(
-                div()
-                    .id(SharedString::from(format!("recent-forget-{row}")))
-                    .size(px(look::control_row()))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded_full()
-                    .text_color(p.muted)
-                    .cursor_pointer()
-                    .when(exists, |d| {
-                        d.opacity(0.).group_hover(group, |s| s.opacity(1.))
-                    })
-                    .hover(move |d| d.bg(p.ink(look::BUTTON_HOVER)))
-                    .tooltip(|w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new("Remove from this list")
-                            .build(w, cx)
-                    })
-                    .child(icon("close").size(px(look::ICON)))
-                    .on_click(cx.listener(move |this, _, window, cx| {
+                remove_button(format!("recent-forget-{row}").into(), group, !exists, &p).on_click(
+                    cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         this.ask_forget_project(
                             forget_host.clone(),
@@ -1231,7 +1285,8 @@ impl AppWindow {
                             window,
                             cx,
                         );
-                    })),
+                    }),
+                ),
             )
             .when(!last, |d| {
                 d.child(

@@ -190,9 +190,7 @@ impl Explorer {
                 .border_b_1()
                 .border_color(p.line)
                 .when(failed, |d| d.text_color(p.err).bg(p.err_soft))
-                .when(!failed && busy_note, |d| {
-                    d.text_color(p.busy).bg(p.busy_soft)
-                })
+                .when(!failed && busy_note, |d| d.bg(p.busy_soft))
                 .when(!failed && !busy_note, |d| d.text_color(p.muted))
                 .child(text)
                 .into_any_element(),

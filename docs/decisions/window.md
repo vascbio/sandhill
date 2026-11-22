@@ -78,7 +78,11 @@ differs, this wins.
   settings, never written to the device or folder. Resources and Storage is
   a Welcome page, also from a project window's device menu, never a dialog.
   Project rows (Juanjose, 2026-11-14) have a ⋯ menu (also on right-click): Save
-  All Files, Stop All Kernels (confirmed), Close Project, Change Icon.
+  All Files, Stop All Kernels (confirmed), Close Project, Change Icon,
+  Remove from Recent (Juanjose, 2026-11-21). Every row in Recent, explored
+  tables included, has a × while the pointer is over it (always, when its
+  folder is gone) that takes it off the list and leaves the folder as it
+  is; a project with kernels running stays under Running until they stop.
   Closing a project with unsaved files or running kernels asks once: Save
   and Close (default, kernels keep running), Save, Stop Kernels and Close,
   or Cancel. Removing an open project from the list asks to close it first.
