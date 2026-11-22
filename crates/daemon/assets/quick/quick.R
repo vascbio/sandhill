@@ -1337,8 +1337,9 @@ sandhill_quick <- local({
     } else {
       args$gmt_file <- gmt
     }
-    # The background, every gene tested, goes through `...`: PubOmixR has
-    # no universe argument yet (Juanjose, 2026-11-21).
+    # The background, every gene tested: PubOmixR's universe argument (since
+    # 83d4c44) for clusterProfiler; gost's own custom_bg for g:Profiler, which
+    # a copy installed before that commit also passes on.
     if (method == "clusterProfiler") args$universe <- universe
     if (method == "gost") args$custom_bg <- universe
     if (gsea) set.seed(1)

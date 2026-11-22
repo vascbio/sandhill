@@ -131,9 +131,10 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
 ## Asked of PubOmixR (Juanjose)
 1. A `universe` argument for over-representation, used by every backend
    (`enrichGO`, `enricher`, and `custom_bg` for `gost`). Agreed
-   2026-11-21. Not in PubOmixR yet (its latest commit, 7604a8b of
-   2026-09-27, is the one pinned); the template passes the background
-   through `...` until it is.
+   2026-11-21 and added the same day (PubOmixR 83d4c44, now the pinned
+   commit), with the genes tested as its default. In the same commit:
+   GSEA plots colour by the run's cutoff, term names keep their capitals
+   ("Type I interferon"), and the author name gives "Juanjose".
 2. One rule for "changed" (Juanjose, 2026-11-21): adjusted p below the
    cutoff and |log2 fold change| greater than the threshold, as PubOmixR
    already does. Sandhill changes from "at least" to "greater than"
