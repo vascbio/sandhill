@@ -721,6 +721,7 @@ mod tests {
                 main: None,
                 welcome: None,
                 quitting: true,
+                display: None,
             });
             // Construction must not connect a daemon or open the requested project.
             for place in &places.tabs {

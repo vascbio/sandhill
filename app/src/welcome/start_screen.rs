@@ -802,7 +802,7 @@ impl AppWindow {
     /// floating bars' 82% backdrop, so a page scrolled beneath it shows
     /// faintly instead of running through the theme switch. Welcome draws no
     /// project capsules; its sidebar lists projects.
-    fn start_title_bar(&self, window: &Window, cx: &App) -> impl IntoElement {
+    fn start_title_bar(&self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let p = *Palette::get(cx);
         div()
             .absolute()
@@ -820,22 +820,9 @@ impl AppWindow {
                     .bg(Hsla { a: 0.82, ..p.bg }),
             )
             .child(
-                div()
-                    .id("start-drag")
+                look::title_drag("start-drag", window, cx)
                     .absolute()
-                    .size_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count == 2 {
-                            if cfg!(target_os = "macos") {
-                                window.titlebar_double_click();
-                            } else {
-                                window.zoom_window();
-                            }
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
+                    .size_full(),
             )
             .child(
                 h_flex()

@@ -78,6 +78,9 @@ struct Windows {
     main: Option<Shell>,
     welcome: Option<Shell>,
     quitting: bool,
+    /// The screen of the Sandhill window last used: a new window opens there
+    /// (Juanjose, 2026-11-22), else on the primary one.
+    display: Option<DisplayId>,
 }
 
 /// What a Sandhill window holds.
@@ -122,6 +125,7 @@ pub fn start(rt: Arc<Runtime>, places: Vec<Places>, cx: &mut App) {
         main: None,
         welcome: None,
         quitting: false,
+        display: None,
     });
     quit::install(cx);
     cx.on_window_closed(|cx, id| {
@@ -182,11 +186,21 @@ fn quit_if_last(cx: &mut App) {
     }
 }
 
+/// Notes the screen `window` is on as the one last used.
+fn remember_display(window: &Window, cx: &mut App) {
+    if let Some(display) = window.display(cx).map(|display| display.id())
+        && cx.has_global::<Windows>()
+    {
+        cx.global_mut::<Windows>().display = Some(display);
+    }
+}
+
 /// The window options shared by Sandhill's windows; Welcome's can't be
 /// made smaller than 800×600 (Juanjose, 2026-11-13).
-fn window_options(bounds: WindowBounds, kind: Kind) -> WindowOptions {
+fn window_options(bounds: WindowBounds, display: Option<DisplayId>, kind: Kind) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(bounds),
+        display_id: display,
         // Welcome keeps its device sidebar fixed while the content can scroll.
         window_min_size: Some(match kind {
             Kind::Welcome => size(px(800.), px(600.)),
@@ -199,6 +213,10 @@ fn window_options(bounds: WindowBounds, kind: Kind) -> WindowOptions {
             appears_transparent: true,
             traffic_light_position: Some(point(px(12.), px(10.))),
         }),
+        // Sandhill's title strips move the window themselves
+        // (`start_window_move`). Left to AppKit as well, a drag onto another
+        // screen threw the window far past the pointer (Juanjose, 2026-11-22).
+        app_owns_titlebar_drag: true,
         // On a Mac the window is frosted glass unless turned off: the
         // system blurs what is behind it, and `look::wall` tints it.
         window_background: look::window_background(),
@@ -237,10 +255,11 @@ fn open_app_window(
     places: Places,
     kind: Kind,
     bounds: WindowBounds,
+    display: Option<DisplayId>,
     cx: &mut App,
 ) -> Option<Shell> {
     let rt = cx.global::<Windows>().rt.clone();
-    let opened = gpui_kit::open_window(window_options(bounds, kind), cx, |window, cx| {
+    let opened = gpui_kit::open_window(window_options(bounds, display, kind), cx, |window, cx| {
         look::set_appearance(window.appearance(), cx);
         // After the window's root is built, so this runs after gpui-cn's
         // own appearance observer and Sandhill's theme is the one left.
@@ -265,10 +284,17 @@ fn open_app_window(
     }
 }
 
-/// Opens the main window with `places`, filling the screen.
+/// Opens the main window with `places`, filling the screen last used.
 fn open_main(places: Places, cx: &mut App) {
-    let bounds = Bounds::centered(None, size(px(1200.), px(800.)), cx);
-    if let Some(shell) = open_app_window(places, Kind::Main, WindowBounds::Maximized(bounds), cx) {
+    let display = cx.global::<Windows>().display;
+    let bounds = Bounds::centered(display, size(px(1200.), px(800.)), cx);
+    if let Some(shell) = open_app_window(
+        places,
+        Kind::Main,
+        WindowBounds::Maximized(bounds),
+        display,
+        cx,
+    ) {
         cx.global_mut::<Windows>().main = Some(shell);
     }
 }
@@ -307,22 +333,16 @@ pub(crate) fn open_quick(
 }
 
 /// Shows Welcome in its own window, as wide as its sidebar and widest page
-/// and half the height of the current display (the main window's, else the
-/// primary one; menu bar and Dock included), at least 800×600 and never
-/// beyond the display, opening it if
-/// needed, on the page `mode` asks for (else as it was, This Mac's page when
-/// new).
+/// and half the height of the screen last used (else the primary one; menu
+/// bar and Dock included), at least 800×600 and never beyond the display,
+/// opening it if needed, on the page `mode` asks for (else as it was, This
+/// Mac's page when new).
 pub(crate) fn show_welcome(mode: Option<StartMode>, cx: &mut App) {
     let shell = match cx.global::<Windows>().welcome.clone() {
         Some(shell) => shell,
         None => {
-            let main_display = cx.global::<Windows>().main.clone().and_then(|main| {
-                main.window
-                    .update(cx, |_, window, cx| window.display(cx).map(|d| d.id()))
-                    .ok()
-                    .flatten()
-            });
-            let screen = main_display
+            let display = cx.global::<Windows>().display;
+            let screen = display
                 .and_then(|id| cx.find_display(id))
                 .or_else(|| cx.primary_display())
                 .map(|display| display.bounds().size)
@@ -331,11 +351,12 @@ pub(crate) fn show_welcome(mode: Option<StartMode>, cx: &mut App) {
                 .max(px(800.))
                 .min(screen.width.max(px(800.)));
             let height = (screen.height / 2.).max(px(600.));
-            let bounds = Bounds::centered(main_display, size(width, height), cx);
+            let bounds = Bounds::centered(display, size(width, height), cx);
             let Some(shell) = open_app_window(
                 Places::default(),
                 Kind::Welcome,
                 WindowBounds::Windowed(bounds),
+                display,
                 cx,
             ) else {
                 return;
@@ -469,8 +490,11 @@ pub(crate) fn open_explorer_window(
     cx: &mut App,
 ) -> Option<AnyWindowHandle> {
     let title = format!("{} — Data Explorer", explorer.read(cx).name());
-    let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
-    let mut options = window_options(WindowBounds::Windowed(bounds), Kind::Main);
+    let display = cx.global::<Windows>().display;
+    let bounds = Bounds::centered(display, size(px(1100.), px(720.)), cx);
+    let mut options = window_options(WindowBounds::Windowed(bounds), display, Kind::Main);
+    // Its toolbar has no strip of its own to drag by: AppKit moves it.
+    options.app_owns_titlebar_drag = false;
     if let Some(titlebar) = options.titlebar.as_mut() {
         titlebar.title = Some(title.into());
     }
@@ -667,10 +691,16 @@ impl AppWindow {
             false
         });
         // Focus changes update the window's active/inactive chrome.
-        cx.observe_window_activation(window, |_, _, cx| {
+        cx.observe_window_activation(window, |_, window, cx| {
+            if window.is_window_active() {
+                remember_display(window, cx);
+            }
             cx.notify();
         })
         .detach();
+        cx.observe_window_display(window, |_, window, cx| remember_display(window, cx))
+            .detach();
+        remember_display(window, cx);
         let mut this = AppWindow {
             start: Start::new(window, cx),
             resource_manager: None,

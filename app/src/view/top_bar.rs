@@ -35,22 +35,9 @@ impl Workbench {
             .child(
                 // Behind the controls: dragging here moves the window, and a
                 // double click zooms it, as a title bar does.
-                div()
-                    .id("title-drag")
+                look::title_drag("title-drag", window, cx)
                     .absolute()
-                    .size_full()
-                    .window_control_area(WindowControlArea::Drag)
-                    .on_mouse_down(MouseButton::Left, |event, window, _| {
-                        if event.click_count == 2 {
-                            if cfg!(target_os = "macos") {
-                                window.titlebar_double_click();
-                            } else {
-                                window.zoom_window();
-                            }
-                        } else {
-                            window.start_window_move();
-                        }
-                    }),
+                    .size_full(),
             )
             .child(
                 h_flex()

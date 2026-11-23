@@ -1121,6 +1121,53 @@ pub(crate) fn inner_scroll(list: Stateful<Div>, scroll: &ScrollHandle) -> Statef
         })
 }
 
+/// A strip that moves its window as a title bar does, and zooms it on a
+/// double click. On a Mac the system's window drag starts at the first move
+/// after a press, as in Kit's title bar: started on the press itself it did
+/// nothing once AppKit's own titlebar drag was off (Juanjose, 2026-11-22).
+pub(crate) fn title_drag(id: &'static str, window: &mut Window, cx: &mut App) -> Stateful<Div> {
+    let pressed = window.use_keyed_state(ElementId::from(id), cx, |_, _| false);
+    let unpress = {
+        let pressed = pressed.clone();
+        move |cx: &mut App| pressed.update(cx, |pressed, _| *pressed = false)
+    };
+    div()
+        .id(id)
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, {
+            let pressed = pressed.clone();
+            move |event, window, cx| {
+                if event.click_count == 2 {
+                    if cfg!(target_os = "macos") {
+                        window.titlebar_double_click();
+                    } else {
+                        window.zoom_window();
+                    }
+                } else if cfg!(target_os = "macos") {
+                    pressed.update(cx, |pressed, _| *pressed = true);
+                } else {
+                    window.start_window_move();
+                }
+            }
+        })
+        .on_mouse_up(MouseButton::Left, {
+            let unpress = unpress.clone();
+            move |_, _, cx| unpress(cx)
+        })
+        .on_mouse_down_out({
+            let unpress = unpress.clone();
+            move |_, _, cx| unpress(cx)
+        })
+        .on_mouse_move(move |event, window, cx| {
+            if *pressed.read(cx) {
+                unpress(cx);
+                if event.pressed_button == Some(MouseButton::Left) {
+                    window.start_window_move();
+                }
+            }
+        })
+}
+
 /// Minimal scroll to expose a target below an overlaid header. Oversize cells
 /// align at the safe top instead of hiding their beginning behind the toolbar.
 pub(crate) fn header_scroll_offset(
