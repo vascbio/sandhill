@@ -27,12 +27,34 @@ struct Action {
 }
 
 enum Stage {
-    Save(Review<ProjectFilePlan>, bool),
-    Setup(Review<ProjectSetupPlan>),
+    Save {
+        plan: Review<ProjectFilePlan>,
+        expanded: bool,
+        packages_scroll: ScrollHandle,
+        contents_scroll: ScrollHandle,
+    },
+    Setup {
+        plan: Review<ProjectSetupPlan>,
+        packages_scroll: ScrollHandle,
+    },
     Writing,
     Starting,
     Job(Job),
-    Message { text: String, failed: bool },
+    Message {
+        text: String,
+        failed: bool,
+    },
+}
+
+impl Stage {
+    fn save(plan: Review<ProjectFilePlan>) -> Self {
+        Self::Save {
+            plan,
+            expanded: false,
+            packages_scroll: ScrollHandle::new(),
+            contents_scroll: ScrollHandle::new(),
+        }
+    }
 }
 
 fn file_summary(file: &ProjectPackageFile) -> String {
@@ -135,7 +157,8 @@ impl Workbench {
 
     pub(super) fn close_project_package_settings(&mut self) {
         if self.setup.packages.action.as_ref().is_some_and(|action| {
-            action.document.is_none() && matches!(action.stage, Stage::Save(..) | Stage::Setup(_))
+            action.document.is_none()
+                && matches!(action.stage, Stage::Save { .. } | Stage::Setup { .. })
         }) {
             self.setup.packages.action = None;
         }
@@ -178,8 +201,7 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
             return;
         };
-        let Some(id) =
-            self.begin_project_package_action(Stage::Save(Review::Planning, false), None)
+        let Some(id) = self.begin_project_package_action(Stage::save(Review::Planning), None)
         else {
             return;
         };
@@ -190,8 +212,8 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             let result = request.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(stage) = this.project_package_stage(&id) {
-                    *stage = Stage::Save(result.into(), false);
+                if let Some(Stage::Save { plan, .. }) = this.project_package_stage(&id) {
+                    *plan = result.into();
                     cx.notify();
                 }
             });
@@ -209,16 +231,19 @@ impl Workbench {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
             return;
         };
-        let Some(id) = self.begin_project_package_action(Stage::Setup(Review::Planning), document)
-        else {
+        let stage = Stage::Setup {
+            plan: Review::Planning,
+            packages_scroll: ScrollHandle::new(),
+        };
+        let Some(id) = self.begin_project_package_action(stage, document) else {
             return;
         };
         let request = daemon.call::<ProjectSetupPlan>(Call::PlanProjectSetup { project, file });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(stage) = this.project_package_stage(&id) {
-                    *stage = Stage::Setup(result.into());
+                if let Some(Stage::Setup { plan, .. }) = this.project_package_stage(&id) {
+                    *plan = result.into();
                     cx.notify();
                 }
             });
@@ -234,7 +259,11 @@ impl Workbench {
         let Some(stage) = self.project_package_stage(&id) else {
             return;
         };
-        let Stage::Save(Review::Ready(plan), _) = stage else {
+        let Stage::Save {
+            plan: Review::Ready(plan),
+            ..
+        } = stage
+        else {
             return;
         };
         if plan.refused.is_some() {
@@ -259,7 +288,7 @@ impl Workbench {
                         this.refresh_project_package_context(false, cx);
                         this.read_folder(String::new(), cx);
                     }
-                    Ok(plan) => *stage = Stage::Save(Review::Ready(plan), false),
+                    Ok(plan) => *stage = Stage::save(Review::Ready(plan)),
                     Err(error) => {
                         *stage = Stage::Message {
                             text: format!("Couldn't save the package file: {error:#}"),
@@ -284,7 +313,11 @@ impl Workbench {
         let Some(stage) = self.project_package_stage(&id) else {
             return;
         };
-        let Stage::Setup(Review::Ready(plan)) = stage else {
+        let Stage::Setup {
+            plan: Review::Ready(plan),
+            ..
+        } = stage
+        else {
             return;
         };
         if plan.refused.is_some() || plan.steps.is_empty() {
@@ -515,12 +548,17 @@ impl Workbench {
                 .child(look::settings_detail(message, p).when(failed, |d| d.text_color(p.err)))
         };
         match &action.stage {
-            Stage::Save(plan, expanded) => {
+            Stage::Save {
+                plan,
+                expanded,
+                packages_scroll,
+                contents_scroll,
+            } => {
                 let contents_id = id.clone();
                 let contents = Button::new("project-package-file-contents")
                     .small()
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(Stage::Save(_, expanded)) =
+                        if let Some(Stage::Save { expanded, .. }) =
                             this.project_package_stage(&contents_id)
                         {
                             *expanded = !*expanded;
@@ -530,15 +568,26 @@ impl Workbench {
                 let save = review::run_button().on_click(cx.listener(move |this, _, _, cx| {
                     this.write_project_package_file(id.clone(), cx);
                 }));
-                review::project_file(plan, *expanded, contents, (close("Cancel", cx), save), p)
+                review::project_file(
+                    plan,
+                    *expanded,
+                    contents,
+                    (close("Cancel", cx), save),
+                    packages_scroll,
+                    contents_scroll,
+                    p,
+                )
             }
-            Stage::Setup(plan) => {
+            Stage::Setup {
+                plan,
+                packages_scroll,
+            } => {
                 let run = review::run_button().on_click(cx.listener(move |this, _, _, cx| {
                     this.run_project_package_setup(id.clone(), cx);
                 }));
                 let space = review::space_button()
                     .on_click(cx.listener(|this, _, _, cx| this.manage_resources(cx)));
-                review::project_setup(plan, (close("Cancel", cx), run), space, p)
+                review::project_setup(plan, (close("Cancel", cx), run), space, packages_scroll, p)
             }
             Stage::Writing => status("Saving this project's packages…".into(), false),
             Stage::Starting => status("Starting the setup…".into(), false),

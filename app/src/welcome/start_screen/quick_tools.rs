@@ -130,6 +130,7 @@ pub(crate) struct QuickPage {
     /// this computer's).
     host: String,
     readiness: Option<Result<QuickReadiness, String>>,
+    copy_report_scroll: ScrollHandle,
     checking: bool,
     install: Option<Install>,
     starting: Option<Section>,
@@ -212,6 +213,7 @@ impl QuickPage {
         }
         self.host = host.to_owned();
         self.readiness = None;
+        self.copy_report_scroll = ScrollHandle::new();
         self.checking = false;
         self.install = None;
         self.install_error = None;

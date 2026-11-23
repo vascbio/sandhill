@@ -268,6 +268,7 @@ pub(crate) fn own_copy(
     review: &Review<OwnSetupPlan>,
     expanded: bool,
     details: Button,
+    scroll: &ScrollHandle,
     p: &Palette,
 ) -> Option<Div> {
     let Review::Ready(plan) = review else {
@@ -315,32 +316,32 @@ pub(crate) fn own_copy(
                     line(heading, p.text).font_weight(FontWeight::MEDIUM)
                 })))
                 .child(
-                    div()
-                        .id("setup-copy-table")
-                        .max_h(px(look::row() * 9.))
-                        .overflow_y_scroll()
-                        .children(plan.copy.iter().map(|item| {
-                            let language = if item.language == "r" { "R" } else { "Python" };
-                            let name = format!("{} ({language})", item.name);
-                            let current = format!("{}\n{}", item.version, item.from);
-                            let source = item.source.as_deref().unwrap_or("Can't be copied");
-                            let version = item
-                                .cant
-                                .as_deref()
-                                .or(item.new_version.as_deref())
-                                .unwrap_or("Not known yet");
-                            row([
-                                line(name, p.text),
-                                line(current, p.muted),
-                                line(source.to_owned(), p.muted),
-                                line(
-                                    version.to_owned(),
-                                    if item.cant.is_some() { p.warn } else { p.muted },
-                                ),
-                            ])
-                            .border_t_1()
-                            .border_color(p.line)
-                        })),
+                    look::inner_scroll(
+                        div().id("setup-copy-table").max_h(px(look::row() * 9.)),
+                        scroll,
+                    )
+                    .children(plan.copy.iter().map(|item| {
+                        let language = if item.language == "r" { "R" } else { "Python" };
+                        let name = format!("{} ({language})", item.name);
+                        let current = format!("{}\n{}", item.version, item.from);
+                        let source = item.source.as_deref().unwrap_or("Can't be copied");
+                        let version = item
+                            .cant
+                            .as_deref()
+                            .or(item.new_version.as_deref())
+                            .unwrap_or("Not known yet");
+                        row([
+                            line(name, p.text),
+                            line(current, p.muted),
+                            line(source.to_owned(), p.muted),
+                            line(
+                                version.to_owned(),
+                                if item.cant.is_some() { p.warn } else { p.muted },
+                            ),
+                        ])
+                        .border_t_1()
+                        .border_color(p.line)
+                    })),
                 )
             }),
     )
@@ -350,6 +351,7 @@ pub(crate) fn copy_report<T: 'static>(
     report: &CopyReport,
     busy: bool,
     fix: impl Fn(&mut T, PackageChange, &mut Context<T>) + Copy + 'static,
+    scroll: &ScrollHandle,
     p: &Palette,
     cx: &mut Context<T>,
 ) -> Div {
@@ -363,32 +365,30 @@ pub(crate) fn copy_report<T: 'static>(
     };
     body().child(line(summary, p.text)).when(count > 0, |d| {
         d.child(
-            div()
-                .id("setup-copy-report")
-                .max_h(px(look::row() * 9.))
-                .overflow_y_scroll()
-                .children(report.failed.iter().enumerate().map(|(ix, problem)| {
-                    look::settings_row(
-                        problem.package.clone(),
-                        Some(look::settings_detail(problem.reason.clone(), p)),
+            look::inner_scroll(
+                div().id("setup-copy-report").max_h(px(look::row() * 9.)),
+                scroll,
+            )
+            .children(report.failed.iter().enumerate().map(|(ix, problem)| {
+                look::settings_row(
+                    problem.package.clone(),
+                    Some(look::settings_detail(problem.reason.clone(), p)),
+                )
+                .pl(px(0.))
+                .border_t_1()
+                .border_color(p.line)
+                .when_some(problem.fix.clone(), |row, change| {
+                    row.child(
+                        Button::new(("setup-copy-fix", ix))
+                            .small()
+                            .label("Repair…")
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| fix(this, change.clone(), cx)),
+                            ),
                     )
-                    .pl(px(0.))
-                    .border_t_1()
-                    .border_color(p.line)
-                    .when_some(problem.fix.clone(), |row, change| {
-                        row.child(
-                            Button::new(("setup-copy-fix", ix))
-                                .small()
-                                .label("Repair…")
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        fix(this, change.clone(), cx)
-                                    }),
-                                ),
-                        )
-                    })
-                })),
+                })
+            })),
         )
     })
 }
@@ -824,6 +824,8 @@ pub(crate) fn project_file(
     expanded: bool,
     contents: Button,
     (cancel, save): (Button, Button),
+    packages_scroll: &ScrollHandle,
+    contents_scroll: &ScrollHandle,
     p: &Palette,
 ) -> Div {
     let plan = match review {
@@ -849,13 +851,17 @@ pub(crate) fn project_file(
         .children(plan.notes.iter().map(|note| line(note.clone(), p.muted)))
         .when(!plan.packages.is_empty(), |d| {
             d.child(line("Packages to save", p.text)).child(
-                div()
-                    .id("project-file-packages")
-                    .max_h(px(look::row() * 6.))
-                    .overflow_y_scroll()
-                    .children(plan.packages.iter().map(|item| {
+                look::inner_scroll(
+                    div()
+                        .id("project-file-packages")
+                        .max_h(px(look::row() * 6.)),
+                    packages_scroll,
+                )
+                .children(
+                    plan.packages.iter().map(|item| {
                         pinned_package(&item.name, Some(&item.version), &item.source, p)
-                    })),
+                    }),
+                ),
             )
         })
         .when(!plan.contents.is_empty(), |d| {
@@ -866,15 +872,17 @@ pub(crate) fn project_file(
             })))
             .when(expanded, |d| {
                 d.child(
-                    div()
-                        .id("project-file-contents")
-                        .max_h(px(look::row() * 8.))
-                        .overflow_y_scroll()
-                        .p(px(look::GAP_8))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .bg(p.ink(look::ROW_HOVER))
-                        .font_family(look::mono())
-                        .child(line(plan.contents.clone(), p.text)),
+                    look::inner_scroll(
+                        div()
+                            .id("project-file-contents")
+                            .max_h(px(look::row() * 8.))
+                            .p(px(look::GAP_8))
+                            .rounded(px(look::CONTROL_RADIUS))
+                            .bg(p.ink(look::ROW_HOVER))
+                            .font_family(look::mono()),
+                        contents_scroll,
+                    )
+                    .child(line(plan.contents.clone(), p.text)),
                 )
             })
         })
@@ -888,6 +896,7 @@ pub(crate) fn project_setup(
     review: &Review<ProjectSetupPlan>,
     (cancel, run): (Button, Button),
     space: Button,
+    packages_scroll: &ScrollHandle,
     p: &Palette,
 ) -> Div {
     let plan = match review {
@@ -914,13 +923,15 @@ pub(crate) fn project_setup(
         .children(plan.notes.iter().map(|note| line(note.clone(), p.muted)))
         .when(!plan.packages.is_empty(), |d| {
             d.child(line("Packages in the file", p.text)).child(
-                div()
-                    .id("project-setup-packages")
-                    .max_h(px(look::row() * 6.))
-                    .overflow_y_scroll()
-                    .children(plan.packages.iter().map(|item| {
-                        pinned_package(&item.name, item.version.as_deref(), &item.source, p)
-                    })),
+                look::inner_scroll(
+                    div()
+                        .id("project-setup-packages")
+                        .max_h(px(look::row() * 6.)),
+                    packages_scroll,
+                )
+                .children(plan.packages.iter().map(|item| {
+                    pinned_package(&item.name, item.version.as_deref(), &item.source, p)
+                })),
             )
         })
         .children(plan.steps.iter().enumerate().map(|(ix, step)| {
@@ -983,6 +994,7 @@ pub(crate) struct Job {
     output: SharedString,
     pub(crate) finished: Option<bool>,
     pub(crate) details: bool,
+    log_scroll: ScrollHandle,
     pub(crate) change: Option<PackageChange>,
     failure: Option<InstallFailure>,
     developer_tools: Option<DeveloperTools>,
@@ -997,6 +1009,7 @@ impl Job {
             title,
             output: SharedString::default(),
             details: false,
+            log_scroll: ScrollHandle::new(),
             change: None,
             failure: None,
             developer_tools: None,
@@ -1172,17 +1185,19 @@ impl Job {
         };
         panel.when(self.details, |d| {
             d.child(
-                div()
-                    .id("install-job-log")
-                    .max_h(px(220.))
-                    .min_w_0()
-                    .overflow_y_scroll()
-                    .p(px(look::GAP_8))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .bg(p.ink(look::ROW_HOVER))
-                    .font_family(look::mono())
-                    .whitespace_normal()
-                    .child(self.output.clone()),
+                look::inner_scroll(
+                    div()
+                        .id("install-job-log")
+                        .max_h(px(220.))
+                        .min_w_0()
+                        .p(px(look::GAP_8))
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .bg(p.ink(look::ROW_HOVER))
+                        .font_family(look::mono())
+                        .whitespace_normal(),
+                    &self.log_scroll,
+                )
+                .child(self.output.clone()),
             )
         })
     }

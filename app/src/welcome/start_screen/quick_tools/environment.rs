@@ -49,6 +49,7 @@ struct Flow {
     details: bool,
     copy: bool,
     copy_details: bool,
+    copy_table_scroll: ScrollHandle,
     choosing: bool,
     requesting_tools: bool,
     tools_message: Option<(String, bool)>,
@@ -387,6 +388,7 @@ impl AppWindow {
             details: false,
             copy: false,
             copy_details: false,
+            copy_table_scroll: ScrollHandle::new(),
             choosing: false,
             requesting_tools: false,
             tools_message: None,
@@ -480,6 +482,7 @@ impl AppWindow {
         flow.plan = None;
         flow.details = false;
         flow.copy_details = false;
+        flow.copy_table_scroll = ScrollHandle::new();
         flow.tools_message = None;
         flow.requesting_tools = false;
         state.generation += 1;
@@ -1091,7 +1094,13 @@ impl AppWindow {
                             Self::quick_space_button(cx),
                             p,
                         ))
-                        .children(review::own_copy(plan, flow.copy_details, copy_details, p));
+                        .children(review::own_copy(
+                            plan,
+                            flow.copy_details,
+                            copy_details,
+                            &flow.copy_table_scroll,
+                            p,
+                        ));
                     panel = panel.child(look::settings_box(vec![content.into_any_element()], p));
                 }
                 Some(SetupReview::Existing(review)) => {
@@ -1362,6 +1371,7 @@ impl AppWindow {
                         cx,
                     );
                 },
+                &self.start.quick.copy_report_scroll,
                 p,
                 cx,
             )
