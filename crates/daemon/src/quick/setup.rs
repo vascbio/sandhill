@@ -148,11 +148,6 @@ pub fn readiness(
     record_path: &Path,
     agents: Vec<sandhill_proto::AgentInfo>,
 ) -> QuickReadiness {
-    let installed_by_sandhill = record::read(record_path);
-    let installed_by_sandhill: Vec<_> = installed_by_sandhill
-        .into_iter()
-        .filter(|item| item.kind != record::AGENT_FOLDER)
-        .collect();
     let prefs = super::install::prefs(record_path);
     let own = super::own::readiness(search, record_path, Path::new(&prefs.own_folder));
     let scoped = search.clone().in_own(
@@ -160,6 +155,11 @@ pub fn readiness(
             .then(|| PathBuf::from(&prefs.own_folder)),
     );
     let search = &scoped;
+    let installed_by_sandhill = record::inspect(record_path, search);
+    let installed_by_sandhill: Vec<_> = installed_by_sandhill
+        .into_iter()
+        .filter(|item| item.kind != record::AGENT_FOLDER)
+        .collect();
     let developer_tools = super::own::developer_tools(search);
     let own_r = own.as_ref().and_then(|env| env.r.as_ref());
     let kernel = if let Some(folder) = &search.own {
@@ -184,7 +184,7 @@ pub fn readiness(
             crate::irkernel::r_version(&path)
         }
         .unwrap_or_default();
-        let listed = installed(&path, search.own.as_deref());
+        let listed = installed(&path, search);
         (
             QuickR {
                 new_enough: new_enough(&version),
@@ -351,56 +351,55 @@ struct Listed {
     libraries: Vec<RLibrary>,
 }
 
-/// The packages of [`PACKAGES`] the R at `r` has and where, read from their
-/// descriptions without loading them, whether it takes ready-built
-/// packages, and its libraries. R reads the user's `.Renviron` and
-/// `.Rprofile`, as the install job and the kernel do, so libraries set
-/// there count.
-fn installed(r: &Path, own: Option<&Path>) -> Listed {
-    let names = PACKAGES
-        .iter()
-        .map(|(n, ..)| format!("\"{n}\""))
-        .collect::<Vec<_>>()
-        .join(", ");
+/// Ask R about its library paths and package type. Read package descriptions
+/// only after the automatic discovery guard has checked the library path.
+fn installed(r: &Path, search: &Search) -> Listed {
     let code = format!(
-        "cat('SANDHILL_PKGTYPE\\t', .Platform$pkgType, '\\n', sep = ''); {libraries}; for (p in c({names})) {{ d <- tryCatch(find.package(p), error = function(e) NA); if (!is.na(d)) cat('SANDHILL_PKG', p, as.character(utils::packageVersion(p, lib.loc = dirname(d))), dirname(d), sep = '\\t'); if (!is.na(d)) cat('\\n') }}",
-        libraries = crate::irkernel::LIBRARIES_CODE,
+        "cat('SANDHILL_PKGTYPE\\t', .Platform$pkgType, '\\n', sep = ''); {}",
+        crate::irkernel::LIBRARY_PATHS_CODE
     );
-    let Some(out) =
-        super::install::probe_in(r, &["--no-save", "--no-restore", "-s", "-e", &code], own)
-    else {
+    let Some(out) = super::install::probe_in(
+        r,
+        &["--no-save", "--no-restore", "-s", "-e", &code],
+        search.own.as_deref(),
+    ) else {
         return Listed::default();
     };
-    parse_installed(&out)
+    parse_installed(&out, |path| search.permits(path))
 }
 
-fn parse_installed(out: &str) -> Listed {
-    let mut listed = Listed {
-        libraries: crate::irkernel::parse_libraries(out),
-        ..Listed::default()
-    };
-    for line in out.lines() {
-        let fields: Vec<&str> = line.split('\t').collect();
-        match fields[..] {
-            ["SANDHILL_PKGTYPE", kind, ..] => {
-                listed.binaries = !matches!(kind.trim(), "" | "source")
-            }
-            ["SANDHILL_PKG", name, version, library, ..] => listed.packages.push((
-                name.to_string(),
-                version.to_string(),
-                library.trim().to_string(),
-            )),
-            _ => {}
-        }
+fn parse_installed(out: &str, permits: impl Fn(&Path) -> bool) -> Listed {
+    let libraries = super::environments::discovered_libraries(out, &permits);
+    let packages = PACKAGES
+        .iter()
+        .filter_map(|&(name, ..)| {
+            libraries.iter().find_map(|library| {
+                let path = Path::new(&library.path).join(name).join("DESCRIPTION");
+                if !permits(&path) {
+                    return None;
+                }
+                let description = std::fs::read_to_string(path).ok()?;
+                let version = record::r_field(&description, "Version")?;
+                Some((name.to_owned(), version.to_owned(), library.path.clone()))
+            })
+        })
+        .collect();
+    let binaries = out.lines().any(|line| {
+        line.strip_prefix("SANDHILL_PKGTYPE\t")
+            .is_some_and(|kind| !matches!(kind.trim(), "" | "source"))
+    });
+    Listed {
+        packages,
+        binaries,
+        libraries,
     }
-    listed
 }
 
 /// Whether packages can be built from source here: Apple's developer tools
 /// on a Mac (`xcode-select -p` names them), a C compiler elsewhere.
 pub(super) fn can_build() -> bool {
     if cfg!(target_os = "macos") {
-        Command::new("xcode-select")
+        Command::new("/usr/bin/xcode-select")
             .arg("-p")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -465,40 +464,40 @@ mod tests {
     }
 
     #[test]
-    fn packages_libraries_and_package_type_come_from_the_marked_lines() {
-        let out = "Loading profile\nSANDHILL_PKGTYPE\tmac.binary.big-sur-arm64\nSANDHILL_LIBPATH\t/opt/homebrew/lib/R/4.6/site-library\tyes\t741\nSANDHILL_LIBPATH\t/opt/homebrew/Cellar/r/4.6.2/lib/R/library\tno\t30\nSANDHILL_PKG\tggplot2\t4.0.3\t/opt/homebrew/lib/R/4.6/site-library\nSANDHILL_PKG\treadxl\t1.4.5\t/Users/a/Library/R/arm64/4.6/library\n";
-        assert_eq!(
-            parse_installed(out),
-            Listed {
-                packages: vec![
-                    (
-                        "ggplot2".to_string(),
-                        "4.0.3".to_string(),
-                        "/opt/homebrew/lib/R/4.6/site-library".to_string()
-                    ),
-                    (
-                        "readxl".to_string(),
-                        "1.4.5".to_string(),
-                        "/Users/a/Library/R/arm64/4.6/library".to_string()
-                    )
-                ],
-                binaries: true,
-                libraries: vec![
-                    RLibrary {
-                        path: "/opt/homebrew/lib/R/4.6/site-library".into(),
-                        writable: true,
-                        packages: 741,
-                    },
-                    RLibrary {
-                        path: "/opt/homebrew/Cellar/r/4.6.2/lib/R/library".into(),
-                        writable: false,
-                        packages: 30,
-                    },
-                ],
-            }
+    fn readiness_reads_packages_only_in_allowed_libraries() {
+        let temp = tempfile::tempdir().unwrap();
+        let allowed = temp.path().join("allowed");
+        let guarded = temp.path().join("guarded");
+        for (library, name, version) in [
+            (&allowed, "ggplot2", "4.0.3"),
+            (&guarded, "readxl", "1.4.5"),
+        ] {
+            let package = library.join(name);
+            std::fs::create_dir_all(&package).unwrap();
+            std::fs::write(
+                package.join("DESCRIPTION"),
+                format!("Package: {name}\nVersion: {version}\n"),
+            )
+            .unwrap();
+        }
+        let out = format!(
+            "Loading profile\nSANDHILL_PKGTYPE\tmac.binary.big-sur-arm64\nSANDHILL_LIBPATH\t{}\tno\t0\nSANDHILL_LIBPATH\t{}\tno\t0\n",
+            guarded.display(),
+            allowed.display(),
         );
-        // Homebrew's R builds every package from source.
-        assert!(!parse_installed("SANDHILL_PKGTYPE\tsource\n").binaries);
+        let listed = parse_installed(&out, |path| !path.starts_with(&guarded));
+        assert!(listed.binaries);
+        assert_eq!(listed.libraries.len(), 1);
+        assert_eq!(listed.libraries[0].packages, 1);
+        assert_eq!(
+            listed.packages,
+            [(
+                "ggplot2".into(),
+                "4.0.3".into(),
+                allowed.display().to_string()
+            )]
+        );
+        assert!(!parse_installed("SANDHILL_PKGTYPE\tsource\n", |_| true).binaries);
     }
 
     #[test]

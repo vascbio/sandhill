@@ -28,7 +28,7 @@ impl Roots {
             brew: ["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew"]
                 .into_iter()
                 .map(PathBuf::from)
-                .filter(|prefix| prefix.join("lib/R").is_dir())
+                .filter(|prefix| crate::paths::discoverable_dir(&prefix.join("lib/R")))
                 .collect(),
             framework: cfg!(target_os = "macos")
                 .then(|| PathBuf::from("/Library/Frameworks/R.framework")),
@@ -43,12 +43,18 @@ pub(super) fn minor(version: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// The folders in `dir` named by an R version: `(x.y, name)`.
-fn versions(dir: &Path) -> Vec<((u32, u32), String)> {
-    fs::read_dir(dir)
+fn automatic_entries(dir: &Path) -> impl Iterator<Item = fs::DirEntry> {
+    (!crate::paths::privacy_guarded(dir))
+        .then(|| fs::read_dir(dir).ok())
         .into_iter()
         .flatten()
         .flatten()
+        .flatten()
+}
+
+/// The folders in `dir` named by an R version: `(x.y, name)`.
+fn versions(dir: &Path) -> Vec<((u32, u32), String)> {
+    automatic_entries(dir)
         .filter_map(|entry| {
             let name = entry.file_name().into_string().ok()?;
             Some((minor(&name)?, name))
@@ -77,13 +83,13 @@ fn libraries(roots: &Roots) -> Vec<((u32, u32), PathBuf)> {
         for (version, name) in versions(&mac) {
             found.push((version, mac.join(name).join("library")));
         }
-        for arch in fs::read_dir(&mac).into_iter().flatten().flatten() {
+        for arch in automatic_entries(&mac) {
             for (version, name) in versions(&arch.path()) {
                 found.push((version, arch.path().join(name).join("library")));
             }
         }
         // R_LIBS_USER elsewhere: ~/R/<platform>-library/<x.y>.
-        for platform in fs::read_dir(home.join("R")).into_iter().flatten().flatten() {
+        for platform in automatic_entries(&home.join("R")) {
             if platform.file_name().to_string_lossy().ends_with("-library") {
                 for (version, name) in versions(&platform.path()) {
                     found.push((version, platform.path().join(name)));
@@ -91,7 +97,7 @@ fn libraries(roots: &Roots) -> Vec<((u32, u32), PathBuf)> {
             }
         }
     }
-    found.retain(|(_, library)| library.is_dir());
+    found.retain(|(_, library)| crate::paths::discoverable_dir(library));
     found
 }
 
@@ -138,9 +144,20 @@ fn source(description: &str) -> Source {
 /// The packages in `libraries` this R lacks, without the ones shipped
 /// with R. Each library is only read.
 pub(super) fn missing(libraries: &[PathBuf], have: &HashSet<&str>) -> Vec<OldPackage> {
+    missing_where(libraries, have, |_| true)
+}
+
+fn missing_where(
+    libraries: &[PathBuf],
+    have: &HashSet<&str>,
+    permits: impl Fn(&Path) -> bool,
+) -> Vec<OldPackage> {
     let mut seen = BTreeSet::new();
     let mut found = Vec::new();
     for library in libraries {
+        if !permits(library) {
+            continue;
+        }
         let mut entries: Vec<_> = fs::read_dir(library)
             .into_iter()
             .flatten()
@@ -153,8 +170,11 @@ pub(super) fn missing(libraries: &[PathBuf], have: &HashSet<&str>) -> Vec<OldPac
             if have.contains(name.as_str()) || seen.contains(&name) {
                 continue;
             }
-            let Ok(description) = fs::read_to_string(library.join(&name).join("DESCRIPTION"))
-            else {
+            let description = library.join(&name).join("DESCRIPTION");
+            if !permits(&description) {
+                continue;
+            }
+            let Ok(description) = fs::read_to_string(description) else {
                 continue;
             };
             if record::r_field(&description, "Package") != Some(name.as_str())
@@ -198,11 +218,14 @@ pub(super) fn detect(
         .into_iter()
         .rev()
         .find_map(|((x, y), libraries)| {
+            let permits = |path: &Path| !crate::paths::privacy_guarded(path);
             let libraries: Vec<_> = libraries
                 .into_iter()
-                .filter(|library| !missing(std::slice::from_ref(library), have).is_empty())
+                .filter(|library| {
+                    !missing_where(std::slice::from_ref(library), have, permits).is_empty()
+                })
                 .collect();
-            let count = missing(&libraries, have).len();
+            let count = missing_where(&libraries, have, permits).len();
             (count > 0).then(|| RUpgrade {
                 version: format!("{x}.{y}"),
                 libraries: libraries

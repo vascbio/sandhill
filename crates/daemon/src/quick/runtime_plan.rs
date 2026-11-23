@@ -333,9 +333,16 @@ fn download_mb(url: &str) -> Option<u64> {
 /// The version of CRAN's R in `/Library/Frameworks/R.framework`.
 pub(super) fn cran_installed() -> Option<String> {
     let versions = Path::new(R_FRAMEWORK).join("Versions");
-    let current = versions.join(fs::read_link(versions.join("Current")).ok()?);
-    let description =
-        fs::read_to_string(current.join("Resources/library/base/DESCRIPTION")).ok()?;
+    let link = versions.join("Current");
+    if crate::paths::privacy_guarded(&versions) {
+        return None;
+    }
+    let current = versions.join(fs::read_link(link).ok()?);
+    let description = current.join("Resources/library/base/DESCRIPTION");
+    if crate::paths::privacy_guarded(&description) {
+        return None;
+    }
+    let description = fs::read_to_string(description).ok()?;
     Some(record::r_field(&description, "Version")?.into())
 }
 
@@ -350,7 +357,17 @@ pub(super) fn cran_remove() -> Option<String> {
 
 /// The Pythons uv installed, by folder: version and uv's name for it.
 pub(super) fn uv_pythons(uv: &Path) -> Option<BTreeMap<String, (String, String)>> {
+    uv_pythons_where(uv, |_| true)
+}
+
+pub(super) fn uv_pythons_where(
+    uv: &Path,
+    permits: impl Fn(&Path) -> bool,
+) -> Option<BTreeMap<String, (String, String)>> {
     let dir = PathBuf::from(probe(uv, &["python", "dir"])?.trim());
+    if !permits(&dir) {
+        return None;
+    }
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(BTreeMap::new()),

@@ -41,7 +41,7 @@ pub(super) fn executable(path: &Path) -> bool {
 pub(super) fn on_path(search: &Search, name: &str) -> Option<PathBuf> {
     std::env::split_paths(search.path.as_ref()?)
         .map(|dir| dir.join(name))
-        .find(|p| executable(p))
+        .find(|p| search.permits(p) && executable(p))
 }
 
 pub(super) fn uv(search: &Search) -> Option<PathBuf> {
@@ -50,7 +50,7 @@ pub(super) fn uv(search: &Search) -> Option<PathBuf> {
         [".local/bin/uv", ".cargo/bin/uv"]
             .map(|relative| home.join(relative))
             .into_iter()
-            .find(|p| executable(p))
+            .find(|p| search.permits(p) && executable(p))
     })
 }
 
@@ -58,7 +58,7 @@ pub(super) fn brew(search: &Search) -> Option<PathBuf> {
     ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"]
         .into_iter()
         .map(PathBuf::from)
-        .find(|p| executable(p))
+        .find(|p| search.permits(p) && executable(p))
         .or_else(|| on_path(search, "brew"))
 }
 
@@ -210,6 +210,12 @@ pub(super) fn probe_command_with(
     timeout: Duration,
     allow_failure: bool,
 ) -> Option<String> {
+    if cfg!(target_os = "macos")
+        && !command.get_envs().any(|(key, _)| key == "PATH")
+        && let Some(path) = crate::paths::discovery_path()
+    {
+        command.env("PATH", path);
+    }
     let mut process = command
         .args(args)
         .stdin(Stdio::null())

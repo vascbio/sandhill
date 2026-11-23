@@ -318,6 +318,59 @@ pub(super) fn channel(text: &str) -> &str {
     }
 }
 
+fn python_metadata(dist: &Path, permits: impl Fn(&Path) -> bool) -> Option<String> {
+    let metadata = match dist.extension()?.to_str()? {
+        "dist-info" => dist.join("METADATA"),
+        "egg-info" if permits(dist) && dist.is_file() => dist.to_path_buf(),
+        "egg-info" => dist.join("PKG-INFO"),
+        _ => return None,
+    };
+    permits(&metadata)
+        .then(|| fs::read_to_string(metadata).ok())
+        .flatten()
+}
+
+pub(super) fn discovered_python_versions(
+    program: &Path,
+    folder: &Path,
+    permits: impl Fn(&Path) -> bool,
+) -> Option<record::Versions> {
+    // Ask Python where packages live, not to walk the locations itself.
+    let code = "import json, sys, sysconfig; print(json.dumps([sys.prefix, sysconfig.get_path('purelib'), sysconfig.get_path('platlib')]))";
+    let output = install::probe(program, &["-I", "-c", code])?;
+    let [prefix, pure, plat]: [PathBuf; 3] = serde_json::from_str(&output).ok()?;
+    if !permits(&prefix) || !package_plan::same_folder(&prefix, folder) {
+        return None;
+    }
+    let real = fs::canonicalize(folder).ok()?;
+    let mut versions = record::Versions::new();
+    let mut seen = HashSet::new();
+    for site in [pure, plat] {
+        if !permits(&site) {
+            continue;
+        }
+        let Ok(canonical) = fs::canonicalize(&site) else {
+            continue;
+        };
+        if !canonical.starts_with(&real) || !seen.insert(canonical) {
+            continue;
+        }
+        for entry in fs::read_dir(site).into_iter().flatten().flatten() {
+            let Some(text) = python_metadata(&entry.path(), &permits) else {
+                continue;
+            };
+            let (Some(name), Some(version)) = (
+                record::r_field(&text, "Name").filter(|name| !name.is_empty()),
+                record::r_field(&text, "Version").filter(|version| !version.is_empty()),
+            ) else {
+                continue;
+            };
+            versions.insert(record::python_name(name), version.to_owned());
+        }
+    }
+    Some(versions)
+}
+
 pub(super) fn python_packages(
     prefix: &Path,
     sites: impl IntoIterator<Item = PathBuf>,
@@ -350,13 +403,7 @@ pub(super) fn python_packages(
             .flatten()
             .map(|e| e.path())
         {
-            let metadata = match dist.extension().and_then(|e| e.to_str()) {
-                Some("dist-info") => dist.join("METADATA"),
-                Some("egg-info") if dist.is_file() => dist.clone(),
-                Some("egg-info") => dist.join("PKG-INFO"),
-                _ => continue,
-            };
-            let Ok(text) = fs::read_to_string(metadata) else {
+            let Some(text) = python_metadata(&dist, |_| true) else {
                 continue;
             };
             let (Some(name), Some(ver)) = (

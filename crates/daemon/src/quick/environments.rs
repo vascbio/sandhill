@@ -88,12 +88,10 @@ fn discover(search: &Search, record: &Path, include_existing: bool) -> Vec<Found
                     explore: false,
                 });
             } else if k.language.to_ascii_lowercase().starts_with("python") {
-                let Some(program) = kernelspecs::program(spec, scoped.path.as_deref()) else {
+                let Some(program) = kernelspecs::program(spec, &scoped) else {
                     continue;
                 };
-                let Some(python) =
-                    super::python::found(&program, k.version, scope.map(PathBuf::as_path))
-                else {
+                let Some(python) = super::python::found(&program, k.version, &scoped) else {
                     continue;
                 };
                 let prefix = kernelspecs::canonical(Path::new(&python.prefix));
@@ -219,9 +217,42 @@ pub(super) struct RPackage {
     pub description: String,
 }
 
+pub(super) fn discovered_libraries(
+    out: &str,
+    permits: impl Fn(&Path) -> bool,
+) -> Vec<sandhill_proto::RLibrary> {
+    irkernel::parse_libraries(out)
+        .into_iter()
+        .filter_map(|mut library| {
+            let path = Path::new(&library.path);
+            if !permits(path) {
+                return None;
+            }
+            library.packages = fs::read_dir(path)
+                .ok()?
+                .flatten()
+                .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
+                .count()
+                .try_into()
+                .unwrap_or(u32::MAX);
+            library.writable = package_plan::writable(path);
+            Some(library)
+        })
+        .collect()
+}
+
 pub(super) fn r_packages(libraries: &[sandhill_proto::RLibrary]) -> Vec<RPackage> {
+    r_packages_where(libraries, |_| true)
+}
+
+fn r_packages_where(
+    libraries: &[sandhill_proto::RLibrary],
+    permits: impl Fn(&Path) -> bool,
+) -> Vec<RPackage> {
+    let permits = &permits;
     libraries
         .iter()
+        .filter(|library| permits(Path::new(&library.path)))
         .flat_map(|library| {
             fs::read_dir(&library.path)
                 .into_iter()
@@ -232,7 +263,11 @@ pub(super) fn r_packages(libraries: &[sandhill_proto::RLibrary]) -> Vec<RPackage
                     if !record::r_name(&name) {
                         return None;
                     }
-                    let description = fs::read_to_string(entry.path().join("DESCRIPTION")).ok()?;
+                    let manifest = entry.path().join("DESCRIPTION");
+                    if !permits(&manifest) {
+                        return None;
+                    }
+                    let description = fs::read_to_string(manifest).ok()?;
                     if record::r_field(&description, "Package")? != name {
                         return None;
                     }
@@ -351,18 +386,32 @@ fn probe(
         r,
         explore,
     } = found;
+    let permits = |path: &Path| {
+        !card_details
+            || own
+                .as_ref()
+                .is_some_and(|root| crate::paths::explicitly_in(root, path))
+            || search.permits(path)
+    };
     let conda = if r {
         conda_prefix(&program)
     } else {
         prefix
             .as_ref()
-            .filter(|p| p.join("conda-meta").is_dir())
+            .filter(|p| {
+                let meta = p.join("conda-meta");
+                permits(&meta) && meta.is_dir()
+            })
             .cloned()
     };
     let version_info = if r {
         let code = format!(
             "cat('SANDHILL_HOME\\t', R.home(), '\\n', sep=''); cat('SANDHILL_VERSION\\t', as.character(getRversion()), '\\n', sep=''); {}",
-            irkernel::LIBRARIES_CODE
+            if card_details {
+                irkernel::LIBRARY_PATHS_CODE
+            } else {
+                irkernel::LIBRARIES_CODE
+            }
         );
         r_probe(&program, &code)
     } else {
@@ -370,7 +419,13 @@ fn probe(
     };
     let libraries = version_info
         .as_deref()
-        .map(irkernel::parse_libraries)
+        .map(|out| {
+            if card_details {
+                discovered_libraries(out, permits)
+            } else {
+                irkernel::parse_libraries(out)
+            }
+        })
         .unwrap_or_default();
     let folder = prefix.unwrap_or_else(|| {
         version_info
@@ -385,6 +440,9 @@ fn probe(
                     .to_path_buf()
             })
     });
+    if !permits(&folder) {
+        return None;
+    }
     let version = version_info
         .as_deref()
         .and_then(|text| {
@@ -409,7 +467,7 @@ fn probe(
         })
         .unwrap_or_default();
     let library_packages = if r {
-        r_packages(&libraries)
+        r_packages_where(&libraries, permits)
     } else {
         Vec::new()
     };
@@ -427,7 +485,12 @@ fn probe(
             }
         }
     } else {
-        packages = package_plan::python_inventory(&program, &folder).unwrap_or_default();
+        packages = if card_details {
+            super::package_inventory::discovered_python_versions(&program, &folder, permits)
+                .unwrap_or_default()
+        } else {
+            package_plan::python_inventory(&program, &folder).unwrap_or_default()
+        };
     }
     let mut repairs: Vec<_> = library_packages
         .iter()
@@ -497,7 +560,10 @@ fn probe(
             _ => "other",
         }
     } else {
-        match super::python::describe_python(&program, &folder).0.as_str() {
+        match super::python::describe_python(&program, &folder, permits)
+            .0
+            .as_str()
+        {
             "Homebrew" => "homebrew",
             "other" if program.starts_with("/usr/bin") => "system",
             "other" => "other",
@@ -529,14 +595,16 @@ fn probe(
     {
         tools.push(install::info(Conda, &conda));
     }
-    if r && program.with_file_name("Rscript").is_file() {
+    let rscript = program.with_file_name("Rscript");
+    if r && permits(&rscript) && rscript.is_file() {
         tools.push(sandhill_proto::InstallToolInfo {
             tool: R,
             path: program.to_string_lossy().into_owned(),
             version: version.clone(),
         });
     } else if !r {
-        let venv = folder.join("pyvenv.cfg").is_file();
+        let config = folder.join("pyvenv.cfg");
+        let venv = permits(&config) && config.is_file();
         if venv && let Some(uv) = install::uv(search) {
             tools.push(install::info(Uv, &uv));
         }

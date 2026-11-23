@@ -13,20 +13,24 @@ pub fn find_binary(project: &Path, interpreter: Option<&Path>, name: &str) -> Op
     if let Some(bin) = interpreter.and_then(Path::parent) {
         candidates.push(bin.join(name));
     }
-    if let Some(path) = crate::paths::program_path() {
-        candidates.extend(std::env::split_paths(&path).map(|dir| dir.join(name)));
+    if let Some(path) = candidates.into_iter().find(|path| executable(path)) {
+        return Some(path);
     }
-    if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(crate::paths::installed_path(
-            Path::new(&home),
-            sandhill_proto::BIN_PATH,
-            name,
-        ));
+    if let Some(path) = crate::paths::program_path()
+        && let Some(binary) = std::env::split_paths(&path)
+            .map(|dir| dir.join(name))
+            .find(|path| !crate::paths::privacy_guarded(path) && executable(path))
+    {
+        return Some(binary);
     }
-    candidates.into_iter().find(|path| {
-        std::fs::metadata(path)
-            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    })
+    let home = std::env::var_os("HOME")?;
+    crate::paths::discoverable_installed_program(Path::new(&home), name)
+        .filter(|path| executable(path))
+}
+
+fn executable(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
 pub(super) fn command(project: &Path, interpreter: Option<&Path>, name: &str) -> Result<Command> {

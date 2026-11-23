@@ -207,7 +207,7 @@ fn runtime(search: &Search, language: &str) -> Result<Runtime> {
             let spec = &k.dir.kernelspec;
             let program = match language {
                 Language::R => crate::irkernel::spec_r(spec, search),
-                Language::Python => kernelspecs::program(spec, search.path.as_deref()),
+                Language::Python => kernelspecs::program(spec, search),
             }
             .with_context(|| {
                 format!(
@@ -244,7 +244,7 @@ fn runtime(search: &Search, language: &str) -> Result<Runtime> {
                     .into_iter()
                     .flat_map(std::env::split_paths)
                     .map(|p| p.join("python3"))
-                    .find(|p| crate::own_env::executable(p))
+                    .find(|p| search.permits(p) && crate::own_env::executable(p))
             }
             .ok_or(error)?;
             Ok(Runtime {

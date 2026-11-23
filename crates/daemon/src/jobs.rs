@@ -255,7 +255,7 @@ fn interpreter(kind: Kind, root: Option<&Path>) -> (Option<PathBuf>, Option<Path
             .or_else(|| {
                 std::env::split_paths(path.as_deref()?)
                     .map(|dir| dir.join("Rscript"))
-                    .find(|p| p.is_file())
+                    .find(|p| search.is_file(p))
             }),
     };
     (program, bin)

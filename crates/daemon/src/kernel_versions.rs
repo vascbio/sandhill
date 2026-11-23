@@ -13,6 +13,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use jupyter_protocol::JupyterKernelspec;
 
+use crate::kernelspecs::Search;
+
 /// How long a program may take to say its version.
 const ASK_LIMIT: Duration = Duration::from_secs(5);
 
@@ -38,13 +40,12 @@ pub fn engine(spec: &JupyterKernelspec) -> Option<&'static str> {
 }
 
 /// The versions of `specs`' languages, asked of their programs at once.
-/// `path` is where a bare program name is looked for when the kernel sets
-/// no `PATH` of its own.
-pub fn versions(specs: &[&JupyterKernelspec], path: Option<&OsStr>) -> Vec<Option<String>> {
+/// The search path is used for a bare program name if the kernel sets no PATH.
+pub fn versions(specs: &[&JupyterKernelspec], search: &Search) -> Vec<Option<String>> {
     std::thread::scope(|scope| {
         let asks: Vec<_> = specs
             .iter()
-            .map(|spec| scope.spawn(move || version(spec, path)))
+            .map(|spec| scope.spawn(move || version(spec, search)))
             .collect();
         asks.into_iter()
             .map(|ask| ask.join().ok().flatten())
@@ -52,33 +53,36 @@ pub fn versions(specs: &[&JupyterKernelspec], path: Option<&OsStr>) -> Vec<Optio
     })
 }
 
-fn version(spec: &JupyterKernelspec, path: Option<&OsStr>) -> Option<String> {
+fn version(spec: &JupyterKernelspec, search: &Search) -> Option<String> {
     let language = spec.language.to_ascii_lowercase();
     let vars = spec.env.as_ref();
     let kernel_path = vars
         .and_then(|vars| vars.get("PATH"))
         .map(|p| p.as_ref())
-        .or(path);
+        .or(search.path.as_deref());
     let program = if language.starts_with("python") {
         let program = spec.argv.first()?;
         // Wrappers (`conda run`, `uv run`) aren't asked.
         if !file_name(program).starts_with("python") {
             return None;
         }
-        locate(program, kernel_path)?
+        locate(program, kernel_path, search)?
     } else if language == "r" {
         match engine(spec) {
             // Ark runs the R at R_HOME, else the first on PATH.
             Some("Ark") => match vars.and_then(|vars| vars.get("R_HOME")) {
-                Some(home) => Path::new(home).join("bin").join("R"),
-                None => locate("R", kernel_path)?,
+                Some(home) => {
+                    let program = Path::new(home).join("bin/R");
+                    search.is_file(&program).then_some(program)?
+                }
+                None => locate("R", kernel_path, search)?,
             },
             _ => {
                 let program = spec.argv.first()?;
                 if !matches!(file_name(program).as_str(), "R" | "Rscript") {
                     return None;
                 }
-                locate(program, kernel_path)?
+                locate(program, kernel_path, search)?
             }
         }
     } else {
@@ -94,7 +98,7 @@ fn version(spec: &JupyterKernelspec, path: Option<&OsStr>) -> Option<String> {
     {
         return said;
     }
-    let said = ask(&program, vars, kernel_path);
+    let said = ask(&program, vars, kernel_path, search);
     if let Ok(mut answers) = ANSWERS.lock() {
         answers
             .get_or_insert_with(HashMap::new)
@@ -108,6 +112,7 @@ fn ask(
     program: &Path,
     vars: Option<&HashMap<String, String>>,
     path: Option<&OsStr>,
+    search: &Search,
 ) -> Option<String> {
     let mut command = Command::new(program);
     command
@@ -117,7 +122,19 @@ fn ask(
         .stderr(Stdio::piped());
     if let Some(vars) = vars {
         command.envs(vars);
-    } else if let Some(path) = path {
+    }
+    if let Some(path) = path {
+        if cfg!(target_os = "macos") {
+            command.env(
+                "PATH",
+                crate::paths::filter_discovery_path(path, |p| search.permits(p))?,
+            );
+        } else if vars.is_none() {
+            command.env("PATH", path);
+        }
+    } else if cfg!(target_os = "macos")
+        && let Some(path) = crate::paths::discovery_path()
+    {
         command.env("PATH", path);
     }
     let mut child = command.spawn().ok()?;
@@ -143,14 +160,14 @@ fn ask(
 }
 
 /// A program by path, or by name on `path`.
-fn locate(program: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+fn locate(program: &str, path: Option<&OsStr>, search: &Search) -> Option<PathBuf> {
     if program.contains('/') {
         let program = PathBuf::from(program);
-        return program.is_file().then_some(program);
+        return search.is_file(&program).then_some(program);
     }
     std::env::split_paths(path?)
         .map(|dir| dir.join(program))
-        .find(|candidate| candidate.is_file())
+        .find(|candidate| search.is_file(candidate))
 }
 
 fn file_name(program: &str) -> String {

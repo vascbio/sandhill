@@ -779,7 +779,11 @@ pub fn find(program: &str) -> Option<PathBuf> {
             dirs.push(home.join(dir));
         }
         // nvm keeps one folder per Node version; prefer the newest.
-        let mut nvm: Vec<PathBuf> = std::fs::read_dir(home.join(".nvm/versions/node"))
+        let root = home.join(".nvm/versions/node");
+        let entries = (!crate::paths::privacy_guarded(&root))
+            .then(|| std::fs::read_dir(root).ok())
+            .flatten();
+        let mut nvm: Vec<PathBuf> = entries
             .into_iter()
             .flatten()
             .flatten()
@@ -791,7 +795,7 @@ pub fn find(program: &str) -> Option<PathBuf> {
     dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
     dirs.into_iter()
         .map(|dir| dir.join(program))
-        .find(|path| is_executable(path))
+        .find(|path| !crate::paths::privacy_guarded(path) && is_executable(path))
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -845,9 +849,15 @@ pub(crate) async fn help_text(program: &Path) -> String {
 }
 
 async fn run(program: &Path, arg: &str) -> Option<String> {
+    let mut command = tokio::process::Command::new(program);
+    if cfg!(target_os = "macos")
+        && let Some(path) = crate::paths::discovery_path()
+    {
+        command.env("PATH", path);
+    }
     let output = tokio::time::timeout(
         Duration::from_secs(10),
-        tokio::process::Command::new(program)
+        command
             .arg(arg)
             .stdin(std::process::Stdio::null())
             .kill_on_drop(true)

@@ -439,7 +439,7 @@ fn found(
         if !spec.language.to_ascii_lowercase().starts_with("python") {
             continue;
         }
-        let Some(program) = kernelspecs::program(spec, search.path.as_deref()) else {
+        let Some(program) = kernelspecs::program(spec, search) else {
             continue;
         };
         let bin = program.parent().filter(|dir| dir.ends_with("bin"));
@@ -458,7 +458,10 @@ fn found(
     if let Some(home) = home {
         found.push(home.join(".conda"));
         found.push(home.join("Library/Python"));
-        if let Ok(entries) = fs::read_dir(home.join(".local/lib")) {
+        let local = home.join(".local/lib");
+        if search.permits(&local)
+            && let Ok(entries) = fs::read_dir(local)
+        {
             found.extend(
                 entries
                     .flatten()
@@ -475,6 +478,7 @@ fn found(
             found.push(home.join(relative));
         }
     }
+    found.retain(|path| search.permits(path));
     found
 }
 
@@ -482,7 +486,7 @@ fn found(
 fn r_folders(r: &Path) -> Vec<PathBuf> {
     let code = format!(
         "cat('SANDHILL_HOME\\t', R.home(), '\\n', sep=''); {}",
-        irkernel::LIBRARIES_CODE
+        irkernel::LIBRARY_PATHS_CODE
     );
     let Some(out) = environments::r_probe(r, &code) else {
         return Vec::new();

@@ -23,8 +23,8 @@ pub(crate) fn readiness(search: &Search, sources: &Sources) -> QuickPython {
         .collect();
     let found = listed.first().and_then(|k| {
         let spec = kernelspecs::find(search, &k.name)?;
-        let program = kernelspecs::program(&spec.kernelspec, search.path.as_deref())?;
-        found(&program, k.version.clone(), search.own.as_deref())
+        let program = kernelspecs::program(&spec.kernelspec, search)?;
+        found(&program, k.version.clone(), search)
     });
     let mut kernels: Vec<_> = listed.into_iter().map(|k| k.display_name).collect();
     kernels.dedup();
@@ -43,21 +43,26 @@ pub(crate) fn readiness(search: &Search, sources: &Sources) -> QuickPython {
 pub(super) fn found(
     program: &Path,
     listed_version: Option<String>,
-    own: Option<&Path>,
+    search: &Search,
 ) -> Option<QuickPythonFound> {
     let around = program.parent()?.parent()?;
-    let prefix = if around.join("conda-meta").is_dir() || around.join("pyvenv.cfg").is_file() {
+    let prefix = if search.is_dir(&around.join("conda-meta"))
+        || search.is_file(&around.join("pyvenv.cfg"))
+    {
         around.to_path_buf()
     } else {
-        let result =
-            super::install::probe_in(program, &["-I", "-c", "import sys; print(sys.prefix)"], own)?;
+        let result = super::install::probe_in(
+            program,
+            &["-I", "-c", "import sys; print(sys.prefix)"],
+            search.own.as_deref(),
+        )?;
         let prefix = PathBuf::from(result.trim());
-        if !prefix.is_absolute() || !prefix.is_dir() {
+        if !prefix.is_absolute() || !search.is_dir(&prefix) {
             return None;
         }
         prefix
     };
-    let (description, fallback_version) = describe_python(program, &prefix);
+    let (description, fallback_version) = describe_python(program, &prefix, |p| search.permits(p));
     Some(QuickPythonFound {
         program: program.to_string_lossy().into_owned(),
         prefix: prefix.to_string_lossy().into_owned(),
@@ -66,14 +71,22 @@ pub(super) fn found(
     })
 }
 
-pub(super) fn describe_python(program: &Path, prefix: &Path) -> (String, Option<String>) {
-    if prefix.join("conda-meta").is_dir() {
+pub(super) fn describe_python(
+    program: &Path,
+    prefix: &Path,
+    permits: impl Fn(&Path) -> bool,
+) -> (String, Option<String>) {
+    let metadata = prefix.join("conda-meta");
+    if permits(&metadata) && metadata.is_dir() {
         return (
             format!("conda, {}", kernelspecs::conda_name(prefix)),
             conda_package_version(prefix, "python"),
         );
     }
-    if let Ok(config) = std::fs::read_to_string(prefix.join("pyvenv.cfg")) {
+    let config = prefix.join("pyvenv.cfg");
+    if permits(&config)
+        && let Ok(config) = std::fs::read_to_string(config)
+    {
         let uv = config.lines().any(|line| {
             line.split_once('=')
                 .is_some_and(|(key, _)| key.trim() == "uv")
@@ -104,23 +117,27 @@ pub(super) fn find_tool(search: &Search) -> Option<(PathBuf, PathBuf)> {
     let mut roots: Vec<PathBuf> = search
         .conda_roots
         .iter()
-        .filter(|root| root.join("conda-meta").is_dir())
+        .filter(|root| search.is_dir(&root.join("conda-meta")))
         .map(|root| kernelspecs::conda_root(root).to_path_buf())
         .collect();
     for program in ["mamba", "conda"] {
         if let Some(found) = search.path.as_ref().and_then(|path| {
             std::env::split_paths(path)
                 .map(|dir| dir.join(program))
-                .find(|p| p.is_file())
+                .find(|p| search.is_file(p))
         }) && let Some(root) = found.parent().and_then(Path::parent)
-            && root.join("conda-meta").is_dir()
+            && search.is_dir(&root.join("conda-meta"))
         {
             roots.push(root.to_path_buf());
         }
     }
     for program in ["bin/mamba", "bin/conda", "condabin/conda"] {
-        if let Some(root) = roots.iter().find(|root| root.join(program).is_file()) {
-            return Some((root.join(program), root.clone()));
+        if let Some((path, root)) = roots
+            .iter()
+            .map(|root| (root.join(program), root))
+            .find(|(path, _)| search.is_file(path))
+        {
+            return Some((path, root.clone()));
         }
     }
     None
@@ -134,14 +151,17 @@ pub(super) fn tool_version(tool: &Path) -> String {
 }
 
 /// Whether ipykernel is in the environment, from conda or pip.
-fn has_ipykernel(prefix: &Path) -> bool {
-    conda_package_version(prefix, "ipykernel").is_some()
-        || std::fs::read_dir(prefix.join("lib")).is_ok_and(|dirs| {
-            dirs.flatten().any(|d| {
-                d.file_name().to_string_lossy().starts_with("python")
-                    && d.path().join("site-packages/ipykernel").is_dir()
-            })
-        })
+fn has_ipykernel(prefix: &Path, search: &Search) -> bool {
+    let metadata = prefix.join("conda-meta");
+    let lib = prefix.join("lib");
+    (search.permits(&metadata) && conda_package_version(prefix, "ipykernel").is_some())
+        || (search.permits(&lib)
+            && std::fs::read_dir(lib).is_ok_and(|dirs| {
+                dirs.flatten().any(|d| {
+                    d.file_name().to_string_lossy().starts_with("python")
+                        && search.is_dir(&d.path().join("site-packages/ipykernel"))
+                })
+            }))
 }
 
 /// The version of a conda package in an environment, from `conda-meta`.
@@ -167,7 +187,9 @@ fn bare_envs(search: &Search, sources: &Sources) -> Vec<QuickCondaEnv> {
     kernelspecs::conda_envs(search)
         .into_iter()
         .filter(|prefix| kernelspecs::conda_root(prefix) != prefix.as_path())
-        .filter(|prefix| prefix.join("bin/python").is_file() && !has_ipykernel(prefix))
+        .filter(|prefix| {
+            search.is_file(&prefix.join("bin/python")) && !has_ipykernel(prefix, search)
+        })
         .map(|prefix| {
             let tool = crate::irkernel::conda_tool(&prefix);
             let folder = prefix.to_string_lossy().into_owned();
@@ -276,7 +298,7 @@ mod tests {
         installation(&conda, &[("omicverse", true)]);
         let prefix = conda.join("envs/omicverse");
         let program = prefix.join("bin/python");
-        let env = found(&program, None, None).unwrap();
+        let env = found(&program, None, &Search::default()).unwrap();
         assert_eq!(env.description, "conda, omicverse");
         assert_eq!(env.prefix, prefix.to_str().unwrap());
         assert_eq!(env.program, program.to_str().unwrap());
@@ -286,21 +308,32 @@ mod tests {
         std::fs::create_dir_all(&prefix).unwrap();
         let cfg = prefix.join("pyvenv.cfg");
         std::fs::write(&cfg, "version_info = 3.12.4\nuv = 0.9.0").unwrap();
-        let env = found(&prefix.join("bin/python"), Some("3.12.4".into()), None).unwrap();
+        let env = found(
+            &prefix.join("bin/python"),
+            Some("3.12.4".into()),
+            &Search::default(),
+        )
+        .unwrap();
         assert_eq!(env.description, "uv");
         std::fs::write(&cfg, "version = 3.12.4").unwrap();
         assert_eq!(
-            describe_python(&prefix.join("bin/python"), &prefix).0,
+            describe_python(&prefix.join("bin/python"), &prefix, |_| true).0,
             "venv"
         );
         assert_eq!(
-            describe_python(Path::new("/opt/homebrew/bin/python3"), &prefix.join("else")).0,
+            describe_python(
+                Path::new("/opt/homebrew/bin/python3"),
+                &prefix.join("else"),
+                |_| true
+            )
+            .0,
             "Homebrew"
         );
         assert_eq!(
             describe_python(
                 Path::new("/Library/Frameworks/Python.framework/bin/python3"),
-                &prefix.join("else")
+                &prefix.join("else"),
+                |_| true,
             )
             .0,
             "python.org"

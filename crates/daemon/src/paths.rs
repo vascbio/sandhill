@@ -26,6 +26,36 @@ pub(crate) fn installed_path(home: &Path, dir: &str, name: &str) -> PathBuf {
     current
 }
 
+pub(crate) fn discoverable_installed_program(home: &Path, name: &str) -> Option<PathBuf> {
+    [
+        sandhill_proto::BIN_PATH,
+        legacy_path(sandhill_proto::BIN_PATH),
+    ]
+    .into_iter()
+    .map(|dir| home.join(dir).join(name))
+    .find(|path| discoverable_file(path))
+}
+
+/// Sanitized inherited PATH for automatic version and inventory probes.
+pub(crate) fn discovery_path() -> Option<&'static std::ffi::OsStr> {
+    static PATH: std::sync::LazyLock<Option<OsString>> = std::sync::LazyLock::new(|| {
+        let path = program_path()?;
+        if cfg!(target_os = "macos") {
+            filter_discovery_path(&path, |dir| !privacy_guarded(dir))
+        } else {
+            Some(path)
+        }
+    });
+    PATH.as_deref()
+}
+
+pub(crate) fn filter_discovery_path(
+    path: &std::ffi::OsStr,
+    permits: impl Fn(&Path) -> bool,
+) -> Option<OsString> {
+    std::env::join_paths(std::env::split_paths(path).filter(|dir| permits(dir))).ok()
+}
+
 /// Where the daemon keeps its state. Everything lives under one directory so
 /// tests can point a daemon at a temp dir.
 #[derive(Debug, Clone)]
@@ -167,6 +197,112 @@ fn restrict_permissions(path: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
 }
 
+/// Automatic discovery only. A signed build hung in `read_dir` at the macOS
+/// Downloads prompt on 2026-11-22 after finding a tool there through PATH.
+/// Explicitly chosen projects, files and environments must not use this guard.
+pub(crate) fn privacy_guarded(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        static ROOTS: std::sync::LazyLock<Vec<PathBuf>> = std::sync::LazyLock::new(|| {
+            let home = std::env::var_os("HOME").map(PathBuf::from);
+            privacy_roots(home.as_deref())
+        });
+        guarded_path(path, &ROOTS, &mut PathBuf::new(), &mut 40)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn privacy_roots(home: Option<&Path>) -> Vec<PathBuf> {
+    let mut roots = vec![PathBuf::from("/Volumes")];
+    let mut resolved = PathBuf::new();
+    if let Some(home) = home.filter(|home| home.is_absolute()) {
+        // Resolve the home spelling too (for instance /var -> /private/var).
+        let guarded = guarded_path(home, &roots, &mut resolved, &mut 40);
+        for dir in ["Desktop", "Downloads", "Library/Mobile Documents"] {
+            roots.push(home.join(dir));
+            if !guarded && resolved != home {
+                roots.push(resolved.join(dir));
+            }
+        }
+    }
+    roots
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn guarded_path(path: &Path, roots: &[PathBuf], resolved: &mut PathBuf, links: &mut u8) -> bool {
+    use std::path::Component;
+
+    if resolved.as_os_str().is_empty() && path.is_relative() {
+        return std::env::current_dir()
+            .is_ok_and(|cwd| guarded_path(&cwd.join(path), roots, resolved, links));
+    }
+    for part in path.components() {
+        match part {
+            Component::RootDir => {
+                resolved.clear();
+                resolved.push("/");
+            }
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::Normal(name) => {
+                resolved.push(name);
+                let spelling = resolved.as_os_str().as_encoded_bytes();
+                let data = b"/System/Volumes/Data";
+                let spelling = if spelling.len() > data.len()
+                    && spelling[..data.len()].eq_ignore_ascii_case(data)
+                    && spelling[data.len()] == b'/'
+                {
+                    &spelling[data.len()..]
+                } else {
+                    spelling
+                };
+                if roots
+                    .iter()
+                    .any(|root| spelling.eq_ignore_ascii_case(root.as_os_str().as_encoded_bytes()))
+                {
+                    return true;
+                }
+                // Follow links a component at a time: canonicalizing the full
+                // path could already walk into a protected link target.
+                if let Ok(target) = std::fs::read_link(&*resolved) {
+                    let Some(remaining) = links.checked_sub(1) else {
+                        return true;
+                    };
+                    *links = remaining;
+                    resolved.pop();
+                    if guarded_path(&target, roots, resolved, links) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+pub(crate) fn discoverable_file(path: &Path) -> bool {
+    !privacy_guarded(path) && path.is_file()
+}
+
+pub(crate) fn discoverable_dir(path: &Path) -> bool {
+    !privacy_guarded(path) && path.is_dir()
+}
+
+pub(crate) fn explicitly_in(root: &Path, path: &Path) -> bool {
+    path.strip_prefix(root).is_ok_and(|relative| {
+        !relative
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+    })
+}
+
 /// The `PATH` kernels run with, and that kernels' programs (R, Python) are
 /// looked for on: the daemon's own, then on a Mac the usual places R and
 /// Python are installed that it lacks. An app opened from the Finder has
@@ -190,13 +326,16 @@ pub fn program_path() -> Option<OsString> {
 /// path_helper reads), Homebrew's folders and CRAN R's.
 fn mac_dirs() -> Vec<PathBuf> {
     let mut files = vec![PathBuf::from("/etc/paths")];
-    if let Ok(entries) = std::fs::read_dir("/etc/paths.d") {
+    if !privacy_guarded(Path::new("/etc/paths.d"))
+        && let Ok(entries) = std::fs::read_dir("/etc/paths.d")
+    {
         let mut more: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
         more.sort();
         files.extend(more);
     }
     let mut dirs: Vec<PathBuf> = files
         .iter()
+        .filter(|f| !privacy_guarded(f))
         .filter_map(|f| std::fs::read_to_string(f).ok())
         .flat_map(|text| {
             text.lines()
@@ -224,7 +363,7 @@ fn with_dirs(path: Option<OsString>, extra: &[PathBuf]) -> Option<OsString> {
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
     for dir in extra {
-        if !dirs.contains(dir) && dir.is_dir() {
+        if !dirs.contains(dir) && discoverable_dir(dir) {
             dirs.push(dir.clone());
         }
     }
@@ -273,5 +412,36 @@ mod tests {
         let dirs: Vec<PathBuf> = std::env::split_paths(&joined).collect();
         assert_eq!(dirs, [PathBuf::from("/usr/bin"), "/bin".into(), extra]);
         assert_eq!(with_dirs(path.clone(), &[]), path);
+    }
+
+    #[test]
+    fn guarded_paths_are_rejected_before_following_links_into_them() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        std::fs::create_dir_all(home.join("Downloads")).unwrap();
+        let roots = privacy_roots(Some(&home));
+        let guarded = |path: &Path| guarded_path(path, &roots, &mut PathBuf::new(), &mut 40);
+        for path in [
+            home.join("Downloads/google-cloud-sdk/bin"),
+            home.join("desktop/file"),
+            home.join("Library/Mobile Documents/iCloud~project"),
+            home.join("./Downloads/../Documents"),
+            PathBuf::from("/Volumes/External/bin"),
+            PathBuf::from("/System/Volumes/Data/Volumes/External/bin"),
+        ] {
+            assert!(guarded(&path), "{}", path.display());
+        }
+        for path in [
+            home.join("Documents/script.R"),
+            home.join("Downloads-other/bin"),
+            home.join("shared/Downloads/bin"),
+            PathBuf::from("/Volumes-extra/bin"),
+        ] {
+            assert!(!guarded(&path), "{}", path.display());
+        }
+        std::os::unix::fs::symlink("home/Downloads", temp.path().join("tools")).unwrap();
+        assert!(guarded(&temp.path().join("tools/nonexistent/bin")));
+        std::os::unix::fs::symlink(home.join("Documents"), home.join("Downloads/escape")).unwrap();
+        assert!(guarded(&home.join("Downloads/escape/bin")));
     }
 }

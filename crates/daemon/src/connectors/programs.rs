@@ -166,6 +166,19 @@ impl Drop for Child {
 }
 
 pub(super) fn available(command: &str) -> bool {
+    if cfg!(target_os = "macos") {
+        // The daemon already has the login PATH. Probing through another login
+        // shell would reintroduce guarded folders from its startup files.
+        return crate::paths::discovery_path().is_some_and(|path| {
+            std::env::split_paths(path).any(|dir| {
+                let candidate = dir.join(command);
+                !crate::paths::privacy_guarded(&candidate)
+                    && candidate.metadata().is_ok_and(|metadata| {
+                        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+                    })
+            })
+        });
+    }
     let path = crate::paths::program_path().unwrap_or_default();
     // The same login shell used for connector children, not a second PATH convention.
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());

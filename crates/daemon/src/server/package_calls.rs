@@ -331,7 +331,7 @@ fn check_files(
             package_target::r_files(&program, spec, names, project, prefs, own, restricted)?
         }
         Language::Python => {
-            let program = kernelspecs::program(spec, search.path.as_deref())
+            let program = kernelspecs::program(spec, search)
                 .context("The Python for this kernel wasn't found.")?;
             package_target::python_files(
                 &program,
@@ -347,7 +347,7 @@ fn check_files(
     check_own(&checked.target, search)?;
     let version = (!restricted)
         .then(|| {
-            crate::kernel_versions::versions(&[spec], search.path.as_deref())
+            crate::kernel_versions::versions(&[spec], search)
                 .pop()
                 .flatten()
         })

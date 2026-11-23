@@ -50,7 +50,7 @@ pub fn find_quarto(search: &Search) -> Option<PathBuf> {
             .then_some(quarto);
     }
     if let Some(path) = std::env::var_os("QUARTO_PATH").map(PathBuf::from)
-        && path.is_file()
+        && crate::paths::discoverable_file(&path)
     {
         return Some(path);
     }
@@ -73,7 +73,7 @@ pub fn find_quarto(search: &Search) -> Option<PathBuf> {
         "/Applications/RStudio.app/Contents/Resources/app/quarto/bin/quarto".into(),
         "/Applications/Positron.app/Contents/Resources/app/quarto/bin/quarto".into(),
     ]);
-    candidates.into_iter().find(|p| p.is_file())
+    candidates.into_iter().find(|p| search.is_file(p))
 }
 
 /// The terminal to run `quarto preview` of `file` in, serving it at `port`.

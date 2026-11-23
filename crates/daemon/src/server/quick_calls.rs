@@ -311,9 +311,7 @@ impl Daemon {
                     let search = crate::kernelspecs::Search::from_env()
                         .in_project(session.project.as_deref().map(Path::new));
                     crate::kernelspecs::find(&search, &session.kernel)
-                        .and_then(|spec| {
-                            crate::kernelspecs::program(&spec.kernelspec, search.path.as_deref())
-                        })
+                        .and_then(|spec| crate::kernelspecs::program(&spec.kernelspec, &search))
                         .is_some_and(|program| program.starts_with(&folder))
                 };
                 if in_folder || uses_spec() {

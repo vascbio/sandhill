@@ -229,6 +229,17 @@ pub fn read(record: &Path) -> Vec<QuickInstalled> {
     items
 }
 
+/// Getting Ready may finish or be abandoned during daemon shutdown. It only
+/// inspects the record; regular record maintenance can prune it later.
+pub(super) fn inspect(record: &Path, search: &Search) -> Vec<QuickInstalled> {
+    let Ok(mut items) = load(record) else {
+        return Vec::new();
+    };
+    let gone = check_where(&mut items, |path| search.permits(path));
+    items.retain(|item| !gone.contains(&key(item)));
+    items
+}
+
 pub(super) fn prune(record: &Path) -> Result<()> {
     let mut items = load(record)?;
     let gone = check(&mut items);
@@ -477,6 +488,13 @@ pub(super) fn directory_identity(folder: &Path) -> Option<String> {
 }
 
 fn check(items: &mut [QuickInstalled]) -> HashSet<InstalledKey> {
+    check_where(items, |_| true)
+}
+
+fn check_where(
+    items: &mut [QuickInstalled],
+    permits: impl Fn(&Path) -> bool,
+) -> HashSet<InstalledKey> {
     let search = Search::from_env();
     let mut brews = None;
     let mut uv_pythons = None;
@@ -484,7 +502,7 @@ fn check(items: &mut [QuickInstalled]) -> HashSet<InstalledKey> {
     for item in &mut *items {
         let prefix = Path::new(&item.place);
         let version = item.version.as_str();
-        let status = if item.kind != AGENT && !prefix.is_absolute() {
+        let status = if item.kind != AGENT && (!prefix.is_absolute() || !permits(prefix)) {
             Status::Changed
         } else {
             match item.kind.as_str() {
@@ -577,7 +595,8 @@ fn check(items: &mut [QuickInstalled]) -> HashSet<InstalledKey> {
                 },
                 UV_PYTHON => {
                     let pythons = uv_pythons.get_or_insert_with(|| {
-                        install::uv(&search).and_then(|tool| super::runtime_plan::uv_pythons(&tool))
+                        install::uv(&search)
+                            .and_then(|tool| super::runtime_plan::uv_pythons_where(&tool, &permits))
                     });
                     match pythons {
                         Some(pythons) => version_status(
@@ -606,7 +625,7 @@ fn check(items: &mut [QuickInstalled]) -> HashSet<InstalledKey> {
         .collect();
     for item in items.iter_mut().filter(|i| i.kind == MINIFORGE) {
         let root = Path::new(&item.place);
-        if !root.is_absolute() {
+        if !root.is_absolute() || !permits(root) {
             continue;
         }
         let base_count = conda_packages(root).ok().map(|p| p.len().to_string());

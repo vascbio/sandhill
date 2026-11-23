@@ -48,7 +48,7 @@ pub fn find(search: &Search) -> Vec<Candidate> {
     let mut seen = HashSet::new();
     let mut found: Vec<(PathBuf, How)> = Vec::new();
     let mut add = |r: PathBuf, how: How| {
-        if r.is_file() {
+        if search.is_file(&r) {
             let real = canonical(&r);
             if search
                 .own
@@ -110,13 +110,16 @@ pub fn find(search: &Search) -> Vec<Candidate> {
 fn installed_versions() -> Vec<PathBuf> {
     let mut found = Vec::new();
     let versions = |dir: &str, bin: &str| {
+        if crate::paths::privacy_guarded(Path::new(dir)) {
+            return Vec::new();
+        }
         let Ok(entries) = std::fs::read_dir(dir) else {
             return Vec::new();
         };
         let mut rs: Vec<PathBuf> = entries
             .flatten()
             .map(|e| e.path().join(bin))
-            .filter(|r| r.is_file())
+            .filter(|r| crate::paths::discoverable_file(r))
             .collect();
         rs.sort();
         rs
@@ -155,17 +158,17 @@ pub fn spec_r(spec: &jupyter_protocol::JupyterKernelspec, search: &Search) -> Op
         PathBuf::from("R")
     };
     if program.is_absolute() {
-        return program.is_file().then_some(program);
+        return search.is_file(&program).then_some(program);
     }
     let path = spec
         .env
         .as_ref()
         .and_then(|env| env.get("PATH"))
-        .map(std::ffi::OsString::from)
-        .or_else(|| search.path.clone())?;
-    std::env::split_paths(&path)
+        .map(std::ffi::OsStr::new)
+        .or(search.path.as_deref())?;
+    std::env::split_paths(path)
         .map(|dir| dir.join(&program))
-        .find(|p| p.is_file())
+        .find(|p| search.is_file(p))
 }
 
 /// R's version, like `4.6.2`, as `R --version` says it.
@@ -175,7 +178,13 @@ pub fn r_version(r: &Path) -> Option<String> {
 
 /// R's version, from `R --version`: "R version 4.6.2 (2026-10-29) …".
 fn version(r: &Path) -> Option<String> {
-    let mut child = Command::new(r)
+    let mut command = Command::new(r);
+    if cfg!(target_os = "macos")
+        && let Some(path) = crate::paths::discovery_path()
+    {
+        command.env("PATH", path);
+    }
+    let mut child = command
         .arg("--version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -311,11 +320,11 @@ fn pixi_tool(search: &Search) -> String {
         .and_then(|path| {
             std::env::split_paths(path)
                 .map(|dir| dir.join("pixi"))
-                .find(|p| p.is_file())
+                .find(|p| search.is_file(p))
         })
         .or_else(|| {
             let home = PathBuf::from(std::env::var_os("HOME")?);
-            Some(home.join(".pixi/bin/pixi")).filter(|p| p.is_file())
+            Some(home.join(".pixi/bin/pixi")).filter(|p| search.is_file(p))
         })
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| "pixi".into())
@@ -386,6 +395,10 @@ pub(crate) fn check_library_code() -> &'static str {
 /// R code printing each of R's libraries as `SANDHILL_LIBPATH`, its path,
 /// whether the user can write to it and how many packages it holds.
 pub(crate) const LIBRARIES_CODE: &str = "for (l in .libPaths()) { cat('SANDHILL_LIBPATH', l, if (file.access(l, 2) == 0) 'yes' else 'no', length(list.files(l)), sep = '\\t'); cat('\\n') }";
+
+// Automatic discovery inspects a library only after Rust has checked its path.
+pub(crate) const LIBRARY_PATHS_CODE: &str =
+    "for (l in .libPaths()) cat('SANDHILL_LIBPATH\\t', l, '\\tno\\t0\\n', sep = '')";
 
 /// R's libraries, from what [`LIBRARIES_CODE`] printed.
 pub(crate) fn parse_libraries(out: &str) -> Vec<RLibrary> {

@@ -119,8 +119,21 @@ impl Daemon {
                 | Call::StopDaemon
                 | Call::PrepareAttach { .. }
         );
+        // Discovery does not start or stop a managed resource. In particular,
+        // a blocked kernel scan must not hold up StopResources or StopDaemon.
+        let discovery = matches!(
+            request.call,
+            Call::QuickReadiness
+                | Call::ListKernelspecs
+                | Call::ListProjectKernelspecs { .. }
+                | Call::ListRWithoutIrkernel { .. }
+                | Call::ListRLibraries { .. }
+                | Call::ListAgents
+        );
         let (_read, _write) = if exclusive {
             (None, Some(self.lifecycle_gate.write().await))
+        } else if discovery {
+            (None, None)
         } else {
             (Some(self.lifecycle_gate.read().await), None)
         };

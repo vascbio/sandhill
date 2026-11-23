@@ -30,6 +30,169 @@ async fn daemon_pid(socket: &Path) -> i32 {
 }
 
 #[tokio::test]
+async fn stop_does_not_wait_for_a_blocked_kernel_scan() {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let jupyter = home.join("jupyter");
+    let kernelspec = jupyter.join("kernels/blocked");
+    std::fs::create_dir_all(&kernelspec).unwrap();
+    let fifo = kernelspec.join("kernel.json");
+    let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+    // SAFETY: name is a NUL-terminated path in the isolated test directory.
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let mut daemon = Command::new(DAEMON)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("JUPYTER_PATH", &jupyter)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    wait_for_socket(&socket).await;
+    let scanning = Client::connect_unix(&socket).await.unwrap();
+    let scan = tokio::spawn(async move {
+        scanning
+            .call::<serde_json::Value>(Call::ListKernelspecs)
+            .await
+    });
+    let writer = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&fifo)
+            {
+                Ok(writer) => break writer,
+                Err(err) if err.raw_os_error() == Some(libc::ENXIO) => {
+                    assert!(
+                        !scan.is_finished(),
+                        "discovery did not read the test kernelspec"
+                    );
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(err) => panic!("opening test FIFO: {err}"),
+            }
+        }
+    })
+    .await
+    .expect("discovery never opened the FIFO");
+
+    // Keep the writer open and empty so discovery cannot finish while the
+    // daemon acknowledges both stops and exits.
+    let client = Client::connect_unix(&socket).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let reply: serde_json::Value = client
+            .call(Call::StopResources { force: false })
+            .await
+            .unwrap();
+        assert_eq!(reply["stopped"], true, "{reply}");
+        client.call::<()>(Call::StopDaemon).await.unwrap();
+        assert!(daemon.wait().await.unwrap().success());
+    })
+    .await
+    .expect("blocked discovery held up daemon shutdown");
+    drop(writer);
+    assert!(!socket.exists());
+    assert!(scan.await.unwrap().is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn kernel_discovery_skips_guarded_path_prefixes_but_allows_chosen_projects() {
+    let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let downloads = home.join("Downloads");
+    let guarded = downloads.join("sdk");
+    let open = home.join("Documents/sdk");
+    let selected = downloads.join("project");
+    let project_env = selected.join(".conda");
+    for (prefix, name) in [
+        (&guarded, "guarded-path"),
+        (&open, "ordinary-path"),
+        (&project_env, "explicit-project"),
+    ] {
+        let bin = prefix.join("bin");
+        let spec = prefix.join("share/jupyter/kernels").join(name);
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&spec).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", bin.join("python3")).unwrap();
+        if prefix == &guarded {
+            // If discovery opens this entry via PATH or JUPYTER_PATH, the
+            // request blocks instead of merely returning an extra kernel.
+            let fifo = spec.join("kernel.json");
+            let name = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+            // SAFETY: name is a NUL-terminated path in the test directory.
+            assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+            continue;
+        }
+        std::fs::write(
+            spec.join("kernel.json"),
+            serde_json::json!({
+                "argv": [bin.join("python3"), "{connection_file}"],
+                "language": "python",
+                "display_name": name,
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    std::fs::create_dir(project_env.join("conda-meta")).unwrap();
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let mut daemon = Command::new(DAEMON)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env(
+            "PATH",
+            std::env::join_paths([guarded.join("bin"), open.join("bin")]).unwrap(),
+        )
+        .env("JUPYTER_PATH", guarded.join("share/jupyter"))
+        .env_remove("JUPYTER_DATA_DIR")
+        .env_remove("PYENV_ROOT")
+        .env_remove("CONDA_PREFIX")
+        .env_remove("CONDA_EXE")
+        .env_remove("MAMBA_ROOT_PREFIX")
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    wait_for_socket(&socket).await;
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let listed: Vec<sandhill_proto::KernelspecInfo> =
+        tokio::time::timeout(Duration::from_secs(5), client.call(Call::ListKernelspecs))
+            .await
+            .expect("discovery opened a guarded kernelspec")
+            .unwrap();
+    assert!(listed.iter().any(|kernel| kernel.name == "ordinary-path"));
+    assert!(!listed.iter().any(|kernel| kernel.name == "guarded-path"));
+    let listed: Vec<sandhill_proto::KernelspecInfo> = tokio::time::timeout(
+        Duration::from_secs(5),
+        client.call(Call::ListProjectKernelspecs {
+            path: selected.to_string_lossy().into_owned(),
+        }),
+    )
+    .await
+    .expect("project discovery opened a guarded automatic kernelspec")
+    .unwrap();
+    assert!(
+        listed
+            .iter()
+            .any(|kernel| kernel.name == "project-conda-explicit-project")
+    );
+    client.call::<()>(Call::StopDaemon).await.unwrap();
+    assert!(daemon.wait().await.unwrap().success());
+}
+
+#[tokio::test]
 async fn attach_ends_when_the_daemon_stops() {
     let state = common::tempdir().unwrap();
     let mut serve = Command::new(DAEMON)

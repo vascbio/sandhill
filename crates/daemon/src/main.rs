@@ -174,6 +174,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     // The daemon serves many clients at once; the helpers it and the agents
     // start (one per terminal, one per hook call) need a single thread.
+    let serving = matches!(cli.command, Command::Serve { .. });
     let runtime = match cli.command {
         Command::Serve { .. } | Command::Attach { .. } => {
             tokio::runtime::Builder::new_multi_thread()
@@ -182,7 +183,13 @@ fn main() -> Result<()> {
     }
     .enable_all()
     .build()?;
-    runtime.block_on(run(cli))
+    let result = runtime.block_on(run(cli));
+    if serving {
+        // The listener has flushed the stop reply and removed its socket.
+        // A blocking filesystem probe might still be waiting on macOS.
+        runtime.shutdown_timeout(Duration::from_secs(1));
+    }
+    result
 }
 
 async fn run(cli: Cli) -> Result<()> {

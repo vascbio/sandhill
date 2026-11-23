@@ -39,6 +39,8 @@ use jupyter_protocol::JupyterKernelspec;
 use jupyter_zmq_client::KernelspecDir;
 use sandhill_proto::KernelspecInfo;
 
+use crate::paths::privacy_guarded;
+
 /// Where to look. [`Search::from_env`] fills it in from the daemon's
 /// environment; tests build their own.
 #[derive(Debug, Clone, Default)]
@@ -140,8 +142,7 @@ impl Search {
             version_dirs: pyenv.map(|p| p.join("versions")).into_iter().collect(),
             ark: var("HOME")
                 .map(PathBuf::from)
-                .map(|home| crate::paths::installed_path(&home, sandhill_proto::BIN_PATH, "ark"))
-                .filter(|p| p.is_file()),
+                .and_then(|home| crate::paths::discoverable_installed_program(&home, "ark")),
             project: None,
             own: None,
         }
@@ -161,6 +162,22 @@ impl Search {
             project: project.map(Path::to_path_buf),
             ..self
         }
+    }
+
+    pub(crate) fn permits(&self, path: &Path) -> bool {
+        self.project
+            .iter()
+            .chain(&self.own)
+            .any(|root| crate::paths::explicitly_in(root, path))
+            || !privacy_guarded(path)
+    }
+
+    pub(crate) fn is_file(&self, path: &Path) -> bool {
+        self.permits(path) && path.is_file()
+    }
+
+    pub(crate) fn is_dir(&self, path: &Path) -> bool {
+        self.permits(path) && path.is_dir()
     }
 }
 
@@ -196,7 +213,7 @@ pub fn project_envs(project: &Path) -> Vec<ProjectEnv> {
             });
         }
     }
-    for prefix in subfolders(&project.join(".pixi/envs")) {
+    for prefix in subfolders(&project.join(".pixi/envs"), |_| true) {
         if prefix.join("conda-meta").is_dir() {
             let name = file_name(&prefix);
             envs.push(ProjectEnv {
@@ -237,7 +254,7 @@ pub fn list(search: &Search) -> Vec<KernelspecInfo> {
         .filter(|k| !k.duplicate && runnable(&k.dir.kernelspec, search))
         .collect();
     let specs: Vec<&JupyterKernelspec> = found.iter().map(|k| &k.dir.kernelspec).collect();
-    let versions = crate::kernel_versions::versions(&specs, search.path.as_deref());
+    let versions = crate::kernel_versions::versions(&specs, search);
     let mut specs: Vec<KernelspecInfo> = found
         .into_iter()
         .zip(versions)
@@ -284,23 +301,26 @@ pub(crate) fn runnable(spec: &JupyterKernelspec, search: &Search) -> bool {
         return true;
     }
     if program.contains('/') {
-        return Path::new(program).is_file();
+        return search.is_file(Path::new(program));
     }
     let path = spec
         .env
         .as_ref()
         .and_then(|env| env.get("PATH"))
-        .map(OsString::from)
-        .or_else(|| search.path.clone());
-    path.is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+        .map(std::ffi::OsStr::new)
+        .or(search.path.as_deref());
+    path.is_some_and(|path| {
+        std::env::split_paths(path).any(|dir| search.is_file(&dir.join(program)))
+    })
 }
 
 /// Where the first word resolves, keeping its spelling for venv symlinks.
-pub(crate) fn program(spec: &JupyterKernelspec, path: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
+pub(crate) fn program(spec: &JupyterKernelspec, search: &Search) -> Option<PathBuf> {
     let word = spec.argv.first()?;
     let program = Path::new(word);
     if program.is_absolute() {
-        return crate::own_env::executable(program).then(|| program.to_path_buf());
+        return (search.permits(program) && crate::own_env::executable(program))
+            .then(|| program.to_path_buf());
     }
     if word.contains('/') {
         return None;
@@ -310,11 +330,11 @@ pub(crate) fn program(spec: &JupyterKernelspec, path: Option<&std::ffi::OsStr>) 
         .as_ref()
         .and_then(|vars| vars.get("PATH"))
         .map(std::ffi::OsStr::new)
-        .or(path)?;
+        .or(search.path.as_deref())?;
     std::env::split_paths(path)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(word))
-        .find(|p| crate::own_env::executable(p))
+        .find(|p| search.permits(p) && crate::own_env::executable(p))
 }
 
 const ARK_NAME: &str = "Ark R";
@@ -338,13 +358,15 @@ pub fn discover(search: &Search) -> Vec<Found> {
         // folder is read again under the conda names: a kernel that lost
         // its plain name to an earlier one (a `python3` installed with
         // `--user`) is listed that way, and the rest are duplicates.
-        if !folders.insert((canonical(&source.data_dir), source.names.clone())) {
+        if !search.permits(&source.data_dir)
+            || !folders.insert((canonical(&source.data_dir), source.names.clone()))
+        {
             continue;
         }
-        for (dir_name, path, spec) in kernels_of(&source) {
+        for (dir_name, path, spec) in kernels_of(&source, search) {
             let (mut kernelspec, env) = resolve(spec, source.env.as_ref(), search);
             if let Some(folder) = &search.own {
-                let Some(program) = program(&kernelspec, search.path.as_deref())
+                let Some(program) = program(&kernelspec, search)
                     .filter(|program| crate::own_env::inside(folder, program))
                 else {
                     continue;
@@ -375,7 +397,7 @@ pub fn discover(search: &Search) -> Vec<Found> {
             if !names.insert(name.clone()) {
                 continue;
             }
-            let duplicate = !commands.insert(command_key(&kernelspec.argv));
+            let duplicate = !commands.insert(command_key(&kernelspec.argv, search));
             found.push(Found {
                 dir: KernelspecDir {
                     kernel_name: name,
@@ -389,12 +411,12 @@ pub fn discover(search: &Search) -> Vec<Found> {
     }
     if let Some(ark) = ark_kernel(search)
         && search.own.as_ref().is_none_or(|folder| {
-            program(&ark.kernelspec, search.path.as_deref())
+            program(&ark.kernelspec, search)
                 .is_some_and(|program| crate::own_env::inside(folder, &program))
         })
         && names.insert(ark.kernel_name.clone())
     {
-        commands.insert(command_key(&ark.kernelspec.argv));
+        commands.insert(command_key(&ark.kernelspec.argv, search));
         found.push(Found {
             dir: ark,
             env: None,
@@ -408,7 +430,7 @@ pub fn discover(search: &Search) -> Vec<Found> {
 fn ark_kernel(search: &Search) -> Option<KernelspecDir> {
     let ark = search.ark.as_ref()?;
     let path = search.path.as_ref()?;
-    std::env::split_paths(path).find(|dir| dir.join("R").is_file())?;
+    std::env::split_paths(path).find(|dir| search.is_file(&dir.join("R")))?;
     // What `ark --install` writes.
     let argv = [
         &*ark.to_string_lossy(),
@@ -534,7 +556,7 @@ fn sources(search: &Search) -> Vec<Source> {
         });
     }
     for dir in &search.version_dirs {
-        for prefix in subfolders(dir) {
+        for prefix in subfolders(dir, |path| search.permits(path)) {
             let name = file_name(&prefix);
             let kind = classify(&prefix, search).map_or(Kind::Pyenv, |e| e.kind);
             sources.push(Source {
@@ -550,14 +572,14 @@ fn sources(search: &Search) -> Vec<Source> {
 /// The kernels in a source's folder, and for an environment with ipykernel
 /// but no Python kernel there, the `python3` kernel Jupyter would start
 /// from it.
-fn kernels_of(source: &Source) -> Vec<(String, PathBuf, JupyterKernelspec)> {
-    let mut kernels = read_kernels(&source.data_dir);
+fn kernels_of(source: &Source, search: &Search) -> Vec<(String, PathBuf, JupyterKernelspec)> {
+    let mut kernels = read_kernels(&source.data_dir, search);
     if let Some(env) = &source.env
         && env.kind != Kind::System
         && !kernels
             .iter()
             .any(|(_, _, spec)| spec.language.to_lowercase().starts_with("python"))
-        && let Some(python) = ipykernel_python(&env.prefix)
+        && let Some(python) = ipykernel_python(&env.prefix, search)
     {
         let argv = [
             &python,
@@ -583,31 +605,33 @@ fn kernels_of(source: &Source) -> Vec<(String, PathBuf, JupyterKernelspec)> {
 }
 
 /// The environment's Python, if ipykernel is installed in it.
-fn ipykernel_python(prefix: &Path) -> Option<String> {
-    let installed = std::fs::read_dir(prefix.join("lib"))
-        .ok()?
-        .flatten()
-        .any(|entry| {
-            entry.file_name().to_string_lossy().starts_with("python3")
-                && entry
-                    .path()
-                    .join("site-packages/ipykernel_launcher.py")
-                    .is_file()
-        });
-    if !installed && !system_ipykernel(prefix) {
+fn ipykernel_python(prefix: &Path, search: &Search) -> Option<String> {
+    let lib = prefix.join("lib");
+    if !search.permits(&lib) {
+        return None;
+    }
+    let installed = std::fs::read_dir(&lib).ok()?.flatten().any(|entry| {
+        entry.file_name().to_string_lossy().starts_with("python3")
+            && search.is_file(&entry.path().join("site-packages/ipykernel_launcher.py"))
+    });
+    if !installed && !system_ipykernel(prefix, &lib, search) {
         return None;
     }
     ["python3", "python"]
         .iter()
         .map(|exe| prefix.join("bin").join(exe))
-        .find(|path| path.is_file())
+        .find(|path| search.is_file(path))
         .map(|path| path.to_string_lossy().into_owned())
 }
 
 /// A venv can use its base Python's packages, but only when its config
 /// enables them, and only for the same Python version as the venv.
-fn system_ipykernel(prefix: &Path) -> bool {
-    let Ok(config) = std::fs::read_to_string(prefix.join("pyvenv.cfg")) else {
+fn system_ipykernel(prefix: &Path, lib: &Path, search: &Search) -> bool {
+    let config = prefix.join("pyvenv.cfg");
+    if !search.permits(&config) {
+        return false;
+    }
+    let Ok(config) = std::fs::read_to_string(config) else {
         return false;
     };
     let mut enabled = false;
@@ -622,13 +646,13 @@ fn system_ipykernel(prefix: &Path) -> bool {
     let Some(base) = home.and_then(Path::parent).filter(|_| enabled) else {
         return false;
     };
-    std::fs::read_dir(prefix.join("lib")).is_ok_and(|entries| {
+    std::fs::read_dir(lib).is_ok_and(|entries| {
         entries.flatten().any(|entry| {
             let version = entry.file_name().to_string_lossy().into_owned();
             version.starts_with("python3")
                 && base_site_dirs(base, &version)
                     .iter()
-                    .any(|dir| dir.join("ipykernel_launcher.py").is_file())
+                    .any(|dir| search.is_file(&dir.join("ipykernel_launcher.py")))
         })
     })
 }
@@ -649,10 +673,14 @@ pub(crate) fn base_site_dirs(base: &Path, version: &str) -> [PathBuf; 5] {
 }
 
 /// Reads `<data_dir>/kernels/*/kernel.json`, skipping what doesn't parse.
-fn read_kernels(data_dir: &Path) -> Vec<(String, PathBuf, JupyterKernelspec)> {
+fn read_kernels(data_dir: &Path, search: &Search) -> Vec<(String, PathBuf, JupyterKernelspec)> {
     let mut kernels = Vec::new();
-    for path in subfolders(&data_dir.join("kernels")) {
-        let Ok(bytes) = std::fs::read(path.join("kernel.json")) else {
+    for path in subfolders(&data_dir.join("kernels"), |path| search.permits(path)) {
+        let manifest = path.join("kernel.json");
+        if !search.permits(&manifest) {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(manifest) else {
             continue;
         };
         match serde_json::from_slice::<JupyterKernelspec>(&bytes) {
@@ -681,7 +709,7 @@ fn resolve(
         && !program.contains('/')
     {
         let local = env.prefix.join("bin").join(&*program);
-        if local.is_file() {
+        if search.is_file(&local) {
             *program = local.to_string_lossy().into_owned();
         }
     }
@@ -751,10 +779,10 @@ fn classify(prefix: &Path, search: &Search) -> Option<Env> {
             kind,
         })
     };
-    if prefix.join("conda-meta").is_dir() {
+    if search.is_dir(&prefix.join("conda-meta")) {
         return env(conda_name(prefix), Kind::Conda);
     }
-    if prefix.join("pyvenv.cfg").is_file() {
+    if search.is_file(&prefix.join("pyvenv.cfg")) {
         // Project environments are usually `<project>/.venv`.
         let name = file_name(prefix);
         let name = match (name.as_str(), prefix.parent()) {
@@ -779,7 +807,7 @@ fn default_prefix(search: &Search) -> Option<PathBuf> {
     std::env::split_paths(path).find_map(|dir| {
         let found = ["python3", "python"]
             .iter()
-            .any(|exe| dir.join(exe).is_file());
+            .any(|exe| search.is_file(&dir.join(exe)));
         if found && dir.file_name()? == "bin" {
             dir.parent().map(Path::to_path_buf)
         } else {
@@ -793,7 +821,9 @@ fn default_prefix(search: &Search) -> Option<PathBuf> {
 pub fn conda_envs(search: &Search) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for list in &search.conda_lists {
-        if let Ok(text) = std::fs::read_to_string(list) {
+        if search.permits(list)
+            && let Ok(text) = std::fs::read_to_string(list)
+        {
             candidates.extend(
                 text.lines()
                     .map(str::trim)
@@ -804,12 +834,14 @@ pub fn conda_envs(search: &Search) -> Vec<PathBuf> {
     }
     for root in &search.conda_roots {
         candidates.push(root.clone());
-        candidates.extend(subfolders(&root.join("envs")));
+        candidates.extend(subfolders(&root.join("envs"), |path| search.permits(path)));
     }
     let mut seen = HashSet::new();
     candidates
         .into_iter()
-        .filter(|prefix| prefix.join("conda-meta").is_dir() && seen.insert(canonical(prefix)))
+        .filter(|prefix| {
+            search.is_dir(&prefix.join("conda-meta")) && seen.insert(canonical(prefix))
+        })
         .filter(|prefix| {
             search
                 .own
@@ -864,7 +896,7 @@ fn sanitize(name: &str) -> String {
 /// venv's `python`, a link to the system's, is not: it runs with the venv's
 /// packages. Python's `-X` options (ipykernel adds `-Xfrozen_modules=off`)
 /// don't make it another kernel either.
-fn command_key(argv: &[String]) -> Vec<String> {
+fn command_key(argv: &[String], search: &Search) -> Vec<String> {
     let mut key: Vec<String> = argv
         .iter()
         .enumerate()
@@ -873,22 +905,28 @@ fn command_key(argv: &[String]) -> Vec<String> {
         .collect();
     if let Some(program) = key.first_mut()
         && program.starts_with('/')
+        && search.permits(Path::new(program.as_str()))
     {
         let path = Path::new(program.as_str());
         let dir = path.parent().unwrap_or(path).display().to_string();
         *program = format!("{dir}: {}", canonical(path).display());
     }
+    // Keep an explicitly registered command findable by its selected name
+    // without touching its executable during automatic discovery.
     key
 }
 
-fn subfolders(dir: &Path) -> Vec<PathBuf> {
+fn subfolders(dir: &Path, permits: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    if !permits(dir) {
+        return Vec::new();
+    }
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut dirs: Vec<PathBuf> = entries
         .flatten()
         .map(|e| e.path())
-        .filter(|p| p.is_dir())
+        .filter(|p| permits(p) && p.is_dir())
         .collect();
     dirs.sort();
     dirs
@@ -949,19 +987,29 @@ mod tests {
         ] {
             let tmp = tempfile::tempdir().unwrap();
             assert!(
-                system_ipykernel(&inheriting_venv(tmp.path(), site, true)),
+                {
+                    let venv = inheriting_venv(tmp.path(), site, true);
+                    system_ipykernel(&venv, &venv.join("lib"), &Search::default())
+                },
                 "{site}"
             );
             let tmp = tempfile::tempdir().unwrap();
             assert!(
-                !system_ipykernel(&inheriting_venv(tmp.path(), site, false)),
+                {
+                    let venv = inheriting_venv(tmp.path(), site, false);
+                    !system_ipykernel(&venv, &venv.join("lib"), &Search::default())
+                },
                 "{site}"
             );
         }
         // Another Python version's packages aren't the venv's.
         let tmp = tempfile::tempdir().unwrap();
         let venv = inheriting_venv(tmp.path(), "lib/python3.11/site-packages", true);
-        assert!(!system_ipykernel(&venv));
+        assert!(!system_ipykernel(
+            &venv,
+            &venv.join("lib"),
+            &Search::default()
+        ));
     }
 
     fn ipykernel(argv0: &str) -> serde_json::Value {
