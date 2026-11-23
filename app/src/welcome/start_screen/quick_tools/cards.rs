@@ -96,7 +96,7 @@ fn is_r(card: &EnvCard) -> bool {
 }
 
 fn conda_source(source: &str) -> bool {
-    !matches!(source, "" | "CRAN" | "Bioconductor" | "PyPI")
+    !matches!(source, "" | "CRAN" | "Bioconductor" | "GitHub" | "PyPI")
 }
 
 fn writable_libraries(card: &EnvCard) -> Vec<String> {
@@ -2336,7 +2336,12 @@ impl AppWindow {
                 .enumerate()
                 .filter(|(_, update)| update.library == library)
             {
-                let detail = if update.source.is_empty() {
+                let detail = if update.source == "GitHub" {
+                    format!(
+                        "{} · Update to Sandhill's version from GitHub",
+                        update.installed
+                    )
+                } else if update.source.is_empty() {
                     format!("{} to {}", update.installed, update.available)
                 } else {
                     format!(
@@ -2659,6 +2664,14 @@ mod tests {
         assert!(
             matches!(&changes[1].target, InstallTarget::R { library, .. } if library == "/two")
         );
+    }
+
+    #[test]
+    fn an_r_update_from_github_uses_rs_own_installer() {
+        let card = environment("r");
+        let changes = update_changes(&card, &[update("PubOmixR", "/one", "GitHub")]);
+        assert_eq!(changes[0].packages, ["PubOmixR"]);
+        assert_eq!(changes[0].tool, Some(InstallTool::R));
     }
 
     #[test]

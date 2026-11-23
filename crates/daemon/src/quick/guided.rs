@@ -633,10 +633,18 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             if let Some(comparison) = comparison {
                 out.push_str(&format!("### {comparison}\n\n"));
             }
-            out.push_str(&format!(
-                "```{{r}}\n#| results: hide\n{}\n```\n\n",
-                lines.join("\n")
-            ));
+            for chunk in lines.chunk_by(|a, b| !a.heatmap && !b.heatmap) {
+                out.push_str("```{r}\n#| results: hide\n");
+                if chunk[0].heatmap {
+                    // Match the tallest saved heatmap so all 100 labels fit.
+                    out.push_str("#| fig-height: 12.5\n");
+                }
+                for line in chunk {
+                    out.push_str(&line.code);
+                    out.push('\n');
+                }
+                out.push_str("```\n\n");
+            }
         }
         for request in &step.requests {
             let file = match request {
@@ -881,17 +889,22 @@ fn comparison_of_tables(analysis: &GuidedAnalysis) -> HashMap<String, String> {
     of
 }
 
-/// A step's R lines in chunks: one, in order, for a step of one comparison
-/// or none; else the lines of no single comparison first (loading the
-/// counts, the model), then each comparison's under its name.
+#[derive(Clone)]
+struct ReportLine {
+    code: String,
+    heatmap: bool,
+}
+
+/// A step's R lines in order, grouped under their comparison headings if
+/// the step made more than one comparison.
 fn step_chunks(
     requests: &[QuickRequest],
     comparisons: &HashMap<String, String>,
-) -> Vec<(Option<String>, Vec<String>)> {
-    let lines: Vec<(Option<&String>, String)> = requests
+) -> Vec<(Option<String>, Vec<ReportLine>)> {
+    let lines: Vec<_> = requests
         .iter()
         .filter_map(|request| {
-            let line = run::recorded_line(request).ok()?;
+            let code = run::recorded_line(request).ok()?;
             let table = match request {
                 QuickRequest::Load { name, .. } | QuickRequest::LoadGeoCounts { name, .. } => {
                     Some(name)
@@ -901,7 +914,17 @@ fn step_chunks(
                 }
                 _ => None,
             };
-            Some((table.and_then(|t| comparisons.get(t)), line))
+            let heatmap = matches!(
+                request,
+                QuickRequest::Plot {
+                    plot: sandhill_proto::QuickPlot::ResultsHeatmap,
+                    ..
+                }
+            );
+            Some((
+                table.and_then(|t| comparisons.get(t)),
+                ReportLine { code, heatmap },
+            ))
         })
         .collect();
     let mut named: Vec<&String> = Vec::new();
@@ -911,14 +934,14 @@ fn step_chunks(
         }
     }
     if named.len() < 2 {
-        let all: Vec<String> = lines.into_iter().map(|(_, line)| line).collect();
+        let all: Vec<_> = lines.into_iter().map(|(_, line)| line).collect();
         return if all.is_empty() {
             Vec::new()
         } else {
             vec![(None, all)]
         };
     }
-    let of = |wanted: Option<&String>| -> Vec<String> {
+    let of = |wanted: Option<&String>| -> Vec<_> {
         lines
             .iter()
             .filter(|(c, _)| *c == wanted)

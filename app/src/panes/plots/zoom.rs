@@ -2,6 +2,137 @@
 
 use super::*;
 
+const MIN_ZOOM: Size<Pixels> = size(px(720.), px(340.));
+const MAX_ZOOM_SHARE: f32 = 0.96;
+
+#[derive(Clone, Copy)]
+pub(super) enum ResizeSide {
+    Leading,
+    Fixed,
+    Trailing,
+}
+
+pub(super) type ZoomEdge = (ResizeSide, ResizeSide);
+
+#[derive(Clone, Copy)]
+pub(super) struct ZoomDrag {
+    start: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    edge: Option<ZoomEdge>,
+}
+
+fn zoom_card_size(card: Size<Pixels>, viewport: Size<Pixels>) -> Size<Pixels> {
+    let max = size(
+        viewport.width * MAX_ZOOM_SHARE,
+        viewport.height * MAX_ZOOM_SHARE,
+    );
+    size(
+        card.width.clamp(MIN_ZOOM.width.min(max.width), max.width),
+        card.height
+            .clamp(MIN_ZOOM.height.min(max.height), max.height),
+    )
+}
+
+fn center_zoom(card: Size<Pixels>, viewport: Size<Pixels>) -> Point<Pixels> {
+    point(
+        (viewport.width - card.width) / 2.,
+        (viewport.height - card.height) / 2.,
+    )
+}
+
+fn clamp_zoom_origin(
+    origin: Point<Pixels>,
+    card: Size<Pixels>,
+    viewport: Size<Pixels>,
+) -> Point<Pixels> {
+    point(
+        origin.x.clamp(px(0.), viewport.width - card.width),
+        origin.y.clamp(px(0.), viewport.height - card.height),
+    )
+}
+
+/// Move the grabbed side without moving the opposite side.
+fn resize_zoom_axis(
+    start: Pixels,
+    length: Pixels,
+    delta: Pixels,
+    viewport: Pixels,
+    minimum: Pixels,
+    side: ResizeSide,
+) -> (Pixels, Pixels) {
+    let max = viewport * MAX_ZOOM_SHARE;
+    match side {
+        ResizeSide::Leading => {
+            let end = start + length;
+            let limit = max.min(end);
+            let length = (length - delta).clamp(minimum.min(limit), limit);
+            (end - length, length)
+        }
+        ResizeSide::Fixed => (start, length),
+        ResizeSide::Trailing => {
+            let limit = max.min(viewport - start);
+            (start, (length + delta).clamp(minimum.min(limit), limit))
+        }
+    }
+}
+
+impl ZoomDrag {
+    fn bounds_at(self, pointer: Point<Pixels>, viewport: Size<Pixels>) -> Bounds<Pixels> {
+        let delta = pointer - self.start;
+        let card = zoom_card_size(self.bounds.size, viewport);
+        let origin = clamp_zoom_origin(self.bounds.origin, card, viewport);
+        let Some((horizontal, vertical)) = self.edge else {
+            return Bounds {
+                origin: clamp_zoom_origin(origin + delta, card, viewport),
+                size: card,
+            };
+        };
+        let (x, width) = resize_zoom_axis(
+            origin.x,
+            card.width,
+            delta.x,
+            viewport.width,
+            MIN_ZOOM.width,
+            horizontal,
+        );
+        let (y, height) = resize_zoom_axis(
+            origin.y,
+            card.height,
+            delta.y,
+            viewport.height,
+            MIN_ZOOM.height,
+            vertical,
+        );
+        Bounds {
+            origin: point(x, y),
+            size: size(width, height),
+        }
+    }
+}
+
+impl Zoom {
+    pub(super) fn bounds(&self, viewport: Size<Pixels>) -> Bounds<Pixels> {
+        let card = zoom_card_size(self.size, viewport);
+        Bounds {
+            origin: clamp_zoom_origin(center_zoom(card, viewport) + self.offset, card, viewport),
+            size: card,
+        }
+    }
+
+    pub(super) fn begin_drag(
+        &mut self,
+        start: Point<Pixels>,
+        viewport: Size<Pixels>,
+        edge: Option<ZoomEdge>,
+    ) {
+        self.drag = Some(ZoomDrag {
+            start,
+            bounds: self.bounds(viewport),
+            edge,
+        });
+    }
+}
+
 impl Workbench {
     /// The plots the large view steps through, and the one it shows.
     pub(super) fn zoom_plots(&self) -> (Vec<&PlotItem>, Option<usize>) {
@@ -178,10 +309,15 @@ impl Workbench {
             })
             .unwrap_or(size(px(614.), px(461.)));
         let previous = self.plot_history.zoom.as_ref();
-        let card_size = previous.and_then(|zoom| zoom.size).or(Some(size(
-            (picture.width + px(2. * look::PANE_PAD_X)).max(px(720.)),
-            picture.height + px(256.),
-        )));
+        let card_size = previous.map_or_else(
+            || {
+                size(
+                    picture.width + px(2. * look::PANE_PAD_X),
+                    picture.height + px(256.),
+                )
+            },
+            |zoom| zoom.size,
+        );
         let offset = previous.map_or(point(px(0.), px(0.)), |zoom| zoom.offset);
         let physical = match self.plot_history.sizing {
             PlotSizing::Fixed { width, height, .. } => (width, height),
@@ -235,9 +371,8 @@ impl Workbench {
             room: Rc::new(Cell::new(None)),
             fitting: None,
             size: card_size,
-            resizing: None,
             offset,
-            moving: None,
+            drag: None,
             initial_picture: Some(picture),
             follow: matches!(self.plot_history.sizing, PlotSizing::Fit),
             redraw_preview: !saved,
@@ -544,7 +679,7 @@ impl Workbench {
         let room = self.plot_history.zoom.as_ref().unwrap().room.clone();
         let this = cx.weak_entity();
         let sizing = PlotSizing::Fit;
-        let resize_this = this.clone();
+        let drag_this = this.clone();
         canvas(
             move |bounds, window, cx| {
                 let size = PreviewSize {
@@ -576,7 +711,7 @@ impl Workbench {
                 });
             },
             move |_, _, window, _| {
-                let this = resize_this.clone();
+                let this = drag_this.clone();
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                     if phase != DispatchPhase::Capture {
                         return;
@@ -585,55 +720,35 @@ impl Workbench {
                         let Some(zoom) = this.plot_history.zoom.as_mut() else {
                             return;
                         };
-                        let viewport = window.viewport_size();
-                        if let Some((start, original)) = zoom.moving {
-                            if !event.dragging() {
-                                zoom.moving = None;
-                                return;
-                            }
-                            let card = zoom.size.unwrap_or(size(px(720.), px(600.)));
-                            zoom.offset = clamp_zoom_offset(
-                                original + (event.position - start),
-                                card,
-                                viewport,
-                            );
-                        } else if let Some((start, original)) = zoom.resizing {
-                            if !event.dragging() {
-                                zoom.resizing = None;
-                                return;
-                            }
-                            let max = size(viewport.width * 0.96, viewport.height * 0.96);
-                            let delta = event.position - start;
-                            // The card remains centred on its translated centre. Each
-                            // edge moves half the size delta, hence the factor of two.
-                            let resized = size(
-                                (original.width + delta.x * 2.)
-                                    .clamp(px(720.).min(max.width), max.width),
-                                (original.height + delta.y * 2.)
-                                    .clamp(px(340.).min(max.height), max.height),
-                            );
-                            zoom.size = Some(resized);
-                            zoom.initial_picture = None;
-                            zoom.offset = clamp_zoom_offset(zoom.offset, resized, viewport);
-                        } else {
+                        let Some(drag) = zoom.drag else {
+                            return;
+                        };
+                        if !event.dragging() {
+                            zoom.drag = None;
                             return;
                         }
+                        let viewport = window.viewport_size();
+                        let bounds = drag.bounds_at(event.position, viewport);
+                        if drag.edge.is_some() && bounds.size != zoom_card_size(zoom.size, viewport)
+                        {
+                            zoom.size = bounds.size;
+                            zoom.initial_picture = None;
+                        }
+                        zoom.offset = bounds.origin - center_zoom(bounds.size, viewport);
                         cx.stop_propagation();
                         cx.notify();
                     })
                     .ok();
                 });
-                let this = resize_this.clone();
+                let this = drag_this;
                 window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                     if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
                         this.update(cx, |this, cx| {
-                            if let Some(zoom) = this.plot_history.zoom.as_mut() {
-                                let resized = zoom.resizing.take().is_some();
-                                let moved = zoom.moving.take().is_some();
-                                if resized || moved {
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }
+                            if let Some(zoom) = this.plot_history.zoom.as_mut()
+                                && zoom.drag.take().is_some()
+                            {
+                                cx.stop_propagation();
+                                cx.notify();
                             }
                         })
                         .ok();
@@ -666,5 +781,91 @@ impl Workbench {
         zoom.name
             .update(cx, |i, cx| i.set_value(renamed, window, cx));
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ResizeSide::{Fixed, Leading, Trailing};
+    use super::ZoomDrag;
+    use gpui_kit::{Bounds, Pixels, point, px, size};
+
+    const CARD: Bounds<Pixels> = Bounds {
+        origin: point(px(180.), px(210.)),
+        size: size(px(850.), px(500.)),
+    };
+
+    #[test]
+    fn zoom_resizes_on_all_edges_and_corners() {
+        let viewport = size(px(1250.), px(1000.));
+        let start = point(px(500.), px(600.));
+        let pointer = start + point(px(30.), px(20.));
+        let cases = [
+            ((Leading, Leading), (210., 230., 820., 480.)),
+            ((Fixed, Leading), (180., 230., 850., 480.)),
+            ((Trailing, Leading), (180., 230., 880., 480.)),
+            ((Trailing, Fixed), (180., 210., 880., 500.)),
+            ((Trailing, Trailing), (180., 210., 880., 520.)),
+            ((Fixed, Trailing), (180., 210., 850., 520.)),
+            ((Leading, Trailing), (210., 210., 820., 520.)),
+            ((Leading, Fixed), (210., 210., 820., 500.)),
+        ];
+        for (edge, (x, y, width, height)) in cases {
+            let drag = ZoomDrag {
+                start,
+                bounds: CARD,
+                edge: Some(edge),
+            };
+            let bounds = drag.bounds_at(pointer, viewport);
+            assert_eq!(bounds.origin, point(px(x), px(y)));
+            assert_eq!(bounds.size, size(px(width), px(height)));
+        }
+    }
+
+    #[test]
+    fn zoom_resize_keeps_the_minimum_size_and_stops_at_the_window() {
+        let viewport = size(px(1250.), px(1000.));
+        let drag = ZoomDrag {
+            start: point(px(180.), px(210.)),
+            bounds: CARD,
+            edge: Some((Leading, Leading)),
+        };
+        let smallest = drag.bounds_at(point(px(3000.), px(3000.)), viewport);
+        assert_eq!(smallest.origin, point(px(310.), px(370.)));
+        assert_eq!(smallest.size, size(px(720.), px(340.)));
+        let largest = drag.bounds_at(point(px(-3000.), px(-3000.)), viewport);
+        assert_eq!(largest.origin, point(px(0.), px(0.)));
+        assert_eq!(largest.size, size(px(1030.), px(710.)));
+
+        let drag = ZoomDrag {
+            start: point(px(1030.), px(710.)),
+            edge: Some((Trailing, Trailing)),
+            ..drag
+        };
+        let largest = drag.bounds_at(point(px(3000.), px(3000.)), viewport);
+        assert_eq!(largest.origin, CARD.origin);
+        assert_eq!(largest.size, size(px(1070.), px(790.)));
+
+        // A viewport smaller than the minimum still fits the popup.
+        let small_viewport = size(px(500.), px(250.));
+        let small = drag.bounds_at(point(px(3000.), px(3000.)), small_viewport);
+        assert_eq!(small.origin, point(px(20.), px(10.)));
+        assert_eq!(small.size, size(px(480.), px(240.)));
+    }
+
+    #[test]
+    fn zoom_move_keeps_all_handles_inside_the_window() {
+        let viewport = size(px(1250.), px(1000.));
+        let drag = ZoomDrag {
+            start: CARD.origin,
+            bounds: CARD,
+            edge: None,
+        };
+        let low = drag.bounds_at(point(px(-3000.), px(-3000.)), viewport);
+        let high = drag.bounds_at(point(px(3000.), px(3000.)), viewport);
+        assert_eq!(low.origin, point(px(0.), px(0.)));
+        assert_eq!(high.origin, point(px(400.), px(500.)));
+        assert_eq!(low.size, CARD.size);
+        assert_eq!(high.size, CARD.size);
     }
 }

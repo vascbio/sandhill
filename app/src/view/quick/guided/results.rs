@@ -51,6 +51,10 @@ pub(super) fn preview(q: &quick::Quick, id: GuidedStepId, single_cell: bool, p: 
                     "MA plot",
                     "See how fold change varies with average expression.",
                 ),
+                (
+                    "Heatmap",
+                    "The 50 most changed genes each way across the samples.",
+                ),
             ],
             &[
                 (
@@ -370,6 +374,7 @@ impl Workbench {
             if table.mean.as_ref().and_then(Known::usable).is_some() {
                 plots = plots.child(plot_card(QuickPlot::Ma, "MA plot"));
             }
+            plots = plots.child(plot_card(QuickPlot::ResultsHeatmap, "Heatmap"));
             let visuals = v_flex()
                 .gap(px(look::GAP_6))
                 .children(counts.map(|counts| result_tiles(counts, "In all", p)))

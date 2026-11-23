@@ -206,44 +206,6 @@ pub(crate) fn save_agent_off(kind: &str, off: bool) {
     write("agentsOff", json!(all));
 }
 
-/// Whether the status bar shows, and the daemon is asked for, the device's
-/// CPU, memory, GPU and disk (Juanjose, 2026-11-15): hidden, nothing is
-/// measured. On this Mac for every device, shown at first.
-static RESOURCES_SHOWN: std::sync::RwLock<Option<bool>> = std::sync::RwLock::new(None);
-
-pub(crate) fn resources_shown() -> bool {
-    if let Some(shown) = *RESOURCES_SHOWN.read().unwrap() {
-        return shown;
-    }
-    let shown = read()["resourcesShown"].as_bool().unwrap_or(true);
-    *RESOURCES_SHOWN.write().unwrap() = Some(shown);
-    shown
-}
-
-pub(crate) fn save_resources_shown(shown: bool) {
-    *RESOURCES_SHOWN.write().unwrap() = Some(shown);
-    write("resourcesShown", json!(shown));
-}
-
-/// Whether the status bar has the device's usage at all, numbers and
-/// chevron (Juanjose, 2026-11-16: the device popup's switch). Off, nothing is
-/// measured while the popup is closed. On this Mac for every device.
-static USAGE_IN_STATUS_BAR: std::sync::RwLock<Option<bool>> = std::sync::RwLock::new(None);
-
-pub(crate) fn usage_in_status_bar() -> bool {
-    if let Some(on) = *USAGE_IN_STATUS_BAR.read().unwrap() {
-        return on;
-    }
-    let on = read()["usageInStatusBar"].as_bool().unwrap_or(true);
-    *USAGE_IN_STATUS_BAR.write().unwrap() = Some(on);
-    on
-}
-
-pub(crate) fn save_usage_in_status_bar(on: bool) {
-    *USAGE_IN_STATUS_BAR.write().unwrap() = Some(on);
-    write("usageInStatusBar", json!(on));
-}
-
 /// Whether the window is frosted glass (the default) or solid (Juanjose,
 /// 2026-11-16: a choice on Welcome's General page). Read on every palette
 /// change, so cached.
@@ -426,33 +388,6 @@ pub(crate) fn save_editor_soft_wrap(kind: &str, on: bool) {
     let choices = cached.get_or_insert_with(|| json!({}));
     choices[kind] = json!(on);
     write("editorSoftWrap", choices.clone());
-}
-
-/// Provider display/polling choices on a connected device. Missing entries
-/// remain enabled, including providers added after this settings file was saved.
-pub(crate) fn quota_providers(host: &str) -> std::collections::BTreeMap<String, bool> {
-    quota_providers_in(&read(), host)
-}
-
-fn quota_providers_in(all: &Value, host: &str) -> std::collections::BTreeMap<String, bool> {
-    all["quotaProviders"][host]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .filter_map(|(kind, on)| on.as_bool().map(|on| (kind.clone(), on)))
-        .collect()
-}
-
-pub(crate) fn save_quota_provider(host: &str, kind: &str, on: bool) {
-    let mut devices = read()["quotaProviders"].clone();
-    if !devices.is_object() {
-        devices = json!({});
-    }
-    if !devices[host].is_object() {
-        devices[host] = json!({});
-    }
-    devices[host][kind] = json!(on);
-    write("quotaProviders", devices);
 }
 
 /// The account new conversations of an agent start with on a device, as set
@@ -1240,26 +1175,7 @@ pub(crate) fn clean_storage() -> Value {
 
 #[cfg(test)]
 mod storage_tests {
-    #[test]
-    fn quota_preferences_survive_json_reload_and_are_device_scoped() {
-        let saved = json!({"quotaProviders": {
-            "local": {"claude": false, "codex": true},
-            "remote": {"codex": false}
-        }});
-        let reloaded: Value = serde_json::from_str(&saved.to_string()).unwrap();
-        let local = quota_providers_in(&reloaded, "local");
-        assert_eq!(local.get("claude"), Some(&false));
-        assert_eq!(local.get("codex"), Some(&true));
-        assert!(local.get("antigravity").copied().unwrap_or(true));
-        assert_eq!(
-            quota_providers_in(&reloaded, "remote").get("codex"),
-            Some(&false)
-        );
-        assert!(quota_providers_in(&reloaded, "new-device").is_empty());
-    }
-
-    use super::{measured_bytes, quota_providers_in, safe_regular_file};
-    use serde_json::{Value, json};
+    use super::{measured_bytes, safe_regular_file};
 
     #[test]
     fn measures_owned_tree_without_following_symlinks() {

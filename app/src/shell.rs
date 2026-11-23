@@ -1,6 +1,6 @@
 //! The window's frame: windows and quitting, the menu bar and the ☰ menu,
-//! the command palette, pane sizes and focus mode, popups, the status bar's
-//! meters and archive progress, closing files and downloads.
+//! the command palette, pane sizes and focus mode, popups, meters, archive
+//! operations, closing files and downloads.
 
 pub(crate) mod app_window;
 pub(crate) mod archive_tasks;

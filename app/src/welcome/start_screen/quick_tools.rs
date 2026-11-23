@@ -303,7 +303,7 @@ impl AppWindow {
     /// Shows another device's R and Python.
     fn quick_show_host(&mut self, host: String, cx: &mut Context<Self>) {
         if self.start.quick.show_host(&host) {
-            self.start.problem = None;
+            self.start.problem.clear();
             cx.notify();
         }
     }
@@ -696,9 +696,9 @@ impl AppWindow {
             .filter(|p| crate::quick::is_table(p) || crate::quick::is_archive(p))
             .partition(|p| crate::quick::is_table(p));
         self.start.page = Page::Explore;
-        self.start.problem = None;
+        self.start.problem.clear();
         if tables.is_empty() && archives.is_empty() {
-            self.start.problem = Some(TABLE_TYPES.into());
+            self.start.problem.message = Some(TABLE_TYPES.into());
             cx.notify();
             return;
         }
@@ -710,6 +710,7 @@ impl AppWindow {
             return;
         };
         self.start.quick.opening = true;
+        let problem_generation = self.start.problem.generation;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let picker = ArchivePicker::read(daemon, tables, archives, false).await;
@@ -717,9 +718,9 @@ impl AppWindow {
                 this.start.quick.opening = false;
                 match picker {
                     Ok(picker) => this.start.quick.archive_picker = Some(picker),
-                    Err(err) => {
-                        this.start.problem = Some(format!("Could not read the archive: {err:#}"))
-                    }
+                    Err(err) => this.start.problem.report(problem_generation, || {
+                        format!("Could not read the archive: {err:#}")
+                    }),
                 }
                 cx.notify();
             })
@@ -746,6 +747,7 @@ impl AppWindow {
             return;
         };
         self.start.quick.opening = true;
+        let problem_generation = self.start.problem.generation;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let started = if archives.is_empty() {
@@ -770,7 +772,10 @@ impl AppWindow {
                     Ok((folder, counts)) => {
                         cx.defer(move |cx| crate::shell::app_window::open_quick(folder, counts, cx))
                     }
-                    Err(err) => this.start.problem = Some(format!("{err:#}")),
+                    Err(err) => this
+                        .start
+                        .problem
+                        .report(problem_generation, || format!("{err:#}")),
                 }
                 cx.notify();
             })
@@ -803,6 +808,8 @@ impl AppWindow {
         let Some(daemon) = self.machine_daemon(LOCAL) else {
             return;
         };
+        self.start.problem.message = None;
+        let problem_generation = self.start.problem.generation;
         let deleted = daemon.call::<sandhill_proto::Deleted>(Call::DeletePath {
             path: path.clone(),
             trash: true,
@@ -813,7 +820,9 @@ impl AppWindow {
                 this.start.quick.deleting = None;
                 match deleted {
                     Ok(_) => crate::prefs::forget_quick_session(&path),
-                    Err(err) => this.start.problem = Some(format!("Deleting didn't work: {err:#}")),
+                    Err(err) => this.start.problem.report(problem_generation, || {
+                        format!("Could not delete {path}: {err:#}")
+                    }),
                 }
                 cx.notify();
             })

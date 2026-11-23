@@ -813,7 +813,7 @@ impl Drop for AccountManager {
     }
 }
 
-/// Dialogs opened from the status bar must cover the window, not the chip.
+/// Account dialogs opened from a page must cover the whole window.
 #[derive(IntoElement)]
 struct DialogOverlay {
     content: AnyElement,
@@ -1247,7 +1247,7 @@ impl AccountManager {
                     move |this, _, _, cx| {
                         crate::prefs::save_agent_account(&host, &kind, &id);
                         this.menu = None;
-                        // The status bar's quota panel shows it too.
+                        // Welcome's Usage page shows the default account too.
                         cx.refresh_windows();
                     },
                 )),

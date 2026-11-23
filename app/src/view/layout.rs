@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// The height the left panel's two panes share: the window's, less the
-/// title and status bars and the gaps.
+/// The height the left panel's two panes share, less the title bar and gaps.
 fn left_column(height: f32) -> f32 {
-    (height - look::TITLE_BAR - look::STATUS_BAR - 2. * GAP).max(0.)
+    (height - look::TITLE_BAR - 2. * GAP).max(0.)
 }
 
 /// The width the three panels share: the window's, less the room at its
@@ -311,15 +310,14 @@ impl Workbench {
                 self.left_vertical = crate::shell::pane_sizes::Vertical::Split;
                 // The top pane's height, from the top of the column.
                 let top = look::TITLE_BAR + GAP;
-                let most = (height - look::STATUS_BAR - top - 120.).max(90.);
+                let most = (height - top - 120.).max(90.);
                 self.variables_height = (y - top).clamp(90., most);
                 self.variables_share = self.variables_height / left_column(height).max(1.);
             }
             Split::Console => {
                 self.middle_vertical = crate::shell::pane_sizes::Vertical::Split;
-                let bottom = height - look::STATUS_BAR;
-                let most = (bottom - look::TITLE_BAR - 160.).max(80.);
-                self.console_height = (bottom - y).clamp(80., most);
+                let most = (height - look::TITLE_BAR - 160.).max(80.);
+                self.console_height = (height - y).clamp(80., most);
                 self.console_share = self.console_height / left_column(height).max(1.);
             }
         }

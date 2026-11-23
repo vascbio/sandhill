@@ -756,6 +756,17 @@ async fn the_file_tree_makes_renames_copies_and_deletes() {
         .unwrap();
     assert_eq!(deleted.trashed_to, None);
 
+    // The folder may disappear after the user chooses to move it to Trash.
+    let deleted: Deleted = client
+        .call(Call::DeletePath {
+            path: at("data copy"),
+            trash: true,
+        })
+        .await
+        .unwrap();
+    assert_eq!(deleted.path, at("data copy"));
+    assert_eq!(deleted.trashed_to, None);
+
     // Folder sizes, for sorting by size.
     let sized: Vec<DirEntry> = client
         .call(Call::ListDir {

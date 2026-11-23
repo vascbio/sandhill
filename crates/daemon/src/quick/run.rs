@@ -821,8 +821,8 @@ pub(crate) struct FigureTarget {
     plot: Option<(String, &'static str)>,
 }
 
-/// Only live requests from the Guide save figures. Replay and Explore are
-/// unchanged, and no request supplies a path to the PNG directory.
+/// Live Guide plots and Explore's differential heatmap save figures.
+/// Replay does not, and requests cannot supply their own PNG directory.
 pub(crate) fn figure_target(
     folder: &Path,
     step: Option<GuidedStepId>,
@@ -831,8 +831,18 @@ pub(crate) fn figure_target(
     use GuidedStepId as Step;
     use QuickPlot as Plot;
 
-    let Some(step) = step else { return Ok(None) };
-    let (prefix, plot) = match (step, request) {
+    let Some(figure_step) = step.or_else(|| {
+        matches!(
+            request,
+            QuickRequest::Plot {
+                plot: Plot::ResultsHeatmap, settings, ..
+            } if settings.expression_table.is_some() && settings.comparison.is_some()
+        )
+        .then_some(Step::Changed)
+    }) else {
+        return Ok(None);
+    };
+    let (prefix, plot) = match (figure_step, request) {
         (Step::Quality, QuickRequest::Plot { plot, .. }) => {
             let info = match plot {
                 Plot::LibrarySizes => ("library-sizes", "Library sizes"),
@@ -847,6 +857,7 @@ pub(crate) fn figure_target(
             let info = match plot {
                 Plot::Volcano => ("volcano", "Volcano"),
                 Plot::Ma => ("ma", "MA plot"),
+                Plot::ResultsHeatmap => ("heatmap", "Heatmap"),
                 _ => return Ok(None),
             };
             ("find-changed-genes", Some(info))
@@ -870,14 +881,14 @@ pub(crate) fn figure_target(
         (Step::Pathways, QuickRequest::ScPathways { .. }) => ("pathways", None),
         _ => return Ok(None),
     };
-    if !guided::read(folder)?.kind.steps().contains(&step) {
-        bail!("This analysis has no {} step.", step.label());
+    if step.is_some() && !guided::read(folder)?.kind.steps().contains(&figure_step) {
+        bail!("This analysis has no {} step.", figure_step.label());
     }
     let directory = sc_output_dir(folder, FIGURES, FIGURES)?;
     fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
     let plot = plot.map(|(name, label)| {
         let name = match request {
-            QuickRequest::Plot { settings, .. } if step != Step::Quality => {
+            QuickRequest::Plot { settings, .. } if figure_step != Step::Quality => {
                 settings.comparison.as_ref().map_or_else(
                     || name.to_owned(),
                     |c| format!("{name}-{}", figure_comparison(c)),
@@ -1593,11 +1604,17 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
             "{} genes pass the cutoffs; their table is open in the Data Explorer.",
             thousands(number(facts, "rows")?)
         ),
-        QuickPlot::ResultsHeatmap => format!(
-            "The {} most significant changed genes across {} samples. Each row is scaled to its own average: red above it, blue below.",
-            number(facts, "genes")?,
-            number(facts, "samples")?
-        ),
+        QuickPlot::ResultsHeatmap => {
+            if number(facts, "genes")? == 0 {
+                return Some("No genes pass the cutoffs with a direction.".into());
+            }
+            format!(
+                "The most significant changed genes across {} samples: {} higher, then {} lower. Each row is scaled to its own average: red above it, blue below.",
+                number(facts, "samples")?,
+                number(facts, "up")?,
+                number(facts, "down")?
+            )
+        }
         QuickPlot::VariableHeatmap => format!(
             "The {} genes that vary most across {} samples. Each row is scaled to its own average: red above it, blue below.",
             number(facts, "genes")?,

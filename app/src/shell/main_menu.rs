@@ -339,9 +339,17 @@ impl Workbench {
         Some(
             div()
                 .absolute()
-                .top(px(look::TITLE_BAR + 2.))
-                .left(px(crate::view::TITLE_BAR_LEFT + 104.))
-                .child(deferred(body).with_priority(3))
+                .bottom_0()
+                .right_0()
+                .child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::TopRight)
+                            .snap_to_window_with_margin(px(look::GAP_8))
+                            .child(body),
+                    )
+                    .with_priority(3),
+                )
                 .into_any_element(),
         )
     }

@@ -1,8 +1,7 @@
 //! Where the panes sit: the left panel (a quarter of the window) holds
 //! Variables, Kernels, Help and Packages over Files, Git, Plots and the
 //! Viewer; the middle (half) has the editor with the Console, Terminal and
-//! Jobs under it; the AI pane is the right panel (a quarter). The machine's
-//! resources are at the right of the status bar.
+//! Jobs under it; the AI pane is the right panel (a quarter).
 
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;

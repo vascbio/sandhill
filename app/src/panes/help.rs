@@ -722,7 +722,7 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             if let Err(err) = started.await {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(format!("Running the code failed: {err:#}"));
+                    this.post_problem(format!("Running the code failed: {err:#}"), cx);
                     cx.notify();
                 })
                 .ok();
@@ -1050,7 +1050,7 @@ impl Workbench {
             this.update(cx, |this, cx| match read {
                 Ok(file) => this.show_text(key, title, &file.text, cx),
                 Err(err) => {
-                    this.problem = Some(format!("Could not read the vignette's code: {err:#}"));
+                    this.post_problem(format!("Could not read the vignette's code: {err:#}"), cx);
                     cx.notify();
                 }
             })

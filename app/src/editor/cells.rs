@@ -230,7 +230,7 @@ impl Workbench {
             {
                 Ok(inserted) => inserted,
                 Err(err) => {
-                    self.problem = Some(format!("Adding cell failed: {err:#}"));
+                    self.post_problem(format!("Adding cell failed: {err:#}"), cx);
                     cx.notify();
                     return;
                 }
@@ -404,7 +404,7 @@ impl Workbench {
             match open.notebook.remove_quarto_cell(ix, &sources) {
                 Ok(cell) => cell,
                 Err(error) => {
-                    self.problem = Some(format!("Deleting cell failed: {error:#}"));
+                    self.post_problem(format!("Deleting cell failed: {error:#}"), cx);
                     cx.notify();
                     return;
                 }
@@ -489,7 +489,7 @@ impl Workbench {
                 .restore_quarto_cell(ix, cell.clone(), &sources)
             {
                 open.deleted.push((ix, cell, source));
-                self.problem = Some(format!("Restoring cell failed: {error:#}"));
+                self.post_problem(format!("Restoring cell failed: {error:#}"), cx);
                 cx.notify();
                 return;
             }

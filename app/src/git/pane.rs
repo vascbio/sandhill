@@ -606,7 +606,7 @@ impl Workbench {
         {
             Some(rel) => self.open_file(rel.to_string(), cx),
             None => {
-                self.problem = Some(format!("{file} is outside the project folder."));
+                self.post_problem(format!("{file} is outside the project folder."), cx);
                 cx.notify();
             }
         }

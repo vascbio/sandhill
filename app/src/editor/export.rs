@@ -450,8 +450,7 @@ impl Agents {
                             .to_string();
                         this.workbench
                             .update(cx, |w, cx| {
-                                w.notice = Some(format!("Exported the conversation to {shown}."));
-                                cx.notify();
+                                w.post_notice(format!("Exported the conversation to {shown}."), cx);
                             })
                             .ok();
                     }

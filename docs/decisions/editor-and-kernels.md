@@ -136,6 +136,10 @@ by sentence); where an older plan differs, this wins.
 - "Save recipe beside it" starts off and is remembered on this Mac
   (Juanjose, 2026-11-18). With it on, replacing a figure also replaces its
   recipe after the figure's confirmation.
+- The plot zoom popup moves by its title with the regular arrow cursor
+  and resizes by any edge or corner, with resize cursors only at the
+  border and no corner grip. The popup stays inside the window (Juanjose,
+  2026-11-23).
 
 ## Completion, documentation and Help
 - Code completion (Juanjose,

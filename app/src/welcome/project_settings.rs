@@ -145,10 +145,10 @@ impl Workbench {
                             this.open_settings_dialog(false, window, cx);
                         }
                     }
-                    Err(err) if !ask => {
-                        this.problem =
-                            Some(format!("Could not read the project's settings: {err:#}"))
-                    }
+                    Err(err) if !ask => this.post_problem(
+                        format!("Could not read the project's settings: {err:#}"),
+                        cx,
+                    ),
                     Err(_) => {}
                 }
                 cx.notify();
@@ -242,23 +242,14 @@ impl Workbench {
                     Ok(setup) => {
                         this.setup.setup = Some(setup);
                         this.setup.dialog = None;
-                        this.notice = Some(if running {
-                            "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted.".into()
-                        } else {
-                            "Saved in .sandhill/project.toml.".into()
-                        });
-                        // The note goes after a while.
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor()
-                                .timer(std::time::Duration::from_secs(8))
-                                .await;
-                            this.update(cx, |this, cx| {
-                                this.notice = None;
-                                cx.notify();
-                            })
-                            .ok();
-                        })
-                        .detach();
+                        this.post_notice(
+                            if running {
+                                "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted."
+                            } else {
+                                "Saved in .sandhill/project.toml."
+                            },
+                            cx,
+                        );
                     }
                     Err(err) => {
                         if let Some(dialog) = &mut this.setup.dialog {

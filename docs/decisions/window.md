@@ -8,33 +8,24 @@ differs, this wins.
 - Window layout (Juanjose, 2026-11-02): three columns, 1:2:1. Left: Variables,
   Help, Packages, Kernels in one group; Files, Git, Plots, Viewer in the
   other (the two groups split 1:1). Middle: the editor, with Console,
-  Terminal and Jobs under it. Right: the AI pane. Resource indicators follow
-  the device connection at the left of the status bar (Juanjose, 2026-11-08).
-  The status bar (Juanjose, 2026-11-15; `docs/design/done/status-bar-plan.md`)
-  is 20px round capsules with 13px text: the device with its resources as
-  numbers ("CPU 12%", red at 80%), then Restricted in amber, a running
-  task with × to cancel, the latest message (problems red with × to
-  dismiss, full text on hover), and at the right each agent's limits as
-  what is left ("5h 62%  7d 88%", green/amber/red, "–" until checked). A
-  chevron hides the resources, and hidden they are not measured at all
-  (this Mac's choice, for every device). Narrow windows drop the resource
-  numbers, then the agents' numbers.
-  The device popup (Juanjose, 2026-11-16): the device, its state and one grey
-  line (sandhilld's version, how long it has run, for another computer its
-  address), its usage as rings (a click opens that resource's details),
-  its running kernels with the files using them, a "Show usage in status
-  bar" switch, then the connection's actions and Sandhill's version. The
-  switch is on by default; off, the status bar has neither the numbers nor
-  the chevron, and usage is measured only while the popup is open.
+  Terminal and Jobs under it. Right: the AI pane. There is no status bar
+  (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`): the panes reach
+  the bottom of the window. A small popup stack over the bottom right
+  shows problems until dismissed with ×, notices for a few seconds, and
+  compress or extract progress until the task ends. The newest is at the
+  bottom. The device menu starts with resource rings, CPU and memory
+  first, for the project's device. Selecting a ring opens its details.
+  Below are the device and its connection, its running kernels and the
+  files using them, and its existing connection actions. Resource usage
+  is measured while the menu or its resource details are open.
   The AI pane and the right side pane are shown by default. Each pane's tab
-  bar ends with a maximize button: the pane fills the space between the title
-  and status bars until clicked again or Escape. A title-bar toggle between
-  the left and AI toggles hides the middle column (editor with Console,
-  Terminal and Jobs); the AI pane takes its width, or the left column when the
-  AI pane is hidden; one column always stays, and opening or running a
-  document shows the middle again (Juanjose, 2026-11-13). Pane height and size
-  icons (Juanjose, 2026-11-13, redrawn 2026-11-14 after his RStudio-like
-  references): a short window (title row only) collapses a pane to its
+  bar ends with a maximize button: the pane fills the space below the title
+  bar until clicked again or Escape. The middle-column toggle hides the
+  editor, Console, Terminal and Jobs; the AI pane takes its width, or the
+  left column when the AI pane is hidden; one column always stays, and
+  opening or running a document shows the middle again (Juanjose, 2026-11-13).
+  Pane height and size icons (Juanjose, 2026-11-13, redrawn 2026-11-14 after
+  his RStudio-like references): a short window (title row only) collapses a pane to its
   title row, a tall window with a title bar fills its column, and two
   overlapping windows restore the split, so the two buttons never match;
   corners out/in
@@ -48,9 +39,13 @@ differs, this wins.
   projects on the same device. The active capsule shows the project name,
   a divider and open file tabs; inactive ones show the name and file icons.
   Each project name has a local-device or remote-server icon. File labels
-  are not repeated in the editor pane. Left panel controls and the right
-  theme switch have no enclosing capsule. The left status bar shows the
-  active project's device and connection state. Windows (Juanjose, 2026-11-12):
+  are not repeated in the editor pane. The title bar starts after the Mac's
+  traffic lights with the active device's name and connection dot in a
+  capsule, then Restricted when shown and the project capsules in the
+  middle. The right end has the theme switch, Home, left panes, middle
+  column, AI pane, search and menu, without an enclosing capsule. Linux
+  keeps its window controls at the far right (Juanjose, 2026-11-23;
+  `docs/design/no-status-bar-plan.md`). Windows (Juanjose, 2026-11-12):
   exactly one maximized main window holds the projects as capsules; Welcome
   is its own window, as wide as its sidebar and widest page (1036px; Juanjose,
   2026-11-13, after half the display left empty space beside the lists) and
@@ -74,8 +69,8 @@ differs, this wins.
   as Start an Analysis → A table someone gave me opens the same page,
   with Start an Analysis selected). A device has one name everywhere (Juanjose,
   2026-11-15): the one given it, else "This Mac" ("This computer" off a
-  Mac) or the server's ssh name, in Welcome, the status bar, title-bar
-  capsules, cards and menus. Recent lists the tables explored, then Pinned
+  Mac) or the server's ssh name, in Welcome, title-bar capsules, cards and
+  menus. Recent lists the tables explored, then Pinned
   (the star on any device's projects), Open, Running (live kernels or
   agents, not open) and Opened before (the newest few), each project once.
   Rows show live kernels and agent conversations. Devices can be renamed and
@@ -392,6 +387,12 @@ differs, this wins.
   the look. A gene counts as changed when its adjusted p is below the
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
   2026-11-21; it was "at least"), the same rule as PubOmixR's.
+  The volcano's log2 fold-change limits are symmetric by default, and each
+  group name is centred above its shaded high-change region (Juanjose, 2026-11-23).
+  Find changed genes also draws, per comparison, a heatmap of the 50 most
+  significant genes up and the 50 down (row z-scores of the normalized
+  expression, samples grouped by condition, PubOmixR's blue to red), saved
+  beside the volcano and MA plots and in the report (Juanjose, 2026-11-23).
   Find Enriched Pathways' choices (Juanjose, 2026-11-21), in Explore and in a
   guided analysis: over-representation with clusterProfiler (default) or
   g:Profiler (which sends the gene lists to its website, and says so), or

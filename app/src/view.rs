@@ -28,6 +28,7 @@ use crate::{Interrupt, RunAll, RunCell, RunLine, Save, ToggleConsole};
 mod cells;
 mod console_pane;
 mod layout;
+pub(crate) mod notices;
 mod quick;
 pub(crate) mod quick_archive;
 mod side;
@@ -155,9 +156,6 @@ impl Render for Workbench {
                 if let Some(agents) = this.agents.clone() {
                     dismissed |= agents.update(cx, |a, cx| a.dismiss_popups(window, cx));
                 }
-                if let Some(quota) = this.quota.clone() {
-                    dismissed |= quota.update(cx, |quota, cx| quota.dismiss_popup(cx));
-                }
                 if dismissed {
                     cx.stop_propagation();
                     cx.notify();
@@ -247,7 +245,8 @@ impl Render for Workbench {
                         this.quick_add(paths, cx);
                     }))
             })
-            .child(self.render_top_bar(window, cx))
+            // The shell draws the title bar here, with tabs for every project.
+            .child(div().flex_none().h(px(look::TITLE_BAR)))
             .child(
                 h_flex()
                     .flex_1()
@@ -257,8 +256,7 @@ impl Render for Workbench {
                     .px(px(EDGE))
                     .child(self.render_workspace(window, cx)),
             )
-            .children(self.render_document_notice(cx))
-            .child(self.render_status(window, cx))
+            .children(self.render_notices(window, cx))
             .children(self.render_resource_popup(cx))
             .children(self.render_zoom(window, cx))
             .children(self.render_settings_dialog(cx))
@@ -272,7 +270,6 @@ impl Render for Workbench {
                     .and_then(|q| q.links.chooser.as_ref().map(|(chooser, _)| chooser.clone())),
             )
             .children(self.render_delimited_dialog(cx))
-            .children(self.render_main_menu(cx))
             .children(self.render_connection_menu(cx))
             .children(self.render_log_dialog(cx))
             .children(self.render_rewrite(cx))
@@ -368,70 +365,7 @@ impl Workbench {
             )
             .into_any_element()
     }
-
-    /// The status bar (Juanjose, 2026-11-15; `docs/design/done/status-bar-plan.md`):
-    /// where you are (the device and its resources, Restricted Mode), what
-    /// is happening (a running task, the latest message), then the AI
-    /// limits. All in 20px capsules; on a narrow window the message
-    /// shortens first, then the resource numbers hide.
-    fn render_status(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = *Palette::get(cx);
-        let wide = window.viewport_size().width >= px(STATUS_WIDE);
-        let message = self
-            .problem
-            .clone()
-            .map(|text| (text, true))
-            .or_else(|| self.notice.clone().map(|text| (text, false)));
-        h_flex()
-            .flex_none()
-            .w_full()
-            .h(px(look::STATUS_BAR))
-            .pl(px(10.))
-            .pr(px(10.))
-            .gap(px(8.))
-            .whitespace_nowrap()
-            .overflow_hidden()
-            .text_size(px(look::small()))
-            .text_color(p.text)
-            .child(self.render_device_capsule(wide, cx))
-            .children(self.render_restricted_chip(cx))
-            .children(self.render_archive_progress(cx))
-            .children(message.map(|(text, problem)| {
-                let full = text.clone();
-                h_flex()
-                    .id("status-message")
-                    .min_w_0()
-                    .flex_shrink(1.)
-                    .gap(px(4.))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .text_color(if problem { p.err } else { p.muted })
-                            .child(text),
-                    )
-                    .tooltip(move |w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(full.clone()).build(w, cx)
-                    })
-                    .when(problem, |d| {
-                        d.child(
-                            look::close_circle("status-dismiss", &p)
-                                .child(look::icon("close").size(px(12.)))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.problem = None;
-                                    cx.notify();
-                                })),
-                        )
-                    })
-            }))
-            .child(div().flex_1())
-            .when_some(self.quota.clone(), |bar, quota| bar.child(quota))
-    }
 }
-
-/// Below this window width the status bar drops its resource numbers.
-const STATUS_WIDE: f32 = 1000.;
 
 /// How a run ended, when that wasn't fine (or a plain error, which its
 /// output already shows).

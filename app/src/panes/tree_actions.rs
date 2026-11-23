@@ -416,10 +416,10 @@ impl Workbench {
                         this.files_ui.selected = Some((rel, dir));
                         this.refresh_files(cx);
                     }
-                    Err(err) => {
-                        this.problem =
-                            Some(format!("Could not duplicate {}: {err:#}", base_name(&from)))
-                    }
+                    Err(err) => this.post_problem(
+                        format!("Could not duplicate {}: {err:#}", base_name(&from)),
+                        cx,
+                    ),
                 }
                 cx.notify();
             })
@@ -474,8 +474,7 @@ impl Workbench {
         let closed = match self.release(&path, cx) {
             Ok(closed) => closed,
             Err(why) => {
-                self.problem = Some(why);
-                cx.notify();
+                self.post_problem(why, cx);
                 return;
             }
         };
@@ -501,15 +500,15 @@ impl Workbench {
                     }
                     Err(err) => {
                         this.reopen(closed, cx);
-                        this.problem = Some(format!(
-                            "Could not {} {}: {err:#}",
-                            if remote {
-                                "delete"
-                            } else {
-                                "move to the Trash"
-                            },
-                            base_name(&path)
-                        ));
+                        let verb = if remote {
+                            "delete"
+                        } else {
+                            "move to the Trash"
+                        };
+                        this.post_problem(
+                            format!("Could not {verb} {}: {err:#}", base_name(&path)),
+                            cx,
+                        );
                     }
                 }
                 cx.notify();

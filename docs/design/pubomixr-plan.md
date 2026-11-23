@@ -139,11 +139,14 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    cutoff and |log2 fold change| greater than the threshold, as PubOmixR
    already does. Sandhill changes from "at least" to "greater than"
    everywhere it counts or colours changed genes.
-3. The volcano says which group is higher over each half ("Higher in
-   GBM", "Higher in control"), as the enrichment dot plot titles its
-   panels, and its axis is plain "log2 fold change" (Juanjose, 2026-11-21):
-   `vizVolcano()`'s `title_up` and `title_down`, PubOmixR 58e2355, now
-   the pinned commit.
+3. The volcano uses equal positive and negative log2 fold-change
+   ranges by default. Sandhill passes the names to `vizVolcano()` as
+   `title_up` and `title_down` so each appears above its shaded region
+   ("Higher in GBM", "Higher in control"), and keeps the axis label
+   "log2 fold change" (Juanjose, 2026-11-23). The pinned PubOmixR commit is
+   `857a48878f72846dc0882034b72ffb1c50d58491`.
+   On the R and Python page, choose the R environment, open Updates, and
+   select Update for PubOmixR. Restart the R session before drawing again.
 
 ## What could make this wrong
 - Downloads need internet the first time a database is used; offline, the

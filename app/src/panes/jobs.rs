@@ -252,8 +252,8 @@ impl Workbench {
                             .iter()
                             .filter(|t| t.kind == TERMINAL_JOB && t.project == project)
                         {
-                            if let Some(notice) = this.jobs.render.observe(job) {
-                                this.notice = Some(notice);
+                            if let Some(result) = this.jobs.render.observe(job) {
+                                this.post_render_result(result, cx);
                             }
                             if !job.running {
                                 this.irkernel_job_ended(&job.id, cx);
@@ -354,8 +354,8 @@ impl Workbench {
         if let Some(job) = self.jobs.list.iter_mut().find(|j| j.id == event.terminal)
             && apply_job_exit(job, event)
         {
-            if let Some(notice) = self.jobs.render.observe(job) {
-                self.notice = Some(notice);
+            if let Some(result) = self.jobs.render.observe(job) {
+                self.post_render_result(result, cx);
             }
             self.irkernel_job_ended(&event.terminal, cx);
             cx.notify();
@@ -463,7 +463,7 @@ impl Workbench {
             return;
         };
         if open.dirty {
-            self.problem = Some("Save the file first: a job runs the file as saved.".into());
+            self.post_problem("Save the file first: a job runs the file as saved.", cx);
             cx.notify();
             return;
         }

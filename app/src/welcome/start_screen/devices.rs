@@ -30,6 +30,7 @@ impl AppWindow {
         let attempt = self.start.set_machine(host.into(), MachineLink::Connecting);
         let connect = Daemon::connect(Arc::clone(&self.rt), target);
         let host = host.to_string();
+        let problem_generation = self.start.problem.generation;
         cx.spawn(async move |this, cx| {
             let result = connect.await;
             this.update(cx, |this, cx| {
@@ -42,7 +43,9 @@ impl AppWindow {
                     return;
                 }
                 match result {
-                    Ok((daemon, streams)) => this.welcome_connected(host, daemon, streams, cx),
+                    Ok((daemon, streams)) => {
+                        this.welcome_connected(host, daemon, streams, problem_generation, cx)
+                    }
                     Err(err) => {
                         this.start
                             .set_machine(host, MachineLink::Failed(format!("{err:#}")));
@@ -55,11 +58,12 @@ impl AppWindow {
         .detach();
     }
 
-    pub(super) fn welcome_connected(
+    fn welcome_connected(
         &mut self,
         host: String,
         daemon: Daemon,
         streams: Streams,
+        problem_generation: u64,
         cx: &mut Context<Self>,
     ) {
         let closed = daemon.closed();
@@ -67,7 +71,7 @@ impl AppWindow {
             .start
             .set_machine(host.clone(), MachineLink::Ready(Rc::new(daemon)));
         if let Err(error) = crate::prefs::set_server_uninstalled(&host, false) {
-            self.start.problem = Some(error);
+            self.start.problem.report(problem_generation, || error);
         }
         fetch(&mut self.start.machines, host.clone(), cx);
         let mut terminals = streams.terminals;
@@ -81,6 +85,12 @@ impl AppWindow {
                             && *attached == attempt
                         {
                             accounts.update(cx, |accounts, cx| accounts.terminal_event(&event, cx));
+                        }
+                        if let Some((host, attached, usage)) = &this.start.usage
+                            && host == &terminal_host
+                            && *attached == attempt
+                        {
+                            usage.update(cx, |usage, cx| usage.terminal_event(&event, cx));
                         }
                     })
                     .is_err()
@@ -173,6 +183,7 @@ impl AppWindow {
         self.start.connecting_server = Some(host.clone());
         self.start.server_attempt += 1;
         let attempt = self.start.server_attempt;
+        let problem_generation = self.start.problem.generation;
         let connect = Daemon::connect(Arc::clone(&self.rt), target);
         cx.spawn_in(window, async move |this, cx| {
             let result = connect.await;
@@ -191,7 +202,13 @@ impl AppWindow {
                             Ok(()) => {
                                 this.start.servers = servers;
                                 this.start.selected_host = host.clone();
-                                this.welcome_connected(host, daemon, streams, cx);
+                                this.welcome_connected(
+                                    host,
+                                    daemon,
+                                    streams,
+                                    problem_generation,
+                                    cx,
+                                );
                                 this.start.close_dialogs(window, cx);
                             }
                             Err(err) => this.start.server_problem = Some(err),
@@ -220,7 +237,7 @@ impl AppWindow {
                     self.start.selected_host = sandhill_link::LOCAL.into();
                 }
             }
-            Err(err) => self.start.problem = Some(err),
+            Err(err) => self.start.problem.message = Some(err.into()),
         }
         cx.notify();
     }
@@ -589,7 +606,7 @@ impl AppWindow {
         let name = self.start.rename_input.read(cx).value().to_string();
         crate::prefs::save_device_name(&host, &name);
         self.start.close_dialogs(window, cx);
-        // Other windows name it in their title bar and status bar too.
+        // Other windows show the device's name in their title bars too.
         cx.refresh_windows();
     }
 }

@@ -18,18 +18,19 @@ fn collapsed_file_groups(paths: &[String]) -> Vec<(String, Vec<usize>)> {
 }
 
 impl Workbench {
-    /// The title bar: window buttons directly on the glass after the Mac's
-    /// own, and the theme button at the right; the window draws the project
-    /// tabs between them.
-    pub(super) fn render_top_bar(
+    /// The active project's device and window controls frame the capsules
+    /// supplied by the shell for all open projects.
+    pub(crate) fn render_top_bar(
         &self,
         window: &mut Window,
+        projects: AnyElement,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> Div {
         let p = *Palette::get(cx);
         div()
-            .relative()
-            .flex_none()
+            .absolute()
+            .top_0()
+            .left_0()
             .h(px(look::TITLE_BAR))
             .w_full()
             .child(
@@ -43,19 +44,56 @@ impl Workbench {
                 h_flex()
                     .absolute()
                     .size_full()
-                    .pt(px(6.))
+                    .pt(px(look::GAP_4))
                     .pl(px(if window.is_fullscreen() {
-                        6.
+                        look::GAP_6
                     } else {
                         TITLE_BAR_LEFT
                     }))
-                    .pr(px(6.))
+                    .pr(px(look::GAP_6))
                     .gap(px(look::GAP_6))
+                    .child(self.render_device_capsule(cx))
+                    .children(self.render_restricted_chip(cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(projects),
+                    )
                     .child(
                         h_flex()
                             .flex_none()
-                            .h(px(25.))
-                            .px(px(2.))
+                            .px(px(look::GAP_2))
+                            .child(
+                                icon_button(
+                                    "theme",
+                                    if p.dark { "theme.light" } else { "theme.dark" },
+                                    &p,
+                                    true,
+                                )
+                                .tooltip(move |w, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(if p.dark {
+                                        "Switch to the light theme"
+                                    } else {
+                                        "Switch to the dark theme"
+                                    })
+                                    .build(w, cx)
+                                })
+                                .on_click(|_, window, cx| look::toggle_appearance(window, cx)),
+                            )
+                            .child(
+                                icon_button("welcome", "welcome", &p, true)
+                                    .tooltip(|w, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new("Welcome")
+                                            .build(w, cx)
+                                    })
+                                    .on_click(|_, _, cx| {
+                                        crate::shell::app_window::show_welcome(None, cx)
+                                    }),
+                            )
                             .child(
                                 icon_button("toggle-files", "sidebar.left", &p, true)
                                     .when(self.show_files, |d| d.text_color(p.text))
@@ -123,54 +161,26 @@ impl Workbench {
                                     })),
                             )
                             .child(
-                                icon_button("main-menu", "menu", &p, true)
-                                    .on_prepaint(self.popup_triggers.track("main-menu"))
-                                    .when(self.main_menu, |d| d.text_color(p.text))
-                                    .tooltip(|w, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new("Menu")
-                                            .build(w, cx)
-                                    })
-                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                        cx.stop_propagation()
-                                    })
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.main_menu = !this.main_menu;
-                                        cx.notify();
-                                    })),
-                            ),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        h_flex()
-                            .flex_none()
-                            .h(px(25.))
-                            .px(px(2.))
-                            .child(
-                                icon_button(
-                                    "theme",
-                                    if p.dark { "theme.light" } else { "theme.dark" },
-                                    &p,
-                                    true,
-                                )
-                                .tooltip(move |w, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(if p.dark {
-                                        "Switch to the light theme"
-                                    } else {
-                                        "Switch to the dark theme"
-                                    })
-                                    .build(w, cx)
-                                })
-                                .on_click(|_, window, cx| look::toggle_appearance(window, cx)),
-                            )
-                            .child(
-                                icon_button("welcome", "welcome", &p, true)
-                                    .tooltip(|w, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new("Welcome")
-                                            .build(w, cx)
-                                    })
-                                    .on_click(|_, _, cx| {
-                                        crate::shell::app_window::show_welcome(None, cx)
-                                    }),
+                                div()
+                                    .relative()
+                                    .child(
+                                        icon_button("main-menu", "menu", &p, true)
+                                            .on_prepaint(self.popup_triggers.track("main-menu"))
+                                            .when(self.main_menu, |d| d.text_color(p.text))
+                                            .tooltip(|w, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new("Menu")
+                                                    .build(w, cx)
+                                            })
+                                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                                cx.stop_propagation()
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.main_menu = !this.main_menu;
+                                                this.connection_menu = false;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .children(self.render_main_menu(cx)),
                             ),
                     )
                     .children(look::window_buttons(window, &p)),

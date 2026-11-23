@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use gpui_kit::component::{h_flex, v_flex};
+use gpui_kit::component::v_flex;
 use gpui_kit::*;
 use sandhill_proto::{JobSpec, TerminalInfo};
 
@@ -53,14 +53,13 @@ fn relative_output<'a>(project: &str, path: &'a str) -> Option<&'a str> {
         .filter(|rel| !rel.is_empty())
 }
 
-struct RenderNotice {
+pub(crate) struct RenderNotice {
     title: String,
     outputs: Vec<String>,
 }
 
-/// Kept with Jobs, so changing projects discards its notices and reveal state.
+/// Kept with Jobs, so changing projects discards completion and reveal state.
 pub(crate) struct RenderState {
-    notice: Option<RenderNotice>,
     notified: HashMap<String, i64>,
     files_scroll: UniformListScrollHandle,
     reveal: RefCell<Option<String>>,
@@ -69,7 +68,6 @@ pub(crate) struct RenderState {
 impl Default for RenderState {
     fn default() -> Self {
         Self {
-            notice: None,
             notified: HashMap::new(),
             files_scroll: UniformListScrollHandle::new(),
             reveal: RefCell::new(None),
@@ -79,7 +77,7 @@ impl Default for RenderState {
 
 impl RenderState {
     /// Both live finish events and restored job lists use the same deduplication.
-    pub(crate) fn observe(&mut self, job: &TerminalInfo) -> Option<String> {
+    pub(crate) fn observe(&mut self, job: &TerminalInfo) -> Option<Result<RenderNotice, String>> {
         let path = job.job.as_ref()?.path.as_deref()?;
         if job.running || !crate::panes::viewer::is_previewable(path) {
             return None;
@@ -90,26 +88,17 @@ impl RenderState {
         }
         self.notified.insert(job.id.clone(), exit.ended_ms);
         let success = exit.code == Some(0) && exit.signal.is_none();
-        let title = if success {
-            format!("Rendered {}", crate::panes::files::base_name(path))
+        Some(if success {
+            Ok(RenderNotice {
+                title: format!("Rendered {}", crate::panes::files::base_name(path)),
+                outputs: job.output_paths.clone(),
+            })
         } else {
-            format!(
+            Err(format!(
                 "Render failed: {}. See Jobs for details.",
                 crate::panes::files::base_name(path)
-            )
-        };
-        let outputs = if success {
-            job.output_paths.clone()
-        } else {
-            Vec::new()
-        };
-        let status = if outputs.is_empty() {
-            title.clone()
-        } else {
-            format!("{title}: {}", outputs.join(", "))
-        };
-        self.notice = Some(RenderNotice { title, outputs });
-        Some(status)
+            ))
+        })
     }
 }
 
@@ -123,8 +112,7 @@ impl Workbench {
             return;
         }
         if self.daemon().is_none() {
-            self.problem = Some("Connect to the device before rendering a document.".into());
-            cx.notify();
+            self.post_problem("Connect to the device before rendering a document.", cx);
             return;
         }
         let path = open.notebook.path.clone();
@@ -134,6 +122,7 @@ impl Workbench {
         }
         let generation = self.generation;
         let project = self.project.clone();
+        let last_problem = self.notices.last_problem().map(|(id, _)| id);
         let Some(saved) = self.save_file(&path, cx) else {
             return;
         };
@@ -149,9 +138,10 @@ impl Workbench {
                 if open.dirty {
                     // A failed/conflicting save keeps its existing error. Edits
                     // made during a successful save must not render stale text.
-                    if this.problem.is_none() {
-                        this.problem = Some(
-                            "Render not started: the document still has unsaved changes.".into(),
+                    if this.notices.last_problem().map(|(id, _)| id) == last_problem {
+                        this.post_problem(
+                            "Render not started: the document still has unsaved changes.",
+                            cx,
                         );
                     }
                     cx.notify();
@@ -166,15 +156,14 @@ impl Workbench {
 
     fn start_document_render(&mut self, path: String, cx: &mut Context<Self>) {
         if self.daemon().is_none() {
-            self.problem = Some("Connect to the device before rendering a document.".into());
-            cx.notify();
+            self.post_problem("Connect to the device before rendering a document.", cx);
             return;
         }
         let Some(open) = self.open_at(&path) else {
             return;
         };
         let note = render_tooltip(open.notebook.kernel.as_deref());
-        self.notice = Some(note.into());
+        self.post_notice(note, cx);
         self.start_job(
             JobSpec {
                 path: Some(path),
@@ -214,10 +203,12 @@ impl Workbench {
                     .and_then(|project| relative_output(project, &path))
                     .map(str::to_string)
                 else {
-                    self.problem = Some(format!(
-                        "Cannot reveal {path} in Files: it is outside the current project."
-                    ));
-                    cx.notify();
+                    self.post_problem(
+                        format!(
+                            "Cannot reveal {path} in Files: it is outside the current project."
+                        ),
+                        cx,
+                    );
                     return;
                 };
                 let parent = rel.rsplit_once('/').map_or("", |(parent, _)| parent);
@@ -252,38 +243,15 @@ impl Workbench {
         self.jobs.render.files_scroll.clone()
     }
 
-    /// A compact, dismissible finish notice. Output actions remain available
-    /// in the job's log header even after this notice has been dismissed.
-    pub(crate) fn render_document_notice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let notice = self.jobs.render.notice.as_ref()?;
-        let p = *Palette::get(cx);
-        Some(
-            v_flex()
-                .flex_none()
-                .mx(px(look::EDGE))
-                .px(px(10.))
-                .py(px(5.))
-                .gap(px(3.))
-                .text_size(px(look::small()))
-                .text_color(p.text)
-                .border_t(px(0.5))
-                .border_color(p.glass_edge)
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .child(div().flex_1().min_w_0().child(notice.title.clone()))
-                        .child(
-                            icon_button("dismiss-render-notice", "close", &p, false).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.jobs.render.notice = None;
-                                    cx.notify();
-                                }),
-                            ),
-                        ),
-                )
-                .child(self.render_output_actions(&notice.outputs, "render-notice", cx))
-                .into_any_element(),
-        )
+    pub(crate) fn post_render_result(
+        &mut self,
+        result: Result<RenderNotice, String>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
+            Ok(notice) => self.post_notice_with_outputs(notice.title, notice.outputs, cx),
+            Err(problem) => self.post_problem(problem, cx),
+        }
     }
 
     pub(crate) fn render_output_actions(
@@ -390,7 +358,15 @@ mod tests {
     fn completion_is_deduplicated_but_restart_is_reported() {
         let mut state = RenderState::default();
         let info = job(serde_json::json!({}));
-        assert!(state.observe(&info).unwrap().contains("/p/report.pdf"));
+        assert!(
+            state
+                .observe(&info)
+                .unwrap()
+                .unwrap()
+                .outputs
+                .iter()
+                .any(|path| path == "/p/report.pdf")
+        );
         assert!(state.observe(&info).is_none());
         assert!(
             state
@@ -415,7 +391,9 @@ mod tests {
     fn unsuccessful_render_does_not_offer_stale_outputs() {
         let mut state = RenderState::default();
         let info = job(serde_json::json!({"exit": {"code": 1, "ended_ms": 10}}));
-        assert!(state.observe(&info).unwrap().contains("Render failed"));
-        assert!(state.notice.as_ref().unwrap().outputs.is_empty());
+        let Err(problem) = state.observe(&info).unwrap() else {
+            panic!("A failed render must not offer output actions");
+        };
+        assert!(problem.contains("Render failed"));
     }
 }

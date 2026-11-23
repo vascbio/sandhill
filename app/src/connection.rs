@@ -1,4 +1,4 @@
-//! A workbench's connection: the status bar's device item opens a pop-up
+//! A workbench's connection: the title bar's device capsule opens a pop-up
 //! with what the connection is and what can be done to it (Reconnect,
 //! Disconnect, Connect, or on this machine Restart sandhilld), and the
 //! daemon's log.
@@ -53,8 +53,8 @@ impl Workbench {
         }
     }
 
-    /// The current workbench's device and link state at the status bar's left.
-    pub(crate) fn render_connection_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The title bar's device name and connection state.
+    pub(crate) fn render_device_capsule(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
         let host = self.host();
         let name = crate::welcome::start_screen::host_label(&host);
@@ -65,14 +65,13 @@ impl Workbench {
             Link::Failed(_) => p.err,
         };
         let hover = p.ink(look::BUTTON_HOVER);
-        h_flex()
-            .id("connection-status")
+        look::capsule(&p, look::control_card())
+            .id("device-capsule")
             .on_prepaint(self.popup_triggers.track("connection"))
             .min_w_0()
-            .max_w(px(300.))
+            .max_w(px(180.))
             .flex_shrink(1.)
-            .h(px(16.))
-            .px(px(look::GAP_6))
+            .px(px(look::GAP_8))
             .gap(px(look::GAP_4))
             .rounded_full()
             .text_size(px(look::small()))
@@ -88,7 +87,7 @@ impl Workbench {
                 })
                 .size(px(look::ICON_SMALL)),
             )
-            .child(div().min_w_0().overflow_hidden().child(name))
+            .child(div().min_w_0().truncate().child(name))
             .child(crate::look::dot(link).size(px(5.)).flex_none())
             .tooltip(move |w, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(format!(
@@ -100,7 +99,7 @@ impl Workbench {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.connection_menu = !this.connection_menu;
                 this.main_menu = false;
-                // The popup shows the usage, measured or not in the bar.
+                this.machine.resource = None;
                 if this.connection_menu && matches!(this.link, Link::Ready(_)) {
                     this.read_stats(cx);
                 }
@@ -164,8 +163,7 @@ impl Workbench {
                 }
                 Ok(_) => {}
                 Err(err) => {
-                    this.problem = Some(format!("Could not restart sandhilld: {err:#}"));
-                    cx.notify();
+                    this.post_problem(format!("Could not restart sandhilld: {err:#}"), cx);
                 }
             })
             .ok();
@@ -219,9 +217,8 @@ impl Workbench {
         });
     }
 
-    /// Above the status bar's device item (Juanjose, 2026-11-16): the device and
-    /// its state, its usage as rings, its running kernels, the switch for
-    /// usage in the status bar, and what can be done to the connection.
+    /// Under the device capsule: its resources, connection and running
+    /// kernels, then the actions for this device.
     pub(crate) fn render_connection_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.connection_menu {
             return None;
@@ -381,7 +378,7 @@ impl Workbench {
                                     .build(w, cx)
                             })
                             .cursor_pointer()
-                            // Its details, as the status bar's number opens them.
+                            // Open the selected resource's full details.
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.connection_menu = false;
                                 this.machine.resource = Some(key);
@@ -447,23 +444,6 @@ impl Workbench {
                     )
                 })
         });
-
-        // The status bar's usage, on or off.
-        let usage_switch = h_flex()
-            .px(px(8.))
-            .py(px(4.))
-            .gap(px(8.))
-            .child(div().flex_1().child("Show usage in status bar"))
-            .child(
-                gpui_kit::component::switch::Switch::new("usage-in-status-bar")
-                    .small()
-                    .color(p.accent)
-                    .checked(crate::prefs::usage_in_status_bar())
-                    .accessibility_label("Show usage in status bar")
-                    .on_change(|on: &bool, _, cx| {
-                        crate::shell::choices::choose(crate::shell::choices::Choice::Usage(*on), cx)
-                    }),
-            );
 
         let hover = p.ink(look::ROW_HOVER);
         let item = |id: &'static str,
@@ -556,11 +536,9 @@ impl Workbench {
             .id("connection-menu")
             .occlude()
             .w(px(340.))
+            .when_some(usage, |d, usage| d.child(usage).child(separator()))
             .child(header)
-            .when_some(usage, |d, usage| d.child(separator()).child(usage))
             .when_some(kernels, |d, kernels| d.child(kernels))
-            .child(separator())
-            .child(usage_switch)
             .child(separator())
             .children(actions)
             .child(
@@ -581,9 +559,20 @@ impl Workbench {
         Some(
             div()
                 .absolute()
-                .bottom(px(look::STATUS_BAR + 2.))
-                .left(px(14.))
-                .child(deferred(body).with_priority(3))
+                .top(px(look::TITLE_BAR + look::GAP_2))
+                .left(
+                    self.popup_triggers
+                        .bounds("connection")
+                        .map_or(px(look::EDGE), |bounds| bounds.origin.x),
+                )
+                .child(
+                    deferred(
+                        anchored()
+                            .snap_to_window_with_margin(px(look::GAP_8))
+                            .child(body),
+                    )
+                    .with_priority(3),
+                )
                 .into_any_element(),
         )
     }

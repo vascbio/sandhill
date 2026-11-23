@@ -35,7 +35,13 @@ pub(super) fn remove_button(
 }
 
 impl AppWindow {
-    pub(super) fn forget_project(&mut self, host: String, path: String, cx: &mut Context<Self>) {
+    fn forget_project(
+        &mut self,
+        host: String,
+        path: String,
+        problem_generation: u64,
+        cx: &mut Context<Self>,
+    ) {
         let Some(daemon) = self.machine_daemon(&host) else {
             return;
         };
@@ -44,11 +50,11 @@ impl AppWindow {
         cx.spawn(async move |this, cx| {
             let forgotten = forgotten.await;
             this.update(cx, |this, cx| {
-                if let Err(err) = &forgotten {
-                    this.start.problem = Some(format!("{err:#}"));
-                }
-                if forgotten.is_ok() {
-                    this.set_project_pin(&host, &path, false, cx);
+                match forgotten {
+                    Ok(_) => this.set_project_pin(&host, &path, false, cx),
+                    Err(err) => this.start.problem.report(problem_generation, || {
+                        format!("Could not remove {path} from Recent: {err:#}")
+                    }),
                 }
                 fetch(&mut this.start.machines, host, cx);
                 cx.notify();
@@ -80,6 +86,8 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         self.start.deleting_project = None;
+        self.start.problem.message = None;
+        let problem_generation = self.start.problem.generation;
         let open = self
             .projects_in_main(cx)
             .into_iter()
@@ -89,17 +97,23 @@ impl AppWindow {
             Some(id) => {
                 let delete = Box::new(move |cx: &mut App| {
                     crate::shell::app_window::with_welcome(cx, move |welcome, _, cx| {
-                        welcome.trash_project(host, path, cx)
+                        welcome.trash_project(host, path, problem_generation, cx)
                     });
                 });
                 self.ask_close_tab_then(id, Some(delete), window, cx);
             }
-            None => self.trash_project(host, path, cx),
+            None => self.trash_project(host, path, problem_generation, cx),
         }
         cx.notify();
     }
 
-    fn trash_project(&mut self, host: String, path: String, cx: &mut Context<Self>) {
+    fn trash_project(
+        &mut self,
+        host: String,
+        path: String,
+        problem_generation: u64,
+        cx: &mut Context<Self>,
+    ) {
         let Some(daemon) = self.machine_daemon(&host) else {
             return;
         };
@@ -115,9 +129,11 @@ impl AppWindow {
                         if host == sandhill_link::LOCAL {
                             crate::prefs::forget_quick_session(&path);
                         }
-                        this.forget_project(host, path, cx);
+                        this.forget_project(host, path, problem_generation, cx);
                     }
-                    Err(err) => this.start.problem = Some(format!("Deleting didn't work: {err:#}")),
+                    Err(err) => this.start.problem.report(problem_generation, || {
+                        format!("Could not delete {path}: {err:#}")
+                    }),
                 }
                 cx.notify();
             })
@@ -211,7 +227,8 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) {
         let Some(daemon) = self.machine_daemon(&host) else {
-            self.start.problem = Some(format!("{} is not connected", host_label(&host)));
+            self.start.problem.message =
+                Some(format!("{} is not connected", host_label(&host)).into());
             cx.notify();
             return;
         };
@@ -219,6 +236,8 @@ impl AppWindow {
             return;
         }
         self.start.opening = true;
+        self.start.problem.message = None;
+        let problem_generation = self.start.problem.generation;
         let calls: Vec<_> = paths
             .iter()
             .map(|path| daemon.call::<ProjectInfo>(Call::OpenProject { path: path.clone() }))
@@ -241,7 +260,11 @@ impl AppWindow {
                         Err(err) => problems.push(format!("Could not open {path}: {err:#}")),
                     }
                 }
-                this.start.problem = (!problems.is_empty()).then(|| problems.join("\n"));
+                if !problems.is_empty() {
+                    this.start
+                        .problem
+                        .report(problem_generation, || problems.join("\n"));
+                }
                 cx.notify();
             })
             .ok();
@@ -353,128 +376,130 @@ impl AppWindow {
         let close_open = menu.open;
         let (stop_host, stop_path) = (menu.host.clone(), menu.path.clone());
         let (forget_host, forget_path) = (menu.host.clone(), menu.path.clone());
-        let (delete_host, delete_path) = (menu.host.clone(), menu.path.clone());
+        let exists = self
+            .start
+            .machines
+            .get(&menu.host)
+            .and_then(|m| m.recent.as_ref())
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|r| r.iter().find(|p| p.path == menu.path))
+            .is_none_or(|p| p.exists);
         // A project with kernels running stays under Running until they stop.
         let can_forget = kernels.is_empty();
-        let can_delete = can_forget && !self.holds_home(&menu.host, &menu.path);
-        let body = crate::agents::composer_view::popup(&p)
-            .id("start-project-menu")
-            .track_focus(&self.start.dialog_focus)
-            .occlude()
-            .min_w(px(210.))
-            .text_size(px(look::small()))
-            .child(
-                item(
-                    "project-menu-save",
-                    "doc.save-all",
-                    "Save All Files",
-                    unsaved > 0,
-                )
-                .when(unsaved > 0, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.start.project_menu = None;
-                        if let Some(id) = save_open {
-                            if this.welcome {
-                                crate::shell::app_window::with_main(cx, move |main, _, cx| {
-                                    main.save_tab(id, cx)
-                                });
-                            } else {
-                                this.save_tab(id, cx);
+        let can_delete = exists && can_forget && !self.holds_home(&menu.host, &menu.path);
+        let body =
+            crate::agents::composer_view::popup(&p)
+                .id("start-project-menu")
+                .track_focus(&self.start.dialog_focus)
+                .occlude()
+                .min_w(px(210.))
+                .text_size(px(look::small()))
+                .child(
+                    item(
+                        "project-menu-save",
+                        "doc.save-all",
+                        "Save All Files",
+                        unsaved > 0,
+                    )
+                    .when(unsaved > 0, |d| {
+                        d.on_click(cx.listener(move |this, _, _, cx| {
+                            this.start.project_menu = None;
+                            if let Some(id) = save_open {
+                                if this.welcome {
+                                    crate::shell::app_window::with_main(cx, move |main, _, cx| {
+                                        main.save_tab(id, cx)
+                                    });
+                                } else {
+                                    this.save_tab(id, cx);
+                                }
                             }
-                        }
-                        cx.notify();
-                    }))
-                }),
-            )
-            .child(
-                item(
-                    "project-menu-stop",
-                    "stop",
-                    "Stop All Kernels",
-                    !kernels.is_empty(),
-                )
-                .when(!kernels.is_empty(), |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.start.project_menu = None;
-                        this.ask_stop_kernels(stop_host.clone(), stop_path.clone(), window, cx);
-                    }))
-                }),
-            )
-            .child(
-                item(
-                    "project-menu-close",
-                    "close",
-                    "Close Project",
-                    close_open.is_some(),
-                )
-                .when_some(close_open, |d, id| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.start.project_menu = None;
-                        this.ask_close_tab(id, window, cx);
-                    }))
-                }),
-            )
-            .child(
-                div()
-                    .h(px(1.))
-                    .my(px(look::GAP_4))
-                    .mx(px(look::GAP_8))
-                    .bg(p.line),
-            )
-            .child(
-                sidebar_action("project-menu-icon", "edit.compose", "Change Icon…", &p).on_click(
-                    cx.listener(move |this, _, window, cx| {
-                        this.start.close_dialogs(window, cx);
-                        this.start.choosing_icon = Some((icon_host.clone(), icon_path.clone()));
-                        cx.notify();
+                            cx.notify();
+                        }))
                     }),
-                ),
-            )
-            .child(
-                item(
-                    "project-menu-forget",
-                    "close",
-                    "Remove from Recent",
-                    can_forget,
                 )
-                .when(can_forget, |d| {
-                    d.on_click(cx.listener(move |this, _, window, cx| {
-                        this.start.project_menu = None;
-                        this.ask_forget_project(
-                            forget_host.clone(),
-                            forget_path.clone(),
-                            window,
-                            cx,
-                        );
-                    }))
-                }),
-            )
-            .child(
-                item(
-                    "project-menu-delete",
-                    "delete",
-                    "Delete Folder…",
-                    can_delete,
+                .child(
+                    item(
+                        "project-menu-stop",
+                        "stop",
+                        "Stop All Kernels",
+                        !kernels.is_empty(),
+                    )
+                    .when(!kernels.is_empty(), |d| {
+                        d.on_click(cx.listener(move |this, _, window, cx| {
+                            this.start.project_menu = None;
+                            this.ask_stop_kernels(stop_host.clone(), stop_path.clone(), window, cx);
+                        }))
+                    }),
+                )
+                .child(
+                    item(
+                        "project-menu-close",
+                        "close",
+                        "Close Project",
+                        close_open.is_some(),
+                    )
+                    .when_some(close_open, |d, id| {
+                        d.on_click(cx.listener(move |this, _, window, cx| {
+                            this.start.project_menu = None;
+                            this.ask_close_tab(id, window, cx);
+                        }))
+                    }),
+                )
+                .child(
+                    div()
+                        .h(px(1.))
+                        .my(px(look::GAP_4))
+                        .mx(px(look::GAP_8))
+                        .bg(p.line),
+                )
+                .child(
+                    sidebar_action("project-menu-icon", "edit.compose", "Change Icon…", &p)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.start.close_dialogs(window, cx);
+                            this.start.choosing_icon = Some((icon_host.clone(), icon_path.clone()));
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    item(
+                        "project-menu-forget",
+                        "close",
+                        "Remove from Recent",
+                        can_forget,
+                    )
+                    .when(can_forget, |d| {
+                        d.on_click(cx.listener(move |this, _, window, cx| {
+                            this.start.project_menu = None;
+                            this.ask_forget_project(
+                                forget_host.clone(),
+                                forget_path.clone(),
+                                window,
+                                cx,
+                            );
+                        }))
+                    }),
                 )
                 .when(can_delete, |d| {
-                    d.on_click(cx.listener(move |this, _, _, cx| {
-                        this.start.project_menu = None;
-                        this.start.deleting_project =
-                            Some((delete_host.clone(), delete_path.clone()));
-                        cx.notify();
-                    }))
-                }),
-            )
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.start.project_menu = None;
-                cx.notify();
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if event.keystroke.key == "escape" {
+                    d.child(
+                        sidebar_action("project-menu-delete", "delete", "Delete Folder…", &p)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.start.project_menu = None;
+                                this.start.deleting_project =
+                                    Some((menu.host.clone(), menu.path.clone()));
+                                cx.notify();
+                            })),
+                    )
+                })
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                     this.start.project_menu = None;
                     cx.notify();
-                }
-            }));
+                }))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                    if event.keystroke.key == "escape" {
+                        this.start.project_menu = None;
+                        cx.notify();
+                    }
+                }));
         Some(
             deferred(anchored().position(menu.at).snap_to_window().child(body))
                 .with_priority(3)
@@ -561,13 +586,15 @@ impl AppWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.start.problem.message = None;
+        let problem_generation = self.start.problem.generation;
         let open = self
             .projects_in_main(cx)
             .into_iter()
             .find(|(_, h, p)| *h == host && *p == path)
             .map(|(id, ..)| id);
         let Some(id) = open else {
-            self.forget_project(host, path, cx);
+            self.forget_project(host, path, problem_generation, cx);
             return;
         };
         let name = crate::panes::files::base_name(&path).to_string();
@@ -583,7 +610,7 @@ impl AppWindow {
                 this.update_in(cx, |this, window, cx| {
                     let forget = Box::new(move |cx: &mut App| {
                         crate::shell::app_window::with_welcome(cx, move |welcome, _, cx| {
-                            welcome.forget_project(host, path, cx)
+                            welcome.forget_project(host, path, problem_generation, cx)
                         });
                     });
                     this.ask_close_tab_then(id, Some(forget), window, cx);
@@ -759,7 +786,7 @@ impl AppWindow {
                         |i| i.name.clone(),
                     ),
                     opened_ms: info.map_or(0, |i| i.opened_ms),
-                    exists: true,
+                    exists: info.is_none_or(|i| i.exists),
                     open: Some(*id),
                     kernels: machine.map_or(0, |m| {
                         kernel_counts(&m.sessions).get(path).copied().unwrap_or(0)

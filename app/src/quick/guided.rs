@@ -448,7 +448,7 @@ pub(crate) fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec
         match request {
             QuickRequest::Differential { settings, .. } => settings.cutoffs = cutoffs,
             QuickRequest::Plot {
-                plot: QuickPlot::Volcano | QuickPlot::Ma,
+                plot: QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap,
                 settings,
                 ..
             } => settings.cutoffs = cutoffs,
@@ -462,7 +462,7 @@ pub(crate) fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec
             matches!(
                 r,
                 QuickRequest::Plot {
-                    plot: QuickPlot::Volcano | QuickPlot::Ma,
+                    plot: QuickPlot::Volcano | QuickPlot::Ma | QuickPlot::ResultsHeatmap,
                     ..
                 }
             )
@@ -673,6 +673,7 @@ impl Workbench {
         quick.sentence = None;
         let handle = self.window_handle;
         let generation = self.generation;
+        let started = std::time::Instant::now();
         cx.notify();
         cx.spawn(async move |this, cx| {
             let inputs = if check_inputs {
@@ -732,7 +733,25 @@ impl Workbench {
                                 quick.error = Some(err);
                             }
                         }
-                        None => done(this, requests, results, window, cx),
+                        None => {
+                            done(this, requests, results, window, cx);
+                            if let Some(id) = step_id
+                                && this.quick.as_ref().is_some_and(|quick| {
+                                    quick.error.is_none()
+                                        && quick
+                                            .analysis
+                                            .as_ref()
+                                            .and_then(|a| step(a, id))
+                                            .is_some_and(|step| finished(step.status))
+                                })
+                            {
+                                let seconds = started.elapsed().as_secs_f64().round().max(1.);
+                                this.post_notice(
+                                    format!("{} finished in {seconds:.0} s", id.label()),
+                                    cx,
+                                );
+                            }
+                        }
                     }
                     cx.notify();
                 })
@@ -972,7 +991,7 @@ impl Workbench {
         Some(request)
     }
 
-    /// Step 3: Find Changed Genes, then a volcano plot for each comparison.
+    /// Step 3: Find Changed Genes, then draw the plots for each comparison.
     pub(crate) fn guided_run_changed(&mut self, cx: &mut Context<Self>) {
         let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
@@ -1054,7 +1073,7 @@ impl Workbench {
                 continue;
             };
             let settings = settings(&quick.card, card_table, "");
-            for plot in [QuickPlot::Volcano, QuickPlot::Ma] {
+            for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap] {
                 if plot == QuickPlot::Ma && settings.mean.is_none() {
                     continue;
                 }
@@ -1705,6 +1724,7 @@ mod tests {
             differential,
             plot("de_a", QuickPlot::Volcano),
             plot("de_a", QuickPlot::Ma),
+            plot("de_a", QuickPlot::ResultsHeatmap),
             plot("de_b", QuickPlot::Volcano),
         ];
         step_mut(&mut analysis, GuidedStepId::Pathways)
@@ -1844,7 +1864,7 @@ mod tests {
         let mut ora = ran_with(QuickEnrichMethod::ClusterProfiler);
         let recorded = step(&ora, GuidedStepId::Changed).unwrap().requests.len();
         let plots = recut(&mut ora, cutoffs);
-        assert_eq!(plots.len(), 3);
+        assert_eq!(plots.len(), 4);
         for request in &step(&ora, GuidedStepId::Changed).unwrap().requests {
             let now = match request {
                 QuickRequest::Differential { settings, .. } => settings.cutoffs,

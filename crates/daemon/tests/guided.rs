@@ -687,7 +687,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 method: QuickDeMethod::Deseq2,
                 design: QuickDeDesign {
                     formula: "~ group".into(),
-                    factors: vec![factor],
+                    factors: vec![factor.clone()],
                     numeric: None,
                     combined: None,
                 },
@@ -697,7 +697,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 quality_weights: false,
                 gene: "gene".into(),
                 label: None,
-                samples: kept,
+                samples: kept.clone(),
                 cutoffs: QuickCutoffs::default(),
                 outputs: vec![QuickDeOutput {
                     name: "treated_vs_control".into(),
@@ -721,7 +721,11 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         let mut changed_requests = vec![differential];
         let mut changed_figures = Vec::new();
         if plots {
-            for (plot, name) in [(QuickPlot::Volcano, "volcano"), (QuickPlot::Ma, "ma")] {
+            for (plot, name) in [
+                (QuickPlot::Volcano, "volcano"),
+                (QuickPlot::Ma, "ma"),
+                (QuickPlot::ResultsHeatmap, "heatmap"),
+            ] {
                 let request = QuickRequest::Plot {
                     plot,
                     table: "treated_vs_control".into(),
@@ -730,6 +734,12 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                         fc: Some("log2FoldChange".into()),
                         padj: Some("padj".into()),
                         mean: Some("baseMean".into()),
+                        expression_table: Some("normalized".into()),
+                        samples: kept.clone(),
+                        values: Some(QuickValues::Logged),
+                        groups: factor.assignments.clone(),
+                        group_levels: factor.levels.clone(),
+                        group_name: Some(factor.name.clone()),
                         comparison: Some(QuickComparison {
                             higher: "treated".into(),
                             lower: "control".into(),
@@ -754,6 +764,12 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 assert_eq!(figure.plot, Some(plot));
                 assert_eq!(figure.table.as_deref(), Some("treated_vs_control"));
                 assert_png(project, &figure.file);
+                if plot == QuickPlot::ResultsHeatmap {
+                    assert_eq!(drawn.facts["samples"], 5);
+                    assert_eq!(drawn.facts["up"], 40);
+                    assert_eq!(drawn.facts["down"], 40);
+                    assert_eq!(drawn.facts["genes"], 80);
+                }
                 changed_figures.extend(drawn.figures);
                 changed_requests.push(request);
             }
@@ -1057,6 +1073,10 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     assert!(report.contains("- **Warning:** trt_3 is more like the control samples"));
     assert!(report.contains("- trt_3: It looks like a control sample."));
     assert_eq!(report.contains("## Find changed genes"), changed);
+    assert_eq!(
+        report.contains(r#""plot":"results_heatmap""#),
+        changed && plots
+    );
     assert_eq!(report.contains("Genome Biology"), changed);
     assert_eq!(report.contains("## Pathways"), pathways);
     assert_eq!(report.contains("clusterProfiler 4.0"), pathways);
@@ -1091,6 +1111,18 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             .iter()
             .any(|file| file == "results/figures/quality-check-count-distribution.png"),
         plots
+    );
+    let changed_step = &saved.steps[step(GuidedStepId::Changed)];
+    assert_eq!(
+        changed_step.figures.len(),
+        if changed && plots { 3 } else { 0 }
+    );
+    assert_eq!(
+        changed_step
+            .outputs
+            .iter()
+            .any(|file| file == "results/figures/find-changed-genes-heatmap-treated-vs-control.png"),
+        changed && plots
     );
     for id in [
         GuidedStepId::Quality,

@@ -91,7 +91,6 @@ pub const GAP: f32 = 3.;
 /// The room between the side panels and the window's left and right edges.
 pub const EDGE: f32 = 7.;
 pub const TITLE_BAR: f32 = 31.;
-pub const STATUS_BAR: f32 = 26.;
 /// A pane's tab strip.
 pub fn strip() -> f32 {
     29. + shift()

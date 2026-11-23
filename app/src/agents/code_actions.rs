@@ -255,8 +255,7 @@ impl Workbench {
             }
             if let Some(err) = last {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(format!("Could not make a new file: {err:#}"));
-                    cx.notify();
+                    this.post_problem(format!("Could not make a new file: {err:#}"), cx);
                 })
                 .ok();
             }

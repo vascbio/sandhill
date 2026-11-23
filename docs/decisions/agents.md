@@ -194,10 +194,11 @@ differs, this wins.
   (`CLAUDE_CONFIG_DIR`/`CODEX_HOME`) linking back to the user's folder for
   everything but the login, signed in once by the agent itself; Antigravity's
   added accounts are Gemini API keys, its own Google login changes only for
-  the whole device. The switch lives in the status bar quota panel; at a limit
-  the chat offers "Continue with <account>"; nothing switches by itself.
-  With no switchable conversation shown, the panel's "Use for new chats" sets
-  the account new conversations start with; only it does, switching a
+  the whole device. The quota panel on Welcome → Usage can switch the
+  active conversation's account; at a limit the chat also offers
+  "Continue with <account>". Nothing switches by itself. With no
+  switchable conversation shown, the panel's "Use for new chats" sets
+  the account new conversations start with; switching a
   conversation leaves that default alone. Claude's folder-trust question
   (asked once per account and folder) is pinned above the chat composer.
   Sandhill never reads or rewrites an agent's login. The quota panel (Juanjose,
@@ -206,14 +207,18 @@ differs, this wins.
   cards show banked resets and "Use Now…" (the soonest to expire, confirmed
   inline, through Codex's own app-server); Claude Code cannot report its
   limit resets, so its cards link to claude.ai Settings → Usage.
-  Only Claude Code, Codex and Antigravity show quota in the status bar;
-  Posit Assistant, OpenScience, Oh My Pi and pi have none (Juanjose, 2026-11-14).
+  Welcome → Usage shows the 5h and 7d limits of each signed-in agent in
+  capsules, as the share left ("5h 62%  7d 88%", "–" until checked).
+  Clicking a capsule opens its quota panel. Usage is no longer shown in
+  the main window (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`).
+  Posit Assistant, OpenScience, Oh My Pi and pi have no quota to show
+  (Juanjose, 2026-11-14).
   Sandhill never asks an agent for its quota or sign-in on its own (Juanjose,
   2026-11-14, after Google suspended an Antigravity account that Sandhill
   had been checking every minute): only a Refresh click (that provider's
   accounts, or every account on Welcome) or a finished sign-in (that
-  account) asks. Otherwise the status bar shows what the last check saved
-  on the device, until its window resets; the panel says beside each Refresh
+  account) asks. Otherwise Usage shows what the last check saved on the
+  device, until its window resets; the panel says beside each Refresh
   button how old the numbers are ("Updated 3h ago").
 - Usage (Juanjose, 2026-11-16; `docs/design/done/usage-stats-plan.md`): a
   Welcome page beside Agents, one device at a time, like `omp stats`. For

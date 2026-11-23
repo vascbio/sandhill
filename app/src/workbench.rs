@@ -462,12 +462,8 @@ pub struct Workbench {
     pub(crate) notebook_ai_menu: bool,
     /// The open text file's colouring menu (`colouring.rs`).
     pub(crate) colouring_menu: bool,
-    /// The latest problem, shown at the bottom.
-    pub(crate) problem: Option<String>,
-    /// A short note in the status bar, such as "Saved in …".
-    pub(crate) notice: Option<String>,
-    /// Compressions and extractions under way, shown in the status bar.
-    pub(crate) archive_tasks: Vec<crate::shell::archive_tasks::ArchiveTask>,
+    /// Messages and running archive operations for this project.
+    pub(crate) notices: crate::view::notices::Notices,
     /// The question shown while closing a file with a live kernel or
     /// AI conversations.
     pub(crate) closing: Option<crate::shell::close_file::CloseAsk>,
@@ -505,7 +501,6 @@ pub struct Workbench {
     pub(crate) trust: crate::welcome::trust::FolderTrust,
     /// Account limits belong to the connected device, not an open project.
     pub(crate) quota: Option<Entity<crate::agents::quota::QuotaMonitor>>,
-    quota_observation: Option<Subscription>,
     /// The left and right panels' shares of the window's width (a quarter
     /// each; the middle takes the rest), set by dragging the gaps.
     pub(crate) left_share: f32,
@@ -757,9 +752,7 @@ impl Workbench {
             focus_mode: Default::default(),
             notebook_ai_menu: false,
             colouring_menu: false,
-            problem: None,
-            notice: None,
-            archive_tasks: Vec::new(),
+            notices: Default::default(),
             closing: None,
             setup: Default::default(),
             settings_env,
@@ -779,7 +772,6 @@ impl Workbench {
             panes_saved: None,
             trust: Default::default(),
             quota: None,
-            quota_observation: None,
             left_share: 0.25,
             agents_share: 0.25,
             files_width: 280.,
@@ -889,7 +881,6 @@ impl Workbench {
         }
         self.agents = None;
         self.quota = None;
-        self.quota_observation = None;
         self.tree = Tree::new();
         self.open = None;
         self.others.clear();
@@ -910,7 +901,6 @@ impl Workbench {
         self.terminal = None;
         self.terminal_problem = None;
         self.terminal_starting = false;
-        self.problem = None;
         self.explorer = None;
         self.explorer_shown = false;
         self.clear_object_explorers();
@@ -975,7 +965,7 @@ impl Workbench {
                     };
                     let streams = this.connected(result, project, cx);
                     if let Err(error) = remembered {
-                        this.problem = Some(error);
+                        this.post_problem(error, cx);
                     }
                     cx.notify();
                     streams
@@ -1078,7 +1068,6 @@ impl Workbench {
         self.link = Link::Ready(daemon.clone());
         let host = self.host();
         let quota = cx.new(|cx| crate::agents::quota::QuotaMonitor::new(daemon.clone(), host, cx));
-        self.quota_observation = Some(cx.observe(&quota, |_, _, cx| cx.notify()));
         self.quota = Some(quota);
         self.connected_ms = Some(chrono::Utc::now().timestamp_millis());
         self.watch_machine(self.generation, cx);
@@ -1093,12 +1082,12 @@ impl Workbench {
             this.update(cx, |this, cx| {
                 match ping {
                     Ok(ping) => this.about = Some(ping),
-                    Err(err) => this.problem = Some(format!("{err:#}")),
+                    Err(err) => this.post_problem(format!("{err:#}"), cx),
                 }
                 match kernels {
                     Ok(kernels) if this.setup.kernels.is_empty() => this.kernels = kernels,
                     Ok(_) => {}
-                    Err(err) => this.problem = Some(format!("Listing kernels failed: {err:#}")),
+                    Err(err) => this.post_problem(format!("Listing kernels failed: {err:#}"), cx),
                 }
                 this.recent = recent.unwrap_or_default();
                 if this.project.is_none() {
@@ -1188,7 +1177,7 @@ impl Workbench {
                 }
                 match opened {
                     Ok(project) if !project.exists => {
-                        this.problem = Some(format!("{} doesn't exist", project.path))
+                        this.post_problem(format!("{} doesn't exist", project.path), cx)
                     }
                     Ok(project) => {
                         let answered = this.trust.state == crate::welcome::trust::Trust::Restricted
@@ -1211,13 +1200,14 @@ impl Workbench {
                         for rel in std::mem::take(&mut this.reopen) {
                             this.open_file(rel, cx);
                         }
-                        this.problem = None;
                         // An untrusted folder starts nothing until trusted.
                         if project.trusted {
                             this.start_project(window, cx);
                         }
                     }
-                    Err(err) => this.problem = Some(format!("Opening the project failed: {err:#}")),
+                    Err(err) => {
+                        this.post_problem(format!("Opening the project failed: {err:#}"), cx)
+                    }
                 }
                 cx.notify();
             })

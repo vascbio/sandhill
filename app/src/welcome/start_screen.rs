@@ -127,6 +127,27 @@ struct ProjectMenu {
     at: Point<Pixels>,
 }
 
+/// A message belongs to the visit that started the action, even if the
+/// action finishes after leaving the page and coming back.
+#[derive(Default)]
+struct PageProblem {
+    generation: u64,
+    message: Option<SharedString>,
+}
+
+impl PageProblem {
+    fn clear(&mut self) {
+        self.generation += 1;
+        self.message = None;
+    }
+
+    fn report(&mut self, generation: u64, message: impl FnOnce() -> String) {
+        if self.generation == generation {
+            self.message = Some(message().into());
+        }
+    }
+}
+
 pub(crate) struct Start {
     servers: Vec<String>,
     auto_connect: std::collections::BTreeMap<String, bool>,
@@ -153,7 +174,7 @@ pub(crate) struct Start {
     /// A project folder being deleted, asked in its row first: host and
     /// folder (Juanjose, 2026-11-21).
     deleting_project: Option<(String, String)>,
-    problem: Option<String>,
+    problem: PageProblem,
     opening: bool,
     /// Manage → Trusted Folders is shown: each connected device's list, or
     /// why it could not be read.
@@ -237,7 +258,7 @@ impl Start {
             choosing_icon: None,
             project_menu: None,
             deleting_project: None,
-            problem: None,
+            problem: PageProblem::default(),
             opening: false,
             trusted: HashMap::new(),
             accounts: None,
@@ -316,7 +337,7 @@ impl Start {
     }
 
     pub(crate) fn set_mode(&mut self, mode: StartMode, window: &mut Window, cx: &mut App) {
-        self.problem = None;
+        self.problem.clear();
         self.skills = None;
         self.connectors = None;
         self.close_dialogs(window, cx);
@@ -418,6 +439,7 @@ fn fetch(machines: &mut HashMap<String, Machine>, host: String, cx: &mut Context
                 machine.terminals = terminals.unwrap_or_default();
                 if nothing_recent && !this.start.page_chosen && this.start.page == Page::Projects {
                     this.start.page = Page::Analysis;
+                    this.start.problem.clear();
                 }
                 cx.notify();
             }
@@ -591,7 +613,6 @@ impl AppWindow {
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.start.selected_host = device.clone();
-                        this.start.problem = None;
                         this.start.device_menu = None;
                         this.show_page(Page::Device, cx);
                     })),
@@ -780,8 +801,8 @@ impl AppWindow {
                         .child(v_flex().w_full().max_w(px(CONTENT_WIDTH)).min_h_full()
                             .children(interrupted)
                             .child(content)
-                            .when_some(self.start.problem.clone(), |d, problem| {
-                                d.child(div().mt(px(12.)).text_color(p.err).child(problem))
+                            .when_some(self.start.problem.message.clone(), |d, problem| {
+                                d.child(div().mt(px(look::GAP_12)).text_color(p.err).child(problem))
                             })
                             .child(div().flex_1().min_h(px(28.)))
                             .when(footnote, |d| d.child(div().flex_none().text_size(px(look::small())).text_color(p.muted)
@@ -887,7 +908,7 @@ impl AppWindow {
         }
         self.start.page = page;
         self.start.page_chosen = true;
-        self.start.problem = None;
+        self.start.problem.clear();
         cx.notify();
     }
 }
@@ -1041,10 +1062,26 @@ pub(crate) fn brand_icon() -> Arc<Image> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MachineLink, auto_connect_host, connected_summary, connection_text, opened_ago,
-        ordered_hosts,
+        MachineLink, PageProblem, auto_connect_host, connected_summary, connection_text,
+        opened_ago, ordered_hosts,
     };
     use chrono::TimeZone;
+
+    #[test]
+    fn page_switch_clears_problems_and_ignores_late_errors() {
+        let mut problem = PageProblem::default();
+        let recent = problem.generation;
+        problem.report(recent, || "Could not delete the folder".into());
+        assert!(problem.message.is_some());
+
+        problem.clear();
+        assert!(problem.message.is_none());
+        problem.clear(); // Back on Recent.
+        problem.report(recent, || panic!("reported an error from the old visit"));
+        assert!(problem.message.is_none());
+        problem.report(problem.generation, || "Could not open the folder".into());
+        assert!(problem.message.is_some());
+    }
 
     #[test]
     fn automatic_connections_default_on_but_respect_each_server() {

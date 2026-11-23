@@ -202,7 +202,7 @@ impl Agents {
             )
         };
         let pill_hover = p.ink(look::BUTTON_HOVER);
-        // The bottom row's pills, in the status bar's capsule look.
+        // The bottom row's controls share the same capsule shape.
         let pill = move |id: &'static str| {
             h_flex()
                 .id(id)

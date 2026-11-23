@@ -1,16 +1,17 @@
 //! Package updates without an open session.
 
+use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use sandhill_proto::{InstallTool, PackageUpdate};
+use sandhill_proto::{InstallTool, PackageUpdate, RLibrary};
 use serde_json::Value;
 
 use super::sources::Sources;
 use super::{
     environments::{self, Environment},
-    install, package_plan, record, sources,
+    install, package_plan, record, setup, sources,
 };
 use crate::kernelspecs::Search;
 
@@ -63,16 +64,21 @@ fn r_updates(env: &Environment, sources: &Sources) -> Result<Vec<PackageUpdate>>
         .collect::<Vec<_>>()
         .join(",");
     let code = r_update_code(&libs, sources);
-    let mut updates = crate::packages::parse_updates(
-        &install::probe_timeout(
-            Path::new(&env.card.program),
-            &["--no-save", "--no-restore", "-s", "-e", &code],
-            env.own.as_deref(),
-            TIMEOUT,
-        )
-        .context("R couldn't check for updates. Check your internet connection and try again.")?,
-    )
-    .updates;
+    let pinned = pubomixr_updates(&env.card.libraries);
+    let mut updates = match install::probe_timeout(
+        Path::new(&env.card.program),
+        &["--no-save", "--no-restore", "-s", "-e", &code],
+        env.own.as_deref(),
+        TIMEOUT,
+    ) {
+        Some(output) => crate::packages::parse_updates(&output).updates,
+        None if !pinned.is_empty() => return Ok(pinned),
+        None => {
+            bail!("R couldn't check for updates. Check your internet connection and try again.")
+        }
+    };
+    // The package planner uses the GitHub pin, not a repository's version.
+    updates.retain(|update| update.name != "PubOmixR");
     if let Some(prefix) = &env.conda {
         let managed = record::conda_packages(prefix).unwrap_or_default();
         let conda_library = prefix.join("lib/R/library");
@@ -83,7 +89,35 @@ fn r_updates(env: &Environment, sources: &Sources) -> Result<Vec<PackageUpdate>>
                     || managed.contains_key(&format!("bioconductor-{name}")))
         });
     }
+    updates.extend(pinned);
     Ok(updates)
+}
+
+fn pubomixr_updates(libraries: &[RLibrary]) -> Vec<PackageUpdate> {
+    let (_, sha) = setup::PUBOMIXR
+        .split_once('@')
+        .expect("a GitHub commit pin");
+    libraries
+        .iter()
+        .filter(|library| library.writable)
+        .filter_map(|library| {
+            let description =
+                fs::read_to_string(Path::new(&library.path).join("PubOmixR/DESCRIPTION")).ok()?;
+            if record::r_field(&description, "Package") != Some("PubOmixR")
+                || record::r_field(&description, "RemoteSha") == Some(sha)
+            {
+                return None;
+            }
+            Some(PackageUpdate {
+                name: "PubOmixR".into(),
+                installed: record::r_field(&description, "Version")?.into(),
+                available: sha.into(),
+                library: library.path.clone(),
+                bioconductor: false,
+                source: "GitHub".into(),
+            })
+        })
+        .collect()
 }
 
 /// R code listing the updates for the libraries `libs` (R strings joined by
@@ -311,6 +345,40 @@ fn python_updates(env: &Environment) -> Result<Vec<PackageUpdate>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pubomixr_updates_by_commit_even_at_the_same_package_version() {
+        let lib = tempfile::tempdir().unwrap();
+        let package = lib.path().join("PubOmixR");
+        fs::create_dir(&package).unwrap();
+        let manifest = package.join("DESCRIPTION");
+        let base = "Package: PubOmixR\nVersion: 0.1.0\n";
+        let mut library = RLibrary {
+            path: lib.path().to_string_lossy().into_owned(),
+            writable: true,
+            packages: 1,
+        };
+        let (_, pin) = setup::PUBOMIXR.split_once('@').unwrap();
+        fs::write(&manifest, format!("{base}RemoteSha: {pin}\n")).unwrap();
+        assert!(pubomixr_updates(std::slice::from_ref(&library)).is_empty());
+
+        fs::write(
+            &manifest,
+            format!("{base}RemoteSha: 83d4c44439b1a133749880e95ab336423e5c5ba4\n"),
+        )
+        .unwrap();
+        let updates = pubomixr_updates(std::slice::from_ref(&library));
+        assert_eq!(updates.len(), 1);
+        assert_eq!(updates[0].name, "PubOmixR");
+        assert_eq!(updates[0].source, "GitHub");
+        assert_eq!(updates[0].available, pin);
+        assert_eq!(updates[0].library, library.path);
+
+        fs::write(&manifest, base).unwrap();
+        assert_eq!(pubomixr_updates(std::slice::from_ref(&library)).len(), 1);
+        library.writable = false;
+        assert!(pubomixr_updates(&[library]).is_empty());
+    }
 
     #[test]
     fn r_update_check_falls_back_to_the_chosen_sources() {

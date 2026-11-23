@@ -60,8 +60,7 @@ impl Workbench {
         if !self.restricted() {
             return false;
         }
-        self.notice = Some(restricted_text(what));
-        cx.notify();
+        self.post_notice(restricted_text(what), cx);
         true
     }
 
@@ -127,7 +126,6 @@ impl Workbench {
                 match trusted {
                     Ok(()) => {
                         this.trust.state = Trust::Trusted;
-                        this.notice = None;
                         this.start_project(window, cx);
                     }
                     Err(err) => {
@@ -174,7 +172,7 @@ impl Workbench {
             .into_any_element()
     }
 
-    /// The status bar's mark of Restricted Mode; it asks again.
+    /// The title bar's mark of Restricted Mode; it asks again.
     pub(crate) fn render_restricted_chip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.restricted() {
             return None;

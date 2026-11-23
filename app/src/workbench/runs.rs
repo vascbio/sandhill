@@ -258,16 +258,14 @@ impl Workbench {
                 .iter()
                 .any(|s| s.kernel == name && s.status == SessionStatus::Running);
             if !has_live && let Some(reason) = self.kernel_unavailable(&name) {
-                self.problem = Some(reason);
-                cx.notify();
+                self.post_problem(reason, cx);
                 return;
             }
             self.choose_console_kernel(name, cx);
             return;
         }
         if let Some(reason) = self.kernel_unavailable(&name) {
-            self.problem = Some(reason);
-            cx.notify();
+            self.post_problem(reason, cx);
             return;
         }
         if let Some(path) = self.open.as_ref().map(|o| o.notebook.path.clone()) {
@@ -467,8 +465,7 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             if let Err(err) = started.await {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(format!("Running the script failed: {err:#}"));
-                    cx.notify();
+                    this.post_problem(format!("Running the script failed: {err:#}"), cx);
                 })
                 .ok();
             }
@@ -683,7 +680,7 @@ impl Workbench {
                         open.cell_runs.insert(cell_id, run.run.clone());
                         this.runs.entry(run.run).or_default();
                     }
-                    Err(err) => this.problem = Some(format!("Running the cell failed: {err:#}")),
+                    Err(err) => this.post_problem(format!("Running the cell failed: {err:#}"), cx),
                 }
                 cx.notify();
             })
@@ -712,9 +709,10 @@ impl Workbench {
         let (Some(daemon), Some(session)) =
             (self.daemon(), self.console_target().map(str::to_string))
         else {
-            self.problem =
-                Some("Choose a kernel and wait for it to be ready before running code.".into());
-            cx.notify();
+            self.post_problem(
+                "Choose a kernel and wait for it to be ready before running code.",
+                cx,
+            );
             return;
         };
         self.console_input
@@ -729,14 +727,12 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             if let Err(err) = started.await {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(format!("Running the code failed: {err:#}"));
-                    cx.notify();
+                    this.post_problem(format!("Running the code failed: {err:#}"), cx);
                 })
                 .ok();
             }
         })
         .detach();
-        self.problem = None;
     }
 
     /// Stops the shown document's kernel (or the Console's) for good; the
@@ -996,7 +992,7 @@ mod view_tests {
                 // Variables or Console session.
                 this.loose = Session::Ready("other-session".into());
                 for (seq, run) in [(1, Some("view-run".into())), (2, None)] {
-                    this.problem = None;
+                    let previous = this.notices.last_problem().map(|(id, _)| id);
                     this.on_event(
                         Event {
                             seq,
@@ -1010,9 +1006,11 @@ mod view_tests {
                     );
                     // With no connection, a handled request reports why it
                     // cannot open; it must not silently become Console output.
+                    let (id, problem) = this.notices.last_problem().unwrap();
+                    assert_ne!(Some(id), previous);
                     assert_eq!(
-                        this.problem.as_deref(),
-                        Some("Could not open counts: not connected to the daemon.")
+                        problem,
+                        "Could not open counts: not connected to the daemon."
                     );
                     assert!(!this.runs.contains_key("view-run"));
                 }

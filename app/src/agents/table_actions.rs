@@ -81,8 +81,7 @@ fn save_csv(csv: String, workbench: WeakEntity<Workbench>, cx: &mut App) {
         {
             workbench
                 .update(cx, |w, cx| {
-                    w.problem = Some(format!("Could not save {}: {err}", path.display()));
-                    cx.notify();
+                    w.post_problem(format!("Could not save {}: {err}", path.display()), cx);
                 })
                 .ok();
         }
@@ -114,8 +113,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let (Some(daemon), Some(session)) = (self.daemon(), self.vars.session.clone()) else {
-            self.problem = Some("Start a kernel in the Console first: the Data Explorer shows tables from a session.".into());
-            cx.notify();
+            self.post_problem("Start a kernel in the Console first: the Data Explorer shows tables from a session.", cx);
             return;
         };
         let python = self
@@ -152,7 +150,7 @@ impl Workbench {
                         this.explore_after = Some((started.run.clone(), name));
                         this.explore_when_made(&started.run, cx);
                     }
-                    Err(err) => this.problem = Some(format!("Could not make the table: {err:#}")),
+                    Err(err) => this.post_problem(format!("Could not make the table: {err:#}"), cx),
                 }
                 cx.notify();
             })
@@ -174,7 +172,7 @@ impl Workbench {
             return;
         };
         if !ok {
-            self.problem = Some(format!("Could not make {name}: the Console shows why."));
+            self.post_problem(format!("Could not make {name}: the Console shows why."), cx);
             return;
         }
         let handle = self.window_handle;

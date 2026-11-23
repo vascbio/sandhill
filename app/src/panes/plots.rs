@@ -83,10 +83,9 @@ pub(crate) struct Zoom {
     preview_note: Option<String>,
     room: Rc<Cell<Option<PreviewSize>>>,
     fitting: Option<Task<()>>,
-    size: Option<Size<Pixels>>,
-    resizing: Option<(Point<Pixels>, Size<Pixels>)>,
+    size: Size<Pixels>,
     offset: Point<Pixels>,
-    moving: Option<(Point<Pixels>, Point<Pixels>)>,
+    drag: Option<zoom::ZoomDrag>,
     initial_picture: Option<Size<Pixels>>,
     follow: bool,
     redraw_preview: bool,
@@ -218,27 +217,6 @@ fn dimension_text(inches: f64, unit: PlotUnit, dpi: u32) -> String {
     }
 }
 
-/// Keep at least 96 points of the title horizontally and all of it vertically.
-fn clamp_zoom_offset(
-    offset: Point<Pixels>,
-    card: Size<Pixels>,
-    viewport: Size<Pixels>,
-) -> Point<Pixels> {
-    let origin = point(
-        (viewport.width - card.width) / 2.,
-        (viewport.height - card.height) / 2.,
-    );
-    point(
-        offset.x.clamp(
-            px(96.).min(card.width).min(viewport.width / 2.) - card.width - origin.x,
-            viewport.width - px(96.).min(card.width).min(viewport.width / 2.) - origin.x,
-        ),
-        offset.y.clamp(
-            -origin.y,
-            (viewport.height - px(36.) - origin.y).max(-origin.y),
-        ),
-    )
-}
 /// A plot as the clipboard takes it: as drawn, except an SVG, which is
 /// drawn on white at twice its size so it stays sharp.
 pub(crate) fn clipboard_image(image: &Image) -> anyhow::Result<Image> {
@@ -741,7 +719,7 @@ impl Workbench {
                         this.send_plot_items(items, cx);
                     }
                     Err(err) => {
-                        this.problem = Some(format!("Loading Console plots failed: {err:#}"));
+                        this.post_problem(format!("Loading Console plots failed: {err:#}"), cx);
                         cx.notify();
                     }
                 }
@@ -836,10 +814,9 @@ impl Workbench {
         match clipboard_image(image) {
             Ok(image) => {
                 cx.write_to_clipboard(ClipboardItem::new_image(&image));
-                self.problem = None;
-                self.notice = Some("Copied the plot.".into());
+                self.post_notice("Copied the plot.", cx);
             }
-            Err(err) => self.problem = Some(format!("Could not copy the plot: {err:#}")),
+            Err(err) => self.post_problem(format!("Could not copy the plot: {err:#}"), cx),
         }
         cx.notify();
     }
@@ -986,11 +963,10 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::{
-        History, PlotItem, PreviewSize, clamp_zoom_offset, from_notebook, plain_formats, plot_item,
-        plot_name, preview_size_changed, redraw_target, source, window_inches,
+        History, PlotItem, PreviewSize, from_notebook, plain_formats, plot_item, plot_name,
+        preview_size_changed, redraw_target, source, window_inches,
     };
     use crate::prefs::PlotUnit;
-    use gpui_kit::{point, px, size};
     use serde_json::json;
 
     #[test]
@@ -1011,18 +987,6 @@ mod tests {
         assert!((width - 6.4).abs() < 1e-10);
         assert!((height - 4.8).abs() < 1e-10);
         assert!((PlotUnit::Pixels.display_value(width, 300) - 1920.).abs() < 1e-10);
-    }
-
-    #[test]
-    fn dragging_keeps_title_reachable_on_all_edges() {
-        let card = size(px(720.), px(600.));
-        let viewport = size(px(1200.), px(900.));
-        let low = clamp_zoom_offset(point(px(-2000.), px(-2000.)), card, viewport);
-        let high = clamp_zoom_offset(point(px(2000.), px(2000.)), card, viewport);
-        assert_eq!(low, point(px(-864.), px(-150.)));
-        assert_eq!(high, point(px(864.), px(714.)));
-        let inside = point(px(30.), px(45.));
-        assert_eq!(clamp_zoom_offset(inside, card, viewport), inside);
     }
 
     fn item(run: &str, ts: i64, exact: bool) -> PlotItem {

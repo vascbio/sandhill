@@ -149,7 +149,6 @@ impl Workbench {
         self.document_loads.insert(path.clone(), load);
         self.put_away();
         self.select_editor_tab(EditorTab::Document);
-        self.problem = None;
         self.tabs.push(path.clone());
         self.opening_shown = Some(path.clone());
         cx.notify();
@@ -240,7 +239,7 @@ impl Workbench {
                         match outcome {
                             Ok(None) => this.offer_external(path, cx),
                             Err(error) => {
-                                this.problem = Some(format!("Opening {rel} failed: {error:#}"))
+                                this.post_problem(format!("Opening {rel} failed: {error:#}"), cx)
                             }
                             _ => unreachable!(),
                         }

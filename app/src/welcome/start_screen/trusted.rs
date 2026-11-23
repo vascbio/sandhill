@@ -107,7 +107,6 @@ impl AppWindow {
     pub(super) fn show_trusted_folders(&mut self, cx: &mut Context<Self>) {
         self.start.trusted.clear();
         self.show_page(Page::Trusted, cx);
-        self.start.problem = None;
         for (host, daemon) in self.start.connected_daemons() {
             let listed = daemon.call::<Vec<TrustedFolder>>(Call::ListTrustedFolders);
             cx.spawn(async move |this, cx| {
@@ -131,6 +130,7 @@ impl AppWindow {
         let Some(daemon) = self.machine_daemon(&host) else {
             return;
         };
+        let problem_generation = self.start.problem.generation;
         let removed = daemon.call::<()>(Call::UntrustFolder { path: path.clone() });
         cx.spawn(async move |this, cx| {
             let removed = removed.await;
@@ -141,9 +141,9 @@ impl AppWindow {
                             list.retain(|folder| folder.path != path);
                         }
                     }
-                    Err(err) => {
-                        this.start.problem = Some(format!("Could not remove {path}: {err:#}"))
-                    }
+                    Err(err) => this.start.problem.report(problem_generation, || {
+                        format!("Could not remove {path}: {err:#}")
+                    }),
                 }
                 cx.notify();
             })

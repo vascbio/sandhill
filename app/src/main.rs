@@ -307,9 +307,8 @@ fn main() -> anyhow::Result<()> {
             }
             None => prefs::windows(),
         };
-        // Completion menus and their documentation stay clear of the
-        // title and status bars.
-        gpui_kit::component::input::set_popup_insets(px(look::TITLE_BAR), px(look::STATUS_BAR));
+        // Completion menus and their documentation stay clear of the title bar.
+        gpui_kit::component::input::set_popup_insets(px(look::TITLE_BAR), px(0.));
         app_window::start(rt.clone(), places, cx);
         cx.activate(true);
     });

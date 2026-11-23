@@ -2,10 +2,11 @@
 //! what the agents in Sandhill's conversations used on one device, like
 //! `omp stats`: requests, tokens, cache rate and the agents' own cost
 //! estimates for a period, each day's tokens by agent, and tables by agent
-//! and model and by project. Read when shown and on Refresh, never on a
-//! timer.
+//! and model and by project, plus the signed-in agents' plan limits.
+//! Read when shown and on Refresh, never on a timer.
 
 use super::*;
+use crate::agents::quota::QuotaMonitor;
 use sandhill_proto::{UsageRow, UsageStats, UsageTotals};
 
 /// The periods offered, in days.
@@ -39,7 +40,7 @@ impl AppWindow {
                     self.start.usage = Some((
                         host.clone(),
                         attempt,
-                        cx.new(|cx| UsageView::new(daemon, cx)),
+                        cx.new(|cx| UsageView::new(daemon, host.clone(), cx)),
                     ));
                 }
             }
@@ -116,6 +117,7 @@ const BAR_HEIGHT: f32 = 110.;
 
 pub(crate) struct UsageView {
     daemon: Rc<Daemon>,
+    quota: Entity<QuotaMonitor>,
     days: u32,
     stats: Option<Result<UsageStats, String>>,
     loading: bool,
@@ -123,9 +125,11 @@ pub(crate) struct UsageView {
 }
 
 impl UsageView {
-    pub(crate) fn new(daemon: Rc<Daemon>, cx: &mut Context<Self>) -> Self {
+    fn new(daemon: Rc<Daemon>, host: String, cx: &mut Context<Self>) -> Self {
+        let quota = cx.new(|cx| QuotaMonitor::new(daemon.clone(), host, cx));
         let mut view = Self {
             daemon,
+            quota,
             days: 30,
             stats: None,
             loading: false,
@@ -133,6 +137,15 @@ impl UsageView {
         };
         view.load(cx);
         view
+    }
+
+    pub(super) fn terminal_event(
+        &mut self,
+        event: &sandhill_proto::TerminalEvent,
+        cx: &mut Context<Self>,
+    ) {
+        self.quota
+            .update(cx, |quota, cx| quota.terminal_event(event, cx));
     }
 
     pub(crate) fn loading(&self) -> bool {
@@ -261,6 +274,17 @@ impl Render for UsageView {
         v_flex()
             .w_full()
             .gap(px(look::GAP_12))
+            .child(
+                v_flex()
+                    .gap(px(look::GAP_6))
+                    .child(
+                        div()
+                            .text_size(px(look::tab_text()))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Plan limits"),
+                    )
+                    .child(self.quota.clone()),
+            )
             .child(h_flex().child(periods))
             .child(body)
     }

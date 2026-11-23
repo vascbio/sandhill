@@ -315,7 +315,7 @@ impl Workbench {
     ) {
         let language = session.language.to_ascii_lowercase();
         if session.status != SessionStatus::Running || imports_for(&language).is_empty() {
-            self.problem = Some("Import requires an existing live R or Python session".into());
+            self.post_problem("Import requires an existing live R or Python session", cx);
             cx.notify();
             return;
         }
@@ -411,7 +411,7 @@ impl Workbench {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(code));
-        self.notice = Some("Copied import code.".into());
+        self.post_notice("Copied import code.", cx);
         cx.notify();
     }
 

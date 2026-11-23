@@ -224,7 +224,6 @@ impl Workbench {
         self.document_loads.insert(path.clone(), load);
         self.put_away();
         self.select_editor_tab(EditorTab::Document);
-        self.problem = None;
         self.tabs.push(path.clone());
         self.opening_shown = Some(path.clone());
         cx.notify();
@@ -291,10 +290,10 @@ impl Workbench {
                                 Ok(saved) => {
                                     this.show_saved_outputs(saved, &sessions, selected, cx)
                                 }
-                                Err(err) => {
-                                    this.problem =
-                                        Some(format!("Reading saved outputs failed: {err:#}"))
-                                }
+                                Err(err) => this.post_problem(
+                                    format!("Reading saved outputs failed: {err:#}"),
+                                    cx,
+                                ),
                             }
                         }
                         this.refresh_document_packages(&path, false, cx);
@@ -323,7 +322,7 @@ impl Workbench {
                                 this.show_file_tab(&next, cx);
                             }
                         }
-                        this.problem = Some(format!("Opening {rel} failed: {err:#}"));
+                        this.post_problem(format!("Opening {rel} failed: {err:#}"), cx);
                     }
                 }
                 cx.notify();
@@ -647,8 +646,7 @@ impl Workbench {
         let (nb, matched) = match result {
             Ok(result) => result,
             Err(error) => {
-                self.problem = Some(format!("Switching Quarto view failed: {error:#}"));
-                cx.notify();
+                self.post_problem(format!("Switching Quarto view failed: {error:#}"), cx);
                 return;
             }
         };
@@ -854,7 +852,6 @@ impl Workbench {
         }) {
             self.toggle_quarto_view(window, cx);
         }
-        self.problem = None;
     }
 
     /// Puts each cell's latest run under it, including runs restored from a
@@ -1031,8 +1028,7 @@ impl Workbench {
         let text = match open.notebook.render(&sources) {
             Ok(text) => text,
             Err(err) => {
-                self.problem = Some(format!("Saving failed: {err:#}"));
-                cx.notify();
+                self.post_problem(format!("Saving failed: {err:#}"), cx);
                 return None;
             }
         };
@@ -1107,26 +1103,26 @@ impl Workbench {
                                 // their byte spans and existing editor history.
                                 Ok(_) if open.notebook.can_add_cells() => {}
                                 _ => {
-                                    this.problem = Some(
-                                        "Saved. The cells changed shape; reopen the file to edit further."
-                                            .into(),
+                                    this.post_problem(
+                                        "Saved. The cells changed shape; reopen the file to edit further.",
+                                        cx,
                                     )
                                 }
                             }
                         }
                         let saved = this.open_at(&path).is_some_and(|open| !open.dirty);
                         if let Some(Err(error)) = cleared {
-                            this.problem = Some(format!("Saved, but could not clear earlier outputs: {error:#}"));
+                            this.post_problem(format!("Saved, but could not clear earlier outputs: {error:#}"), cx);
                         }
                         this.sync_language(&path, saved, cx);
                     }
                     Err(err) if format!("{err:#}").contains(CONFLICT_ERROR) => {
-                        this.problem = Some(
-                            "Not saved: the file changed on disk. Reopen it to see the change."
-                                .into(),
+                        this.post_problem(
+                            "Not saved: the file changed on disk. Reopen it to see the change.",
+                            cx,
                         )
                     }
-                    Err(err) => this.problem = Some(format!("Saving failed: {err:#}")),
+                    Err(err) => this.post_problem(format!("Saving failed: {err:#}"), cx),
                 }
                 cx.notify();
             })

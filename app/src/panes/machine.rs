@@ -5,7 +5,6 @@
 
 use std::time::Duration;
 
-use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -60,7 +59,7 @@ pub(crate) struct MachineUi {
     /// Kernels that didn't stop when asked, with why: their rows offer Try
     /// again and Force stop (Juanjose, 2026-11-18).
     pub failed: std::collections::HashMap<String, String>,
-    /// The resource whose details show above the status bar.
+    /// The resource whose details are open beneath the device capsule.
     pub resource: Option<&'static str>,
 }
 
@@ -290,22 +289,10 @@ pub(crate) fn resource_rows(
     rows
 }
 
-/// A resource's name in the status bar.
-fn resource_label(key: &str) -> &'static str {
-    match key {
-        "cpu" => "CPU",
-        "mem" => "Mem",
-        "gpu" => "GPU",
-        _ => "Disk",
-    }
-}
-
 impl Workbench {
-    /// Whether the device's usage is measured now: shown in the status bar
-    /// (its switch on and the chevron open), or the device popup is open.
-    pub(crate) fn measuring(&self) -> bool {
-        (crate::prefs::usage_in_status_bar() && crate::prefs::resources_shown())
-            || self.connection_menu
+    /// Measure usage only while the device menu or its resource details show.
+    fn measuring(&self) -> bool {
+        self.connection_menu || self.machine.resource.is_some()
     }
 
     /// Asks the daemon how its machine is doing, now and every few seconds
@@ -366,7 +353,7 @@ impl Workbench {
                             .unwrap_or_else(|err| err.into_inner())
                             .update(&this.host(), high)
                     {
-                        this.notice = Some(MEMORY_WARNING.into());
+                        this.post_notice(MEMORY_WARNING, cx);
                     }
                     cx.notify();
                     true
@@ -380,7 +367,7 @@ impl Workbench {
         .detach();
     }
 
-    /// Measures the resources once, now: they were just shown again.
+    /// Measures resources immediately when the device menu opens.
     pub(crate) fn read_stats(&mut self, cx: &mut Context<Self>) {
         let Some(daemon) = self.daemon() else {
             return;
@@ -463,11 +450,14 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             if let Err(err) = ended.await {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(if force {
-                        format!("Force stop failed: {err:#}")
-                    } else {
-                        "A kernel didn't stop when asked. It is still in Kernels: Try again, or Force stop.".into()
-                    });
+                    this.post_problem(
+                        if force {
+                            format!("Force stop failed: {err:#}")
+                        } else {
+                            "A kernel didn't stop when asked. It is still in Kernels: Try again, or Force stop.".to_string()
+                        },
+                        cx,
+                    );
                     this.machine.failed.insert(id, format!("{err:#}"));
                     cx.notify();
                 })
@@ -703,97 +693,7 @@ impl Workbench {
         .into_any_element()
     }
 
-    /// The status bar's left capsule: the device, then (while shown and
-    /// `wide`) its CPU, memory, GPUs and disk as numbers, each opening its
-    /// details above it, and a chevron that hides or shows them. Hidden,
-    /// they aren't measured at all (Juanjose, 2026-11-15). The device popup's
-    /// switch takes numbers and chevron away (Juanjose, 2026-11-16).
-    pub(crate) fn render_device_capsule(&self, wide: bool, cx: &mut Context<Self>) -> AnyElement {
-        let p = *Palette::get(cx);
-        let usage = crate::prefs::usage_in_status_bar();
-        let shown = usage && crate::prefs::resources_shown();
-        let ready = matches!(self.link, Link::Ready(_));
-        let hover = p.ink(8.);
-        let mut items: Vec<AnyElement> = Vec::new();
-        if let Some(stats) = self
-            .machine
-            .stats
-            .as_ref()
-            .filter(|_| shown && ready && wide)
-        {
-            for r in resource_rows(stats, &self.machine.sessions, &self.kernels) {
-                let key = r.key;
-                let picked = self.machine.resource == Some(key);
-                let high = r.percent.is_some_and(|v| v >= 80);
-                items.push(
-                    h_flex()
-                        .id(SharedString::from(format!("res-{key}")))
-                        .on_prepaint(self.popup_triggers.track(key))
-                        .flex_none()
-                        .h(px(16.))
-                        .px(px(5.))
-                        .gap(px(4.))
-                        .rounded_full()
-                        .cursor_pointer()
-                        .when(picked, |d| d.bg(hover))
-                        .hover(move |d| d.bg(hover))
-                        .child(div().text_color(p.muted).child(resource_label(key)))
-                        .child(
-                            div()
-                                .text_color(if high { p.err } else { p.text })
-                                .child(r.percent.map_or("–".to_string(), |v| format!("{v}%"))),
-                        )
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.machine.resource = if this.machine.resource == Some(key) {
-                                None
-                            } else {
-                                Some(key)
-                            };
-                            cx.notify();
-                        }))
-                        .into_any_element(),
-                );
-            }
-        }
-        let toggle = (ready && wide && usage).then(|| {
-            look::close_circle("status-resources", &p)
-                .child(
-                    icon(if shown {
-                        "chevron.left"
-                    } else {
-                        "chevron.right"
-                    })
-                    .size(px(12.)),
-                )
-                .tooltip(move |w, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(if shown {
-                        "Hide CPU, memory, GPU and disk (stops measuring them)"
-                    } else {
-                        "Show CPU, memory, GPU and disk"
-                    })
-                    .build(w, cx)
-                })
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    crate::shell::choices::choose(
-                        crate::shell::choices::Choice::Resources(!shown),
-                        cx,
-                    )
-                }))
-        });
-        look::capsule(&p, 20.)
-            .gap(px(1.))
-            .min_w_0()
-            .flex_shrink(1.)
-            .child(self.render_connection_status(cx))
-            .when(!items.is_empty(), |d| {
-                d.child(look::capsule_divider(&p)).children(items)
-            })
-            .children(toggle)
-            .into_any_element()
-    }
-
-    /// The resource details open above their status-bar trigger.
+    /// The resource details replace the device menu.
     pub(crate) fn render_resource_popup(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let stats = self.machine.stats.as_ref()?;
         let picked = self.machine.resource?;
@@ -849,11 +749,7 @@ impl Workbench {
             .child(div().child(r.main.clone()))
             .child(div().text_color(p.muted).child(r.detail.clone()))
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                if this
-                    .machine
-                    .resource
-                    .is_some_and(|key| this.popup_triggers.contains(key, event.position))
-                {
+                if this.popup_triggers.contains("connection", event.position) {
                     return;
                 }
                 this.machine.resource = None;
@@ -862,17 +758,16 @@ impl Workbench {
         Some(
             div()
                 .absolute()
-                .bottom(px(look::STATUS_BAR + 2.))
+                .top(px(look::TITLE_BAR + look::GAP_2))
                 .left(
                     self.popup_triggers
-                        .bounds(picked)
+                        .bounds("connection")
                         .map_or(px(look::EDGE), |bounds| bounds.origin.x),
                 )
                 .child(
                     deferred(
                         anchored()
-                            .anchor(Anchor::BottomLeft)
-                            .snap_to_window_with_margin(px(8.))
+                            .snap_to_window_with_margin(px(look::GAP_8))
                             .child(body),
                     )
                     .with_priority(3),

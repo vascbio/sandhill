@@ -842,27 +842,44 @@ sandhill_quick <- local({
     best <- function(rows, n) {
       rows[utils::head(order(padj[rows], rows), n)]
     }
-    if (plot %in% c("top_genes", "results_heatmap")) {
+    if (plot == "top_genes") {
       hits <- if (omnibus) which(is.finite(padj) & padj < p_cutoff) else c(up, down)
-      changed <- best(hits, if (plot == "top_genes") length(hits) else 50L)
+      changed <- best(hits, length(hits))
       if (!length(changed)) fail("No genes pass the cutoffs.")
-      if (plot == "top_genes") {
-        if (is.null(output)) fail("Choose a name for the top genes table.")
-        column(tab, s$gene, "gene names", optional = TRUE)
-        column(tab, s$label, "gene symbols", optional = TRUE)
-        average <- s[["mean"]]
-        column(tab, average, "average expression", optional = TRUE)
-        assign(output, tab[changed, unique(c(s$gene, s$label, s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
-        return(list(facts = list(rows = length(changed)), output = output))
+      if (is.null(output)) fail("Choose a name for the top genes table.")
+      column(tab, s$gene, "gene names", optional = TRUE)
+      column(tab, s$label, "gene symbols", optional = TRUE)
+      average <- s[["mean"]]
+      column(tab, average, "average expression", optional = TRUE)
+      assign(output, tab[changed, unique(c(s$gene, s$label, s$fc, s$padj, average, names(tab))), drop = FALSE], envir = .GlobalEnv)
+      return(list(facts = list(rows = length(changed)), output = output))
+    }
+    if (plot == "results_heatmap") {
+      top_up <- best(up, 50L)
+      top_down <- best(down, 50L)
+      changed <- c(top_up, top_down)
+      title <- "Most significant changed genes"
+      if (!is.null(s$comparison)) {
+        title <- paste(title, paste(s$comparison$higher, "vs", s$comparison$lower), sep = "\n")
+      }
+      facts <- list(genes = length(changed), up = length(top_up), down = length(top_down),
+                    samples = length(s$samples))
+      if (!length(changed)) {
+        render(grid::textGrob(paste0(title, "\n\nNo genes pass the cutoffs with a direction."),
+                              gp = grid::gpar(fontsize = 13)), draw = draw_grid)
+        return(list(facts = facts))
       }
       expression <- if (!is.null(s$expression_table)) get_table(s$expression_table) else tab
       if (nrow(expression) != nrow(tab)) fail("The expression values no longer match the results table.")
       expr <- sample_values(expression, s)
-      corrected <- plot_batch_values(expr$x, s)
-      draw_heatmap(z_scores(corrected$x[changed, , drop = FALSE]), expr$group, render,
-                   labels_row = gene_labels(tab, s, changed), title = plot_title("Most significant changed genes", corrected$note),
-                   group_name = s$group_name)
-      return(list(facts = list(genes = length(changed), samples = ncol(expr$x), batch = corrected$note)))
+      corrected <- plot_batch_values(expr$x[changed, , drop = FALSE], s)
+      draw_heatmap(z_scores(corrected$x), expr$group, render,
+                   labels_row = gene_labels(tab, s, changed), title = plot_title(title, corrected$note),
+                   group_name = s$group_name, cluster_rows = FALSE, grouped_cols = TRUE,
+                   gaps_row = if (length(top_up) && length(top_down)) length(top_up),
+                   height = max(1200L, 500L + 20L * length(changed)))
+      facts$batch <- corrected$note
+      return(list(facts = facts))
     }
 
     comparison <- s$comparison
@@ -891,27 +908,24 @@ sandhill_quick <- local({
 
     rows <- which(tested)
     if (plot == "volcano") {
-      # PubOmixR's volcano plot (Juanjose, 2026-11-21), which counts and colours
-      # with the same rule. Which group is higher is said over each half, as
-      # the enrichment dot plots say it, not in the axis title; a PubOmixR
-      # older than 58e2355 has no half titles, so the axis says it there.
+      if (!all(c("title_up", "title_down") %in% names(formals(PubOmixR::vizVolcano)))) {
+        fail("Update PubOmixR in Updates on the R and Python page, then restart the R session to draw this plot.")
+      }
+      # PubOmixR counts changed genes by the same rule and titles each
+      # high-change shaded region with the group higher there.
       v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
       if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
         v$baseMean <- column(tab, s[["mean"]], "average expression", numeric = TRUE)[rows]
       }
-      args <- list(v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
-                   top_n_labels = if (is.null(s$gene)) 0L else 10L, xlab = "log2 fold change", title = NULL)
-      if (!is.null(comparison)) {
-        if ("title_up" %in% names(formals(PubOmixR::vizVolcano))) {
-          args$title_up <- paste("Higher in", comparison$higher)
-          args$title_down <- paste("Higher in", comparison$lower)
-        } else {
-          args$xlab <- fc_label
-        }
-      }
       # vizVolcano prints and returns the same ggplot invisibly.
-      p <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
+      p <- suppressMessages(PubOmixR::vizVolcano(
+        v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
+        top_n_labels = if (is.null(s$gene)) 0L else 10L,
+        xlab = "log2 fold change", title = NULL,
+        title_up = if (!is.null(comparison)) change_labels[[1L]],
+        title_down = if (!is.null(comparison)) change_labels[[2L]]
+      ))
       render(p, draw_live = FALSE)
       return(list(facts = facts))
     }
@@ -996,9 +1010,22 @@ sandhill_quick <- local({
     x / spread
   }
 
+  draw_grid <- function(grob) {
+    grid::grid.newpage()
+    grid::grid.draw(grob)
+  }
+
   # Z-scores are centred at zero; positive correlations can use their own span.
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
-                           group_name = NULL, range = NULL) {
+                           group_name = NULL, range = NULL, cluster_rows = nrow(x) > 1L,
+                           grouped_cols = FALSE, gaps_row = NULL, height = 1200L) {
+    gaps_col <- NULL
+    if (grouped_cols && !is.null(group)) {
+      columns <- order(group)
+      x <- x[, columns, drop = FALSE]
+      group <- group[columns]
+      gaps_col <- utils::head(cumsum(rle(as.integer(group))$lengths), -1L)
+    }
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
     colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
     # PubOmixR's blue-to-red scale, reversing the GSEA ridge fill gradient
@@ -1008,14 +1035,12 @@ sandhill_quick <- local({
     if (is.null(range)) range <- c(-bound, bound)
     breaks <- seq(range[1L], range[2L], length.out = length(gradient) + 1L)
     p <- pheatmap::pheatmap(x, color = gradient, breaks = breaks,
-                            cluster_rows = nrow(x) > 1L, annotation_col = annotation,
+                            cluster_rows = cluster_rows, cluster_cols = !grouped_cols,
+                            gaps_row = gaps_row, gaps_col = gaps_col, annotation_col = annotation,
                             annotation_colors = colours, labels_row = labels_row, main = title,
                             border_color = NA, angle_col = 45, fontsize = 10,
                             fontsize_row = if (nrow(x) > 30L) 6 else 9)
-    render(p$gtable, draw_live = FALSE, draw = function(gtable) {
-      grid::grid.newpage()
-      grid::grid.draw(gtable)
-    })
+    render(p$gtable, draw_live = FALSE, draw = draw_grid, height = height)
   }
 
   expression_plots <- function(plot, tab, s, render) {

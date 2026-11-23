@@ -74,12 +74,12 @@ impl Workbench {
         let target = match downloads() {
             Ok(dir) => free_name(&dir, &name),
             Err(err) => {
-                self.problem = Some(format!("Could not download {name}: {err}"));
+                self.post_problem(format!("Could not download {name}: {err}"), cx);
                 cx.notify();
                 return;
             }
         };
-        self.notice = Some(format!("Downloading {name}…"));
+        self.post_notice(format!("Downloading {name}…"), cx);
         cx.notify();
         let partial_name = format!(
             "{}.download",
@@ -125,7 +125,7 @@ impl Workbench {
                 match result {
                     Ok(target) => {
                         let folder = target.parent().map(Path::to_path_buf).unwrap_or_default();
-                        this.notice = Some(format!("Downloaded {name} to {}", folder.display()));
+                        this.post_notice(format!("Downloaded {name} to {}", folder.display()), cx);
                         if open {
                             cx.open_with_system(&target);
                         } else {
@@ -133,8 +133,7 @@ impl Workbench {
                         }
                     }
                     Err(err) => {
-                        this.notice = None;
-                        this.problem = Some(format!("Could not download {name}: {err}"));
+                        this.post_problem(format!("Could not download {name}: {err}"), cx);
                     }
                 }
                 cx.notify();

@@ -74,7 +74,7 @@ impl Workbench {
                     }
                     Err(err) => {
                         this.vars.expanded.remove(&path);
-                        this.problem = Some(format!("Listing its parts failed: {err:#}"));
+                        this.post_problem(format!("Listing its parts failed: {err:#}"), cx);
                     }
                 }
                 cx.notify();

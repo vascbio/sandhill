@@ -56,7 +56,6 @@ fn file_name(path: &str) -> String {
 impl Workbench {
     /// Puts a page at the end of the Viewer's own and shows it.
     fn add_extra(&mut self, extra: Extra) {
-        self.problem = None;
         self.viewer_extra.retain(|e| e.key != extra.key);
         self.viewer_extra.push(extra);
         self.viewer_index = None;
@@ -217,7 +216,7 @@ impl Workbench {
         if let Some(view) = self.pages.get(&page.key(false))
             && let Err(err) = view.read(cx).reload(cx)
         {
-            self.problem = Some(format!("{err:#}"));
+            self.post_problem(format!("{err:#}"), cx);
             cx.notify();
         }
     }
@@ -236,7 +235,7 @@ impl Workbench {
             this.update(cx, |this, cx| match address {
                 Ok(url) => cx.open_url(&url),
                 Err(err) => {
-                    this.problem = Some(format!("Could not open the page: {err:#}"));
+                    this.post_problem(format!("Could not open the page: {err:#}"), cx);
                     cx.notify();
                 }
             })

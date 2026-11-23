@@ -531,7 +531,7 @@ impl Workbench {
             return;
         };
         cx.write_to_clipboard(ClipboardItem::new_string(code));
-        self.notice = Some("Copied import code.".into());
+        self.post_notice("Copied import code.", cx);
         cx.notify();
     }
 

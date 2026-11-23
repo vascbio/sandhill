@@ -93,9 +93,10 @@ impl Workbench {
             .and_then(|project| path.strip_prefix(&format!("{project}/")))
             .map(str::to_owned)
         else {
-            self.problem =
-                Some("Could not open this history's file in the current project.".into());
-            cx.notify();
+            self.post_problem(
+                "Could not open this history's file in the current project.",
+                cx,
+            );
             return;
         };
         self.pending_history = Some((path.clone(), text));
@@ -123,7 +124,7 @@ impl Workbench {
 
     fn apply_file_version(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Err(err) = self.replace_with_version(text, window, cx) {
-            self.problem = Some(format!("Could not restore this version: {err:#}"));
+            self.post_problem(format!("Could not restore this version: {err:#}"), cx);
         }
         cx.notify();
     }

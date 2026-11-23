@@ -7,16 +7,15 @@ impl Workbench {
         let title = event.content["title"].as_str().unwrap_or_default();
         let language = self.session_language(&event.session).unwrap_or("python");
         let Some(path) = variable_path(title, language) else {
-            self.problem = Some("To view an expression, assign it to a variable first.".into());
-            cx.notify();
+            self.post_problem("To view an expression, assign it to a variable first.", cx);
             return;
         };
         let language = editor_language(Some(language)).to_string();
         if self.daemon().is_none() {
-            self.problem = Some(format!(
-                "Could not open {title}: not connected to the daemon."
-            ));
-            cx.notify();
+            self.post_problem(
+                format!("Could not open {title}: not connected to the daemon."),
+                cx,
+            );
             return;
         }
         let session = event.session.clone();

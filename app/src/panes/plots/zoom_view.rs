@@ -2,6 +2,7 @@
 
 use gpui_kit::component::button::ButtonVariants;
 
+use super::zoom::ResizeSide::{Fixed, Leading, Trailing};
 use super::*;
 
 impl Workbench {
@@ -26,7 +27,7 @@ impl Workbench {
             None => "Checking whether this plot can be redrawn…".to_string(),
             Some(r) if r.can => zoom.preview_note.clone().unwrap_or_else(|| {
                 if zoom.redraw_preview {
-                    "Drag the title to move. Drag the corner to resize.".into()
+                    "Drag the title to move. Drag an edge to resize.".into()
                 } else {
                     "Preview is scaled only. Save still redraws at the export size.".into()
                 }
@@ -148,11 +149,8 @@ impl Workbench {
         let on = at + 1 < list.len();
         // Narrower than this, the settings go under the preview.
         let viewport = window.viewport_size();
-        let card_width = zoom
-            .size
-            .map_or(viewport.width * 0.86, |size| size.width)
-            .min(viewport.width * 0.96);
-        let beside = card_width >= px(720.);
+        let bounds = zoom.bounds(viewport);
+        let beside = bounds.size.width >= px(720.);
         let heading = |text: &'static str| {
             div()
                 .text_size(px(look::small()))
@@ -359,24 +357,14 @@ impl Workbench {
             })
             .when(!beside, |d| d.w_full().max_h(px(260.)).border_t(px(0.5)))
             .border_color(p.glass_edge)
-            // Keep the resize target outside the scrollable controls.
-            .pb(px(look::control_row()))
             .child(settings_fields);
         let shown = zoom.settings;
         let card = v_flex()
             .id("plot-zoom")
             .occlude()
-            .relative()
-            .left(zoom.offset.x)
-            .top(zoom.offset.y)
+            .size_full()
             .text_size(px(look::small()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .map(|d| match zoom.size {
-                Some(size) => d.w(size.width).h(size.height),
-                None => d.w(relative(0.86)).h(relative(0.86)),
-            })
-            .max_w(relative(0.96))
-            .max_h(relative(0.96))
             .bg(p.bg)
             .rounded(px(look::RADIUS))
             .border_1()
@@ -396,31 +384,40 @@ impl Workbench {
                     .gap(px(look::GAP_4))
                     .border_b(px(0.5))
                     .border_color(p.glass_edge)
+                    .cursor(CursorStyle::Arrow)
                     .child(
-                        div()
+                        h_flex()
                             .id("zoom-title-drag")
-                            .cursor(CursorStyle::ClosedHand)
                             .on_mouse_down(
                                 MouseButton::Left,
-                                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                cx.listener(|this, event: &MouseDownEvent, window, cx| {
                                     if let Some(zoom) = &mut this.plot_history.zoom {
-                                        zoom.moving = Some((event.position, zoom.offset));
+                                        zoom.begin_drag(
+                                            event.position,
+                                            window.viewport_size(),
+                                            None,
+                                        );
                                     }
                                     cx.stop_propagation();
                                 }),
                             )
+                            .h_full()
                             .flex_1()
                             .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .child(format!(
-                                "{} · {} of {} · {}",
-                                source(item),
-                                at + 1,
-                                list.len(),
-                                ago(now_ms() - item.ts_ms)
-                            )),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(format!(
+                                        "{} · {} of {} · {}",
+                                        source(item),
+                                        at + 1,
+                                        list.len(),
+                                        ago(now_ms() - item.ts_ms)
+                                    )),
+                            ),
                     )
                     .child(
                         icon_button("zoom-settings", "sidebar.right", &p, shown)
@@ -525,41 +522,52 @@ impl Workbench {
                             ),
                     )
                     .when(shown, |d| d.child(settings)),
-            )
-            .child(
-                div()
-                    .id("plot-zoom-resize")
-                    .absolute()
-                    .right_0()
-                    .bottom_0()
-                    .size(px(look::control_row()))
-                    .cursor(CursorStyle::ResizeUpLeftDownRight)
-                    .text_color(p.muted)
-                    .child("◢")
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(
-                            "Drag to resize the plot preview",
-                        )
-                        .build(window, cx)
-                    })
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                            let viewport = window.viewport_size();
-                            if let Some(zoom) = this.plot_history.zoom.as_mut() {
-                                let current = zoom
-                                    .size
-                                    .unwrap_or(size(viewport.width * 0.86, viewport.height * 0.86));
-                                let current = size(
-                                    current.width.min(viewport.width * 0.96),
-                                    current.height.min(viewport.height * 0.96),
-                                );
-                                zoom.resizing = Some((event.position, current));
-                            }
-                            cx.stop_propagation();
-                        }),
-                    ),
             );
+        let grip = px(look::GAP_6);
+        // Keep the strips separate so each corner has its own cursor and drag.
+        let handles = [
+            ((Leading, Leading), CursorStyle::ResizeUpLeftDownRight),
+            ((Fixed, Leading), CursorStyle::ResizeUpDown),
+            ((Trailing, Leading), CursorStyle::ResizeUpRightDownLeft),
+            ((Trailing, Fixed), CursorStyle::ResizeLeftRight),
+            ((Trailing, Trailing), CursorStyle::ResizeUpLeftDownRight),
+            ((Fixed, Trailing), CursorStyle::ResizeUpDown),
+            ((Leading, Trailing), CursorStyle::ResizeUpRightDownLeft),
+            ((Leading, Fixed), CursorStyle::ResizeLeftRight),
+        ]
+        .map(|(edge @ (horizontal, vertical), cursor)| {
+            div()
+                .absolute()
+                .map(|d| match horizontal {
+                    Leading => d.left_0().w(grip),
+                    Fixed => d.left(grip).right(grip),
+                    Trailing => d.right_0().w(grip),
+                })
+                .map(|d| match vertical {
+                    Leading => d.top_0().h(grip),
+                    Fixed => d.top(grip).bottom(grip),
+                    Trailing => d.bottom_0().h(grip),
+                })
+                .block_mouse_except_scroll()
+                .cursor(cursor)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        if let Some(zoom) = &mut this.plot_history.zoom {
+                            zoom.begin_drag(event.position, window.viewport_size(), Some(edge));
+                        }
+                        cx.stop_propagation();
+                    }),
+                )
+        });
+        let card = div()
+            .absolute()
+            .left(bounds.origin.x)
+            .top(bounds.origin.y)
+            .w(bounds.size.width)
+            .h(bounds.size.height)
+            .child(card)
+            .children(handles);
         let folder_dialog = zoom.folder_dialog.clone();
         Some(
             deferred(

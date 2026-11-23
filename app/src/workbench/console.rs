@@ -320,14 +320,12 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             if let Err(err) = answered.await {
                 this.update(cx, |this, cx| {
-                    this.problem = Some(format!("Answering the code failed: {err:#}"));
-                    cx.notify();
+                    this.post_problem(format!("Answering the code failed: {err:#}"), cx);
                 })
                 .ok();
             }
         })
         .detach();
-        self.problem = None;
     }
 
     /// Enter in the Console input while the code waits for an answer.
@@ -564,7 +562,7 @@ impl Workbench {
                     Err(err) => {
                         this.loose =
                             Session::Failed(format!("Listing retained sessions failed: {err:#}"));
-                        this.problem = Some(format!("Listing retained sessions failed: {err:#}"));
+                        this.post_problem(format!("Listing retained sessions failed: {err:#}"), cx);
                     }
                 }
                 cx.notify();
@@ -621,10 +619,10 @@ impl Workbench {
             .find(|s| s.id == id && s.status == SessionStatus::Running)
             .cloned()
         else {
-            self.problem = Some(
-                "That session is no longer running. Choose another session explicitly.".into(),
+            self.post_problem(
+                "That session is no longer running. Choose another session explicitly.",
+                cx,
             );
-            cx.notify();
             return;
         };
         if let Some(previous) = &self.loose_kernel {
@@ -811,7 +809,7 @@ impl Workbench {
                         }
                     }
                     Err(err) => {
-                        this.problem = Some(format!("Listing live sessions failed: {err:#}"))
+                        this.post_problem(format!("Listing live sessions failed: {err:#}"), cx)
                     }
                 }
                 cx.notify();
@@ -847,8 +845,10 @@ impl Workbench {
                         Ok(history) => history,
                         Err(err) => {
                             this.console_sessions.loading.remove(&session);
-                            this.problem = Some(format!("Loading session history failed: {err:#}"));
-                            cx.notify();
+                            this.post_problem(
+                                format!("Loading session history failed: {err:#}"),
+                                cx,
+                            );
                             return None;
                         }
                     };
@@ -938,9 +938,10 @@ impl Workbench {
                         Ok(replay) => replay,
                         Err(err) => {
                             this.console_sessions.loading.remove(&session);
-                            this.problem =
-                                Some(format!("Reconstructing session output failed: {err:#}"));
-                            cx.notify();
+                            this.post_problem(
+                                format!("Reconstructing session output failed: {err:#}"),
+                                cx,
+                            );
                             return false;
                         }
                     };
@@ -969,7 +970,7 @@ impl Workbench {
                 if this.generation == generation && this.project == project {
                     this.console_sessions.loading.remove(&session);
                     if let Err(err) = subscribed {
-                        this.problem = Some(format!("Following the kernel failed: {err:#}"));
+                        this.post_problem(format!("Following the kernel failed: {err:#}"), cx);
                     }
                     cx.notify();
                 }

@@ -90,12 +90,29 @@ pub fn copy_path(from: &str, to: &str) -> Result<FileWritten> {
 
 pub fn delete_path(path: &str, trash: bool) -> Result<Deleted> {
     let path = resolve(path)?;
-    fs::symlink_metadata(&path).with_context(|| format!("cannot find {}", path.display()))?;
+    let present = match fs::symlink_metadata(&path) {
+        Ok(_) => true,
+        Err(err) if trash && err.kind() == ErrorKind::NotFound => false,
+        Err(err) => return Err(err).with_context(|| format!("cannot find {}", path.display())),
+    };
     if let Some(home) = std::env::var_os("HOME") {
         refuse_home(&path, Path::new(&home))?;
     }
-    let trashed_to = if trash {
-        Some(Trash::here()?.put(&path)?.to_string_lossy().into_owned())
+    let trashed_to = if !present {
+        None
+    } else if trash {
+        match Trash::here()?.put(&path) {
+            Ok(to) => Some(to.to_string_lossy().into_owned()),
+            // The source can disappear after the check above. Confirm it's
+            // gone rather than treating a missing Trash directory as success.
+            Err(_)
+                if fs::symlink_metadata(&path)
+                    .is_err_and(|err| err.kind() == ErrorKind::NotFound) =>
+            {
+                None
+            }
+            Err(err) => return Err(err),
+        }
     } else {
         remove_tree(&path)?;
         None

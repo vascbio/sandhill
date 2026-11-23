@@ -468,7 +468,7 @@ impl Workbench {
                                     let notice = notice.take();
                                     attempt.stage = Stage::Installed;
                                     if let Some(notice) = notice {
-                                        this.notice = Some(notice);
+                                        this.post_notice(notice, cx);
                                     }
                                 }
                                 cx.notify();

@@ -1,6 +1,6 @@
 //! Host-local agent accounts and quotas. Sign-ins stay in the agent's own CLI.
-//! Each provider has its own status chip and account popup; hidden providers
-//! remain reachable through the full account list in the same popup frame.
+//! Welcome's Usage page shows one limit capsule per signed-in agent.
+//! Its quota panel opens each agent's accounts and their full limits.
 //! Nothing asks an agent for its quota on its own: the chips show what the
 //! last Refresh click saved on the device, until its window resets
 //! (Juanjose, 2026-11-14).
@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -22,9 +21,6 @@ use crate::agents::accounts::{AccountManager, Ask};
 use crate::agents::{Agents, Show};
 use crate::daemon::Daemon;
 use crate::look::{self, Palette};
-
-/// Below this window width the status bar shows only the agents' marks.
-const NUMBERS_WIDTH: f32 = 820.;
 
 /// OpenScience, Oh My Pi and pi use the user's own model accounts and keys,
 /// and Posit Assistant manages its own models: none has a quota to show.
@@ -47,10 +43,9 @@ pub(crate) struct QuotaMonitor {
     host: String,
     manager: Entity<AccountManager>,
     agents: Option<Entity<Agents>>,
-    agents_observation: Option<Subscription>,
+    popup_focus: FocusHandle,
     popup_triggers: crate::shell::popup::PopupTriggers,
     quota_open: Option<QuotaPopup>,
-    enabled: BTreeMap<String, bool>,
     reset_confirm: Option<ResetConfirmation>,
     reset_pending: Option<String>,
     reset_notices: BTreeMap<String, (String, bool)>,
@@ -338,7 +333,6 @@ impl Account {
 
 impl QuotaMonitor {
     pub(crate) fn new(daemon: Rc<Daemon>, host: String, cx: &mut Context<Self>) -> Self {
-        let enabled = crate::prefs::quota_providers(&host);
         let manager = cx.new(|cx| AccountManager::new(daemon.clone(), host.clone(), cx));
         cx.observe(&manager, |this, manager, cx| {
             if let Some(agents) = &this.agents {
@@ -360,10 +354,9 @@ impl QuotaMonitor {
             host,
             manager,
             agents: None,
-            agents_observation: None,
+            popup_focus: cx.focus_handle(),
             popup_triggers: crate::shell::popup::PopupTriggers::default(),
             quota_open: None,
-            enabled,
             reset_confirm: None,
             reset_pending: None,
             reset_notices: BTreeMap::new(),
@@ -376,7 +369,6 @@ impl QuotaMonitor {
             agents.accounts = accounts;
             cx.notify();
         });
-        self.agents_observation = Some(cx.observe(&agents, |_, _, cx| cx.notify()));
         self.agents = Some(agents);
         cx.notify();
     }
@@ -389,8 +381,6 @@ impl QuotaMonitor {
     /// Shows what the device last saved; with `kind`, first asks that agent
     /// about each of its accounts.
     fn refresh_accounts(&mut self, kind: Option<&str>, cx: &mut Context<Self>) {
-        // Another window may have changed which chips show.
-        self.enabled = crate::prefs::quota_providers(&self.host);
         self.manager.update(cx, |manager, cx| {
             let ask = match kind {
                 Some(kind) => Ask::Accounts(
@@ -408,7 +398,8 @@ impl QuotaMonitor {
     }
 
     fn shown_account(&self, kind: &str, cx: &App) -> Option<(String, bool)> {
-        let agents = self.agents.as_ref()?.read(cx);
+        let agents = crate::shell::app_window::main_agents(cx)?;
+        let agents = agents.read(cx);
         if !matches!(agents.show, Show::Chat | Show::Terminal)
             || agents.account_host(cx) != self.host
         {
@@ -421,13 +412,10 @@ impl QuotaMonitor {
         ))
     }
 
-    pub(crate) fn dismiss_popup(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self.quota_open.take().is_some();
+    fn dismiss_popup(&mut self, cx: &mut Context<Self>) {
+        self.quota_open = None;
         self.reset_confirm = None;
-        if open {
-            cx.notify();
-        }
-        open
+        cx.notify();
     }
 
     fn use_reset(&mut self, cx: &mut Context<Self>) {
@@ -558,7 +546,7 @@ impl QuotaMonitor {
                     None,
                     look::ButtonSize::Card,
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, _, _, cx| {
                     if for_new_chats {
                         if this
                             .shown_account(kind, cx)
@@ -576,12 +564,17 @@ impl QuotaMonitor {
                     {
                         return;
                     }
-                    if let Some(agents) = &this.agents {
-                        agents.update(cx, |agents, cx| {
-                            agents.switch_account(entry.clone(), window, cx)
-                        });
-                        this.dismiss_popup(cx);
-                    }
+                    let entry = entry.clone();
+                    crate::shell::app_window::in_main(cx, move |shell, window, cx| {
+                        if let Some(agents) = shell
+                            .shown()
+                            .and_then(|tab| tab.workbench.read(cx).agents.clone())
+                        {
+                            agents
+                                .update(cx, |agents, cx| agents.switch_account(entry, window, cx));
+                        }
+                    });
+                    this.dismiss_popup(cx);
                 })),
             );
         }
@@ -743,25 +736,10 @@ impl QuotaMonitor {
         }
         card
     }
-
-    fn provider_enabled(&self, kind: &str) -> bool {
-        self.enabled.get(kind).copied().unwrap_or(true)
-    }
-
-    fn set_provider(&mut self, kind: &'static str, on: bool, cx: &mut Context<Self>) {
-        crate::prefs::save_quota_provider(&self.host, kind, on);
-        self.enabled.insert(kind.into(), on);
-        if on {
-            self.refresh_accounts(None, cx);
-        }
-        cx.notify();
-    }
 }
 
 impl Render for QuotaMonitor {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // On a narrow window only the agents' marks stay.
-        let numbers = window.viewport_size().width >= px(NUMBERS_WIDTH);
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
         let hover = p.ink(look::BUTTON_HOVER);
         let now = chrono::Utc::now().timestamp_millis();
@@ -771,16 +749,14 @@ impl Render for QuotaMonitor {
         let manager_error = &manager.error;
         let mut strip = h_flex()
             .id("account-quota")
-            .flex_none()
+            .flex_wrap()
             .gap(px(look::GAP_8))
             .text_size(px(look::small()))
             .text_color(p.muted);
-        let mut visible = false;
         let mut details = crate::agents::composer_view::popup(&p)
             .id("account-quota-details")
             .text_size(px(look::small()))
             .w(px(460.))
-            // The status bar keeps its chips on one line; explanations wrap.
             .whitespace_normal()
             .max_h(px(420.))
             .overflow_y_scroll()
@@ -795,69 +771,74 @@ impl Render for QuotaMonitor {
             });
         for provider in quota_providers() {
             let kind = provider.kind;
-            let enabled = self.provider_enabled(kind);
-            let unknown_account = Account::default();
             let shown = self.shown_account(kind, cx);
-            let selected = managed_accounts.iter().find(|account| {
-                account.kind == kind
-                    && shown
+            let signed_in = || {
+                managed_accounts.iter().filter(|account| {
+                    account.kind == kind
+                        && account.method == "login"
+                        && account.signed_in == Some(true)
+                })
+            };
+            let selected = signed_in()
+                .find(|account| {
+                    shown
                         .as_ref()
                         .map_or(account.default, |(id, _)| account.id == *id)
-            });
-            let managed_snapshot = selected.map(Account::from_agent);
-            let account = managed_snapshot.as_ref().unwrap_or(&unknown_account);
-            let missing = |label: &str| QuotaWindow {
-                label: label.into(),
-                ring_label: "?".into(),
-                used: None,
-                reset_ms: None,
-                requires_reset: true,
-                observed_ms: 0,
-            };
-            let unknown = if matches!(kind, "claude" | "codex") {
-                let mut windows = [missing("5h"), missing("7d")];
-                windows[0].ring_label = "5h".into();
-                windows[1].ring_label = "7d".into();
-                windows
-            } else {
-                [
-                    missing(if kind == "antigravity" {
-                        "Quota"
-                    } else {
-                        "primary"
-                    }),
-                    missing("secondary"),
-                ]
-            };
-            let keys = if kind == "claude" {
-                ["five_hour", "seven_day"]
-            } else {
-                ["primary", "secondary"]
-            };
-            let mut windows = Vec::with_capacity(account.windows.len().max(2));
-            if kind == "antigravity" && account.windows.is_empty() {
-                windows.push(&unknown[0]);
-            } else if kind != "antigravity" {
-                for (index, key) in keys.iter().enumerate() {
-                    windows.push(account.windows.get(*key).unwrap_or(&unknown[index]));
-                }
-            }
-            windows.extend(
-                account
-                    .windows
-                    .iter()
-                    .filter(|(key, _)| !keys.contains(&key.as_str()))
-                    .map(|(_, window)| window),
-            );
+                })
+                .or_else(|| signed_in().find(|account| account.default))
+                .or_else(|| signed_in().next());
             let provider_popup = QuotaPopup::Provider(kind);
-            if enabled {
-                visible = true;
+            if let Some(selected) = selected {
+                let account = Account::from_agent(selected);
+                let missing = |label: &str| QuotaWindow {
+                    label: label.into(),
+                    ring_label: "?".into(),
+                    used: None,
+                    reset_ms: None,
+                    requires_reset: true,
+                    observed_ms: 0,
+                };
+                let unknown = if matches!(kind, "claude" | "codex") {
+                    let mut windows = [missing("5h"), missing("7d")];
+                    windows[0].ring_label = "5h".into();
+                    windows[1].ring_label = "7d".into();
+                    windows
+                } else {
+                    [
+                        missing(if kind == "antigravity" {
+                            "Quota"
+                        } else {
+                            "primary"
+                        }),
+                        missing("secondary"),
+                    ]
+                };
+                let keys = if kind == "claude" {
+                    ["five_hour", "seven_day"]
+                } else {
+                    ["primary", "secondary"]
+                };
+                let mut windows = Vec::with_capacity(account.windows.len().max(2));
+                if kind == "antigravity" && account.windows.is_empty() {
+                    windows.push(&unknown[0]);
+                } else if kind != "antigravity" {
+                    for (index, key) in keys.iter().enumerate() {
+                        windows.push(account.windows.get(*key).unwrap_or(&unknown[index]));
+                    }
+                }
+                windows.extend(
+                    account
+                        .windows
+                        .iter()
+                        .filter(|(key, _)| !keys.contains(&key.as_str()))
+                        .map(|(_, window)| window),
+                );
                 let mut item = h_flex()
                     .id(kind)
                     .flex_none()
                     .h(px(look::control_row()))
                     .pl(px(look::GAP_6))
-                    .pr(px(if numbers { look::GAP_8 } else { look::GAP_6 }))
+                    .pr(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .rounded_full()
                     .bg(p.cap_bg)
@@ -866,17 +847,19 @@ impl Render for QuotaMonitor {
                     .hover(move |d| d.bg(hover))
                     .on_prepaint(self.popup_triggers.track(kind))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         this.quota_open =
                             (this.quota_open != Some(provider_popup)).then_some(provider_popup);
                         this.reset_confirm = None;
                         this.reset_notices.clear();
                         if this.quota_open.is_some() {
+                            window.focus(&this.popup_focus, cx);
                             this.refresh_accounts(None, cx);
                         }
                         cx.notify();
                     }))
-                    .child(crate::agents::view::provider(kind).size(px(look::ICON)));
+                    .child(crate::agents::view::provider(kind).size(px(look::ICON)))
+                    .child(provider.short);
                 // What is left in each window, coloured as the panel's bars:
                 // "5h 62%  7d 88%"; "–" until checked.
                 let shown = windows.iter().take(if kind == "antigravity" {
@@ -884,10 +867,8 @@ impl Render for QuotaMonitor {
                 } else {
                     2
                 });
-                for (ix, window) in shown.enumerate().filter(|_| numbers) {
-                    let value = (selected.is_none_or(|account| {
-                        account.method != "api_key" && account.signed_in == Some(true)
-                    }) && now >= account.observed_at)
+                for (ix, window) in shown.enumerate() {
+                    let value = (now >= account.observed_at)
                         .then(|| window.remaining(now))
                         .flatten();
                     item = item.child(
@@ -1033,54 +1014,35 @@ impl Render for QuotaMonitor {
                                         );
                                         })),
                                 ),
-                        )
-                        .child(
-                            h_flex()
-                                .gap(px(look::GAP_4))
-                                .child("Show in status bar")
-                                .child(
-                                    Switch::new(SharedString::from(format!("quota-show-{kind}")))
-                                        .small()
-                                        .color(p.accent)
-                                        .checked(enabled)
-                                        .accessibility_label(format!(
-                                            "Show {} in status bar",
-                                            provider.short
-                                        ))
-                                        .on_change(cx.listener(move |this, on: &bool, _, cx| {
-                                            this.set_provider(kind, *on, cx)
-                                        })),
-                                ),
                         ),
                 );
             details = details.child(section);
         }
-        if !visible {
-            strip = strip.child(
-                h_flex()
-                    .id("quota-accounts")
-                    .h(px(look::control_row()))
-                    .px(px(look::GAP_8))
-                    .rounded_full()
-                    .bg(p.cap_bg)
-                    .cursor_pointer()
-                    .when(self.quota_open == Some(QuotaPopup::All), |d| d.bg(hover))
-                    .hover(move |d| d.bg(hover))
-                    .on_prepaint(self.popup_triggers.track("account-quota"))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.quota_open =
-                            (this.quota_open != Some(QuotaPopup::All)).then_some(QuotaPopup::All);
-                        this.reset_confirm = None;
-                        this.reset_notices.clear();
-                        if this.quota_open.is_some() {
-                            this.refresh_accounts(None, cx);
-                        }
-                        cx.notify();
-                    }))
-                    .child("AI accounts"),
-            );
-        }
+        strip = strip.child(
+            h_flex()
+                .id("quota-accounts")
+                .h(px(look::control_row()))
+                .px(px(look::GAP_8))
+                .rounded_full()
+                .bg(p.cap_bg)
+                .cursor_pointer()
+                .when(self.quota_open == Some(QuotaPopup::All), |d| d.bg(hover))
+                .hover(move |d| d.bg(hover))
+                .on_prepaint(self.popup_triggers.track("account-quota"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.quota_open =
+                        (this.quota_open != Some(QuotaPopup::All)).then_some(QuotaPopup::All);
+                    this.reset_confirm = None;
+                    this.reset_notices.clear();
+                    if this.quota_open.is_some() {
+                        window.focus(&this.popup_focus, cx);
+                        this.refresh_accounts(None, cx);
+                    }
+                    cx.notify();
+                }))
+                .child("AI accounts"),
+        );
         if matches!(self.quota_open, Some(QuotaPopup::Provider(_))) {
             details = details.child(
                 h_flex()
@@ -1116,20 +1078,24 @@ impl Render for QuotaMonitor {
             },
         ));
         div()
+            .id("usage-limits")
+            .track_focus(&self.popup_focus)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.quota_open.is_some() {
+                    this.dismiss_popup(cx);
+                    cx.stop_propagation();
+                }
+            }))
             .relative()
             .child(strip)
             .when(self.quota_open.is_some(), |view| {
                 view.child(
-                    div()
-                        .absolute()
-                        .right_0()
-                        .bottom(px(look::control_row() + look::GAP_6))
-                        .child(deferred(
-                            anchored()
-                                .anchor(Anchor::BottomRight)
-                                .snap_to_window_with_margin(px(look::GAP_8))
-                                .child(popup),
-                        )),
+                    div().absolute().left_0().top_full().child(deferred(
+                        anchored()
+                            .anchor(Anchor::TopLeft)
+                            .snap_to_window_with_margin(px(look::GAP_8))
+                            .child(popup),
+                    )),
                 )
             })
             .child(

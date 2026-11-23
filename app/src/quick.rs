@@ -1815,15 +1815,40 @@ impl Workbench {
                             quick.made = true;
                             let sentence = result.sentence;
                             let first = result.differential.first().map(|r| r.table.name.clone());
+                            let first_new = quick.card.tables.len();
                             for output in result.differential {
                                 add_differential_table(quick, output, gene_ids);
                             }
+                            let heatmaps: Vec<_> = quick.card.tables[first_new..]
+                                .iter()
+                                .filter(|table| table.kind.value == QuickTableKind::Results)
+                                .map(|table| QuickRequest::Plot {
+                                    plot: QuickPlot::ResultsHeatmap,
+                                    table: table.name.clone(),
+                                    settings: Box::new(settings(&quick.card, table, "")),
+                                    output: None,
+                                })
+                                .collect();
                             this.quick_save_card(cx);
                             if let Some(name) = first {
                                 this.quick_show(session, name, window, cx);
                             }
-                            if let Some(quick) = this.quick_mut() {
-                                quick.sentence = sentence;
+                            if heatmaps.is_empty() {
+                                if let Some(quick) = this.quick_mut() {
+                                    quick.sentence = sentence;
+                                }
+                            } else {
+                                this.guided_run(
+                                    None,
+                                    "Drawing the heatmaps…",
+                                    heatmaps,
+                                    move |this, _, _, _, _| {
+                                        if let Some(quick) = this.quick_mut() {
+                                            quick.sentence = sentence;
+                                        }
+                                    },
+                                    cx,
+                                );
                             }
                         }
                         Err(err) => quick.error = Some(format!("{err:#}")),

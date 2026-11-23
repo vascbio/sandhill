@@ -437,6 +437,12 @@ fn close_welcome(cx: &mut App) {
     }
 }
 
+/// The active conversation's pane, for the account switch on Welcome's Usage page.
+pub(crate) fn main_agents(cx: &App) -> Option<Entity<crate::agents::Agents>> {
+    let main = cx.global::<Windows>().main.as_ref()?.view.upgrade()?;
+    main.read(cx).shown()?.workbench.read(cx).agents.clone()
+}
+
 /// The main window's projects, for Welcome: tab, machine and folder.
 pub(crate) fn main_projects(cx: &App) -> Vec<(EntityId, String, String)> {
     cx.global::<Windows>()
@@ -595,6 +601,16 @@ impl Documents {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct TitleControls {
+    left: bool,
+    editor: bool,
+    agents: bool,
+    restricted: bool,
+    device_menu: bool,
+    main_menu: bool,
+}
+
 pub(crate) struct Tab {
     pub host: String,
     pub workbench: Entity<Workbench>,
@@ -603,6 +619,7 @@ pub(crate) struct Tab {
     wanted: String,
     info: TabInfo,
     documents: Documents,
+    title_controls: TitleControls,
     _observe: Subscription,
 }
 
@@ -774,6 +791,7 @@ impl AppWindow {
             },
             _observe: observe,
             documents: Default::default(),
+            title_controls: TitleControls::default(),
         });
         Some(id)
     }
@@ -805,8 +823,22 @@ impl AppWindow {
         let Some(tab) = self.tabs.iter_mut().find(|t| t.workbench == *workbench) else {
             return;
         };
+        let controls = TitleControls {
+            left: wb.show_files,
+            editor: wb.show_middle,
+            agents: wb.show_agents,
+            restricted: wb.restricted(),
+            device_menu: wb.connection_menu,
+            main_menu: wb.main_menu,
+        };
         if tab.documents.update(wb) {
             cx.notify();
+        }
+        if tab.title_controls != controls {
+            tab.title_controls = controls;
+            if self.current == Some(workbench.entity_id()) {
+                cx.notify();
+            }
         }
         if tab.info == info {
             return;
@@ -1310,8 +1342,7 @@ impl AppWindow {
                 );
             row = row.child(pill);
         }
-        // Drawn only over a project: Welcome lists open projects in its sidebar.
-        row = row.child(
+        row.child(
             icon_button("new-project", "add", &p, false)
                 .flex_none()
                 .tooltip(|w, cx| {
@@ -1321,22 +1352,13 @@ impl AppWindow {
                     let host = this.start.last_host(&this.shown().map(|t| t.host.clone()));
                     this.show_start(StartMode::Showing(host), window, cx);
                 })),
-        );
-        div()
-            .absolute()
-            .top(px(3.))
-            .left(px(238.))
-            .right(px(42.))
-            .h(px(28.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(row)
+        )
     }
 }
 
 impl Render for AppWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut title_bar = None;
         let content = if self.welcome {
             if window.focused(cx).is_none() {
                 window.focus(&self.focus, cx);
@@ -1355,7 +1377,14 @@ impl Render for AppWindow {
                 .into_any_element()
         } else {
             match self.shown().or_else(|| self.tabs.first()) {
-                Some(tab) => tab.workbench.clone().into_any_element(),
+                Some(tab) => {
+                    let workbench = tab.workbench.clone();
+                    let projects = self.render_project_tabs(cx).into_any_element();
+                    title_bar = Some(
+                        workbench.update(cx, |wb, cx| wb.render_top_bar(window, projects, cx)),
+                    );
+                    workbench.into_any_element()
+                }
                 None => look::wall(Palette::get(cx)).size_full().into_any_element(),
             }
         };
@@ -1399,10 +1428,7 @@ impl Render for AppWindow {
                 drop(w.prompt(PromptLevel::Info, "Sandhill", Some(&detail), &["OK"], cx));
             }))
             .child(content)
-            .when(
-                !self.welcome && !crate::welcome::start_screen::uninstall_running(cx),
-                |d| d.child(self.render_project_tabs(cx)),
-            )
+            .children(title_bar)
             .children(quit::render(self, cx))
     }
 }
