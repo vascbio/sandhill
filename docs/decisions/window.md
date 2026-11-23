@@ -145,7 +145,18 @@ differs, this wins.
   we know) is a tab there too. "Your samples" starts with a summary line,
   its sample rows scroll on their own after about 8, and Open as Table
   shows the sample sheet in the Data Explorer, also in Variables as
-  `samples`. The View menu switches a project between
+  `samples`. The Guide uses the editor's width (Juanjose, 2026-11-22,
+  `docs/design/guide-editor-plan.md`, mockup `docs/design/ui/guide-editor.html`):
+  a header row with the analysis's facts and its input files, a column of
+  steps on the left with each step's mark and one-line result, and the
+  open step on the right with a bar at its bottom (its state, Change…,
+  Continue). Your samples is a table with a column per factor (the
+  column's menu renames it, orders its levels and removes it) beside
+  cards for the sample sheet (by its file name), gene symbols and Open as
+  Table; a finished step shows number tiles, plot thumbnails and its
+  tables. Controls keep their natural width; a narrow editor folds the
+  steps into a row of chips. Explored tables' Guide uses the same frame.
+  The View menu switches a project between
   Guided Layout and Full Layout, which opens or collapses panes and never
   changes widths; a guided project keeps its Guide tab in both. Close
   Guide and Show Guide in the project's menu hide and bring back the tab.

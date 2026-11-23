@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sandhill: a Guide that uses the editor’s space</title>
+<style>
+:root {
+  font: 15px/1.4 system-ui, -apple-system, sans-serif;
+  --small: 13px; --tab-text: 14px; --title: 16px;
+  --tab-h: 20px; --track: 24px; --strip: 29px; --dense: 22px; --row: 28px;
+  --title-bar: 31px; --status-bar: 26px; --edge: 7px; --gap: 3px;
+  --g2: 2px; --g4: 4px; --g6: 6px; --g8: 8px; --g12: 12px;
+  --radius: 12px; --control: 6px; --icon-sm: 12px; --icon: 14px; --icon-lg: 16px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 18px 24px 22px; background: #e4e4e8; color: #191919; }
+p, h1, h2, h3, figure { margin: 0; }
+button { font: inherit; }
+.head, .desk, .notes { max-width: 1496px; }
+.head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.head h1 { font-size: 17px; font-weight: 650; }
+.head p { color: #545454; font-size: var(--small); }
+.theme { margin-left: auto; display: flex; border: 1px solid #c9c9cf; border-radius: var(--control); overflow: hidden; }
+.theme button { border: 0; padding: 4px 12px; font-size: var(--small); background: #f6f6f6; color: #191919; cursor: pointer; }
+.theme [aria-pressed="true"] { background: #142844; color: white; }
+.desk {
+  --ink: #191919; --muted: #626262; --faint: #8a8a8a; --line: #d5d5d5;
+  --accent: #142844; --on-accent: #fff; --picked: #eef0f4; --surface: #fff; --card: #f6f6f6;
+  --glass: #ffffffa0; --header: #ffffffd9; --cap: #1919190e; --cap-on: #fff; --edge-line: #0000001a; --shadow: #19191938;
+  --ok: #087f49; --warn: #a66f09; --warn-wash: #a66f0910; --up: #c5191b; --down: #18689f;
+  padding: 14px 28px; border-radius: 16px; color: var(--ink);
+  background: linear-gradient(145deg, #adb1b4, #a5a7aa 55%, #b3b3b4);
+}
+.desk.dark {
+  color-scheme: dark;
+  --ink: #efefef; --muted: #ababab; --faint: #858585; --line: #515151;
+  --accent: #8dacd5; --on-accent: #142844; --picked: #252c35; --surface: #111; --card: #1b1b1b;
+  --glass: #090909a0; --header: #0d0d0de0; --cap: #efefef13; --cap-on: #efefef33; --edge-line: #ffffff1a; --shadow: #000b;
+  --ok: #60d7a1; --warn: #f0b44c; --warn-wash: #f0b44c12; --up: #ff6b5e; --down: #7fb4ff;
+  background: linear-gradient(145deg, #23262a, #191b1d 60%, #202124);
+}
+.ico { display: inline-block; width: var(--icon); height: var(--icon); flex: none; vertical-align: middle; }
+.dark .ico { filter: invert(1); }
+.ico:is(.ok, .done) { filter: invert(37%) sepia(96%) saturate(887%) hue-rotate(116deg) brightness(83%); }
+.ico.warn { filter: invert(46%) sepia(99%) saturate(746%) hue-rotate(9deg) brightness(90%); }
+.dark .ico:is(.ok, .done) { filter: invert(76%) sepia(41%) saturate(601%) hue-rotate(92deg); }
+.dark .ico.warn { filter: invert(84%) sepia(72%) saturate(1756%) hue-rotate(326deg) brightness(93%); }
+.tools .ico, .ico.muted { opacity: .7; }
+.ico.small { width: var(--icon-sm); height: var(--icon-sm); }
+.ico.large { width: var(--icon-lg); height: var(--icon-lg); }
+.dot { width: 6px; height: 6px; border-radius: 50%; background: #18ba72; flex: none; }
+.ok, .done { color: var(--ok); }
+.warn { color: var(--warn); }
+.muted { color: var(--muted); }
+.spacer { flex: 1; min-width: 0; }
+.strip, .tools, .pill, .capsule, .chip, .btn, .label { display: flex; align-items: center; }
+.strip { flex: none; min-height: var(--strip); padding: 0 var(--g4); background: var(--header); }
+.tools { flex: none; color: var(--muted); }
+.tools .ico { margin: 0 var(--g4); }
+.capsule { gap: var(--g2); height: var(--track); padding: var(--g2); background: var(--cap); border-radius: 999px; }
+.pill { gap: var(--g4); height: var(--tab-h); padding: 0 var(--g8); border-radius: 999px; white-space: nowrap; color: var(--muted); font-size: var(--tab-text); }
+.pill.on { color: var(--ink); background: var(--cap-on); box-shadow: 0 1px 2px var(--shadow); }
+.chip { width: max-content; gap: var(--g4); height: var(--tab-h); padding: 0 var(--g6); border-radius: 999px; background: var(--cap); white-space: nowrap; font-size: var(--small); }
+.btn { width: max-content; gap: var(--g4); height: var(--tab-h); padding: 0 var(--g8); border: 1px solid var(--line); border-radius: var(--control); color: var(--ink); background: transparent; white-space: nowrap; }
+.btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--radius); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge-line); }
+
+/* The app window is drawn at its native point sizes, then fitted on the page. */
+.win { height: 687px; zoom: .9; display: grid; grid-template-rows: var(--title-bar) minmax(0, 1fr) var(--status-bar); border-radius: var(--radius); box-shadow: 0 14px 42px -28px #0009, 0 0 0 1px var(--edge-line); overflow: hidden; }
+.titlebar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 var(--edge); }
+.title-tools, .project-tabs { display: flex; align-items: center; }
+.title-tools.right { justify-content: flex-end; }
+.title-tools .ico, .project-tabs > .ico { margin: 0 var(--g6); }
+.lights { display: flex; gap: var(--g8); padding: 0 var(--g8) 0 var(--g4); }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
+.lights i:nth-child(2) { background: #febc2e; }
+.lights i:nth-child(3) { background: #28c840; }
+.divider { width: 1px; height: 14px; margin: 0 var(--g4); background: currentColor; opacity: .22; }
+.project-tabs .project { color: var(--ink); font-weight: 650; }
+.project-tabs .pill { padding: 0 var(--g4) 0 var(--g6); }
+.project-tabs .close { margin-left: var(--g2); opacity: .65; }
+.dark-switch { display: none; }
+.dark .dark-switch { display: inline-block; }
+.dark .light-switch { display: none; }
+.body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); padding: 0 var(--edge); min-height: 0; }
+.stack { display: grid; gap: var(--gap); min-height: 0; grid-template-rows: 1fr 1fr; }
+.mid { grid-template-rows: minmax(0, 1fr) var(--strip); }
+.status { display: flex; align-items: center; gap: var(--g6); padding: 0 var(--g8); }
+.status img { width: var(--icon); height: var(--icon); }
+.vars-filter { display: flex; align-items: center; padding: var(--g8) var(--g12); gap: var(--g8); background: var(--header); }
+.field { flex: 1; min-width: 0; height: var(--dense); padding: 0 var(--g8); border: 1px solid var(--line); border-radius: var(--control); background: var(--cap); color: var(--muted); }
+.vars { padding: var(--g4) var(--g8); }
+.var-row { display: flex; align-items: center; gap: var(--g4); height: var(--dense); white-space: nowrap; font-size: var(--small); }
+.var-row b { font-weight: 500; }
+.var-row .summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.var-row .tools .ico { margin: 0 var(--g2); }
+.plot-strip .tools .ico { margin: 0 var(--g2); }
+.plot-strip .pill { padding: 0 var(--g6); }
+.empty-plots { padding: var(--g8) var(--g12); color: var(--muted); }
+.ai .label { padding-left: var(--g6); gap: var(--g6); font-size: var(--tab-text); }
+.agent-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--g6); text-align: center; padding: var(--g12); font-size: var(--small); }
+.agent-mark { display: grid; place-content: center; width: 42px; height: 42px; background: var(--header); border-radius: var(--radius); margin-bottom: var(--g4); }
+.agent-mark .ico { width: 24px; height: 24px; }
+.agent-empty b { font-size: var(--title); }
+.starters { padding: 0 var(--g12) var(--g8); display: grid; gap: var(--g4); font-size: var(--small); }
+.starter { display: flex; align-items: center; gap: var(--g4); min-height: var(--row); padding: 0 var(--g8); border-radius: var(--control); background: var(--cap); }
+.hints { display: flex; flex-wrap: wrap; gap: var(--g4) var(--g8); padding: 0 var(--g12) var(--g8); font-size: var(--small); color: var(--muted); }
+.hints kbd { border: 1px solid var(--line); border-radius: var(--control); padding: 0 var(--g4); font: inherit; }
+.composer { margin: 0 var(--g12) var(--g8); padding: var(--g8); border: 1px solid var(--line); border-radius: var(--radius); }
+.composer p { min-height: 42px; padding: var(--g6) var(--g8) 0; color: var(--muted); }
+.compose-tools { display: flex; align-items: center; gap: var(--g6); }
+.send { width: 26px; height: 26px; border-radius: 50%; display: grid; place-content: center; background: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--on-accent); }
+
+/* Guide: a shared strip, a persistent steps rail, and independent step content. */
+.editor { container: guide / inline-size; background: var(--surface); }
+.guide-head { gap: var(--g6); padding-left: var(--g12); border-bottom: 1px solid var(--edge-line); font-size: var(--small); }
+.guide-head .facts { white-space: nowrap; }
+.file-chips { display: flex; gap: var(--g4); min-width: 0; overflow: auto; scrollbar-width: none; }
+.file-chips .chip { border-radius: var(--control); }
+.guide-frame { display: grid; flex: 1; min-height: 0; grid-template-columns: 232px minmax(0, 1fr); font-size: var(--small); }
+.steps { overflow: auto; border-right: 1px solid var(--edge-line); background: var(--card); padding: var(--g8); }
+.steps ol { display: grid; gap: var(--g4); margin: 0; padding: 0; list-style: none; }
+.step { display: grid; grid-template-columns: var(--icon) 1fr; align-items: center; column-gap: var(--g8); min-height: var(--row); padding: var(--g6); border-radius: var(--control); white-space: nowrap; }
+.step.current { background: var(--picked); }
+.step .summary { grid-column: 2; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.step .circle { border: 1px solid var(--faint); width: var(--icon-sm); height: var(--icon-sm); border-radius: 50%; }
+.step.current .circle { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--picked); background: var(--accent); }
+.step-panel { display: grid; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+.step-scroll { overflow: auto; padding: var(--g12); }
+.step-scroll h2 { font-size: var(--title); }
+.purpose { color: var(--muted); max-width: 62ch; margin: var(--g4) 0 var(--g8); }
+.warning-line { display: flex; align-items: baseline; gap: var(--g6); width: fit-content; margin-bottom: var(--g12); padding: var(--g6) var(--g8); border-radius: var(--control); background: var(--warn-wash); }
+.warning-line .ico { align-self: center; }
+.step-footer { display: flex; align-items: center; gap: var(--g8); min-height: 39px; padding: var(--g8) var(--g12); border-top: 1px solid var(--edge-line); background: var(--card); }
+.step-footer .state { display: flex; gap: var(--g6); align-items: center; font-weight: 550; }
+
+/* Factor cells stay close to their labels and the table scrolls at 12 rows. */
+.sample-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--g4) var(--g12); margin-bottom: var(--g6); font-weight: 600; }
+.sample-layout { display: grid; grid-template-columns: minmax(0, max-content) 176px; gap: var(--g12); align-items: start; }
+.table-scroll { max-height: calc(13 * var(--row) + 2px); overflow: auto; scrollbar-width: thin; border: 1px solid var(--line); border-radius: 4px; }
+.table-hint { display: flex; align-items: center; gap: var(--g4); font-weight: 400; color: var(--muted); }
+.sample-table { border-collapse: separate; border-spacing: 0; white-space: nowrap; }
+.sample-table th { position: sticky; top: 0; z-index: 1; text-align: left; background: var(--card); }
+.sample-table :is(th, td) { height: var(--row); padding: 0 var(--g4); border-bottom: 1px solid var(--edge-line); }
+.sample-table td:first-child, .sample-table th:first-child { padding-left: var(--g8); }
+.sample-table tr:nth-child(even) td { background: color-mix(in srgb, var(--ink) 3%, transparent); }
+.sample-table tr:last-child td { border-bottom: 0; }
+.sample-table th .btn { font-weight: 600; }
+.factor { position: relative; }
+.factor summary { list-style: none; cursor: pointer; border-color: transparent; padding: 0; }
+.factor summary::-webkit-details-marker { display: none; }
+.factor-menu { display: none; position: absolute; top: 100%; left: 0; width: max-content; min-width: 118px; padding: var(--g4); border: 1px solid var(--line); border-radius: var(--control); background: var(--surface); box-shadow: 0 2px 6px var(--shadow); }
+.factor[open] .factor-menu { display: grid; }
+.factor-menu span { padding: var(--g2) var(--g4); font-weight: 400; }
+.choice { display: grid; width: max-content; }
+.choice select, .choice > .ico { grid-area: 1 / 1; }
+.choice select { appearance: none; height: var(--tab-h); padding: 0 23px 0 var(--g6); border: 1px solid var(--line); border-radius: var(--control); font: inherit; background: transparent; color: inherit; }
+.choice > .ico { align-self: center; justify-self: end; margin-right: var(--g4); pointer-events: none; }
+.side-cards { display: grid; justify-items: start; gap: var(--g8); }
+.card { display: grid; gap: var(--g6); justify-items: start; width: 100%; padding: var(--g8); border: 1px solid var(--edge-line); border-radius: var(--radius); background: var(--card); }
+.card h3 { font-size: var(--tab-text); font-weight: 650; }
+.card p { color: var(--muted); }
+
+/* Completed step, shown below as a separate editor-only specimen. */
+.example { width: min(100%, 920px); margin: var(--g12) auto 0; }
+.example > h2 { margin-bottom: var(--g6); font-size: var(--tab-text); font-weight: 650; }
+.example .editor { min-height: 306px; }
+.example .step-scroll { display: grid; align-content: start; gap: var(--g8); }
+.example .purpose { margin: var(--g2) 0 0; }
+.result-grid { display: flex; flex-wrap: wrap; gap: var(--g8) var(--g12); align-items: start; }
+.result-visuals, .result-text { display: grid; gap: var(--g8); }
+.tiles, .thumbnails { display: flex; gap: var(--g6); }
+.tile { display: grid; min-width: 88px; padding: var(--g4) var(--g8); border: 1px solid var(--edge-line); border-radius: var(--radius); background: var(--card); }
+.tile b { font-size: var(--title); font-variant-numeric: tabular-nums; }
+.tile.up b { color: var(--up); }
+.tile.down b { color: var(--down); }
+.thumb { display: grid; gap: var(--g4); width: 133px; padding: var(--g4); border: 1px solid var(--line); border-radius: var(--control); background: var(--card); text-align: center; color: var(--ink); }
+.thumb figcaption { display: flex; align-items: center; justify-content: center; gap: var(--g4); }
+.thumb svg { width: 100%; height: 67px; background: #fff; border-radius: 4px; }
+.result-text { flex: 1; min-width: 240px; }
+.result-links { display: grid; gap: var(--g4); }
+.result-link, .check { display: flex; align-items: center; gap: var(--g4); }
+.result-link > .btn { margin-left: var(--g4); }
+.result-text h3 { font-size: var(--small); }
+
+@container guide (width < 760px) {
+  .guide-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .steps { border-right: 0; border-bottom: 1px solid var(--edge-line); }
+  .steps ol { display: flex; }
+  .step { display: flex; gap: var(--g4); min-height: var(--track); border-radius: 999px; background: var(--cap); }
+  .steps .summary { display: none; }
+}
+@container guide (width < 570px) {
+  .sample-layout { grid-template-columns: fit-content(100%); }
+  .side-cards { grid-template-columns: repeat(auto-fit, minmax(166px, 1fr)); }
+}
+.notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; list-style: none; margin: 12px 0 0; padding: 0; counter-reset: notes; font-size: var(--small); }
+.notes li { padding: 8px 12px; border: 1px solid #d5d5d5; border-radius: 10px; background: #f6f6f6; color: #545454; counter-increment: notes; }
+.notes b { display: block; margin-bottom: 2px; color: #191919; }
+.notes b::before { content: counter(notes); display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border-radius: 50%; background: #142844; color: #fff; font-size: 11px; }
+</style>
+</head>
+<body>
+<header class="head">
+  <h1>A Guide that uses the editor’s space</h1>
+  <p>Proposed layout for a bulk RNA-seq project. Batch assignments and gene results are examples.</p>
+  <div class="theme" role="group" aria-label="Theme">
+    <button type="button" data-dark="false" aria-pressed="true">Light</button>
+    <button type="button" data-dark="true" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<div class="desk" id="desk">
+  <div class="win">
+    <div class="titlebar">
+      <div class="title-tools"><div class="lights" aria-hidden="true"><i></i><i></i><i></i></div><span data-icon="sidebar.left"></span><span data-icon="sidebar.middle"></span><span data-icon="chat"></span><span class="divider"></span><span data-icon="search"></span><span data-icon="menu"></span></div>
+      <div class="project-tabs">
+        <div class="capsule"><span class="pill project"><span data-icon="device.laptop"></span>Treated vs control<span class="close small" data-icon="close"></span></span><span class="divider"></span><span class="pill on"><span class="large" data-icon="skill"></span>Guide<span class="close small" data-icon="close"></span></span><span class="pill"><span data-icon="table"></span>GSE159851_counts</span></div>
+        <span data-icon="add"></span>
+      </div>
+      <div class="title-tools right muted"><span class="light-switch" data-icon="theme.dark"></span><span class="dark-switch" data-icon="theme.light"></span><span data-icon="welcome"></span></div>
+    </div>
+    <div class="body">
+      <div class="stack">
+        <section class="pane" aria-label="Variables">
+          <div class="strip"><div class="capsule"><span class="pill on">Variables</span><span class="pill">Kernels</span><span class="pill">Help</span><span class="pill">Packages</span></div><span class="spacer"></span><span class="tools" data-windows="split"></span></div>
+          <div class="vars-filter"><span class="field">Filter</span><span class="tools"><span data-icon="data.import"></span><span class="small" data-icon="chevron.down"></span><span data-icon="refresh"></span></span></div>
+          <div class="vars" id="variables"></div>
+        </section>
+        <section class="pane" aria-label="Plots">
+          <div class="strip plot-strip"><div class="capsule"><span class="pill">Files</span><span class="pill">Git</span><span class="pill on">Plots</span><span class="pill">Viewer</span></div><span class="spacer"></span><span class="tools"><span class="small" data-icon="chevron.down"></span>Fit <span class="small" data-icon="previous"></span><span class="small" data-icon="next"></span><span class="small" data-icon="zoom"></span><span class="small" data-icon="edit.copy"></span><span class="small" data-icon="doc.save"></span><span class="small" data-icon="delete"></span></span><span class="tools" data-windows="split"></span></div>
+          <p class="empty-plots">Plots that R and Python draw show here: from the Console, scripts and agents. Notebooks’ plots stay under their cells.</p>
+        </section>
+      </div>
+      <div class="stack mid">
+        <section class="pane editor" aria-label="Guide editor with Your samples open">
+          <div data-guide-header></div>
+          <div class="guide-frame">
+            <nav class="steps" aria-label="Guide steps" data-steps="samples"></nav>
+            <section class="step-panel" aria-labelledby="samples-title">
+              <div class="step-scroll">
+                <h2 id="samples-title">Your samples</h2>
+                <p class="purpose">Check which condition each sample belongs to. If samples were prepared on different days, record that as a batch.</p>
+                <p class="warning-line"><span class="warn" data-icon="warning"></span><span>Each condition is in a batch of its own, so batch and condition can’t be told apart.</span></p>
+                <p class="sample-meta">17 samples · 3 conditions (control 6, GBM 5, metastasis 6)<span class="table-hint"><span class="small muted" data-icon="chevron.down"></span>Scroll for more</span></p>
+                <div class="sample-layout">
+                  <div class="table-scroll" tabindex="0" aria-label="Sample assignments. Scroll for all 17 samples.">
+                    <table class="sample-table" aria-label="Sample assignments">
+                      <thead><tr><th scope="col">Sample</th><th scope="col" data-factor="condition"></th><th scope="col" data-factor="batch"></th><th scope="col"><span class="btn"><span class="small" data-icon="add"></span>Factor</span></th></tr></thead>
+                      <tbody id="samples"></tbody>
+                    </table>
+                  </div>
+                  <aside class="side-cards" aria-label="Sample tools">
+                    <div class="card"><h3>Sample sheet</h3><span class="chip"><span data-icon="table"></span>samples.tsv</span><span class="btn">Take Factors From It</span><span class="btn">Import a Sample Sheet…</span></div>
+                    <div class="card"><h3>Gene symbols</h3><p>Add a human gene symbol to each gene ID.</p><span class="btn">Add Gene Symbols</span></div>
+                    <div class="card"><h3>View assignments</h3><p>Open the sample data frame in the Data Explorer.</p><span class="btn"><span data-icon="table"></span>Open as Table</span></div>
+                  </aside>
+                </div>
+              </div>
+              <div class="step-footer"><span class="state"><span class="ok" data-icon="check"></span>Ready to continue</span><span class="spacer"></span><span class="btn">Change…</span><span class="btn primary">Continue</span></div>
+            </section>
+          </div>
+        </section>
+        <section class="pane" aria-label="Collapsed Console"><div class="strip"><div class="capsule"><span class="pill on">Console</span><span class="pill">Terminal</span><span class="pill">Jobs</span></div><span class="spacer"></span><span class="tools" data-windows="collapsed"></span></div></section>
+      </div>
+      <section class="pane ai" aria-label="AI pane">
+        <div class="strip"><span class="label"><span data-icon="chat"></span>New conversation</span><span class="spacer"></span><span class="tools"><span data-icon="add"></span><span data-icon="history"></span><span data-icon="settings"></span><span data-icon="pane.maximize"></span></span></div>
+        <div class="agent-empty"><span class="agent-mark"><span data-icon="agents/codex"></span></span><b>Codex</b><span class="muted">GPT-6.2-Sol</span><p class="muted">Works on all of Treated vs control and its live sessions.</p><span class="chip"><span class="dot"></span>R 4.6.2 · IRkernel</span></div>
+        <div class="starters"><p class="muted">Start with</p><span class="starter">Explain what this project does</span><span class="starter">Summarise <span class="chip"><span class="small" data-icon="table"></span>GSE159851_counts</span></span></div>
+        <div class="hints"><span><kbd>@</kbd> attach a file</span><span><kbd>#</kbd> attach a cell</span><span><kbd>/</kbd> commands and skills</span><span><kbd>↩</kbd> send</span></div>
+        <div class="composer"><p>Ask Codex…</p><div class="compose-tools"><span class="chip muted"><span data-icon="add"></span></span><span class="chip muted"><span data-icon="preview.hand"></span><span class="small" data-icon="chevron.down"></span></span><span class="spacer"></span><span class="chip"><span data-icon="agents/codex"></span>GPT-6.2-Sol (Low)<span class="small" data-icon="chevron.down"></span></span><span class="send"><span data-icon="arrow.up"></span></span></div></div>
+      </section>
+    </div>
+    <div class="status"><span class="chip"><span class="small" data-icon="device.laptop"></span>This Mac<span class="dot"></span><span class="small" data-icon="chevron.right"></span></span><span class="spacer"></span><span class="chip muted"><img src="icons/agents/claude.svg" alt="Claude">5h&nbsp; 7d</span><span class="chip muted"><span data-icon="agents/codex"></span>5h&nbsp; 7d</span></div>
+  </div>
+
+  <section class="example" aria-labelledby="done-example">
+    <h2 id="done-example">The same editor after finding changed genes</h2>
+    <section class="pane editor" aria-label="Guide editor with Find changed genes open">
+      <div data-guide-header></div>
+      <div class="guide-frame">
+        <nav class="steps" aria-label="Guide steps" data-steps="results"></nav>
+        <section class="step-panel" aria-labelledby="results-title">
+          <div class="step-scroll">
+            <div><h2 id="results-title">Find changed genes</h2><p class="purpose">DESeq2 · GBM compared with control</p></div>
+            <div class="result-grid">
+              <div class="result-visuals">
+                <div class="tiles"><div class="tile up"><b>610</b><span>Higher</span></div><div class="tile down"><b>624</b><span>Lower</span></div><div class="tile"><b>1,234</b><span>In all</span></div></div>
+                <div class="thumbnails"><figure class="thumb" title="Open volcano plot in Plots"><svg id="volcano" viewBox="0 0 150 85" role="img" aria-label="Volcano thumbnail"></svg><figcaption>Volcano <span class="small muted" data-icon="window.pop-out"></span></figcaption></figure><figure class="thumb" title="Open MA plot in Plots"><svg id="ma" viewBox="0 0 150 85" role="img" aria-label="MA thumbnail"></svg><figcaption>MA plot <span class="small muted" data-icon="window.pop-out"></span></figcaption></figure></div>
+              </div>
+              <div class="result-text">
+                <div class="result-links"><div class="result-link"><span class="muted" data-icon="table"></span>All results<span class="btn">Open Table</span></div><div class="result-link"><span class="muted" data-icon="table"></span>Changed genes<span class="btn">Open Table</span></div></div>
+                <div><h3>What to look at</h3><p class="muted">The farther a dot is from zero, the more that gene changed. High dots on the volcano plot have smaller adjusted p values. The MA plot shows which changes occur at low or high expression.</p></div>
+                <div class="check"><span class="ok" data-icon="check"></span>Raw counts and at least three samples per condition</div>
+              </div>
+            </div>
+          </div>
+          <div class="step-footer"><span class="state"><span class="ok" data-icon="step.done"></span>Ready to continue</span><span class="spacer"></span><span class="btn">Change…</span><span class="btn primary">Continue</span></div>
+        </section>
+      </div>
+    </section>
+  </section>
+</div>
+<ol class="notes">
+  <li><b>See what’s next</b>All five steps stay in view as you work. In a narrow editor, they become a row of chips.</li>
+  <li><b>Check assignments together</b>Compare factors side by side. Scroll after 12 rows or open all 17 samples in the Data Explorer.</li>
+  <li><b>Read the result at a glance</b>Completed steps show key numbers, plots and tables. The next action stays in the footer.</li>
+</ol>
+
+<template id="guide-header">
+  <div class="strip guide-head"><span class="facts">Bulk RNA-seq · human · 17 samples</span><span class="spacer"></span><div class="file-chips"><span class="chip"><span class="small" data-icon="table"></span>GSE159851_counts.csv</span><span class="chip"><span class="small" data-icon="table"></span>samples.tsv</span></div><span class="tools" data-windows="expanded"></span></div>
+</template>
+<script>
+const icon = (name, classes = '') => `<span class="${classes}" data-icon="${name}"></span>`;
+const windowControls = {
+  split: ['window.minimize', 'window.maximize', 'pane.maximize'],
+  expanded: ['window.minimize', 'window.restore', 'pane.maximize'],
+  collapsed: ['window.restore', 'window.maximize', 'pane.maximize'],
+};
+const header = document.querySelector('#guide-header');
+for (const slot of document.querySelectorAll('[data-guide-header]')) slot.replaceWith(header.content.cloneNode(true));
+for (const tools of document.querySelectorAll('[data-windows]')) tools.innerHTML = windowControls[tools.dataset.windows].map(name => icon(name)).join('');
+
+document.querySelector('#variables').innerHTML = [
+  ['GSE159851_counts', '21,908 × 18; columns: gene_ID, control_12, control_26'],
+  ['samples', '17 × 3; columns: sample, condition, batch'],
+].map(([name, summary]) => `<div class="var-row">${icon('chevron.right', 'small muted')}<b>${name}</b><span class="muted">data.frame</span><span class="summary muted" title="${summary}">${summary}</span><span class="tools">${icon('table', 'small')}${icon('edit.copy', 'small')}${icon('search', 'small')}</span></div>`).join('');
+
+const names = ['Your samples', 'Quality check', 'Find changed genes', 'Pathways', 'Report'];
+const results = ['17 samples · 3 conditions', '1 warning: GBM_3 sits apart', '1,234 genes changed', 'Which pathways changed', 'Figures, tables and methods'];
+const pending = ['17 samples · 3 conditions', 'How alike the samples are', 'Genes that differ by condition', 'Which pathways changed', 'Figures, tables and methods'];
+for (const nav of document.querySelectorAll('[data-steps]')) {
+  const completed = nav.dataset.steps === 'results';
+  const current = completed ? 2 : 0;
+  nav.innerHTML = `<ol>${names.map((name, i) => {
+    const mark = !completed || i > 2 ? '<span class="circle"></span>' : i === 1 ? icon('warning', 'warn') : icon('step.done', 'done');
+    return `<li class="step${i === current ? ' current' : ''}"${i === current ? ' aria-current="step"' : ''}>${mark}<b>${i + 1}&nbsp; ${name}</b><span class="summary">${(completed ? results : pending)[i]}</span></li>`;
+  }).join('')}</ol>`;
+}
+
+const groups = [
+  ['control', 'A', ['control_12', 'control_26', 'control_11', 'control_14', 'control_6', 'control_15']],
+  ['GBM', 'B', ['GBM_27', 'GBM_29', 'GBM_3', 'GBM_8', 'GBM_9']],
+  ['metastasis', 'C', ['metastasis_21', 'metastasis_22', 'metastasis_23', 'metastasis_28', 'metastasis_30', 'metastasis_16']],
+];
+function chooser(sample, factor, levels, picked) {
+  return `<span class="choice"><select aria-label="${sample}: ${factor}">${levels.map(level => `<option${level === picked ? ' selected' : ''}>${level}</option>`).join('')}</select>${icon('chevron.down', 'small muted')}</span>`;
+}
+document.querySelector('#samples').innerHTML = groups.flatMap(([condition, batch, samples]) => samples.map(sample => `<tr><td>${sample}</td><td>${chooser(sample, 'condition', groups.map(g => g[0]), condition)}</td><td>${chooser(sample, 'batch', groups.map(g => g[1]), batch)}</td><td></td></tr>`)).join('');
+for (const th of document.querySelectorAll('[data-factor]')) {
+  th.innerHTML = `<details class="factor"><summary class="btn">${th.dataset.factor}${icon('chevron.down', 'small muted')}</summary><div class="factor-menu"><span>Rename…</span><span>Reorder levels…</span><span>Remove…</span></div></details>`;
+}
+
+// Deterministic illustrative thumbnails, not output from the source dataset.
+function plot(id, kind) {
+  let seed = 31;
+  const rand = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296;
+  const noise = () => rand() + rand() + rand() + rand() - 2;
+  const points = Array.from({ length: 460 }, () => {
+    const lfc = noise(), mean = rand(), offset = noise();
+    const x = kind === 'volcano' ? 81 + lfc * 29 : 16 + mean * 129;
+    const y = kind === 'volcano' ? 68 - Math.min(61, Math.abs(lfc) ** 2.1 * 19 + Math.abs(offset) * 7) : 35 - lfc * (8 + (1 - mean) * 10);
+    const colour = Math.abs(lfc) < .58 ? '#bcbcbc' : lfc > 0 ? '#d82e2c' : '#246f9f';
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r=".85" fill="${colour}" opacity=".7"/>`;
+  }).join('');
+  const guides = kind === 'volcano' ? 'M64 5v64m34-64v64M15 60h131' : 'M15 35h131';
+  const xLabel = kind === 'volcano' ? 'log2 fold change' : 'Mean expression';
+  const yLabel = kind === 'volcano' ? '−log10 adjusted p' : 'log2 fold change';
+  document.getElementById(id).innerHTML = `${points}<path d="${guides}" fill="none" stroke="#898989" stroke-width=".6" stroke-dasharray="2 2"/><path d="M15 4v65h131" fill="none" stroke="#333" stroke-width=".75"/><g fill="#333" font-size="7" text-anchor="middle"><text x="81" y="80">${xLabel}</text><text transform="translate(8 37) rotate(-90)">${yLabel}</text></g>`;
+}
+plot('volcano', 'volcano');
+plot('ma', 'ma');
+
+for (const element of document.querySelectorAll('[data-icon]')) {
+  const name = element.dataset.icon;
+  const image = document.createElement('img');
+  image.className = `ico ${element.className}`;
+  image.alt = '';
+  image.src = `icons/${name.includes('/') ? name : `system/${name}`}.svg`;
+  element.replaceWith(image);
+}
+const desk = document.querySelector('#desk');
+const themes = document.querySelectorAll('[data-dark]');
+function setTheme(dark) {
+  desk.classList.toggle('dark', dark);
+  for (const theme of themes) theme.setAttribute('aria-pressed', String((theme.dataset.dark === 'true') === dark));
+}
+for (const theme of themes) theme.addEventListener('click', () => setTheme(theme.dataset.dark === 'true'));
+setTheme(location.hash === '#dark');
+</script>
+</body>
+</html>
