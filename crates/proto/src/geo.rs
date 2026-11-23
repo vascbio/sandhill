@@ -1,11 +1,14 @@
 //! Study metadata and progress for starting a bulk analysis from NCBI GEO.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 
 /// The column added by loading counts together with their GEO annotation.
 pub const GEO_SYMBOL_COLUMN: &str = "gene_symbol";
+
+/// The derived grouping choice, rather than a GEO characteristics column.
+pub const GEO_TITLE_GROUP: &str = "Title (before the number)";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeoStudy {
@@ -26,6 +29,111 @@ pub struct GeoSample {
     pub gsm: String,
     pub title: String,
     pub characteristics: BTreeMap<String, String>,
+}
+
+impl GeoSample {
+    /// The value for either a real characteristic or the derived title choice.
+    pub fn group_value(&self, label: &str) -> Option<&str> {
+        if label == GEO_TITLE_GROUP {
+            let title = self.title.trim_end();
+            let stem = title.trim_end_matches(|c: char| c.is_ascii_digit());
+            let group =
+                stem.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '_' | '-' | '.'));
+            (group.len() < stem.len() && stem.len() < title.len() && !group.is_empty())
+                .then_some(group)
+        } else {
+            self.characteristics.get(label).map(String::as_str)
+        }
+    }
+}
+
+/// Group choices for the samples still ticked. A suggestion covers them
+/// all with at least two members in every group.
+#[derive(Default)]
+pub struct GeoGroups<'a> {
+    pub choices: Vec<&'a str>,
+    pub suggested: Option<&'a str>,
+}
+
+pub fn geo_groups<'a>(samples: impl IntoIterator<Item = &'a GeoSample>) -> GeoGroups<'a> {
+    let mut counts: BTreeMap<&str, HashMap<&str, usize>> = BTreeMap::new();
+    let mut selected = 0;
+    for sample in samples {
+        selected += 1;
+        for (label, value) in &sample.characteristics {
+            if label != GEO_TITLE_GROUP {
+                *counts.entry(label).or_default().entry(value).or_default() += 1;
+            }
+        }
+        if let Some(value) = sample.group_value(GEO_TITLE_GROUP) {
+            *counts
+                .entry(GEO_TITLE_GROUP)
+                .or_default()
+                .entry(value)
+                .or_default() += 1;
+        }
+    }
+    let mut groups = GeoGroups::default();
+    let mut best = (0, false);
+    for (label, values) in counts {
+        let known = values.values().sum::<usize>();
+        if values.len() < 2 || values.len() == known {
+            continue;
+        }
+        groups.choices.push(label);
+        let min = values.values().copied().min().unwrap_or(0);
+        let score = (min, label == GEO_TITLE_GROUP);
+        if known == selected && min >= 2 && score > best && !sample_attribute(label) {
+            groups.suggested = Some(label);
+            best = score;
+        }
+    }
+    groups
+}
+
+/// Demographics and identifiers can be chosen by hand, but shouldn't be
+/// mistaken for experimental conditions.
+fn sample_attribute(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    let words = || {
+        label
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| !word.is_empty())
+    };
+    let person = |word| {
+        matches!(
+            word,
+            "donor" | "patient" | "individual" | "subject" | "participant"
+        )
+    };
+    if words().any(|word| matches!(word, "sex" | "gender" | "age")) {
+        return true;
+    }
+    let mut tokens = words();
+    if tokens
+        .next()
+        .is_some_and(|word| person(word) || matches!(word, "id" | "identifier"))
+        && tokens.next().is_none()
+    {
+        return true;
+    }
+    let id = |word| {
+        matches!(
+            word,
+            "id" | "identifier" | "num" | "number" | "code" | "name"
+        )
+    };
+    if words().any(id) && words().any(|word| person(word) || word == "sample") {
+        return true;
+    }
+    words().any(|word| {
+        ["id", "identifier", "number", "code", "name"]
+            .into_iter()
+            .any(|suffix| {
+                word.strip_suffix(suffix)
+                    .is_some_and(|prefix| person(prefix) || prefix == "sample")
+            })
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,7 +6,10 @@ use std::time::Duration;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::client::ClientError;
-use sandhill_proto::{CANCELLED_ERROR, GeoAvailability, GeoProgress, GeoStage, GeoStudy};
+use sandhill_proto::{
+    CANCELLED_ERROR, DirEntry, EntryKind, GeoAvailability, GeoGroups, GeoProgress, GeoStage,
+    GeoStudy, geo_groups,
+};
 
 use super::*;
 use crate::panes::machine::format_bytes;
@@ -21,6 +24,7 @@ pub(super) struct GeoSetup {
     lookup: Option<(String, Result<GeoStudy, String>)>,
     kept: Vec<bool>,
     group: Option<String>,
+    group_automatic: bool,
     name: Entity<InputState>,
     parent: Option<String>,
     widths: Vec<f32>,
@@ -68,6 +72,7 @@ impl GeoSetup {
             lookup: None,
             kept: Vec::new(),
             group: None,
+            group_automatic: true,
             name,
             parent: None,
             widths: Vec::new(),
@@ -108,6 +113,31 @@ impl GeoSetup {
 
     fn n_kept(&self) -> usize {
         self.kept.iter().filter(|&&kept| kept).count()
+    }
+
+    fn groups(&self) -> GeoGroups<'_> {
+        geo_groups(self.ready().into_iter().flat_map(|study| {
+            study
+                .samples
+                .iter()
+                .zip(&self.kept)
+                .filter(|(_, kept)| **kept)
+                .map(|(sample, _)| sample)
+        }))
+    }
+
+    fn keep_sample(&mut self, index: usize, kept: bool) {
+        self.kept[index] = kept;
+        let groups = self.groups();
+        if self.group_automatic {
+            self.group = groups.suggested.map(str::to_owned);
+        } else if self
+            .group
+            .as_deref()
+            .is_some_and(|label| !groups.choices.contains(&label))
+        {
+            self.group = None;
+        }
     }
 
     pub(super) fn measure_table(&mut self, window: &Window) {
@@ -440,6 +470,7 @@ impl AppWindow {
                     geo.kept.clear();
                     geo.kept.resize(study.samples.len(), true);
                     geo.group.clone_from(&study.suggested_group);
+                    geo.group_automatic = true;
                     geo.widths.clear();
                     geo.sample_scroll.set_offset(Point::default());
                     let name = study_name(study);
@@ -509,21 +540,20 @@ impl AppWindow {
                     return menu;
                 };
                 let geo = &entity.read(cx).start.analysis.geo;
-                let Some(study) = geo.ready() else {
-                    return menu;
-                };
+                let groups = geo.groups();
                 std::iter::once(None)
-                    .chain(study.labels.iter().map(Some))
+                    .chain(groups.choices.into_iter().map(Some))
                     .fold(menu, |menu, label| {
-                        let selected = geo.group.as_ref() == label;
-                        let title = label.map_or("None", String::as_str).to_owned();
-                        let value = label.cloned();
+                        let selected = geo.group.as_deref() == label;
+                        let title = label.unwrap_or("None").to_owned();
+                        let value = label.map(str::to_owned);
                         let owner = owner.clone();
                         menu.item(PopupMenuItem::new(title).checked(selected).on_click(
                             move |_, _, cx| {
                                 owner
                                     .update(cx, |this, cx| {
                                         this.start.analysis.geo.group.clone_from(&value);
+                                        this.start.analysis.geo.group_automatic = false;
                                         cx.notify();
                                     })
                                     .ok();
@@ -569,7 +599,7 @@ impl AppWindow {
                             .accessibility_label(format!("Keep {}", sample.gsm))
                             .checked(geo.kept[ix])
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                                this.start.analysis.geo.kept[ix] = *checked;
+                                this.start.analysis.geo.keep_sample(ix, *checked);
                                 cx.notify();
                             })),
                     ),
@@ -605,22 +635,60 @@ impl AppWindow {
     }
 
     fn geo_to_place(&mut self, cx: &mut Context<Self>) {
-        let geo = &mut self.start.analysis.geo;
-        if geo.parent.is_none() {
-            geo.parent = self
-                .start
-                .machines
-                .get(&geo.host)
-                .and_then(|m| m.home.clone())
-                .or_else(|| {
-                    if geo.is_local() {
-                        std::env::var("HOME").ok()
-                    } else {
-                        None
-                    }
-                });
-        }
         self.geo_stage(Stage::GeoPlace, cx);
+        let geo = &self.start.analysis.geo;
+        if geo.parent.is_some() {
+            return;
+        }
+        let host = geo.host.clone();
+        let home = self
+            .start
+            .machines
+            .get(&host)
+            .and_then(|m| m.home.clone())
+            .or_else(|| {
+                if geo.is_local() {
+                    std::env::var("HOME").ok()
+                } else {
+                    None
+                }
+            });
+        let Some(home) = home else { return };
+        let documents = format!("{}/Documents", home.trim_end_matches('/'));
+        if geo.is_local() {
+            let parent = if std::path::Path::new(&documents).is_dir() {
+                documents
+            } else {
+                home
+            };
+            self.geo_parent(&host, parent, cx);
+        } else if let Some(daemon) = self.machine_daemon(&host) {
+            let listed = daemon.call::<Vec<DirEntry>>(Call::ListDir {
+                path: home.clone(),
+                sizes: false,
+                marks: false,
+            });
+            cx.spawn(async move |this, cx| {
+                let parent = if listed.await.is_ok_and(|entries| {
+                    entries
+                        .iter()
+                        .any(|entry| entry.name == "Documents" && entry.kind == EntryKind::Dir)
+                }) {
+                    documents
+                } else {
+                    home
+                };
+                this.update(cx, |this, cx| {
+                    if this.start.analysis.geo.parent.is_none() {
+                        this.geo_parent(&host, parent, cx);
+                    }
+                })
+                .ok();
+            })
+            .detach();
+        } else {
+            self.geo_parent(&host, home, cx);
+        }
     }
 
     pub(super) fn geo_place_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {

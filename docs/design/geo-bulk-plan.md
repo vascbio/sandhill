@@ -44,13 +44,18 @@ address pasted in) and Look Up. Sandhill shows what it found:
 
 **2. Choose the samples and groups.** A table of the samples with ready
 counts: a tick to keep each one (all ticked at first), its title and its
-labels as columns. "Groups come from:" picks the label that holds the
-conditions (the one whose values split the samples into groups of two or
-more is chosen first); the user can change it, or choose None and make
-the groups in Your samples.
+labels as columns. "Groups come from:" offers labels that vary and have a
+repeated value among the samples still ticked. "Title (before the number)"
+can group titles such as `control_1` and `control_2` as `control`. The
+suggestion favors complete groups with at least two samples each, never a
+demographic or identifier label. The user can choose another label, or
+None and make the groups in Your samples. A control-like group becomes
+the reference group; otherwise the group's order follows the samples.
 
-**3. Name and place** as today: the name starts as the study number and
-the first words of its title; Change… picks the folder.
+**3. Name and place.** The name starts with the study number and the
+first words of its title. The default is the device's Documents folder,
+or its home folder when Documents does not exist. Change… picks another
+folder.
 
 **4. Create** downloads into the new folder, with progress and Cancel:
 - `data/<GSE>_raw_counts.tsv.gz`: GEO's count table, only the chosen

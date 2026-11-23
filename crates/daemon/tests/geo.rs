@@ -13,12 +13,12 @@ use std::time::Duration;
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    CANCELLED_ERROR, Call, GEO_SYMBOL_COLUMN, GeneIds, GeoAvailability, GeoProgress, GeoStage,
-    GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
-    GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch,
-    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor,
-    QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues, SessionInfo,
-    TrustedFolder,
+    CANCELLED_ERROR, Call, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeneIds, GeoAvailability,
+    GeoProgress, GeoStage, GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole,
+    GuidedInputsStatus, GuidedKind, GuidedReportWritten, Known, QuickCard, QuickComparison,
+    QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
+    QuickDeSettings, QuickFactor, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
+    QuickValues, SessionInfo, TrustedFolder,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -509,10 +509,11 @@ async fn looks_up_and_creates_a_geo_analysis_with_selected_samples() {
         .suggested_group
         .as_ref()
         .expect("a replicated GEO label");
+    assert_eq!(suggested, GEO_TITLE_GROUP);
     let mut groups = std::collections::BTreeMap::new();
     for sample in &study.samples {
         *groups
-            .entry(&sample.characteristics[suggested])
+            .entry(sample.group_value(suggested).unwrap())
             .or_insert(0) += 1;
     }
     assert!(
@@ -667,6 +668,33 @@ async fn looks_up_and_creates_a_geo_analysis_with_selected_samples() {
         )]))
     );
 
+    let title_grouped: String = client
+        .call(place.create("Grouped by title", Some(GEO_TITLE_GROUP), "title-grouped"))
+        .await
+        .unwrap();
+    let title_analysis = record(&client, &title_grouped).await;
+    let title_sheet = fs::read_to_string(
+        Path::new(&title_grouped).join(&input(&title_analysis, GuidedInputRole::SampleSheet).file),
+    )
+    .unwrap();
+    assert!(
+        title_sheet
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with(GEO_TITLE_GROUP)
+    );
+    assert!(title_sheet.lines().nth(1).unwrap().ends_with("\tGBM"));
+    let card: QuickCard = client
+        .call(Call::QuickCard {
+            project: title_grouped,
+        })
+        .await
+        .unwrap();
+    let factor = &card.factors.unwrap().value[0];
+    assert_eq!(factor.name, GEO_TITLE_GROUP);
+    assert_eq!(factor.levels, ["control", "GBM"]);
+
     let report: GuidedReportWritten = client
         .call(Call::GuidedReport {
             project: folder.clone(),
@@ -705,7 +733,7 @@ async fn mouse_geo_creates_an_analysis_when_annotation_is_unavailable() {
             genome: MOUSE_GENOME.into(),
         }
     );
-    assert_eq!(study.suggested_group.as_deref(), Some("treatment"));
+    assert_eq!(study.suggested_group.as_deref(), Some(GEO_TITLE_GROUP));
     assert_eq!(
         study
             .samples
@@ -969,7 +997,7 @@ async fn geo_counts_go_through_quality_and_changed_genes_with_ncbi_symbols() {
     let mock = MockGeo::start(AnnotationTransfer::Complete).await;
     let (_daemon, client) = place.start(Some(&mock), Some(&r.libraries)).await;
     let folder: String = client
-        .call(place.create("GEO in R", Some(GROUP), "geo-r"))
+        .call(place.create("GEO in R", Some(GEO_TITLE_GROUP), "geo-r"))
         .await
         .unwrap();
     check_r_steps(&client, &folder, &r).await;
@@ -1149,16 +1177,19 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
         return;
     }
 
+    let (higher, lower) = if tissue.name == GEO_TITLE_GROUP {
+        assert_eq!(tissue.levels, ["control", "GBM"]);
+        ("GBM", "control")
+    } else {
+        (GBM, CONTROL)
+    };
     let diff = run(QuickRequest::Differential {
         table: "counts".into(),
         settings: Box::new(QuickDeSettings {
             method: QuickDeMethod::Deseq2,
             design: QuickDeDesign {
-                formula: "~ tissue".into(),
-                factors: vec![QuickFactor::from_pairs(
-                    "tissue".into(),
-                    tissue.assignments.clone(),
-                )],
+                formula: format!("~ `{}`", tissue.name),
+                factors: vec![tissue.clone()],
                 numeric: None,
                 combined: None,
             },
@@ -1173,13 +1204,13 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
             outputs: vec![QuickDeOutput {
                 name: "gbm_vs_control".into(),
                 comparison: QuickComparison {
-                    higher: GBM.into(),
-                    lower: CONTROL.into(),
+                    higher: higher.into(),
+                    lower: lower.into(),
                 },
                 contrast: QuickDeContrast::Levels {
-                    factor: "tissue".into(),
-                    higher: GBM.into(),
-                    lower: CONTROL.into(),
+                    factor: tissue.name.clone(),
+                    higher: higher.into(),
+                    lower: lower.into(),
                     at: vec![],
                 },
             }],

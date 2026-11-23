@@ -11,9 +11,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
 use sandhill_proto::{
-    CANCELLED_ERROR, GEO_SYMBOL_COLUMN, GeoAvailability, GeoProgress, GeoSample, GeoStage,
-    GeoStudy, GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, Known, QuickCard,
-    QuickFactor, hex,
+    CANCELLED_ERROR, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeoAvailability, GeoProgress, GeoSample,
+    GeoStage, GeoStudy, GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, Known, QuickCard,
+    QuickFactor, geo_groups, hex,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
@@ -534,27 +534,66 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
     Ok(())
 }
 
-fn suggestions(study: &mut GeoStudy) {
-    let labels: BTreeSet<_> = study
+fn labels(study: &GeoStudy) -> Vec<String> {
+    study
         .samples
         .iter()
         .flat_map(|sample| sample.characteristics.keys())
-        .collect();
-    study.suggested_group = labels
+        .filter(|label| label.as_str() != GEO_TITLE_GROUP)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect()
+}
+
+fn geo_factor(label: &str, chosen: &[Selected<'_>]) -> QuickFactor {
+    let mut factor = QuickFactor::from_pairs(
+        label.to_owned(),
+        chosen
+            .iter()
+            .filter_map(|item| {
+                Some((
+                    item.name.clone(),
+                    item.sample.group_value(label)?.to_owned(),
+                ))
+            })
+            .collect(),
+    );
+    if let Some(reference) = factor.levels.iter().position(|level| control_level(level)) {
+        factor.levels[..=reference].rotate_right(1);
+    }
+    factor
+}
+
+fn control_level(level: &str) -> bool {
+    let mut previous = "";
+    for word in level
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        if [
+            "control",
+            "ctrl",
+            "normal",
+            "healthy",
+            "untreated",
+            "vehicle",
+            "mock",
+            "wildtype",
+            "wt",
+            "baseline",
+            "nontumor",
+        ]
         .iter()
-        .copied()
-        .find(|label| {
-            let mut counts = HashMap::new();
-            for sample in &study.samples {
-                let Some(value) = sample.characteristics.get(*label) else {
-                    return false;
-                };
-                *counts.entry(value).or_insert(0) += 1;
-            }
-            counts.len() >= 2 && counts.values().all(|n| *n >= 2)
-        })
-        .cloned();
-    study.labels = labels.into_iter().cloned().collect();
+        .any(|control| word.eq_ignore_ascii_case(control))
+            || previous.eq_ignore_ascii_case("wild") && word.eq_ignore_ascii_case("type")
+            || previous.eq_ignore_ascii_case("non") && word.eq_ignore_ascii_case("tumor")
+        {
+            return true;
+        }
+        previous = word;
+    }
+    false
 }
 
 fn counts_header(reader: &mut impl BufRead) -> Result<Vec<String>> {
@@ -620,7 +659,8 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
             })
             .collect::<Result<_>>()?;
     }
-    suggestions(&mut study);
+    study.labels = labels(&study);
+    study.suggested_group = geo_groups(&study.samples).suggested.map(str::to_owned);
     Ok(study)
 }
 
@@ -869,7 +909,7 @@ fn sample_sheet(path: &Path, samples: &[Selected<'_>], labels: &[String]) -> Res
         write!(writer, "{}\t{}", sample.name, sample.sample.gsm)?;
         for label in labels {
             write!(writer, "\t")?;
-            if let Some(value) = sample.sample.characteristics.get(label) {
+            if let Some(value) = sample.sample.group_value(label) {
                 tsv_field(&mut writer, value)?;
             }
         }
@@ -1024,13 +1064,6 @@ pub(crate) fn create(
                 sha,
             ));
         }
-        suggestions(&mut study);
-        if let Some(group) = group {
-            ensure!(
-                study.labels.iter().any(|label| label == group),
-                "The GEO study doesn't have the chosen label. Look up the study again."
-            );
-        }
         let name = format!("{id}_raw_counts.tsv.gz");
         let path = data.join(&name);
         let part = path.with_extension("gz.part");
@@ -1046,6 +1079,18 @@ pub(crate) fn create(
             &keep,
         )
         .context("Sandhill couldn't read the raw counts from GEO.")?;
+        if let Some(group) = group {
+            ensure!(
+                geo_groups(chosen.iter().map(|item| item.sample))
+                    .choices
+                    .contains(&group),
+                "The chosen label doesn't group the samples being kept."
+            );
+        }
+        let mut labels = labels(&study);
+        if group == Some(GEO_TITLE_GROUP) {
+            labels.push(GEO_TITLE_GROUP.to_owned());
+        }
         let source_sha = download.finish()?;
         let local_sha = output.finish()?.finish()?;
         fs::rename(part, path)?;
@@ -1063,7 +1108,7 @@ pub(crate) fn create(
         }
         task.stage(GeoStage::Creating, None);
         let sheet = format!("{id}_samples.tsv");
-        let sha256 = sample_sheet(&data.join(&sheet), &chosen, &study.labels)?;
+        let sha256 = sample_sheet(&data.join(&sheet), &chosen, &labels)?;
         inputs.push(GuidedInput {
             role: GuidedInputRole::SampleSheet,
             file: format!("data/{sheet}"),
@@ -1073,20 +1118,7 @@ pub(crate) fn create(
             sample: None,
         });
         let factors = group
-            .map(|label| {
-                QuickFactor::from_pairs(
-                    label.to_owned(),
-                    chosen
-                        .iter()
-                        .filter_map(|item| {
-                            Some((
-                                item.name.clone(),
-                                item.sample.characteristics.get(label)?.clone(),
-                            ))
-                        })
-                        .collect(),
-                )
-            })
+            .map(|label| geo_factor(label, &chosen))
             .into_iter()
             .collect();
         let card = QuickCard {
@@ -1117,10 +1149,10 @@ pub(crate) fn create(
 #[cfg(test)]
 mod tests {
     use super::{
-        Listing, accession, bucket, counts_header, filter_counts, safe_name, series_matrix,
-        soft_series, suggestions,
+        Listing, accession, bucket, control_level, counts_header, filter_counts, geo_factor,
+        labels, safe_name, series_matrix, soft_series,
     };
-    use sandhill_proto::GeoAvailability;
+    use sandhill_proto::{GEO_TITLE_GROUP, GeoAvailability, GeoSample, geo_groups};
     use std::collections::HashSet;
 
     const READY: &str = include_str!("../../tests/fixtures/geo/GSE159851.html");
@@ -1199,9 +1231,102 @@ mod tests {
         let ids = counts_header(&mut COUNTS.as_bytes()).unwrap();
         study.samples.retain(|sample| ids.contains(&sample.gsm));
         assert_eq!(study.samples.len(), 13);
-        suggestions(&mut study);
-        assert_eq!(study.suggested_group.as_deref(), Some("Sex"));
-        assert!(study.labels.iter().any(|label| label == "tissue source"));
+        let groups = geo_groups(&study.samples);
+        assert_eq!(groups.suggested, Some(GEO_TITLE_GROUP));
+        assert!(groups.choices.contains(&"tissue source"));
+        assert!(!groups.choices.contains(&"cell type"));
+        assert!(labels(&study).iter().any(|label| label == "cell type"));
+
+        let keep = ["GSM4848463", "GSM4848464", "GSM4848469", "GSM4848470"]
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        let selected = super::selected(&ids, &study.samples, &keep).unwrap();
+        let factor = geo_factor(GEO_TITLE_GROUP, &selected);
+        assert_eq!(factor.levels, ["control", "GBM"]);
+        assert_eq!(factor.assignments[0], ("GBM_3".into(), "GBM".into()));
+        assert_eq!(
+            factor.assignments[2],
+            ("control_11".into(), "control".into())
+        );
+    }
+
+    #[test]
+    fn tests_group_choices_against_kept_samples_and_never_suggests_demographics() {
+        let samples: Vec<_> = ["warm", "warm", "cold", "cold", "other"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, level)| GeoSample {
+                gsm: format!("GSM{}", i + 1),
+                title: format!("{}-{}", level, i + 1),
+                characteristics: [
+                    ("Sex".into(), if i % 2 == 0 { "F" } else { "M" }.into()),
+                    (
+                        "Age (years)".into(),
+                        if i % 2 == 0 { "40" } else { "28" }.into(),
+                    ),
+                    ("Gender".into(), if i % 2 == 0 { "F" } else { "M" }.into()),
+                    ("Donor_ID".into(), if i % 2 == 0 { "A" } else { "B" }.into()),
+                    (
+                        "PatientID".into(),
+                        if i % 2 == 0 { "A" } else { "B" }.into(),
+                    ),
+                    (
+                        "Individual code".into(),
+                        if i % 2 == 0 { "A" } else { "B" }.into(),
+                    ),
+                    ("singleton".into(), i.to_string()),
+                    ("uniform".into(), "same".into()),
+                ]
+                .into(),
+            })
+            .collect();
+        let all = geo_groups(&samples);
+        assert_eq!(all.suggested, None);
+        assert!(all.choices.contains(&"Sex"));
+        assert!(!all.choices.contains(&"singleton"));
+        assert!(!all.choices.contains(&"uniform"));
+        let retained = geo_groups(&samples[..4]);
+        assert_eq!(retained.suggested, Some(GEO_TITLE_GROUP));
+        assert!(!geo_groups(&samples[..2]).choices.contains(&GEO_TITLE_GROUP));
+        let header: Vec<_> = samples.iter().map(|sample| sample.gsm.clone()).collect();
+        let chosen = super::selected(&header, &samples, &header.iter().cloned().collect()).unwrap();
+        assert_eq!(
+            geo_factor(GEO_TITLE_GROUP, &chosen).levels,
+            ["warm", "cold", "other"]
+        );
+    }
+
+    #[test]
+    fn recognizes_control_words_but_not_substrings() {
+        for control in [
+            "CONTROL",
+            "ctrl",
+            "Normal tissue",
+            "Healthy donor",
+            "untreated",
+            "Vehicle (PBS)",
+            "mock",
+            "wild-type",
+            "WT",
+            "baseline",
+            "Non-tumor",
+            "nontumor",
+            "BMDM treated with vehicle",
+        ] {
+            assert!(control_level(control), "{control}");
+        }
+        for other in [
+            "uncontrolled",
+            "abnormal",
+            "wildlife",
+            "highway",
+            "mocking",
+            "control2",
+            "newt",
+        ] {
+            assert!(!control_level(other), "{other}");
+        }
     }
 
     #[test]
