@@ -27,6 +27,12 @@ for pair in "Cargo.toml:sandhilld.txt" "app/Cargo.toml:sandhill-app.txt"; do
         "$repo/notices/about.hbs"
 done
 
+# Artwork is not a Cargo dependency. Put the credit and license in the app
+# notice so both the Mac and Linux packages ship them.
+tux="$repo/docs/design/ui/icons/vendor/simple-icons"
+printf '\n--------------------------------------------------------------------------------\n' >> "$out/sandhill-app.txt"
+cat "$tux/NOTICE.txt" "$tux/LICENSE" >> "$out/sandhill-app.txt"
+
 case "$target" in
     *-linux-*)
         src="$repo/app/vendor/pdfjs"

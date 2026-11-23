@@ -1,7 +1,4 @@
-//! A workbench's connection: the title bar's device capsule opens a pop-up
-//! with what the connection is and what can be done to it (Reconnect,
-//! Disconnect, Connect, or on this machine Restart sandhilld), and the
-//! daemon's log.
+//! The title bar's device switcher, connection actions and daemon log.
 
 use gpui_kit::base::ElementExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -13,6 +10,70 @@ use sandhill_proto::{Call, LogTail};
 
 use crate::look::{self, Palette, icon};
 use crate::workbench::{Link, Workbench};
+
+pub(crate) struct DeviceSystem {
+    pub kind: String,
+    pub name: String,
+}
+
+impl DeviceSystem {
+    fn kind<'a>(host: &str, system: Option<&'a Self>) -> &'a str {
+        system
+            .map(|system| system.kind.as_str())
+            .filter(|kind| !kind.is_empty())
+            .unwrap_or(if host == sandhill_link::LOCAL {
+                std::env::consts::OS
+            } else {
+                ""
+            })
+    }
+
+    pub(crate) fn icon(host: &str, system: Option<&Self>) -> &'static str {
+        match Self::kind(host, system) {
+            "macos" => "device.mac",
+            "linux" => "device.linux",
+            _ if host == sandhill_link::LOCAL => "device.laptop",
+            _ => "device.server",
+        }
+    }
+
+    fn name<'a>(host: &str, system: Option<&'a Self>) -> &'a str {
+        system
+            .map(|system| system.name.as_str())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| match Self::kind(host, system) {
+                "macos" => "macOS",
+                "linux" => "Linux",
+                "" => "Unknown system",
+                kind => kind,
+            })
+    }
+}
+
+/// A single row in the switcher, summarizing all open tabs on one device.
+pub(crate) struct OpenDevice {
+    pub host: String,
+    pub icon: &'static str,
+    pub projects: usize,
+    pub attention: bool,
+}
+
+fn device_action(id: impl Into<ElementId>, symbol: &'static str, p: &Palette) -> (Button, Div) {
+    let button = Button::new(id)
+        .ghost()
+        .with_size(px(look::row()))
+        .h(px(look::row()))
+        .w_full()
+        .px(px(look::GAP_8))
+        .cursor_pointer();
+    let content = h_flex()
+        .w_full()
+        .min_w_0()
+        .gap(px(look::GAP_4))
+        .text_size(px(look::small()))
+        .child(icon(symbol).size(px(look::ICON)).text_color(p.muted));
+    (button, content)
+}
 
 /// The log dialog: the end of the daemon's log, once read.
 pub(crate) struct LogView {
@@ -53,12 +114,21 @@ impl Workbench {
         }
     }
 
-    /// The title bar's device name and connection state.
-    pub(crate) fn render_device_capsule(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The title bar's device name, operating system and connection state.
+    pub(crate) fn render_device_capsule(
+        &self,
+        system: Option<&DeviceSystem>,
+        hidden_attention: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let p = *Palette::get(cx);
         let host = self.host();
         let name = crate::welcome::start_screen::host_label(&host);
-        let state = self.state_word();
+        let tip = format!(
+            "{name}, {}: {}",
+            DeviceSystem::name(&host, system),
+            self.state_word(),
+        );
         let link = match &self.link {
             Link::Ready(_) => p.ok,
             Link::Connecting => p.busy,
@@ -67,6 +137,7 @@ impl Workbench {
         let hover = p.ink(look::BUTTON_HOVER);
         look::capsule(&p, look::control_card())
             .id("device-capsule")
+            .relative()
             .on_prepaint(self.popup_triggers.track("connection"))
             .min_w_0()
             .max_w(px(180.))
@@ -79,21 +150,19 @@ impl Workbench {
             .cursor_pointer()
             .when(self.connection_menu, |d| d.bg(hover))
             .hover(move |d| d.bg(hover))
-            .child(
-                icon(if self.local() {
-                    "device.laptop"
-                } else {
-                    "device.server"
-                })
-                .size(px(look::ICON_SMALL)),
-            )
+            .child(icon(DeviceSystem::icon(&host, system)).size(px(look::ICON_SMALL)))
             .child(div().min_w_0().truncate().child(name))
-            .child(crate::look::dot(link).size(px(5.)).flex_none())
+            .child(look::dot(link))
+            .when(hidden_attention, |d| {
+                d.child(
+                    look::dot(p.accent)
+                        .absolute()
+                        .top(px(look::GAP_2))
+                        .right(px(look::GAP_4)),
+                )
+            })
             .tooltip(move |w, cx| {
-                gpui_kit::component::tooltip::Tooltip::new(format!(
-                    "{host}: {state}. Connection details"
-                ))
-                .build(w, cx)
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
             })
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(|this, _, _, cx| {
@@ -217,8 +286,8 @@ impl Workbench {
         });
     }
 
-    /// Under the device capsule: its resources, connection and running
-    /// kernels, then the actions for this device.
+    /// Under the device capsule: switch devices, then inspect and manage
+    /// this device's resources, connection and running kernels.
     pub(crate) fn render_connection_menu(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.connection_menu {
             return None;
@@ -227,6 +296,12 @@ impl Workbench {
         let local = self.local();
         let host = self.host();
         let info = self.about.as_ref();
+        let shell = self.shell.upgrade();
+        let shell = shell.as_ref().map(|shell| shell.read(cx));
+        let system = shell.and_then(|shell| shell.device_system(&host));
+        let system_icon = DeviceSystem::icon(&host, system);
+        let system_name = DeviceSystem::name(&host, system).to_owned();
+        let devices = shell.map_or_else(Vec::new, |shell| shell.open_devices());
         let ready = matches!(self.link, Link::Ready(_));
         let failed = matches!(self.link, Link::Failed(_));
         let heading = |text: &'static str| {
@@ -241,7 +316,7 @@ impl Workbench {
         };
 
         // The device, its state, and one grey line of what it runs.
-        let mut about: Vec<String> = Vec::new();
+        let mut about = vec![system_name];
         if !local {
             let (user, address) = match host.split_once('@') {
                 Some((user, address)) => (Some(user.to_string()), address.to_string()),
@@ -280,14 +355,7 @@ impl Workbench {
             .child(
                 h_flex()
                     .gap(px(look::GAP_4))
-                    .child(
-                        icon(if local {
-                            "device.laptop"
-                        } else {
-                            "device.cloud"
-                        })
-                        .size(px(look::ICON_LARGE)),
-                    )
+                    .child(icon(system_icon).size(px(look::ICON_LARGE)))
                     .child(
                         div()
                             .min_w_0()
@@ -306,14 +374,12 @@ impl Workbench {
                             .child(state),
                     ),
             )
-            .when(!about.is_empty(), |d| {
-                d.child(
-                    div()
-                        .pl(px(look::ICON_LARGE + look::GAP_4))
-                        .text_color(p.faint)
-                        .child(about.join(" · ")),
-                )
-            })
+            .child(
+                div()
+                    .pl(px(look::ICON_LARGE + look::GAP_4))
+                    .text_color(p.faint)
+                    .child(about.join(" · ")),
+            )
             .when_some(
                 match &self.link {
                     Link::Failed(err) => Some(err.clone()),
@@ -532,10 +598,60 @@ impl Workbench {
                 .unwrap_or_default()
         );
         let separator = || crate::panes::tree_actions::separator(&p);
+        let open_label = "Open on Another Device…";
+        let (button, content) = device_action("open-other-device", "add", &p);
+        let open_other = button
+            .accessibility_label(open_label)
+            .child(content.child(open_label))
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.connection_menu = false;
+                cx.notify();
+                let mode = crate::welcome::start_screen::StartMode::Showing(this.host());
+                cx.defer(move |cx| crate::shell::app_window::show_welcome(Some(mode), cx));
+            }));
+        let device_rows = devices.into_iter().enumerate().map(|(ix, device)| {
+            let current = device.host == host;
+            let count = device.projects;
+            let label = format!(
+                "{} · {count} {}",
+                crate::welcome::start_screen::host_label(&device.host),
+                if count == 1 { "project" } else { "projects" },
+            );
+            let (button, content) = device_action(("switch-device", ix), device.icon, &p);
+            button
+                .accessibility_label(label.clone())
+                .toggled(current)
+                .child(
+                    content
+                        .child(div().flex_1().min_w_0().truncate().child(label))
+                        .when(device.attention, |d| d.child(look::dot(p.accent)))
+                        .when(current, |d| d.child(icon("check").size(px(look::ICON)))),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.connection_menu = false;
+                    cx.notify();
+                    if !current {
+                        let handle = this.window_handle;
+                        let shell = this.shell.clone();
+                        let host = device.host.clone();
+                        cx.defer(move |cx| {
+                            cx.update_window(handle, |_, window, cx| {
+                                shell
+                                    .update(cx, |shell, cx| shell.show_device(&host, window, cx))
+                                    .ok();
+                            })
+                            .ok();
+                        });
+                    }
+                }))
+        });
         let body = crate::agents::composer_view::popup(&p)
             .id("connection-menu")
             .occlude()
             .w(px(340.))
+            .children(device_rows)
+            .child(open_other)
+            .child(separator())
             .when_some(usage, |d, usage| d.child(usage).child(separator()))
             .child(header)
             .when_some(kernels, |d, kernels| d.child(kernels))
@@ -695,7 +811,27 @@ fn strip_ansi(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{duration, strip_ansi};
+    use super::{DeviceSystem, duration, strip_ansi};
+
+    #[test]
+    fn device_icons_use_remote_metadata_and_local_platform_fallback() {
+        let linux = DeviceSystem {
+            kind: "linux".into(),
+            name: "Ubuntu 24.04.1 LTS".into(),
+        };
+        assert_eq!(DeviceSystem::icon("lab", Some(&linux)), "device.linux");
+        assert_eq!(
+            DeviceSystem::name("lab", Some(&linux)),
+            "Ubuntu 24.04.1 LTS"
+        );
+        assert_eq!(DeviceSystem::icon("lab", None), "device.server");
+        let local_icon = match std::env::consts::OS {
+            "macos" => "device.mac",
+            "linux" => "device.linux",
+            _ => "device.laptop",
+        };
+        assert_eq!(DeviceSystem::icon(sandhill_link::LOCAL, None), local_icon);
+    }
 
     #[test]
     fn says_durations_and_strips_colours() {

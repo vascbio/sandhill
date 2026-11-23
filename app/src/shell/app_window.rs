@@ -7,6 +7,7 @@
 //! open again at launch. Closing the last window that had projects shows a
 //! fresh Start window instead of quitting; quitting keeps the list as it was.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::h_flex;
@@ -16,6 +17,7 @@ use sandhill_link::Target;
 use serde::{Deserialize, Serialize};
 use tokio::runtime::Runtime;
 
+use crate::connection::{DeviceSystem, OpenDevice};
 use crate::look::{self, Palette, capsule, capsule_divider, dot, icon_button};
 use crate::welcome::start_screen::{Page, Start, StartMode};
 use crate::workbench::{Link, Workbench};
@@ -530,6 +532,13 @@ struct TabInfo {
     home: Option<String>,
     link: u8,
     waiting: bool,
+    problem: bool,
+}
+
+impl TabInfo {
+    fn needs_attention(&self) -> bool {
+        self.waiting || self.problem
+    }
 }
 
 /// Compare borrowed state first, so notebook scroll notifications do not
@@ -620,6 +629,8 @@ pub(crate) struct Tab {
     info: TabInfo,
     documents: Documents,
     title_controls: TitleControls,
+    /// Zero if this project has not been shown since the window opened.
+    last_used: u64,
     _observe: Subscription,
 }
 
@@ -631,10 +642,31 @@ pub struct AppWindow {
     pub(crate) tabs: Vec<Tab>,
     /// The project shown.
     pub(crate) current: Option<EntityId>,
+    use_order: u64,
+    /// Keep the reported system even while a device reconnects.
+    device_systems: HashMap<String, DeviceSystem>,
     pub(crate) start: Start,
     pub(crate) resource_manager: Option<crate::welcome::resource_manager::Manager>,
     focus: FocusHandle,
     project_scroll: ScrollHandle,
+}
+
+fn tabs_on_device<'a, T>(
+    tabs: &'a [T],
+    host: &'a str,
+    host_of: impl Fn(&T) -> &str + 'a,
+) -> impl DoubleEndedIterator<Item = (usize, &'a T)> {
+    tabs.iter()
+        .enumerate()
+        .filter(move |(_, tab)| host_of(tab) == host)
+}
+
+fn most_recent<'a, T: 'a>(
+    tabs: impl DoubleEndedIterator<Item = &'a T>,
+    last_used: impl Fn(&T) -> u64,
+) -> Option<&'a T> {
+    // On a tie (projects not yet visited), keep display order.
+    tabs.rev().max_by_key(|tab| last_used(tab))
 }
 
 impl AppWindow {
@@ -726,13 +758,15 @@ impl AppWindow {
             welcome,
             tabs: Vec::new(),
             current: None,
+            use_order: 0,
+            device_systems: HashMap::new(),
             focus: cx.focus_handle(),
             project_scroll: ScrollHandle::new(),
         };
         for place in &places.tabs {
             this.add_tab(place.host.clone(), place.path.clone(), window, cx);
         }
-        this.current = places
+        let current = places
             .current
             .and_then(|place| {
                 this.tabs
@@ -741,6 +775,7 @@ impl AppWindow {
                     .map(|t| t.workbench.entity_id())
             })
             .or_else(|| this.tabs.first().map(|t| t.workbench.entity_id()));
+        this.pick_tab(current);
         this.changed(window, cx);
         this
     }
@@ -788,10 +823,12 @@ impl AppWindow {
                 home: None,
                 link: 0,
                 waiting: false,
+                problem: false,
             },
             _observe: observe,
             documents: Default::default(),
             title_controls: TitleControls::default(),
+            last_used: 0,
         });
         Some(id)
     }
@@ -819,9 +856,28 @@ impl AppWindow {
                 Link::Ready(_) => 2,
             },
             waiting: wb.agents.as_ref().is_some_and(|a| a.read(cx).any_waiting()),
+            problem: wb.notices.last_problem().is_some(),
         };
         let Some(tab) = self.tabs.iter_mut().find(|t| t.workbench == *workbench) else {
             return;
+        };
+        let system_changed = if let Some(about) = &wb.about
+            && (!about.os.is_empty() || !about.os_name.is_empty())
+            && self
+                .device_systems
+                .get(&tab.host)
+                .is_none_or(|s| s.kind != about.os || s.name != about.os_name)
+        {
+            self.device_systems.insert(
+                tab.host.clone(),
+                DeviceSystem {
+                    kind: about.os.clone(),
+                    name: about.os_name.clone(),
+                },
+            );
+            true
+        } else {
+            false
         };
         let controls = TitleControls {
             left: wb.show_files,
@@ -831,7 +887,7 @@ impl AppWindow {
             device_menu: wb.connection_menu,
             main_menu: wb.main_menu,
         };
-        if tab.documents.update(wb) {
+        if tab.documents.update(wb) || system_changed {
             cx.notify();
         }
         if tab.title_controls != controls {
@@ -896,6 +952,72 @@ impl AppWindow {
         self.tabs.iter().find(|t| t.workbench.entity_id() == id)
     }
 
+    pub(crate) fn device_system(&self, host: &str) -> Option<&DeviceSystem> {
+        self.device_systems.get(host)
+    }
+
+    pub(crate) fn open_devices(&self) -> Vec<OpenDevice> {
+        let mut devices: Vec<OpenDevice> = Vec::new();
+        for tab in &self.tabs {
+            let attention = tab.info.needs_attention();
+            if let Some(device) = devices.iter_mut().find(|device| device.host == tab.host) {
+                device.projects += 1;
+                device.attention |= attention;
+            } else {
+                devices.push(OpenDevice {
+                    host: tab.host.clone(),
+                    icon: DeviceSystem::icon(&tab.host, self.device_system(&tab.host)),
+                    projects: 1,
+                    attention,
+                });
+            }
+        }
+        devices
+    }
+
+    fn recent_project(&self, host: Option<&str>) -> Option<EntityId> {
+        let tab = match host {
+            Some(host) => most_recent(
+                tabs_on_device(&self.tabs, host, |tab| tab.host.as_str()).map(|(_, tab)| tab),
+                |tab| tab.last_used,
+            ),
+            None => most_recent(self.tabs.iter(), |tab| tab.last_used),
+        }?;
+        Some(tab.workbench.entity_id())
+    }
+
+    pub(crate) fn show_device(&mut self, host: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(project) = self.recent_project(Some(host)) {
+            self.show_tab(Some(project), window, cx);
+        }
+    }
+
+    fn pick_tab(&mut self, project: Option<EntityId>) {
+        let Some(id) = project else {
+            self.current = None;
+            return;
+        };
+        let Some(ix) = self
+            .tabs
+            .iter()
+            .position(|tab| tab.workbench.entity_id() == id)
+        else {
+            return;
+        };
+        let host = &self.tabs[ix].host;
+        if !self.shown().is_some_and(|previous| previous.host == *host) {
+            self.project_scroll.set_offset(Point::default());
+        }
+        self.current = project;
+        if let Some(index) = tabs_on_device(&self.tabs, host, |tab| tab.host.as_str())
+            .position(|(tab_ix, _)| tab_ix == ix)
+        {
+            self.project_scroll.scroll_to_item(index);
+        }
+        self.use_order += 1;
+        self.tabs[ix].last_used = self.use_order;
+    }
+
     /// The projects open in this window, in capsule order: id, machine and
     /// folder (the one asked for while it isn't open yet).
     pub(crate) fn open_projects(&self) -> Vec<(EntityId, String, String)> {
@@ -939,16 +1061,12 @@ impl AppWindow {
         if project != self.current {
             // A hidden tab's web pages would stay over the window.
             if let Some(tab) = self.shown() {
-                tab.workbench.update(cx, |wb, cx| wb.park_pages(cx));
+                tab.workbench.update(cx, |wb, cx| {
+                    wb.connection_menu = false;
+                    wb.park_pages(cx);
+                });
             }
-            self.current = project;
-            if let Some(ix) = self
-                .tabs
-                .iter()
-                .position(|t| Some(t.workbench.entity_id()) == project)
-            {
-                self.project_scroll.scroll_to_item(ix);
-            }
+            self.pick_tab(project);
         }
         // The new tab's view takes the keyboard.
         window.blur(cx);
@@ -1146,7 +1264,7 @@ impl AppWindow {
         }
     }
 
-    /// Closes a project after saving its edits, then selects a neighbour.
+    /// Closes a project after saving its edits, then selects another project.
     pub(crate) fn close_tab(&mut self, id: EntityId, window: &mut Window, cx: &mut Context<Self>) {
         self.close_tab_then(id, None, window, cx);
     }
@@ -1177,16 +1295,15 @@ impl AppWindow {
                     wb.close_project(cx);
                 });
                 if let Some(ix) = this.tabs.iter().position(|t| t.workbench.entity_id() == id) {
-                    this.tabs.remove(ix);
+                    let host = this.tabs.remove(ix).host;
                     if this.tabs.is_empty() {
                         // The last project closed: the main window goes,
                         // and Welcome comes back.
                         window.remove_window();
                     } else if this.current == Some(id) {
                         let next = this
-                            .tabs
-                            .get(ix.saturating_sub(1))
-                            .map(|t| t.workbench.entity_id());
+                            .recent_project(Some(&host))
+                            .or_else(|| this.recent_project(None));
                         this.current = None;
                         this.show_tab(next, window, cx);
                     } else {
@@ -1245,9 +1362,9 @@ impl AppWindow {
         .detach();
     }
 
-    /// Each project gets its own capsule. Only the active project's document
+    /// The current device's capsules. Only the active project's document
     /// tabs have labels and close buttons; inactive projects show icons.
-    fn render_project_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_project_tabs(&self, host: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
         let mut row = h_flex()
             .id("project-capsules-scroll")
@@ -1256,7 +1373,7 @@ impl AppWindow {
             .max_w_full()
             .overflow_x_scroll()
             .track_scroll(&self.project_scroll);
-        for (ix, tab) in self.tabs.iter().enumerate() {
+        for (ix, tab) in tabs_on_device(&self.tabs, host, |tab| tab.host.as_str()) {
             let id = tab.workbench.entity_id();
             let picked = self.current == Some(id);
             let path = tab.info.project.as_deref().unwrap_or(&tab.wanted);
@@ -1275,15 +1392,12 @@ impl AppWindow {
                 .workbench
                 .update(cx, |wb, cx| wb.render_document_tabs(picked, cx));
             // The active project's close button follows its name; others'
-            // take the device icon's place under the pointer.
-            let (device, close) = look::place_close(
-                look::icon(if tab.host == sandhill_link::LOCAL {
-                    "device.laptop"
-                } else {
-                    "device.server"
-                })
-                .size(px(look::ICON_LARGE))
-                .into_any_element(),
+            // take the project icon's place under the pointer.
+            let project_icon = look::project_icon(&tab.host, path, &project);
+            let (leading, close) = look::place_close(
+                look::picture(&project_icon)
+                    .size(px(look::ICON_LARGE))
+                    .into_any_element(),
                 look::tab_close(("close-project", ix), picked, &p)
                     .tooltip(|w, cx| {
                         gpui_kit::component::tooltip::Tooltip::new("Close project").build(w, cx)
@@ -1296,23 +1410,17 @@ impl AppWindow {
             );
             // Not raised itself: the name's colour marks the active project,
             // and only its picked document is raised.
-            let pill = capsule(&p, 26.)
+            let pill = capsule(&p, look::control_card())
                 .id(("project-capsule", ix))
                 .group(look::TAB_GROUP)
                 .flex_none()
                 .occlude()
                 .gap(px(look::GAP_2))
-                .pl(px(7.))
-                .pr(px(3.))
+                .pl(px(look::EDGE))
+                .pr(px(look::GAP))
                 .text_size(px(look::small()))
                 .text_color(if picked { p.text } else { p.muted })
-                .child(device)
-                // A project's chosen icon (Welcome → right-click → Change Icon…).
-                .children(crate::prefs::project_icon(&tab.host, path).map(|icon| {
-                    look::picture(&icon)
-                        .size(px(look::ICON_LARGE))
-                        .ml(px(look::GAP_2))
-                }))
+                .child(leading)
                 .child(
                     div()
                         .id(("project-name", ix))
@@ -1383,10 +1491,15 @@ impl Render for AppWindow {
             match self.shown().or_else(|| self.tabs.first()) {
                 Some(tab) => {
                     let workbench = tab.workbench.clone();
-                    let projects = self.render_project_tabs(cx).into_any_element();
-                    title_bar = Some(
-                        workbench.update(cx, |wb, cx| wb.render_top_bar(window, projects, cx)),
-                    );
+                    let projects = self.render_project_tabs(&tab.host, cx).into_any_element();
+                    let system = self.device_system(&tab.host);
+                    let hidden_attention = self
+                        .tabs
+                        .iter()
+                        .any(|other| other.host != tab.host && other.info.needs_attention());
+                    title_bar = Some(workbench.update(cx, |wb, cx| {
+                        wb.render_top_bar(window, projects, system, hidden_attention, cx)
+                    }));
                     workbench.into_any_element()
                 }
                 None => look::wall(Palette::get(cx)).size_full().into_any_element(),
@@ -1458,13 +1571,58 @@ fn title(places: &Places) -> String {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
-    use super::{Place, Places};
+    use super::{Place, Places, most_recent, tabs_on_device};
 
     fn place(host: &str, path: &str) -> Place {
         Place {
             host: host.into(),
             path: path.into(),
         }
+    }
+
+    #[test]
+    fn device_tabs_keep_their_display_order() {
+        let tabs = [
+            place("local", "/a"),
+            place("gpu", "/b"),
+            place("local", "/c"),
+        ];
+        let indices: Vec<_> = tabs_on_device(&tabs, "local", |tab| tab.host.as_str())
+            .map(|(ix, _)| ix)
+            .collect();
+        assert_eq!(indices, [0, 2]);
+        assert_eq!(
+            tabs_on_device(&tabs, "missing", |tab| tab.host.as_str()).count(),
+            0,
+        );
+    }
+
+    #[test]
+    fn switching_devices_uses_the_last_project_shown_there() {
+        let tabs = [
+            (place("local", "/a"), 1),
+            (place("gpu", "/b"), 5),
+            (place("local", "/c"), 4),
+            (place("gpu", "/d"), 0),
+        ];
+        let assert_recent = |host, expected| {
+            let recent = most_recent(
+                tabs_on_device(&tabs, host, |(place, _)| place.host.as_str()).map(|(_, tab)| tab),
+                |(_, used)| *used,
+            );
+            assert_eq!(recent.map(|(place, _)| place.path.as_str()), expected);
+        };
+        assert_recent("local", Some("/c"));
+        assert_recent("gpu", Some("/b"));
+        assert_recent("missing", None);
+        // Once the current device has no tabs, use the most recent
+        // remaining project, even when it isn't first in display order.
+        let remaining = [&tabs[3], &tabs[1]];
+        assert_eq!(
+            most_recent(remaining.into_iter(), |(_, used)| *used)
+                .map(|(place, _)| place.path.as_str()),
+            Some("/b"),
+        );
     }
 
     #[test]

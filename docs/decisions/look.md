@@ -85,6 +85,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   the `.bim`/`.fam` beside it (icon) and by its first bytes (opening);
   keep generic artwork
   to the fallback. A project's default icon is the project folder's.
+  Device logos (Juanjose, 2026-11-23; `docs/design/device-switch-plan.md`):
+  Tux for Linux, credited to Larry Ewing and The GIMP in the notices, and a
+  drawn Mac for macOS; never Apple's logo, which Apple's trademark rules
+  keep out of other companies' apps.
   Vendor pinned sources with upstream licenses and notices. Keep Sandhill's
   crane: navy `#142844` with the palette's teal feather and red crown on
   neutral white `#F5F5F7`, no cream (Juanjose, 2026-11-14). The Dock icon

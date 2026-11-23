@@ -1,0 +1,11 @@
+Linux icon artwork in Sandhill
+
+Tux by Larry Ewing <lewing@isc.tamu.edu>, made with The GIMP.
+The original Tux may be used and modified with credit to the artist and The GIMP:
+https://commons.wikimedia.org/wiki/File:Tux.svg#Licensing
+
+Sandhill uses the monochrome Linux SVG from Simple Icons. Its upstream source is:
+https://github.com/simple-icons/simple-icons/blob/c01109118e134e061c9bdf2e1a7f814117f1f032/icons/linux.svg
+Simple Icons distributes its artwork under the following terms, which do not
+supersede the original Tux attribution requirement.
+

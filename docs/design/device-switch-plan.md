@@ -1,6 +1,8 @@
 # One device at a time in the title bar
 
-Juanjose, 2026-11-23. Status: waiting for Juanjose.
+Juanjose, 2026-11-23. Status: approved by Juanjose (2026-11-23) with every
+recommended answer: Tux for Linux and a drawn Mac, not Apple's logo; the
+menu lists only devices with open projects, plus Open on Another Device….
 
 ## Why
 

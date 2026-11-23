@@ -123,10 +123,16 @@
       "file": "system/device.mac.svg",
       "kind": "system",
       "group": "window",
-      "label": "This Mac",
+      "label": "macOS",
       "v31": [
         "i-monitor"
       ]
+    },
+    "device.linux": {
+      "file": "system/device.linux.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Linux"
     },
     "device.laptop": {
       "file": "system/device.laptop.svg",

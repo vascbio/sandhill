@@ -19,7 +19,8 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `menu` | i-menu | `lucide/icons/menu.svg` |  |
 | `more` | i-more | `lucide/icons/ellipsis.svg` |  |
 | `add` | i-plus | `lucide/icons/plus.svg` |  |
-| `device.mac` | i-monitor | `lucide/icons/monitor.svg` | Generic desktop monitor represents This Mac without an Apple logo. |
+| `device.mac` | i-monitor | `lucide/icons/monitor.svg` | Monitor on a stand represents macOS without Apple's logo. |
+| `device.linux` |  | `simple-icons/icons/linux.svg` | Tux, the Linux mascot, in the surrounding text colour. |
 | `device.laptop` | i-laptop | `lucide/icons/laptop.svg` |  |
 | `device.server` | i-server | `lucide/icons/server.svg` |  |
 | `device.cloud` | i-cloud | `lucide/icons/cloud.svg` |  |

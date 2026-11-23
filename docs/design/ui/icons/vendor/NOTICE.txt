@@ -23,6 +23,13 @@ Revision: 4a10a1bdb1cc799956c089fc897332511d80ad52
 MIT License, Copyright (c) 2024 Sandesh Katwal aka xandemon.
 See developer/LICENSE.
 
+Simple Icons
+https://github.com/simple-icons/simple-icons
+Revision: c01109118e134e061c9bdf2e1a7f814117f1f032
+The Linux icon is a monochrome rendering of Tux. The app's combined
+third-party notice includes the Tux credit and Simple Icons' CC0 text.
+See simple-icons/NOTICE.txt and simple-icons/LICENSE.
+
 User-supplied provider marks (Juanjose, 2026-11-06)
 brands/antigravity.svg: copied unchanged from the supplied file
 Google-Antigravity-Icon-Full-Color.svg. The mark belongs to Google.

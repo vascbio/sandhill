@@ -20,6 +20,14 @@
     "license": "MIT",
     "licenseFile": "developer/LICENSE"
   },
+  "simple-icons": {
+    "name": "Simple Icons",
+    "repository": "https://github.com/simple-icons/simple-icons",
+    "revision": "c01109118e134e061c9bdf2e1a7f814117f1f032",
+    "license": "CC0-1.0; Tux permission requires attribution",
+    "licenseFile": "simple-icons/LICENSE",
+    "noticeFile": "simple-icons/NOTICE.txt"
+  },
   "brands": {
     "name": "Provider marks",
     "source": "Google-Antigravity-Icon-Full-Color.svg and the Synthetic Sciences logo (supplied by Juanjose); Posit's logo from posit.co; the official Oh My Pi (omp.sh/favicon.svg) and pi (pi.dev/logo.svg) marks",

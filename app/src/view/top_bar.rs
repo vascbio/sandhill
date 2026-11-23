@@ -18,12 +18,13 @@ fn collapsed_file_groups(paths: &[String]) -> Vec<(String, Vec<usize>)> {
 }
 
 impl Workbench {
-    /// The active project's device and window controls frame the capsules
-    /// supplied by the shell for all open projects.
+    /// The active device, its projects, and the window controls.
     pub(crate) fn render_top_bar(
         &self,
         window: &mut Window,
         projects: AnyElement,
+        system: Option<&crate::connection::DeviceSystem>,
+        hidden_attention: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let p = *Palette::get(cx);
@@ -52,7 +53,7 @@ impl Workbench {
                     }))
                     .pr(px(look::GAP_6))
                     .gap(px(look::GAP_6))
-                    .child(self.render_device_capsule(cx))
+                    .child(self.render_device_capsule(system, hidden_attention, cx))
                     .children(self.render_restricted_chip(cx))
                     .child(
                         div()
@@ -60,7 +61,7 @@ impl Workbench {
                             .min_w_0()
                             .flex()
                             .items_center()
-                            .justify_center()
+                            .justify_start()
                             .child(projects),
                     )
                     .child(

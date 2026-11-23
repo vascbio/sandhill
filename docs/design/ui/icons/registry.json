@@ -181,14 +181,25 @@
    "file": "system/device.mac.svg",
    "kind": "system",
    "group": "window",
-   "label": "This Mac",
+   "label": "macOS",
    "v31": [
     "i-monitor"
    ],
    "source": {
     "library": "lucide",
     "path": "icons/monitor.svg",
-    "note": "Generic desktop monitor represents This Mac without an Apple logo."
+    "note": "Monitor on a stand represents macOS without Apple's logo."
+   }
+  },
+  "device.linux": {
+   "file": "system/device.linux.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Linux",
+   "source": {
+    "library": "simple-icons",
+    "path": "icons/linux.svg",
+    "note": "Tux, the Linux mascot, in the surrounding text colour."
    }
   },
   "device.laptop": {
@@ -2455,6 +2466,14 @@
    "revision": "4a10a1bdb1cc799956c089fc897332511d80ad52",
    "license": "MIT",
    "licenseFile": "developer/LICENSE"
+  },
+  "simple-icons": {
+   "name": "Simple Icons",
+   "repository": "https://github.com/simple-icons/simple-icons",
+   "revision": "c01109118e134e061c9bdf2e1a7f814117f1f032",
+   "license": "CC0-1.0; Tux permission requires attribution",
+   "licenseFile": "simple-icons/LICENSE",
+   "noticeFile": "simple-icons/NOTICE.txt"
   },
   "brands": {
    "name": "Provider marks",

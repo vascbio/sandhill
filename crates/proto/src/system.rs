@@ -44,6 +44,12 @@ pub struct PingReply {
     pub home: String,
     #[serde(default)]
     pub hostname: String,
+    /// Rust's system kind (for example `linux` or `macos`).
+    #[serde(default)]
+    pub os: String,
+    /// The system's readable name and version. Empty from older daemons.
+    #[serde(default)]
+    pub os_name: String,
     /// Identifies the daemon's executable, so `attach --start` can replace
     /// a daemon an older app left running. Empty from older daemons.
     #[serde(default)]
@@ -62,6 +68,19 @@ pub struct PingReply {
     /// `ready`, `stopped` or `stopping`; empty from older daemons.
     #[serde(default)]
     pub lifecycle: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PingReply;
+
+    #[test]
+    fn old_ping_has_no_operating_system() {
+        let ping: PingReply =
+            serde_json::from_str(r#"{"protocol_version":1,"daemon_version":"old"}"#).unwrap();
+        assert!(ping.os.is_empty());
+        assert!(ping.os_name.is_empty());
+    }
 }
 
 /// The end of the daemon's log file.

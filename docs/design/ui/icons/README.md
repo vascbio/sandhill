@@ -1,6 +1,6 @@
 # Sandhill icons
 
-Sandhill's 180 shared interface, file, folder, language and integration icons
+Sandhill's 181 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
@@ -10,6 +10,8 @@ in two colours and four bioinformatics folders added on 2026-11-16), and three p
 Lucide's stroke style (Juanjose, 2026-11-14). Posit Assistant and Antigravity use Juanjose's supplied brand
 references, and Oh My Pi and pi their official MIT-licensed marks, instead of
 generic symbols. This replaces Atom Material completely.
+The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
+stand for macOS, without using Apple's logo.
 Sandhill's crane and macOS app icon remain separate in
 [`../brand/`](../brand/README.md). Code is in SF Mono and the interface in
 the system font (2026-11-18).
@@ -19,7 +21,7 @@ Open [`preview.html`](preview.html) for every icon in light and dark themes;
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 111 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 112 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders, each in its own colour | 14 |
 | `agents/` | Agent integrations | 8 |
@@ -41,7 +43,7 @@ package, icon font or network connection is needed to rebuild the assets.
   the light logo backing; `recolor` maps source paint colours to replacements
   in fill/stroke attributes and inline styles without changing vendor originals;
   `viewBox` crops an original with empty margins to its mark.
-- `vendor/`: 179 selected SVGs: pinned library originals, Sandhill's own
+- `vendor/`: 180 selected SVGs: pinned library originals, Sandhill's own
   drawings (`vendor/sandhill/`), the supplied Antigravity and Synthetic
   Sciences SVGs, a trace of the supplied Posit Assistant mark, and the
   official Oh My Pi and pi marks.
@@ -61,9 +63,10 @@ embedded asset set; only normalized output SVGs and the registry are embedded.
 
 - Original geometry is proportionally fitted into a 16px viewBox, including
   source files with negative viewBox origins.
-- Lucide supplies 108 of the 111 interface icons; Sandhill draws the pane
-  height controls (collapse to the title row, fill the column, restore the
-  split) in the same stroke style. They use `currentColor` and follow
+- Lucide supplies 108 of the 112 interface icons, and Simple Icons supplies
+  Tux. Sandhill draws the pane height controls (collapse to the title row,
+  fill the column, restore the split) in the same stroke style. They use
+  `currentColor` and follow
   the control's normal, hovered, selected and disabled text colours. The
   selected favourite star fills the same upstream star geometry via the
   source map's `filled` flag. No new interaction or animation is introduced.
@@ -152,6 +155,8 @@ acknowledgements are kept:
 - [`vendor/developer/LICENSE`](vendor/developer/LICENSE)
 - [`vendor/brands/oh-my-pi.LICENSE`](vendor/brands/oh-my-pi.LICENSE)
 - [`vendor/brands/pi.LICENSE`](vendor/brands/pi.LICENSE)
+- [`vendor/simple-icons/LICENSE`](vendor/simple-icons/LICENSE) and
+  [`vendor/simple-icons/NOTICE.txt`](vendor/simple-icons/NOTICE.txt)
 - [`vendor/NOTICE.txt`](vendor/NOTICE.txt)
 
 The Mac packaging workflow includes these notices in

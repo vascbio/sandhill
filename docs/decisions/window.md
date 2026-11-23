@@ -38,14 +38,22 @@ differs, this wins.
 - Title bar (Juanjose, 2026-11-06): one capsule per project, including multiple
   projects on the same device. The active capsule shows the project name,
   a divider and open file tabs; inactive ones show the name and file icons.
-  Each project name has a local-device or remote-server icon. File labels
-  are not repeated in the editor pane. The title bar starts after the Mac's
-  traffic lights with the active device's name and connection dot in a
-  capsule, then Restricted when shown and the project capsules in the
-  middle. The right end has the theme switch, Home, left panes, middle
-  column, AI pane, search and menu, without an enclosing capsule. Linux
-  keeps its window controls at the far right (Juanjose, 2026-11-23;
-  `docs/design/no-status-bar-plan.md`). Windows (Juanjose, 2026-11-12):
+  File labels are not repeated in the editor pane. The title bar starts
+  after the Mac's traffic lights with the current device's capsule, then
+  Restricted when shown, then the project capsules. The right end has the
+  theme switch, Home, left panes, middle column, AI pane, search and menu,
+  without an enclosing capsule. Linux keeps its window controls at the far
+  right (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`). One device
+  at a time (Juanjose, 2026-11-23; `docs/design/device-switch-plan.md`): the
+  current device is the active project's; only its projects' capsules
+  show, right after the device capsule, each with the project's chosen
+  icon or a folder. The device capsule has the system's logo (Tux for
+  Linux, a drawn Mac for macOS, never Apple's logo), name and connection
+  dot, and a dot when a project on another device needs attention. Its
+  menu lists the devices with open projects (how many, a dot for
+  attention), choosing one brings back its project used last, then Open on
+  Another Device… (Welcome's Devices), then the connection. Each daemon
+  reports its system. Windows (Juanjose, 2026-11-12):
   exactly one maximized main window holds the projects as capsules; Welcome
   is its own window, as wide as its sidebar and widest page (1036px; Juanjose,
   2026-11-13, after half the display left empty space beside the lists) and
@@ -193,7 +201,11 @@ differs, this wins.
   samples to keep (all at first) and picks the label that holds the groups
   (Juanjose, 2026-11-22: the sample titles without their number are a choice
   too; sex, age and IDs are never suggested; a control-like level is the
-  reference; the place starts in Documents). The sample table scrolls down
+  reference; the place starts in Documents), under What to compare as
+  "Compare:", with a sentence naming the groups, their sizes and the
+  reference; "Also use:" ticks more varying labels, each a further factor
+  after the compared one, none ticked at first (Juanjose, 2026-11-23,
+  `docs/design/geo-factors-plan.md`). The sample table scrolls down
   through the rows and sideways through every label, handing the wheel back
   to the page at its ends (Juanjose, 2026-11-23);
   samples are named by their GEO titles, with the GSM numbers and, when
