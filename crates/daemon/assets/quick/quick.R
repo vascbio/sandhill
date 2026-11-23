@@ -193,6 +193,37 @@ sandhill_quick <- local({
     list(table = describe_table(request$name, tab))
   }
 
+  load_geo_counts <- function(request) {
+    read_tsv <- function(file, classes = NA) {
+      table_input(file, function(input) {
+        utils::read.delim(input, check.names = FALSE, quote = "", comment.char = "",
+                          colClasses = classes, stringsAsFactors = FALSE)
+      })
+    }
+    tab <- read_tsv(request$file, c(GeneID = "character"))
+    facts <- list()
+    if (!is.null(request$annotation)) {
+      fields <- c("GeneID", "Symbol")
+      annotation <- table_input(request$annotation, function(input) {
+        header <- strsplit(readLines(input, n = 1L), "\t", fixed = TRUE)[[1L]]
+        if (!all(fields %in% header)) fail("The GEO gene annotation has no GeneID or Symbol column.")
+        setNames(ifelse(header %in% fields, "character", "NULL"), header)
+      })
+      genes <- read_tsv(request$annotation, annotation)
+      tab$gene_symbol <- genes$Symbol[match(tab$GeneID, genes$GeneID)]
+      facts <- list(column = "gene_symbol")
+    } else if (!is.null(request$fallback_organism)) {
+      org <- symbols_org(request$fallback_organism)
+      if (all(vapply(c("AnnotationDbi", org), requireNamespace, logical(1), quietly = TRUE))) {
+        assign(request$name, tab, envir = .GlobalEnv)
+        facts <- add_symbols(list(organism = request$fallback_organism, ids = "entrez",
+                                  table = request$name, column = "GeneID", output = "gene_symbol"))$facts
+        tab <- get_table(request$name)
+      }
+    }
+    list(table = describe_table(request$name, tab), facts = facts)
+  }
+
   get_table <- function(name) {
     tab <- get0(name, envir = .GlobalEnv, inherits = FALSE)
     if (!is.data.frame(tab)) fail(paste0("Could not find the table '", name, "'."))
@@ -244,11 +275,15 @@ sandhill_quick <- local({
     unname(first[ids])
   }
 
+  symbols_org <- function(organism) {
+    switch(organism, human = "org.Hs.eg.db", mouse = "org.Mm.eg.db",
+           fail("Gene symbols are available for human and mouse."))
+  }
+
   # Adds the gene symbols for an Ensembl or Entrez ID column, from the
   # organism's Bioconductor package, as a column beside it.
   add_symbols <- function(request) {
-    org <- switch(request$organism, human = "org.Hs.eg.db", mouse = "org.Mm.eg.db",
-                  fail("Gene symbols are available for human and mouse."))
+    org <- symbols_org(request$organism)
     need_packages(c("AnnotationDbi", org))
     keytype <- switch(request$ids, ensembl = "ENSEMBL", entrez = "ENTREZID",
                       fail("Gene symbols come from Ensembl or Entrez IDs."))
@@ -276,7 +311,7 @@ sandhill_quick <- local({
     at <- match(request$column, others)
     tab <- tab[, append(others, out, after = if (is.na(at)) length(others) else at), drop = FALSE]
     assign(request$table, tab, envir = .GlobalEnv)
-    list(facts = list(column = out, total = length(ids), mapped = mapped,
+    list(facts = list(column = out, package = org, total = length(ids), mapped = mapped,
                       several = sum(lengths(found[names(found) %in% ids]) > 1L)))
   }
 
@@ -3374,6 +3409,7 @@ sandhill_quick <- local({
       return(list(sheets = I(sheets)))
     }
     if (request$action == "load") return(load_table(request))
+    if (request$action == "load_geo_counts") return(load_geo_counts(request))
     if (request$action == "combine_counts") return(combine_counts(request))
     if (request$action == "symbols") return(add_symbols(request))
     if (request$action == "factors") return(sample_factors(request))

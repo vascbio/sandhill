@@ -182,6 +182,7 @@ impl Matrix {
             file: format!("data/{sample}/{basename}"),
             sha256: matrix_sha256(&dest, self.files)?,
             source: source.to_string_lossy().into_owned(),
+            downloaded: None,
             sample: Some(sample),
         })
     }

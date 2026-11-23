@@ -12,6 +12,7 @@ use sandhill_proto::{
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
+use crate::quick::geo;
 use crate::quick::{archive, folder, guided, install, own, python, record, run, setup};
 use crate::quick::{env_actions, env_updates, environments, package_search};
 use crate::terminal::Launch;
@@ -752,8 +753,17 @@ impl Daemon {
         {
             result.facts["gmt"] = Value::String(gmt.clone());
         }
+        let symbol_package = match step {
+            QuickRequest::LoadGeoCounts { .. } | QuickRequest::Symbols { .. } => {
+                result.facts["package"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        };
         blocking(move || {
             run::record_step(&root, &step)?;
+            if let Some(package) = symbol_package {
+                guided::record_geo_symbol_package(&root, &step, &package)?;
+            }
             folder::mirror(&root)
         })
         .await?;
@@ -773,6 +783,32 @@ impl Daemon {
         let journal = self.journal.clone();
         let made = blocking(move || {
             let made = guided::create(kind, &parent, &name, &inputs, sheet.as_deref())?;
+            projects::trust::trust(&journal, &made.to_string_lossy())?;
+            Ok(made)
+        })
+        .await?;
+        Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    pub(super) async fn geo_lookup(&self, query: String) -> Result<Value> {
+        Ok(serde_json::to_value(
+            blocking(move || geo::lookup(&query)).await?,
+        )?)
+    }
+
+    pub(super) async fn guided_create_geo(
+        &self,
+        accession: String,
+        parent: String,
+        name: String,
+        samples: Vec<String>,
+        group: Option<String>,
+        task: String,
+    ) -> Result<Value> {
+        let task = geo::Task::start(task)?;
+        let journal = self.journal.clone();
+        let made = blocking(move || {
+            let made = geo::create(&accession, &parent, &name, samples, group.as_deref(), &task)?;
             projects::trust::trust(&journal, &made.to_string_lossy())?;
             Ok(made)
         })

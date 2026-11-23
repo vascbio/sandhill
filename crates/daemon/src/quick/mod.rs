@@ -9,6 +9,7 @@ mod env_check;
 pub(crate) mod env_updates;
 pub(crate) mod environments;
 pub mod folder;
+pub(crate) mod geo;
 pub mod guided;
 pub mod install;
 pub mod install_failure;

@@ -11,6 +11,8 @@ use super::quick_tools::page_title;
 use super::*;
 use crate::welcome::folder_dialog::{choose_local_path, choose_local_paths};
 
+mod geo;
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Stage {
     /// What do you have?
@@ -22,6 +24,9 @@ pub(crate) enum Stage {
     Files,
     /// The analysis's name and the folder it goes in.
     Place,
+    GeoLookup,
+    GeoSamples,
+    GeoPlace,
 }
 
 pub(crate) struct AnalysisSetup {
@@ -36,6 +41,7 @@ pub(crate) struct AnalysisSetup {
     pub name: Entity<InputState>,
     pub creating: bool,
     pub problem: Option<String>,
+    geo: geo::GeoSetup,
 }
 
 impl AnalysisSetup {
@@ -51,6 +57,7 @@ impl AnalysisSetup {
             name: cx.new(|cx| InputState::new(window, cx).placeholder("Treated vs control")),
             creating: false,
             problem: None,
+            geo: geo::GeoSetup::new(window, cx),
         }
     }
 
@@ -136,9 +143,16 @@ fn sample_folder(path: &std::path::Path) -> &std::path::Path {
 
 impl AppWindow {
     /// Start → Start an Analysis.
-    pub(super) fn analysis_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn analysis_page(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = welcome_palette(cx);
-        let not_ready = self.quick_not_ready(cx);
+        let geo = matches!(
+            self.start.analysis.stage,
+            Stage::GeoLookup | Stage::GeoSamples | Stage::GeoPlace
+        );
+        let not_ready = (!geo || self.start.analysis.geo.is_local()) && self.quick_not_ready(cx);
+        if self.start.analysis.stage == Stage::GeoSamples {
+            self.start.analysis.geo.measure_table(window);
+        }
         let setup = &self.start.analysis;
         let mut page = v_flex()
             .w_full()
@@ -201,6 +215,15 @@ impl AppWindow {
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.show_start(StartMode::Picking(LOCAL.into()), window, cx)
                     })),
+                )
+                .child(
+                    choice(
+                        "analysis-geo",
+                        "A study in GEO",
+                        "Enter its GSE number and Sandhill downloads its counts and sets up the analysis.",
+                        &p,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.analysis_start_geo(window, cx))),
                 ),
             Stage::Kind => page
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("What did you sequence?"))
@@ -359,6 +382,9 @@ impl AppWindow {
                                 .on_click(cx.listener(|this, _, _, cx| this.analysis_create(cx))),
                         ),
                 ),
+            Stage::GeoLookup => page.child(self.geo_lookup_page(&p, cx)),
+            Stage::GeoSamples => page.child(self.geo_samples_page(&p, cx)),
+            Stage::GeoPlace => page.child(self.geo_place_page(&p, cx)),
         };
         page.children(
             self.start

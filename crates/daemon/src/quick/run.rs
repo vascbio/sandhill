@@ -145,6 +145,31 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 name: name.clone(),
             }
         }
+        QuickRequest::LoadGeoCounts {
+            file,
+            annotation,
+            name,
+            fallback_organism,
+        } => {
+            if !r_name(name) {
+                bail!("{name} can't be an R variable's name");
+            }
+            if let Some(organism) = fallback_organism
+                && sandhill_proto::symbols_package(organism).is_none()
+            {
+                bail!("Gene symbols are available for human and mouse.");
+            }
+            let annotation = annotation
+                .as_deref()
+                .map(|file| sc_path(sc_read_at(folder, &inside(folder, file)?)?))
+                .transpose()?;
+            QuickRequest::LoadGeoCounts {
+                file: full(file)?,
+                annotation,
+                name: name.clone(),
+                fallback_organism: fallback_organism.clone(),
+            }
+        }
         QuickRequest::CombineCounts { files, file, name } => {
             if !r_name(name) || files.len() < 2 {
                 bail!("Choose at least two samples and a name for the combined table.");
@@ -656,6 +681,14 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             .try_for_each(|sample| relative(&mut sample.path))
     };
     match &mut request {
+        QuickRequest::LoadGeoCounts {
+            file, annotation, ..
+        } => {
+            relative(file)?;
+            if let Some(annotation) = annotation {
+                relative(annotation)?;
+            }
+        }
         QuickRequest::ScRead { samples } => relative_samples(samples)?,
         QuickRequest::ScQuality {
             samples, output, ..
@@ -1027,6 +1060,25 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             let raw: RawTable = serde_json::from_value(reply["table"].clone())
                 .context("the template's table can't be read")?;
             result.table = Some(raw.recognized(file.clone(), sheet.clone()));
+        }
+        QuickRequest::LoadGeoCounts { file, .. } => {
+            let raw: RawTable = serde_json::from_value(reply["table"].clone())
+                .context("the GEO counts table can't be read")?;
+            let mut table = raw.recognized(file.clone(), None);
+            let recognition = &mut table.recognition;
+            recognition.kind = QuickTableKind::Counts;
+            recognition.gene = Some("GeneID".into());
+            recognition.gene_ids = Some(GeneIds::Entrez);
+            recognition.samples = table
+                .columns
+                .iter()
+                .filter(|c| c.name != "GeneID" && c.name != sandhill_proto::GEO_SYMBOL_COLUMN)
+                .map(|c| c.name.clone())
+                .collect();
+            recognition.values = Some(sandhill_proto::QuickValues::Counts);
+            recognition.groups.clear();
+            recognition.question = None;
+            result.table = Some(table);
         }
         QuickRequest::CombineCounts { file, .. } => {
             let raw: RawTable = serde_json::from_value(reply["table"].clone())

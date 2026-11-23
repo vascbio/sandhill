@@ -8,20 +8,77 @@
 
 use gpui_kit::*;
 use sandhill_proto::{
-    Call, GUIDED_RECORD, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable,
-    QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest, QuickResult,
-    QuickTableKind, QuickValues,
+    Call, GEO_SYMBOL_COLUMN, GUIDED_RECORD, GuidedAnalysis, GuidedCheck, GuidedInputRole,
+    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known,
+    QuickCardTable, QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest,
+    QuickResult, QuickTableKind, QuickValues,
 };
 
 use super::links;
 use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
-use super::{add_differential_table, factors, merge, settings, symbols_request, usable};
+use super::{add_differential_table, factors, merge, replay_symbols_request, settings, usable};
 use crate::workbench::Workbench;
 
 /// Whether the project on this Mac carries a guided analysis.
 pub(crate) fn has_record(project: &str) -> bool {
     std::path::Path::new(project).join(GUIDED_RECORD).is_file()
+}
+
+/// The downloaded GEO counts and, when available, their annotation.
+pub(super) fn geo_counts(analysis: &GuidedAnalysis) -> Option<(&str, Option<&str>)> {
+    let counts = analysis
+        .inputs
+        .iter()
+        .find(|i| i.role == GuidedInputRole::Counts && i.downloaded.is_some())?;
+    let annotation = analysis
+        .inputs
+        .iter()
+        .find(|i| i.role == GuidedInputRole::GeneAnnotation)
+        .map(|i| i.file.as_str());
+    Some((&counts.file, annotation))
+}
+
+pub(super) fn load_geo_counts_request(
+    file: String,
+    name: String,
+    annotation: Option<&str>,
+    first_load_organism: Option<&str>,
+) -> QuickRequest {
+    let fallback_organism = first_load_organism
+        .filter(|o| annotation.is_none() && sandhill_proto::symbols_package(o).is_some());
+    QuickRequest::LoadGeoCounts {
+        file,
+        annotation: annotation.map(str::to_owned),
+        name,
+        fallback_organism: fallback_organism.map(str::to_owned),
+    }
+}
+
+fn counts_requests(
+    table: &QuickCardTable,
+    analysis: &GuidedAnalysis,
+    organism: Option<&str>,
+) -> Vec<QuickRequest> {
+    let geo = geo_counts(analysis).filter(|(file, _)| *file == table.file);
+    let load = match geo {
+        Some((_, annotation)) => {
+            load_geo_counts_request(table.file.clone(), table.name.clone(), annotation, None)
+        }
+        None => QuickRequest::Load {
+            file: table.file.clone(),
+            sheet: table.sheet.clone(),
+            name: table.name.clone(),
+        },
+    };
+    let symbols = replay_symbols_request(
+        table,
+        organism,
+        geo.and(analysis.geo_symbol_package.as_deref()),
+        |label| {
+            geo.is_some_and(|(_, annotation)| annotation.is_some() && label == GEO_SYMBOL_COLUMN)
+        },
+    );
+    std::iter::once(load).chain(symbols).collect()
 }
 
 pub(crate) fn step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<&GuidedStep> {
@@ -490,6 +547,7 @@ fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
         QuickRequest::Load { file, .. } | QuickRequest::Sheets { file } => {
             analysis.inputs.iter().any(|input| input.file == *file)
         }
+        QuickRequest::LoadGeoCounts { .. } => true,
         QuickRequest::ScRead { .. } | QuickRequest::ScQuality { .. } => true,
         _ => false,
     }
@@ -688,19 +746,14 @@ impl Workbench {
     }
 
     /// Loads the count table again from `data/`, so a step never works on
-    /// what the Console changed, and adds its gene symbols again when the
-    /// user added them.
+    /// what the Console changed, and restores the labels saved on the card.
     fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
         let table = self.guided_counts()?.clone();
-        let organism = self.quick.as_ref().and_then(|q| usable(&q.card.organism));
-        let symbols = usable(&table.labels)
-            .and_then(|column| symbols_request(&table, organism.as_deref(), Some(column)));
-        let load = QuickRequest::Load {
-            file: table.file.clone(),
-            sheet: table.sheet.clone(),
-            name: table.name.clone(),
-        };
-        Some((std::iter::once(load).chain(symbols).collect(), table))
+        let quick = self.quick.as_ref()?;
+        let analysis = quick.analysis.as_ref()?;
+        let organism = quick.card.organism.as_ref().and_then(Known::usable);
+        let requests = counts_requests(&table, analysis, organism.map(String::as_str));
+        Some((requests, table))
     }
 
     /// Replay one quality plot without changing the recorded result.
@@ -1341,14 +1394,15 @@ mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
     use super::super::differential::DeForm;
     use super::{
-        comparisons_text, cutoffs_text, open_step, outdate_after, put_plots, reads_input, recut,
-        sample_checks, step, step_mut, step_summary,
+        comparisons_text, counts_requests, cutoffs_text, load_geo_counts_request, open_step,
+        outdate_after, put_plots, reads_input, recut, sample_checks, step, step_mut, step_summary,
     };
     use sandhill_proto::{
-        GeneIds, GuidedAnalysis, GuidedCheck, GuidedInput, GuidedInputRole, GuidedKind,
-        GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable,
-        QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
-        QuickPlot, QuickRequest, QuickSettings, QuickTableKind, QuickValues,
+        GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedCheck, GuidedDownload, GuidedInput,
+        GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, Known,
+        QuickCard, QuickCardTable, QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod,
+        QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickSettings, QuickTableKind,
+        QuickValues,
     };
 
     #[test]
@@ -1522,6 +1576,7 @@ mod tests {
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
             inputs: Vec::new(),
+            geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
                 .iter()
@@ -1633,6 +1688,7 @@ mod tests {
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
             inputs: Vec::new(),
+            geo_symbol_package: None,
             steps: GuidedKind::BulkRnaseq
                 .steps()
                 .iter()
@@ -1666,6 +1722,7 @@ mod tests {
             role: GuidedInputRole::Counts,
             sha256: String::new(),
             source: "/raw/counts.csv".into(),
+            downloaded: None,
             sample: None,
         });
         let load = |file: &str| QuickRequest::Load {
@@ -1687,6 +1744,91 @@ mod tests {
                 input: "results/sc_clustered.rds".into(),
                 table: "markers".into(),
             },
+        ));
+    }
+
+    #[test]
+    fn first_geo_load_prefers_annotation_to_opportunistic_symbols() {
+        let load = |annotation| {
+            load_geo_counts_request(
+                "counts.tsv.gz".into(),
+                "counts".into(),
+                annotation,
+                Some("mouse"),
+            )
+        };
+        assert!(matches!(
+            load(None),
+            QuickRequest::LoadGeoCounts { annotation: None, fallback_organism: Some(organism), .. }
+                if organism == "mouse"
+        ));
+        assert!(matches!(
+            load(Some("annotation.tsv.gz")),
+            QuickRequest::LoadGeoCounts { annotation: Some(file), fallback_organism: None, .. }
+                if file == "annotation.tsv.gz"
+        ));
+    }
+
+    #[test]
+    fn geo_replay_loads_annotations_and_rebuilds_only_selected_package_labels() {
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("GeneID".into()));
+        table.gene_ids = Some(Known::found(GeneIds::Entrez));
+        let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
+        analysis.geo_symbol_package = Some("org.Mm.eg.db".into());
+        analysis.inputs.push(GuidedInput {
+            file: table.file.clone(),
+            role: GuidedInputRole::Counts,
+            sha256: String::new(),
+            source: "https://example.com/counts.tsv.gz".into(),
+            downloaded: Some(GuidedDownload {
+                accession: "GSE1".into(),
+                genome: "GRCm39".into(),
+                date: "2026-11-22".into(),
+                sha256: String::new(),
+            }),
+            sample: None,
+        });
+        let requests = |table: &QuickCardTable, analysis: &GuidedAnalysis| {
+            counts_requests(table, analysis, Some("human"))
+        };
+        assert!(matches!(
+            requests(&table, &analysis).as_slice(),
+            [QuickRequest::LoadGeoCounts {
+                annotation: None,
+                fallback_organism: None,
+                ..
+            }]
+        ));
+        table.labels = Some(Known::found(GEO_SYMBOL_COLUMN.into()));
+        assert!(matches!(
+            requests(&table, &analysis).as_slice(),
+            [
+                QuickRequest::LoadGeoCounts { annotation: None, fallback_organism: None, .. },
+                QuickRequest::Symbols { ids: GeneIds::Entrez, organism, output: Some(column), .. },
+            ] if organism == "mouse" && column == GEO_SYMBOL_COLUMN
+        ));
+
+        analysis.inputs.push(GuidedInput {
+            file: "data/annotation.tsv.gz".into(),
+            role: GuidedInputRole::GeneAnnotation,
+            sha256: String::new(),
+            source: "https://example.com/annotation.tsv.gz".into(),
+            downloaded: analysis.inputs[0].downloaded.clone(),
+            sample: None,
+        });
+        assert!(matches!(
+            requests(&table, &analysis).as_slice(),
+            [QuickRequest::LoadGeoCounts { annotation: Some(file), fallback_organism: None, .. }]
+                if file == "data/annotation.tsv.gz"
+        ));
+        table.labels = Some(Known::told("symbol".into()));
+        assert!(matches!(
+            requests(&table, &analysis).as_slice(),
+            [
+                QuickRequest::LoadGeoCounts { annotation: Some(_), fallback_organism: None, .. },
+                QuickRequest::Symbols { output: Some(column), .. },
+            ] if column == "symbol"
         ));
     }
 

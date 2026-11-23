@@ -1,0 +1,10 @@
+^SERIES = GSE262128
+!Series_title = Bulk RNA-seq of mouse bone marrow derived macrophages co-cultured with platelets
+!Series_geo_accession = GSE262128
+!Series_summary = We performed bulk RNA-seq gene expression analysis of macrophages co-cultured with resting or activated platelets
+!Series_overall_design = Macrophages were generated from mouse bone marrow cells and treated with vehicle (PBS), thrombin alone, resting mouse platelets, or thrombin activated mouse platelets for 4 hours. RNA was extracted from the macrophages and gene expression analyzed by bulk RNA-seq.
+!Series_type = Expression profiling by high throughput sequencing
+!Series_platform_id = GPL30172
+!Series_platform_taxid = 10090
+!Series_sample_taxid = 10090
+!Series_relation = BioProject: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA1090441

@@ -23,6 +23,10 @@ pub struct GuidedAnalysis {
     pub name: String,
     /// The inputs in `data/`.
     pub inputs: Vec<GuidedInput>,
+    /// The Bioconductor package that supplied symbols for downloaded GEO
+    /// counts, if used. A downloaded GEO annotation is recorded in `inputs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geo_symbol_package: Option<String>,
     /// Every step of the kind, in order.
     pub steps: Vec<GuidedStep>,
     /// The report Sandhill last wrote (`report.qmd`, else `report-N.qmd`)
@@ -92,7 +96,7 @@ impl GuidedKind {
     }
 }
 
-/// An input linked into `data/` when the analysis was made (copied in older analyses).
+/// An input in `data/`: linked when supplied locally, or a regular file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuidedInput {
     pub role: GuidedInputRole,
@@ -105,10 +109,21 @@ pub struct GuidedInput {
     pub sha256: String,
     /// The original source when the analysis was made.
     pub source: String,
+    /// GEO's download date and checksum before any local filtering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub downloaded: Option<GuidedDownload>,
     /// [`GuidedInputRole::CellRanger`]: the sample's name, from the folder
     /// Cell Ranger wrote (the one holding `outs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sample: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedDownload {
+    pub accession: String,
+    pub genome: String,
+    pub date: String,
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -116,6 +131,8 @@ pub struct GuidedInput {
 pub enum GuidedInputRole {
     Counts,
     SampleSheet,
+    SeriesMatrix,
+    GeneAnnotation,
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
@@ -147,6 +164,12 @@ impl GuidedMissingInput {
         match self.role {
             GuidedInputRole::Counts => format!("The count table isn't at {source} any more."),
             GuidedInputRole::SampleSheet => format!("The sample sheet isn't at {source} any more."),
+            GuidedInputRole::SeriesMatrix => {
+                format!("The series matrix isn't at {source} any more.")
+            }
+            GuidedInputRole::GeneAnnotation => {
+                format!("The gene annotation isn't at {source} any more.")
+            }
             GuidedInputRole::CellRanger => match &self.sample {
                 Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
                 None => format!("The Cell Ranger matrix isn't at {source} any more."),

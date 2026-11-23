@@ -951,6 +951,7 @@ mod tests {
                     Some("pbmc2"),
                 ),
             ],
+            geo_symbol_package: None,
             steps: GuidedKind::SingleCell
                 .steps()
                 .iter()
@@ -968,6 +969,7 @@ mod tests {
             file: file.into(),
             sample: sample.map(str::to_owned),
             source: "/original".into(),
+            downloaded: None,
             sha256: String::new(),
         }
     }

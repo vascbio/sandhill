@@ -12,12 +12,13 @@ single-cell later, with its own plan.
 
 ## What GEO offers
 
-- **Ready counts made by GEO.** For many human and mouse bulk RNA-seq
-  studies, GEO runs every study's raw reads through one pipeline and
-  offers one table of raw counts per study, genes by samples, with NCBI
-  gene IDs, plus a gene annotation file with symbols
-  ([NCBI-generated RNA-seq count data](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html),
-  marked beta by NCBI). Columns are GEO sample numbers (GSM...).
+- **Ready counts made by GEO.** [NCBI's documentation](https://www.ncbi.nlm.nih.gov/geo/info/rnaseqcounts.html)
+  says, “Counts have been generated for all historical human RNA-seq runs
+  submitted to GEO.” The service is marked beta. It offers a raw count table
+  per study, with NCBI gene IDs in rows and GEO sample numbers (GSMs) in
+  columns, and a genome-specific annotation with symbols. Sandhill can also
+  read a mouse count table if GEO advertises ready counts for it; NCBI does
+  not currently document generated mouse counts.
 - **Sample information.** Each study's series matrix file lists every
   sample's number, title and labels ("tissue: brain", "treatment: GBM").
 - **The authors' own files** (supplementary files): any format, often
@@ -56,8 +57,8 @@ the first words of its title; Change… picks the folder.
   samples kept;
 - `data/<GSE>_samples.tsv`: the samples sheet Sandhill writes (sample
   title, GSM number, the chosen labels);
-- `data/<GSE>_series_matrix.txt.gz` and GEO's gene annotation file, kept
-  as they were downloaded, so where the numbers came from stays visible.
+- `data/<GSE>_series_matrix.txt.gz` and, when available, GEO's gene
+  annotation file, kept as downloaded so the sources stay visible.
 
 These are downloads, so they are files in `data/`, not links. Then the
 Guide opens on Your samples as for any bulk analysis, with the groups
@@ -67,13 +68,17 @@ filled in from the chosen label.
 and safe for R), with the GSM numbers kept as a column of the samples
 sheet.
 
-**Gene symbols** come from GEO's annotation file for the same genome, so
-results show symbols without Add Gene Symbols.
+**Gene symbols** come from GEO's annotation for the same genome when
+available. Otherwise the analysis still opens. On the first load, Sandhill
+uses the installed Bioconductor organism package (`org.Hs.eg.db` for human
+or `org.Mm.eg.db` for mouse) to map NCBI gene IDs when possible. If that
+package is not installed, the Guide keeps its Add Gene Symbols action.
 
 **The record and the report** remember the source: the GEO number, the
 download date, the files' addresses and checksums, and the counts'
 genome. The report's Methods say "Raw counts were downloaded from NCBI
-GEO (GSE..., NCBI-generated RNA-seq counts, GRCh38.p13) on <date>."
+GEO (GSE..., NCBI-generated RNA-seq counts, GRCh38.p13) on <date>." It also
+names GEO's annotation or the Bioconductor package that supplied the symbols.
 
 **On a server**, the server downloads, so the data never passes through
 the Mac.
@@ -114,6 +119,12 @@ the Mac.
   inputs; the report's Methods line.
 - Docs: the decision in `docs/decisions/window.md` (Start an Analysis),
   and this plan.
+
+### GEO addresses
+
+The daemon uses GEO's [quick SOFT accession record](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE159851&targ=self&form=text&view=quick) for the title, summary and SuperSeries relations. It reads the sample metadata from the Series Matrix on GEO's HTTPS FTP mirror. The [study download listing](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE159851) must advertise an NCBI raw counts link (`type=rnaseq_counts`, `<GSE>_raw_counts_<genome>_NCBI.tsv.gz`). The counts header determines which GSMs can be chosen; the Series Matrix can contain more.
+
+The counts link redirects to `ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/<GSE bucket>/`. A listed annotation for the same genome is fetched from `/geo/rnaseq_counts/annot/` on that mirror when available, else from GEO's annotation endpoint. If GEO doesn't serve the annotation or sends an HTML browser challenge, Sandhill still creates the analysis from the ready counts. A dropped transfer remains a download error.
 
 ## Checks
 

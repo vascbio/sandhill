@@ -169,7 +169,8 @@ differs, this wins.
   FASTQ). A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; bulk RNA-seq only for now) is looked up
   by its GSE number and set up only from GEO's own ready counts (NCBI-
-  generated, human and mouse); a study without them is named as such with
+  generated, which NCBI makes for human studies; gene symbols from GEO's
+  annotation, else org.Hs.eg.db or org.Mm.eg.db); a study without them is named as such with
   its GEO page, never guessed from the authors' files. The user ticks the
   samples to keep (all at first) and picks the label that holds the groups;
   samples are named by their GEO titles, with the GSM numbers in the

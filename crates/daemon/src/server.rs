@@ -416,6 +416,20 @@ impl Daemon {
                 self.guided_create(kind, parent, name, inputs, sheet)
                     .await?
             }
+            Call::GeoLookup { query } => self.geo_lookup(query).await?,
+            Call::GuidedCreateGeo {
+                accession,
+                parent,
+                name,
+                samples,
+                group,
+                task,
+            } => {
+                self.guided_create_geo(accession, parent, name, samples, group, task)
+                    .await?
+            }
+            Call::GeoProgress { task } => serde_json::to_value(crate::quick::geo::progress(&task))?,
+            Call::CancelGeo { task } => serde_json::to_value(crate::quick::geo::cancel(&task))?,
             Call::GuidedRead { project } => self.guided_read(project).await?,
             Call::GuidedInputs { project } => self.guided_inputs(project).await?,
             Call::GuidedLocate {

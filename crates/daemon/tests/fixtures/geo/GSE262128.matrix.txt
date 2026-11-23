@@ -1,0 +1,13 @@
+!Series_title	"Bulk RNA-seq of mouse bone marrow derived macrophages co-cultured with platelets"
+!Series_geo_accession	"GSE262128"
+!Series_summary	"We performed bulk RNA-seq gene expression analysis of macrophages co-cultured with resting or activated platelets"
+!Series_overall_design	"Macrophages were generated from mouse bone marrow cells and treated with vehicle (PBS), thrombin alone, resting mouse platelets, or thrombin activated mouse platelets for 4 hours. RNA was extracted from the macrophages and gene expression analyzed by bulk RNA-seq."
+!Sample_title	"BMDM treated with vehicle 1"	"BMDM treated with vehicle 2"	"BMDM treated with vehicle 3"	"BMDM treated with vehicle 4"	"BMDM treated with resting platelets 1"	"BMDM treated with resting platelets 2"	"BMDM treated with resting platelets 3"	"BMDM treated with resting platelets 4"
+!Sample_geo_accession	"GSM8157994"	"GSM8157995"	"GSM8157996"	"GSM8157997"	"GSM8157998"	"GSM8157999"	"GSM8158000"	"GSM8158001"
+!Sample_organism_ch1	"Mus musculus"	"Mus musculus"	"Mus musculus"	"Mus musculus"	"Mus musculus"	"Mus musculus"	"Mus musculus"	"Mus musculus"
+!Sample_characteristics_ch1	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"	"cell type: bone marrow derived macrophage"
+!Sample_characteristics_ch1	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"	"genotype: C57BL6/J"
+!Sample_characteristics_ch1	"treatment: Vehicle (PBS)"	"treatment: Vehicle (PBS)"	"treatment: Vehicle (PBS)"	"treatment: Vehicle (PBS)"	"treatment: Resting platelets"	"treatment: Resting platelets"	"treatment: Resting platelets"	"treatment: Resting platelets"
+!series_matrix_table_begin
+"ID_REF"	"GSM8157994"	"GSM8157995"	"GSM8157996"	"GSM8157997"	"GSM8157998"	"GSM8157999"	"GSM8158000"	"GSM8158001"
+!series_matrix_table_end

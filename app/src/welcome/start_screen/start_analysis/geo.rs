@@ -1,0 +1,955 @@
+//! Set up a bulk RNA-seq analysis from GEO's ready counts on the chosen device.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use sandhill_proto::client::ClientError;
+use sandhill_proto::{CANCELLED_ERROR, GeoAvailability, GeoProgress, GeoStage, GeoStudy};
+
+use super::*;
+use crate::panes::machine::format_bytes;
+
+const POLL: Duration = Duration::from_millis(250);
+const VISIBLE_SAMPLE_ROWS: usize = 8;
+
+pub(super) struct GeoSetup {
+    host: String,
+    query: Entity<InputState>,
+    looking_up: bool,
+    lookup: Option<(String, Result<GeoStudy, String>)>,
+    kept: Vec<bool>,
+    group: Option<String>,
+    name: Entity<InputState>,
+    parent: Option<String>,
+    widths: Vec<f32>,
+    width_size: f32,
+    sample_scroll: ScrollHandle,
+    job: Option<Job>,
+    cancelled: bool,
+    _subscriptions: [Subscription; 2],
+}
+
+struct Job {
+    id: String,
+    daemon: Rc<Daemon>,
+    progress: Option<GeoProgress>,
+    cancelling: bool,
+}
+
+impl GeoSetup {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<AppWindow>) -> Self {
+        let query =
+            cx.new(|cx| InputState::new(window, cx).placeholder("GSE159851 or a GEO page address"));
+        let name = cx.new(|cx| InputState::new(window, cx));
+        let subscriptions = [
+            cx.subscribe_in(&query, window, |this, _, event, window, cx| {
+                if this.start.page == Page::Analysis
+                    && this.start.analysis.stage == Stage::GeoLookup
+                {
+                    match event {
+                        InputEvent::PressEnter { .. } => this.geo_lookup(None, window, cx),
+                        InputEvent::Change => cx.notify(),
+                        InputEvent::Focus | InputEvent::Blur => {}
+                    }
+                }
+            }),
+            cx.subscribe(&name, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        ];
+        Self {
+            host: LOCAL.into(),
+            query,
+            looking_up: false,
+            lookup: None,
+            kept: Vec::new(),
+            group: None,
+            name,
+            parent: None,
+            widths: Vec::new(),
+            width_size: 0.,
+            sample_scroll: ScrollHandle::new(),
+            job: None,
+            cancelled: false,
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub(super) fn is_local(&self) -> bool {
+        self.host == LOCAL
+    }
+
+    fn set_host(&mut self, host: String) {
+        if self.host != host && !self.looking_up && self.job.is_none() {
+            self.host = host;
+            self.lookup = None;
+            self.parent = None;
+        }
+    }
+
+    fn study(&self) -> Option<&GeoStudy> {
+        self.lookup.as_ref()?.1.as_ref().ok()
+    }
+
+    fn ready(&self) -> Option<&GeoStudy> {
+        self.study()
+            .filter(|study| matches!(study.availability, GeoAvailability::Ready { .. }))
+    }
+
+    fn current_lookup(&self, cx: &App) -> Option<&Result<GeoStudy, String>> {
+        let (submitted, answer) = self.lookup.as_ref()?;
+        let query = self.query.read(cx).value();
+        (!self.looking_up && query.trim() == submitted.as_str()).then_some(answer)
+    }
+
+    fn n_kept(&self) -> usize {
+        self.kept.iter().filter(|&&kept| kept).count()
+    }
+
+    pub(super) fn measure_table(&mut self, window: &Window) {
+        let size = look::small();
+        if self.width_size == size && !self.widths.is_empty() {
+            return;
+        }
+        let Some(study) = self.ready() else {
+            return;
+        };
+        let regular = window.text_style();
+        let mut bold = regular.clone();
+        bold.font_weight = FontWeight::SEMIBOLD;
+        let padded_width = |text: &str, header: bool| {
+            let style = if header { &bold } else { &regular };
+            text.lines()
+                .map(|line| {
+                    f32::from(
+                        window
+                            .text_system()
+                            .layout_line(line, px(size), &[style.to_run(line.len())], None)
+                            .width,
+                    )
+                })
+                .fold(0., f32::max)
+                .ceil()
+                + 2. * look::GAP_8
+        };
+        let measure = &padded_width;
+        self.widths = std::iter::once(padded_width("Keep", true))
+            .chain([
+                column_width(
+                    "Title",
+                    study.samples.iter().map(|s| s.title.as_str()),
+                    measure,
+                ),
+                column_width("GSM", study.samples.iter().map(|s| s.gsm.as_str()), measure),
+            ])
+            .chain(study.labels.iter().map(|label| {
+                column_width(
+                    label,
+                    study
+                        .samples
+                        .iter()
+                        .filter_map(|s| s.characteristics.get(label).map(String::as_str)),
+                    measure,
+                )
+            }))
+            .collect();
+        self.width_size = size;
+    }
+}
+
+fn column_width<'a>(
+    label: &str,
+    cells: impl Iterator<Item = &'a str>,
+    measure: &impl Fn(&str, bool) -> f32,
+) -> f32 {
+    cells.fold(measure(label, true), |width, text| {
+        width.max(measure(text, false))
+    })
+}
+
+fn geo_error(err: anyhow::Error) -> String {
+    match err.downcast::<ClientError>() {
+        Ok(ClientError::Remote(message)) => message,
+        Ok(err) => err.to_string(),
+        Err(err) => format!("{err:#}"),
+    }
+}
+
+fn section(title: &'static str) -> Div {
+    div().font_weight(FontWeight::SEMIBOLD).child(title)
+}
+
+fn excerpt(summary: &str) -> String {
+    let mut words = summary.split_whitespace();
+    let mut text = words.by_ref().take(72).collect::<Vec<_>>().join(" ");
+    if words.next().is_some() {
+        text.push('…');
+    }
+    text
+}
+
+fn study_name(study: &GeoStudy) -> String {
+    let title = study
+        .title
+        .split_whitespace()
+        .take(6)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(['/', ':', '\0'], " ");
+    let title = title.trim();
+    if title.is_empty() {
+        study.accession.clone()
+    } else {
+        format!("{} {title}", study.accession)
+    }
+}
+
+fn sample_cell(width: f32) -> Div {
+    div()
+        .w(px(width))
+        .flex_none()
+        .px(px(look::GAP_8))
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .text_ellipsis()
+}
+
+impl AppWindow {
+    pub(super) fn analysis_start_geo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let geo = &mut self.start.analysis.geo;
+        geo.set_host(self.start.selected_host.clone());
+        geo.query.update(cx, |input, cx| input.focus(window, cx));
+        self.geo_stage(Stage::GeoLookup, cx);
+    }
+
+    fn geo_stage(&mut self, stage: Stage, cx: &mut Context<Self>) {
+        self.start.analysis.stage = stage;
+        self.start.analysis.problem = None;
+        self.start.content_scroll.set_offset(Point::default());
+        cx.notify();
+    }
+
+    fn geo_back(&self, stage: Stage, cx: &mut Context<Self>) -> Button {
+        Button::new("geo-back")
+            .small()
+            .label("Back")
+            .on_click(cx.listener(move |this, _, _, cx| this.geo_stage(stage, cx)))
+    }
+
+    fn geo_device_picker(&self, cx: &mut Context<Self>) -> Div {
+        let geo = &self.start.analysis.geo;
+        let hosts = self.start.hosts();
+        let only_current = matches!(hosts.as_slice(), [host] if host == &geo.host);
+        h_flex()
+            .flex_wrap()
+            .gap(px(look::GAP_6))
+            .child("Download on:")
+            .when(only_current, |row| row.child(host_label(&geo.host)))
+            .when(!only_current, |row| {
+                row.children(hosts.into_iter().enumerate().map(|(ix, host)| {
+                    let selected = host == geo.host;
+                    Button::new(("geo-device", ix))
+                        .small()
+                        .label(host_label(&host))
+                        .when(selected, |button| button.primary())
+                        .disabled(geo.looking_up)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.start.selected_host.clone_from(&host);
+                            this.start.analysis.geo.set_host(host.clone());
+                            this.start.analysis.problem = None;
+                            cx.notify();
+                        }))
+                }))
+            })
+    }
+
+    fn geo_connection(&self, p: &Palette, cx: &mut Context<Self>) -> Option<Div> {
+        let geo = &self.start.analysis.geo;
+        if geo.job.is_some() || self.machine_daemon(&geo.host).is_some() {
+            return None;
+        }
+        let row = h_flex().flex_wrap().gap(px(look::GAP_8)).child(
+            div()
+                .text_color(p.muted)
+                .child(format!("{} isn't connected.", host_label(&geo.host))),
+        );
+        Some(row.when(!geo.is_local(), |row| {
+            row.child(self.welcome_connection_button(
+                geo.host.clone(),
+                "geo-connect",
+                "Connect",
+                cx,
+            ))
+        }))
+    }
+
+    pub(super) fn geo_lookup_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let geo = &self.start.analysis.geo;
+        let answer = geo.current_lookup(cx);
+        let ready = answer
+            .and_then(|answer| answer.as_ref().ok())
+            .is_some_and(|study| matches!(study.availability, GeoAvailability::Ready { .. }));
+        let failed = answer.is_some_and(Result::is_err);
+        let connected = self.machine_daemon(&geo.host).is_some();
+        let blank = geo.query.read(cx).value().trim().is_empty();
+        v_flex()
+            .gap(px(look::GAP_8))
+            .child(section("Find the study"))
+            .child(self.geo_device_picker(cx))
+            .children(self.geo_connection(p, cx))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_8))
+                    .child(
+                        Input::new(&geo.query)
+                            .small()
+                            .w(px(look::row() * 12.))
+                            .max_w_full()
+                            .disabled(geo.looking_up)
+                            .aria_label("GSE number or GEO page address"),
+                    )
+                    .child(
+                        Button::new("geo-look-up")
+                            .small()
+                            .primary()
+                            .label(if geo.looking_up {
+                                "Looking Up…"
+                            } else if failed {
+                                "Try Again"
+                            } else {
+                                "Look Up"
+                            })
+                            .disabled(geo.looking_up || blank || !connected)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.geo_lookup(None, window, cx)
+                                }),
+                            ),
+                    ),
+            )
+            .children(answer.map(|answer| match answer {
+                Ok(study) => self.geo_study(study, p, cx),
+                Err(problem) => div().text_color(p.err).child(problem.clone()),
+            }))
+            .child(
+                h_flex()
+                    .gap(px(look::GAP_8))
+                    .child(self.geo_back(Stage::Question, cx).disabled(geo.looking_up))
+                    .when(ready, |row| {
+                        row.child(
+                            Button::new("geo-choose-samples")
+                                .small()
+                                .primary()
+                                .label("Continue")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.geo_stage(Stage::GeoSamples, cx)
+                                })),
+                        )
+                    }),
+            )
+    }
+
+    fn geo_study(&self, study: &GeoStudy, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let card = v_flex()
+            .gap(px(look::GAP_6))
+            .p(px(look::PANE_PAD_X))
+            .rounded(px(look::RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("{}: {}", study.accession, study.title)),
+            )
+            .when(!study.organism.is_empty(), |d| {
+                d.child(div().text_color(p.muted).child(study.organism.clone()))
+            })
+            .when(!study.summary.is_empty(), |d| {
+                d.child(div().text_color(p.muted).child(excerpt(&study.summary)))
+            });
+        match &study.availability {
+            GeoAvailability::Ready { genome } => card.child(format!(
+                "Ready counts from GEO: {} {} ({genome}).",
+                study.samples.len(),
+                if study.samples.len() == 1 {
+                    "sample"
+                } else {
+                    "samples"
+                },
+            )),
+            GeoAvailability::NoCounts => {
+                let url = study.url.clone();
+                card.child("GEO has no ready counts for this study, so Sandhill can't set it up. Its own files are on its GEO page.")
+                    .child(h_flex().child(
+                        Button::new("geo-open-page")
+                            .small()
+                            .label("Open the GEO Page")
+                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                    ))
+            }
+            GeoAvailability::SuperSeries { parts } => card
+                .child("This is a group of studies (a SuperSeries). Choose one:")
+                .children(parts.iter().enumerate().map(|(ix, part)| {
+                    let query = part.clone();
+                    h_flex().gap(px(look::GAP_8)).child(part.clone()).child(
+                        Button::new(("geo-look-up-part", ix))
+                            .small()
+                            .label("Look Up")
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.geo_lookup(Some(&query), window, cx)
+                            })),
+                    )
+                })),
+        }
+    }
+
+    fn geo_lookup(&mut self, part: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let geo = &self.start.analysis.geo;
+        if geo.looking_up || self.start.analysis.stage != Stage::GeoLookup {
+            return;
+        }
+        let Some(daemon) = self.machine_daemon(&geo.host) else {
+            return;
+        };
+        let geo = &mut self.start.analysis.geo;
+        if let Some(part) = part {
+            geo.query
+                .update(cx, |input, cx| input.set_value(part, window, cx));
+        }
+        let query = geo.query.read(cx).value().trim().to_string();
+        if query.is_empty() {
+            return;
+        }
+        geo.looking_up = true;
+        cx.notify();
+        let lookup = daemon.call::<GeoStudy>(Call::GeoLookup {
+            query: query.clone(),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let answer = lookup.await.map_err(geo_error);
+            this.update_in(cx, |this, window, cx| {
+                let geo = &mut this.start.analysis.geo;
+                geo.looking_up = false;
+                if let Ok(study) = &answer {
+                    geo.cancelled = false;
+                    geo.kept.clear();
+                    geo.kept.resize(study.samples.len(), true);
+                    geo.group.clone_from(&study.suggested_group);
+                    geo.widths.clear();
+                    geo.sample_scroll.set_offset(Point::default());
+                    let name = study_name(study);
+                    geo.name
+                        .update(cx, |input, cx| input.set_value(name, window, cx));
+                }
+                geo.lookup = Some((query, answer));
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(super) fn geo_samples_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let geo = &self.start.analysis.geo;
+        let Some(study) = geo.ready() else {
+            return v_flex().child(h_flex().child(self.geo_back(Stage::GeoLookup, cx)));
+        };
+        let kept = geo.n_kept();
+        v_flex()
+            .gap(px(look::GAP_8))
+            .child(section("Choose samples and groups"))
+            .child(div().text_color(p.muted).child(format!(
+                "{kept} of {} samples kept for {}.",
+                study.samples.len(),
+                study.accession
+            )))
+            .child(self.geo_sample_table(study, p, cx))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_8))
+                    .child("Groups come from:")
+                    .child(self.geo_group_button(cx))
+                    .when(geo.group.is_none(), |row| {
+                        row.child(look::settings_detail(
+                            "You can make the groups in Your samples.",
+                            p,
+                        ))
+                    }),
+            )
+            .child(
+                h_flex()
+                    .gap(px(look::GAP_8))
+                    .child(self.geo_back(Stage::GeoLookup, cx))
+                    .child(
+                        Button::new("geo-name-and-place")
+                            .small()
+                            .primary()
+                            .label("Continue")
+                            .disabled(kept == 0)
+                            .on_click(cx.listener(|this, _, _, cx| this.geo_to_place(cx))),
+                    ),
+            )
+    }
+
+    fn geo_group_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.start.analysis.geo.group.as_deref().unwrap_or("None");
+        let owner = cx.entity().downgrade();
+        Button::new("geo-group")
+            .small()
+            .label(current.to_owned())
+            .dropdown_caret(true)
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, cx| {
+                let Some(entity) = owner.upgrade() else {
+                    return menu;
+                };
+                let geo = &entity.read(cx).start.analysis.geo;
+                let Some(study) = geo.ready() else {
+                    return menu;
+                };
+                std::iter::once(None)
+                    .chain(study.labels.iter().map(Some))
+                    .fold(menu, |menu, label| {
+                        let selected = geo.group.as_ref() == label;
+                        let title = label.map_or("None", String::as_str).to_owned();
+                        let value = label.cloned();
+                        let owner = owner.clone();
+                        menu.item(PopupMenuItem::new(title).checked(selected).on_click(
+                            move |_, _, cx| {
+                                owner
+                                    .update(cx, |this, cx| {
+                                        this.start.analysis.geo.group.clone_from(&value);
+                                        cx.notify();
+                                    })
+                                    .ok();
+                            },
+                        ))
+                    })
+            })
+    }
+
+    fn geo_sample_table(&self, study: &GeoStudy, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let geo = &self.start.analysis.geo;
+        let width = geo.widths.iter().sum::<f32>();
+        let row = || {
+            h_flex()
+                .h(px(look::row()))
+                .flex_none()
+                .border_b_1()
+                .border_color(p.line)
+        };
+        let header = row()
+            .bg(p.ink(look::ROW_HOVER))
+            .font_weight(FontWeight::SEMIBOLD)
+            .children(
+                ["Keep", "Title", "GSM"]
+                    .into_iter()
+                    .chain(study.labels.iter().map(String::as_str))
+                    .zip(&geo.widths)
+                    .map(|(label, &width)| sample_cell(width).child(label.to_owned())),
+            );
+        let body = look::inner_scroll(
+            v_flex()
+                .id("geo-sample-rows")
+                .max_h(px(look::row() * VISIBLE_SAMPLE_ROWS as f32)),
+            &geo.sample_scroll,
+        )
+        .children(study.samples.iter().enumerate().map(|(ix, sample)| {
+            row()
+                .when(ix % 2 == 1, |row| row.bg(p.ink(look::ROW_HOVER / 2.)))
+                .child(
+                    sample_cell(geo.widths[0]).child(
+                        Checkbox::new(("geo-keep-sample", ix))
+                            .small()
+                            .accessibility_label(format!("Keep {}", sample.gsm))
+                            .checked(geo.kept[ix])
+                            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.start.analysis.geo.kept[ix] = *checked;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .child(sample_cell(geo.widths[1]).child(sample.title.clone()))
+                .child(
+                    sample_cell(geo.widths[2])
+                        .text_color(p.muted)
+                        .child(sample.gsm.clone()),
+                )
+                .children(
+                    study
+                        .labels
+                        .iter()
+                        .zip(&geo.widths[3..])
+                        .map(|(label, &width)| {
+                            sample_cell(width).children(sample.characteristics.get(label).cloned())
+                        }),
+                )
+        }));
+        div().child(
+            div()
+                .id("geo-samples-table")
+                .w(px(width + 2.))
+                .max_w_full()
+                .overflow_x_scroll()
+                .rounded(px(look::CONTROL_RADIUS))
+                .border_1()
+                .border_color(p.line)
+                .text_size(px(look::small()))
+                .child(v_flex().w(px(width)).child(header).child(body)),
+        )
+    }
+
+    fn geo_to_place(&mut self, cx: &mut Context<Self>) {
+        let geo = &mut self.start.analysis.geo;
+        if geo.parent.is_none() {
+            geo.parent = self
+                .start
+                .machines
+                .get(&geo.host)
+                .and_then(|m| m.home.clone())
+                .or_else(|| {
+                    if geo.is_local() {
+                        std::env::var("HOME").ok()
+                    } else {
+                        None
+                    }
+                });
+        }
+        self.geo_stage(Stage::GeoPlace, cx);
+    }
+
+    pub(super) fn geo_place_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let geo = &self.start.analysis.geo;
+        let creating = geo.job.is_some();
+        let connected = self.machine_daemon(&geo.host).is_some();
+        let blank = geo.name.read(cx).value().trim().is_empty();
+        v_flex()
+            .gap(px(look::GAP_8))
+            .child(section("Name and place"))
+            .child(
+                div().text_color(p.muted).child(
+                    "Sandhill downloads the GEO files into data/ in the new analysis folder.",
+                ),
+            )
+            .child(format!("Device: {}", host_label(&geo.host)))
+            .children(self.geo_connection(p, cx))
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_8))
+                    .child("Name")
+                    .child(
+                        Input::new(&geo.name)
+                            .small()
+                            .w(px(look::row() * 14.))
+                            .max_w_full()
+                            .disabled(creating)
+                            .aria_label("Analysis name"),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_8))
+                    .child("Goes in")
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .text_color(if geo.parent.is_some() {
+                                p.text
+                            } else {
+                                p.muted
+                            })
+                            .child(
+                                geo.parent
+                                    .clone()
+                                    .unwrap_or_else(|| "No folder chosen".into()),
+                            ),
+                    )
+                    .child(
+                        Button::new("geo-change-parent")
+                            .small()
+                            .label("Change…")
+                            .disabled(creating || !connected)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.geo_choose_parent(window, cx)
+                            })),
+                    ),
+            )
+            .when_some(geo.job.as_ref(), |page, job| {
+                page.child(self.geo_progress(job, p, cx))
+            })
+            .when(!creating, |page| {
+                page.when(geo.cancelled, |page| {
+                    page.child(div().text_color(p.muted).child("Download cancelled."))
+                })
+                .child(
+                    h_flex()
+                        .gap(px(look::GAP_8))
+                        .child(self.geo_back(Stage::GeoSamples, cx))
+                        .child(
+                            Button::new("geo-create")
+                                .small()
+                                .primary()
+                                .label("Create")
+                                .disabled(!connected || blank || geo.parent.is_none())
+                                .on_click(cx.listener(|this, _, _, cx| this.geo_create(cx))),
+                        ),
+                )
+            })
+    }
+
+    fn geo_choose_parent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let geo = &self.start.analysis.geo;
+        if geo.is_local() {
+            let picked = choose_local_path("Put It Here", false, true, cx);
+            cx.spawn(async move |this, cx| {
+                if let Some(path) = picked.await {
+                    this.update(cx, |this, cx| this.geo_parent(LOCAL, path, cx))
+                        .ok();
+                }
+            })
+            .detach();
+            return;
+        }
+        let host = geo.host.clone();
+        let Some(daemon) = self.machine_daemon(&host) else {
+            return;
+        };
+        let parent = geo.parent.clone();
+        let dialog = cx.new(|cx| {
+            FolderDialog::new(
+                daemon,
+                format!("Put It Here on {}", host_label(&host)).into(),
+                "Choose".into(),
+                parent,
+                Vec::new(),
+                window,
+                cx,
+            )
+        });
+        self.start.folder_subscription = Some(cx.subscribe_in(
+            &dialog,
+            window,
+            move |this, _, event: &FolderDialogDone, window, cx| {
+                this.start.close_dialogs(window, cx);
+                if let Some(path) = event.0.clone() {
+                    this.geo_parent(&host, path, cx);
+                }
+                cx.notify();
+            },
+        ));
+        self.start.folder_dialog = Some(dialog);
+        cx.notify();
+    }
+
+    fn geo_parent(&mut self, host: &str, path: String, cx: &mut Context<Self>) {
+        let setup = &mut self.start.analysis;
+        if setup.stage == Stage::GeoPlace && setup.geo.host == host && setup.geo.job.is_none() {
+            setup.geo.parent = Some(path);
+            setup.problem = None;
+            cx.notify();
+        }
+    }
+
+    fn geo_create(&mut self, cx: &mut Context<Self>) {
+        let geo = &self.start.analysis.geo;
+        if geo.job.is_some() {
+            return;
+        }
+        let (Some(daemon), Some(study), Some(parent)) =
+            (self.machine_daemon(&geo.host), geo.ready(), &geo.parent)
+        else {
+            return;
+        };
+        let name = geo.name.read(cx).value().trim().to_owned();
+        let samples: Vec<_> = study
+            .samples
+            .iter()
+            .zip(&geo.kept)
+            .filter(|(_, kept)| **kept)
+            .map(|(sample, _)| sample.gsm.clone())
+            .collect();
+        if name.is_empty() || samples.is_empty() {
+            return;
+        }
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let id = format!(
+            "geo-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let host = geo.host.clone();
+        let created = daemon.call::<String>(Call::GuidedCreateGeo {
+            accession: study.accession.clone(),
+            parent: parent.clone(),
+            name,
+            samples,
+            group: geo.group.clone(),
+            task: id.clone(),
+        });
+        let setup = &mut self.start.analysis;
+        setup.geo.job = Some(Job {
+            id: id.clone(),
+            daemon: daemon.clone(),
+            progress: None,
+            cancelling: false,
+        });
+        setup.geo.cancelled = false;
+        setup.problem = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let created = created.await.map_err(geo_error);
+            this.update(cx, |this, cx| {
+                let setup = &mut this.start.analysis;
+                setup.geo.job = None;
+                setup.problem = None;
+                match created {
+                    Ok(path) => {
+                        setup.stage = Stage::Question;
+                        setup.geo.lookup = None;
+                        setup.geo.parent = None;
+                        cx.defer(move |cx| crate::shell::app_window::open_in_main(host, path, cx));
+                    }
+                    Err(err) if err.starts_with(CANCELLED_ERROR) => setup.geo.cancelled = true,
+                    Err(err) => setup.problem = Some(err),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(POLL).await;
+                let running = this
+                    .update(cx, |this, _| {
+                        this.start
+                            .analysis
+                            .geo
+                            .job
+                            .as_ref()
+                            .is_some_and(|job| job.id == id)
+                    })
+                    .unwrap_or(false);
+                if !running {
+                    break;
+                }
+                let Ok(Some(progress)) = daemon
+                    .call::<Option<GeoProgress>>(Call::GeoProgress { task: id.clone() })
+                    .await
+                else {
+                    continue;
+                };
+                this.update(cx, |this, cx| {
+                    if let Some(job) = &mut this.start.analysis.geo.job
+                        && job.id == id
+                        && job.progress != Some(progress)
+                    {
+                        job.progress = Some(progress);
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
+    fn geo_progress(&self, job: &Job, p: &Palette, cx: &mut Context<Self>) -> Div {
+        let stage = match job.progress.as_ref().map(|p| &p.stage) {
+            None | Some(GeoStage::LookingUp) => "Checking GEO",
+            Some(GeoStage::Counts) => "Downloading counts",
+            Some(GeoStage::Matrix) => "Downloading sample information",
+            Some(GeoStage::Annotation) => "Downloading gene annotation",
+            Some(GeoStage::Creating) => "Creating the analysis",
+        };
+        let row = h_flex().flex_wrap().gap(px(look::GAP_8));
+        row.child(div().text_color(p.muted).child(format!("{stage}…")))
+            .when_some(job.progress.as_ref(), |row, progress| {
+                if let Some(total) = progress.total.filter(|&total| total > 0) {
+                    let share = (progress.done as f32 / total as f32).clamp(0., 1.);
+                    row.child(
+                        div()
+                            .w(px(look::row() * 5.))
+                            .h(px(look::GAP_4))
+                            .rounded_full()
+                            .overflow_hidden()
+                            .bg(p.ink(look::ROW_HOVER))
+                            .child(
+                                div()
+                                    .h_full()
+                                    .w(relative(share))
+                                    .rounded_full()
+                                    .bg(p.accent),
+                            ),
+                    )
+                    .child(look::settings_detail(format!("{:.0}%", share * 100.), p))
+                } else if progress.done > 0 {
+                    row.child(look::settings_detail(format_bytes(progress.done), p))
+                } else {
+                    row
+                }
+            })
+            .child(
+                Button::new("geo-cancel")
+                    .small()
+                    .label(if job.cancelling {
+                        "Cancelling…"
+                    } else {
+                        "Cancel"
+                    })
+                    // A progress reply confirms the daemon has registered this task.
+                    .disabled(job.cancelling || job.progress.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.geo_cancel(cx))),
+            )
+    }
+
+    fn geo_cancel(&mut self, cx: &mut Context<Self>) {
+        let setup = &mut self.start.analysis;
+        let Some(job) = setup
+            .geo
+            .job
+            .as_mut()
+            .filter(|job| !job.cancelling && job.progress.is_some())
+        else {
+            return;
+        };
+        job.cancelling = true;
+        setup.problem = None;
+        let id = job.id.clone();
+        let cancelled = job
+            .daemon
+            .call::<bool>(Call::CancelGeo { task: id.clone() });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let answer = cancelled.await;
+            if matches!(answer, Ok(true)) {
+                return;
+            }
+            this.update(cx, |this, cx| {
+                let setup = &mut this.start.analysis;
+                if let Some(job) = &mut setup.geo.job
+                    && job.id == id
+                {
+                    job.cancelling = false;
+                    if let Err(err) = answer {
+                        setup.problem = Some(format!("Could not cancel the download: {err:#}"));
+                    }
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+}

@@ -71,12 +71,7 @@ pub fn create(
             "The count table and the sample sheet have the same file name. Rename one of them first."
         );
     }
-    let dest = folder::make_named(parent, name)?;
-    let made = (|| {
-        let data = dest.join("data");
-        fs::create_dir(&data)?;
-        fs::create_dir(dest.join("results"))?;
-        fs::create_dir(dest.join(".sandhill"))?;
+    create_with_inputs(kind, parent, name, |data| {
         let mut linked = Vec::with_capacity(tables.len() + matrices.len());
         let mut names: HashSet<_> = tables
             .iter()
@@ -92,7 +87,7 @@ pub fn create(
                 }
                 sample = format!("{base}_{suffix}");
             }
-            linked.push(matrix.link_to(&data, sample)?);
+            linked.push(matrix.link_to(data, sample)?);
         }
         for (role, source) in &tables {
             let file_name = source
@@ -109,24 +104,41 @@ pub fn create(
                 file: format!("data/{file_name}"),
                 sha256: file_sha256(&to)?,
                 source: source.to_string_lossy().into_owned(),
+                downloaded: None,
                 sample: None,
             });
         }
-        // The app recognises the tables when it loads `data/`.
-        folder::save_card(
-            &dest,
-            &QuickCard {
-                sources: linked.iter().map(|input| input.source.clone()).collect(),
-                ..QuickCard::default()
-            },
-        )?;
+        let card = QuickCard {
+            sources: linked.iter().map(|input| input.source.clone()).collect(),
+            ..QuickCard::default()
+        };
+        Ok((linked, card))
+    })
+}
+
+/// Makes the project around its prepared inputs, removing it if any step fails.
+pub(super) fn create_with_inputs(
+    kind: GuidedKind,
+    parent: &str,
+    name: &str,
+    prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard)>,
+) -> Result<PathBuf> {
+    let dest = folder::make_named(parent, name)?;
+    let made = (|| {
+        let data = dest.join("data");
+        fs::create_dir(&data)?;
+        fs::create_dir(dest.join("results"))?;
+        fs::create_dir(dest.join(".sandhill"))?;
+        let (inputs, card) = prepare(&data)?;
+        folder::save_card(&dest, &card)?;
         save_record(
             &dest,
             &GuidedAnalysis {
                 version: VERSION,
                 kind,
                 name: name.trim().to_string(),
-                inputs: linked,
+                inputs,
+                geo_symbol_package: None,
                 steps: kind.steps().iter().map(|&id| GuidedStep::new(id)).collect(),
                 report_file: None,
                 report_sha256: None,
@@ -269,9 +281,9 @@ pub fn locate(project: &Path, file: &str, replacement: &str) -> Result<GuidedInp
     links_status(project, &analysis)
 }
 
-/// Saves what the app ran. The folder's name, its inputs and the report
-/// last written stay the daemon's, as they were made. A GMT file the
-/// requests name from outside the folder is kept by its copy in `data/`,
+/// Saves what the app ran. The name, inputs, GEO symbol source and report
+/// last written stay the daemon's. A GMT file named by a request from
+/// outside the folder is kept by its copy in `data/`,
 /// so the report runs anywhere.
 pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
     let stored = read(project)?;
@@ -333,11 +345,54 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
         &GuidedAnalysis {
             name: stored.name,
             inputs: stored.inputs,
+            geo_symbol_package: stored.geo_symbol_package,
             report_file: stored.report_file,
             report_sha256: stored.report_sha256,
             ..analysis
         },
     )
+}
+
+/// Records a successful organism-package lookup for a downloaded count table.
+pub(crate) fn record_geo_symbol_package(
+    project: &Path,
+    request: &QuickRequest,
+    package: &str,
+) -> Result<()> {
+    if !project.join(GUIDED_RECORD).is_file() {
+        return Ok(());
+    }
+    let mut analysis = read(project)?;
+    let Some(counts) = analysis
+        .inputs
+        .iter()
+        .find(|input| input.role == GuidedInputRole::Counts && input.downloaded.is_some())
+    else {
+        return Ok(());
+    };
+    let used_for_counts = match request {
+        QuickRequest::LoadGeoCounts {
+            file,
+            annotation: None,
+            fallback_organism: Some(organism),
+            ..
+        } => file == &counts.file && sandhill_proto::symbols_package(organism) == Some(package),
+        QuickRequest::Symbols {
+            table,
+            ids: sandhill_proto::GeneIds::Entrez,
+            organism,
+            ..
+        } if sandhill_proto::symbols_package(organism) == Some(package) => folder::card(project)?
+            .tables
+            .iter()
+            .any(|known| &known.name == table && known.file == counts.file),
+        _ => false,
+    };
+    if used_for_counts && analysis.geo_symbol_package.as_deref() != Some(package) {
+        analysis.geo_symbol_package = Some(package.to_owned());
+        save_record(project, &analysis)?;
+    }
+    Ok(())
 }
 
 /// Writes the report from the record, dated today, never over a report the
@@ -511,6 +566,8 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
                 GuidedInputRole::Counts => "the count table",
                 GuidedInputRole::SampleSheet => "the sample sheet",
                 GuidedInputRole::CellRanger => "a filtered Cell Ranger matrix",
+                GuidedInputRole::SeriesMatrix => "the GEO series matrix",
+                GuidedInputRole::GeneAnnotation => "the GEO gene annotation",
             };
             let sha = input.sha256.get(..12).unwrap_or(&input.sha256);
             format!("{role} `{}` (SHA-256 `{sha}`)", input.file)
@@ -594,9 +651,36 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
 
-    let methods: Vec<&str> = done
-        .iter()
-        .filter_map(|step| step.methods.as_deref())
+    let geo_method = analysis.inputs.iter().find_map(|input| {
+        let source = input.downloaded.as_ref()?;
+        (input.role == GuidedInputRole::Counts).then(|| {
+            format!(
+                "Raw counts were downloaded from NCBI GEO ({}, NCBI-generated RNA-seq counts, {}) on {}.",
+                source.accession, source.genome, source.date
+            )
+        })
+    });
+    let geo_symbols = geo_method.as_ref().and_then(|_| {
+        if let Some(package) = &analysis.geo_symbol_package {
+            return Some(format!(
+                "Gene symbols were mapped from NCBI Gene IDs using the Bioconductor package `{package}`."
+            ));
+        }
+        let annotation = analysis
+            .inputs
+            .iter()
+            .filter(|input| input.role == GuidedInputRole::GeneAnnotation)
+            .find_map(|input| input.downloaded.as_ref())?;
+        Some(format!(
+            "Gene symbols came from GEO's gene annotation for {}.",
+            annotation.genome
+        ))
+    });
+    let methods: Vec<&str> = geo_method
+        .as_deref()
+        .into_iter()
+        .chain(geo_symbols.as_deref())
+        .chain(done.iter().filter_map(|step| step.methods.as_deref()))
         .map(str::trim)
         .filter(|m| !m.is_empty())
         .collect();
@@ -809,7 +893,9 @@ fn step_chunks(
         .filter_map(|request| {
             let line = run::recorded_line(request).ok()?;
             let table = match request {
-                QuickRequest::Load { name, .. } => Some(name),
+                QuickRequest::Load { name, .. } | QuickRequest::LoadGeoCounts { name, .. } => {
+                    Some(name)
+                }
                 QuickRequest::Plot { table, .. } | QuickRequest::Enrich { table, .. } => {
                     Some(table)
                 }
@@ -1013,7 +1099,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn file_sha256(path: &Path) -> Result<String> {
+pub(super) fn file_sha256(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     super::hash_file(&mut hash, path)?;
     Ok(hex(&hash.finalize()))
@@ -1684,8 +1770,10 @@ mod tests {
                 file: "data/counts.csv".into(),
                 sha256: "0123456789abcdef0123".into(),
                 source: "/Users/a/counts.csv".into(),
+                downloaded: None,
                 sample: None,
             }],
+            geo_symbol_package: None,
             steps,
             report_file: None,
             report_sha256: None,

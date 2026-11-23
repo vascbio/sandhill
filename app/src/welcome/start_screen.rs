@@ -729,7 +729,7 @@ impl AppWindow {
             );
         let list_height = (window.viewport_size().height - px(340.)).max(px(140.));
         let content = match page {
-            Page::Analysis => self.analysis_page(cx),
+            Page::Analysis => self.analysis_page(window, cx),
             Page::Explore => self.explore_page(cx),
             Page::Ready => self.ready_page(window, cx),
             Page::Projects => self.projects_page(list_height, cx),

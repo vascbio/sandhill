@@ -12,6 +12,7 @@ mod bounded;
 pub mod client;
 mod connectors;
 mod files;
+mod geo;
 mod git;
 mod guided;
 mod h5ad;
@@ -28,6 +29,7 @@ mod usage;
 
 pub use connectors::*;
 pub use files::*;
+pub use geo::*;
 pub use git::*;
 pub use guided::*;
 pub use h5ad::*;
@@ -1238,6 +1240,28 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sheet: Option<String>,
     },
+    /// Finds a GEO series by accession or GEO page URL. Returns [`GeoStudy`].
+    GeoLookup {
+        query: String,
+    },
+    /// Downloads selected GEO counts and starts a bulk guided analysis on
+    /// this device. Returns its project path.
+    GuidedCreateGeo {
+        accession: String,
+        parent: String,
+        name: String,
+        samples: Vec<String>,
+        group: Option<String>,
+        task: String,
+    },
+    /// Returns [`GeoProgress`], or null when the task isn't running.
+    GeoProgress {
+        task: String,
+    },
+    /// Stops a GEO download and removes the unfinished project.
+    CancelGeo {
+        task: String,
+    },
     /// The project's guided analysis. Returns [`GuidedAnalysis`].
     GuidedRead {
         project: String,
@@ -1253,9 +1277,8 @@ pub enum Call {
         file: String,
         replacement: String,
     },
-    /// Saves the project's guided analysis. The name, the inputs and the
-    /// report's file and hash stay as stored, so a record read before
-    /// [`Call::GuidedReport`] can't undo what it wrote.
+    /// Saves the project's guided analysis. The name, inputs, GEO symbol
+    /// source and report file and hash stay as stored.
     GuidedSave {
         project: String,
         analysis: GuidedAnalysis,

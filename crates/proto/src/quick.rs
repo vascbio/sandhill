@@ -1087,6 +1087,16 @@ pub enum QuickRequest {
         sheet: Option<String>,
         name: String,
     },
+    /// Loads NCBI Gene IDs and counts. Prefer the GEO annotation; on first
+    /// open, an installed organism database can supply symbols instead.
+    LoadGeoCounts {
+        file: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        annotation: Option<String>,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fallback_organism: Option<String>,
+    },
     /// Joins per-sample counts files on shared gene IDs and saves a CSV.
     CombineCounts {
         files: Vec<String>,

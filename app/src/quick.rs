@@ -174,6 +174,11 @@ enum TableLoad {
     Relinked(String, GuidedInputRole),
 }
 
+struct GeoSymbols {
+    column: String,
+    package: Option<String>,
+}
+
 pub(crate) fn is_table(name: &str) -> bool {
     quick_table_stem(name).is_some()
 }
@@ -655,6 +660,26 @@ pub(crate) fn symbols_request(
     })
 }
 
+/// Rebuilds a saved label unless the input already supplies that column.
+fn replay_symbols_request(
+    table: &QuickCardTable,
+    organism: Option<&str>,
+    package: Option<&str>,
+    has_column: impl FnOnce(&str) -> bool,
+) -> Option<QuickRequest> {
+    let label = table.labels.as_ref().and_then(Known::usable)?;
+    if has_column(label) {
+        return None;
+    }
+    let organism = match package {
+        Some(package) => ["human", "mouse"]
+            .into_iter()
+            .find(|o| sandhill_proto::symbols_package(o) == Some(package)),
+        None => organism,
+    };
+    symbols_request(table, organism, Some(label.clone()))
+}
+
 fn change_factor(card: &mut QuickCard, name: &str, change: impl FnOnce(&mut QuickFactor)) {
     if name.is_empty() || name == "." {
         return;
@@ -976,6 +1001,26 @@ impl Workbench {
         });
         // An analysis keeps its inputs in `data/` on either device.
         let guided = quick.analysis.is_some();
+        let geo = quick.analysis.as_ref().and_then(|analysis| {
+            let (counts, annotation) = guided::geo_counts(analysis)?;
+            Some((
+                counts.to_owned(),
+                annotation.map(str::to_owned),
+                analysis.geo_symbol_package.clone(),
+            ))
+        });
+        let geo_sources = quick
+            .analysis
+            .iter()
+            .flat_map(|analysis| &analysis.inputs)
+            .filter(|input| {
+                matches!(
+                    input.role,
+                    GuidedInputRole::SeriesMatrix | GuidedInputRole::GeneAnnotation
+                )
+            })
+            .map(|input| input.file.clone())
+            .collect::<Vec<_>>();
         let data = (guided && relinked.is_none()).then(|| {
             daemon.call::<Vec<DirEntry>>(Call::ListDir {
                 path: format!("{project}/data"),
@@ -1025,6 +1070,9 @@ impl Workbench {
                     Err(err) => problems.push(format!("The data folder can't be read: {err:#}")),
                 }
             }
+            // GEO's source files stay in the project but aren't Explore
+            // tables. The annotation is read together with the counts.
+            files.retain(|file| !geo_sources.contains(file));
             files.sort();
             let saved: Vec<String> = if let Some(results) = results {
                 match results.await {
@@ -1091,32 +1139,51 @@ impl Workbench {
             }
             let mut loaded = Vec::new();
             for (file, sheet, name) in wanted {
-                match run(QuickRequest::Load {
-                    file: file.clone(),
-                    sheet,
-                    name,
-                })
-                .await
-                {
+                let previous = known.iter().find(|t| t.file == file && t.sheet == sheet);
+                let geo = geo.as_ref().filter(|(counts, ..)| *counts == file);
+                // An existing card entry without a label keeps using IDs.
+                let first_geo_load = geo.is_some() && previous.is_none();
+                let request = match geo {
+                    Some((_, annotation, _)) => guided::load_geo_counts_request(
+                        file.clone(),
+                        name,
+                        annotation.as_deref(),
+                        organism.as_deref().filter(|_| first_geo_load),
+                    ),
+                    None => QuickRequest::Load {
+                        file: file.clone(),
+                        sheet,
+                        name,
+                    },
+                };
+                match run(request).await {
                     Ok(QuickResult {
-                        table: Some(table), ..
+                        table: Some(table),
+                        facts,
+                        ..
                     }) => {
-                        // Gene symbols added before are added again.
-                        let again = known.iter().find(|t| t.name == table.name).and_then(|t| {
-                            let label = usable(&t.labels)?;
-                            if t.differential.is_some()
-                                && table.columns.iter().any(|c| c.name == label)
-                            {
-                                return None;
-                            }
-                            symbols_request(t, organism.as_deref(), Some(label))
+                        let symbols =
+                            facts["column"]
+                                .as_str()
+                                .filter(|_| first_geo_load)
+                                .map(|column| GeoSymbols {
+                                    column: column.into(),
+                                    package: facts["package"].as_str().map(str::to_owned),
+                                });
+                        let again = previous.and_then(|t| {
+                            replay_symbols_request(
+                                t,
+                                organism.as_deref(),
+                                geo.and_then(|(_, _, package)| package.as_deref()),
+                                |label| table.columns.iter().any(|c| c.name == label),
+                            )
                         });
                         if let Some(request) = again
                             && let Err(err) = run(request).await
                         {
                             problems.push(format!("{file}: the gene symbols: {err:#}"));
                         }
-                        loaded.push(table);
+                        loaded.push((table, symbols));
                     }
                     Ok(_) => problems.push(format!("{file}: the table didn't come back")),
                     Err(err) => problems.push(format!("{file}: {err:#}")),
@@ -1132,7 +1199,7 @@ impl Workbench {
                         ..
                     }) => {
                         combined = Some((table.name.clone(), table.file.clone(), sentence));
-                        loaded.push(table);
+                        loaded.push((table, None));
                     }
                     Ok(_) => problems.push("The combined counts table didn't come back.".into()),
                     Err(err) => problems.push(format!("Could not combine the counts: {err:#}")),
@@ -1177,7 +1244,7 @@ impl Workbench {
     fn quick_loaded(
         &mut self,
         session: String,
-        loaded: Vec<QuickTable>,
+        loaded: Vec<(QuickTable, Option<GeoSymbols>)>,
         problems: Vec<String>,
         mode: TableLoad,
         window: &mut Window,
@@ -1190,9 +1257,20 @@ impl Workbench {
         quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
         let relinked = matches!(mode, TableLoad::Relinked(..));
         let recovered_counts = matches!(mode, TableLoad::Relinked(_, GuidedInputRole::Counts));
-        let new_names: Vec<String> = loaded.iter().map(|t| t.name.clone()).collect();
-        for table in loaded {
+        let new_names: Vec<String> = loaded.iter().map(|(t, _)| t.name.clone()).collect();
+        for (table, symbols) in loaded {
             merge(&mut quick.card, &table);
+            if let Some(GeoSymbols { column, package }) = symbols {
+                if let Some(known) = quick.card.tables.iter_mut().find(|t| t.name == table.name) {
+                    known.labels = Some(Known::found(column));
+                }
+                if let Some(package) = package
+                    && let Some(analysis) = &mut quick.analysis
+                {
+                    // The daemon already recorded the package on disk.
+                    analysis.geo_symbol_package = Some(package);
+                }
+            }
             quick.tables.retain(|t| t.name != table.name);
             quick.tables.push(table);
         }
@@ -1557,6 +1635,18 @@ impl Workbench {
                 match added {
                     Ok(result) => {
                         let column = result.facts["column"].as_str().map(str::to_string);
+                        if column.is_some()
+                            && let Some(package) = result.facts["package"].as_str()
+                            && let Some(analysis) = &mut quick.analysis
+                            && let Some((file, _)) = guided::geo_counts(analysis)
+                            && quick
+                                .card
+                                .tables
+                                .iter()
+                                .any(|t| t.name == table && t.file == file)
+                        {
+                            analysis.geo_symbol_package = Some(package.into());
+                        }
                         quick.sentence = result.sentence;
                         quick.made = true;
                         apply(&mut quick.card, Some(&table), Edit::Labels(column));
