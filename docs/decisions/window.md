@@ -403,7 +403,9 @@ differs, this wins.
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
   2026-11-21; it was "at least"), the same rule as PubOmixR's.
   The volcano's log2 fold-change limits are symmetric by default, and each
-  group name is centred above its shaded high-change region (Juanjose, 2026-11-23).
+  group name is centred above its shaded high-change region (Juanjose, 2026-11-23),
+  alone, without "Higher in", and wrapped onto more lines when it is too
+  long for its region (Juanjose, 2026-11-23).
   Find changed genes also draws, per comparison, a heatmap of the 50 most
   significant genes up and the 50 down (row z-scores of the normalized
   expression, samples grouped by condition, PubOmixR's blue to red), saved

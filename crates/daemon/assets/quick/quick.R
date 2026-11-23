@@ -924,11 +924,12 @@ sandhill_quick <- local({
 
     rows <- which(tested)
     if (plot == "volcano") {
-      if (!all(c("title_up", "title_down") %in% names(formals(PubOmixR::vizVolcano)))) {
+      if (!"title_wrap" %in% names(formals(PubOmixR::vizVolcano))) {
         fail("Update PubOmixR in Updates on the R and Python page, then restart the R session to draw this plot.")
       }
       # PubOmixR counts changed genes by the same rule and titles each
-      # high-change shaded region with the group higher there.
+      # high-change shaded region with the name of the group higher there,
+      # wrapped when it is long.
       v <- data.frame(log2FoldChange = fc[rows], padj = padj[rows])
       if (!is.null(s$gene)) v$symbol <- gene_labels(tab, s, rows)
       if (!is.null(s[["mean"]]) && !isTRUE(s$mean_log)) {
@@ -939,8 +940,8 @@ sandhill_quick <- local({
         v, lfc_threshold = lfc, padj_cutoff = p_cutoff,
         top_n_labels = if (is.null(s$gene)) 0L else 10L,
         xlab = "log2 fold change", title = NULL,
-        title_up = if (!is.null(comparison)) change_labels[[1L]],
-        title_down = if (!is.null(comparison)) change_labels[[2L]]
+        title_up = comparison$higher,
+        title_down = comparison$lower
       ))
       render(p, draw_live = FALSE)
       return(list(facts = facts))

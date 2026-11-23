@@ -38,7 +38,7 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@857a48878f72846dc0882034b72ffb1c50d58491";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@76c88aa7cbb15725f48d85551559d1871e3005bc";
 
 /// scop's reviewed API revision (see `docs/design/scop-plan.md`).
 pub(super) const SCOP: &str = "mengxu98/scop@b889fd7c43324cfe0037bb31b23a9957ebf1abbc";
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(
             pubomixr.source,
             QuickPackageSource::Github {
-                repo: "vascbio/PubOmixR@857a48878f72846dc0882034b72ffb1c50d58491".into()
+                repo: "vascbio/PubOmixR@76c88aa7cbb15725f48d85551559d1871e3005bc".into()
             }
         );
         for (name, source, tool) in [
