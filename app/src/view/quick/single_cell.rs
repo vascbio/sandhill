@@ -3,24 +3,16 @@
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::switch::Switch;
-use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScCutoffs};
+use sandhill_proto::{GuidedOutcome, GuidedStep, GuidedStepId, ScCutoffs};
 
-use super::guided::check_line;
+use super::differential::sample_checks;
+use super::guided::{number_tile, result_table};
 use super::*;
-use crate::quick::{Quick, samples, single_cell as sc};
+use crate::quick::guided::{count, finished};
+use crate::quick::{Quick, single_cell as sc};
 
 mod compare;
 mod pathways;
-
-fn count(n: u64) -> String {
-    let mut text = n.to_string();
-    let mut i = text.len();
-    while i > 3 {
-        i -= 3;
-        text.insert(i, ',');
-    }
-    text
-}
 
 fn cutoff_text(cutoffs: ScCutoffs) -> String {
     let doublets = if cutoffs.doublets {
@@ -178,16 +170,68 @@ fn quality_table(row: sc::QualitySample, doublets_checked: bool, p: &Palette) ->
 fn number_field(label: &'static str, input: &Entity<InputState>, disabled: bool) -> Div {
     h_flex()
         .gap(px(look::GAP_8))
-        .child(div().flex_1().min_w_0().child(label))
+        .child(div().child(label))
         .child(
             div()
-                .flex_1()
-                .min_w_0()
+                .w(px(look::GUIDE_NUMBER_FIELD))
+                .flex_shrink_0()
                 .child(Input::new(input).small().disabled(disabled)),
         )
 }
 
 impl Workbench {
+    fn render_sc_samples(
+        &self,
+        q: &Quick,
+        step: &GuidedStep,
+        busy: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let read = sc::read_samples(step);
+        let mut body = v_flex().gap(px(look::GAP_6)).children(
+            q.sc.sheet_error
+                .iter()
+                .map(|problem| div().text_color(p.warn).child(problem.clone())),
+        );
+        if read.is_empty() {
+            return if q.not_ready {
+                body.child(
+                    div()
+                        .text_color(p.muted)
+                        .child("Set up R to read the Cell Ranger samples."),
+                )
+            } else if busy || q.sc.sheet_loading {
+                body.child(
+                    div()
+                        .text_color(p.muted)
+                        .child("Reading the Cell Ranger samples..."),
+                )
+            } else {
+                body.child(
+                    h_flex().child(
+                        Button::new("sc-read-samples")
+                            .small()
+                            .primary()
+                            .label("Read Samples")
+                            .on_click(cx.listener(|this, _, _, cx| this.sc_read(cx))),
+                    ),
+                )
+            };
+        }
+        let checks = self.sc_sample_checks();
+        body = body.children((!checks.is_empty()).then(|| sample_checks(&checks, p)));
+        body.child(
+            self.render_guided_samples(
+                read.iter()
+                    .map(|row| (row.sample.as_str(), Some((row.cells, row.genes)))),
+                None,
+                cx,
+            ),
+        )
+        .child(div().text_color(p.muted).child(sc::organism(step, &read)))
+    }
+
     pub(super) fn render_sc_step(
         &self,
         q: &Quick,
@@ -209,80 +253,9 @@ impl Workbench {
         }
         let Some(form) = &q.sc.form else { return body };
         let several = sc::input_names(q).nth(1).is_some();
+        let ran = finished(step.status);
         match step.id {
-            GuidedStepId::Samples => {
-                let read = sc::read_samples(step);
-                if read.is_empty() {
-                    return if q.not_ready {
-                        body.child(
-                            div()
-                                .text_color(p.muted)
-                                .child("Set up R to read the Cell Ranger samples."),
-                        )
-                    } else if busy || q.sc.sheet_loading {
-                        body.child(
-                            div()
-                                .text_color(p.muted)
-                                .child("Reading the Cell Ranger samples…"),
-                        )
-                    } else {
-                        body.child(
-                            h_flex().child(
-                                Button::new("sc-read-samples")
-                                    .small()
-                                    .primary()
-                                    .label("Read Samples")
-                                    .on_click(cx.listener(|this, _, _, cx| this.sc_read(cx))),
-                            ),
-                        )
-                    };
-                }
-                let checks = self.sc_sample_checks();
-                let blocked =
-                    checks.is_empty() || checks.iter().any(|c| c.outcome == GuidedOutcome::Fail);
-                let waiting = busy || q.sc.sheet_loading;
-                body = body
-                    .child(samples::summary(
-                        q,
-                        read.iter().map(|row| row.sample.as_str()),
-                    ))
-                    .child(h_flex().child(self.guided_samples_table_button(waiting, cx)))
-                    .child(self.render_guided_samples(
-                        read.iter().map(|row| {
-                            (
-                                row.sample.as_str(),
-                                format!(
-                                    "{}: {} cells, {} genes",
-                                    row.sample,
-                                    count(row.cells),
-                                    count(row.genes)
-                                ),
-                            )
-                        }),
-                        !blocked && !waiting,
-                        cx,
-                    ))
-                    .child(div().text_color(p.muted).child(sc::organism(step, &read)));
-                body = body.children(
-                    q.sc.sheet_error
-                        .iter()
-                        .map(|problem| div().text_color(p.warn).child(problem.clone())),
-                );
-                return body
-                    .children(checks.iter().map(|check| check_line(check, p)))
-                    .child(
-                        h_flex().child(
-                            Button::new("sc-samples-continue")
-                                .small()
-                                .primary()
-                                .label("Continue")
-                                .disabled(blocked || waiting)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.sc_continue_samples(cx)),
-                                ),
-                        ),
-                    );
-            }
+            GuidedStepId::Samples => return self.render_sc_samples(q, step, busy, p, cx),
             GuidedStepId::Quality => {
                 body = body.child(cutoff_text(form.cutoffs));
                 if let Some(fields) = &form.cutoff_fields {
@@ -370,32 +343,22 @@ impl Workbench {
                         );
                 } else {
                     body = body.child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap(px(look::GAP_8))
-                            .child(
-                                Button::new("sc-quality-cutoffs")
-                                    .small()
-                                    .label("Change Cutoffs…")
-                                    .disabled(busy)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.sc_open_cutoffs(window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("sc-quality-run")
-                                    .small()
-                                    .primary()
-                                    .label("Run the Quality Check")
-                                    .disabled(busy)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.sc_run_quality(cx)),
-                                    ),
-                            ),
+                        h_flex().flex_wrap().gap(px(look::GAP_8)).child(
+                            Button::new("sc-quality-run")
+                                .small()
+                                .primary()
+                                .label(if ran {
+                                    "Run Again"
+                                } else {
+                                    "Run the Quality Check"
+                                })
+                                .disabled(busy)
+                                .on_click(cx.listener(|this, _, _, cx| this.sc_run_quality(cx))),
+                        ),
                     );
                 }
             }
-            GuidedStepId::Clusters => {
+            GuidedStepId::Clusters if !ran || q.guide_choices == Some(step.id) => {
                 body = body
                     .child(number_field("PCA dimensions", &form.dims, busy))
                     .child(div().text_color(p.muted).child("More dimensions keep finer differences; fewer keep the strongest."))
@@ -423,20 +386,21 @@ impl Workbench {
                         Button::new("sc-cluster-run")
                             .small()
                             .primary()
-                            .label("Find Clusters")
+                            .label(if ran { "Run Again" } else { "Find Clusters" })
                             .disabled(busy || form.cluster_settings(cx).is_none())
                             .on_click(cx.listener(|this, _, _, cx| this.sc_run_clusters(cx))),
                     ),
                 );
             }
+            GuidedStepId::Clusters => {}
             GuidedStepId::Markers => {
                 body = body.child(div().text_color(p.muted).child(
                     "Markers describe clusters; they aren't evidence that a condition changed a gene."
                 )).child(h_flex().child(Button::new("sc-marker-run").small().primary()
-                    .label("Find Marker Genes").disabled(busy)
+                    .label(if ran { "Run Again" } else { "Find Marker Genes" }).disabled(busy)
                     .on_click(cx.listener(|this, _, _, cx| this.sc_run_markers(cx)))));
             }
-            GuidedStepId::Names => {
+            GuidedStepId::Names if !ran || q.guide_choices == Some(step.id) => {
                 let clusters = sc::clusters(analysis);
                 body = body
                     .children(clusters.iter().enumerate().filter_map(|(ix, c)| {
@@ -453,7 +417,12 @@ impl Workbench {
                                 c.cluster,
                                 count(c.cells)
                             )))
-                            .child(Input::new(&field.input).small().disabled(busy));
+                            .child(
+                                div()
+                                    .w(px(look::GUIDE_FORM_FIELD))
+                                    .max_w_full()
+                                    .child(Input::new(&field.input).small().disabled(busy)),
+                            );
                         if let Some(suggestion) = q.sc.suggestions.get(&c.cluster) {
                             let cluster = c.cluster.clone();
                             row = row.child(
@@ -501,39 +470,114 @@ impl Workbench {
                             })),
                     );
             }
+            GuidedStepId::Names => {}
             GuidedStepId::Compare => return self.render_sc_compare(q, step, busy, p, cx),
             GuidedStepId::Pathways => return self.render_sc_pathways(analysis, step, busy, p, cx),
             _ => unreachable!("not a single-cell template step"),
         }
-        if step.status != GuidedStatus::OutOfDate {
-            body = body.children(step.sentence.clone());
-            if step.id == GuidedStepId::Quality {
+        if ran {
+            let mut tiles = h_flex().flex_wrap().gap(px(look::GAP_6));
+            let mut quality = None;
+            match step.id {
+                GuidedStepId::Quality => {
+                    let samples = sc::quality_samples(step);
+                    let (cells, kept) = samples.iter().fold((0, 0), |(cells, kept), row| {
+                        (cells + row.cells, kept + row.kept)
+                    });
+                    tiles = tiles
+                        .child(number_tile("Cells read", cells, p.text, p))
+                        .child(number_tile("Cells kept", kept, p.ok, p))
+                        .child(number_tile(
+                            "Cells removed",
+                            cells.saturating_sub(kept),
+                            p.text,
+                            p,
+                        ));
+                    quality = Some(samples);
+                }
+                GuidedStepId::Clusters => {
+                    if let Some(clusters) = step.facts["clusters"].as_array() {
+                        let cells: u64 = clusters
+                            .iter()
+                            .filter_map(|row| row["cells"].as_u64())
+                            .sum();
+                        tiles = tiles
+                            .child(number_tile("Clusters", clusters.len() as u64, p.text, p))
+                            .child(number_tile("Cells", cells, p.text, p));
+                    }
+                }
+                GuidedStepId::Markers => {
+                    if let Some(table) = q
+                        .tables
+                        .iter()
+                        .find(|table| step.outputs.contains(&table.file))
+                    {
+                        tiles = tiles.child(number_tile("Marker rows", table.rows, p.text, p));
+                    }
+                }
+                _ => {}
+            }
+            body = body
+                .child(tiles)
+                .children(step.sentence.clone())
+                .child(h_flex().child(self.guide_plot_history_button(cx)));
+
+            for (ix, file) in step
+                .outputs
+                .iter()
+                .filter(|file| file.ends_with(".csv"))
+                .enumerate()
+            {
+                let known = q.card.tables.iter().find(|table| &table.file == file);
+                let Some(name) = known
+                    .map(|table| table.name.as_str())
+                    .or_else(|| sandhill_proto::quick_table_stem(file))
+                else {
+                    continue;
+                };
+                let label = if step.id == GuidedStepId::Markers {
+                    "Marker genes"
+                } else {
+                    "Cluster names"
+                };
+                body = body.child(result_table(
+                    label,
+                    compare::table_button(
+                        ("sc-step-table", ix),
+                        "Open Table",
+                        name.into(),
+                        file.clone(),
+                        busy,
+                        cx,
+                    ),
+                ));
+            }
+
+            if let Some(samples) = quality {
                 let doublets_checked = matches!(
                     step.requests.last(),
                     Some(sandhill_proto::QuickRequest::ScQuality { cutoffs, .. }) if cutoffs.doublets
                 );
-                body = body.children(
-                    sc::quality_samples(step)
-                        .into_iter()
-                        .map(|row| quality_table(row, doublets_checked, p)),
-                );
-                if !step.facts.is_null() {
-                    body = body.child(
+                body = body
+                    .children(
+                        samples
+                            .into_iter()
+                            .map(|row| quality_table(row, doublets_checked, p)),
+                    )
+                    .child(
                         div()
                             .text_color(p.muted)
                             .child("A cell can be counted under more than one reason."),
                     );
-                }
             }
-            body = body.children(step.checks.iter().enumerate().map(|(ix, check)| {
-                let line = check_line(check, p);
+            body = body.children(step.checks.iter().enumerate().filter_map(|(ix, check)| {
                 if step.id == GuidedStepId::Clusters
                     && several
                     && !form.integrate
                     && check.outcome == GuidedOutcome::Warning
                     && check.text.contains("Correct for Sample Differences")
                 {
-                    v_flex().gap(px(look::GAP_4)).child(line).child(
+                    Some(
                         h_flex().child(
                             Button::new(("sc-try-harmony", ix))
                                 .small()
@@ -546,7 +590,7 @@ impl Workbench {
                         ),
                     )
                 } else {
-                    line
+                    None
                 }
             }));
         }

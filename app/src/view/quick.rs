@@ -18,6 +18,23 @@ mod single_cell;
 /// The width of a fact's name on the card.
 const FACT_LABEL: f32 = 92.;
 
+fn guide_scroll(id: impl Into<ElementId>) -> Stateful<Div> {
+    div()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .min_h_0()
+        .overflow_y_scroll()
+}
+
+fn guide_padding(body: Div) -> Div {
+    body.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))
+}
+
+fn guide_narrow(width: f32) -> bool {
+    width < look::GUIDE_FOLD
+}
+
 fn cutoff_inputs(padj: &Entity<InputState>, lfc: Option<&Entity<InputState>>, busy: bool) -> Div {
     h_flex()
         .flex_wrap()
@@ -25,15 +42,19 @@ fn cutoff_inputs(padj: &Entity<InputState>, lfc: Option<&Entity<InputState>>, bu
         .child(div().flex_none().child("Adjusted p below"))
         .child(
             div()
-                .flex_1()
+                .w(px(look::GUIDE_NUMBER_FIELD))
                 .child(Input::new(padj).small().disabled(busy)),
         )
         .children(lfc.map(|lfc| {
             h_flex()
-                .flex_1()
+                .flex_none()
                 .gap(px(look::GAP_4))
                 .child(div().flex_none().child("|log2 fold change| above"))
-                .child(div().flex_1().child(Input::new(lfc).small().disabled(busy)))
+                .child(
+                    div()
+                        .w(px(look::GUIDE_NUMBER_FIELD))
+                        .child(Input::new(lfc).small().disabled(busy)),
+                )
         }))
 }
 
@@ -48,33 +69,109 @@ fn ids_to_name(table: &sandhill_proto::QuickCardTable) -> bool {
 }
 
 impl Workbench {
-    /// The Guide shares the editor's controls and has its own scrolling body.
-    pub(super) fn render_guide(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// One header and independently scrollable columns in the editor.
+    pub(super) fn render_guide(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = *Palette::get(cx);
-        let body = match &self.quick {
-            Some(q) => match &q.analysis {
-                Some(analysis) => self.render_guided(q, analysis, cx),
-                None => self.render_explored_guide(q, p, cx),
-            },
-            None => div(),
+        let Some(q) = &self.quick else {
+            return pane(&p)
+                .flex_1()
+                .h_full()
+                .child(self.render_tabs(cx))
+                .into_any_element();
+        };
+        let narrow = guide_narrow(self.editor_width(window));
+        let body = match &q.analysis {
+            Some(analysis) => self.render_guided(q, analysis, narrow, &p, cx),
+            None => self.render_explored_guide(q, narrow, &p, cx),
         };
         pane(&p)
             .flex_1()
+            .min_w_0()
             .h_full()
-            .child(self.render_tabs(cx))
-            .child(
-                div()
-                    .id("guide")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .text_size(px(look::small()))
-                    .child(body.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))),
-            )
+            .text_size(px(look::small()))
+            .child(self.guide_header(q, &p, cx))
+            .child(body)
             .into_any_element()
     }
 
-    fn render_explored_guide(&self, q: &quick::Quick, p: Palette, cx: &mut Context<Self>) -> Div {
+    fn guide_header(&self, q: &quick::Quick, p: &Palette, cx: &mut Context<Self>) -> Div {
+        use crate::panes::files::base_name;
+        let (facts, files) = if let Some(analysis) = &q.analysis {
+            (
+                self.guided_header_facts(q, analysis),
+                analysis
+                    .inputs
+                    .iter()
+                    .map(|input| {
+                        input.sample.as_ref().map_or_else(
+                            || base_name(&input.file).to_string(),
+                            |sample| format!("{sample} · {}", base_name(&input.file)),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            let mut seen = std::collections::HashSet::new();
+            let files: Vec<_> = q
+                .card
+                .tables
+                .iter()
+                .map(|table| table.file.as_str())
+                .filter(|file| !file.starts_with("results/") && seen.insert(*file))
+                .map(|file| base_name(file).to_string())
+                .collect();
+            let n = files.len();
+            (
+                if n == 0 {
+                    "Explore a table".into()
+                } else {
+                    format!(
+                        "Explore a table · {n} {}",
+                        if n == 1 { "file" } else { "files" }
+                    )
+                },
+                files,
+            )
+        };
+        Self::strip(p)
+            .pl(px(look::PANE_PAD_X))
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(relative(0.6))
+                    .truncate()
+                    .child(facts),
+            )
+            .child(div().flex_1())
+            .child(
+                h_flex()
+                    .id("guide-input-files")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .gap(px(look::GAP_4))
+                    .children(files.into_iter().map(|file| {
+                        h_flex()
+                            .flex_none()
+                            .gap(px(look::GAP_4))
+                            .h(px(look::tab_h()))
+                            .px(px(look::GAP_6))
+                            .rounded(px(look::CONTROL_RADIUS))
+                            .bg(p.ink(look::ROW_HOVER))
+                            .whitespace_nowrap()
+                            .child(icon("table").size(px(look::ICON_SMALL)))
+                            .child(file)
+                    })),
+            )
+            .child(self.panel_buttons(Panel::Editor, cx))
+    }
+
+    fn render_explored_guide(
+        &self,
+        q: &quick::Quick,
+        narrow: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let ready = q.loaded_in.is_some() && q.busy.is_none();
         let actions = h_flex()
             .flex_wrap()
@@ -114,9 +211,12 @@ impl Workbench {
                     })),
             );
         let mut body = v_flex()
+            .items_start()
             .gap(px(look::GAP_8))
             .child(actions)
-            .children(self.guide_tables(q, &p, cx));
+            .when_some(self.guide_tables(q, p, cx), |body, tables| {
+                body.child(heading("Tables", p)).child(tables)
+            });
         if q.not_ready {
             body = body.child(
                 v_flex()
@@ -195,7 +295,7 @@ impl Workbench {
                     .gap(px(look::GAP_8))
                     .child(
                         div()
-                            .flex_1()
+                            .max_w(px(look::GUIDE_FORM_FIELD))
                             .min_w_0()
                             .text_color(p.muted)
                             .child("Saved the workbook and methods.txt in results."),
@@ -210,39 +310,59 @@ impl Workbench {
         }
         if self.quick_table().is_some() || q.card_read {
             body = body
-                .child(heading("What we know", &p))
-                .children(self.render_quick_suggestions(q, &p, cx));
+                .child(heading("What we know", p))
+                .children(self.render_quick_suggestions(q, p, cx));
         }
-        if let Some(table) = self.quick_table().cloned() {
-            body = body
-                .child(self.render_quick_card(&table, cx))
+        let mut make = v_flex().items_start().gap(px(look::GAP_8));
+        if let Some(table) = self.quick_table() {
+            body = body.child(self.render_quick_card(table, cx));
+            make = make
+                .child(heading("Make Plots", p))
+                .child(self.render_quick_make(table, cx))
                 .when(
                     table.kind.usable() == Some(&QuickTableKind::Counts),
-                    |body| {
-                        body.child(heading("Find Changed Genes", &p))
-                            .child(self.render_find_changed_genes(&table, cx))
+                    |make| {
+                        make.child(heading("Find Changed Genes", p))
+                            .child(self.render_find_changed_genes(table, cx))
                     },
                 )
                 .when(
                     table.kind.usable() == Some(&QuickTableKind::Results),
-                    |body| {
-                        body.child(heading("Find Enriched Pathways", &p))
-                            .child(self.render_find_pathways(&table, cx))
+                    |make| {
+                        make.child(heading("Find Enriched Pathways", p))
+                            .child(self.render_find_pathways(table, cx))
                     },
                 )
-                .child(heading("Make Plots", &p))
-                .child(self.render_quick_make(&table, cx));
-            if let Some(sentence) = &q.sentence {
-                body = body.child(
+                .children(q.sentence.as_ref().map(|sentence| {
                     div()
                         .p(px(look::GAP_8))
                         .rounded(px(look::CONTROL_RADIUS))
                         .bg(p.ink(look::ROW_HOVER))
-                        .child(sentence.clone()),
-                );
-            }
+                        .child(sentence.clone())
+                }));
         }
-        body
+        if narrow {
+            return v_flex()
+                .flex_1()
+                .min_h_0()
+                .child(guide_scroll("explored-guide").child(guide_padding(
+                    v_flex().gap(px(look::GAP_12)).child(body).child(make),
+                )));
+        }
+        h_flex()
+            .flex_1()
+            .min_h_0()
+            .items_stretch()
+            .child(
+                guide_scroll("explored-facts")
+                    .flex_none()
+                    .w(px(look::GUIDE_FACTS))
+                    .bg(p.chrome)
+                    .border_r_1()
+                    .border_color(p.glass_edge)
+                    .child(guide_padding(body)),
+            )
+            .child(guide_scroll("explored-actions").child(guide_padding(make)))
     }
 
     /// Find Enriched Pathways for a results table: the choices, what they
@@ -289,20 +409,17 @@ impl Workbench {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let mut tables = look::tab_capsule(p)
-            .id("guide-tables")
-            .min_w_0()
-            .overflow_x_scroll()
-            .gap(px(1.));
+        let mut tables = v_flex().items_start().min_w_0().gap(px(look::GAP_2));
         let mut any = false;
         for (ix, table) in q.card.tables.iter().enumerate() {
             if !q.tables.iter().any(|t| t.name == table.name) {
                 continue;
             }
             any = true;
+            let file = crate::panes::files::base_name(&table.file);
             let label = match &table.sheet {
-                Some(sheet) => format!("{} · {sheet}", table.file),
-                None => table.file.clone(),
+                Some(sheet) => format!("{file} · {sheet}"),
+                None => file.to_string(),
             };
             let picked = q.viewing.as_deref() == Some(&table.name);
             let name = table.name.clone();
@@ -562,7 +679,7 @@ impl Workbench {
     /// Under the genes: gene symbols for Ensembl or Entrez IDs (Juanjose,
     /// 2026-11-19; `docs/design/gene-symbols-plan.md`): Add Gene Symbols,
     /// or, once added, Use IDs Instead. `indent` lines it up with the
-    /// card's facts; the Guide's samples step has it flush.
+    /// card's facts; the guided samples card stacks the text and action.
     pub(super) fn symbols_line(
         &self,
         table: &sandhill_proto::QuickCardTable,
@@ -574,17 +691,19 @@ impl Workbench {
             return None;
         }
         let q = self.quick.as_ref()?;
-        let busy = q.busy.is_some() || q.loaded_in.is_none();
+        let busy = q.busy.is_some() || q.loaded_in.is_none() || q.links.locating.is_some();
         let name = table.name.clone();
-        let line = h_flex()
-            .when(indent, |d| d.pl(px(FACT_LABEL)))
-            .gap(px(look::GAP_8))
-            .text_color(p.muted);
+        let line = if indent {
+            h_flex().pl(px(FACT_LABEL)).gap(px(look::GAP_8))
+        } else {
+            v_flex().w_full().items_start().gap(px(look::GAP_4))
+        }
+        .text_color(p.muted);
         if let Some(column) = table.labels.as_ref().and_then(Known::usable) {
             return Some(
                 line.child(
                     div()
-                        .flex_1()
+                        .when(indent, |text| text.flex_1())
                         .min_w_0()
                         .child(format!("Plots name genes by the symbols in {column}.")),
                 )
@@ -610,14 +729,14 @@ impl Workbench {
         Some(
             line.child(
                 div()
-                    .flex_1()
+                    .when(indent, |text| text.flex_1())
                     .min_w_0()
                     .child(format!("Add a symbol for each gene, from {package}.")),
             )
             .child(
                 Button::new("quick-add-symbols")
                     .small()
-                    .primary()
+                    .when(indent, |button| button.primary())
                     .label("Add Gene Symbols")
                     .disabled(busy)
                     .on_click(
@@ -1009,13 +1128,19 @@ impl Workbench {
         let show_gene = self.quick_input(|i| &i.gene, cx);
         let busy = q.busy.is_some() || q.loaded_in.is_none();
         let mut list = v_flex()
+            .items_start()
             .gap(px(look::GAP_4))
             .children(self.render_colour_choice(table, cx));
         for (ix, plot) in plots.iter().copied().enumerate() {
             if plot == QuickPlot::GeneByGroup
-                && let Some(input) = q.inputs.as_ref().map(|i| i.gene.clone())
+                && let Some(input) = q.inputs.as_ref().map(|i| &i.gene)
             {
-                list = list.child(div().child(Input::new(&input).small()));
+                list = list.child(
+                    div()
+                        .w(px(look::GUIDE_FORM_FIELD))
+                        .max_w_full()
+                        .child(Input::new(input).small()),
+                );
             }
             let needs = quick::missing(table, plot, &show_gene);
             let tip = (!needs.is_empty()).then(|| format!("Needs {}.", needs.join(", ")));
@@ -1025,7 +1150,6 @@ impl Workbench {
                     .child(
                         Button::new(("quick-make", ix))
                             .small()
-                            .w_full()
                             .label(quick::plot_label(plot))
                             .disabled(busy || tip.is_some())
                             .on_click(cx.listener(move |this, _, _, cx| this.quick_make(plot, cx))),
@@ -1165,4 +1289,15 @@ fn heading(text: &'static str, p: &Palette) -> Div {
         .text_color(p.faint)
         .font_weight(FontWeight::SEMIBOLD)
         .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{guide_narrow, look};
+
+    #[test]
+    fn guide_folds_at_the_editor_breakpoint() {
+        assert!(guide_narrow(look::GUIDE_FOLD - 1.));
+        assert!(!guide_narrow(look::GUIDE_FOLD));
+    }
 }

@@ -174,6 +174,22 @@ impl Workbench {
             .into_any_element()
     }
 
+    pub(super) fn editor_width(&self, window: &Window) -> f32 {
+        let width = f32::from(window.viewport_size().width);
+        if self.maximized_panel == Some(Panel::Editor) {
+            return width - 2. * EDGE;
+        }
+        column_widths(
+            width,
+            self.show_files,
+            self.show_middle,
+            self.show_agents && self.agents_available(),
+            self.left_share,
+            self.agents_share,
+        )
+        .1
+    }
+
     /// The left and AI panels' widths from their shares of the window: a
     /// quarter each at first (1:2:1), the middle taking what is left.
     pub(super) fn size_panels(&mut self, window: &Window) {

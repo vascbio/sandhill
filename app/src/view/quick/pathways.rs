@@ -103,21 +103,26 @@ impl Workbench {
                     h_flex()
                         .gap(px(look::GAP_4))
                         .child(div().flex_none().child("Terms with an adjusted p below"))
-                        .child(div().flex_1().child(Input::new(&inputs.term_padj).small())),
+                        .child(
+                            div()
+                                .w(px(look::GUIDE_NUMBER_FIELD))
+                                .child(Input::new(&inputs.term_padj).small()),
+                        ),
                 )
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap(px(look::GAP_4))
                         .child(words("Gene sets of"))
                         .child(
                             div()
-                                .flex_1()
+                                .w(px(look::GUIDE_NUMBER_FIELD))
                                 .child(Input::new(&inputs.min_size).small().disabled(!sizes)),
                         )
                         .child(words("to"))
                         .child(
                             div()
-                                .flex_1()
+                                .w(px(look::GUIDE_NUMBER_FIELD))
                                 .child(Input::new(&inputs.max_size).small().disabled(!sizes)),
                         )
                         .child(words("genes")),
@@ -170,28 +175,40 @@ impl Workbench {
             return None;
         }
         let busy = q.busy.is_some() || q.loaded_in.is_none();
-        let mut list = v_flex().gap(px(look::GAP_4));
-        let mut ix = 0usize;
-        for (label, settings) in results {
-            let mut row = h_flex()
-                .flex_wrap()
-                .gap(px(look::GAP_8))
-                .child(div().flex_1().min_w_0().child(label));
-            for &plot in choices::result_plots(settings.choices.method) {
-                let settings = settings.clone();
-                row = row.child(
-                    Button::new(("pathways-plot", ix))
+        Some(
+            v_flex()
+                .gap(px(look::GAP_6))
+                .children(results.iter().enumerate().map(|(ix, (label, settings))| {
+                    v_flex()
+                        .items_start()
+                        .gap(px(look::GAP_4))
+                        .child(label.clone())
+                        .child(self.render_pathway_plot_buttons(ix, settings, busy, cx))
+                })),
+        )
+    }
+
+    pub(super) fn render_pathway_plot_buttons(
+        &self,
+        index: usize,
+        settings: &QuickEnrichSettings,
+        busy: bool,
+        cx: &Context<Self>,
+    ) -> Div {
+        h_flex().flex_wrap().gap(px(look::GAP_6)).children(
+            choices::result_plots(settings.choices.method)
+                .iter()
+                .map(|&plot| {
+                    let settings = settings.clone();
+                    Button::new(format!("pathways-plot-{index}-{plot:?}"))
                         .small()
                         .label(choices::plot_button(plot))
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.quick_draw_enrichment(plot, &settings, cx)
-                        })),
-                );
-                ix += 1;
-            }
-            list = list.child(row);
-        }
-        Some(list)
+                            this.quick_draw_enrichment(plot, &settings, cx);
+                            this.guide_show_plots(cx);
+                        }))
+                }),
+        )
     }
 }

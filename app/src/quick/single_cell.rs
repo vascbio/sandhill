@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use super::guided::{check, finished, groups_text, outdate_after, step, step_mut};
-use super::{Quick, factors, merge};
+use super::{Quick, factors};
 use crate::workbench::Workbench;
 
 pub(crate) mod compare;
@@ -896,19 +896,8 @@ impl Workbench {
                 if id == GuidedStepId::Markers {
                     this.sc_fill_names(window, cx);
                 }
-                if !tables.is_empty() {
-                    this.guided_add_tables(tables, cx);
-                }
-                if let Some(table) = table
-                    && let Some(q) = this.quick_mut()
-                    && let Some(session) = q.loaded_in.clone()
-                {
-                    let name = table.name.clone();
-                    merge(&mut q.card, &table);
-                    q.tables.retain(|t| t.name != name);
-                    q.tables.push(table);
-                    this.quick_save_card(cx);
-                    this.quick_show(session, name, window, cx);
+                if table.is_some() || !tables.is_empty() {
+                    this.guided_add_tables(tables.into_iter().chain(table), cx);
                 }
             },
             cx,

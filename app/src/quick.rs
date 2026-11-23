@@ -57,6 +57,8 @@ pub(crate) enum Edit {
     Group(String, String, Option<String>),
     AddLevel(String, String),
     AddFactor(String),
+    RenameFactor(String, String),
+    RemoveFactor(String),
     MoveLevel(String, usize, usize),
     RemoveLevel(String, usize),
     Comparison(String, String),
@@ -69,7 +71,6 @@ pub(crate) enum Edit {
 pub(crate) struct Inputs {
     pub higher: Entity<InputState>,
     pub lower: Entity<InputState>,
-    pub group: Entity<InputState>,
     pub factor: Entity<InputState>,
     pub formula: Entity<InputState>,
     pub reduced: Entity<InputState>,
@@ -120,7 +121,7 @@ pub(crate) struct Quick {
     /// The R variable the Data Explorer shows: the picked table, or a
     /// table made from it.
     pub viewing: Option<String>,
-    pub editing_factor: Option<String>,
+    pub sample_edit: Option<samples::SampleEdit>,
     pub colour_by: Option<String>,
     pub de: differential::DeForm,
     pub show_differential: bool,
@@ -155,6 +156,8 @@ pub(crate) struct Quick {
     pub sc: single_cell::ScGuide,
     /// The step open in the Guide; else the first not done.
     pub step_open: Option<sandhill_proto::GuidedStepId>,
+    /// The step whose additional choices are expanded in the Guide.
+    pub guide_choices: Option<sandhill_proto::GuidedStepId>,
     pub sample_scroll: ScrollHandle,
     /// The report last written.
     pub report: Option<sandhill_proto::GuidedReportWritten>,
@@ -578,6 +581,23 @@ pub(crate) fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
             }
         }),
         Edit::AddFactor(name) => change_factor(card, &name, |_| {}),
+        Edit::RenameFactor(old, new) => {
+            if samples::available_factor_name(card, &new)
+                && let Some(known) = card.factors.as_mut().filter(|k| k.usable().is_some())
+                && let Some(factor) = known.value.iter_mut().find(|f| f.name == old)
+            {
+                factor.name = new;
+                known.from = QuickFrom::Told;
+            }
+        }
+        Edit::RemoveFactor(name) => {
+            if let Some(known) = card.factors.as_mut().filter(|k| k.usable().is_some())
+                && let Some(ix) = known.value.iter().position(|f| f.name == name)
+            {
+                known.value.remove(ix);
+                known.from = QuickFrom::Told;
+            }
+        }
         Edit::AddLevel(name, level) => change_factor(card, &name, |factor| {
             if !factor.levels.contains(&level) {
                 factor.levels.push(level);
@@ -768,8 +788,7 @@ impl Workbench {
             let inputs = Inputs {
                 higher: field("treated", window, cx),
                 lower: field("control", window, cx),
-                group: field("New level", window, cx),
-                factor: field("New factor name", window, cx),
+                factor: field("Name", window, cx),
                 formula: field("~ genotype * dose", window, cx),
                 reduced: field("~ genotype", window, cx),
                 gene: field("Gene, like STAT1", window, cx),
@@ -781,7 +800,7 @@ impl Workbench {
                 keep_name: field("Folder name", window, cx),
                 reason: field("Why, for the report", window, cx),
             };
-            for field in [&inputs.formula, &inputs.reduced] {
+            for field in [&inputs.factor, &inputs.formula, &inputs.reduced] {
                 cx.subscribe_in(field, window, |_, _, event: &InputEvent, _, cx| {
                     if matches!(event, InputEvent::Change) {
                         cx.notify();
@@ -1224,13 +1243,14 @@ impl Workbench {
                     .iter()
                     .find(|i| i.role == GuidedInputRole::SampleSheet)
             });
-            sheet_columns(q).into_iter().find(|(name, _)| {
-                (new_names.contains(name) || recovered_counts)
-                    && (!relinked && sc.is_none()
-                        || supplied.is_some_and(|i| {
-                            q.tables.iter().any(|t| t.name == *name && t.file == i.file)
-                        }))
-            })
+            sheet_columns(q)
+                .into_iter()
+                .find(|(table, _)| {
+                    (new_names.contains(&table.name) || recovered_counts)
+                        && (!relinked && sc.is_none()
+                            || supplied.is_some_and(|i| table.file == i.file))
+                })
+                .map(|(table, key)| (table.name.clone(), key))
         });
         if let Some((table, key)) = found {
             let from = if from_import.is_some() {
@@ -1449,15 +1469,11 @@ impl Workbench {
             Edit::Group(..)
                 | Edit::AddLevel(..)
                 | Edit::AddFactor(_)
+                | Edit::RenameFactor(..)
+                | Edit::RemoveFactor(_)
                 | Edit::MoveLevel(..)
                 | Edit::RemoveLevel(..)
         );
-        if let Edit::AddFactor(name) = &edit
-            && !name.is_empty()
-            && name != "."
-        {
-            quick.editing_factor = Some(name.clone());
-        }
         let shown = quick.shown.clone();
         apply(&mut quick.card, shown.as_deref(), edit);
         if !stays {
@@ -2313,7 +2329,7 @@ impl Workbench {
 }
 
 /// Pickable sample sheets and their sample-name columns.
-pub(crate) fn sheet_columns(quick: &Quick) -> Vec<(String, String)> {
+pub(crate) fn sheet_columns(quick: &Quick) -> Vec<(&QuickTable, String)> {
     let supplied = quick
         .analysis
         .as_ref()
@@ -2334,7 +2350,7 @@ pub(crate) fn sheet_columns(quick: &Quick) -> Vec<(String, String)> {
         })
         .filter_map(|t| {
             let loaded = quick.tables.iter().find(|l| l.name == t.name)?;
-            Some((t.name.clone(), sheet_key(loaded, quick)?))
+            Some((loaded, sheet_key(loaded, quick)?))
         })
         .collect()
 }
@@ -2614,6 +2630,38 @@ mod tests {
         let condition = &factors(&card)[0];
         assert_eq!(condition.levels, ["treated", "control"]);
         assert_eq!(condition.assignments, [("S1".into(), "treated".into())]);
+    }
+
+    #[test]
+    fn renaming_and_removing_factors_preserve_other_assignments() {
+        let mut card = QuickCard::default();
+        apply(
+            &mut card,
+            None,
+            Edit::Group("condition".into(), "S1".into(), Some("control".into())),
+        );
+        apply(&mut card, None, Edit::AddFactor("batch".into()));
+        apply(
+            &mut card,
+            None,
+            Edit::RenameFactor("condition".into(), "batch".into()),
+        );
+        assert_eq!(factors(&card)[0].name, "condition");
+        apply(
+            &mut card,
+            None,
+            Edit::RenameFactor("condition".into(), "treatment".into()),
+        );
+        apply(&mut card, None, Edit::RemoveFactor("batch".into()));
+        let [factor] = factors(&card) else {
+            panic!("expected one factor")
+        };
+        assert_eq!(factor.name, "treatment");
+        assert_eq!(factor.levels, ["control"]);
+        assert_eq!(factor.assignments, [("S1".into(), "control".into())]);
+        apply(&mut card, None, Edit::RemoveFactor("treatment".into()));
+        assert!(factors(&card).is_empty());
+        assert_eq!(card.factors.unwrap().from, QuickFrom::Told);
     }
 
     #[test]

@@ -6,15 +6,68 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 
 use gpui_kit::*;
-use sandhill_proto::{Call, GuidedStepId, Known, QuickFactor, RunStarted, SessionStatus};
+use sandhill_proto::{
+    Call, GuidedStepId, Known, QuickCard, QuickFactor, RunStarted, SessionStatus,
+};
 
 use super::single_cell::{self, ReadSample};
-use super::{Quick, factors, guided};
+use super::{Edit, Quick, factors, guided};
 use crate::workbench::Workbench;
 
 pub(super) const TABLE: &str = "samples";
 
-fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
+pub(crate) enum SampleEdit {
+    AddFactor,
+    RenameFactor(String),
+    AddLevel(String),
+}
+
+pub(super) fn available_factor_name(card: &QuickCard, name: &str) -> bool {
+    !name.is_empty() && name != "." && factors(card).iter().all(|f| f.name != name)
+}
+
+impl SampleEdit {
+    pub(crate) fn label(&self) -> &'static str {
+        match self {
+            Self::AddFactor => "Add Factor",
+            Self::RenameFactor(_) => "Rename Factor",
+            Self::AddLevel(_) => "Add Level",
+        }
+    }
+
+    pub(crate) fn target(&self) -> Option<&str> {
+        match self {
+            Self::AddFactor => None,
+            Self::RenameFactor(factor) | Self::AddLevel(factor) => Some(factor),
+        }
+    }
+
+    pub(crate) fn valid(&self, card: &QuickCard, name: &str) -> bool {
+        match self {
+            Self::AddFactor => available_factor_name(card, name),
+            Self::RenameFactor(factor) => {
+                available_factor_name(card, name) && factors(card).iter().any(|f| f.name == *factor)
+            }
+            Self::AddLevel(factor) => {
+                !name.is_empty()
+                    && factors(card)
+                        .iter()
+                        .find(|f| f.name == *factor)
+                        .is_some_and(|f| f.levels.iter().all(|level| level != name))
+            }
+        }
+    }
+
+    pub(crate) fn into_edit(self, name: String) -> Edit {
+        match self {
+            Self::AddFactor => Edit::AddFactor(name),
+            Self::RenameFactor(factor) => Edit::RenameFactor(factor, name),
+            Self::AddLevel(factor) => Edit::AddLevel(factor, name),
+        }
+    }
+}
+
+pub(crate) fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
     factor
         .assignments
         .iter()

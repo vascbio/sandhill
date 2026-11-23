@@ -37,6 +37,142 @@ pub(crate) fn finished(status: GuidedStatus) -> bool {
     matches!(status, GuidedStatus::Done | GuidedStatus::Warning)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct DirectionalCounts {
+    pub up: u64,
+    pub down: u64,
+    pub total: u64,
+}
+
+impl DirectionalCounts {
+    pub(crate) fn pair(up: u64, down: u64) -> Self {
+        Self {
+            up,
+            down,
+            total: up + down,
+        }
+    }
+}
+
+fn number(row: &serde_json::Value, key: &str) -> Option<u64> {
+    row[key]
+        .as_u64()
+        .or_else(|| row[key].as_f64().map(|n| n.round() as u64))
+}
+
+fn directional(row: &serde_json::Value) -> Option<DirectionalCounts> {
+    let mut counts = DirectionalCounts::pair(number(row, "up")?, number(row, "down")?);
+    counts.total = number(row, "omnibus_changed").unwrap_or(counts.total);
+    Some(counts)
+}
+
+pub(crate) fn bulk_counts(step: &GuidedStep, table: &str) -> Option<DirectionalCounts> {
+    let row = step.facts["comparisons"]
+        .as_array()?
+        .iter()
+        .find(|row| row["table"].as_str() == Some(table))?;
+    directional(&row["counts"])
+}
+
+pub(crate) fn count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::with_capacity(digits.len() + (digits.len() - 1) / 3);
+    for (ix, digit) in digits.bytes().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(char::from(digit));
+    }
+    out
+}
+
+/// The compact result in the navigation rail. Samples can also show their
+/// live assignment summary before they have been accepted.
+pub(crate) fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -> String {
+    let labels = |n, one, many| format!("{} {}", count(n), if n == 1 { one } else { many });
+    if step.status == GuidedStatus::OutOfDate {
+        return "Out of date: run it again".into();
+    }
+    if let Some(mut samples) = samples {
+        if let Some(end) = samples.find(" (") {
+            samples.truncate(end);
+        }
+        return samples;
+    }
+    if step.status == GuidedStatus::Warning {
+        let mut warnings = step
+            .checks
+            .iter()
+            .filter(|check| check.outcome != GuidedOutcome::Pass);
+        if let Some(first) = warnings.next() {
+            let n = warnings.count() + 1;
+            if n > 1 {
+                return format!("{n} warnings");
+            }
+            if let Some((sample, _)) = first.text.split_once(" is more like the ") {
+                return format!("1 warning: {sample} sits apart");
+            }
+            let short = first.text.split([':', '\n']).next().unwrap_or(&first.text);
+            return format!("1 warning: {}", short.trim_end_matches('.'));
+        }
+    }
+    if !finished(step.status) {
+        return purpose.into();
+    }
+    let rows = |key: &str| step.facts[key].as_array().into_iter().flatten();
+    match step.id {
+        GuidedStepId::Quality if step.facts["samples"].is_array() => {
+            let kept = rows("samples").filter_map(|row| number(row, "kept")).sum();
+            return format!("{} kept", labels(kept, "cell", "cells"));
+        }
+        GuidedStepId::Quality => return "No warnings".into(),
+        GuidedStepId::Clusters if step.facts["clusters"].is_array() => {
+            let n = rows("clusters").count();
+            return labels(n as u64, "cluster", "clusters");
+        }
+        GuidedStepId::Changed | GuidedStepId::Pathways | GuidedStepId::Compare => {
+            let (total, comparisons) = if step.facts["comparisons"].is_array() {
+                rows("comparisons")
+                    .filter_map(|row| directional(&row["counts"]))
+                    .fold((0, 0), |(total, n), row| (total + row.total, n + 1))
+            } else if step.id == GuidedStepId::Compare {
+                rows("cell_types")
+                    .flat_map(|row| row["comparisons"].as_array().into_iter().flatten())
+                    .filter_map(directional)
+                    .fold((0, 0), |(total, n), row| (total + row.total, n + 1))
+            } else {
+                rows("pathways")
+                    .filter_map(directional)
+                    .fold((0, 0), |(total, n), row| (total + row.total, n + 1))
+            };
+            if comparisons == 1 {
+                let result = if step.id == GuidedStepId::Pathways {
+                    labels(total, "term found", "terms found")
+                } else {
+                    labels(total, "gene changed", "genes changed")
+                };
+                return result;
+            }
+            if comparisons > 1 {
+                let label = if step.id == GuidedStepId::Pathways {
+                    "term hits"
+                } else {
+                    "gene hits"
+                };
+                return format!("{} {label} · {comparisons} comparisons", count(total));
+            }
+        }
+        GuidedStepId::Report => return "Report written".into(),
+        _ => {}
+    }
+    step.sentence
+        .as_deref()
+        .and_then(|sentence| sentence.lines().next())
+        .filter(|line| !line.is_empty())
+        .unwrap_or(purpose)
+        .to_string()
+}
+
 /// The step the Guide opens: the one asked for, else the first not done.
 pub(crate) fn open_step(
     analysis: &GuidedAnalysis,
@@ -51,6 +187,7 @@ pub(crate) fn open_step(
                 .find(|s| !finished(s.status))
                 .map(|s| s.id)
         })
+        .or_else(|| analysis.steps.last().map(|step| step.id))
 }
 
 /// A step changed: the steps after it that ran are out of date.
@@ -179,8 +316,8 @@ pub(crate) fn sample_checks(
             checks.push(check(
                 GuidedOutcome::Warning,
                 format!(
-                    "Each group is in a {} of its own, so {} and the groups can't be told apart.",
-                    other.name, other.name
+                    "The same samples are grouped together by {} and {}, so their effects can't be told apart.",
+                    groups.name, other.name
                 ),
             ));
         }
@@ -400,6 +537,7 @@ impl Workbench {
     pub(crate) fn guided_open(&mut self, id: GuidedStepId, cx: &mut Context<Self>) {
         if let Some(quick) = self.quick_mut() {
             quick.step_open = Some(id);
+            quick.guide_choices = None;
             quick.error = None;
         }
         if id == GuidedStepId::Samples {
@@ -564,6 +702,33 @@ impl Workbench {
         Some((std::iter::once(load).chain(symbols).collect(), table))
     }
 
+    /// Replay one quality plot without changing the recorded result.
+    pub(crate) fn guided_draw_quality_plot(&mut self, plot: QuickPlot, cx: &mut Context<Self>) {
+        let Some(quality) = self
+            .quick
+            .as_ref()
+            .and_then(|q| q.analysis.as_ref())
+            .and_then(|analysis| step(analysis, GuidedStepId::Quality))
+        else {
+            return;
+        };
+        let Some(request) = quality
+            .requests
+            .iter()
+            .find(
+                |request| matches!(request, QuickRequest::Plot { plot: kind, .. } if *kind == plot),
+            )
+            .cloned()
+        else {
+            return;
+        };
+        let Some((mut requests, _)) = self.guided_load_counts() else {
+            return self.guided_fail("The count table hasn't loaded yet.", cx);
+        };
+        requests.push(request);
+        self.guided_run("Drawing the plot...", requests, |_, _, _, _, _| {}, cx);
+    }
+
     /// Gene symbols added to or taken from the count table: the steps that
     /// name genes (changed genes onward) are out of date.
     pub(crate) fn guided_labels_changed(&mut self, table: &str, cx: &mut Context<Self>) {
@@ -625,6 +790,7 @@ impl Workbench {
         };
         let next = quick.analysis.as_ref().and_then(|a| next_step(a, id));
         quick.step_open = next;
+        quick.guide_choices = None;
         cx.notify();
     }
 
@@ -655,8 +821,8 @@ impl Workbench {
         self.guided_run(
             "Checking the samples…",
             requests,
-            |this, requests, results, _, cx| {
-                let quality = results.last().cloned().unwrap_or_default();
+            |this, requests, mut results, _, cx| {
+                let quality = results.pop().unwrap_or_default();
                 let checks: Vec<GuidedCheck> =
                     serde_json::from_value(quality.facts["checks"].clone()).unwrap_or_default();
                 let warning = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
@@ -670,16 +836,14 @@ impl Workbench {
                             };
                             step.requests = requests;
                             step.checks = checks;
-                            step.sentence = quality.sentence.clone();
+                            step.sentence = quality.sentence;
                             step.methods = quality.facts["methods"].as_str().map(str::to_string);
+                            step.facts = quality.facts;
                         }
                         outdate_after(analysis, GuidedStepId::Quality);
                     },
                     cx,
                 );
-                if !warning {
-                    this.guided_open_next(GuidedStepId::Quality, cx);
-                }
             },
             cx,
         );
@@ -766,8 +930,8 @@ impl Workbench {
         self.guided_run(
             "Finding changed genes…",
             requests,
-            move |this, requests, results, window, cx| {
-                let result = results.last().cloned().unwrap_or_default();
+            move |this, requests, mut results, _, cx| {
+                let result = results.pop().unwrap_or_default();
                 let outputs: Vec<String> = result
                     .differential
                     .iter()
@@ -782,25 +946,24 @@ impl Workbench {
                         Some((d.table.name.clone(), comparison_label(c)))
                     })
                     .collect();
-                let session = this.quick.as_ref().and_then(|q| q.loaded_in.clone());
                 if let Some(quick) = this.quick_mut() {
-                    for output in result.differential.clone() {
+                    for output in result.differential {
                         add_differential_table(quick, output, gene_ids);
                     }
                 }
                 this.quick_save_card(cx);
-                if let (Some((name, _)), Some(session)) = (compared.first(), session) {
-                    this.quick_show(session, name.clone(), window, cx);
-                }
                 let methods = result.facts["methods"].as_str().map(str::to_string);
+                let checks = this.guided_sample_checks();
                 this.guided_update(
                     |analysis| {
                         if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
                             step.status = GuidedStatus::Done;
                             step.requests = requests;
                             step.outputs = outputs;
-                            step.sentence = result.sentence.clone();
+                            step.sentence = result.sentence;
                             step.methods = methods;
+                            step.facts = result.facts;
+                            step.checks = checks;
                         }
                         outdate_after(analysis, GuidedStepId::Changed);
                     },
@@ -865,6 +1028,18 @@ impl Workbench {
                     .filter_map(|(label, r)| Some(format!("{label}: {}", r.sentence.as_ref()?)))
                     .collect();
                 let said = (!said.is_empty()).then(|| said.join(" "));
+                let facts = (id == GuidedStepId::Changed).then(|| {
+                    requests
+                        .iter()
+                        .zip(results)
+                        .filter_map(|(request, result)| {
+                            let QuickRequest::Plot { table, .. } = request else {
+                                return None;
+                            };
+                            Some(serde_json::json!({"table": table, "counts": result.facts}))
+                        })
+                        .collect()
+                });
                 if let Some(quick) = this.quick_mut() {
                     quick.sentence.clone_from(&said);
                 }
@@ -872,6 +1047,9 @@ impl Workbench {
                     |analysis| {
                         if let Some(step) = step_mut(analysis, id) {
                             put_plots(step, plot, requests);
+                            if let Some(facts) = facts {
+                                step.facts["comparisons"] = serde_json::Value::Array(facts);
+                            }
                             if step_sentence && said.is_some() {
                                 step.sentence = said;
                             }
@@ -980,6 +1158,7 @@ impl Workbench {
             move |this, requests, results, _, cx| {
                 let mut said = Vec::new();
                 let mut outputs = Vec::new();
+                let mut facts = Vec::new();
                 let mut plots = Vec::new();
                 let mut first = None;
                 let mut methods = None;
@@ -1006,6 +1185,9 @@ impl Workbench {
                     if found_any(&result) {
                         plots.push((plot_request(plot, settings), label));
                     }
+                    facts.push(
+                        serde_json::json!({"table": settings.object, "counts": result.facts}),
+                    );
                     this.guided_add_tables(result.tables, cx);
                 }
                 this.guided_update(
@@ -1016,6 +1198,7 @@ impl Workbench {
                             step.outputs = outputs;
                             step.sentence = (!said.is_empty()).then(|| said.join(" "));
                             step.methods = methods;
+                            step.facts = serde_json::json!({"comparisons": facts});
                         }
                         outdate_after(analysis, GuidedStepId::Pathways);
                     },
@@ -1139,7 +1322,7 @@ mod tests {
     use super::super::differential::DeForm;
     use super::{
         comparisons_text, cutoffs_text, open_step, outdate_after, put_plots, reads_input, recut,
-        sample_checks, step, step_mut,
+        sample_checks, step, step_mut, step_summary,
     };
     use sandhill_proto::{
         GeneIds, GuidedAnalysis, GuidedCheck, GuidedInput, GuidedInputRole, GuidedKind,
@@ -1148,6 +1331,46 @@ mod tests {
         QuickPlot, QuickRequest, QuickSettings, QuickTableKind, QuickValues,
     };
 
+    #[test]
+    fn rail_summaries_use_recorded_results() {
+        let mut samples = GuidedStep::new(GuidedStepId::Samples);
+        assert_eq!(
+            step_summary(
+                &samples,
+                Some("17 samples · 3 conditions (control 6)".into()),
+                "assign"
+            ),
+            "17 samples · 3 conditions"
+        );
+        samples.status = GuidedStatus::OutOfDate;
+        assert_eq!(
+            step_summary(&samples, None, "assign"),
+            "Out of date: run it again"
+        );
+
+        let mut qc = GuidedStep::new(GuidedStepId::Quality);
+        qc.status = GuidedStatus::Warning;
+        qc.checks.push(GuidedCheck {
+            outcome: GuidedOutcome::Warning,
+            text: "trt_2 is more like the control samples than the other treated samples.".into(),
+        });
+        assert_eq!(
+            step_summary(&qc, None, "check"),
+            "1 warning: trt_2 sits apart"
+        );
+
+        let mut changed = GuidedStep::new(GuidedStepId::Changed);
+        assert_eq!(step_summary(&changed, None, "compare"), "compare");
+        changed.status = GuidedStatus::Done;
+        changed.facts = serde_json::json!({"comparisons":[{"counts":{"up":610,"down":624}}]});
+        assert_eq!(
+            step_summary(&changed, None, "compare"),
+            "1,234 genes changed"
+        );
+        changed.facts =
+            serde_json::json!({"comparisons":[{"counts":{"up":6,"down":4,"omnibus_changed":12}}]});
+        assert_eq!(step_summary(&changed, None, "compare"), "12 genes changed");
+    }
     fn counts(values: QuickValues) -> QuickCardTable {
         let samples = ["c1", "c2", "c3", "t1", "t2", "t3"]
             .map(String::from)
@@ -1245,10 +1468,9 @@ mod tests {
         );
         let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups(), same], &[]);
         assert_eq!(outcomes(&checks), [GuidedOutcome::Warning]);
-        assert!(
-            checks[0]
-                .text
-                .contains("batch and the groups can't be told apart")
+        assert_eq!(
+            checks[0].text,
+            "The same samples are grouped together by condition and batch, so their effects can't be told apart."
         );
         let mixed = factor(
             "batch",

@@ -1,13 +1,14 @@
 //! Compare conditions and Pathways use the Guide's inline choices and result rows.
 
-use sandhill_proto::{GuidedStep, GuidedStepId, QuickDeMethod};
+use sandhill_proto::{GuidedStep, QuickDeMethod};
 
 use super::super::cutoff_inputs;
 use super::super::differential::note;
-use super::{check_line, count, number_field};
+use super::super::guided::{result_table, result_tiles};
+use super::number_field;
 use crate::look::{self, Palette};
 use crate::quick::Quick;
-use crate::quick::guided::{comparison_label, cutoffs_text, finished};
+use crate::quick::guided::{DirectionalCounts, comparison_label, cutoffs_text, finished};
 use crate::quick::single_cell::compare::{
     self, CompareEditor, SHARES, SHARES_FILE, SUMMARY, SUMMARY_FILE,
 };
@@ -15,16 +16,6 @@ use crate::workbench::Workbench;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
-
-pub(super) fn continue_to(id: GuidedStepId, busy: bool, cx: &mut Context<Workbench>) -> Div {
-    h_flex().child(
-        Button::new("sc-compare-continue")
-            .small()
-            .label("Continue")
-            .disabled(busy)
-            .on_click(cx.listener(move |this, _, _, cx| this.guided_open(id, cx))),
-    )
-}
 
 pub(super) fn table_button(
     id: impl Into<ElementId>,
@@ -119,11 +110,7 @@ impl Workbench {
         let description = match design.description() {
             Ok(description) => description,
             Err(reason) => {
-                return body.child(note(p, reason)).child(continue_to(
-                    GuidedStepId::Report,
-                    busy,
-                    cx,
-                ));
+                return body.child(note(p, reason));
             }
         };
         let Some(form) = &q.sc.compare else {
@@ -152,45 +139,38 @@ impl Workbench {
         }
         if form.editor.is_none() {
             body = body.child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(look::GAP_8))
-                    .child(
-                        Button::new("sc-compare-run")
-                            .small()
-                            .primary()
-                            .label(if shares_only.is_some() {
-                                "Show Cell Shares"
-                            } else {
-                                "Compare Conditions"
-                            })
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.sc_run_compare(cx))),
-                    )
-                    .children(shares_only.is_none().then(|| {
-                        Button::new("sc-compare-choices")
-                            .small()
-                            .label("Change…")
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.sc_open_compare_choices(window, cx)
-                            }))
-                    })),
+                h_flex().flex_wrap().gap(px(look::GAP_8)).child(
+                    Button::new("sc-compare-run")
+                        .small()
+                        .primary()
+                        .label(if shares_only.is_some() {
+                            "Show Cell Shares"
+                        } else {
+                            "Compare Conditions"
+                        })
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.sc_run_compare(cx))),
+                ),
             );
         }
         if !ran {
             return body;
         }
-        body = body.children(step.sentence.clone());
+        body = body
+            .children(step.sentence.clone())
+            .child(h_flex().child(self.guide_plot_history_button(cx)));
         if step.outputs.iter().any(|file| file == SUMMARY_FILE) {
-            body = body.child(h_flex().child(table_button(
-                "sc-compare-summary",
-                "Open Summary Table",
-                SUMMARY.into(),
-                SUMMARY_FILE.into(),
-                busy,
-                cx,
-            )));
+            body = body.child(result_table(
+                "Comparison summary",
+                table_button(
+                    "sc-compare-summary",
+                    "Open Table",
+                    SUMMARY.into(),
+                    SUMMARY_FILE.into(),
+                    busy,
+                    cx,
+                ),
+            ));
         }
         let mut ix = 0usize;
         for row in compare::cell_types(step) {
@@ -200,22 +180,24 @@ impl Workbench {
             body = body.child(if row.compared {
                 group.children(row.comparisons.into_iter().map(|c| {
                     ix += 1;
-                    h_flex()
-                        .flex_wrap()
+                    v_flex()
                         .gap(px(look::GAP_4))
-                        .child(div().flex_1().min_w_0().child(format!(
-                            "{}: {} higher, {} lower",
-                            comparison_label(&c.pair),
-                            count(c.up),
-                            count(c.down)
-                        )))
-                        .child(table_button(
-                            ("sc-changed-table", ix),
-                            "Open Table",
-                            c.table,
-                            c.file,
-                            busy,
-                            cx,
+                        .child(div().text_color(p.muted).child(comparison_label(&c.pair)))
+                        .child(result_tiles(
+                            DirectionalCounts::pair(c.up, c.down),
+                            "In all",
+                            p,
+                        ))
+                        .child(result_table(
+                            "Changed genes",
+                            table_button(
+                                ("sc-changed-table", ix),
+                                "Open Table",
+                                c.table,
+                                c.file,
+                                busy,
+                                cx,
+                            ),
                         ))
                 }))
             } else {
@@ -248,20 +230,19 @@ impl Workbench {
                 );
             }
             if step.outputs.iter().any(|file| file == SHARES_FILE) {
-                results = results.child(h_flex().child(table_button(
-                    "sc-compare-shares",
-                    "Open Shares Table",
-                    SHARES.into(),
-                    SHARES_FILE.into(),
-                    busy,
-                    cx,
-                )));
+                results = results.child(result_table(
+                    "Changes in cell type shares",
+                    table_button(
+                        "sc-compare-shares",
+                        "Open Table",
+                        SHARES.into(),
+                        SHARES_FILE.into(),
+                        busy,
+                        cx,
+                    ),
+                ));
             }
             body = body.child(results);
-        }
-        body = body.children(step.checks.iter().map(|check| check_line(check, p)));
-        if form.editor.is_none() {
-            body = body.child(continue_to(GuidedStepId::Pathways, busy, cx));
         }
         body
     }

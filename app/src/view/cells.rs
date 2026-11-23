@@ -82,7 +82,7 @@ impl Workbench {
                 .into_any_element();
         }
         if self.guide_active() {
-            return self.render_guide(cx);
+            return self.render_guide(window, cx);
         }
         if self.history_shown && self.history.is_some() {
             return self.render_file_history(cx);
