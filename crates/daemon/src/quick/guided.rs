@@ -684,9 +684,17 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             out.push('\n');
         }
         if !step.left_out.is_empty() {
-            out.push_str("Samples left out at this step:\n\n");
+            out.push_str(if step.id == GuidedStepId::Samples {
+                "Left out in Your samples:\n\n"
+            } else {
+                "Samples left out at this step:\n\n"
+            });
             for left in &step.left_out {
-                out.push_str(&format!("- {}: {}\n", left.sample, left.reason));
+                if left.reason.trim().is_empty() {
+                    out.push_str(&format!("- {}\n", left.sample));
+                } else {
+                    out.push_str(&format!("- {}: {}\n", left.sample, left.reason));
+                }
             }
             out.push('\n');
         }
@@ -1887,7 +1895,17 @@ mod tests {
 
     #[test]
     fn the_report_has_the_done_steps_their_checks_and_only_the_references_used() {
-        let analysis = worked();
+        let mut analysis = worked();
+        analysis.steps[0].left_out = vec![
+            GuidedLeftOut {
+                sample: "other_1".into(),
+                reason: "Not part of the experiment.".into(),
+            },
+            GuidedLeftOut {
+                sample: "other_2".into(),
+                reason: String::new(),
+            },
+        ];
         let text = report_text(&analysis, "2026-11-21");
         assert!(
             text.starts_with("---\ntitle: \"Treated: \\\"vs\\\" control\"\n"),
@@ -1916,6 +1934,9 @@ mod tests {
             "- **Warning:** b_2 is more like the a samples than the other b samples.\n- Library sizes are similar"
         ));
         assert!(text.contains("- b_2: Its RNA was degraded."));
+        assert!(text.contains(
+            "Left out in Your samples:\n\n- other_1: Not part of the experiment.\n- other_2\n"
+        ));
         assert!(text.contains("4 samples in 2 groups."));
         let line = run::recorded_line(&analysis.steps[1].requests[0]).unwrap();
         assert!(

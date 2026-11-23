@@ -455,7 +455,7 @@ impl Workbench {
                             .is_none()
                     }) =>
                 {
-                    Some("Choose a comparison and method under Change...")
+                    Some("Choose at least one comparison and a method under Change...")
                 }
                 GuidedStepId::Pathways => self.bulk_pathways_problem(cx),
                 _ => None,
@@ -1387,6 +1387,7 @@ impl Workbench {
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|s| !step.left_out.iter().any(|l| &l.sample == s))
+                .filter(|s| !quick::samples::left_out(q).iter().any(|l| &l.sample == s))
                 .collect();
             if !samples.is_empty() {
                 let listener = cx.entity().downgrade();

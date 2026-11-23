@@ -1,6 +1,8 @@
 # Your samples: levels, samples to keep, combined factors
 
-Juanjose, 2026-11-23. Status: waiting for Juanjose.
+Juanjose, 2026-11-23. Status: approved by Juanjose (2026-11-23) with every
+recommended answer: the Levels… panel, an optional reason, Compare chosen
+pairs.
 
 ## Why
 

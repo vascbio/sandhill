@@ -1,5 +1,6 @@
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::radio::Radio;
 use sandhill_proto::{
     GuidedCheck, GuidedOutcome, GuidedStepId, QuickCardTable, QuickDeMethod, QuickFactor, QuickFrom,
 };
@@ -55,7 +56,15 @@ fn sample_label() -> Div {
     div().overflow_hidden().whitespace_nowrap().text_ellipsis()
 }
 
-fn sample_card(title: &'static str, p: &Palette) -> Div {
+fn sample_count(count: usize) -> String {
+    if count == 1 {
+        "1 sample".into()
+    } else {
+        format!("{count} samples")
+    }
+}
+
+fn sample_card(title: impl IntoElement, p: &Palette) -> Div {
     v_flex()
         .items_start()
         .gap(px(look::GAP_4))
@@ -187,7 +196,16 @@ impl Workbench {
             || q.links.locating.is_some()
             || q.sc.sheet_loading;
         let row_count = rows.len();
-        let summary = samples::summary(q, rows.clone().map(|(sample, _)| sample));
+        let left_out = samples::left_out(q);
+        let summary = if counts.is_some() && !left_out.is_empty() {
+            let kept = rows
+                .clone()
+                .filter(|(sample, _)| !left_out.iter().any(|left| left.sample == *sample))
+                .count();
+            format!("{kept} of {row_count} samples kept")
+        } else {
+            samples::summary(q, rows.clone().map(|(sample, _)| sample))
+        };
         let assignments = Button::new("guided-open-samples-table")
             .small()
             .label("Open as Table")
@@ -294,6 +312,10 @@ impl Workbench {
         let min_width = look::row() * 11.;
         let owner = cx.entity().downgrade();
         let row_count = rows.len();
+        let show_keep = elastic && !single_cell;
+        let left_out = samples::left_out(q);
+        let kept = |sample: &str| !show_keep || !left_out.iter().any(|left| left.sample == sample);
+        let keep_count = rows.clone().filter(|(sample, _)| kept(sample)).count();
         let mut sample_w = look::row() * 3.;
         let mut factor_min = look::row() * 3.5;
         let measure = window.map(|window| {
@@ -349,10 +371,12 @@ impl Workbench {
                 )
             })
             .collect();
+        let keep_w = look::row() * 2.5;
         let metric_w = look::row() * 2.;
         let add_w = look::row() * 3.5;
         let inset = look::GAP_8;
         let width = sample_w
+            + if show_keep { keep_w } else { 0. }
             + columns.iter().map(|(width, _, _)| width).sum::<f32>()
             + add_w
             + inset * 2.
@@ -368,6 +392,27 @@ impl Workbench {
         let header = row()
             .bg(p.ink(look::ROW_HOVER))
             .font_weight(FontWeight::SEMIBOLD)
+            .children(show_keep.then(|| {
+                sample_cell(keep_w).child(
+                    Checkbox::new("quick-keep-all-samples")
+                        .small()
+                        .label("Keep")
+                        .accessibility_label("Keep all samples")
+                        .checked(keep_count == row_count && row_count > 0)
+                        .indeterminate(keep_count > 0 && keep_count < row_count)
+                        .disabled(busy || row_count == 0)
+                        .on_click(cx.listener(|this, keep: &bool, window, cx| {
+                            if let Some(names) = this
+                                .guided_counts()
+                                .and_then(|table| table.samples.as_ref())
+                                .and_then(Known::usable)
+                                .cloned()
+                            {
+                                this.quick_keep_samples(names, *keep, window, cx);
+                            }
+                        })),
+                )
+            }))
             .child(sample_cell(sample_w).child("Sample"))
             .children(factors.iter().zip(&columns).enumerate().map(
                 |(ix, (factor, (width, _, _)))| {
@@ -392,11 +437,26 @@ impl Workbench {
                 .flex_col(),
             &q.sample_scroll,
         )
-        .children(rows.enumerate().map(|(ix, (sample, metrics))| {
+        .children(rows.clone().enumerate().map(|(ix, (sample, metrics))| {
             let key: SharedString = sample.to_owned().into();
+            let is_kept = kept(sample);
             row()
                 .id(("sample-row", ix))
                 .when(ix % 2 == 1, |row| row.bg(p.ink(look::ROW_HOVER / 2.)))
+                .when(!is_kept, |row| row.text_color(p.muted))
+                .children(show_keep.then(|| {
+                    let key = key.clone();
+                    sample_cell(keep_w).child(
+                        Checkbox::new(("quick-keep-sample", ix))
+                            .small()
+                            .accessibility_label(format!("Keep {sample}"))
+                            .checked(is_kept)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, keep: &bool, window, cx| {
+                                this.quick_keep_samples(vec![key.to_string()], *keep, window, cx);
+                            })),
+                    )
+                }))
                 .child(sample_cell(sample_w).child(sample_label().child(key.clone())))
                 .children(columns.iter().enumerate().map(
                     |(column, (factor_w, factor, assigned))| {
@@ -408,7 +468,7 @@ impl Workbench {
                                 .label(current.unwrap_or("Unassigned").to_owned())
                                 .max_w(px(*factor_w - look::GAP_6))
                                 .dropdown_caret(true)
-                                .disabled(busy)
+                                .disabled(busy || !is_kept)
                                 .dropdown_menu_with_anchor(Anchor::TopLeft, {
                                     let owner = owner.clone();
                                     let key = key.clone();
@@ -493,8 +553,16 @@ impl Workbench {
             })
             .max_w(px(width + 2.))
             .gap(px(look::GAP_6))
-            .children(Self::sample_factor_field(q, busy, cx).map(|field| field.flex_none()))
             .child(viewport)
+            .children(
+                Self::sample_factor_field(
+                    q,
+                    rows.filter_map(|(sample, _)| kept(sample).then_some(sample)),
+                    busy,
+                    cx,
+                )
+                .map(|field| field.flex_none()),
+            )
     }
 
     fn add_sample_factor_menu(disabled: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -536,10 +604,21 @@ impl Workbench {
                 if has_columns {
                     menu = menu.separator();
                 }
-                let owner = owner.clone();
+                let combine = owner.clone();
+                let new = owner.clone();
                 menu.item(
-                    PopupMenuItem::new("New Factor...").on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
+                    PopupMenuItem::new("Combine Factors…").on_click(move |_, window, cx| {
+                        let _ = combine.update(cx, |this, cx| {
+                            if let Some(q) = &this.quick {
+                                let choices = samples::factor_choices(q);
+                                this.show_sample_edit(SampleEdit::Combine(choices), window, cx);
+                            }
+                        });
+                    }),
+                )
+                .item(
+                    PopupMenuItem::new("New Factor…").on_click(move |_, window, cx| {
+                        let _ = new.update(cx, |this, cx| {
                             this.show_sample_edit(SampleEdit::AddFactor, window, cx)
                         });
                     }),
@@ -563,7 +642,7 @@ impl Workbench {
             .max_w(px(width - look::GAP_6))
             .dropdown_caret(true)
             .disabled(busy)
-            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, window, cx| {
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |menu, _, _| {
                 let field = |label, edit: fn(String) -> SampleEdit| {
                     let (owner, name) = (owner.clone(), name.clone());
                     PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -572,71 +651,29 @@ impl Workbench {
                         });
                     })
                 };
-                let mut menu = menu
-                    .item(field("Rename...", SampleEdit::RenameFactor))
-                    .item(field("Add Level...", SampleEdit::AddLevel));
-                let levels = owner
-                    .upgrade()
-                    .and_then(|entity| {
-                        let q = entity.read(cx).quick.as_ref()?;
-                        let factor = quick::factors(&q.card)
-                            .iter()
-                            .find(|f| f.name == name.as_ref())?;
-                        Some(
-                            factor
-                                .levels
-                                .iter()
-                                .map(|level| {
-                                    (
-                                        level.clone(),
-                                        factor.assignments.iter().all(|(_, value)| value != level),
-                                    )
-                                })
-                                .collect::<Vec<_>>(),
-                        )
-                    })
-                    .unwrap_or_default();
-                let len = levels.len();
-                if len != 0 {
-                    menu = menu.separator().label("Level order");
-                }
-                for (ix, (level, unused)) in levels.into_iter().enumerate() {
-                    let label = if ix == 0 {
-                        format!("{level} (reference)")
-                    } else {
-                        level
-                    };
-                    let (owner, name) = (owner.clone(), name.clone());
-                    menu = menu.submenu(label, window, cx, move |menu, _, _| {
-                        let remove = name.clone();
-                        menu.item(
-                            sample_menu_edit("Move Up", &owner, {
-                                let name = name.clone();
-                                move || Edit::MoveLevel(name.to_string(), ix, ix.saturating_sub(1))
-                            })
-                            .disabled(ix == 0),
-                        )
-                        .item(
-                            sample_menu_edit("Move Down", &owner, {
-                                let name = name.clone();
-                                move || Edit::MoveLevel(name.to_string(), ix, ix + 1)
-                            })
-                            .disabled(ix + 1 == len),
-                        )
-                        .item(
-                            sample_menu_edit("Remove Level", &owner, {
-                                move || Edit::RemoveLevel(remove.to_string(), ix)
-                            })
-                            .disabled(!unused),
-                        )
-                    });
-                }
-                let name = name.clone();
-                menu.separator()
+                let remove = name.clone();
+                menu.item(field("Rename…", SampleEdit::RenameFactor))
+                    .item(field("Levels…", SampleEdit::Levels))
+                    .separator()
                     .item(sample_menu_edit("Remove Factor", &owner, move || {
-                        Edit::RemoveFactor(name.to_string())
+                        Edit::RemoveFactor(remove.to_string())
                     }))
             })
+    }
+
+    fn quick_keep_samples(
+        &mut self,
+        samples: Vec<String>,
+        keep: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.quick_finish_sample_reason(cx);
+        let excluded = self.guided_set_samples_kept(samples, keep, cx);
+        if !excluded.is_empty() {
+            self.show_sample_edit(SampleEdit::Reason(excluded), window, cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn show_sample_edit(
@@ -645,37 +682,249 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.quick_finish_sample_reason(cx);
         let Some(q) = &mut self.quick else { return };
-        let Some(input) = q.inputs.as_ref().map(|inputs| inputs.factor.clone()) else {
-            return;
-        };
-        let start = match &edit {
-            SampleEdit::RenameFactor(name) => name.as_str(),
-            _ => "",
-        };
-        input.update(cx, |input, cx| {
-            input.set_value(start.to_owned(), window, cx)
-        });
+        if edit.label().is_some() || matches!(edit, SampleEdit::Reason(_)) {
+            let Some(input) = q.inputs.as_ref().map(|inputs| inputs.factor.clone()) else {
+                return;
+            };
+            let start = match &edit {
+                SampleEdit::RenameFactor(name) => name.as_str(),
+                _ => "",
+            };
+            input.update(cx, |input, cx| {
+                input.set_value(start.to_owned(), window, cx)
+            });
+            window.defer(cx, move |window, cx| {
+                input.update(cx, |input, cx| input.focus(window, cx))
+            });
+        }
         q.sample_edit = Some(edit);
-        window.defer(cx, move |window, cx| {
-            input.update(cx, |input, cx| input.focus(window, cx))
-        });
         cx.notify();
     }
 
-    fn sample_factor_field(q: &Quick, busy: bool, cx: &mut Context<Self>) -> Option<Div> {
+    fn sample_factor_field<'a>(
+        q: &Quick,
+        kept: impl Iterator<Item = &'a str>,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let edit = q.sample_edit.as_ref()?;
+        let p = *Palette::get(cx);
+        Some(match edit {
+            SampleEdit::Levels(name) | SampleEdit::AddLevel(name) => {
+                let factor = quick::factors(&q.card).iter().find(|f| f.name == *name)?;
+                let header = h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_6))
+                    .child(format!("Levels of {name}"))
+                    .child(Self::sample_panel_done(busy, cx));
+                let counts = samples::level_counts(factor, kept);
+                let len = factor.levels.len();
+                let factor_name = SharedString::from(name.clone());
+                let panel = sample_card(header, &p)
+                    .w_full()
+                    .children(factor.levels.iter().enumerate().map(|(index, level)| {
+                        let count = counts.get(level.as_str()).copied().unwrap_or(0);
+                        let unused = count == 0
+                            && !factor.assignments.iter().any(|(_, value)| value == level);
+                        let name = factor_name.clone();
+                        let move_level = |arrow, label, to, at_end| {
+                            let name = name.clone();
+                            Button::new(arrow)
+                                .small()
+                                .label(arrow)
+                                .accessibility_label(label)
+                                .tooltip(label)
+                                .disabled(busy || at_end)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.quick_edit(Edit::MoveLevel(name.to_string(), index, to), cx);
+                                }))
+                        };
+                        let up = move_level("↑", "Move up", index.saturating_sub(1), index == 0);
+                        let down = move_level("↓", "Move down", index + 1, index + 1 == len);
+                        let reference = name.clone();
+                        h_flex()
+                            .id(("quick-level-row", index))
+                            .w_full()
+                            .gap(px(look::GAP_6))
+                            .child(
+                                Radio::new("quick-level-reference")
+                                    .small()
+                                    .checked(index == 0)
+                                    .accessibility_label(format!("Use {level} as the reference"))
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                        if *checked && index != 0 {
+                                            this.quick_edit(
+                                                Edit::ReferenceLevel(reference.to_string(), index),
+                                                cx,
+                                            );
+                                        }
+                                    })),
+                            )
+                            .child(div().flex_1().min_w_0().child(level.clone()))
+                            .children((index == 0).then(|| {
+                                note(&p, "Reference")
+                                    .rounded_full()
+                                    .bg(p.ink(look::ROW_HOVER))
+                                    .px(px(look::GAP_6))
+                                    .text_size(px(look::tiny()))
+                            }))
+                            .child(note(&p, sample_count(count)))
+                            .child(up)
+                            .child(down)
+                            .children(unused.then(|| {
+                                Button::new("quick-remove-level")
+                                    .small()
+                                    .label("Remove")
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.quick_edit(Edit::RemoveLevel(name.to_string(), index), cx);
+                                    }))
+                            }))
+                    }))
+                    .child(note(
+                        &p,
+                        "The reference is the group the others are compared with: a positive fold change means higher than in the reference. The order is the order in plots.",
+                    ));
+                if let SampleEdit::AddLevel(_) = edit {
+                    panel.child(Self::sample_name_field(q, edit, busy, cx)?)
+                } else {
+                    let name = name.clone();
+                    panel.child(
+                        Button::new("quick-add-level")
+                            .small()
+                            .label("Add Level…")
+                            .disabled(busy)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.show_sample_edit(
+                                    SampleEdit::AddLevel(name.clone()),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                }
+            }
+            SampleEdit::Combine(choices) => {
+                let combined = samples::combined_factor(&q.card, choices);
+                let available = combined.as_ref().is_some_and(|factor| {
+                    quick::factors(&q.card)
+                        .iter()
+                        .all(|other| other.name != factor.name)
+                });
+                let header = h_flex()
+                    .flex_wrap()
+                    .gap(px(look::GAP_6))
+                    .child("Combine factors")
+                    .child(Self::sample_panel_done(busy, cx));
+                sample_card(header, &p)
+                    .w_full()
+                    .child(h_flex().flex_wrap().gap(px(look::GAP_8)).children(
+                        choices.iter().enumerate().map(|(index, choice)| {
+                            Checkbox::new(("quick-combine-factor", index))
+                                .small()
+                                .label(choice.name().to_owned())
+                                .checked(choice.selected)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                                    this.quick_toggle_combine_factor(index, *checked, cx);
+                                }))
+                        }),
+                    ))
+                    .children(combined.map(|factor| {
+                        let counts = samples::level_counts(&factor, kept);
+                        v_flex()
+                            .gap(px(look::GAP_4))
+                            .child(format!("Makes {} groups:", factor.levels.len()))
+                            .children(factor.levels.iter().map(|level| {
+                                let count = counts.get(level.as_str()).copied().unwrap_or(0);
+                                h_flex()
+                                    .flex_wrap()
+                                    .gap(px(look::GAP_4))
+                                    .child(level.clone())
+                                    .child(
+                                        div()
+                                            .when(count == 1, |label| label.text_color(p.muted))
+                                            .child(format!("({})", sample_count(count))),
+                                    )
+                            }))
+                    }))
+                    .child(
+                        Button::new("quick-add-combined-factor")
+                            .small()
+                            .primary()
+                            .label("Add Factor")
+                            .disabled(busy || !available)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(q) = &mut this.quick
+                                    && let Some(SampleEdit::Combine(choices)) = q.sample_edit.take()
+                                {
+                                    this.quick_edit(Edit::CombineFactors(choices), cx);
+                                }
+                            })),
+                    )
+            }
+            SampleEdit::Reason(samples) => {
+                let input = &q.inputs.as_ref()?.factor;
+                let title = if let [sample] = samples.as_slice() {
+                    format!("Leave out {sample}")
+                } else {
+                    format!("Leave out {} samples", samples.len())
+                };
+                sample_card(title, &p)
+                    .w_full()
+                    .child(note(&p, "Why leave it out? The report gives the reason."))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_6))
+                            .child(
+                                div()
+                                    .w(px(look::GUIDE_FORM_FIELD))
+                                    .max_w_full()
+                                    .child(Input::new(input).small().disabled(busy)),
+                            )
+                            .child(Self::sample_panel_done(busy, cx)),
+                    )
+            }
+            _ => Self::sample_name_field(q, edit, busy, cx)?,
+        })
+    }
+
+    fn sample_panel_done(busy: bool, cx: &mut Context<Self>) -> Button {
+        Button::new("quick-sample-panel-done")
+            .small()
+            .label("Done")
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.quick_finish_sample_reason(cx);
+                if let Some(q) = &mut this.quick {
+                    q.sample_edit = None;
+                    cx.notify();
+                }
+            }))
+    }
+
+    fn sample_name_field(
+        q: &Quick,
+        edit: &SampleEdit,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let input = q.inputs.as_ref()?.factor.clone();
+        let label = edit.label()?;
         let valid = edit.valid(&q.card, input.read(cx).value().trim());
         let p = *Palette::get(cx);
         Some(
             v_flex()
                 .items_start()
                 .gap(px(look::GAP_4))
-                .children(
-                    edit.target()
-                        .map(|name| note(&p, format!("{}: {name}", edit.label()))),
-                )
+                .children(match edit {
+                    SampleEdit::RenameFactor(name) => Some(note(&p, format!("{label}: {name}"))),
+                    _ => None,
+                })
                 .child(
                     h_flex()
                         .flex_wrap()
@@ -688,7 +937,7 @@ impl Workbench {
                         .child(
                             Button::new("quick-save-factor-edit")
                                 .small()
-                                .label(edit.label())
+                                .label(label)
                                 .disabled(busy || !valid)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     let Some(q) = &mut this.quick else { return };
@@ -699,7 +948,13 @@ impl Workbench {
                                         .is_some_and(|edit| edit.valid(&q.card, name))
                                         && let Some(edit) = q.sample_edit.take()
                                     {
-                                        this.quick_edit(edit.into_edit(name.to_owned()), cx);
+                                        if let SampleEdit::AddLevel(factor) = &edit {
+                                            q.sample_edit =
+                                                Some(SampleEdit::Levels(factor.clone()));
+                                        }
+                                        if let Some(edit) = edit.into_edit(name.to_owned()) {
+                                            this.quick_edit(edit, cx);
+                                        }
                                     }
                                 })),
                         )
@@ -709,7 +964,12 @@ impl Workbench {
                                 .label("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     if let Some(q) = &mut this.quick {
-                                        q.sample_edit = None;
+                                        q.sample_edit = match q.sample_edit.take() {
+                                            Some(SampleEdit::AddLevel(factor)) => {
+                                                Some(SampleEdit::Levels(factor))
+                                            }
+                                            _ => None,
+                                        };
                                         cx.notify();
                                     }
                                 })),
@@ -1092,10 +1352,23 @@ impl Workbench {
                         .child(note(&p, design.note)),
                 );
             }
-            can_run = chosen.is_some_and(|d| !d.effects.is_empty());
+            can_run = chosen.is_some_and(|d| match d.effect_choice {
+                de::EffectChoice::Pairs => d
+                    .effects
+                    .iter()
+                    .enumerate()
+                    .any(|(index, effect)| form.pair_checked(effect, index)),
+                _ => !d.effects.is_empty(),
+            });
             if let Some(chosen) = chosen {
-                if chosen.pick_effect {
-                    body = body
+                body = match chosen.effect_choice {
+                    de::EffectChoice::Pairs => body
+                        .child(heading("Comparisons to test", &p))
+                        .child(Self::de_pairs(form, &chosen.effects, cx))
+                        .when(!can_run, |body| {
+                            body.child(note(&p, "Tick at least one pair to run."))
+                        }),
+                    de::EffectChoice::One => body
                         .child(heading(
                             if chosen.reduced.is_some() {
                                 "Fold change to show"
@@ -1104,9 +1377,8 @@ impl Workbench {
                             },
                             &p,
                         ))
-                        .child(Self::de_effects(form, chosen.effects.clone(), cx));
-                } else {
-                    body = body.child(note(
+                        .child(Self::de_effects(form, chosen.effects.clone(), cx)),
+                    de::EffectChoice::All => body.child(note(
                         &p,
                         format!(
                             "{} results {}.",
@@ -1117,8 +1389,8 @@ impl Workbench {
                                 "tables"
                             }
                         ),
-                    ));
-                }
+                    )),
+                };
             }
         }
 
@@ -1202,15 +1474,36 @@ impl Workbench {
     ) -> Div {
         update(
             id,
-            choices
-                .iter()
-                .map(|f| (f.name.clone(), f.name == first.name, Some(f.name.clone()))),
-            |q, name| {
-                q.de.first = name;
+            choices.iter().map(|f| {
+                let selected = f.name == first.name;
+                (f.name.clone(), selected, (f.name.clone(), selected))
+            }),
+            |q, (name, selected)| {
+                q.de.first = Some(name);
+                if !selected {
+                    q.de.reset_pairs();
+                }
                 q.de.effect = None;
             },
             cx,
         )
+    }
+
+    fn de_pairs(form: &de::DeForm, effects: &[de::Effect], cx: &mut Context<Self>) -> Div {
+        v_flex()
+            .gap(px(look::GAP_2))
+            .children(effects.iter().enumerate().map(|(index, effect)| {
+                let contrast = effect.contrast.clone();
+                Checkbox::new(("quick-de-pair", index))
+                    .label(effect.label())
+                    .checked(form.pair_checked(effect, index))
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        if let Some(q) = &mut this.quick {
+                            q.de.set_pair(&q.card, &contrast, *checked);
+                            cx.notify();
+                        }
+                    }))
+            }))
     }
 
     fn de_effects(form: &de::DeForm, effects: Vec<de::Effect>, cx: &mut Context<Self>) -> Div {

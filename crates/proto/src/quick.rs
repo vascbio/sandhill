@@ -670,6 +670,55 @@ impl QuickFactor {
             assignments,
         }
     }
+
+    /// Joins two or more factors into one whose groups are the value
+    /// combinations the samples have, "Wildtype / Mechanical strain"
+    /// (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`). The levels
+    /// follow the parts' level orders, so the first is made of each part's
+    /// reference. A sample missing from any part is left unassigned.
+    pub fn combine(parts: &[&QuickFactor]) -> Option<QuickFactor> {
+        let (first, _) = parts.split_first()?;
+        if parts.len() < 2 {
+            return None;
+        }
+        let level_of = |factor: &QuickFactor, sample: &str| {
+            factor
+                .assignments
+                .iter()
+                .find(|(name, _)| name == sample)
+                .and_then(|(_, level)| {
+                    let rank = factor.levels.iter().position(|l| l == level)?;
+                    Some((rank, level.clone()))
+                })
+        };
+        let mut ranked = Vec::new();
+        let mut assignments = Vec::new();
+        for (sample, _) in &first.assignments {
+            let Some(values) = parts
+                .iter()
+                .map(|factor| level_of(factor, sample))
+                .collect::<Option<Vec<_>>>()
+            else {
+                continue;
+            };
+            let (ranks, names): (Vec<_>, Vec<_>) = values.into_iter().unzip();
+            let level = names.join(" / ");
+            if !ranked.iter().any(|(_, l)| *l == level) {
+                ranked.push((ranks, level.clone()));
+            }
+            assignments.push((sample.clone(), level));
+        }
+        ranked.sort();
+        Some(QuickFactor {
+            name: parts
+                .iter()
+                .map(|factor| factor.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" / "),
+            levels: ranked.into_iter().map(|(_, level)| level).collect(),
+            assignments,
+        })
+    }
 }
 
 fn read_factors<'de, D>(deserializer: D) -> Result<Option<Known<Vec<QuickFactor>>>, D::Error>
@@ -1351,4 +1400,67 @@ pub struct QuickResult {
     /// The journal run whose plots correspond to these saved figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plot_run: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::QuickFactor;
+
+    fn factor(name: &str, levels: &[&str], pairs: &[(&str, &str)]) -> QuickFactor {
+        QuickFactor {
+            name: name.into(),
+            levels: levels.iter().map(|l| (*l).into()).collect(),
+            assignments: pairs
+                .iter()
+                .map(|(s, l)| ((*s).into(), (*l).into()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn combined_groups_follow_each_part_and_start_from_the_references() {
+        let genotype = factor(
+            "genotype",
+            &["Wildtype", "NOTCH1+/-"],
+            &[
+                ("a", "NOTCH1+/-"),
+                ("b", "Wildtype"),
+                ("c", "Wildtype"),
+                ("d", "NOTCH1+/-"),
+                ("e", "Wildtype"),
+            ],
+        );
+        let treatment = factor(
+            "treatment",
+            &["No treatment", "Mechanical strain"],
+            &[
+                ("a", "Mechanical strain"),
+                ("b", "Mechanical strain"),
+                ("c", "No treatment"),
+                ("d", "No treatment"),
+            ],
+        );
+        let both = QuickFactor::combine(&[&genotype, &treatment]).unwrap();
+        assert_eq!(both.name, "genotype / treatment");
+        assert_eq!(
+            both.levels,
+            [
+                "Wildtype / No treatment",
+                "Wildtype / Mechanical strain",
+                "NOTCH1+/- / No treatment",
+                "NOTCH1+/- / Mechanical strain",
+            ]
+        );
+        // Sample e has no treatment, so it isn't in any combined group.
+        assert_eq!(
+            both.assignments,
+            [
+                ("a".to_string(), "NOTCH1+/- / Mechanical strain".to_string()),
+                ("b".into(), "Wildtype / Mechanical strain".into()),
+                ("c".into(), "Wildtype / No treatment".into()),
+                ("d".into(), "NOTCH1+/- / No treatment".into()),
+            ]
+        );
+        assert!(QuickFactor::combine(&[&genotype]).is_none());
+    }
 }

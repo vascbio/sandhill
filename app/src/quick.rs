@@ -95,8 +95,10 @@ pub(crate) enum Edit {
     Group(String, String, Option<String>),
     AddLevel(String, String),
     AddFactor(QuickFactor),
+    CombineFactors(Vec<samples::FactorChoice>),
     RenameFactor(String, String),
     RemoveFactor(String),
+    ReferenceLevel(String, usize),
     MoveLevel(String, usize, usize),
     RemoveLevel(String, usize),
     Comparison(String, String),
@@ -625,16 +627,10 @@ pub(crate) fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 factor.assignments.push((sample, group));
             }
         }),
-        Edit::AddFactor(factor) => {
-            if samples::available_factor_name(card, &factor.name) {
-                let mut known = card
-                    .factors
-                    .take()
-                    .filter(|known| known.usable().is_some())
-                    .unwrap_or_else(|| Known::told(Vec::new()));
-                known.value.push(factor);
-                known.from = QuickFrom::Told;
-                card.factors = Some(known);
+        Edit::AddFactor(factor) => add_factor(card, factor),
+        Edit::CombineFactors(choices) => {
+            if let Some(factor) = samples::combined_factor(card, &choices) {
+                add_factor(card, factor);
             }
         }
         Edit::RenameFactor(old, new) => {
@@ -657,6 +653,11 @@ pub(crate) fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
         Edit::AddLevel(name, level) => change_factor(card, &name, |factor| {
             if !factor.levels.contains(&level) {
                 factor.levels.push(level);
+            }
+        }),
+        Edit::ReferenceLevel(name, index) => change_factor(card, &name, |factor| {
+            if index < factor.levels.len() {
+                factor.levels[..=index].rotate_right(1);
             }
         }),
         Edit::MoveLevel(name, from, to) => change_factor(card, &name, |factor| {
@@ -687,6 +688,19 @@ pub(crate) fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 card.tables[ix].labels = column.map(Known::told);
             }
         }
+    }
+}
+
+fn add_factor(card: &mut QuickCard, factor: QuickFactor) {
+    if samples::available_factor_name(card, &factor.name) {
+        let mut known = card
+            .factors
+            .take()
+            .filter(|known| known.usable().is_some())
+            .unwrap_or_else(|| Known::told(Vec::new()));
+        known.value.push(factor);
+        known.from = QuickFrom::Told;
+        card.factors = Some(known);
     }
 }
 
@@ -1610,8 +1624,10 @@ impl Workbench {
             Edit::Group(..)
                 | Edit::AddLevel(..)
                 | Edit::AddFactor(_)
+                | Edit::CombineFactors(_)
                 | Edit::RenameFactor(..)
                 | Edit::RemoveFactor(_)
+                | Edit::ReferenceLevel(..)
                 | Edit::MoveLevel(..)
                 | Edit::RemoveLevel(..)
         );
@@ -2867,7 +2883,7 @@ mod tests {
 
     #[test]
     fn ready_designs_cover_one_factor_and_two_factor_questions() {
-        use super::differential::{Question, ready_designs};
+        use super::differential::{EffectChoice, Question, ready_designs};
         fn f(name: &str, levels: &[&str]) -> sandhill_proto::QuickFactor {
             sandhill_proto::QuickFactor {
                 name: name.into(),
@@ -2879,10 +2895,11 @@ mod tests {
         let condition = f("condition", &["control", "GBM", "metastasis"]);
         let one = ready_designs(&condition, None, &empty);
         assert_eq!(one.len(), 3);
+        assert_eq!(one[0].effect_choice, EffectChoice::Pairs);
         assert_eq!(one[0].effects[0].label(), "GBM vs control");
         assert_eq!(one[1].effects.len(), 2);
         assert_eq!(one[2].reduced.as_deref(), Some("~ 1"));
-        assert!(one[2].pick_effect);
+        assert_eq!(one[2].effect_choice, EffectChoice::One);
 
         let genotype = f("genotype", &["WT", "KO"]);
         let dose = f("dose", &["0", "1", "10"]);
@@ -2894,6 +2911,7 @@ mod tests {
         assert_eq!(two[2].formula, "~ dose + genotype");
         assert_eq!(two[3].formula, "~ genotype + dose + genotype:dose");
         assert_eq!(two[3].reduced.as_deref(), Some("~ genotype + dose"));
+        assert_eq!(two[3].effect_choice, EffectChoice::One);
         assert_eq!(two[4].reduced.as_deref(), Some("~ genotype"));
         assert_eq!(two[4].effects[3].label(), "KO_10 vs KO_0");
         assert_eq!(two[5].numeric.as_deref(), Some("dose"));
@@ -2909,6 +2927,109 @@ mod tests {
                 .reduced
                 .is_none()
         );
+    }
+
+    fn pair_card(levels: &[&str]) -> QuickCard {
+        let assignments: Vec<_> = levels
+            .iter()
+            .enumerate()
+            .flat_map(|(i, level)| {
+                (1..=2).map(move |rep| (format!("S{i}_{rep}"), (*level).to_string()))
+            })
+            .collect();
+        let samples = assignments
+            .iter()
+            .map(|(sample, _)| sample.clone())
+            .collect();
+        let mut card = QuickCard {
+            factors: Some(Known::told(vec![QuickFactor::from_pairs(
+                "condition".into(),
+                assignments,
+            )])),
+            ..QuickCard::default()
+        };
+        merge(&mut card, &table("counts", QuickTableKind::Counts));
+        card.tables[0].samples = Some(Known::found(samples));
+        card
+    }
+
+    #[test]
+    fn two_groups_tick_only_the_pair_against_the_reference_by_default() {
+        use super::differential::{DeForm, Question, ready_designs};
+        use super::guided::comparisons_text;
+
+        let card = pair_card(&["control", "treated"]);
+        let form = DeForm {
+            each_by_default: true,
+            ..DeForm::default()
+        };
+        let designs = ready_designs(&factors(&card)[0], None, &card);
+        let chosen = form.ready(&designs).expect("a ready design");
+        assert!(chosen.question == Question::ChosenPairs);
+        assert_eq!(chosen.effects.len(), 2);
+        assert_eq!(chosen.effects[0].label(), "treated vs control");
+        assert_eq!(chosen.effects[1].label(), "control vs treated");
+        assert!(form.pair_checked(&chosen.effects[0], 0));
+        assert!(!form.pair_checked(&chosen.effects[1], 1));
+        let request = form
+            .request(&card, &card.tables[0], "", "", &mut Vec::new())
+            .expect("the default pair is ready to run");
+        assert_eq!(
+            comparisons_text(&request).as_deref(),
+            Some("Compares treated vs control.")
+        );
+    }
+
+    #[test]
+    fn chosen_pairs_give_one_contrast_and_results_table_per_tick() {
+        use super::differential::{DeForm, Question, all_pairs};
+        use super::guided::comparisons_text;
+
+        let card = pair_card(&["control", "GBM", "metastasis", "drug"]);
+        let pairs = all_pairs(&factors(&card)[0]);
+        assert_eq!(pairs.len(), 12);
+        assert_eq!(pairs[0].label(), "GBM vs control");
+        assert_eq!(pairs[1].label(), "metastasis vs control");
+        assert_eq!(pairs[2].label(), "drug vs control");
+        let other = pairs
+            .iter()
+            .find(|pair| pair.label() == "drug vs GBM")
+            .unwrap();
+        let mut form = DeForm {
+            question: Some(Question::ChosenPairs),
+            each_by_default: true,
+            ..DeForm::default()
+        };
+        form.set_pair(&card, &other.contrast, true);
+        assert!(form.pair_checked(&pairs[0], 0));
+        form.set_pair(&card, &pairs[0].contrast, false);
+        form.set_pair(&card, &pairs[1].contrast, true);
+
+        let table = &card.tables[0];
+        let mut taken = Vec::new();
+        let request = form
+            .request(&card, table, "", "", &mut taken)
+            .expect("two pairs are ready to run");
+        assert_eq!(
+            comparisons_text(&request).as_deref(),
+            Some("Compares metastasis vs control and drug vs GBM.")
+        );
+        let QuickRequest::Differential { settings, .. } = request else {
+            panic!("expected a differential request");
+        };
+        assert_eq!(settings.design.formula, "~ condition");
+        assert_eq!(settings.outputs.len(), 2);
+        assert_eq!(settings.outputs[0].contrast, pairs[1].contrast);
+        assert_eq!(settings.outputs[1].contrast, other.contrast);
+        assert_eq!(
+            settings.outputs[0].name,
+            "counts_deseq2_metastasis_vs_control"
+        );
+        assert_eq!(settings.outputs[1].name, "counts_deseq2_drug_vs_GBM");
+
+        form.set_pair(&card, &pairs[1].contrast, false);
+        form.set_pair(&card, &other.contrast, false);
+        assert!(form.request(&card, table, "", "", &mut taken).is_none());
     }
 
     #[test]

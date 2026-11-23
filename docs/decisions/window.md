@@ -157,12 +157,20 @@ differs, this wins.
   steps on the left with each step's mark and one-line result, and the
   open step on the right with a bar at its bottom (its state, Change…,
   Continue). Your samples is a table with a column per factor (the
-  column's menu renames it, orders its levels and removes it) beside
+  column's menu renames it, opens Levels… and removes it) beside
   cards for the sample sheet (by its file name), gene symbols and Open as
   Table; a finished step shows number tiles, thumbnails of its plots saved
   in `results/figures/` (a click opens the plot's zoom window, Juanjose,
   2026-11-23), and its tables. "+ Factor" offers the sample sheet's
-  columns before New Factor… (Juanjose, 2026-11-23). Quality check also shows
+  columns, then Combine Factors…, then New Factor… (Juanjose, 2026-11-23).
+  Your samples (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`):
+  Levels… is a panel below the table where a round button picks the
+  reference and ↑ ↓ move a level, with Add Level and Remove for unused
+  levels; a Keep tick column (all ticked at first) leaves unticked samples
+  out of every step from the Quality check on, with an optional reason the
+  report gives; Combine Factors… joins two or more factors or sheet columns
+  into one ("genotype / treatment", groups "Wildtype / No treatment"...,
+  the parts' references first), keeping the originals. Quality check also shows
   each sample's count distribution; the sample correlation heatmap uses
   PubOmixR's blue-to-red map; Add Gene Symbols puts gene_symbol first
   (Juanjose, 2026-11-23). Controls keep their natural width;
@@ -205,7 +213,9 @@ differs, this wins.
   "Compare:", with a sentence naming the groups, their sizes and the
   reference; "Also use:" ticks more varying labels, each a further factor
   after the compared one, none ticked at first (Juanjose, 2026-11-23,
-  `docs/design/geo-factors-plan.md`). The sample table scrolls down
+  `docs/design/geo-factors-plan.md`); Compare's Combine Labels… compares
+  the combinations of two or more labels instead, with Also use hidden
+  (Juanjose, 2026-11-23, `docs/design/your-samples-plan.md`). The sample table scrolls down
   through the rows and sideways through every label, handing the wheel back
   to the page at its ends (Juanjose, 2026-11-23);
   samples are named by their GEO titles, with the GSM numbers and, when
@@ -449,7 +459,9 @@ differs, this wins.
   starts from raw counts and named sample factors. Every annotation
   column in a sample sheet is a factor; the first level is the reference
   and can be moved. Ready-made designs cover one or two factors, their
-  interaction and numeric dose trends. A custom formula is checked in R.
+  interaction and numeric dose trends; Compare chosen pairs ticks one or
+  more pairs of groups, each its own results table (Juanjose, 2026-11-23,
+  replacing Compare two groups). A custom formula is checked in R.
   The methods are DESeq2, edgeR and limma-voom. Batch handling can use
   fixed terms for batches or donors, SVA, RUVg, ComBat-seq or ComBat-ref.
   `removeBatchEffect()` is for PCA and heatmap values only. Each comparison

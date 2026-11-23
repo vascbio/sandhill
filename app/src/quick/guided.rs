@@ -8,10 +8,10 @@
 
 use gpui_kit::*;
 use sandhill_proto::{
-    Call, GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable,
-    QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest, QuickResult,
-    QuickTableKind, QuickValues,
+    Call, GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedLeftOut,
+    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known,
+    QuickCardTable, QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest,
+    QuickResult, QuickTableKind, QuickValues,
 };
 
 use super::links;
@@ -549,6 +549,90 @@ fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
     }
 }
 
+fn left_out_after_quality(analysis: &GuidedAnalysis) -> Vec<String> {
+    let mut samples = Vec::new();
+    for entry in [GuidedStepId::Samples, GuidedStepId::Quality]
+        .into_iter()
+        .filter_map(|id| step(analysis, id))
+        .flat_map(|step| &step.left_out)
+    {
+        if !samples.contains(&entry.sample) {
+            samples.push(entry.sample.clone());
+        }
+    }
+    samples
+}
+
+fn set_samples_kept(
+    analysis: &mut GuidedAnalysis,
+    samples: Vec<String>,
+    kept: bool,
+) -> Vec<String> {
+    let Some(step) = step_mut(analysis, GuidedStepId::Samples) else {
+        return Vec::new();
+    };
+    let mut excluded = Vec::new();
+    let count = step.left_out.len();
+    if kept {
+        step.left_out.retain(|left| !samples.contains(&left.sample));
+    } else {
+        for sample in samples {
+            if !step.left_out.iter().any(|left| left.sample == sample) {
+                excluded.push(sample.clone());
+                step.left_out.push(GuidedLeftOut {
+                    sample,
+                    reason: String::new(),
+                });
+            }
+        }
+    }
+    if step.left_out.len() != count {
+        outdate_after(analysis, GuidedStepId::Samples);
+    }
+    excluded
+}
+
+fn quality_requests(quick: &super::Quick, table: &QuickCardTable) -> [QuickRequest; 5] {
+    let mut settings = settings(&quick.card, table, "");
+    let left_out = super::samples::left_out(quick);
+    let kept = |sample: &str| !left_out.iter().any(|left| left.sample == sample);
+    settings.samples.retain(|sample| kept(sample));
+    settings.groups.retain(|(sample, _)| kept(sample));
+    let plot = |plot| QuickRequest::Plot {
+        plot,
+        table: table.name.clone(),
+        settings: Box::new(settings.clone()),
+        output: None,
+    };
+    [
+        plot(QuickPlot::LibrarySizes),
+        plot(QuickPlot::CountDistribution),
+        plot(QuickPlot::Pca),
+        plot(QuickPlot::Correlation),
+        QuickRequest::Quality {
+            table: table.name.clone(),
+            settings: Box::new(settings),
+        },
+    ]
+}
+
+fn changed_request(
+    quick: &super::Quick,
+    table: &QuickCardTable,
+    formula: &str,
+    reduced: &str,
+    left_out: &[String],
+    taken: &mut Vec<String>,
+) -> Option<QuickRequest> {
+    let mut request = quick
+        .de
+        .request(&quick.card, table, formula, reduced, taken)?;
+    if let QuickRequest::Differential { settings, .. } = &mut request {
+        settings.samples.retain(|sample| !left_out.contains(sample));
+    }
+    Some(request)
+}
+
 impl Workbench {
     /// The count table on the card: the input in `data/`.
     pub(crate) fn guided_counts(&self) -> Option<&QuickCardTable> {
@@ -563,9 +647,53 @@ impl Workbench {
         self.quick
             .as_ref()
             .and_then(|q| q.analysis.as_ref())
-            .and_then(|a| step(a, GuidedStepId::Quality))
-            .map(|s| s.left_out.iter().map(|l| l.sample.clone()).collect())
+            .map(left_out_after_quality)
             .unwrap_or_default()
+    }
+
+    pub(crate) fn guided_set_samples_kept(
+        &mut self,
+        samples: Vec<String>,
+        kept: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<String> {
+        let mut excluded = Vec::new();
+        self.guided_update(
+            |analysis| excluded = set_samples_kept(analysis, samples, kept),
+            cx,
+        );
+        excluded
+    }
+
+    pub(crate) fn quick_finish_sample_reason(&mut self, cx: &mut Context<Self>) {
+        let Some(quick) = &mut self.quick else { return };
+        if !matches!(
+            quick.sample_edit,
+            Some(super::samples::SampleEdit::Reason(_))
+        ) {
+            return;
+        }
+        let Some(super::samples::SampleEdit::Reason(samples)) = quick.sample_edit.take() else {
+            return;
+        };
+        let reason = self.quick_input(|inputs| &inputs.factor, cx);
+        let reason = reason.trim();
+        cx.notify();
+        if reason.is_empty() {
+            return;
+        }
+        self.guided_update(
+            |analysis| {
+                if let Some(step) = step_mut(analysis, GuidedStepId::Samples) {
+                    for left in &mut step.left_out {
+                        if samples.contains(&left.sample) {
+                            left.reason = reason.to_owned();
+                        }
+                    }
+                }
+            },
+            cx,
+        );
     }
 
     pub(crate) fn guided_sample_checks(&self) -> Vec<GuidedCheck> {
@@ -611,7 +739,8 @@ impl Workbench {
         let Some(analysis) = self.quick.as_ref().and_then(|q| q.analysis.clone()) else {
             return;
         };
-        let saved = daemon.call::<serde_json::Value>(Call::GuidedSave { project, analysis });
+        let saved =
+            daemon.call_in_order::<serde_json::Value>(Call::GuidedSave { project, analysis });
         cx.spawn(async move |this, cx| {
             if let Err(err) = saved.await {
                 this.update(cx, |this, cx| {
@@ -827,6 +956,7 @@ impl Workbench {
         if checks.is_empty() || checks.iter().any(|c| c.outcome == GuidedOutcome::Fail) {
             return;
         }
+        self.quick_finish_sample_reason(cx);
         let Some(quick) = &self.quick else {
             return;
         };
@@ -876,23 +1006,7 @@ impl Workbench {
         let Some(quick) = &self.quick else {
             return;
         };
-        let settings = settings(&quick.card, &table, "");
-        let plot = |plot: QuickPlot| QuickRequest::Plot {
-            plot,
-            table: table.name.clone(),
-            settings: Box::new(settings.clone()),
-            output: None,
-        };
-        requests.extend([
-            plot(QuickPlot::LibrarySizes),
-            plot(QuickPlot::CountDistribution),
-            plot(QuickPlot::Pca),
-            plot(QuickPlot::Correlation),
-            QuickRequest::Quality {
-                table: table.name.clone(),
-                settings: Box::new(settings.clone()),
-            },
-        ]);
+        requests.extend(quality_requests(quick, &table));
         self.guided_run(
             Some(GuidedStepId::Quality),
             "Checking the samples…",
@@ -942,12 +1056,18 @@ impl Workbench {
         if reason.is_empty() {
             return self.guided_fail("Say why it is left out: the report gives the reason.", cx);
         }
+        if self.quick.as_ref().is_some_and(|quick| {
+            super::samples::left_out(quick)
+                .iter()
+                .any(|left| left.sample == sample)
+        }) {
+            return;
+        }
         self.guided_update(
             |analysis| {
                 if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
                     step.left_out.retain(|l| l.sample != sample);
-                    step.left_out
-                        .push(sandhill_proto::GuidedLeftOut { sample, reason });
+                    step.left_out.push(GuidedLeftOut { sample, reason });
                 }
                 outdate_after(analysis, GuidedStepId::Quality);
             },
@@ -978,14 +1098,14 @@ impl Workbench {
         let quick = self.quick.as_ref()?;
         let formula = self.quick_input(|i| &i.formula, cx);
         let reduced = self.quick_input(|i| &i.reduced, cx);
-        let left_out = self.guided_left_out();
-        let mut request = quick
-            .de
-            .request(&quick.card, table, &formula, &reduced, taken)?;
-        if let QuickRequest::Differential { settings, .. } = &mut request {
-            settings.samples.retain(|s| !left_out.contains(s));
-        }
-        Some(request)
+        changed_request(
+            quick,
+            table,
+            &formula,
+            &reduced,
+            &self.guided_left_out(),
+            taken,
+        )
     }
 
     /// Step 3: Find Changed Genes, then draw the plots for each comparison.
@@ -1407,15 +1527,17 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
-    use super::super::differential::DeForm;
+    use super::super::{Quick, differential::DeForm};
     use super::{
-        comparisons_text, counts_requests, cutoffs_text, load_geo_counts_request, open_step,
-        outdate_after, put_plots, reads_input, recut, sample_checks, step, step_mut, step_summary,
+        changed_request, comparisons_text, counts_requests, cutoffs_text, groups_text,
+        left_out_after_quality, load_geo_counts_request, open_step, outdate_after, put_plots,
+        quality_requests, reads_input, recut, sample_checks, set_samples_kept, step, step_mut,
+        step_summary,
     };
     use sandhill_proto::{
         GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
-        GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
-        GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable, QuickCutoffs,
+        GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, GuidedLeftOut, GuidedOutcome,
+        GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable, QuickCutoffs,
         QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickPlot,
         QuickRequest, QuickSettings, QuickTableKind, QuickValues,
     };
@@ -1548,6 +1670,97 @@ mod tests {
         let checks = sample_checks(Some(&counts(QuickValues::Counts)), &[groups()], &left_out);
         assert_eq!(outcomes(&checks), [GuidedOutcome::Fail]);
         assert!(checks[0].text.ends_with("treated has 1."), "{checks:?}");
+    }
+
+    #[test]
+    fn samples_and_quality_exclusions_apply_at_their_own_steps() {
+        let mut analysis = GuidedAnalysis {
+            version: 1,
+            kind: GuidedKind::BulkRnaseq,
+            name: "Treated vs control".into(),
+            inputs: Vec::new(),
+            geo_symbol_package: None,
+            steps: GuidedKind::BulkRnaseq
+                .steps()
+                .iter()
+                .map(|id| GuidedStep {
+                    status: GuidedStatus::Done,
+                    ..GuidedStep::new(*id)
+                })
+                .collect(),
+            report_file: None,
+            report_sha256: None,
+        };
+        assert_eq!(
+            set_samples_kept(&mut analysis, vec!["c3".into()], false),
+            ["c3"]
+        );
+        assert_eq!(
+            step(&analysis, GuidedStepId::Samples).unwrap().status,
+            GuidedStatus::Done
+        );
+        assert_eq!(
+            step(&analysis, GuidedStepId::Quality).unwrap().status,
+            GuidedStatus::OutOfDate
+        );
+        assert_eq!(
+            step(&analysis, GuidedStepId::Changed).unwrap().status,
+            GuidedStatus::OutOfDate
+        );
+        assert!(
+            step(&analysis, GuidedStepId::Samples).unwrap().left_out[0]
+                .reason
+                .is_empty()
+        );
+        step_mut(&mut analysis, GuidedStepId::Quality)
+            .unwrap()
+            .left_out = vec![GuidedLeftOut {
+            sample: "t3".into(),
+            reason: "Small library".into(),
+        }];
+
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("gene".into()));
+        let quick = Quick {
+            analysis: Some(analysis),
+            card: QuickCard {
+                factors: Some(Known::told(vec![groups()])),
+                ..QuickCard::default()
+            },
+            ..Quick::default()
+        };
+        for request in quality_requests(&quick, &table) {
+            let settings = match request {
+                QuickRequest::Plot { settings, .. } | QuickRequest::Quality { settings, .. } => {
+                    settings
+                }
+                _ => panic!("expected a quality request"),
+            };
+            assert_eq!(settings.samples, ["c1", "c2", "t1", "t2", "t3"]);
+            assert_eq!(settings.groups.len(), 5);
+            assert!(!settings.groups.iter().any(|(sample, _)| sample == "c3"));
+        }
+
+        let left_out = left_out_after_quality(quick.analysis.as_ref().unwrap());
+        let request = changed_request(&quick, &table, "", "", &left_out, &mut Vec::new()).unwrap();
+        let QuickRequest::Differential { settings, .. } = request else {
+            panic!("expected a differential request");
+        };
+        assert_eq!(settings.samples, ["c1", "c2", "t1", "t2"]);
+        let checks = sample_checks(Some(&table), &[groups()], &left_out);
+        assert!(
+            checks[0]
+                .text
+                .starts_with("2 groups: control (2), treated (2).")
+        );
+        assert_eq!(
+            groups_text(&[groups()], &left_out),
+            "condition (control: c1, c2; treated: t1, t2)"
+        );
+
+        let mut analysis = quick.analysis.unwrap();
+        set_samples_kept(&mut analysis, vec!["c3".into()], true);
+        assert_eq!(left_out_after_quality(&analysis), ["t3"]);
     }
 
     #[test]

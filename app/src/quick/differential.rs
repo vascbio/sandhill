@@ -7,7 +7,7 @@ use super::{factors, file_safe, usable, variable_name, variable_name_with_limit}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Question {
-    TwoGroups,
+    ChosenPairs,
     EachReference,
     AnyGroup,
     WithinGenotype,
@@ -106,6 +106,8 @@ pub(crate) struct DeForm {
     pub second: Option<String>,
     pub question: Option<Question>,
     pub effect: Option<QuickDeContrast>,
+    /// `None` uses the first pair; an empty list means every pair was unticked.
+    pub(super) pairs: Option<Vec<QuickDeContrast>>,
     pub own: bool,
     pub own_lrt: bool,
     pub by_coefficient: bool,
@@ -156,6 +158,13 @@ impl Effect {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EffectChoice {
+    All,
+    One,
+    Pairs,
+}
+
 pub(crate) struct ReadyDesign {
     pub question: Question,
     pub title: &'static str,
@@ -165,8 +174,7 @@ pub(crate) struct ReadyDesign {
     pub combined: Option<QuickDeCombined>,
     pub numeric: Option<String>,
     pub effects: Vec<Effect>,
-    /// Run only the effect selected from this list rather than every effect.
-    pub pick_effect: bool,
+    pub effect_choice: EffectChoice,
 }
 
 impl ReadyDesign {
@@ -186,7 +194,7 @@ impl ReadyDesign {
             combined: None,
             numeric: None,
             effects,
-            pick_effect: false,
+            effect_choice: EffectChoice::All,
         }
     }
 
@@ -232,6 +240,7 @@ pub(crate) fn r_term(name: &str) -> String {
     }
 }
 
+/// Every ordered pair, starting with the comparisons against the reference.
 pub(crate) fn all_pairs(factor: &QuickFactor) -> Vec<Effect> {
     factor
         .levels
@@ -319,7 +328,7 @@ pub(crate) fn ready_designs(
             form(&format!("{b} + {a}")),
             all_pairs(first),
         );
-        additive.pick_effect = true;
+        additive.effect_choice = EffectChoice::One;
         designs.push(additive);
         let full = form(&format!("{a} + {b} + {a}:{b}"));
         let interaction = first
@@ -350,7 +359,7 @@ pub(crate) fn ready_designs(
         );
         if second.levels.len() > 2 {
             interact.reduced = Some(form(&format!("{a} + {b}")));
-            interact.pick_effect = true;
+            interact.effect_choice = EffectChoice::One;
         }
         designs.push(interact);
         let respond = first
@@ -378,7 +387,7 @@ pub(crate) fn ready_designs(
             respond,
         );
         response.reduced = Some(form(&a));
-        response.pick_effect = true;
+        response.effect_choice = EffectChoice::One;
         designs.push(response);
         let numeric = if is_numeric(second) {
             Some((second, Some(&a)))
@@ -391,15 +400,15 @@ pub(crate) fn ready_designs(
             designs.push(trend(dose, covariate.map(String::as_str)));
         }
     } else {
-        let mut two = ReadyDesign::new(
-            Question::TwoGroups,
-            "Compare two groups",
-            "Use for one comparison, such as treated vs control.",
+        let mut pairs = ReadyDesign::new(
+            Question::ChosenPairs,
+            "Compare chosen pairs",
+            "Use for one or more specific comparisons, such as treated vs control. Each ticked pair gets its own results table.",
             form(&a),
             all_pairs(first),
         );
-        two.pick_effect = true;
-        designs.push(two);
+        pairs.effect_choice = EffectChoice::Pairs;
+        designs.push(pairs);
         designs.push(ReadyDesign::new(
             Question::EachReference,
             "Each group against the reference",
@@ -416,7 +425,7 @@ pub(crate) fn ready_designs(
                 all_pairs(first),
             );
             any.reduced = Some("~ 1".into());
-            any.pick_effect = true;
+            any.effect_choice = EffectChoice::One;
             designs.push(any);
         }
         if is_numeric(first) {
@@ -521,17 +530,21 @@ impl DeForm {
 
     /// The ready-made design picked, else the first; see `each_by_default`.
     pub(crate) fn ready<'a>(&self, designs: &'a [ReadyDesign]) -> Option<&'a ReadyDesign> {
+        self.ready_index(designs).map(|index| &designs[index])
+    }
+
+    fn ready_index(&self, designs: &[ReadyDesign]) -> Option<usize> {
         designs
             .iter()
-            .find(|d| Some(d.question) == self.question)
+            .position(|d| Some(d.question) == self.question)
             .or_else(|| {
-                designs.iter().find(|d| {
+                designs.iter().position(|d| {
                     self.each_by_default
                         && d.question == Question::EachReference
                         && d.effects.len() > 1
                 })
             })
-            .or_else(|| designs.first())
+            .or_else(|| (!designs.is_empty()).then_some(0))
     }
 
     pub(crate) fn batch_factor<'a>(
@@ -569,6 +582,51 @@ impl DeForm {
             .iter()
             .find(|e| Some(&e.contrast) == self.effect.as_ref())
             .or_else(|| effects.first())
+    }
+
+    pub(crate) fn pair_checked(&self, effect: &Effect, index: usize) -> bool {
+        self.pairs
+            .as_ref()
+            .map_or(index == 0, |pairs| pairs.contains(&effect.contrast))
+    }
+
+    pub(crate) fn set_pair(&mut self, card: &QuickCard, contrast: &QuickDeContrast, checked: bool) {
+        let pairs = self.pairs.get_or_insert_with(|| {
+            let QuickDeContrast::Levels {
+                factor,
+                higher,
+                lower,
+                ..
+            } = contrast
+            else {
+                return Vec::new();
+            };
+            let Some(factor) = factors(card).iter().find(|f| &f.name == factor) else {
+                return Vec::new();
+            };
+            match factor.levels.as_slice() {
+                [reference, other, ..] if higher != other || lower != reference => {
+                    vec![QuickDeContrast::Levels {
+                        factor: factor.name.clone(),
+                        higher: other.clone(),
+                        lower: reference.clone(),
+                        at: Vec::new(),
+                    }]
+                }
+                _ => Vec::new(),
+            }
+        });
+        if checked {
+            if !pairs.contains(contrast) {
+                pairs.push(contrast.clone());
+            }
+        } else {
+            pairs.retain(|pair| pair != contrast);
+        }
+    }
+
+    pub(crate) fn reset_pairs(&mut self) {
+        self.pairs = None;
     }
 
     pub(crate) fn own_design(&self, card: &QuickCard, formula: &str) -> QuickDeDesign {
@@ -654,14 +712,25 @@ impl DeForm {
                 vec![self.pick(&effects)?.clone()],
             )
         } else {
-            let designs = ready_designs(first?, second, card);
-            let ready = self.ready(&designs)?;
-            let effects = if ready.pick_effect {
-                vec![self.pick(&ready.effects)?.clone()]
-            } else {
-                ready.effects.clone()
+            let mut designs = ready_designs(first?, second, card);
+            let index = self.ready_index(&designs)?;
+            let ready = designs.swap_remove(index);
+            let design = ready.design(card);
+            let effects = match ready.effect_choice {
+                EffectChoice::All => ready.effects,
+                EffectChoice::One => vec![self.pick(&ready.effects)?.clone()],
+                EffectChoice::Pairs => ready
+                    .effects
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(index, effect)| self.pair_checked(effect, *index))
+                    .map(|(_, effect)| effect)
+                    .collect(),
             };
-            (ready.design(card), ready.reduced.clone(), effects)
+            if effects.is_empty() {
+                return None;
+            }
+            (design, ready.reduced, effects)
         };
         let samples = usable(&table.samples)?;
         if samples.len() < 3 {
