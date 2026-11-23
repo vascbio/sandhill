@@ -180,19 +180,20 @@ fn number_field(label: &'static str, input: &Entity<InputState>, disabled: bool)
 }
 
 impl Workbench {
-    fn render_sc_samples(
+    pub(super) fn render_sc_samples(
         &self,
         q: &Quick,
         step: &GuidedStep,
         busy: bool,
         p: &Palette,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let read = sc::read_samples(step);
         let mut body = v_flex().gap(px(look::GAP_6)).children(
             q.sc.sheet_error
                 .iter()
-                .map(|problem| div().text_color(p.warn).child(problem.clone())),
+                .map(|problem| div().flex_none().text_color(p.warn).child(problem.clone())),
         );
         if read.is_empty() {
             return if q.not_ready {
@@ -220,16 +221,24 @@ impl Workbench {
             };
         }
         let checks = self.sc_sample_checks();
-        body = body.children((!checks.is_empty()).then(|| sample_checks(&checks, p)));
+        body = body
+            .flex_auto()
+            .children((!checks.is_empty()).then(|| sample_checks(&checks, p).flex_none()));
         body.child(
             self.render_guided_samples(
                 read.iter()
                     .map(|row| (row.sample.as_str(), Some((row.cells, row.genes)))),
                 None,
+                window,
                 cx,
             ),
         )
-        .child(div().text_color(p.muted).child(sc::organism(step, &read)))
+        .child(
+            div()
+                .flex_none()
+                .text_color(p.muted)
+                .child(sc::organism(step, &read)),
+        )
     }
 
     pub(super) fn render_sc_step(
@@ -255,7 +264,7 @@ impl Workbench {
         let several = sc::input_names(q).nth(1).is_some();
         let ran = finished(step.status);
         match step.id {
-            GuidedStepId::Samples => return self.render_sc_samples(q, step, busy, p, cx),
+            GuidedStepId::Samples => unreachable!(),
             GuidedStepId::Quality => {
                 body = body.child(cutoff_text(form.cutoffs));
                 if let Some(fields) = &form.cutoff_fields {
@@ -341,21 +350,6 @@ impl Workbench {
                                         })),
                                 ),
                         );
-                } else {
-                    body = body.child(
-                        h_flex().flex_wrap().gap(px(look::GAP_8)).child(
-                            Button::new("sc-quality-run")
-                                .small()
-                                .primary()
-                                .label(if ran {
-                                    "Run Again"
-                                } else {
-                                    "Run the Quality Check"
-                                })
-                                .disabled(busy)
-                                .on_click(cx.listener(|this, _, _, cx| this.sc_run_quality(cx))),
-                        ),
-                    );
                 }
             }
             GuidedStepId::Clusters if !ran || q.guide_choices == Some(step.id) => {
@@ -381,24 +375,12 @@ impl Workbench {
                                 .child("Uses Harmony to join samples before clustering."),
                         );
                 }
-                body = body.child(
-                    h_flex().child(
-                        Button::new("sc-cluster-run")
-                            .small()
-                            .primary()
-                            .label(if ran { "Run Again" } else { "Find Clusters" })
-                            .disabled(busy || form.cluster_settings(cx).is_none())
-                            .on_click(cx.listener(|this, _, _, cx| this.sc_run_clusters(cx))),
-                    ),
-                );
             }
             GuidedStepId::Clusters => {}
             GuidedStepId::Markers => {
                 body = body.child(div().text_color(p.muted).child(
                     "Markers describe clusters; they aren't evidence that a condition changed a gene."
-                )).child(h_flex().child(Button::new("sc-marker-run").small().primary()
-                    .label(if ran { "Run Again" } else { "Find Marker Genes" }).disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| this.sc_run_markers(cx)))));
+                ));
             }
             GuidedStepId::Names if !ran || q.guide_choices == Some(step.id) => {
                 let clusters = sc::clusters(analysis);
@@ -451,14 +433,6 @@ impl Workbench {
                         h_flex()
                             .flex_wrap()
                             .gap(px(look::GAP_8))
-                            .child(
-                                Button::new("sc-save-names")
-                                    .small()
-                                    .primary()
-                                    .label("Save Names")
-                                    .disabled(busy || clusters.is_empty())
-                                    .on_click(cx.listener(|this, _, _, cx| this.sc_run_names(cx))),
-                            )
                             .children(q.ai_ready.then(|| {
                                 Button::new("sc-ask-names")
                                     .small()
@@ -519,8 +493,12 @@ impl Workbench {
             }
             body = body
                 .child(tiles)
-                .children(step.sentence.clone())
-                .child(h_flex().child(self.guide_plot_history_button(cx)));
+                .children(
+                    step.sentence
+                        .as_ref()
+                        .map(|text| div().max_w(px(look::GUIDE_PROSE)).child(text.clone())),
+                )
+                .children(self.sc_step_figures(step, true, p, cx));
 
             for (ix, file) in step
                 .outputs

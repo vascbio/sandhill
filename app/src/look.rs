@@ -159,9 +159,13 @@ mod consistency_tokens {
     pub const PANE_PAD_Y: f32 = super::GAP_8;
     /// Guide navigation folds above the step below this editor width.
     pub const GUIDE_FOLD: f32 = 760.;
+    /// Finished Guide steps place notes alongside the results above this content width.
+    pub const GUIDE_RESULT_SPLIT: f32 = 760.;
     pub const GUIDE_RAIL: f32 = 232.;
     pub const GUIDE_FACTS: f32 = 320.;
     pub const GUIDE_TILE: f32 = 88.;
+    pub const GUIDE_FIGURE_WIDTH: f32 = 133.;
+    pub const GUIDE_FIGURE_HEIGHT: f32 = 67.;
     pub const GUIDE_NUMBER_FIELD: f32 = 72.;
     pub const GUIDE_FORM_FIELD: f32 = 240.;
     pub const GUIDE_PROSE: f32 = 480.;

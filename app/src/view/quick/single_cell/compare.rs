@@ -118,7 +118,7 @@ impl Workbench {
         };
         let ran = finished(step.status);
         let shares_only = design.shares_only();
-        body = body.child(description);
+        body = body.child(div().max_w(px(look::GUIDE_PROSE)).child(description));
         if !ran && let Some(reason) = &shares_only {
             body = body.child(div().text_color(p.warn).child(reason.clone()));
         }
@@ -137,28 +137,16 @@ impl Workbench {
                 ));
             }
         }
-        if form.editor.is_none() {
-            body = body.child(
-                h_flex().flex_wrap().gap(px(look::GAP_8)).child(
-                    Button::new("sc-compare-run")
-                        .small()
-                        .primary()
-                        .label(if shares_only.is_some() {
-                            "Show Cell Shares"
-                        } else {
-                            "Compare Conditions"
-                        })
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, _, cx| this.sc_run_compare(cx))),
-                ),
-            );
-        }
         if !ran {
             return body;
         }
         body = body
-            .children(step.sentence.clone())
-            .child(h_flex().child(self.guide_plot_history_button(cx)));
+            .children(
+                step.sentence
+                    .as_ref()
+                    .map(|text| div().max_w(px(look::GUIDE_PROSE)).child(text.clone())),
+            )
+            .children(self.sc_step_figures(step, true, p, cx));
         if step.outputs.iter().any(|file| file == SUMMARY_FILE) {
             body = body.child(result_table(
                 "Comparison summary",

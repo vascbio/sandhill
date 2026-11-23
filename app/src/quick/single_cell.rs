@@ -506,6 +506,7 @@ impl Workbench {
             return self.guided_fail("The analysis has no Cell Ranger samples.", cx);
         }
         self.guided_run(
+            None,
             "Reading the Cell Ranger matrices…",
             vec![QuickRequest::ScRead { samples }],
             |this, requests, mut results, _, cx| {
@@ -838,6 +839,7 @@ impl Workbench {
             return;
         }
         self.guided_run(
+            Some(id),
             busy,
             vec![request],
             move |this, requests, mut results, window, cx| {
@@ -846,6 +848,7 @@ impl Workbench {
                     facts,
                     table,
                     tables,
+                    figures,
                     ..
                 } = results.remove(0);
                 let checks = facts_list(&facts["checks"]);
@@ -884,6 +887,7 @@ impl Workbench {
                             s.status = status;
                             s.requests = requests;
                             s.outputs = outputs;
+                            s.set_figures(figures);
                             s.checks = checks;
                             s.sentence = sentence;
                             s.methods = facts["methods"].as_str().map(str::to_owned);

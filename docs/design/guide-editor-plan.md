@@ -98,12 +98,17 @@ on the right.
 - `app/src/view/quick/single_cell/compare.rs`,
   `single_cell/pathways.rs`, `pathways.rs` and the bulk steps: done steps
   with tiles, thumbnails and tables.
+  Guided runs save the same plots shown in Plots as PNGs in
+  `results/figures/` and record them with the step's other outputs.
+  Thumbnails read those files through the daemon on this Mac or a server.
+  A file that is missing leaves the existing plot action available.
 - `app/src/view/quick.rs`: the explored-table Guide in the same frame,
   and the shared header.
 - `app/src/quick/*.rs`: each step's one-line result for the steps column,
   and the sample sheet shown by its file name.
-- Everything with `look::` values and Kit's Button; no change to the
-  daemon or the protocol.
+- Everything with `look::` values and Kit's Button. Thumbnails use the
+  existing file reading and image preview; report rendering still replays
+  the analysis.
 - Docs: the decision in `docs/decisions/window.md`; the mockup above.
 
 ## Checks

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::QuickRequest;
+use crate::{QuickPlot, QuickRequest};
 
 /// `.sandhill/analysis.json`, relative to the project.
 pub const GUIDED_RECORD: &str = ".sandhill/analysis.json";
@@ -211,6 +211,18 @@ pub enum GuidedStatus {
     OutOfDate,
 }
 
+/// A figure the Guide saved, with its project-relative file in the step's outputs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedFigure {
+    pub file: String,
+    pub label: String,
+    /// The existing Guide action for a bulk plot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plot: Option<QuickPlot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<String>,
+}
+
 /// One step as last run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GuidedStep {
@@ -224,6 +236,8 @@ pub struct GuidedStep {
     /// Files the step wrote, relative to the project.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub figures: Vec<GuidedFigure>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<GuidedCheck>,
     /// What the step found, in a plain sentence made from its numbers.
@@ -249,12 +263,22 @@ impl GuidedStep {
             status: GuidedStatus::NotRun,
             requests: Vec::new(),
             outputs: Vec::new(),
+            figures: Vec::new(),
             checks: Vec::new(),
             sentence: None,
             methods: None,
             left_out: Vec::new(),
             facts: serde_json::Value::Null,
         }
+    }
+
+    /// Replaces the figures and their output files, without touching other outputs.
+    pub fn set_figures(&mut self, figures: Vec<GuidedFigure>) {
+        self.outputs
+            .retain(|file| !self.figures.iter().any(|figure| figure.file == *file));
+        self.outputs
+            .extend(figures.iter().map(|figure| figure.file.clone()));
+        self.figures = figures;
     }
 }
 

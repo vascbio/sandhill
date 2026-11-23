@@ -742,8 +742,39 @@ sandhill_quick <- local({
     theme
   }
 
-  finish_plot <- function(plot, facts, angled_x = FALSE, legend = "bottom") {
-    print(plot + plot_theme(angled_x, legend))
+  # Use a temporary file on the same filesystem so an existing destination
+  # symlink is replaced, not followed.
+  write_figure <- function(directory, file, plot, draw, width, height) {
+    sc_result_paths(directory)
+    part <- tempfile(".sandhill-figure-", tmpdir = directory, fileext = ".png")
+    seed <- get0(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    on.exit({
+      unlink(part, expand = FALSE)
+      # Drawing again can consume randomness (e.g. placing labels). The
+      # export must not change the state left by the live analysis.
+      if (!is.null(seed)) {
+        assign(".Random.seed", seed, envir = .GlobalEnv)
+      } else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) {
+        rm(list = ".Random.seed", envir = .GlobalEnv)
+      }
+    })
+    was <- grDevices::dev.cur()
+    # The graphics device interprets percent signs as page-number formats.
+    grDevices::png(gsub("%", "%%", part, fixed = TRUE), width = width, height = height, res = 200,
+                  type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+    device <- grDevices::dev.cur()
+    # The live draw already emitted any plot messages and warnings.
+    tryCatch(suppressWarnings(suppressMessages(draw(plot))), finally = {
+      grDevices::dev.off(device)
+      if (was > 1L) grDevices::dev.set(was)
+    })
+    if (!file.exists(part) || !file.rename(part, file.path(directory, file))) {
+      fail(paste0("Could not save the figure ", file, "."))
+    }
+  }
+
+  finish_plot <- function(plot, facts, render, angled_x = FALSE, legend = "bottom") {
+    render(plot + plot_theme(angled_x, legend))
     list(facts = facts)
   }
 
@@ -762,7 +793,7 @@ sandhill_quick <- local({
     list(tested = tested, up = up, down = down, lfc = lfc, p_cutoff = p_cutoff, omnibus = omnibus)
   }
 
-  de_plots <- function(plot, tab, s, output) {
+  de_plots <- function(plot, tab, s, output, render) {
     fc <- column(tab, s$fc, "fold change", numeric = TRUE)
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
     changes <- de_changes(fc, padj, s)
@@ -792,7 +823,7 @@ sandhill_quick <- local({
       if (nrow(expression) != nrow(tab)) fail("The expression values no longer match the results table.")
       expr <- sample_values(expression, s)
       corrected <- plot_batch_values(expr$x, s)
-      draw_heatmap(z_scores(corrected$x[changed, , drop = FALSE]), expr$group,
+      draw_heatmap(z_scores(corrected$x[changed, , drop = FALSE]), expr$group, render,
                    labels_row = gene_labels(tab, s, changed), title = plot_title("Most significant changed genes", corrected$note),
                    group_name = s$group_name)
       return(list(facts = list(genes = length(changed), samples = ncol(expr$x), batch = corrected$note)))
@@ -819,7 +850,7 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = n, y = change, fill = change)) + ggplot2::geom_col(width = 0.65) +
         ggplot2::scale_y_discrete(labels = stats::setNames(change_labels, keys)) +
         ggplot2::scale_fill_manual(values = colours, guide = "none") + ggplot2::labs(x = "Genes", y = NULL)
-      return(finish_plot(p, facts))
+      return(finish_plot(p, facts, render))
     }
 
     rows <- which(tested)
@@ -843,7 +874,9 @@ sandhill_quick <- local({
           args$xlab <- fc_label
         }
       }
-      suppressMessages(do.call(PubOmixR::vizVolcano, args))
+      # vizVolcano prints and returns the same ggplot invisibly.
+      p <- suppressMessages(do.call(PubOmixR::vizVolcano, args))
+      render(p, draw_live = FALSE)
       return(list(facts = facts))
     }
     status <- rep("unchanged", length(fc))
@@ -857,7 +890,7 @@ sandhill_quick <- local({
       ggplot2::geom_point(size = 1.2, alpha = 0.7) + ggplot2::labs(x = "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
     finish_plot(p + ggplot2::scale_colour_manual(name = NULL, values = colours, limits = keys,
-                                                 labels = change_labels), facts)
+                                                 labels = change_labels), facts, render)
   }
 
   # Groups and other categories take ggsci's D3 colours (Juanjose,
@@ -928,8 +961,8 @@ sandhill_quick <- local({
 
   # Diverging around 0 (z-scores) up to `bound`, or with `range`, a
   # sequential scale over the values' own span (correlations all above 0).
-  draw_heatmap <- function(x, group, labels_row = rownames(x), title, bound = max(1, abs(x)), group_name = NULL,
-                           range = NULL) {
+  draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
+                           group_name = NULL, range = NULL) {
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
     colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
     if (is.null(range)) {
@@ -939,14 +972,18 @@ sandhill_quick <- local({
       gradient <- grDevices::colorRampPalette(c("white", col_up_light, col_up))(100L)
       breaks <- seq(range[1L], range[2L], length.out = 101L)
     }
-    invisible(pheatmap::pheatmap(x, color = gradient, breaks = breaks,
-                                cluster_rows = nrow(x) > 1L, annotation_col = annotation,
-                                annotation_colors = colours, labels_row = labels_row, main = title,
-                                border_color = NA, angle_col = 45, fontsize = 10,
-                                fontsize_row = if (nrow(x) > 30L) 6 else 9))
+    p <- pheatmap::pheatmap(x, color = gradient, breaks = breaks,
+                            cluster_rows = nrow(x) > 1L, annotation_col = annotation,
+                            annotation_colors = colours, labels_row = labels_row, main = title,
+                            border_color = NA, angle_col = 45, fontsize = 10,
+                            fontsize_row = if (nrow(x) > 30L) 6 else 9)
+    render(p$gtable, draw_live = FALSE, draw = function(gtable) {
+      grid::grid.newpage()
+      grid::grid.draw(gtable)
+    })
   }
 
-  expression_plots <- function(plot, tab, s) {
+  expression_plots <- function(plot, tab, s, render) {
     expr <- sample_values(tab, s, library_sizes = plot == "library_sizes")
     group <- expr$group
     if (plot == "library_sizes") {
@@ -959,7 +996,8 @@ sandhill_quick <- local({
           ggplot2::scale_fill_manual(name = plot_group_name(s$group_name), values = group_palette(group))
       }
       size <- function(i) list(sample = names(millions)[i], millions = unname(millions[i]))
-      return(finish_plot(p, list(smallest = size(which.min(millions)), largest = size(which.max(millions))), angled_x = TRUE))
+      return(finish_plot(p, list(smallest = size(which.min(millions)), largest = size(which.max(millions))),
+                         render, angled_x = TRUE))
     }
 
     x <- expr$x
@@ -989,7 +1027,7 @@ sandhill_quick <- local({
       facts <- list(gene = labels[row], means = lapply(seq_len(nrow(means)), function(i) {
         list(group = as.character(means$group[i]), mean = means$mean[i], n = means$n[i])
       }))
-      return(finish_plot(p, facts, angled_x = TRUE))
+      return(finish_plot(p, facts, render, angled_x = TRUE))
     }
 
     corrected <- plot_batch_values(x, s)
@@ -1007,7 +1045,7 @@ sandhill_quick <- local({
       # All above 0, as samples of one experiment usually are: the scale
       # runs from the lowest correlation (down to the next 0.05) to 1.
       low <- floor(min(r) * 20) / 20
-      draw_heatmap(r, group, title = plot_title("Sample correlation", corrected$note), group_name = s$group_name,
+      draw_heatmap(r, group, render, title = plot_title("Sample correlation", corrected$note), group_name = s$group_name,
                    bound = 1, range = if (low >= 0 && low < 1) c(low, 1))
       return(list(facts = list(lowest = list(a = colnames(r)[pairs[i, 2L]], b = colnames(r)[pairs[i, 1L]],
                                              r = round(r[pairs[i, , drop = FALSE]], 3L)), batch = corrected$note)))
@@ -1015,7 +1053,7 @@ sandhill_quick <- local({
 
     selected <- utils::head(order(variance, decreasing = TRUE), if (plot == "pca") 500L else 50L)
     if (plot == "variable_heatmap") {
-      draw_heatmap(z_scores(x[selected, , drop = FALSE]), group,
+      draw_heatmap(z_scores(x[selected, , drop = FALSE]), group, render,
                    labels_row = gene_labels(tab, s, selected), title = plot_title("Most variable genes", corrected$note),
                    group_name = s$group_name)
       return(list(facts = list(genes = length(selected), samples = ncol(x), batch = corrected$note)))
@@ -1033,10 +1071,10 @@ sandhill_quick <- local({
         ggplot2::scale_colour_manual(name = plot_group_name(s$group_name), values = group_palette(group))
     }
     p <- p + ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3)
-    finish_plot(p, list(pc1 = percent[1L], pc2 = percent[2L], genes = length(selected), batch = corrected$note))
+    finish_plot(p, list(pc1 = percent[1L], pc2 = percent[2L], genes = length(selected), batch = corrected$note), render)
   }
 
-  enrich_plots <- function(plot, tab, s) {
+  enrich_plots <- function(plot, tab, s, render) {
     terms <- as.character(column(tab, s$term, "term names"))
     padj <- column(tab, s$padj, "adjusted p-values", numeric = TRUE)
     if (any(padj[is.finite(padj)] < 0 | padj[is.finite(padj)] > 1)) fail("Adjusted p-values must be between 0 and 1.")
@@ -1091,7 +1129,7 @@ sandhill_quick <- local({
         ggplot2::labs(x = axis_label)
     }
     finish_plot(p, list(terms = length(terms), shown = shown, top = I(utils::head(terms[rows], 3L))),
-                legend = "right")
+                render, legend = "right")
   }
 
   # The quality step's checks (docs/design/guided-analysis-plan.md, 3.3),
@@ -1501,7 +1539,7 @@ sandhill_quick <- local({
   # The plots of a Find Enriched Pathways result, `name` being its object:
   # PubOmixR's vizEnrichment, from the session's variable, else the saved
   # results/<name>.rds, so they draw again after a restart.
-  enrichment_plots <- function(plot, name, s) {
+  enrichment_plots <- function(plot, name, s, render) {
     res <- get0(name, envir = .GlobalEnv, inherits = FALSE)
     if (is.null(res)) {
       file <- file.path("results", paste0(name, ".rds"))
@@ -1538,7 +1576,7 @@ sandhill_quick <- local({
         PubOmixR::vizEnrichment(res, type = "bar", title = title)
       }
     }
-    print(p)
+    render(p)
     list(facts = facts)
   }
 
@@ -1862,7 +1900,7 @@ sandhill_quick <- local({
     p
   }
 
-  sc_quality <- function(request) {
+  sc_quality <- function(request, render) {
     samples <- request$samples
     s <- request$cutoffs
     lower <- if (is.null(s$lower_mads)) 2.5 else s$lower_mads
@@ -2092,14 +2130,15 @@ sandhill_quick <- local({
     sample_levels <- vapply(samples, `[[`, character(1), "name")
     plotted <- sc
     plotted[["sample"]] <- factor(metadata$sample, levels = sample_levels)
-    print(patchwork::wrap_plots(list(
+    metrics <- patchwork::wrap_plots(list(
       sc_violin(plotted, facts, "nFeature_RNA", c("min_genes", "max_genes"), "Genes per cell"),
       sc_violin(plotted, facts, "nCount_RNA", c("min_counts", "max_counts"), "Counts per cell"),
       sc_violin(plotted, facts, "percent.mt", "max_mito", "% mitochondrial"),
       sc_violin(plotted, facts, "percent.hb", if (remove_hb) "max_hb", "% hemoglobin"),
       sc_violin(plotted, facts, "percent.ribo", if (!is.null(max_ribo)) "max_ribo", "% ribosomal"),
       sc_violin(plotted, facts, "featurecount_dist", "min_genes_for_counts", "Genes-for-counts residual")
-    ), ncol = 2L))
+    ), ncol = 2L)
+    render(metrics, "quality-metrics", "Cell quality metrics", width = 2000L, height = 1800L)
     reason <- c(low_counts = "Few counts", high_counts = "Many counts", low_genes = "Few genes",
                 high_genes = "Many genes", low_genes_for_counts = "Few genes for counts",
                 high_mito = "High % mitochondrial", high_hb = "High % hemoglobin",
@@ -2111,14 +2150,17 @@ sandhill_quick <- local({
                         palette = "d3-category10", title = title, xlab = "Sample", ylab = "Cells",
                         legend.position = "none", force = TRUE)
     }
-    if (length(present)) {
-      print(patchwork::wrap_plots(lapply(present, function(key) reason_plot(reason[[key]], all_cells[failed[[key]]])),
-                                 ncol = min(length(present), 3L)) +
-              patchwork::plot_annotation(title = "Why cells failed quality checks",
-                                         subtitle = "A cell can be counted under more than one reason."))
+    outcomes <- if (length(present)) {
+      patchwork::wrap_plots(lapply(present, function(key) reason_plot(reason[[key]], all_cells[failed[[key]]])),
+                            ncol = min(length(present), 3L)) +
+        patchwork::plot_annotation(title = "Why cells failed quality checks",
+                                   subtitle = "A cell can be counted under more than one reason.")
     } else {
-      print(reason_plot("No cells failed quality checks"))
+      reason_plot("No cells failed quality checks")
     }
+    render(outcomes, "filter-outcomes", "Quality check outcomes",
+           width = if (length(present) >= 3L) 2400L else 1600L,
+           height = if (length(present) > 6L) 1800L else 1200L)
     if (all(vapply(facts, function(x) x$kept > 0L, logical(1)))) {
       sc <- subset(sc, cells = all_cells[keep])
       if (!identical(colnames(sc), all_cells[keep]) || !identical(sc[[]][columns], metadata[keep, , drop = FALSE])) {
@@ -2188,10 +2230,10 @@ sandhill_quick <- local({
       p <- p + ggplot2::geom_label(data = centres, ggplot2::aes(x, y, label = label), inherit.aes = FALSE,
                                   size = 3.2, fill = "white", linewidth = 0.15)
     }
-    print(p)
+    p
   }
 
-  sc_cluster <- function(request) {
+  sc_cluster <- function(request, render) {
     s <- request$settings
     integrate <- isTRUE(s$integrate)
     packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci", "proxyC", "uwot", if (integrate) "harmony"))
@@ -2310,13 +2352,18 @@ sandhill_quick <- local({
     elbow <- Seurat::ElbowPlot(sc, ndims = ncol(pca)) +
       ggplot2::geom_vline(xintercept = dims, linetype = "dashed", colour = col_down) +
       ggplot2::labs(title = paste0("PCA elbow plot: ", dims, " dimensions used"), x = "Principal component")
-    finish_plot(elbow, NULL)
+    render(elbow + plot_theme(), "pca-elbow", "PCA elbow plot")
     cluster_labels <- paste("Cluster", levels(cluster))
-    sc_umap(sc, factor(cluster_labels[cluster], levels = cluster_labels), "UMAP by cluster", NULL,
-            list(cluster = cluster, levels = levels(cluster), name = cluster_labels))
-    if (nlevels(sample) > 1L) sc_umap(sc, sample, "UMAP by sample", "Sample")
+    render(sc_umap(sc, factor(cluster_labels[cluster], levels = cluster_labels), "UMAP by cluster", NULL,
+                   list(cluster = cluster, levels = levels(cluster), name = cluster_labels)),
+           "umap-by-cluster", "UMAP by cluster")
+    if (nlevels(sample) > 1L) {
+      render(sc_umap(sc, sample, "UMAP by sample", "Sample"), "umap-by-sample", "UMAP by sample")
+    }
     condition <- factor(metadata$condition, levels = unique(metadata$condition[!is.na(metadata$condition)]))
-    if (nlevels(condition) > 1L) sc_umap(sc, condition, "UMAP by condition", "Condition")
+    if (nlevels(condition) > 1L) {
+      render(sc_umap(sc, condition, "UMAP by condition", "Condition"), "umap-by-condition", "UMAP by condition")
+    }
     sc_save(sc, request$output)
     assign("sc", sc, envir = .GlobalEnv)
     methods <- paste(c(
@@ -2374,7 +2421,7 @@ sandhill_quick <- local({
     })
   }
 
-  sc_markers <- function(request) {
+  sc_markers <- function(request, render) {
     packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci"))
     sc <- sc_clustered(request$input)
     expression <- sc_expression(sc)
@@ -2458,7 +2505,7 @@ sandhill_quick <- local({
                               heatmap_palcolor = c("#F7FBFF", unname(colours[1L])),
                               show_row_names = TRUE, show_column_names = TRUE, nlabel = 0L,
                               column_title = "Top cluster marker genes", verbose = FALSE)
-      print(p$plot)
+      render(p$plot, "marker-heatmap", "Top cluster marker genes")
     }
     output <- request$output
     directory <- if (is.null(request$directory)) "results" else request$directory
@@ -2483,7 +2530,7 @@ sandhill_quick <- local({
          facts = list(top = I(top), checks = I(checks), methods = methods))
   }
 
-  sc_names <- function(request) {
+  sc_names <- function(request, render) {
     packages <- sc_packages(c("scop", "Matrix", "ggplot2", "ggsci"))
     sc <- sc_clustered(request$input)
     expression <- sc_expression(sc)
@@ -2521,8 +2568,9 @@ sandhill_quick <- local({
       fail("Cluster names did not align with the cells in the saved clustering.")
     }
     directory <- if (is.null(request$directory)) "results" else request$directory
-    sc_umap(sc, sc[[]]$cell_type, "UMAP by named cluster", "Cell type",
-            list(cluster = cluster, levels = ids, name = summary$name))
+    render(sc_umap(sc, sc[[]]$cell_type, "UMAP by named cluster", "Cell type",
+                   list(cluster = cluster, levels = ids, name = summary$name)),
+           "umap-by-cell-type", "UMAP by named cluster")
     sc_save(sc, request$output)
     sc_write_csv(summary, file.path(directory, "sc_cluster_names.csv"))
     assign("sc", sc, envir = .GlobalEnv)
@@ -2562,7 +2610,7 @@ sandhill_quick <- local({
                if (length(folders)) file.path(directory, folders),
                if (length(files)) file.path(directory, files))
     links <- Sys.readlink(paths)
-    if (any(!is.na(links) & nzchar(links))) fail("Single-cell results cannot use a symbolic link.")
+    if (any(!is.na(links) & nzchar(links))) fail("Results cannot use a symbolic link.")
   }
 
   sc_comparison_names <- function(cell_types, conditions, prefix, directions = "") {
@@ -2575,6 +2623,20 @@ sandhill_quick <- local({
     list(folders = folders, stems = stems,
          tables = array(as.vector(outer(bases, suffixes, paste0)),
                         dim = c(length(folders), length(stems), length(directions))))
+  }
+
+  sc_figure_names <- function(request, naming, kind) {
+    if (is.null(request$figure_directory) || isTRUE(request$report)) return(NULL)
+    limit <- 250L - nchar(request$figure_prefix)
+    room <- limit - nchar(kind) - 2L
+    names <- outer(naming$folders, naming$stems, function(folder, stem) {
+      # Keep both the cell type and contrast readable when one is very long.
+      stem <- substr(stem, 1L, pmax(room %/% 2L, room - nchar(folder)))
+      paste(kind, substr(folder, 1L, room - nchar(stem)), stem, sep = "-")
+    })
+    # Disambiguate joins that collide after truncation or on case-insensitive filesystems.
+    names[] <- sc_compare_unique(as.vector(names), limit, file_names = TRUE)
+    names
   }
 
   sc_compare_cutoffs <- function(cutoffs) {
@@ -2630,7 +2692,7 @@ sandhill_quick <- local({
     list(table = do.call(rbind, tables), plots = figures)
   }
 
-  sc_compare <- function(request) {
+  sc_compare <- function(request, render) {
     packages <- sc_packages("Matrix")
     sc <- sc_open(request$input)
     samples <- vapply(request$samples, `[[`, character(1), "name")
@@ -2904,7 +2966,7 @@ sandhill_quick <- local({
           ggplot2::labs(title = "Genes higher and lower by cell type", subtitle = if (length(higher) == 1L) comparison_labels,
                         x = NULL, y = "Genes", fill = NULL)
         if (length(higher) > 1L) p <- p + ggplot2::facet_wrap(ggplot2::vars(comparison))
-        finish_plot(p, NULL, angled_x = TRUE)
+        render(p + plot_theme(angled_x = TRUE), "changed-genes-by-cell-type", "Genes higher and lower by cell type")
       }
       coordinates <- do.call(rbind, pca)
       if (is.null(coordinates)) coordinates <- data.frame(folder = character(), condition = group[FALSE],
@@ -2921,15 +2983,16 @@ sandhill_quick <- local({
         ggplot2::scale_colour_manual(values = group_palette(group), drop = FALSE) +
         ggplot2::facet_wrap(ggplot2::vars(folder), scales = "free", labeller = ggplot2::as_labeller(type_labels)) +
         ggplot2::labs(title = "Sample PCA by cell type", x = "PC1", y = "PC2", colour = "Condition")
-      finish_plot(p, NULL)
+      render(p + plot_theme(), "sample-pca-by-cell-type", "Sample PCA by cell type")
     }
     sc[["sample"]] <- factor(metadata$sample, levels = c(sample_names, unassigned))
-    print(scop::CellStatPlot(sc, stat.by = "cell_type", group.by = "sample",
-                             cells = colnames(sc)[used], plot_type = "bar", stat_type = "percent",
-                             palcolor = group_palette(sc[[]]$cell_type), NA_stat = FALSE,
-                             title = "Each sample's share of each cell type", xlab = "Sample",
-                             ylab = "Share of cells (%)", seed = 42L) +
-          ggplot2::guides(fill = ggplot2::guide_legend(title = "Cell type")))
+    render(scop::CellStatPlot(sc, stat.by = "cell_type", group.by = "sample",
+                              cells = colnames(sc)[used], plot_type = "bar", stat_type = "percent",
+                              palcolor = group_palette(sc[[]]$cell_type), NA_stat = FALSE,
+                              title = "Each sample's share of each cell type", xlab = "Sample",
+                              ylab = "Share of cells (%)", seed = 42L) +
+             ggplot2::guides(fill = ggplot2::guide_legend(title = "Cell type")),
+           "cell-type-shares", "Each sample's share of each cell type")
     pairs <- lapply(share_pairs, function(j) c(condition_keys[j + 1L], condition_keys[1L]))
     share_result <- sc_share_test(sc, pairs, higher[share_pairs], lower, colours)
     shares <- list()
@@ -2938,8 +3001,10 @@ sandhill_quick <- local({
       sc_write_csv(tab, file.path(directory, "shares.csv"))
       tables[[length(tables) + 1L]] <- c(describe_table("pb_shares", tab), list(file = file.path(portable, "shares.csv")))
       shares <- lapply(seq_len(nrow(tab)), function(i) as.list(tab[i, 1:5]))
-      print(if (length(share_result$plots) == 1L) share_result$plots[[1L]] else
-        patchwork::wrap_plots(share_result$plots, guides = "collect"))
+      render(if (length(share_result$plots) == 1L) share_result$plots[[1L]] else
+               patchwork::wrap_plots(share_result$plots, guides = "collect"),
+             "cell-type-share-changes", "Cell type share changes",
+             width = if (length(share_result$plots) > 1L) 2400L else 1600L)
     }
 
     # Pathways depends only on this artifact, not on Console variables or CSV rounding.
@@ -2955,7 +3020,16 @@ sandhill_quick <- local({
       output <- substring(output, nchar(root) + 2L)
     }
 
-    if (!report) for (figure in plots) print(figure)
+    if (!report) {
+      volcano_files <- sc_figure_names(request, naming, "volcano")
+      for (i in which(compared)) {
+        for (j in seq_along(higher)) {
+          comparison <- facts[[i]]$comparisons[[j]]
+          render(plots[[comparison$table]], volcano_files[i, j],
+                 paste0("Volcano: ", cell_types[i], ": ", comparison_labels[j]))
+        }
+      }
+    }
     methods <- paste(c(if (!any(compared)) "No differential expression test was run.",
                        methods,
                        if (!shares_only) paste("Summary cell counts include assigned samples below the cutoff.",
@@ -3091,7 +3165,7 @@ sandhill_quick <- local({
                          palette = "d3-category10", seed = 42L, verbose = FALSE) + ggplot2::labs(title = title)
   }
 
-  sc_pathways <- function(request) {
+  sc_pathways <- function(request, render) {
     cutoffs <- sc_compare_cutoffs(request$cutoffs)
     invalid <- function() fail("Run Compare conditions to make the saved results for Pathways.")
     archive <- tryCatch(readRDS(request$input), error = function(e) invalid())
@@ -3133,6 +3207,7 @@ sandhill_quick <- local({
     }
     sem_data <- if (simplify) GOSemSim::godata(ont = sub("^GO_", "", db), computeIC = FALSE)
     naming <- sc_comparison_names(archive$labels, archive$conditions, "pw", directions)
+    pathway_files <- sc_figure_names(request, naming, if (gsea) "gsea" else "enrichment")
     lower <- archive$conditions[1L]
     higher <- archive$conditions[-1L]
     cache <- NULL
@@ -3232,10 +3307,12 @@ sandhill_quick <- local({
         pathways[[length(pathways) + 1L]] <- fact
         if (report) {
           plots <- c(plots, figures)
-        } else if (length(figures) == 1L) {
-          print(figures[[1L]] + ggplot2::labs(title = title))
-        } else if (length(figures) > 1L) {
-          print(patchwork::wrap_plots(figures) + patchwork::plot_annotation(title = title))
+        } else if (length(figures)) {
+          combined <- length(figures) > 1L
+          p <- if (combined) patchwork::wrap_plots(figures) + patchwork::plot_annotation(title = title) else
+            figures[[1L]] + ggplot2::labs(title = title)
+          render(p, pathway_files[i, j], paste0(if (gsea) "Gene set enrichment: " else "Pathway enrichment: ", title),
+                 width = if (combined) 2400L else 1600L)
         }
       }
     }
@@ -3290,7 +3367,7 @@ sandhill_quick <- local({
     nms
   }
 
-  function(request) {
+  run <- function(request, render) {
     if (request$action == "sheets") {
       need_packages("readxl")
       sheets <- tryCatch(readxl::excel_sheets(request$file), error = function(e) fail("Could not read the workbook."))
@@ -3307,12 +3384,12 @@ sandhill_quick <- local({
     if (request$action == "differential") return(differential(request))
     if (request$action == "quality") return(quality_checks(request))
     if (request$action == "sc_read") return(sc_read(request))
-    if (request$action == "sc_quality") return(sc_quality(request))
-    if (request$action == "sc_cluster") return(sc_cluster(request))
-    if (request$action == "sc_markers") return(sc_markers(request))
-    if (request$action == "sc_names") return(sc_names(request))
-    if (request$action == "sc_compare") return(sc_compare(request))
-    if (request$action == "sc_pathways") return(sc_pathways(request))
+    if (request$action == "sc_quality") return(sc_quality(request, render))
+    if (request$action == "sc_cluster") return(sc_cluster(request, render))
+    if (request$action == "sc_markers") return(sc_markers(request, render))
+    if (request$action == "sc_names") return(sc_names(request, render))
+    if (request$action == "sc_compare") return(sc_compare(request, render))
+    if (request$action == "sc_pathways") return(sc_pathways(request, render))
     if (request$action == "enrich") return(enrich(request))
     if (request$action == "pairs") {
       tab <- get_table(request$table)
@@ -3344,11 +3421,32 @@ sandhill_quick <- local({
                          gsea_ridge = c("PubOmixR", "ggplot2", "ggridges"),
                          enrichment_bar = , gsea_bar = c("PubOmixR", "ggplot2"), "ggplot2"))
     if (plot %in% c("enrichment_dot", "enrichment_bar", "gsea_volcano", "gsea_ridge", "gsea_bar")) {
-      return(enrichment_plots(plot, request$table, s))
+      return(enrichment_plots(plot, request$table, s, render))
     }
     tab <- get_table(request$table)
-    if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) return(de_plots(plot, tab, s, request$output))
-    if (plot %in% c("enrich_dot", "enrich_bar")) return(enrich_plots(plot, tab, s))
-    expression_plots(plot, tab, s)
+    if (plot %in% c("volcano", "ma", "up_down", "top_genes", "results_heatmap")) {
+      return(de_plots(plot, tab, s, request$output, render))
+    }
+    if (plot %in% c("enrich_dot", "enrich_bar")) return(enrich_plots(plot, tab, s, render))
+    expression_plots(plot, tab, s, render)
+  }
+
+  function(request) {
+    figures <- list()
+    directory <- request$figure_directory
+    if (isTRUE(request$report)) directory <- NULL
+    render <- function(plot, stem = request$figure_name, label = request$figure_label,
+                       draw = print, draw_live = TRUE, width = 1600L, height = 1200L) {
+      if (draw_live) draw(plot)
+      if (!is.null(directory)) {
+        file <- paste0(request$figure_prefix, "-", stem, ".png")
+        write_figure(directory, file, plot, draw, width, height)
+        figures[[length(figures) + 1L]] <<- list(file = file.path("results", "figures", file), label = label)
+      }
+      invisible(NULL)
+    }
+    result <- run(request, render)
+    if (length(figures)) result$figures <- I(figures)
+    result
   }
 })

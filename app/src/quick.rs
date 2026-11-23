@@ -1046,6 +1046,7 @@ impl Workbench {
                     session: session.clone(),
                     project: project.clone(),
                     request,
+                    guided_step: None,
                 })
             };
             if guided {
@@ -1302,6 +1303,7 @@ impl Workbench {
             session,
             project,
             request: QuickRequest::Factors { table, key },
+            guided_step: None,
         });
         cx.spawn(async move |this, cx| {
             let read = read.await;
@@ -1533,6 +1535,7 @@ impl Workbench {
             session,
             project,
             request,
+            guided_step: None,
         });
         if let Some(quick) = self.quick_mut() {
             quick.busy = Some("Adding gene symbols…".into());
@@ -1637,6 +1640,7 @@ impl Workbench {
             session: session.clone(),
             project,
             request: request.clone(),
+            guided_step: None,
         });
         let handle = self.window_handle;
         let generation = self.generation;
@@ -1777,6 +1781,7 @@ impl Workbench {
                 settings: Box::new(settings),
                 output,
             },
+            guided_step: None,
         });
         if let Some(quick) = self.quick_mut() {
             quick.busy = Some(format!("Making the {}…", plot_label(plot).to_lowercase()));
@@ -1890,6 +1895,7 @@ impl Workbench {
                         session,
                         project: project.clone(),
                         request: workbook_call,
+                        guided_step: None,
                     })
                     .await
                     .map(|_| ()),

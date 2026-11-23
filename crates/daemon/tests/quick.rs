@@ -120,6 +120,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
             session: session.id.clone(),
             project: folder.clone(),
             request,
+            guided_step: None,
         })
     };
 
@@ -602,6 +603,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
                 sheet: None,
                 name: "results".into(),
             },
+            guided_step: None,
         })
         .await
         .unwrap();
@@ -625,6 +627,7 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
                             ..QuickSettings::default()
                         }),
                     },
+                    guided_step: None,
                 })
                 .await;
             let (result, error) = match made {
@@ -773,6 +776,7 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
             session: session.id.clone(),
             project: folder.clone(),
             request,
+            guided_step: None,
         })
     };
     let load = |file: &str, name: &str| {

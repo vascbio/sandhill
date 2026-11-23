@@ -1334,4 +1334,7 @@ pub struct QuickResult {
     /// Tables the run made, recognised: [`QuickRequest::Enrich`]'s.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tables: Vec<QuickTable>,
+    /// PNGs saved by a guided run, in the order they were drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub figures: Vec<crate::GuidedFigure>,
 }

@@ -153,9 +153,10 @@ differs, this wins.
   Continue). Your samples is a table with a column per factor (the
   column's menu renames it, orders its levels and removes it) beside
   cards for the sample sheet (by its file name), gene symbols and Open as
-  Table; a finished step shows number tiles, plot thumbnails and its
-  tables. Controls keep their natural width; a narrow editor folds the
-  steps into a row of chips. Explored tables' Guide uses the same frame.
+  Table; a finished step shows number tiles, thumbnails of its plots saved
+  in `results/figures/`, and its tables. Controls keep their natural width;
+  a narrow editor folds the steps into a row of chips. Explored tables'
+  Guide uses the same frame.
   The View menu switches a project between
   Guided Layout and Full Layout, which opens or collapses panes and never
   changes widths; a guided project keeps its Guide tab in both. Close

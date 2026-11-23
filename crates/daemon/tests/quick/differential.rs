@@ -86,6 +86,7 @@ async fn real_counts_match_the_three_packages_and_refuse_invalid_designs() {
             session: session.id.clone(),
             project: folder.clone(),
             request,
+            guided_step: None,
         })
     };
     for (file, name) in [

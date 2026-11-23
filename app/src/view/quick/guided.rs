@@ -4,8 +4,8 @@
 
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickRequest,
+    GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
+    GuidedStepId, QuickRequest,
 };
 
 use super::*;
@@ -129,20 +129,70 @@ fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
 }
 
 pub(super) fn check_line(check: &GuidedCheck, p: &Palette) -> Div {
-    let (name, colour) = match check.outcome {
-        GuidedOutcome::Pass => ("step.done", p.ok),
-        GuidedOutcome::Warning => ("warning", p.warn),
-        GuidedOutcome::Fail => ("step.failed", p.err),
-    };
+    let (name, colour) = check_mark(check.outcome, p);
     h_flex()
         .items_start()
         .gap(px(look::GAP_4))
         .child(
             div()
-                .mt(px(2.))
+                .mt(px(look::GAP_2))
                 .child(icon(name).size(px(look::ICON_SMALL)).text_color(colour)),
         )
         .child(div().flex_1().min_w_0().child(check.text.clone()))
+}
+
+fn check_mark(outcome: GuidedOutcome, p: &Palette) -> (&'static str, Hsla) {
+    match outcome {
+        GuidedOutcome::Pass => ("step.done", p.ok),
+        GuidedOutcome::Warning => ("warning", p.warn),
+        GuidedOutcome::Fail => ("step.failed", p.err),
+    }
+}
+
+fn guide_checks(step: &GuidedStep, show_passes: bool, p: &Palette) -> Option<Div> {
+    let warnings = step
+        .checks
+        .iter()
+        .filter(|c| c.outcome != GuidedOutcome::Pass);
+    let n = warnings.clone().count();
+    if n == 0 && (!show_passes || step.checks.is_empty()) {
+        return None;
+    }
+    Some(
+        v_flex()
+            .min_w_0()
+            .gap(px(look::GAP_6))
+            .when(n > 0, |d| {
+                let heading = if n == 1 { "warning" } else { "warnings" };
+                d.child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{n} {heading}")),
+                )
+                .children(warnings.enumerate().map(|(ix, check)| {
+                    let (mark, color) = check_mark(check.outcome, p);
+                    let text = SharedString::from(check.text.clone());
+                    h_flex()
+                        .id(("guide-warning", ix))
+                        .min_w_0()
+                        .gap(px(look::GAP_4))
+                        .child(icon(mark).size(px(look::ICON_SMALL)).text_color(color))
+                        .child(div().flex_1().min_w_0().truncate().child(text.clone()))
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(text.clone())
+                                .build(window, cx)
+                        })
+                }))
+            })
+            .when(show_passes, |d| {
+                d.children(
+                    step.checks
+                        .iter()
+                        .filter(|c| c.outcome == GuidedOutcome::Pass)
+                        .map(|c| check_line(c, p)),
+                )
+            }),
+    )
 }
 
 pub(super) fn result_tiles(counts: DirectionalCounts, total: &'static str, p: &Palette) -> Div {
@@ -254,10 +304,11 @@ impl Workbench {
         &self,
         q: &quick::Quick,
         analysis: &GuidedAnalysis,
-        narrow: bool,
+        window: &Window,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
+        let narrow = guide_narrow(self.editor_width(window));
         let open = open_step(analysis, q.step_open);
         let selected = open.and_then(|id| crate::quick::guided::step(analysis, id));
         let single_cell = analysis.kind == GuidedKind::SingleCell;
@@ -325,7 +376,13 @@ impl Workbench {
                 .min_h_0()
                 .child(
                     guide_scroll((step.id.label(), usize::from(editing)))
-                        .child(guide_padding(self.guided_body(step, p, cx))),
+                        .when(step.id == GuidedStepId::Samples, |scroll| {
+                            scroll.flex().flex_col()
+                        })
+                        .child(
+                            guide_padding(self.guided_body(step, p, window, cx))
+                                .when(step.id == GuidedStepId::Samples, |body| body.flex_auto()),
+                        ),
                 )
                 .child(self.guided_footer(q, analysis, step, p, cx))
         } else {
@@ -365,7 +422,8 @@ impl Workbench {
         let sample_problem = (id == GuidedStepId::Samples)
             .then(|| self.guided_samples_problem(q, single_cell))
             .flatten();
-        let skip = compare_problem.is_some() || pathways_problem.is_some();
+        let ran = finished(step.status);
+        let skip = !ran && (compare_problem.is_some() || pathways_problem.is_some());
         let ready = ready_before
             && (skip
                 || if id == GuidedStepId::Samples {
@@ -373,15 +431,25 @@ impl Workbench {
                 } else {
                     finished(step.status)
                 });
-        let bulk_problem = (!single_cell && !ready)
-            .then(|| match id {
-                GuidedStepId::Changed if self.guided_counts().is_none() => {
+        let bulk_problem = if single_cell {
+            None
+        } else {
+            match id {
+                GuidedStepId::Changed | GuidedStepId::Quality if self.guided_counts().is_none() => {
                     Some("Reading the count table.")
+                }
+                GuidedStepId::Changed
+                    if self.guided_counts().is_some_and(|table| {
+                        self.guided_changed_request(table, &mut Vec::new(), cx)
+                            .is_none()
+                    }) =>
+                {
+                    Some("Choose a comparison and method under Change...")
                 }
                 GuidedStepId::Pathways => self.bulk_pathways_problem(cx),
                 _ => None,
-            })
-            .flatten();
+            }
+        };
         let problem = q
             .error
             .clone()
@@ -423,6 +491,14 @@ impl Workbench {
         } else {
             None
         };
+        let run = self.guided_run_button(
+            step,
+            busy || !ready_before
+                || compare_problem.is_some()
+                || pathways_problem.is_some()
+                || bulk_problem.is_some(),
+            cx,
+        );
         h_flex()
             .flex_none()
             .min_h(px(look::row()))
@@ -453,26 +529,114 @@ impl Workbench {
                     .child(message.to_string()),
             )
             .children(change)
-            .when(id != GuidedStepId::Report, |bar| {
+            .when(id == GuidedStepId::Report, |bar| {
                 bar.child(
-                    Button::new("guided-continue")
+                    Button::new("guided-report-render")
                         .small()
-                        .primary()
-                        .label("Continue")
-                        .disabled(
-                            busy || !ready
-                                || (id == GuidedStepId::Samples && q.links.status_error.is_some()),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| match id {
-                            GuidedStepId::Samples if single_cell => this.sc_continue_samples(cx),
-                            GuidedStepId::Samples => this.guided_continue_samples(cx),
-                            GuidedStepId::Compare if skip => {
-                                this.guided_open(GuidedStepId::Report, cx)
-                            }
-                            _ => this.guided_open_next(id, cx),
-                        })),
+                        .label("Make the HTML")
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.guided_report(true, cx))),
                 )
             })
+            .children(run)
+            .when(
+                id != GuidedStepId::Report && (id == GuidedStepId::Samples || ran || skip),
+                |bar| {
+                    bar.child(
+                        Button::new("guided-continue")
+                            .small()
+                            .primary()
+                            .label(if skip { "Skip to Report" } else { "Continue" })
+                            .disabled(
+                                busy || !ready
+                                    || (id == GuidedStepId::Samples
+                                        && q.links.status_error.is_some()),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| match id {
+                                GuidedStepId::Samples if single_cell => {
+                                    this.sc_continue_samples(cx)
+                                }
+                                GuidedStepId::Samples => this.guided_continue_samples(cx),
+                                GuidedStepId::Compare if skip => {
+                                    this.guided_open(GuidedStepId::Report, cx)
+                                }
+                                _ => this.guided_open_next(id, cx),
+                            })),
+                    )
+                },
+            )
+    }
+
+    fn guided_run_button(
+        &self,
+        step: &GuidedStep,
+        blocked: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Button> {
+        use GuidedStepId as Step;
+        let q = self.quick.as_ref()?;
+        let analysis = q.analysis.as_ref()?;
+        let single_cell = analysis.kind == GuidedKind::SingleCell;
+        let form = q.sc.form.as_ref();
+        type Run = fn(&mut Workbench, &mut Context<Workbench>);
+        let (label, run, invalid): (&str, Run, bool) = match step.id {
+            Step::Samples => return None,
+            Step::Quality if single_cell => (
+                "Run the Quality Check",
+                Self::sc_run_quality,
+                form.is_none_or(|form| form.cutoff_fields.is_some()),
+            ),
+            Step::Quality => ("Run the Quality Check", Self::guided_run_quality, false),
+            Step::Changed => (
+                "Find Changed Genes",
+                Self::guided_run_changed,
+                q.open == Some(Item::Cutoffs),
+            ),
+            Step::Pathways if single_cell => (
+                "Find Enriched Pathways",
+                Self::sc_run_pathways,
+                q.sc.pathways.is_none(),
+            ),
+            Step::Pathways => ("Find Enriched Pathways", Self::guided_run_pathways, false),
+            Step::Clusters => (
+                "Find Clusters",
+                Self::sc_run_clusters,
+                form.is_none_or(|form| form.cluster_settings(cx).is_none()),
+            ),
+            Step::Markers => ("Find Marker Genes", Self::sc_run_markers, form.is_none()),
+            Step::Names => ("Save Names", Self::sc_run_names, q.sc.names.is_empty()),
+            Step::Compare => (
+                if sc::compare::design(q).is_some_and(|design| design.shares_only().is_some()) {
+                    "Show Cell Shares"
+                } else {
+                    "Compare Conditions"
+                },
+                Self::sc_run_compare,
+                q.sc.compare
+                    .as_ref()
+                    .is_none_or(|form| form.editor.is_some()),
+            ),
+            Step::Report => (
+                "Write the Report",
+                |this, cx| this.guided_report(false, cx),
+                false,
+            ),
+        };
+        let ran = finished(step.status);
+        let button = Button::new("guided-run")
+            .small()
+            .disabled(blocked || invalid)
+            .label(if ran || step.status == GuidedStatus::OutOfDate {
+                if step.id == Step::Report {
+                    "Write Again"
+                } else {
+                    "Run Again"
+                }
+            } else {
+                label
+            })
+            .on_click(cx.listener(move |this, _, _, cx| run(this, cx)));
+        Some(if ran { button } else { button.primary() })
     }
 
     fn guided_change_button(
@@ -637,11 +801,76 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn guide_plot_history_button(&self, cx: &mut Context<Self>) -> Button {
+    fn guide_plot_history_button(&self, cx: &mut Context<Self>) -> Button {
         Button::new("guide-open-plots")
             .small()
             .label("Open Plots")
             .on_click(cx.listener(|this, _, _, cx| this.guide_show_plots(cx)))
+    }
+
+    fn guide_thumbnail(
+        &self,
+        step: GuidedStepId,
+        figure: &GuidedFigure,
+        p: &Palette,
+        cx: &Context<Self>,
+    ) -> Option<Button> {
+        let image = self.guide_figure_image(step, &figure.file)?;
+        let file = figure.file.clone();
+        let label = SharedString::from(figure.label.clone());
+        Some(
+            Button::new(format!("guide-figure-{file}"))
+                .small()
+                .ghost()
+                .w(px(look::GUIDE_FIGURE_WIDTH))
+                .max_w_full()
+                .h(px(look::GUIDE_FIGURE_HEIGHT
+                    + look::control_row()
+                    + 3. * look::GAP_4))
+                .p(px(look::GAP_4))
+                .border_1()
+                .border_color(p.line)
+                .accessibility_label(format!("Open {label}"))
+                .tooltip(label.clone())
+                .child(
+                    v_flex()
+                        .w_full()
+                        .gap(px(look::GAP_4))
+                        .child(
+                            img(image)
+                                .w_full()
+                                .h(px(look::GUIDE_FIGURE_HEIGHT))
+                                .object_fit(ObjectFit::Contain),
+                        )
+                        .child(div().text_center().text_ellipsis().child(label)),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.open_saved_guide_figure(step, file.clone(), cx)
+                })),
+        )
+    }
+
+    pub(super) fn sc_step_figures(
+        &self,
+        step: &GuidedStep,
+        had_plots: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if step.figures.is_empty() && !had_plots {
+            return None;
+        }
+        let mut missing = step.figures.is_empty();
+        let gallery =
+            h_flex()
+                .flex_wrap()
+                .gap(px(look::GAP_6))
+                .children(step.figures.iter().filter_map(|figure| {
+                    let card = self.guide_thumbnail(step.id, figure, p, cx);
+                    missing |= card.is_none();
+                    card
+                }));
+        Some(gallery.children(missing.then(|| self.guide_plot_history_button(cx))))
     }
 
     fn guided_input_problems(
@@ -782,20 +1011,35 @@ impl Workbench {
                             .child(format!("{} {}", ix + 1, id.label())),
                     )
                     .when(!narrow, |d| {
-                        d.child(div().truncate().text_color(p.muted).child(summary))
+                        d.flex_1().child(
+                            div()
+                                .text_ellipsis()
+                                .line_clamp(2)
+                                .text_color(p.muted)
+                                .child(summary),
+                        )
                     }),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.guided_open(id, cx)))
     }
 
     /// The open step: what it is for, its choices, Run, and what it found.
-    fn guided_body(&self, step: &GuidedStep, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn guided_body(
+        &self,
+        step: &GuidedStep,
+        p: &Palette,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let Some(q) = &self.quick else {
             return div();
         };
         let single_cell = crate::quick::single_cell::analysis(q).is_some();
         let busy = q.busy.is_some() || q.loaded_in.is_none() || q.links.locating.is_some();
         let ran = finished(step.status);
+        if ran {
+            self.sync_guide_figures(step, cx);
+        }
         let mut body = v_flex()
             .gap(px(look::GAP_6))
             .child(
@@ -831,40 +1075,25 @@ impl Workbench {
                 .max_w(px(look::GUIDE_PROSE))
                 .child(error.clone())
         }));
-        if id != GuidedStepId::Samples && step.status != GuidedStatus::OutOfDate {
-            body = body.children(
-                step.checks
-                    .iter()
-                    .filter(|c| c.outcome != GuidedOutcome::Pass)
-                    .map(|c| {
-                        check_line(c, p)
-                            .px(px(look::GAP_8))
-                            .py(px(look::GAP_4))
-                            .rounded(px(look::CONTROL_RADIUS))
-                            .bg(p.warn.opacity(0.08))
-                            .max_w(px(look::GUIDE_PROSE))
-                    }),
-            );
+        let header = (ran && id != GuidedStepId::Samples)
+            .then(|| std::mem::replace(&mut body, v_flex().gap(px(look::GAP_8))));
+        if !ran && id != GuidedStepId::Samples {
+            if step.status != GuidedStatus::OutOfDate {
+                body = body.children(guide_checks(step, false, p));
+            }
+            body = body.child(results::preview(q, step.id, single_cell, p));
         }
-        let run_label = |first: &'static str| if ran { "Run Again" } else { first };
         match step.id {
+            GuidedStepId::Samples if single_cell => {
+                body = body.child(self.render_sc_samples(q, step, busy, p, window, cx));
+            }
             id if single_cell && id != GuidedStepId::Report => {
                 body = body.child(self.render_sc_step(q, step, busy, p, cx));
             }
             GuidedStepId::Samples => {
-                body = body.child(self.render_bulk_samples(q, p, cx));
+                body = body.child(self.render_bulk_samples(q, p, window, cx));
             }
             GuidedStepId::Quality => {
-                body = body.child(
-                    h_flex().gap(px(look::GAP_8)).child(
-                        Button::new("guided-quality-run")
-                            .small()
-                            .primary()
-                            .label(run_label("Run the Quality Check"))
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.guided_run_quality(cx))),
-                    ),
-                );
                 if ran {
                     let warnings = step
                         .checks
@@ -886,7 +1115,7 @@ impl Workbench {
                                     number_tile("Libraries", rows.len() as u64, p.text, p)
                                 })),
                         )
-                        .child(self.guided_quality_plots(step, busy, cx));
+                        .child(self.guided_quality_plots(step, busy, p, cx));
                 }
                 if q.guide_choices == Some(id) || !step.left_out.is_empty() {
                     body = body.child(self.guided_leave_out_row(step, busy, p, cx));
@@ -924,82 +1153,28 @@ impl Workbench {
                 }
                 if let Some(table) = counts.filter(|_| q.show_differential) {
                     body = body.child(self.render_find_changed_genes(table, cx));
-                } else {
-                    body = body.child(
-                        h_flex().child(
-                            Button::new("guided-changed-run")
-                                .small()
-                                .primary()
-                                .label(run_label("Find Changed Genes"))
-                                .disabled(busy || request.is_none())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.guided_run_changed(cx)),
-                                ),
-                        ),
-                    );
                 }
                 if ran {
                     body = body.child(self.guided_changed_results(step, busy, p, cx));
                 }
             }
             GuidedStepId::Pathways => {
-                let blocked = self.bulk_pathways_problem(cx);
+                if !ran || q.guide_choices == Some(id) {
+                    body = body.children(pathways_text(&self.guided_results()).map(|text| {
+                        div()
+                            .max_w(px(look::GUIDE_PROSE))
+                            .text_color(p.muted)
+                            .child(text)
+                    }));
+                }
                 if q.guide_choices == Some(id) {
-                    body = body.children(pathways_text(&self.guided_results())).child(
-                        self.render_pathways(
-                            blocked,
-                            run_label("Find Enriched Pathways"),
-                            Workbench::guided_run_pathways,
-                            cx,
-                        ),
-                    );
-                } else if !ran {
-                    body = body.children(pathways_text(&self.guided_results())).child(
-                        h_flex().child(
-                            Button::new("guided-pathways-run")
-                                .small()
-                                .primary()
-                                .label("Find Enriched Pathways")
-                                .disabled(busy || blocked.is_some())
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.guided_run_pathways(cx)),
-                                ),
-                        ),
-                    );
+                    body = body.child(self.render_pathway_choices(cx));
                 }
                 if ran {
                     body = body.child(self.guided_pathway_results(step, busy, p, cx));
                 }
             }
             GuidedStepId::Report => {
-                body = body.child(
-                    h_flex()
-                        .flex_wrap()
-                        .gap(px(look::GAP_8))
-                        .child(
-                            Button::new("guided-report-write")
-                                .small()
-                                .primary()
-                                .label(if ran {
-                                    "Write It Again"
-                                } else {
-                                    "Write the Report"
-                                })
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.guided_report(false, cx)),
-                                ),
-                        )
-                        .child(
-                            Button::new("guided-report-render")
-                                .small()
-                                .label("Make the HTML")
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.guided_report(true, cx)),
-                                ),
-                        ),
-                );
                 let recorded = |suffix: &str| {
                     step.outputs
                         .iter()
@@ -1047,19 +1222,34 @@ impl Workbench {
             | GuidedStepId::Names
             | GuidedStepId::Compare => unreachable!(),
         }
-        if ran
-            && id != GuidedStepId::Changed
-            && let Some(text) = look_at(step, single_cell)
-        {
-            body = body.child(look_at_note(text, p).max_w(px(look::GUIDE_PROSE)));
-        }
-        if ran && id != GuidedStepId::Samples && id != GuidedStepId::Changed {
-            body = body.children(
-                step.checks
-                    .iter()
-                    .filter(|check| check.outcome == GuidedOutcome::Pass)
-                    .map(|check| check_line(check, p)),
-            );
+        if let Some(header) = header {
+            let notes = look_at(step, single_cell);
+            body = if notes.is_some() || !step.checks.is_empty() {
+                let notes = v_flex()
+                    .min_w_0()
+                    .gap(px(look::GAP_8))
+                    .children(guide_checks(step, true, p))
+                    .children(notes.map(|text| look_at_note(text, p).max_w(px(look::GUIDE_PROSE))));
+                let editor = self.editor_width(window);
+                let rail = if guide_narrow(editor) {
+                    0.
+                } else {
+                    look::GUIDE_RAIL
+                };
+                if editor - rail - 2. * look::PANE_PAD_X >= look::GUIDE_RESULT_SPLIT {
+                    header.child(
+                        h_flex()
+                            .items_start()
+                            .gap(px(look::GAP_12))
+                            .child(body.flex_1().min_w_0())
+                            .child(notes.flex_shrink_0().w(relative(0.4))),
+                    )
+                } else {
+                    header.child(body).child(notes)
+                }
+            } else {
+                header.child(body)
+            };
         }
         if (q.not_ready && single_cell)
             || q.error

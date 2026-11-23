@@ -401,7 +401,11 @@ impl Daemon {
                 session,
                 project,
                 request,
-            } => self.quick_run(session, project, request).await?,
+                guided_step,
+            } => {
+                self.quick_run(session, project, request, guided_step)
+                    .await?
+            }
             Call::GuidedCreate {
                 kind,
                 parent,

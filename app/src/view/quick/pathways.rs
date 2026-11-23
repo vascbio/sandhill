@@ -19,12 +19,30 @@ impl Workbench {
         run: fn(&mut Workbench, &mut Context<Workbench>),
         cx: &mut Context<Self>,
     ) -> Div {
+        let busy = self
+            .quick
+            .as_ref()
+            .is_none_or(|q| q.busy.is_some() || q.loaded_in.is_none());
+        self.render_pathway_choices(cx)
+            .children(blocked.map(|message| div().text_color(Palette::get(cx).warn).child(message)))
+            .child(
+                h_flex().child(
+                    Button::new("pathways-run")
+                        .small()
+                        .primary()
+                        .label(run_label)
+                        .disabled(busy || blocked.is_some())
+                        .on_click(cx.listener(move |this, _, _, cx| run(this, cx))),
+                ),
+            )
+    }
+
+    pub(super) fn render_pathway_choices(&self, cx: &mut Context<Self>) -> Div {
         let p = *Palette::get(cx);
         let Some(q) = &self.quick else {
             return div();
         };
-        let busy = q.busy.is_some() || q.loaded_in.is_none();
-        let chosen = q.card.enrichment.clone();
+        let chosen = &q.card.enrichment;
         let mut methods = h_flex().flex_wrap().gap(px(look::GAP_4));
         for (ix, method) in METHODS.into_iter().enumerate() {
             let button = Button::new(("pathways-method", ix))
@@ -70,7 +88,7 @@ impl Workbench {
             .child(heading("Gene sets", &p))
             .child(sets)
             .children(
-                choices::sets_notes(&chosen)
+                choices::sets_notes(chosen)
                     .into_iter()
                     .map(|text| note(&p, text)),
             );
@@ -88,8 +106,8 @@ impl Workbench {
                 ),
             );
         }
-        let sizes = choices::sizes_apply(&chosen);
-        let merge = choices::simplify_applies(&chosen);
+        let sizes = choices::sizes_apply(chosen);
+        let merge = choices::simplify_applies(chosen);
         body = body.child(heading("Cutoffs", &p));
         if let Some(inputs) = &q.inputs {
             let words = |text: &'static str| {
@@ -150,17 +168,6 @@ impl Workbench {
                 "Merging similar terms is for over-representation with clusterProfiler on GO.",
             ))
         })
-        .children(blocked.map(|message| div().text_color(p.warn).child(message)))
-        .child(
-            h_flex().child(
-                Button::new("pathways-run")
-                    .small()
-                    .primary()
-                    .label(run_label)
-                    .disabled(busy || blocked.is_some())
-                    .on_click(cx.listener(move |this, _, _, cx| run(this, cx))),
-            ),
-        )
     }
 
     /// Each result `(what it is, its settings)` with its plots a click

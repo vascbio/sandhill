@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GUIDED_RECORD, GeneIds, GuidedCheck, GuidedInputRole, GuidedOutcome, Known, QuickColumn,
-    QuickComparison, QuickDeBatch, QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets,
-    QuickPlot, QuickPlotBatch, QuickRequest, QuickResult, QuickSettings, QuickTable,
-    QuickTableKind, QuickValues, ScSample, hex,
+    GUIDED_RECORD, GeneIds, GuidedCheck, GuidedFigure, GuidedInputRole, GuidedOutcome,
+    GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch, QuickDifferentialInfo,
+    QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch, QuickRequest, QuickResult,
+    QuickSettings, QuickTable, QuickTableKind, QuickValues, ScSample, hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -63,9 +63,15 @@ pub fn define_code() -> String {
         r#"if (!identical(get0(".sandhill_quick_digest", envir = globalenv(), inherits = FALSE), "{digest}")) {{
   assign(".sandhill_quick", local({{
     eval(parse(text = {script}))
-    function(json, token, directory = NULL) {{
+    function(json, token, directory = NULL, figures = NULL) {{
       request <- jsonlite::fromJSON(json, simplifyVector = FALSE)
       if (!is.null(directory)) request$directory <- directory
+      if (!is.null(figures)) {{
+        request$figure_directory <- figures$directory
+        request$figure_prefix <- figures$prefix
+        request$figure_name <- figures$name
+        request$figure_label <- figures$label
+      }}
       result <- sandhill_quick(request)
       text <- as.character(jsonlite::toJSON(result, auto_unbox = TRUE, null = "null", na = "null", digits = NA))
       cat("\nSANDHILL_QUICK_", token, ":", text, "\n", sep = "")
@@ -474,6 +480,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
 pub(super) const PSEUDOBULK: &str = "results/pseudobulk";
 pub(super) const SC_PATHWAYS: &str = "results/pathways";
 pub(super) const SC_GENESETS: &str = "results/genesets";
+const FIGURES: &str = "results/figures";
 
 fn valid_cutoffs(cutoffs: sandhill_proto::QuickCutoffs) -> bool {
     cutoffs.padj > 0. && cutoffs.padj <= 1. && cutoffs.lfc.is_finite() && cutoffs.lfc >= 0.
@@ -761,8 +768,150 @@ fn r_name(name: &str) -> bool {
         && name.len() <= if name.starts_with("pb_") { 248 } else { 64 }
 }
 
+pub(super) fn figure_file(file: &str) -> bool {
+    Path::new(file)
+        .strip_prefix(FIGURES)
+        .ok()
+        .and_then(Path::to_str)
+        .and_then(|file| file.strip_suffix(".png"))
+        .is_some_and(|name| {
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+}
+
+pub(crate) struct FigureTarget {
+    directory: String,
+    prefix: &'static str,
+    plot: Option<(String, &'static str)>,
+}
+
+/// Only live requests from the Guide save figures. Replay and Explore are
+/// unchanged, and no request supplies a path to the PNG directory.
+pub(crate) fn figure_target(
+    folder: &Path,
+    step: Option<GuidedStepId>,
+    request: &QuickRequest,
+) -> Result<Option<FigureTarget>> {
+    use GuidedStepId as Step;
+    use QuickPlot as Plot;
+
+    let Some(step) = step else { return Ok(None) };
+    let (prefix, plot) = match (step, request) {
+        (Step::Quality, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::LibrarySizes => ("library-sizes", "Library sizes"),
+                Plot::Pca => ("pca", "PCA"),
+                Plot::Correlation => ("sample-correlation", "Sample correlation"),
+                _ => return Ok(None),
+            };
+            ("quality-check", Some(info))
+        }
+        (Step::Changed, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::Volcano => ("volcano", "Volcano"),
+                Plot::Ma => ("ma", "MA plot"),
+                _ => return Ok(None),
+            };
+            ("find-changed-genes", Some(info))
+        }
+        (Step::Pathways, QuickRequest::Plot { plot, .. }) => {
+            let info = match plot {
+                Plot::EnrichmentDot => ("dot", "Dot plot"),
+                Plot::EnrichmentBar => ("bar", "Bar plot"),
+                Plot::GseaVolcano => ("gsea-volcano", "Volcano plot"),
+                Plot::GseaRidge => ("gsea-ridge", "Ridge plot"),
+                Plot::GseaBar => ("gsea-bar", "Bar plot"),
+                _ => return Ok(None),
+            };
+            ("pathways", Some(info))
+        }
+        (Step::Quality, QuickRequest::ScQuality { .. }) => ("quality-check", None),
+        (Step::Clusters, QuickRequest::ScCluster { .. }) => ("clusters", None),
+        (Step::Markers, QuickRequest::ScMarkers { .. }) => ("marker-genes", None),
+        (Step::Names, QuickRequest::ScNames { .. }) => ("name-the-clusters", None),
+        (Step::Compare, QuickRequest::ScCompare { .. }) => ("compare-conditions", None),
+        (Step::Pathways, QuickRequest::ScPathways { .. }) => ("pathways", None),
+        _ => return Ok(None),
+    };
+    if !guided::read(folder)?.kind.steps().contains(&step) {
+        bail!("This analysis has no {} step.", step.label());
+    }
+    let directory = sc_output_dir(folder, FIGURES, FIGURES)?;
+    fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
+    let plot = plot.map(|(name, label)| {
+        let name = match request {
+            QuickRequest::Plot { settings, .. } if step != Step::Quality => {
+                settings.comparison.as_ref().map_or_else(
+                    || name.to_owned(),
+                    |c| format!("{name}-{}", figure_comparison(c)),
+                )
+            }
+            _ => name.to_owned(),
+        };
+        (name, label)
+    });
+    Ok(Some(FigureTarget {
+        directory,
+        prefix,
+        plot,
+    }))
+}
+
+fn figure_comparison(comparison: &QuickComparison) -> String {
+    fn slug(name: &str) -> String {
+        let mut out = String::with_capacity(name.len().min(32));
+        let mut separator = false;
+        for b in name.bytes() {
+            if b.is_ascii_alphanumeric() {
+                if out.len() + separator as usize >= 32 {
+                    break;
+                }
+                if separator {
+                    out.push('-');
+                }
+                out.push(char::from(b.to_ascii_lowercase()));
+                separator = false;
+            } else {
+                separator = !out.is_empty();
+            }
+        }
+        out
+    }
+    let (higher, lower) = (&comparison.higher, &comparison.lower);
+    let plain = |name: &str| {
+        (1..=32).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    };
+    // Names that lose information in the readable part still get distinct
+    // files, including case variants on case-insensitive filesystems.
+    if plain(higher) && plain(lower) {
+        format!("{higher}-vs-{lower}")
+    } else {
+        let mut hash = Sha256::new();
+        hash.update((higher.len() as u64).to_le_bytes());
+        hash.update(higher.as_bytes());
+        hash.update(lower.as_bytes());
+        format!(
+            "{}-vs-{}-{}",
+            slug(higher),
+            slug(lower),
+            &hex(&hash.finalize())[..12]
+        )
+    }
+}
+
 /// The line a run shows: `.sandhill_quick('{"action":…}', 'token')`.
-pub fn visible_code(request: &QuickRequest, token: &str, folder: &Path) -> Result<String> {
+pub(crate) fn visible_code(
+    request: &QuickRequest,
+    token: &str,
+    folder: &Path,
+    figures: Option<&FigureTarget>,
+) -> Result<String> {
     let json = serde_json::to_string(request)?;
     let directory = match request {
         QuickRequest::ScMarkers { .. } | QuickRequest::ScNames { .. } => {
@@ -773,8 +922,24 @@ pub fn visible_code(request: &QuickRequest, token: &str, folder: &Path) -> Resul
         }
         _ => String::new(),
     };
+    let figures = figures.map_or_else(String::new, |target| {
+        let mut args = format!(
+            ", figures = list(directory = {}, prefix = {}",
+            r_string(&target.directory),
+            r_string(target.prefix)
+        );
+        if let Some((name, label)) = &target.plot {
+            args.push_str(&format!(
+                ", name = {}, label = {}",
+                r_string(name),
+                r_string(label)
+            ));
+        }
+        args.push(')');
+        args
+    });
     Ok(format!(
-        ".sandhill_quick({}, {}{directory})",
+        ".sandhill_quick({}, {}{directory}{figures})",
         r_single(&json),
         r_single(token)
     ))
@@ -840,6 +1005,19 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             .map(str::to_string),
         ..QuickResult::default()
     };
+    if let Some(figures) = reply.get_mut("figures") {
+        result.figures = serde_json::from_value::<Vec<GuidedFigure>>(figures.take())
+            .context("the saved figures can't be read")?;
+        for figure in &mut result.figures {
+            if !figure_file(&figure.file) {
+                bail!("The template returned an unexpected figure file.");
+            }
+            if let QuickRequest::Plot { plot, table, .. } = request {
+                figure.plot = Some(*plot);
+                figure.table = Some(table.clone());
+            }
+        }
+    }
     match request {
         QuickRequest::Sheets { .. } => {
             result.sheets = serde_json::from_value(reply["sheets"].clone())
@@ -1456,7 +1634,7 @@ mod tests {
             sheet: None,
             name: "de_results".into(),
         };
-        let line = visible_code(&request, "abc", Path::new("/tmp")).unwrap();
+        let line = visible_code(&request, "abc", Path::new("/tmp"), None).unwrap();
         assert_eq!(
             line,
             r#".sandhill_quick('{"action":"load","file":"/tmp/it\'s.csv","name":"de_results"}', 'abc')"#
@@ -1577,7 +1755,7 @@ mod tests {
             assert!(resolve(&project, &markers(table)).is_err(), "{table}");
         }
         let resolved = resolve(&project, &markers("markers")).unwrap();
-        let live = visible_code(&resolved, "r1", &project).unwrap();
+        let live = visible_code(&resolved, "r1", &project, None).unwrap();
         assert!(live.contains("directory = "), "{live}");
         assert!(
             !recorded_line(&markers("markers"))

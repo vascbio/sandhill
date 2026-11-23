@@ -5,9 +5,9 @@
 use std::time::Duration;
 
 use sandhill_proto::{
-    EVENT_RUN_FINISHED, EnvAction, EnvMode, GuidedAnalysis, GuidedKind, InstalledKey, NewRuntime,
-    OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling,
-    QuickRequest,
+    EVENT_RUN_FINISHED, EnvAction, EnvMode, GuidedAnalysis, GuidedKind, GuidedStepId, InstalledKey,
+    NewRuntime, OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard,
+    QuickInstalling, QuickRequest,
 };
 use tokio::sync::broadcast::error::RecvError;
 
@@ -672,6 +672,7 @@ impl Daemon {
         session: String,
         project: String,
         request: QuickRequest,
+        guided_step: Option<GuidedStepId>,
     ) -> Result<Value> {
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
@@ -683,6 +684,7 @@ impl Daemon {
             );
         }
         let resolved = run::resolve(&root, &request)?;
+        let figures = run::figure_target(&root, guided_step, &request)?;
         self.quietly_for(
             &session,
             "set up exploring tables",
@@ -691,7 +693,7 @@ impl Daemon {
         )
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(&resolved, &token, &root)?;
+        let code = run::visible_code(&resolved, &token, &root, figures.as_ref())?;
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
         let started = handle

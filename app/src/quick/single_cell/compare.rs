@@ -291,6 +291,7 @@ impl Workbench {
             name: table,
         };
         self.guided_run(
+            None,
             "Opening the table…",
             vec![request],
             |this, _, mut results, window, cx| {

@@ -128,29 +128,15 @@ impl Workbench {
                         })),
                 );
         }
-        let problem = self.sc_pathways_problem(analysis, cx);
-        if !ran || editing {
-            body = body.child(
-                h_flex().child(
-                    Button::new("sc-pathways-run")
-                        .small()
-                        .primary()
-                        .label(if ran {
-                            "Run Again"
-                        } else {
-                            "Find Enriched Pathways"
-                        })
-                        .disabled(busy || problem.is_some())
-                        .on_click(cx.listener(|this, _, _, cx| this.sc_run_pathways(cx))),
-                ),
-            );
-        }
         if ran {
-            body = body.children(step.sentence.clone());
+            body = body.children(
+                step.sentence
+                    .as_ref()
+                    .map(|text| div().max_w(px(look::GUIDE_PROSE)).child(text.clone())),
+            );
             let results = results(step);
-            if results.iter().any(|row| !row.tables.is_empty()) {
-                body = body.child(h_flex().child(self.guide_plot_history_button(cx)));
-            }
+            let had_plots = results.iter().any(|row| !row.tables.is_empty());
+            body = body.children(self.sc_step_figures(step, had_plots, p, cx));
             for (ix, row) in results.into_iter().enumerate() {
                 let tables = row.tables.into_iter().enumerate().map(|(side, table)| {
                     let label = match table.direction.as_str() {

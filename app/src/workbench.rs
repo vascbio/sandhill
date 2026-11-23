@@ -30,6 +30,7 @@ use crate::panes::terminal::TerminalView;
 use crate::panes::tree::{self, Folder, Tree};
 
 pub(crate) mod console;
+mod guide_figures;
 mod locked;
 mod missing_packages;
 mod panels;
@@ -494,6 +495,7 @@ pub struct Workbench {
     pub(crate) guide_closed: bool,
     /// The Guide is selected in the editor, not just open in the capsule.
     pub(crate) guide_selected: bool,
+    guide_figures: guide_figures::Cache,
     /// A guided project's AI pane shows once a helper is signed in, until
     /// the user shows or hides it.
     pub(crate) agents_follow_ready: bool,
@@ -772,6 +774,7 @@ impl Workbench {
             guided: false,
             guide_closed: false,
             guide_selected: false,
+            guide_figures: Default::default(),
             agents_follow_ready: false,
             panes_saved: None,
             trust: Default::default(),
@@ -880,6 +883,7 @@ impl Workbench {
         self.kernels.clear();
         self.recent.clear();
         self.project = None;
+        self.guide_figures.clear();
         if let Some(quick) = &mut self.quick {
             quick.links = Default::default();
         }
@@ -1281,6 +1285,9 @@ impl Workbench {
 
     /// Reads the folders shown in the files pane again.
     pub(crate) fn refresh_files(&mut self, cx: &mut Context<Self>) {
+        if self.guide_figures.clear_thumbnails() {
+            cx.notify();
+        }
         for dir in self.tree.loaded() {
             self.read_folder(dir, cx);
         }
@@ -1380,6 +1387,7 @@ impl Workbench {
         self.console_session = None;
         self.console.clear();
         self.project = None;
+        self.guide_figures.clear();
         if let Some(quick) = &mut self.quick {
             quick.links = Default::default();
         }

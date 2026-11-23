@@ -278,6 +278,26 @@ async fn quarto_found(r: &TestR) -> bool {
         .is_ok_and(|out| out.status.success())
 }
 
+fn assert_png(project: &Path, file: &str) {
+    use std::io::Read as _;
+
+    let mut header = [0; 24];
+    fs::File::open(project.join(file))
+        .unwrap_or_else(|err| panic!("{file}: {err}"))
+        .read_exact(&mut header)
+        .unwrap();
+    assert_eq!(&header[..8], b"\x89PNG\r\n\x1a\n", "{file}");
+    assert_eq!(&header[12..16], b"IHDR", "{file}");
+    assert!(
+        u32::from_be_bytes(header[16..20].try_into().unwrap()) >= 1600,
+        "{file}"
+    );
+    assert!(
+        u32::from_be_bytes(header[20..24].try_into().unwrap()) >= 1200,
+        "{file}"
+    );
+}
+
 #[tokio::test]
 async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report() {
     let dir = common::tempdir().unwrap();
@@ -436,13 +456,15 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
         .await
         .unwrap();
-    let run = |request: QuickRequest| {
+    let run_for = |guided_step, request: QuickRequest| {
         client.call::<QuickResult>(Call::QuickRun {
             session: session.id.clone(),
             project: folder.clone(),
             request,
+            guided_step,
         })
     };
+    let run = |request| run_for(None, request);
     let step = |id: GuidedStepId| {
         GuidedKind::BulkRnaseq
             .steps()
@@ -481,8 +503,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     samples_step.requests = vec![load_counts];
     samples_step.sentence = Some("6 samples: 3 control and 3 treated.".into());
 
-    // Quality check: a small library and a sample like the other group,
-    // and nothing written or recorded.
+    // Quality check: save its plots, a small library and a sample like the other group.
     let settings = QuickSettings {
         samples: samples.clone(),
         values: Some(QuickValues::Counts),
@@ -492,11 +513,18 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         ..QuickSettings::default()
     };
     let mut quality_requests = Vec::new();
+    let mut quality_figures = Vec::new();
     if plots {
-        for plot in [
-            QuickPlot::LibrarySizes,
-            QuickPlot::Pca,
-            QuickPlot::Correlation,
+        for (plot, file) in [
+            (
+                QuickPlot::LibrarySizes,
+                "results/figures/quality-check-library-sizes.png",
+            ),
+            (QuickPlot::Pca, "results/figures/quality-check-pca.png"),
+            (
+                QuickPlot::Correlation,
+                "results/figures/quality-check-sample-correlation.png",
+            ),
         ] {
             let request = QuickRequest::Plot {
                 plot,
@@ -504,7 +532,28 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 settings: Box::new(settings.clone()),
                 output: None,
             };
-            run(request.clone()).await.unwrap();
+            let result = run_for(Some(GuidedStepId::Quality), request.clone())
+                .await
+                .unwrap();
+            let [figure] = result.figures.as_slice() else {
+                panic!(
+                    "expected one saved figure for {plot:?}: {:?}",
+                    result.figures
+                );
+            };
+            assert_eq!(figure.file, file);
+            assert_eq!(figure.plot, Some(plot));
+            assert_eq!(figure.table.as_deref(), Some("counts"));
+            assert_png(project, file);
+            if plot == QuickPlot::LibrarySizes {
+                fs::write(project.join(file), b"old figure").unwrap();
+                let rerun = run_for(Some(GuidedStepId::Quality), request.clone())
+                    .await
+                    .unwrap();
+                assert_eq!(rerun.figures, result.figures);
+                assert_png(project, file);
+            }
+            quality_figures.extend(result.figures);
             quality_requests.push(request);
         }
     }
@@ -541,6 +590,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     let quality_step = &mut analysis.steps[step(GuidedStepId::Quality)];
     quality_step.status = GuidedStatus::Warning;
     quality_step.requests = quality_requests;
+    quality_step.set_figures(quality_figures);
     quality_step.checks = checks;
     quality_step.sentence = Some(sentence);
     quality_step.methods = checked.facts["methods"].as_str().map(str::to_string);
@@ -605,25 +655,44 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         let found = run(differential.clone()).await.unwrap();
         let methods = found.differential[0].info.methods.clone();
         let mut changed_requests = vec![differential];
+        let mut changed_figures = Vec::new();
         if plots {
-            let volcano = QuickRequest::Plot {
-                plot: QuickPlot::Volcano,
-                table: "treated_vs_control".into(),
-                settings: Box::new(QuickSettings {
-                    gene: Some("gene".into()),
-                    fc: Some("log2FoldChange".into()),
-                    padj: Some("padj".into()),
-                    mean: Some("baseMean".into()),
-                    comparison: Some(QuickComparison {
-                        higher: "treated".into(),
-                        lower: "control".into(),
+            for (plot, name) in [(QuickPlot::Volcano, "volcano"), (QuickPlot::Ma, "ma")] {
+                let request = QuickRequest::Plot {
+                    plot,
+                    table: "treated_vs_control".into(),
+                    settings: Box::new(QuickSettings {
+                        gene: Some("gene".into()),
+                        fc: Some("log2FoldChange".into()),
+                        padj: Some("padj".into()),
+                        mean: Some("baseMean".into()),
+                        comparison: Some(QuickComparison {
+                            higher: "treated".into(),
+                            lower: "control".into(),
+                        }),
+                        ..QuickSettings::default()
                     }),
-                    ..QuickSettings::default()
-                }),
-                output: None,
-            };
-            run(volcano.clone()).await.unwrap();
-            changed_requests.push(volcano);
+                    output: None,
+                };
+                let drawn = run_for(Some(GuidedStepId::Changed), request.clone())
+                    .await
+                    .unwrap();
+                let [figure] = drawn.figures.as_slice() else {
+                    panic!(
+                        "expected one saved figure for {plot:?}: {:?}",
+                        drawn.figures
+                    );
+                };
+                assert_eq!(
+                    figure.file,
+                    format!("results/figures/find-changed-genes-{name}-treated-vs-control.png")
+                );
+                assert_eq!(figure.plot, Some(plot));
+                assert_eq!(figure.table.as_deref(), Some("treated_vs_control"));
+                assert_png(project, &figure.file);
+                changed_figures.extend(drawn.figures);
+                changed_requests.push(request);
+            }
         }
         let changed_step = &mut analysis.steps[step(GuidedStepId::Changed)];
         changed_step.status = GuidedStatus::Done;
@@ -634,6 +703,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             "results/treated_vs_control.csv".into(),
             "results/normalized.csv".into(),
         ];
+        changed_step.set_figures(changed_figures);
         changed = true;
 
         if !pathway_packages.is_empty() {
@@ -744,6 +814,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             assert!(steps_r.contains(r#""action":"enrich""#), "{steps_r}");
 
             let mut pathway_requests = vec![load_results, ora];
+            let mut pathway_figures = Vec::new();
             if plots {
                 let found = &up.recognition;
                 let dot = QuickRequest::Plot {
@@ -760,10 +831,23 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 };
                 run(dot.clone()).await.unwrap();
                 pathway_requests.push(dot);
-                for plot in [QuickPlot::EnrichmentDot, QuickPlot::EnrichmentBar] {
+                for (plot, name) in [
+                    (QuickPlot::EnrichmentDot, "dot"),
+                    (QuickPlot::EnrichmentBar, "bar"),
+                ] {
                     let drawn = plot_of(plot, "go");
-                    let result = run(drawn.clone()).await.unwrap();
+                    let result = run_for(Some(GuidedStepId::Pathways), drawn.clone())
+                        .await
+                        .unwrap();
                     assert_eq!(result.sentence, None);
+                    assert_eq!(result.figures.len(), 1);
+                    let file = &result.figures[0].file;
+                    assert_eq!(
+                        file,
+                        &format!("results/figures/pathways-{name}-treated-vs-control.png")
+                    );
+                    assert_png(project, file);
+                    pathway_figures.extend(result.figures);
                     pathway_requests.push(drawn);
                 }
             }
@@ -831,13 +915,23 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             );
             pathway_requests.push(gsea);
             if plots {
-                for plot in [
-                    QuickPlot::GseaVolcano,
-                    QuickPlot::GseaRidge,
-                    QuickPlot::GseaBar,
+                for (plot, name) in [
+                    (QuickPlot::GseaVolcano, "gsea-volcano"),
+                    (QuickPlot::GseaRidge, "gsea-ridge"),
+                    (QuickPlot::GseaBar, "gsea-bar"),
                 ] {
                     let drawn = plot_of(plot, "gsea");
-                    run(drawn.clone()).await.unwrap();
+                    let result = run_for(Some(GuidedStepId::Pathways), drawn.clone())
+                        .await
+                        .unwrap();
+                    assert_eq!(result.figures.len(), 1);
+                    let file = &result.figures[0].file;
+                    assert_eq!(
+                        file,
+                        &format!("results/figures/pathways-{name}-treated-vs-control.png")
+                    );
+                    assert_png(project, file);
+                    pathway_figures.extend(result.figures);
                     pathway_requests.push(drawn);
                 }
                 let wrong = run(plot_of(QuickPlot::EnrichmentDot, "gsea"))
@@ -861,6 +955,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 "results/gsea_sets.csv".into(),
                 "results/gsea.rds".into(),
             ];
+            pathways_step.set_figures(pathway_figures);
             pathways = true;
         }
     }
@@ -906,12 +1001,26 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         assert!(!report.contains("g:Profiler: interoperable"));
     }
     assert!(!report.contains('\u{2013}') && !report.contains('\u{2014}'));
+    assert!(!report.contains("figure_directory"), "{report}");
     let saved: GuidedAnalysis = client
         .call(Call::GuidedRead {
             project: folder.clone(),
         })
         .await
         .unwrap();
+    for id in [
+        GuidedStepId::Quality,
+        GuidedStepId::Changed,
+        GuidedStepId::Pathways,
+    ] {
+        let saved_step = &saved.steps[step(id)];
+        let before = &analysis.steps[step(id)];
+        assert_eq!(saved_step.figures, before.figures);
+        assert_eq!(saved_step.outputs, before.outputs);
+        for figure in &saved_step.figures {
+            assert!(saved_step.outputs.contains(&figure.file));
+        }
+    }
     let report_step = &saved.steps[step(GuidedStepId::Report)];
     assert_eq!(report_step.status, GuidedStatus::Done);
     assert_eq!(report_step.outputs, ["report.qmd"]);
@@ -1283,11 +1392,20 @@ impl<'a> ScProject<'a> {
     }
 
     async fn quick(&self, request: QuickRequest) -> Result<QuickResult, ClientError> {
+        self.quick_for(None, request).await
+    }
+
+    async fn quick_for(
+        &self,
+        guided_step: Option<GuidedStepId>,
+        request: QuickRequest,
+    ) -> Result<QuickResult, ClientError> {
         self.client
             .call(Call::QuickRun {
                 session: self.session.clone(),
                 project: self.folder.clone(),
                 request,
+                guided_step,
             })
             .await
     }
@@ -1300,7 +1418,7 @@ impl<'a> ScProject<'a> {
         outputs: &[&str],
     ) -> QuickResult {
         let result = self
-            .quick(request.clone())
+            .quick_for(Some(id), request.clone())
             .await
             .unwrap_or_else(|error| panic!("{}: {error}", id.label()));
         record_sc_step(analysis, id, request, &result, outputs);
@@ -1364,6 +1482,7 @@ fn record_sc_step(
     step.sentence.clone_from(&result.sentence);
     step.methods = result.facts["methods"].as_str().map(str::to_string);
     step.outputs = outputs.iter().map(|s| (*s).into()).collect();
+    step.set_figures(result.figures.clone());
     step.facts.clone_from(&result.facts);
 }
 
@@ -1623,7 +1742,10 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         cutoffs: synthetic_sc_cutoffs(),
         output: SC_FILTERED.into(),
     };
-    let qc = project.quick(quality.clone()).await.unwrap();
+    let qc = project
+        .quick_for(Some(GuidedStepId::Quality), quality.clone())
+        .await
+        .unwrap();
     for sample in &samples {
         let facts = sample_facts(&qc, &sample.name);
         for (key, expected) in [
@@ -1658,6 +1780,19 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     assert!(project.path().join(SC_FILTERED).is_file());
     let after_qc = project.plots().await;
     assert_eq!(after_qc, 2, "QC violins and exclusion reasons");
+    assert_eq!(
+        qc.figures
+            .iter()
+            .map(|figure| figure.file.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "results/figures/quality-check-quality-metrics.png",
+            "results/figures/quality-check-filter-outcomes.png",
+        ],
+    );
+    for figure in &qc.figures {
+        assert_png(project.path(), &figure.file);
+    }
 
     // Three planted groups have two separating axes. The third component
     // describes within-group noise and splits the small synthetic groups.
@@ -1671,7 +1806,10 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         settings,
         output: SC_CLUSTERED.into(),
     };
-    let result = project.quick(cluster.clone()).await.unwrap();
+    let result = project
+        .quick_for(Some(GuidedStepId::Clusters), cluster.clone())
+        .await
+        .unwrap();
     let ids = assert_cluster_facts(&result, &samples, 576);
     assert!((3..=4).contains(&ids.len()), "{}", result.facts);
     assert!(
@@ -1683,6 +1821,10 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     );
     assert!(project.path().join(SC_CLUSTERED).is_file());
     assert_eq!(project.plots().await - after_qc, 4, "elbow and three UMAPs");
+    assert_eq!(result.figures.len(), 4);
+    for figure in &result.figures {
+        assert_png(project.path(), &figure.file);
+    }
     record_sc_step(
         &mut analysis,
         GuidedStepId::Clusters,
@@ -1723,7 +1865,10 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
         input: SC_CLUSTERED.into(),
         table: SC_MARKERS.into(),
     };
-    let marked = project.quick(markers.clone()).await.unwrap();
+    let marked = project
+        .quick_for(Some(GuidedStepId::Markers), markers.clone())
+        .await
+        .unwrap();
     let table = marked
         .table
         .as_ref()
@@ -1732,6 +1877,8 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     assert_eq!(table.file, SC_MARKERS_CSV);
     assert!(table.rows > 0);
     assert_eq!(project.plots().await - before, 1, "marker heatmap");
+    assert_eq!(marked.figures.len(), 1);
+    assert_png(project.path(), &marked.figures[0].file);
     let methods = marked.facts["methods"].as_str().unwrap();
     assert!(methods.contains("Bonferroni"), "{methods}");
     assert!(
@@ -1810,8 +1957,13 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     });
     let before = project.plots().await;
     let name_clusters = name_clusters(names);
-    let named = project.quick(name_clusters.clone()).await.unwrap();
+    let named = project
+        .quick_for(Some(GuidedStepId::Names), name_clusters.clone())
+        .await
+        .unwrap();
     assert_eq!(project.plots().await - before, 1, "named UMAP");
+    assert_eq!(named.figures.len(), 1);
+    assert_png(project.path(), &named.figures[0].file);
     assert!(
         named.facts["methods"]
             .as_str()
@@ -2730,12 +2882,19 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
         &conditions,
     );
     let before = project.plots().await;
-    let result = project.quick(compare.clone()).await.unwrap();
+    let result = project
+        .quick_for(Some(GuidedStepId::Compare), compare.clone())
+        .await
+        .unwrap();
     assert_eq!(
         project.plots().await - before,
         8,
         "4 volcanoes, gene summary, sample PCA, shares bars and propeller results"
     );
+    assert_eq!(result.figures.len(), 8);
+    for figure in &result.figures {
+        assert_png(project.path(), &figure.file);
+    }
     let sentence = result.sentence.as_deref().unwrap();
     assert!(
         sentence.contains("2 of 3 cell types") && sentence.contains("Population"),
@@ -2899,12 +3058,19 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
         ..ScPathwaysSettings::default()
     });
     let before = project.plots().await;
-    let pathways = project.quick(request.clone()).await.unwrap();
+    let pathways = project
+        .quick_for(Some(GuidedStepId::Pathways), request.clone())
+        .await
+        .unwrap();
     assert_eq!(
         project.plots().await - before,
         2,
         "one plot per active contrast"
     );
+    assert_eq!(pathways.figures.len(), 2);
+    for figure in &pathways.figures {
+        assert_png(project.path(), &figure.file);
+    }
     assert_eq!(
         pathways.facts["genesets"],
         serde_json::json!([SC_FIXTURE_GMT])
@@ -2964,7 +3130,14 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
     let compared = guided_step(&saved, GuidedStepId::Compare);
     assert_eq!(compared.status, GuidedStatus::Warning);
     assert_eq!(compared.facts, result.facts);
-    assert_eq!(compared.outputs, outputs);
+    assert_eq!(compared.figures, result.figures);
+    assert_eq!(&compared.outputs[..outputs.len()], outputs);
+    assert!(
+        compared
+            .figures
+            .iter()
+            .all(|figure| compared.outputs.contains(&figure.file))
+    );
     assert_eq!(
         compared.requests,
         [sc_compare(
@@ -2978,7 +3151,17 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
     let pathway_step = guided_step(&saved, GuidedStepId::Pathways);
     assert_eq!(pathway_step.requests, [request]);
     assert_eq!(pathway_step.facts, pathways.facts);
-    assert_eq!(pathway_step.outputs, pathway_outputs);
+    assert_eq!(pathway_step.figures, pathways.figures);
+    assert_eq!(
+        &pathway_step.outputs[..pathway_outputs.len()],
+        pathway_outputs
+    );
+    assert!(
+        pathway_step
+            .figures
+            .iter()
+            .all(|figure| pathway_step.outputs.contains(&figure.file))
+    );
 
     let written = project.report(false).await;
     assert_eq!(written.file, "report.qmd");

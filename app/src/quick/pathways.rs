@@ -500,6 +500,7 @@ impl Workbench {
             Err(message) => return self.guided_fail(message, cx),
         };
         self.guided_run(
+            None,
             "Finding enriched pathways…",
             vec![request],
             |this, requests, mut results, window, cx| {
@@ -534,6 +535,7 @@ impl Workbench {
     ) {
         let said = self.quick.as_ref().and_then(|q| q.sentence.clone());
         self.guided_run(
+            None,
             &format!("Making the {}…", plot_label(plot).to_lowercase()),
             vec![plot_request(plot, settings)],
             move |this, _, results, _, _| {

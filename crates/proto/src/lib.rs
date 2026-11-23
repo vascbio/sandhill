@@ -1216,6 +1216,9 @@ pub enum Call {
         session: String,
         project: String,
         request: QuickRequest,
+        /// A Guide step saving figures as well as drawing them.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        guided_step: Option<GuidedStepId>,
     },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the

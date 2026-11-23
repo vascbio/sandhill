@@ -22,7 +22,7 @@ use crate::workbench::{Open, Workbench};
 
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 const MAX_IMAGES: usize = 50;
-const MAX_PIXELS: u64 = 32 * 1024 * 1024;
+pub(crate) const MAX_PIXELS: u64 = 32 * 1024 * 1024;
 type Loaded = Result<Arc<Image>, &'static str>;
 
 #[derive(Clone, Hash, PartialEq, Eq)]
@@ -484,7 +484,10 @@ fn load_inline(load: Load) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
-async fn read_file(daemon: &Daemon, path: String) -> Result<(Option<i64>, Vec<u8>), &'static str> {
+pub(crate) async fn read_file(
+    daemon: &Daemon,
+    path: String,
+) -> Result<(Option<i64>, Vec<u8>), &'static str> {
     let before: FileBytes = daemon
         .call(Call::ReadBytes {
             path: path.clone(),

@@ -307,6 +307,18 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
             bail!("{output} isn't a file in the analysis folder.");
         }
     }
+    for step in &analysis.steps {
+        if step
+            .figures
+            .iter()
+            .any(|figure| !run::figure_file(&figure.file) || !step.outputs.contains(&figure.file))
+        {
+            bail!(
+                "A figure in {} isn't a step output in results/figures.",
+                step.id.label()
+            );
+        }
+    }
     for request in analysis
         .steps
         .iter_mut()

@@ -79,10 +79,9 @@ impl Workbench {
                 .child(self.render_tabs(cx))
                 .into_any_element();
         };
-        let narrow = guide_narrow(self.editor_width(window));
         let body = match &q.analysis {
-            Some(analysis) => self.render_guided(q, analysis, narrow, &p, cx),
-            None => self.render_explored_guide(q, narrow, &p, cx),
+            Some(analysis) => self.render_guided(q, analysis, window, &p, cx),
+            None => self.render_explored_guide(q, guide_narrow(self.editor_width(window)), &p, cx),
         };
         pane(&p)
             .flex_1()
