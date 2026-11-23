@@ -437,6 +437,7 @@ impl Daemon {
                 samples,
                 group,
                 also_use,
+                combine,
                 task,
                 source,
             } => {
@@ -448,6 +449,7 @@ impl Daemon {
                         samples,
                         group,
                         also_use,
+                        combine,
                         source,
                     },
                     task,

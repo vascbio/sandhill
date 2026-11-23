@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::QuickFactor;
+
 /// The column added by loading counts together with their GEO annotation.
 pub const GEO_SYMBOL_COLUMN: &str = "gene_symbol";
 
@@ -277,6 +279,30 @@ pub fn geo_group_names<'a>(
         names.insert(value, name);
     }
     names
+}
+
+/// Makes a factor using the display names from [`geo_group_names`].
+/// Samples are in count-column order, with their identifiers in that table.
+pub fn geo_factor<'a>(
+    label: &str,
+    samples: impl IntoIterator<Item = (&'a GeoSample, &'a str)>,
+    names: &HashMap<&str, &str>,
+) -> QuickFactor {
+    let mut factor = QuickFactor::from_pairs(
+        label.to_owned(),
+        samples
+            .into_iter()
+            .filter_map(|(sample, id)| {
+                let value = sample.group_value(label)?;
+                let name = names.get(value).copied().unwrap_or(value);
+                Some((id.to_owned(), name.to_owned()))
+            })
+            .collect(),
+    );
+    if let Some(reference) = geo_reference(factor.levels.iter().map(String::as_str)) {
+        factor.levels[..=reference].rotate_right(1);
+    }
+    factor
 }
 
 /// Demographics and identifiers can be chosen by hand, but shouldn't be

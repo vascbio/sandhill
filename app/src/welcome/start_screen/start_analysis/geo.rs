@@ -10,8 +10,8 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     CANCELLED_ERROR, DirEntry, EntryKind, GEO_TITLE_GROUP, GeoAuthorChoice, GeoAvailability,
-    GeoCountSource, GeoGroups, GeoProgress, GeoSample, GeoStage, GeoStudy, geo_group_names,
-    geo_group_values_vary, geo_groups, geo_reference,
+    GeoCountSource, GeoGroups, GeoProgress, GeoSample, GeoStage, GeoStudy, QuickFactor, geo_factor,
+    geo_group_names, geo_group_values_vary, geo_groups,
 };
 
 use super::*;
@@ -36,6 +36,7 @@ pub(super) struct GeoSetup {
     group: Option<String>,
     group_automatic: bool,
     also_use: HashSet<String>,
+    combine: Option<HashSet<String>>,
     name: Entity<InputState>,
     parent: Option<String>,
     widths: Vec<f32>,
@@ -121,6 +122,7 @@ impl GeoSetup {
             group: None,
             group_automatic: true,
             also_use: HashSet::new(),
+            combine: None,
             name,
             parent: None,
             widths: Vec::new(),
@@ -179,6 +181,7 @@ impl GeoSetup {
         self.group = None;
         self.group_automatic = true;
         self.also_use.clear();
+        self.combine = None;
         self.widths.clear();
         self.sample_scroll.set_offset(Point::default());
         self.sample_scroll_x.set_offset(Point::default());
@@ -247,15 +250,20 @@ impl GeoSetup {
 
     fn keep_sample(&mut self, index: usize, kept: bool) {
         self.kept[index] = kept;
-        let groups = self.groups();
-        if self.group_automatic {
-            self.group = groups.suggested.map(str::to_owned);
-        } else if self
-            .group
-            .as_deref()
-            .is_some_and(|label| !groups.choices.contains(&label))
-        {
-            self.group = None;
+        if let Some(mut combine) = self.combine.take() {
+            combine.retain(|label| geo_group_values_vary(self.kept_samples(), label));
+            self.combine = Some(combine);
+        } else {
+            let groups = self.groups();
+            if self.group_automatic {
+                self.group = groups.suggested.map(str::to_owned);
+            } else if self
+                .group
+                .as_deref()
+                .is_some_and(|label| !groups.choices.contains(&label))
+            {
+                self.group = None;
+            }
         }
         let mut also_use = std::mem::take(&mut self.also_use);
         also_use.retain(|label| {
@@ -265,40 +273,63 @@ impl GeoSetup {
         self.also_use = also_use;
     }
 
-    fn compare_detail(&self, names: &HashMap<&str, &str>) -> Option<String> {
-        let label = self.group.as_deref()?;
-        let mut counts = HashMap::new();
-        let mut levels = Vec::new();
-        for value in self
+    fn combined_labels(&self) -> impl Iterator<Item = &String> {
+        self.labels.iter().filter(|label| {
+            self.combine
+                .as_ref()
+                .is_some_and(|selected| selected.contains(*label))
+        })
+    }
+
+    fn compared_factor(&self, names: &HashMap<&str, &str>) -> Option<QuickFactor> {
+        let samples = self
             .kept_samples()
-            .filter_map(|sample| sample.group_value(label))
-        {
-            let name = names.get(value).copied().unwrap_or(value);
-            *counts.entry(name).or_insert_with(|| {
-                levels.push(name);
-                0
-            }) += 1;
+            .map(|sample| (sample, sample.gsm.as_str()));
+        if let Some(combine) = &self.combine {
+            if combine.len() < 2 {
+                return None;
+            }
+            let parts: Vec<_> = self
+                .combined_labels()
+                .map(|label| {
+                    let names = geo_group_names(self.kept_samples(), label);
+                    geo_factor(label, samples.clone(), &names)
+                })
+                .collect();
+            QuickFactor::combine(&parts.iter().collect::<Vec<_>>())
+        } else {
+            self.group
+                .as_deref()
+                .map(|label| geo_factor(label, samples, names))
         }
-        let reference = levels[geo_reference(levels.iter().copied())?];
+    }
+
+    fn compare_detail(factor: &QuickFactor) -> Option<String> {
+        let (reference, others) = factor.levels.split_first()?;
+        let mut counts = HashMap::new();
+        for (_, level) in &factor.assignments {
+            *counts.entry(level.as_str()).or_insert(0usize) += 1;
+        }
         let sample_word = |count| if count == 1 { "sample" } else { "samples" };
+        let count = counts[reference.as_str()];
+        if others.is_empty() {
+            return Some(format!(
+                "The ticked labels make only one group: {reference} (reference, {count} {}).",
+                sample_word(count)
+            ));
+        }
         let mut detail = String::from("Find changed genes compares ");
-        for (ix, level) in levels
-            .iter()
-            .copied()
-            .filter(|&level| level != reference)
-            .enumerate()
-        {
+        for (ix, level) in others.iter().enumerate() {
             if ix > 0 {
-                detail.push_str(if ix == levels.len() - 2 {
+                detail.push_str(if ix == others.len() - 1 {
                     " and "
                 } else {
                     ", "
                 });
             }
-            let count = counts[level];
+            let count = counts[level.as_str()];
             let _ = write!(detail, "{level} ({count} {})", sample_word(count));
         }
-        let count = counts[reference];
         let _ = write!(
             detail,
             " with {reference} (reference, {count} {}).",
@@ -740,7 +771,10 @@ impl AppWindow {
                             .small()
                             .primary()
                             .label("Continue")
-                            .disabled(kept == 0)
+                            .disabled(
+                                kept == 0
+                                    || geo.combine.as_ref().is_some_and(|labels| labels.len() < 2),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.geo_to_place(cx))),
                     ),
             )
@@ -753,29 +787,42 @@ impl AppWindow {
         cx: &mut Context<Self>,
     ) -> Div {
         let geo = &self.start.analysis.geo;
-        let detail = geo
-            .compare_detail(names)
-            .unwrap_or_else(|| "You can make the groups in Your samples.".into());
+        let combining = geo.combine.is_some();
+        let compared = geo.compared_factor(names);
+        let detail = if let Some(factor) = compared.as_ref() {
+            GeoSetup::compare_detail(factor)
+                .unwrap_or_else(|| "No kept samples have values for all the ticked labels.".into())
+        } else if combining {
+            "Tick at least two labels to combine.".into()
+        } else {
+            "You can make the groups in Your samples.".into()
+        };
+        let current = compared
+            .as_ref()
+            .map_or(if combining { "Combined" } else { "None" }, |factor| {
+                factor.name.as_str()
+            });
+        let group = geo.group.as_deref();
+        let checked_labels = geo.combine.as_ref().unwrap_or(&geo.also_use);
         let options: Vec<_> = geo
             .labels
             .iter()
             .enumerate()
             .filter(|(_, label)| {
-                *label != GEO_TITLE_GROUP
-                    && geo.group.as_deref() != Some(label.as_str())
+                (combining || group.is_some())
+                    && *label != GEO_TITLE_GROUP
+                    && group != Some(label.as_str())
                     && geo_group_values_vary(geo.kept_samples(), label)
             })
             .map(|(ix, label)| {
-                let mut seen = HashSet::new();
-                let values = geo
-                    .kept_samples()
-                    .filter_map(|sample| sample.group_value(label))
-                    .filter(|&value| seen.insert(value))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let checked = geo.also_use.contains(label);
+                let checked = checked_labels.contains(label);
+                let id = if combining {
+                    "geo-combine-label"
+                } else {
+                    "geo-also-use"
+                };
                 let label = label.clone();
-                Checkbox::new(("geo-also-use", ix))
+                Checkbox::new((id, ix))
                     .small()
                     .accessibility_label(label.clone())
                     .checked(checked)
@@ -784,36 +831,53 @@ impl AppWindow {
                             .flex_wrap()
                             .gap(px(look::GAP_4))
                             .child(label.clone())
-                            .child(look::settings_detail(format!("({values})"), p)),
+                            .when(!combining, |row| {
+                                let mut seen = HashSet::new();
+                                let values = geo
+                                    .kept_samples()
+                                    .filter_map(|sample| sample.group_value(&label))
+                                    .filter(|&value| seen.insert(value))
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                row.child(look::settings_detail(format!("({values})"), p))
+                            }),
                     )
                     .on_click(cx.listener(move |this, checked: &bool, _, cx| {
-                        let also_use = &mut this.start.analysis.geo.also_use;
-                        if *checked {
-                            also_use.insert(label.clone());
+                        let geo = &mut this.start.analysis.geo;
+                        let labels = if combining {
+                            let Some(labels) = &mut geo.combine else {
+                                return;
+                            };
+                            labels
                         } else {
-                            also_use.remove(&label);
+                            &mut geo.also_use
+                        };
+                        if *checked {
+                            labels.insert(label.clone());
+                        } else {
+                            labels.remove(&label);
                         }
                         cx.notify();
                     }))
             })
             .collect();
-        v_flex()
+        let section = v_flex()
             .gap(px(look::GAP_8))
-            .child(section("What to compare"))
-            .child(
-                v_flex()
-                    .gap(px(look::GAP_4))
-                    .child(
-                        h_flex()
-                            .flex_wrap()
-                            .gap(px(look::GAP_8))
-                            .child("Compare:")
-                            .child(self.geo_group_button(cx)),
-                    )
-                    .child(look::settings_detail(detail, p)),
-            )
-            // Other labels only make sense once there are groups to compare.
-            .when(geo.group.is_some() && !options.is_empty(), |section| {
+            .child(section("What to compare"));
+        let compare = v_flex().gap(px(look::GAP_4)).child(
+            h_flex()
+                .flex_wrap()
+                .gap(px(look::GAP_8))
+                .child("Compare:")
+                .child(Self::geo_group_button(current, cx)),
+        );
+        let detail = look::settings_detail(detail, p);
+        if combining {
+            return section.child(compare.children(options).child(detail));
+        }
+        section
+            .child(compare.child(detail))
+            .when(!options.is_empty(), |section| {
                 section.child(
                     v_flex()
                         .gap(px(look::GAP_4))
@@ -830,8 +894,7 @@ impl AppWindow {
             })
     }
 
-    fn geo_group_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.start.analysis.geo.group.as_deref().unwrap_or("None");
+    fn geo_group_button(current: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let owner = cx.entity().downgrade();
         Button::new("geo-group")
             .small()
@@ -843,10 +906,11 @@ impl AppWindow {
                 };
                 let geo = &entity.read(cx).start.analysis.geo;
                 let groups = geo.groups();
-                std::iter::once(None)
+                let combining = geo.combine.is_some();
+                let menu = std::iter::once(None)
                     .chain(groups.choices.into_iter().map(Some))
                     .fold(menu, |menu, label| {
-                        let selected = geo.group.as_deref() == label;
+                        let selected = !combining && geo.group.as_deref() == label;
                         let title = label.unwrap_or("None").to_owned();
                         let value = label.map(str::to_owned);
                         let owner = owner.clone();
@@ -857,6 +921,7 @@ impl AppWindow {
                                         let geo = &mut this.start.analysis.geo;
                                         geo.group.clone_from(&value);
                                         geo.group_automatic = false;
+                                        geo.combine = None;
                                         if let Some(label) = &geo.group {
                                             geo.also_use.remove(label);
                                         }
@@ -865,7 +930,23 @@ impl AppWindow {
                                     .ok();
                             },
                         ))
-                    })
+                    });
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new("Combine Labels…")
+                        .checked(combining)
+                        .on_click(move |_, _, cx| {
+                            owner
+                                .update(cx, |this, cx| {
+                                    let geo = &mut this.start.analysis.geo;
+                                    geo.group = None;
+                                    geo.group_automatic = false;
+                                    geo.combine.get_or_insert_with(HashSet::new);
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
+                )
             })
     }
 
@@ -1216,6 +1297,7 @@ impl AppWindow {
                 .filter(|label| geo.group.is_some() && geo.also_use.contains(*label))
                 .cloned()
                 .collect(),
+            combine: geo.combined_labels().cloned().collect(),
             task: id.clone(),
             source,
         });

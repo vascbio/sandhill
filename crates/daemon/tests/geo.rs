@@ -825,6 +825,7 @@ impl TestPlace {
             samples: KEPT.map(str::to_owned).to_vec(),
             group: group.map(str::to_owned),
             also_use: Vec::new(),
+            combine: Vec::new(),
             task: task.into(),
             source: GeoCountSource::Ready,
         }
@@ -838,6 +839,7 @@ impl TestPlace {
             samples: MOUSE_KEPT.map(str::to_owned).to_vec(),
             group: Some("treatment".into()),
             also_use: Vec::new(),
+            combine: Vec::new(),
             task: "mouse".into(),
             source: GeoCountSource::Ready,
         }
@@ -858,6 +860,7 @@ impl TestPlace {
             samples,
             group: spec.group.map(str::to_owned),
             also_use: Vec::new(),
+            combine: Vec::new(),
             task: spec.task.into(),
             source: GeoCountSource::Authors {
                 preview: spec.preview.into(),
@@ -2153,6 +2156,108 @@ async fn geo_writes_selected_factors_in_order_and_skips_constants() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn geo_combines_varying_labels_into_one_factor() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, WHOLE_STUDY).await;
+    let (_, matches) = read_whole(&client, &study, "combine-preview").await;
+
+    let create = |task: &str, labels: &[&str], wildtype_only| {
+        let mut create = place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: task,
+            group: None,
+            task,
+            preview: "combine-preview",
+            matches: matches.clone(),
+        });
+        let Call::GuidedCreateGeo {
+            samples,
+            also_use,
+            combine,
+            ..
+        } = &mut create
+        else {
+            unreachable!()
+        };
+        *also_use = vec!["genotype".into()];
+        *combine = labels.iter().map(|&label| label.to_owned()).collect();
+        if wildtype_only {
+            samples.retain(|gsm| {
+                study.author_samples.iter().any(|sample| {
+                    sample.gsm == *gsm && sample.group_value("genotype") == Some("Wildtype")
+                })
+            });
+            assert_eq!(samples.len(), 12);
+        }
+        create
+    };
+
+    let labels = ["genotype", "treatment"];
+    for (call, expected) in [
+        (
+            create("one-label", &labels[..1], false),
+            "Choose at least two labels to combine.",
+        ),
+        (
+            create("constant-label", &labels, true),
+            "The label genotype doesn't vary among the samples being kept.",
+        ),
+    ] {
+        let refused = client.call::<String>(call).await;
+        assert!(
+            matches!(&refused, Err(ClientError::Remote(message)) if message == expected),
+            "{refused:?}"
+        );
+    }
+    assert!(fs::read_dir(&place.projects).unwrap().next().is_none());
+
+    let project: String = client
+        .call(create("combined", &labels, false))
+        .await
+        .unwrap();
+    let analysis = record(&client, &project).await;
+    let sheet = input(&analysis, GuidedInputRole::SampleSheet);
+    let contents = fs::read_to_string(Path::new(&project).join(&sheet.file)).unwrap();
+    let header = contents.lines().next().unwrap();
+    for label in labels {
+        assert!(header.split('\t').any(|col| col == label), "{header}");
+    }
+
+    let card: QuickCard = client.call(Call::QuickCard { project }).await.unwrap();
+    let factors = card.factors.unwrap().value;
+    let [factor] = factors.as_slice() else {
+        panic!("expected only the combined factor, got {factors:?}");
+    };
+    assert_eq!(factor.name, "genotype / treatment");
+    assert_eq!(
+        factor.levels,
+        [
+            "Wildtype / No treatment",
+            "Wildtype / Mechanical strain",
+            "NOTCH1+/- / No treatment",
+            "NOTCH1+/- / Mechanical strain",
+        ]
+    );
+    assert_eq!(factor.assignments.len(), 18);
+    assert_eq!(
+        factor
+            .levels
+            .iter()
+            .map(|group| {
+                factor
+                    .assignments
+                    .iter()
+                    .filter(|(_, level)| level == group)
+                    .count()
+            })
+            .collect::<Vec<_>>(),
+        [6, 6, 3, 3]
+    );
 }
 
 #[tokio::test]

@@ -1261,6 +1261,7 @@ pub enum Call {
     /// Downloads selected GEO counts and starts a bulk guided analysis on
     /// this device. Returns its project path.
     /// `group` is the label to compare; `also_use` lists extra factors in display order.
+    /// `combine` lists labels to compare as one factor instead, in display order.
     GuidedCreateGeo {
         accession: String,
         parent: String,
@@ -1269,6 +1270,8 @@ pub enum Call {
         group: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         also_use: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        combine: Vec<String>,
         task: String,
         #[serde(default)]
         source: GeoCountSource,
@@ -1721,7 +1724,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn geo_create_accepts_requests_without_extra_factors() {
+    fn geo_create_accepts_requests_without_extra_or_combined_labels() {
         let old = json!({
             "method": "guided_create_geo",
             "params": {
@@ -1731,17 +1734,22 @@ mod tests {
         });
         let mut call: Call = serde_json::from_value(old).unwrap();
         let Call::GuidedCreateGeo {
-            group, also_use, ..
+            group,
+            also_use,
+            combine,
+            ..
         } = &mut call
         else {
             panic!("expected a GEO create request");
         };
         assert_eq!(group.as_deref(), Some("treatment"));
         assert!(also_use.is_empty());
+        assert!(combine.is_empty());
         also_use.push("genotype".into());
 
         let wire = serde_json::to_value(&call).unwrap();
         assert_eq!(wire["params"]["also_use"], json!(["genotype"]));
+        assert!(wire["params"].get("combine").is_none());
         assert_eq!(serde_json::from_value::<Call>(wire).unwrap(), call);
     }
 

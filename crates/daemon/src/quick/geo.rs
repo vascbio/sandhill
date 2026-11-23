@@ -18,7 +18,7 @@ use sandhill_proto::{
     GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
     GuidedAuthorCounts, GuidedAuthorFile, GuidedAuthorMatch, GuidedDownload, GuidedInput,
     GuidedInputRole, GuidedKind, Known, QuickCard, QuickFactor, geo_group_names,
-    geo_group_values_vary, geo_groups, geo_reference, hex,
+    geo_group_values_vary, geo_groups, hex,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
@@ -811,23 +811,11 @@ fn labels(study: &GeoStudy) -> Vec<String> {
 
 fn geo_factor(label: &str, chosen: &[Selected<'_>]) -> QuickFactor {
     let names = geo_group_names(chosen.iter().map(|item| item.sample), label);
-    let mut factor = QuickFactor::from_pairs(
-        label.to_owned(),
-        chosen
-            .iter()
-            .filter_map(|item| {
-                let value = item.sample.group_value(label)?;
-                Some((
-                    item.name.clone(),
-                    names.get(value).copied().unwrap_or(value).to_owned(),
-                ))
-            })
-            .collect(),
-    );
-    if let Some(reference) = geo_reference(factor.levels.iter().map(String::as_str)) {
-        factor.levels[..=reference].rotate_right(1);
-    }
-    factor
+    sandhill_proto::geo_factor(
+        label,
+        chosen.iter().map(|item| (item.sample, item.name.as_str())),
+        &names,
+    )
 }
 
 fn counts_header(reader: &mut impl BufRead) -> Result<Vec<String>> {
@@ -1392,12 +1380,14 @@ pub(crate) struct Create {
     pub samples: Vec<String>,
     pub group: Option<String>,
     pub also_use: Vec<String>,
+    pub combine: Vec<String>,
     pub source: GeoCountSource,
 }
 
 struct Factors<'a> {
     compare: Option<&'a str>,
     also_use: &'a [String],
+    combine: &'a [String],
 }
 
 pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
@@ -1408,6 +1398,7 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
         samples,
         group,
         also_use,
+        combine,
         source,
     } = request;
     let id = accession(&query)?;
@@ -1418,9 +1409,18 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
         "Choose the samples to keep from GEO."
     );
     task.check()?;
+    ensure!(combine.len() != 1, "Choose at least two labels to combine.");
+    ensure!(
+        combine
+            .iter()
+            .enumerate()
+            .all(|(ix, label)| !combine[..ix].contains(label)),
+        "Choose each label to combine only once."
+    );
     let factors = Factors {
-        compare: group.as_deref(),
+        compare: group.as_deref().filter(|_| combine.is_empty()),
         also_use: &also_use,
+        combine: &combine,
     };
     let made = match &source {
         GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, factors, task),
@@ -1620,7 +1620,7 @@ fn create_authors(
         chosen.len() == keep.len(),
         "Confirm a matching count column for every sample being kept."
     );
-    validate_group(factors.compare, &chosen)?;
+    validate_factors(&factors, &chosen)?;
 
     let provenance = Provenance {
         accession: &study.accession,
@@ -1765,7 +1765,7 @@ fn create_ready(
                 Ok((chosen, download.finish()?, output.finish()?.finish()?))
             },
         )?;
-        validate_group(factors.compare, &chosen)?;
+        validate_factors(&factors, &chosen)?;
         fs::rename(part, path)?;
         inputs.push(provenance.downloaded(
             GuidedInputRole::Counts,
@@ -1783,13 +1783,23 @@ fn create_ready(
     })
 }
 
-fn validate_group(group: Option<&str>, chosen: &[Selected<'_>]) -> Result<()> {
-    if let Some(group) = group {
+fn validate_factors(factors: &Factors<'_>, chosen: &[Selected<'_>]) -> Result<()> {
+    if let Some(group) = factors.compare {
         ensure!(
             geo_groups(chosen.iter().map(|item| item.sample))
                 .choices
                 .contains(&group),
             "The chosen label doesn't group the samples being kept."
+        );
+    }
+    for label in factors.combine {
+        ensure!(
+            label != GEO_TITLE_GROUP,
+            "Choose GEO labels to combine, not the sample titles."
+        );
+        ensure!(
+            geo_group_values_vary(chosen.iter().map(|item| item.sample), label),
+            "The label {label} doesn't vary among the samples being kept."
         );
     }
     Ok(())
@@ -1819,16 +1829,27 @@ fn finish_inputs(
         downloaded: None,
         sample: None,
     });
-    let mut factors = Vec::new();
-    factors.extend(selection.compare.map(|label| geo_factor(label, chosen)));
-    for label in selection.also_use {
-        if label != GEO_TITLE_GROUP
-            && !factors.iter().any(|factor| factor.name == *label)
-            && geo_group_values_vary(chosen.iter().map(|item| item.sample), label)
-        {
-            factors.push(geo_factor(label, chosen));
+    let factors = if selection.combine.is_empty() {
+        let mut factors = Vec::new();
+        factors.extend(selection.compare.map(|label| geo_factor(label, chosen)));
+        for label in selection.also_use {
+            if label != GEO_TITLE_GROUP
+                && !factors.iter().any(|factor| factor.name == *label)
+                && geo_group_values_vary(chosen.iter().map(|item| item.sample), label)
+            {
+                factors.push(geo_factor(label, chosen));
+            }
         }
-    }
+        factors
+    } else {
+        let parts: Vec<_> = selection
+            .combine
+            .iter()
+            .map(|label| geo_factor(label, chosen))
+            .collect();
+        let parts: Vec<_> = parts.iter().collect();
+        vec![QuickFactor::combine(&parts).expect("at least two combined labels")]
+    };
     let organism = match study.organism.as_str() {
         "Homo sapiens" => Some("human"),
         "Mus musculus" => Some("mouse"),
