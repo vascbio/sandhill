@@ -254,6 +254,9 @@ impl Render for Workbench {
                     .items_stretch()
                     .pt(px(GAP))
                     .px(px(EDGE))
+                    // The window's bottom edge gets the room its sides have
+                    // (Juanjose, 2026-11-23: with no status bar the panes touched it).
+                    .pb(px(EDGE))
                     .child(self.render_workspace(window, cx)),
             )
             .children(self.render_notices(window, cx))
