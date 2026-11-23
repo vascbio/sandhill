@@ -7,8 +7,8 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
-    CANCELLED_ERROR, DirEntry, EntryKind, GeoAvailability, GeoGroups, GeoProgress, GeoStage,
-    GeoStudy, geo_groups,
+    CANCELLED_ERROR, DirEntry, EntryKind, GeoAvailability, GeoGroups, GeoProgress, GeoSample,
+    GeoStage, GeoStudy, geo_group_names, geo_groups,
 };
 
 use super::*;
@@ -115,15 +115,19 @@ impl GeoSetup {
         self.kept.iter().filter(|&&kept| kept).count()
     }
 
-    fn groups(&self) -> GeoGroups<'_> {
-        geo_groups(self.ready().into_iter().flat_map(|study| {
+    fn kept_samples(&self) -> impl Iterator<Item = &GeoSample> + Clone {
+        self.ready().into_iter().flat_map(|study| {
             study
                 .samples
                 .iter()
                 .zip(&self.kept)
                 .filter(|(_, kept)| **kept)
                 .map(|(sample, _)| sample)
-        }))
+        })
+    }
+
+    fn groups(&self) -> GeoGroups<'_> {
+        geo_groups(self.kept_samples())
     }
 
     fn keep_sample(&mut self, index: usize, kept: bool) {
@@ -513,6 +517,12 @@ impl AppWindow {
                         ))
                     }),
             )
+            .when(study.biosample_unavailable, |page| {
+                page.child(look::settings_detail(
+                    "Couldn't read SRA's sample details, so the groups use GEO's labels.",
+                    p,
+                ))
+            })
             .child(
                 h_flex()
                     .gap(px(look::GAP_8))
@@ -565,7 +575,14 @@ impl AppWindow {
 
     fn geo_sample_table(&self, study: &GeoStudy, p: &Palette, cx: &mut Context<Self>) -> Div {
         let geo = &self.start.analysis.geo;
-        let width = geo.widths.iter().sum::<f32>();
+        let group = geo.group.as_deref();
+        let names = group.map(|label| geo_group_names(geo.kept_samples(), label));
+        let group_width = group.map(|label| {
+            let index = study.labels.iter().position(|value| value == label);
+            // The preview can only shorten the raw label (or title).
+            geo.widths[index.map_or(1, |index| index + 3)].max(look::row() * 2.)
+        });
+        let width = geo.widths.iter().sum::<f32>() + group_width.unwrap_or_default();
         let row = || {
             h_flex()
                 .h(px(look::row()))
@@ -579,8 +596,17 @@ impl AppWindow {
             .children(
                 ["Keep", "Title", "GSM"]
                     .into_iter()
-                    .chain(study.labels.iter().map(String::as_str))
-                    .zip(&geo.widths)
+                    .zip(&geo.widths[..3])
+                    .map(|(label, &width)| sample_cell(width).child(label)),
+            )
+            .when_some(group_width, |row, width| {
+                row.child(sample_cell(width).child("Group"))
+            })
+            .children(
+                study
+                    .labels
+                    .iter()
+                    .zip(&geo.widths[3..])
                     .map(|(label, &width)| sample_cell(width).child(label.to_owned())),
             );
         let body = look::inner_scroll(
@@ -610,6 +636,19 @@ impl AppWindow {
                         .text_color(p.muted)
                         .child(sample.gsm.clone()),
                 )
+                .when_some(group_width, |row, width| {
+                    let name = group
+                        .filter(|_| geo.kept[ix])
+                        .and_then(|label| sample.group_value(label))
+                        .map(|value| {
+                            names
+                                .as_ref()
+                                .and_then(|names| names.get(value))
+                                .copied()
+                                .unwrap_or(value)
+                        });
+                    row.child(sample_cell(width).children(name.map(str::to_owned)))
+                })
                 .children(
                     study
                         .labels

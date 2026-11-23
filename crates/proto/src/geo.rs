@@ -1,6 +1,6 @@
 //! Study metadata and progress for starting a bulk analysis from NCBI GEO.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,9 @@ pub const GEO_SYMBOL_COLUMN: &str = "gene_symbol";
 
 /// The derived grouping choice, rather than a GEO characteristics column.
 pub const GEO_TITLE_GROUP: &str = "Title (before the number)";
+
+/// GEO's sample source name, also available on linked BioSample records.
+pub const GEO_SOURCE_NAME: &str = "source name";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeoStudy {
@@ -21,6 +24,9 @@ pub struct GeoStudy {
     pub samples: Vec<GeoSample>,
     pub labels: Vec<String>,
     pub suggested_group: Option<String>,
+    /// Linked sample details could not be read; only GEO labels are shown.
+    #[serde(default)]
+    pub biosample_unavailable: bool,
     pub availability: GeoAvailability,
 }
 
@@ -55,10 +61,13 @@ pub struct GeoGroups<'a> {
     pub suggested: Option<&'a str>,
 }
 
-pub fn geo_groups<'a>(samples: impl IntoIterator<Item = &'a GeoSample>) -> GeoGroups<'a> {
+pub fn geo_groups<'a>(
+    samples: impl IntoIterator<Item = &'a GeoSample, IntoIter: Clone>,
+) -> GeoGroups<'a> {
+    let samples = samples.into_iter();
     let mut counts: BTreeMap<&str, HashMap<&str, usize>> = BTreeMap::new();
     let mut selected = 0;
-    for sample in samples {
+    for sample in samples.clone() {
         selected += 1;
         for (label, value) in &sample.characteristics {
             if label != GEO_TITLE_GROUP {
@@ -74,7 +83,7 @@ pub fn geo_groups<'a>(samples: impl IntoIterator<Item = &'a GeoSample>) -> GeoGr
         }
     }
     let mut groups = GeoGroups::default();
-    let mut best = (0, false);
+    let mut best = (false, 0, false);
     for (label, values) in counts {
         let known = values.values().sum::<usize>();
         if values.len() < 2 || values.len() == known {
@@ -82,13 +91,128 @@ pub fn geo_groups<'a>(samples: impl IntoIterator<Item = &'a GeoSample>) -> GeoGr
         }
         groups.choices.push(label);
         let min = values.values().copied().min().unwrap_or(0);
-        let score = (min, label == GEO_TITLE_GROUP);
+        // A source name can name an existing partition without replacing it.
+        let score = (label != GEO_SOURCE_NAME, min, label == GEO_TITLE_GROUP);
         if known == selected && min >= 2 && score > best && !sample_attribute(label) {
             groups.suggested = Some(label);
             best = score;
         }
     }
+    if let Some(base) = groups.suggested {
+        groups.suggested = groups
+            .choices
+            .iter()
+            .copied()
+            .filter_map(|label| Some((description_priority(label)?, label)))
+            .filter(|&(_, label)| label == base || same_partition(samples.clone(), base, label))
+            .min()
+            .map(|(_, label)| label)
+            .or(Some(base));
+    }
     groups
+}
+
+/// Prefer the most explicit, descriptive labels when they name the same groups.
+fn description_priority(label: &str) -> Option<usize> {
+    let words = || label.split([' ', '_', '-']).filter(|word| !word.is_empty());
+    [
+        GEO_SOURCE_NAME,
+        "disease",
+        "tissue",
+        "tissue source",
+        "cell type",
+        "treatment",
+        "genotype",
+        "condition",
+    ]
+    .iter()
+    .position(|kind| {
+        let mut label = words();
+        kind.split(' ').all(|word| {
+            label
+                .next()
+                .is_some_and(|part| part.eq_ignore_ascii_case(word))
+        }) && label.next().is_none()
+    })
+}
+
+fn same_partition<'a>(
+    mut samples: impl Iterator<Item = &'a GeoSample>,
+    base: &str,
+    label: &str,
+) -> bool {
+    let mut forward = HashMap::new();
+    let mut reverse = HashMap::new();
+    samples.all(|sample| {
+        let (Some(a), Some(b)) = (sample.group_value(base), sample.group_value(label)) else {
+            return false;
+        };
+        forward.insert(a, b).is_none_or(|value| value == b)
+            && reverse.insert(b, a).is_none_or(|value| value == a)
+    })
+}
+
+/// Maps descriptive values to shorter group names, without changing the recorded
+/// labels. An absent entry means the value is already the group name.
+pub fn geo_group_names<'a>(
+    samples: impl IntoIterator<Item = &'a GeoSample>,
+    label: &str,
+) -> HashMap<&'a str, &'a str> {
+    if description_priority(label).is_none() {
+        return HashMap::new();
+    }
+    let values: HashSet<_> = samples
+        .into_iter()
+        .filter_map(|sample| sample.group_value(label))
+        .collect();
+    let Some(&first) = values.iter().next().filter(|_| values.len() > 1) else {
+        return HashMap::new();
+    };
+    let mut prefix = usize::MAX;
+    let mut suffix = usize::MAX;
+    let mut shortest = usize::MAX;
+    for value in &values {
+        prefix = first
+            .split_whitespace()
+            .zip(value.split_whitespace())
+            .take(prefix)
+            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+            .count();
+        suffix = first
+            .split_whitespace()
+            .rev()
+            .zip(value.split_whitespace().rev())
+            .take(suffix)
+            .take_while(|(a, b)| a.eq_ignore_ascii_case(b))
+            .count();
+        shortest = shortest.min(value.split_whitespace().count());
+    }
+    let spare = shortest.saturating_sub(1);
+    prefix = prefix.min(spare);
+    suffix = suffix.min(spare - prefix);
+    if prefix == 0 && suffix == 0 {
+        return HashMap::new();
+    }
+    let mut seen = HashSet::new();
+    let mut names = HashMap::with_capacity(values.len());
+    for value in values {
+        let mut name = value.trim();
+        for _ in 0..prefix {
+            name = name
+                .trim_start_matches(|c: char| !c.is_whitespace())
+                .trim_start();
+        }
+        for _ in 0..suffix {
+            name = name
+                .trim_end_matches(|c: char| !c.is_whitespace())
+                .trim_end();
+        }
+        if !seen.insert(name) {
+            return HashMap::new();
+        }
+        names.insert(value, name);
+    }
+    names
 }
 
 /// Demographics and identifiers can be chosen by hand, but shouldn't be

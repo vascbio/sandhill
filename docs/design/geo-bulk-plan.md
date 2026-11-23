@@ -52,6 +52,23 @@ demographic or identifier label. The user can choose another label, or
 None and make the groups in Your samples. A control-like group becomes
 the reference group; otherwise the group's order follows the samples.
 
+**Better group names from GEO's source names and SRA's BioSample**
+(Juanjose, 2026-11-22: "check the metadata on SRA, if available, to correct
+the group names"). GEO's sample "source name" is a label too (for
+GSE159851: "human glioblastoma multiforme", "human brain control", "human
+brain adenocarcinoma metastasis"). Each sample's BioSample record, linked
+from the series matrix, is read in one request to NCBI's E-utilities; its
+attributes that GEO doesn't already show are added as labels, and its
+harmonized values tidy GEO's ("M" becomes "male"). When a descriptive label
+(source name, disease, tissue, cell type, treatment, genotype, condition)
+splits the samples exactly as the suggested grouping does, Sandhill uses it
+for the group names, with words every group shares at the start or end
+removed ("human"), so GSE159851's groups read "glioblastoma multiforme",
+"brain control" (the reference) and "brain adenocarcinoma metastasis". A
+column in step 2 shows which label the names came from, and the user can
+pick another. When BioSample can't be reached, GEO's labels are used and
+step 2 says so in one line.
+
 **3. Name and place.** The name starts with the study number and the
 first words of its title. The default is the device's Documents folder,
 or its home folder when Documents does not exist. Change… picks another

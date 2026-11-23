@@ -6,19 +6,19 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
-    CANCELLED_ERROR, Call, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeneIds, GeoAvailability,
-    GeoProgress, GeoStage, GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole,
+    CANCELLED_ERROR, Call, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeneIds,
+    GeoAvailability, GeoProgress, GeoStage, GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole,
     GuidedInputsStatus, GuidedKind, GuidedReportWritten, Known, QuickCard, QuickComparison,
     QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
     QuickDeSettings, QuickFactor, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
-    QuickValues, SessionInfo, TrustedFolder,
+    QuickValues, SessionInfo, TrustedFolder, geo_group_names,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -33,6 +33,17 @@ const GENOME: &str = "GRCh38.p13";
 const GROUP: &str = "tissue source";
 const GBM: &str = "GBM IDH1 wt resection";
 const CONTROL: &str = "autopsy";
+const BRAIN_CONTROL: &str = "brain control";
+const GLIOBLASTOMA: &str = "glioblastoma multiforme";
+const METASTASIS: &str = "brain adenocarcinoma metastasis";
+const BIOSAMPLE: &str = include_str!("fixtures/geo/GSE159851.biosample.xml");
+const READY_BIOSAMPLE_IDS: &str = concat!(
+    "SAMN16516688,SAMN16516689,SAMN16516690,SAMN16516691,SAMN16516692,",
+    "SAMN16516694,SAMN16516695,SAMN16516696,SAMN16516697,",
+    "SAMN16516713,SAMN16516714,SAMN16516718,SAMN16516719",
+);
+const KEPT_BIOSAMPLE_IDS: &str =
+    "SAMN16516689,SAMN16516690,SAMN16516691,SAMN16516695,SAMN16516696,SAMN16516697";
 const KEPT: [&str; 6] = [
     "GSM4848463",
     "GSM4848464",
@@ -135,6 +146,8 @@ struct MockData {
     annotation_requested: AtomicBool,
     mouse_annotation_ftp_requested: AtomicBool,
     mouse_annotation_web_requested: AtomicBool,
+    biosample_unavailable: AtomicBool,
+    biosample_requests: Mutex<Vec<String>>,
     release: Notify,
 }
 
@@ -157,6 +170,8 @@ impl MockGeo {
             annotation_requested: AtomicBool::new(false),
             mouse_annotation_ftp_requested: AtomicBool::new(false),
             mouse_annotation_web_requested: AtomicBool::new(false),
+            biosample_unavailable: AtomicBool::new(false),
+            biosample_requests: Mutex::new(Vec::new()),
             release: Notify::new(),
         });
         let routes = data.clone();
@@ -217,6 +232,19 @@ async fn serve(stream: TcpStream, data: &MockData) -> io::Result<()> {
         .iter()
         .find(|study| Some(study.accession) == param("acc"));
     match (path, study) {
+        ("/entrez/eutils/efetch.fcgi", _)
+            if param("db") == Some("biosample") && param("retmode") == Some("xml") =>
+        {
+            data.biosample_requests
+                .lock()
+                .unwrap()
+                .push(param("id").unwrap_or_default().to_owned());
+            return if data.biosample_unavailable.load(Ordering::Relaxed) {
+                send(&mut stream, "503 Service Unavailable", b"").await
+            } else {
+                send(&mut stream, "200 OK", BIOSAMPLE.as_bytes()).await
+            };
+        }
         ("/geo/download/", Some(study)) if param("file").is_none() => {
             return send(&mut stream, "200 OK", study.html.as_bytes()).await;
         }
@@ -354,11 +382,13 @@ impl TestPlace {
             command
                 .env("SANDHILL_GEO_WEB", &mock.origin)
                 .env("SANDHILL_GEO_FTP", &mock.origin)
+                .env("SANDHILL_GEO_EUTILS", &mock.origin)
                 .env("NO_PROXY", "127.0.0.1");
         } else {
             command
                 .env_remove("SANDHILL_GEO_WEB")
-                .env_remove("SANDHILL_GEO_FTP");
+                .env_remove("SANDHILL_GEO_FTP")
+                .env_remove("SANDHILL_GEO_EUTILS");
         }
         if let Some(libs) = user_libs {
             command.env("R_LIBS_USER", libs);
@@ -505,20 +535,13 @@ async fn looks_up_and_creates_a_geo_analysis_with_selected_samples() {
     assert_eq!(study.samples[0].title, "GBM_3");
     assert_eq!(study.samples[0].characteristics[GROUP], GBM);
     assert!(study.labels.iter().any(|label| label == GROUP));
-    let suggested = study
-        .suggested_group
-        .as_ref()
-        .expect("a replicated GEO label");
-    assert_eq!(suggested, GEO_TITLE_GROUP);
-    let mut groups = std::collections::BTreeMap::new();
-    for sample in &study.samples {
-        *groups
-            .entry(sample.group_value(suggested).unwrap())
-            .or_insert(0) += 1;
-    }
-    assert!(
-        groups.len() > 1 && groups.values().all(|n| *n >= 2),
-        "{suggested}: {groups:?}"
+    assert_eq!(study.samples[0].characteristics["Sex"], "male");
+    assert_eq!(study.samples[3].characteristics["Sex"], "female");
+    assert!(!study.biosample_unavailable);
+    assert_suggested_names(&study);
+    assert_eq!(
+        *mock.data.biosample_requests.lock().unwrap(),
+        [READY_BIOSAMPLE_IDS]
     );
 
     let none = lookup(&client, "gse2553").await;
@@ -557,6 +580,10 @@ async fn looks_up_and_creates_a_geo_analysis_with_selected_samples() {
         .call(place.create("Selected samples", Some(GROUP), "selected"))
         .await
         .unwrap();
+    assert_eq!(
+        *mock.data.biosample_requests.lock().unwrap(),
+        [READY_BIOSAMPLE_IDS, KEPT_BIOSAMPLE_IDS]
+    );
     let project = Path::new(&folder);
     assert_eq!(
         project,
@@ -718,6 +745,55 @@ async fn looks_up_and_creates_a_geo_analysis_with_selected_samples() {
     assert_eq!(card.factors, Some(Known::told(vec![])));
 }
 
+fn assert_suggested_names(study: &GeoStudy) {
+    assert_eq!(study.suggested_group.as_deref(), Some(GEO_SOURCE_NAME));
+    let names = geo_group_names(&study.samples, GEO_SOURCE_NAME);
+    assert_eq!(names.len(), 3);
+    assert_eq!(names["human glioblastoma multiforme"], GLIOBLASTOMA);
+    assert_eq!(names["human brain control"], BRAIN_CONTROL);
+    assert_eq!(names["human brain adenocarcinoma metastasis"], METASTASIS);
+}
+
+#[tokio::test]
+async fn uses_geo_source_names_when_biosample_is_unavailable() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    mock.data
+        .biosample_unavailable
+        .store(true, Ordering::Relaxed);
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, ACCESSION).await;
+    assert!(study.biosample_unavailable);
+    assert_eq!(study.samples[0].characteristics["Sex"], "M");
+    assert_suggested_names(&study);
+
+    let mut create = place.create(
+        "Without BioSample",
+        study.suggested_group.as_deref(),
+        "fallback",
+    );
+    let Call::GuidedCreateGeo { samples, .. } = &mut create else {
+        unreachable!()
+    };
+    *samples = study
+        .samples
+        .iter()
+        .map(|sample| sample.gsm.clone())
+        .collect();
+    let folder: String = client.call(create).await.unwrap();
+    let card: QuickCard = client
+        .call(Call::QuickCard { project: folder })
+        .await
+        .unwrap();
+    let factor = &card.factors.unwrap().value[0];
+    assert_eq!(factor.name, GEO_SOURCE_NAME);
+    assert_eq!(factor.levels, [BRAIN_CONTROL, GLIOBLASTOMA, METASTASIS]);
+    assert_eq!(
+        *mock.data.biosample_requests.lock().unwrap(),
+        [READY_BIOSAMPLE_IDS; 2]
+    );
+}
+
 #[tokio::test]
 async fn mouse_geo_creates_an_analysis_when_annotation_is_unavailable() {
     let mock = MockGeo::start(AnnotationTransfer::Complete).await;
@@ -733,7 +809,9 @@ async fn mouse_geo_creates_an_analysis_when_annotation_is_unavailable() {
             genome: MOUSE_GENOME.into(),
         }
     );
-    assert_eq!(study.suggested_group.as_deref(), Some(GEO_TITLE_GROUP));
+    assert_eq!(study.suggested_group.as_deref(), Some("treatment"));
+    assert!(!study.biosample_unavailable);
+    assert!(mock.data.biosample_requests.lock().unwrap().is_empty());
     assert_eq!(
         study
             .samples
@@ -1177,11 +1255,16 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
         return;
     }
 
-    let (higher, lower) = if tissue.name == GEO_TITLE_GROUP {
-        assert_eq!(tissue.levels, ["control", "GBM"]);
-        ("GBM", "control")
-    } else {
-        (GBM, CONTROL)
+    let (higher, lower) = match tissue.name.as_str() {
+        GEO_TITLE_GROUP => {
+            assert_eq!(tissue.levels, ["control", "GBM"]);
+            ("GBM", "control")
+        }
+        GEO_SOURCE_NAME => {
+            assert_eq!(tissue.levels, [BRAIN_CONTROL, GLIOBLASTOMA]);
+            (GLIOBLASTOMA, BRAIN_CONTROL)
+        }
+        _ => (GBM, CONTROL),
     };
     let diff = run(QuickRequest::Differential {
         table: "counts".into(),
@@ -1253,6 +1336,8 @@ async fn live_geo_lookup_and_download() {
             genome: GENOME.into()
         }
     );
+    assert!(!study.biosample_unavailable);
+    assert_suggested_names(&study);
     assert!(
         KEPT.iter()
             .all(|gsm| study.samples.iter().any(|sample| sample.gsm == *gsm))
@@ -1266,7 +1351,7 @@ async fn live_geo_lookup_and_download() {
         GeoAvailability::SuperSeries { .. }
     ));
     let folder: String = client
-        .call(place.create("Live GEO", Some(GROUP), "live"))
+        .call(place.create("Live GEO", study.suggested_group.as_deref(), "live"))
         .await
         .unwrap();
     let record = record(&client, &folder).await;
@@ -1301,7 +1386,9 @@ async fn live_geo_lookup_and_download() {
         })
         .await
         .unwrap();
-    assert_eq!(card.factors.as_ref().unwrap().value[0].name, GROUP);
+    let factor = &card.factors.as_ref().unwrap().value[0];
+    assert_eq!(factor.name, GEO_SOURCE_NAME);
+    assert_eq!(factor.levels, [BRAIN_CONTROL, GLIOBLASTOMA]);
     if let Some(r) = r {
         check_r_steps(&client, &folder, &r).await;
     }

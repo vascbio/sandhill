@@ -1,6 +1,6 @@
 # GEO bulk RNA-seq fixtures
 
-The source files were retrieved from NCBI GEO on 2026-11-22.
+The source files were retrieved from NCBI GEO and BioSample on 2026-11-22.
 The HTTP test server gzips the records and tables when serving a `.gz` URL.
 
 | Fixture | Source |
@@ -8,6 +8,7 @@ The HTTP test server gzips the records and tables when serving a `.gz` URL.
 | `GSE159851.html` | [GSE159851 download page](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE159851) |
 | `GSE159851.soft` | [GSE159851 quick SOFT](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE159851&targ=self&form=text&view=quick) |
 | `GSE159851.matrix.txt` | [GSE159851 series matrix](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE159nnn/GSE159851/matrix/GSE159851_series_matrix.txt.gz) |
+| `GSE159851.biosample.xml` | [NCBI BioSample EFetch](https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi?db=biosample&id=SAMN16516697,SAMN16516696,SAMN16516695,SAMN16516694,SAMN16516693,SAMN16516692,SAMN16516691,SAMN16516690,SAMN16516689,SAMN16516688,SAMN16516719,SAMN16516718,SAMN16516717,SAMN16516716,SAMN16516715,SAMN16516714,SAMN16516713&retmode=xml) |
 | `GSE159851.counts.tsv` | [NCBI-generated counts](https://www.ncbi.nlm.nih.gov/geo/download/?type=rnaseq_counts&acc=GSE159851&format=file&file=GSE159851_raw_counts_GRCh38.p13_NCBI.tsv.gz), which redirects to the [gzip on GEO FTP](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE159nnn/GSE159851_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
 | `Human.GRCh38.p13.annot.tsv` | [Human GRCh38.p13 GEO annotation](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/annot/Human.GRCh38.p13.annot.tsv.gz) |
 | `GSE2553.html` | [GSE2553 download page](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE2553) |
@@ -24,7 +25,9 @@ The HTTP test server gzips the records and tables when serving a `.gz` URL.
 GSE159851 is a human bulk RNA-seq study with 17 samples in the matrix and
 13 in NCBI's count table. The counts retain the header and first 128 gene
 rows; the annotation retains its header and those GeneIDs, all columns
-included. GSE2553 has no NCBI-generated counts. GSE10143 is a SuperSeries
+included. The BioSample XML retains those 13 sample accessions and their
+original attribute elements; other record fields are omitted. GSE2553 has
+no NCBI-generated counts. GSE10143 is a SuperSeries
 with GSE10140, GSE10141 and GSE10142 as its parts. Both of those matrices
 retain the first four sample columns. The matrices and SOFT omit metadata
 unrelated to the lookup and the matrices omit expression rows. The HTML

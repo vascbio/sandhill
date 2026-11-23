@@ -1,0 +1,107 @@
+<?xml version="1.0"?>
+<BioSampleSet>
+  <BioSample accession="SAMN16516697">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human glioblastoma multiforme</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">GBM IDH1 wt resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516696">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human glioblastoma multiforme</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">GBM IDH1 wt resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516695">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human glioblastoma multiforme</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">GBM IDH1 wt resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516694">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human glioblastoma multiforme</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">GBM IDH1 wt resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">female</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516692">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">epilepsy surgery</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516691">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">autopsy</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">female</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516690">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">autopsy</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">female</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516689">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">autopsy</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516688">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">autopsy</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516719">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain control</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">epilepsy surgery</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516718">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain adenocarcinoma metastasis</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">adenocarcinoma metastasis resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">female</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516714">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain adenocarcinoma metastasis</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">adenocarcinoma metastasis resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">male</Attribute>
+    </Attributes>
+  </BioSample>
+  <BioSample accession="SAMN16516713">
+    <Attributes>
+      <Attribute attribute_name="source_name" harmonized_name="source_name" display_name="source name">human brain adenocarcinoma metastasis</Attribute>
+      <Attribute attribute_name="cell type" harmonized_name="cell_type" display_name="cell type">endothelial cell enriched sample</Attribute>
+      <Attribute attribute_name="tissue source">adenocarcinoma metastasis resection</Attribute>
+      <Attribute attribute_name="Sex" harmonized_name="sex" display_name="sex">female</Attribute>
+    </Attributes>
+  </BioSample>
+</BioSampleSet>

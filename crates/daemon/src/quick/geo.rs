@@ -6,14 +6,14 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
 use sandhill_proto::{
-    CANCELLED_ERROR, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeoAvailability, GeoProgress, GeoSample,
-    GeoStage, GeoStudy, GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, Known, QuickCard,
-    QuickFactor, geo_groups, hex,
+    CANCELLED_ERROR, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeoAvailability,
+    GeoProgress, GeoSample, GeoStage, GeoStudy, GuidedDownload, GuidedInput, GuidedInputRole,
+    GuidedKind, Known, QuickCard, QuickFactor, geo_group_names, geo_groups, hex,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,10 @@ use super::{guided, record, sources};
 
 const WEB: &str = "https://www.ncbi.nlm.nih.gov";
 const FTP: &str = "https://ftp.ncbi.nlm.nih.gov";
+const EUTILS: &str = "https://eutils.ncbi.nlm.nih.gov";
+const BIOSAMPLE_BATCH: usize = 200;
+const BIOSAMPLE_SPACING: Duration = Duration::from_millis(334);
+static BIOSAMPLE_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 const BUFFER: usize = 64 * 1024;
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const UNREACHABLE: &str = "Sandhill couldn't reach GEO.";
@@ -177,9 +181,11 @@ fn bucket(accession: &str) -> String {
 
 struct Geo {
     metadata: ureq::Agent,
+    biosample: ureq::Agent,
     download: ureq::Agent,
     web: String,
     ftp: String,
+    eutils: String,
 }
 
 impl Geo {
@@ -192,9 +198,11 @@ impl Geo {
             .new_agent();
         Self {
             metadata: sources::http(Duration::from_secs(25)),
+            biosample: sources::http(Duration::from_secs(8)),
             download,
             web: origin("SANDHILL_GEO_WEB", WEB),
             ftp: origin("SANDHILL_GEO_FTP", FTP),
+            eutils: origin("SANDHILL_GEO_EUTILS", EUTILS),
         }
     }
 
@@ -207,6 +215,50 @@ impl Geo {
             .limit(METADATA_LIMIT)
             .read_to_string()
             .map_err(Into::into)
+    }
+
+    fn enrich(
+        &self,
+        samples: &mut [GeoSample],
+        links: &BioSampleLinks,
+        task: Option<&Task>,
+    ) -> Result<()> {
+        let mut ids: Vec<_> = samples
+            .iter()
+            .filter_map(|sample| links.get(&sample.gsm).map(String::as_str))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut xml = Vec::with_capacity(ids.len().div_ceil(BIOSAMPLE_BATCH));
+        for batch in ids.chunks(BIOSAMPLE_BATCH) {
+            let ids = batch.join(",");
+            let url = format!(
+                "{}/entrez/eutils/efetch.fcgi?db=biosample&id={ids}&retmode=xml",
+                self.eutils
+            );
+            // Share NCBI's unauthenticated three requests per second across lookups.
+            let mut last = BIOSAMPLE_REQUEST.lock().unwrap();
+            if let Some(started) = *last {
+                std::thread::sleep(BIOSAMPLE_SPACING.saturating_sub(started.elapsed()));
+            }
+            if let Some(task) = task {
+                task.check()?;
+            }
+            *last = Some(Instant::now());
+            let mut response = self.biosample.get(&url).call()?;
+            drop(last);
+            xml.push(
+                response
+                    .body_mut()
+                    .with_config()
+                    .limit(METADATA_LIMIT)
+                    .read_to_string()?,
+            );
+        }
+        merge_biosamples(samples, links, &xml)
     }
 
     fn describe(&self, accession: &str) -> Result<Description> {
@@ -313,6 +365,7 @@ fn soft_series<'a>(soft: &'a str, accession: &str) -> Result<(GeoStudy, Vec<&'a 
             samples: Vec::new(),
             labels: Vec::new(),
             suggested_group: None,
+            biosample_unavailable: false,
             availability,
         },
         platforms,
@@ -443,7 +496,9 @@ fn unquote(cell: &str) -> &str {
         .unwrap_or(cell)
 }
 
-fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
+type BioSampleLinks = HashMap<String, String>;
+
+fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSampleLinks> {
     let mut fields: Vec<(String, String)> = Vec::new();
     let mut line = String::new();
     while reader.read_line(&mut line)? != 0 {
@@ -454,7 +509,11 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
         if let Some((field, cells)) = row.split_once('\t')
             && (matches!(
                 field,
-                "!Sample_geo_accession" | "!Sample_title" | "!Sample_organism_ch1"
+                "!Sample_geo_accession"
+                    | "!Sample_title"
+                    | "!Sample_organism_ch1"
+                    | "!Sample_source_name_ch1"
+                    | "!Sample_relation"
             ) || field.starts_with("!Sample_characteristics_ch"))
         {
             fields.push((field.to_owned(), cells.to_owned()));
@@ -484,6 +543,10 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
         .split('\t')
         .map(unquote);
     let start = study.samples.len();
+    let mut source_names = row("!Sample_source_name_ch1")
+        .unwrap_or_default()
+        .split('\t')
+        .map(unquote);
     for id in ids.split('\t').map(unquote) {
         ensure!(
             number(id, "GSM").is_some(),
@@ -494,14 +557,20 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
             .filter(|s| !s.is_empty())
             .unwrap_or(id)
             .replace("\"\"", "\"");
+        let mut characteristics = BTreeMap::new();
+        if let Some(source) = source_names.next().map(str::trim).filter(|s| !s.is_empty()) {
+            characteristics.insert(GEO_SOURCE_NAME.into(), source.replace("\"\"", "\""));
+        }
         study.samples.push(GeoSample {
             gsm: id.into(),
             title,
-            characteristics: BTreeMap::new(),
+            characteristics,
         });
     }
+    let mut links = BioSampleLinks::new();
     for (field, cells) in &fields {
-        if !field.starts_with("!Sample_characteristics_ch") {
+        let relations = field == "!Sample_relation";
+        if !relations && !field.starts_with("!Sample_characteristics_ch") {
             continue;
         }
         for (sample, cell) in study.samples[start..]
@@ -510,6 +579,12 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
         {
             let cell = cell.trim();
             if cell.is_empty() {
+                continue;
+            }
+            if relations {
+                if let Some(id) = biosample_accession(cell) {
+                    links.insert(sample.gsm.clone(), id.to_ascii_uppercase());
+                }
                 continue;
             }
             let (label, value) = cell
@@ -531,6 +606,130 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<()> {
                 .or_insert(value);
         }
     }
+    Ok(links)
+}
+
+fn biosample_accession(relation: &str) -> Option<&str> {
+    let id = relation
+        .strip_prefix("BioSample:")?
+        .trim()
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()?;
+    ["SAMN", "SAMEA", "SAMD"]
+        .iter()
+        .any(|prefix| number(id, prefix).is_some())
+        .then_some(id)
+}
+
+fn label_key(label: &str) -> String {
+    label
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '_' | '-'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn merge_biosamples(
+    samples: &mut [GeoSample],
+    links: &BioSampleLinks,
+    xml: &[String],
+) -> Result<()> {
+    let docs = xml
+        .iter()
+        .map(|text| roxmltree::Document::parse(text))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    let mut records = HashMap::new();
+    for doc in &docs {
+        let root = doc.root_element();
+        ensure!(
+            root.has_tag_name("BioSampleSet"),
+            "Expected BioSample records."
+        );
+        for record in root
+            .children()
+            .filter(|node| node.has_tag_name("BioSample"))
+        {
+            if let Some(id) = record.attribute("accession") {
+                records.insert(id, record);
+            }
+        }
+    }
+    // If any batch failed or was incomplete, leave the GEO metadata untouched.
+    ensure!(
+        samples
+            .iter()
+            .filter_map(|sample| links.get(&sample.gsm))
+            .all(|id| records.contains_key(id.as_str())),
+        "BioSample didn't return all linked records."
+    );
+    let mut labels = HashMap::new();
+    for label in samples
+        .iter()
+        .flat_map(|sample| sample.characteristics.keys())
+    {
+        labels
+            .entry(label_key(label))
+            .or_insert_with(|| label.clone());
+    }
+    for sample in samples {
+        let Some(record) = links
+            .get(&sample.gsm)
+            .and_then(|id| records.get(id.as_str()))
+        else {
+            continue;
+        };
+        let Some(attributes) = record
+            .children()
+            .find(|node| node.has_tag_name("Attributes"))
+        else {
+            continue;
+        };
+        for attribute in attributes
+            .children()
+            .filter(|node| node.has_tag_name("Attribute"))
+        {
+            let Some(name) = attribute.attribute("attribute_name").map(str::trim) else {
+                continue;
+            };
+            let harmonized_name = attribute.attribute("harmonized_name");
+            let harmonized_value = attribute.attribute("harmonized_value");
+            let display = attribute.attribute("display_name");
+            let Some(value) = harmonized_value
+                .or_else(|| attribute.text())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                continue;
+            };
+            let mut key = label_key(harmonized_name.unwrap_or(name));
+            if key.is_empty() {
+                continue;
+            }
+            if !labels.contains_key(&key)
+                && let Some(alias) = std::iter::once(name)
+                    .chain(display)
+                    .map(label_key)
+                    .find(|alias| labels.contains_key(alias))
+            {
+                key = alias;
+            }
+            let label = labels.entry(key).or_insert_with(|| {
+                display
+                    .unwrap_or(harmonized_name.unwrap_or(name))
+                    .replace('_', " ")
+            });
+            if let Some(old) = sample.characteristics.get_mut(label) {
+                if (harmonized_name.is_some() || harmonized_value.is_some()) && old != value {
+                    *old = value.to_owned();
+                }
+            } else {
+                sample
+                    .characteristics
+                    .insert(label.clone(), value.to_owned());
+            }
+        }
+    }
     Ok(())
 }
 
@@ -547,14 +746,16 @@ fn labels(study: &GeoStudy) -> Vec<String> {
 }
 
 fn geo_factor(label: &str, chosen: &[Selected<'_>]) -> QuickFactor {
+    let names = geo_group_names(chosen.iter().map(|item| item.sample), label);
     let mut factor = QuickFactor::from_pairs(
         label.to_owned(),
         chosen
             .iter()
             .filter_map(|item| {
+                let value = item.sample.group_value(label)?;
                 Some((
                     item.name.clone(),
-                    item.sample.group_value(label)?.to_owned(),
+                    names.get(value).copied().unwrap_or(value).to_owned(),
                 ))
             })
             .collect(),
@@ -624,13 +825,14 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
         matrices,
         ready,
     } = geo.describe(&id)?;
+    let mut links = BioSampleLinks::new();
     for (url, _) in matrices {
         let response = match geo.metadata.get(url).call() {
             Err(ureq::Error::StatusCode(404)) if ready.is_none() => continue,
             result => result.context(UNREACHABLE)?,
         };
         let reader = BufReader::new(MultiGzDecoder::new(response.into_body().into_reader()));
-        series_matrix(reader, &mut study).context(UNREACHABLE)?;
+        links.extend(series_matrix(reader, &mut study).context(UNREACHABLE)?);
     }
     if let Some(ready) = ready {
         let response = geo
@@ -658,6 +860,10 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
                     .with_context(|| format!("The GEO series matrix is missing sample {gsm}."))
             })
             .collect::<Result<_>>()?;
+        if let Err(err) = geo.enrich(&mut study.samples, &links, None) {
+            tracing::debug!(%err, "BioSample lookup failed");
+            study.biosample_unavailable = true;
+        }
     }
     study.labels = labels(&study);
     study.suggested_group = geo_groups(&study.samples).suggested.map(str::to_owned);
@@ -1049,13 +1255,14 @@ pub(crate) fn create(
     };
     let made = guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
         let mut inputs = Vec::with_capacity(3 + matrices.len());
+        let mut links = BioSampleLinks::new();
         for (url, name) in &matrices {
             let path = data.join(name);
             let sha = keep_gzip(&geo, url, &path, GeoStage::Matrix, task)?;
-            series_matrix(
+            links.extend(series_matrix(
                 BufReader::new(MultiGzDecoder::new(File::open(path)?)),
                 &mut study,
-            )?;
+            )?);
             inputs.push(provenance.downloaded(
                 GuidedInputRole::SeriesMatrix,
                 name,
@@ -1064,6 +1271,11 @@ pub(crate) fn create(
                 sha,
             ));
         }
+        study.samples.retain(|sample| keep.contains(&sample.gsm));
+        if let Err(err) = geo.enrich(&mut study.samples, &links, Some(task)) {
+            tracing::debug!(%err, "BioSample lookup failed");
+        }
+        task.check()?;
         let name = format!("{id}_raw_counts.tsv.gz");
         let path = data.join(&name);
         let part = path.with_extension("gz.part");
@@ -1150,14 +1362,17 @@ pub(crate) fn create(
 mod tests {
     use super::{
         Listing, accession, bucket, control_level, counts_header, filter_counts, geo_factor,
-        labels, safe_name, series_matrix, soft_series,
+        labels, merge_biosamples, safe_name, series_matrix, soft_series,
     };
-    use sandhill_proto::{GEO_TITLE_GROUP, GeoAvailability, GeoSample, geo_groups};
+    use sandhill_proto::{
+        GEO_SOURCE_NAME, GEO_TITLE_GROUP, GeoAvailability, GeoSample, geo_group_names, geo_groups,
+    };
     use std::collections::HashSet;
 
     const READY: &str = include_str!("../../tests/fixtures/geo/GSE159851.html");
     const SOFT: &str = include_str!("../../tests/fixtures/geo/GSE159851.soft");
     const MATRIX: &str = include_str!("../../tests/fixtures/geo/GSE159851.matrix.txt");
+    const BIOSAMPLE: &str = include_str!("../../tests/fixtures/geo/GSE159851.biosample.xml");
     const COUNTS: &str = include_str!("../../tests/fixtures/geo/GSE159851.counts.tsv");
     const NO_COUNTS: &str = include_str!("../../tests/fixtures/geo/GSE2553.html");
     const SUPER: &str = include_str!("../../tests/fixtures/geo/GSE10143.soft");
@@ -1232,7 +1447,7 @@ mod tests {
         study.samples.retain(|sample| ids.contains(&sample.gsm));
         assert_eq!(study.samples.len(), 13);
         let groups = geo_groups(&study.samples);
-        assert_eq!(groups.suggested, Some(GEO_TITLE_GROUP));
+        assert_eq!(groups.suggested, Some(GEO_SOURCE_NAME));
         assert!(groups.choices.contains(&"tissue source"));
         assert!(!groups.choices.contains(&"cell type"));
         assert!(labels(&study).iter().any(|label| label == "cell type"));
@@ -1249,6 +1464,77 @@ mod tests {
             factor.assignments[2],
             ("control_11".into(), "control".into())
         );
+    }
+
+    #[test]
+    fn merges_biosample_labels_and_uses_the_harmonized_values() {
+        let (mut study, _) = soft_series(SOFT, "GSE159851").unwrap();
+        let links = series_matrix(MATRIX.as_bytes(), &mut study).unwrap();
+        assert_eq!(links["GSM4848463"], "SAMN16516697");
+        for sample in &mut study.samples[..2] {
+            sample.characteristics.remove("cell type");
+        }
+        let sample = &mut study.samples[0];
+        *sample.characteristics.get_mut("tissue source").unwrap() = "GEO's description".into();
+        assert_eq!(sample.characteristics["Sex"], "M");
+
+        // An incomplete response must not modify the corresponding GEO labels.
+        let before = study.samples[..2].to_vec();
+        let incomplete =
+            ["<BioSampleSet><BioSample accession=\"SAMN16516697\"/></BioSampleSet>".into()];
+        assert!(merge_biosamples(&mut study.samples[..2], &links, &incomplete).is_err());
+        assert_eq!(study.samples[..2], before);
+
+        merge_biosamples(&mut study.samples[..2], &links, &[BIOSAMPLE.to_owned()]).unwrap();
+        let labels = &study.samples[0].characteristics;
+        assert_eq!(labels["Sex"], "male");
+        assert_eq!(labels["tissue source"], "GEO's description");
+        assert_eq!(labels["cell type"], "endothelial cell enriched sample");
+        assert_eq!(labels[GEO_SOURCE_NAME], "human glioblastoma multiforme");
+        assert_eq!(labels.len(), 4, "{labels:?}");
+    }
+
+    #[test]
+    fn descriptive_names_must_match_the_partition_and_trim_only_complete_words() {
+        let mut samples: Vec<_> = ["A", "A", "A", "B", "B", "B"]
+            .into_iter()
+            .enumerate()
+            .map(|(i, title)| GeoSample {
+                gsm: format!("GSM{}", i + 1),
+                title: format!("{title}_{}", i + 1),
+                characteristics: [
+                    (
+                        GEO_SOURCE_NAME.into(),
+                        if i % 2 == 0 {
+                            "mismatched one"
+                        } else {
+                            "mismatched two"
+                        }
+                        .into(),
+                    ),
+                    (
+                        "condition".into(),
+                        if title == "A" {
+                            "Mouse treated brain tissue"
+                        } else {
+                            "mouse untreated brain tissue"
+                        }
+                        .into(),
+                    ),
+                ]
+                .into(),
+            })
+            .collect();
+        assert_eq!(geo_groups(&samples).suggested, Some("condition"));
+        let names = geo_group_names(&samples, "condition");
+        assert_eq!(names["Mouse treated brain tissue"], "treated");
+        assert_eq!(names["mouse untreated brain tissue"], "untreated");
+
+        samples[0]
+            .characteristics
+            .insert("condition".into(), "mouse".into());
+        assert_eq!(geo_groups(&samples).suggested, Some(GEO_TITLE_GROUP));
+        assert!(geo_group_names(&samples, "condition").is_empty());
     }
 
     #[test]
