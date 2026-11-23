@@ -745,19 +745,14 @@ impl AppWindow {
         let shell = cx.weak_entity();
         let rt = self.rt.clone();
         let project = (!path.is_empty()).then(|| path.clone());
-        // Guided analyses and explored tables both carry a local card and
-        // open with a Guide tab.
-        let has_guide = host == sandhill_link::LOCAL
-            && std::path::Path::new(&path)
-                .join(".sandhill/quick.json")
-                .is_file();
+        let record = project
+            .as_deref()
+            .filter(|_| host == sandhill_link::LOCAL)
+            .and_then(crate::quick::GuideRecord::on_disk);
         let workbench = cx.new(|cx| {
             let mut wb = Workbench::new(rt, target, project, shell, window, cx);
-            if has_guide {
-                wb.quick = Some(crate::quick::Quick::default());
-            }
             if !path.is_empty() {
-                wb.open_panes(&host, &path);
+                wb.open_panes(&host, &path, record);
             }
             wb
         });

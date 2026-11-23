@@ -6,6 +6,7 @@
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
+use crate::quick::{GuideRecord, Quick};
 use crate::shell::pane_sizes::Vertical;
 use crate::workbench::{BottomTab, ConsoleTab, EditorTab, TopTab, Workbench};
 
@@ -131,12 +132,22 @@ impl Workbench {
         self.maximized_panel = None;
     }
 
-    /// The panes a project opens with: as remembered on this Mac, else the
-    /// guided layout for a guided project (its AI pane waiting for a
-    /// signed-in helper), else the usual ones.
-    pub(crate) fn open_panes(&mut self, host: &str, path: &str) {
+    /// Opens the project's saved or default panes. Recheck the Guide when
+    /// the daemon opens the folder: a record can be found after the tab
+    /// already had its initial layout.
+    pub(crate) fn open_panes(&mut self, host: &str, path: &str, record: Option<GuideRecord>) {
+        let had_guide = self.quick.is_some();
+        if let Some(record) = record {
+            self.quick.get_or_insert_with(Quick::default).record = record;
+        } else {
+            self.quick = None;
+            self.guide_selected = false;
+        }
+        let guided = record.is_some();
+        if self.panes_saved.is_some() && had_guide == guided {
+            return;
+        }
         let saved = crate::prefs::project_panes(host, path);
-        let guided = self.quick.is_some();
         let mut panes = saved.unwrap_or_else(|| Panes::first(guided));
         self.agents_follow_ready = guided && saved.is_none();
         if self.agents_follow_ready {

@@ -856,6 +856,70 @@ mod tests {
         });
     }
 
+    #[gpui_kit::test]
+    fn a_guide_found_after_the_first_layout_uses_the_guided_defaults(cx: &mut TestAppContext) {
+        use crate::quick::GuideRecord;
+        use crate::shell::pane_sizes::Vertical;
+        use crate::workbench::{BottomTab, TopTab};
+        use sandhill_proto::GUIDED_RECORD;
+
+        let records = [
+            (".sandhill/quick.json", GuideRecord::Table),
+            (GUIDED_RECORD, GuideRecord::Analysis),
+        ];
+        let folders = records.map(|_| crate::daemon::test_common::tempdir().unwrap());
+        let tabs = folders
+            .iter()
+            .map(|folder| Place {
+                host: sandhill_link::LOCAL.into(),
+                path: folder.path().to_str().unwrap().to_owned(),
+            })
+            .collect();
+        let shell = open_main(
+            Places {
+                tabs,
+                current: None,
+            },
+            cx,
+        );
+        let tabs = cx.read(|cx| {
+            shell
+                .read(cx)
+                .tabs
+                .iter()
+                .map(|tab| (tab.wanted.clone(), tab.workbench.clone()))
+                .collect::<Vec<_>>()
+        });
+        for ((path, wb), (file, expected)) in tabs.into_iter().zip(records) {
+            cx.read(|cx| {
+                let wb = wb.read(cx);
+                assert!(wb.quick.is_none() && !wb.guided && wb.show_files);
+            });
+            std::fs::create_dir(std::path::Path::new(&path).join(GuideRecord::directory()))
+                .unwrap();
+            std::fs::write(std::path::Path::new(&path).join(file), "{}").unwrap();
+            cx.update(|cx| {
+                wb.update(cx, |wb, cx| {
+                    wb.open_panes(sandhill_link::LOCAL, &path, GuideRecord::on_disk(&path));
+                    let quick = wb.quick.as_ref().unwrap();
+                    assert_eq!(quick.record, expected);
+                    assert!(quick.analysis.is_none() && !quick.card_read);
+                    assert!(wb.guided && wb.guide_active());
+                    assert!(!wb.show_files);
+                    assert_eq!(
+                        (wb.top_tab, wb.bottom_tab),
+                        (TopTab::Variables, BottomTab::Plots)
+                    );
+                    assert_eq!(wb.middle_vertical, Vertical::Top);
+
+                    wb.use_guided_layout(false, cx);
+                    wb.open_panes(sandhill_link::LOCAL, &path, GuideRecord::on_disk(&path));
+                    assert!(!wb.guided && wb.show_files && wb.guide_active());
+                });
+            });
+        }
+    }
+
     #[test]
     fn default_and_dismiss_keys_never_stop_background_services() {
         assert_eq!(key_answer("enter"), Some(Answer::Keep));

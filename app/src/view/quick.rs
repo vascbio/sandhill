@@ -81,6 +81,18 @@ impl Workbench {
         };
         let body = match &q.analysis {
             Some(analysis) => self.render_guided(q, analysis, window, &p, cx),
+            None if q.record == quick::GuideRecord::Analysis => {
+                let error = if q.card_read {
+                    q.error.as_deref()
+                } else {
+                    None
+                };
+                div()
+                    .px(px(look::PANE_PAD_X))
+                    .py(px(look::PANE_PAD_Y))
+                    .text_color(if error.is_some() { p.err } else { p.muted })
+                    .child(error.unwrap_or("Reading the analysis…").to_string())
+            }
             None => self.render_explored_guide(q, guide_narrow(self.editor_width(window)), &p, cx),
         };
         pane(&p)
@@ -109,6 +121,8 @@ impl Workbench {
                     })
                     .collect::<Vec<_>>(),
             )
+        } else if q.record == quick::GuideRecord::Analysis {
+            ("Guide".into(), Vec::new())
         } else {
             let mut seen = std::collections::HashSet::new();
             let files: Vec<_> = q

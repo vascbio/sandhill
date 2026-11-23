@@ -11,7 +11,7 @@ use sandhill_proto::{
     QuickCutoffs, QuickDifferentialTable, QuickFactor, QuickFrom, QuickPlot, QuickPlotBatch,
     QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues,
 };
-use sandhill_proto::{GuidedAnalysis, GuidedInputRole};
+use sandhill_proto::{GUIDED_RECORD, GuidedAnalysis, GuidedInputRole};
 use sandhill_proto::{
     QuickArchiveCounts, QuickArchiveOpened, QuickArchiveSelection, quick_archive_stem,
     quick_table_stem,
@@ -28,6 +28,44 @@ mod links;
 pub(crate) mod pathways;
 pub(crate) mod samples;
 pub(crate) mod single_cell;
+
+/// The project file that gives it a Guide, before its contents are read.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum GuideRecord {
+    #[default]
+    Table,
+    Analysis,
+}
+
+impl GuideRecord {
+    pub(crate) fn directory() -> &'static str {
+        GUIDED_RECORD.rsplit_once('/').unwrap().0
+    }
+
+    fn detect(has_file: impl Fn(&str) -> bool) -> Option<Self> {
+        let analysis = GUIDED_RECORD.rsplit_once('/').unwrap().1;
+        if has_file(analysis) {
+            Some(Self::Analysis)
+        } else if has_file("quick.json") {
+            Some(Self::Table)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn on_disk(project: &str) -> Option<Self> {
+        let directory = std::path::Path::new(project).join(Self::directory());
+        Self::detect(|name| directory.join(name).is_file())
+    }
+
+    pub(crate) fn listed(entries: &[DirEntry]) -> Option<Self> {
+        Self::detect(|name| {
+            entries
+                .iter()
+                .any(|entry| entry.name == name && entry.kind == EntryKind::File)
+        })
+    }
+}
 
 /// A fact on the card that can be opened to change it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +147,7 @@ pub(crate) struct Keeping {
 
 #[derive(Default)]
 pub(crate) struct Quick {
+    pub record: GuideRecord,
     pub card: QuickCard,
     /// The card has been read from the session folder.
     pub card_read: bool,
@@ -888,12 +927,15 @@ impl Workbench {
                 }
             }
         }
-        let guided = self.host() != sandhill_link::LOCAL || guided::has_record(&project);
-        let analysis = guided.then(|| {
-            daemon.call::<GuidedAnalysis>(Call::GuidedRead {
-                project: project.clone(),
-            })
-        });
+        let analysis = self
+            .quick
+            .as_ref()
+            .filter(|q| q.record == GuideRecord::Analysis)
+            .map(|_| {
+                daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+                    project: project.clone(),
+                })
+            });
         let read = daemon.call::<QuickCard>(Call::QuickCard {
             project: project.clone(),
         });
@@ -944,6 +986,13 @@ impl Workbench {
     /// The R session became ready (or another one did): the tables are read
     /// into it.
     pub(crate) fn quick_session_changed(&mut self, cx: &mut Context<Self>) {
+        if self
+            .quick
+            .as_ref()
+            .is_some_and(|q| q.record == GuideRecord::Analysis && q.analysis.is_none())
+        {
+            return;
+        }
         let Session::Ready(session) = self.loose.clone() else {
             if let (Some(quick), Session::Failed(err)) = (&mut self.quick, &self.loose) {
                 quick.busy = None;

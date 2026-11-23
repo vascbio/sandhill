@@ -1149,9 +1149,10 @@ impl Workbench {
                 save.await;
             }
             let opened = opened.await;
-            let (setup, kernels, remote_guide) = if let Ok(project) = &opened
+            let (setup, kernels, record) = if let Ok(project) = &opened
                 && project.exists
             {
+                use crate::quick::GuideRecord;
                 let setup = daemon.call::<sandhill_proto::ProjectSetup>(Call::GetProjectSettings {
                     path: project.path.clone(),
                 });
@@ -1159,9 +1160,7 @@ impl Workbench {
                     path: project.path.clone(),
                 });
                 // The app cannot look for the Guide's record on a server's disk.
-                let (records_dir, record) = sandhill_proto::GUIDED_RECORD
-                    .rsplit_once('/')
-                    .expect("the analysis record is in a project subfolder");
+                let records_dir = GuideRecord::directory();
                 let guide = remote.then(|| {
                     daemon.call::<Vec<DirEntry>>(Call::ListDir {
                         path: crate::panes::files::join_path(&project.path, records_dir),
@@ -1169,18 +1168,19 @@ impl Workbench {
                         marks: false,
                     })
                 });
-                let remote_guide = if let Some(guide) = guide {
-                    guide.await.is_ok_and(|entries| {
-                        entries.iter().any(|entry| {
-                            entry.name == record && entry.kind == sandhill_proto::EntryKind::File
-                        })
-                    })
+                let setup = setup.await.ok();
+                let kernels = kernels.await.ok();
+                let record = if let Some(guide) = guide {
+                    guide
+                        .await
+                        .ok()
+                        .and_then(|entries| GuideRecord::listed(&entries))
                 } else {
-                    false
+                    GuideRecord::on_disk(&project.path)
                 };
-                (setup.await.ok(), kernels.await.ok(), remote_guide)
+                (setup, kernels, record)
             } else {
-                (None, None, false)
+                (None, None, None)
             };
             this.update_in(cx, |this, window, cx| {
                 if this.generation != generation || this.project != previous || this.any_dirty() {
@@ -1195,10 +1195,7 @@ impl Workbench {
                             && this.last_project.as_deref() == Some(&project.path);
                         this.close_project(cx);
                         this.last_project = Some(project.path.clone());
-                        if remote && (remote_guide || this.quick.is_some()) {
-                            this.quick = remote_guide.then(crate::quick::Quick::default);
-                            this.open_panes(&this.host(), &project.path);
-                        }
+                        this.open_panes(&this.host(), &project.path, record);
                         this.project = Some(project.path);
                         this.project_state = project.state;
                         this.trust =

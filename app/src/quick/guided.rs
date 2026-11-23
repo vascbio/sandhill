@@ -8,21 +8,16 @@
 
 use gpui_kit::*;
 use sandhill_proto::{
-    Call, GEO_SYMBOL_COLUMN, GUIDED_RECORD, GuidedAnalysis, GuidedCheck, GuidedInputRole,
-    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known,
-    QuickCardTable, QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest,
-    QuickResult, QuickTableKind, QuickValues,
+    Call, GEO_SYMBOL_COLUMN, GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedOutcome,
+    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCardTable,
+    QuickComparison, QuickCutoffs, QuickFactor, QuickPlot, QuickRequest, QuickResult,
+    QuickTableKind, QuickValues,
 };
 
 use super::links;
 use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
 use super::{add_differential_table, factors, merge, replay_symbols_request, settings, usable};
 use crate::workbench::Workbench;
-
-/// Whether the project on this Mac carries a guided analysis.
-pub(crate) fn has_record(project: &str) -> bool {
-    std::path::Path::new(project).join(GUIDED_RECORD).is_file()
-}
 
 /// The downloaded GEO counts and, when available, their annotation.
 pub(super) fn geo_counts(analysis: &GuidedAnalysis) -> Option<(&str, Option<&str>)> {
