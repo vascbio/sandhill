@@ -169,6 +169,9 @@ differs, this wins.
   Guided Layout and Full Layout, which opens or collapses panes and never
   changes widths; a guided project keeps its Guide tab in both. Close
   Guide and Show Guide in the project's menu hide and bring back the tab.
+  Only that menu's choice to hide the Guide is remembered. Older saved
+  settings that say it was closed are ignored, since Close Tab and the
+  Guide's × could close it too (2026-11-23).
   Which layout, the open panes and the column widths are this Mac's, per
   project. Ordinary projects have no Guide tab. Start an Analysis asks
   "What do you have?" (data from my own experiment, a table someone gave
