@@ -174,10 +174,18 @@ differs, this wins.
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
   FASTQ). A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; bulk RNA-seq only for now) is looked up
-  by its GSE number and set up only from GEO's own ready counts (NCBI-
-  generated, which NCBI makes for human studies; gene symbols from GEO's
-  annotation, else org.Hs.eg.db or org.Mm.eg.db); a study without them is named as such with
-  its GEO page, never guessed from the authors' files. The user ticks the
+  by its GSE number and set up from GEO's own ready counts when it has them
+  (NCBI-generated, which NCBI makes for human studies; gene symbols from
+  GEO's annotation, else org.Hs.eg.db or org.Mm.eg.db), else from the
+  authors' own count files (Juanjose, 2026-11-23,
+  `docs/design/geo-author-counts-plan.md`; "Use the authors' file instead"
+  also offered): whole-study tables or one file per sample (featureCounts,
+  HTSeq, RSEM, Salmon, kallisto), estimated counts rounded and said so,
+  FPKM, TPM, CPM and log values refused with the reason; columns that don't
+  each match one sample exactly are matched by the user in a table filled
+  with confirmed-only guesses (an AI helper may suggest, accepted with a
+  click). A study with neither is named as such with
+  its GEO page. The user ticks the
   samples to keep (all at first) and picks the label that holds the groups
   (Juanjose, 2026-11-22: the sample titles without their number are a choice
   too; sex, age and IDs are never suggested; a control-like level is the
