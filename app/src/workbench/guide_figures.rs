@@ -59,8 +59,8 @@ fn thumbnail(bytes: Vec<u8>, mtime_ms: Option<i64>) -> Option<Thumbnail> {
         return None;
     }
     let image = DynamicImage::from_decoder(decoder).ok()?.thumbnail(
-        (look::GUIDE_FIGURE_WIDTH * 2.) as u32,
-        (look::GUIDE_FIGURE_HEIGHT * 2.) as u32,
+        (look::GUIDE_FIGURE_MAX_WIDTH * 2.) as u32,
+        (look::GUIDE_FIGURE_MAX_WIDTH * 2. / look::GUIDE_FIGURE_RATIO) as u32,
     );
     let mut frame = Frame::new(image.into_rgba8());
     for pixel in frame.buffer_mut().as_chunks_mut::<4>().0 {
@@ -125,7 +125,11 @@ impl Workbench {
         .detach();
     }
 
-    pub(crate) fn guide_figure_image(&self, step: GuidedStepId, file: &str) -> Option<Arc<RenderImage>> {
+    pub(crate) fn guide_figure_image(
+        &self,
+        step: GuidedStepId,
+        file: &str,
+    ) -> Option<Arc<RenderImage>> {
         let steps = self.guide_figures.steps.borrow();
         let entries = steps.get(&step)?.borrow();
         Some(entries.get(file)?.as_ref()?.image.clone())
@@ -142,7 +146,9 @@ impl Workbench {
         ) else {
             return;
         };
-        let Some(step) = step(analysis, id) else { return };
+        let Some(step) = step(analysis, id) else {
+            return;
+        };
         let previews = &self.previews;
         self.guide_figures.stale_previews.extend(
             step.figures

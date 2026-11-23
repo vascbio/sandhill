@@ -229,6 +229,17 @@ pub(super) fn number_tile(label: &'static str, value: u64, color: Hsla, p: &Pale
         .child(label)
 }
 
+fn guide_plot_grid() -> Div {
+    div()
+        .grid()
+        .grid_cols(2)
+        .items_start()
+        .w_full()
+        .min_w_0()
+        .max_w(px(2. * look::GUIDE_FIGURE_MAX_WIDTH + look::GAP_6))
+        .gap(px(look::GAP_6))
+}
+
 pub(super) fn result_table(label: impl Into<SharedString>, button: Button) -> Div {
     h_flex()
         .flex_wrap()
@@ -822,11 +833,8 @@ impl Workbench {
             Button::new(format!("guide-figure-{file}"))
                 .small()
                 .ghost()
-                .w(px(look::GUIDE_FIGURE_WIDTH))
-                .max_w_full()
-                .h(px(look::GUIDE_FIGURE_HEIGHT
-                    + look::control_row()
-                    + 3. * look::GAP_4))
+                .w_full()
+                .h_auto()
                 .p(px(look::GAP_4))
                 .border_1()
                 .border_color(p.line)
@@ -835,14 +843,23 @@ impl Workbench {
                 .child(
                     v_flex()
                         .w_full()
+                        .min_w_0()
                         .gap(px(look::GAP_4))
                         .child(
-                            img(image)
+                            div()
+                                .relative()
                                 .w_full()
-                                .h(px(look::GUIDE_FIGURE_HEIGHT))
-                                .object_fit(ObjectFit::Contain),
+                                .aspect_ratio(look::GUIDE_FIGURE_RATIO)
+                                .child(
+                                    img(image)
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .size_full()
+                                        .object_fit(ObjectFit::Contain),
+                                ),
                         )
-                        .child(div().text_center().text_ellipsis().child(label)),
+                        .child(div().truncate().text_center().child(label)),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.open_saved_guide_figure(step, file.clone(), cx)
@@ -861,16 +878,17 @@ impl Workbench {
             return None;
         }
         let mut missing = step.figures.is_empty();
-        let gallery =
-            h_flex()
-                .flex_wrap()
+        let gallery = guide_plot_grid().children(step.figures.iter().filter_map(|figure| {
+            let card = self.guide_thumbnail(step.id, figure, p, cx);
+            missing |= card.is_none();
+            card
+        }));
+        Some(
+            v_flex()
                 .gap(px(look::GAP_6))
-                .children(step.figures.iter().filter_map(|figure| {
-                    let card = self.guide_thumbnail(step.id, figure, p, cx);
-                    missing |= card.is_none();
-                    card
-                }));
-        Some(gallery.children(missing.then(|| self.guide_plot_history_button(cx))))
+                .when(!step.figures.is_empty(), |body| body.child(gallery))
+                .children(missing.then(|| h_flex().child(self.guide_plot_history_button(cx)))),
+        )
     }
 
     fn guided_input_problems(
@@ -1239,6 +1257,7 @@ impl Workbench {
                 if editor - rail - 2. * look::PANE_PAD_X >= look::GUIDE_RESULT_SPLIT {
                     header.child(
                         h_flex()
+                            .w_full()
                             .items_start()
                             .gap(px(look::GAP_12))
                             .child(body.flex_1().min_w_0())

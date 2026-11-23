@@ -263,6 +263,11 @@ const TERM_TABLES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The grid sizes thumbnails; redraw buttons still keep their natural width.
+fn plot_cell(thumbnail: Option<Button>, draw: impl FnOnce() -> Button) -> Div {
+    h_flex().min_w_0().child(thumbnail.unwrap_or_else(draw))
+}
+
 impl Workbench {
     fn guided_plot_thumbnail(
         &self,
@@ -286,7 +291,7 @@ impl Workbench {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Div {
-        h_flex().flex_wrap().gap(px(look::GAP_6)).children(
+        guide_plot_grid().children(
             step.requests
                 .iter()
                 .enumerate()
@@ -295,10 +300,8 @@ impl Workbench {
                         return None;
                     };
                     let plot = *plot;
-                    if let Some(thumb) = self.guided_plot_thumbnail(step, plot, table, p, cx) {
-                        return Some(thumb);
-                    }
-                    Some(
+                    let thumbnail = self.guided_plot_thumbnail(step, plot, table, p, cx);
+                    Some(plot_cell(thumbnail, || {
                         Button::new(("guided-qc-plot", ix))
                             .small()
                             .label(quick::plot_label(plot))
@@ -306,8 +309,8 @@ impl Workbench {
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.guided_draw_quality_plot(plot, cx);
                                 this.guide_show_plots(cx);
-                            })),
-                    )
+                            }))
+                    }))
                 }),
         )
     }
@@ -356,13 +359,10 @@ impl Workbench {
                     )
             };
             let plot_card = |plot, label| {
-                self.guided_plot_thumbnail(step, plot, &table_name, p, cx)
-                    .unwrap_or_else(|| plot_button(plot, label))
+                let thumbnail = self.guided_plot_thumbnail(step, plot, &table_name, p, cx);
+                plot_cell(thumbnail, || plot_button(plot, label))
             };
-            let mut plots = h_flex()
-                .flex_wrap()
-                .gap(px(look::GAP_6))
-                .child(plot_card(QuickPlot::Volcano, "Volcano"));
+            let mut plots = guide_plot_grid().child(plot_card(QuickPlot::Volcano, "Volcano"));
             if table.mean.as_ref().and_then(Known::usable).is_some() {
                 plots = plots.child(plot_card(QuickPlot::Ma, "MA plot"));
             }
@@ -466,20 +466,21 @@ impl Workbench {
                         let plots = pathway_choices::result_plots(settings.choices.method)
                             .iter()
                             .map(|&plot| {
-                                self.guided_plot_thumbnail(step, plot, &settings.object, p, cx)
-                                    .unwrap_or_else(|| {
-                                        let settings = settings.clone();
-                                        Button::new(format!("pathways-plot-{ix}-{plot:?}"))
-                                            .small()
-                                            .label(pathway_choices::plot_button(plot))
-                                            .disabled(busy)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.quick_draw_enrichment(plot, &settings, cx);
-                                                this.guide_show_plots(cx);
-                                            }))
-                                    })
+                                let thumbnail =
+                                    self.guided_plot_thumbnail(step, plot, &settings.object, p, cx);
+                                plot_cell(thumbnail, || {
+                                    let settings = settings.clone();
+                                    Button::new(format!("pathways-plot-{ix}-{plot:?}"))
+                                        .small()
+                                        .label(pathway_choices::plot_button(plot))
+                                        .disabled(busy)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.quick_draw_enrichment(plot, &settings, cx);
+                                            this.guide_show_plots(cx);
+                                        }))
+                                })
                             });
-                        d.child(h_flex().flex_wrap().gap(px(look::GAP_6)).children(plots))
+                        d.child(guide_plot_grid().children(plots))
                     })
                     .children(tables),
             );

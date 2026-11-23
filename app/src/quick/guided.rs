@@ -145,21 +145,17 @@ pub(crate) fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: 
                     .filter_map(directional)
                     .fold((0, 0), |(total, n), row| (total + row.total, n + 1))
             };
-            if comparisons == 1 {
+            if comparisons > 0 {
                 let result = if step.id == GuidedStepId::Pathways {
                     labels(total, "term found", "terms found")
                 } else {
-                    labels(total, "gene changed", "genes changed")
+                    labels(total, "changed gene", "changed genes")
                 };
-                return result;
-            }
-            if comparisons > 1 {
-                let label = if step.id == GuidedStepId::Pathways {
-                    "term hits"
+                return if comparisons == 1 {
+                    result
                 } else {
-                    "gene hits"
+                    format!("{} comparisons · {result}", count(comparisons))
                 };
-                return format!("{} {label} · {comparisons} comparisons", count(total));
             }
         }
         GuidedStepId::Report => return "Report written".into(),
@@ -438,7 +434,8 @@ pub(crate) fn recut(analysis: &mut GuidedAnalysis, cutoffs: QuickCutoffs) -> Vec
 /// A step's `plot` requests become `requests`: drawn again, they replace
 /// the ones recorded rather than add to them.
 fn put_plots(step: &mut GuidedStep, requests: Vec<QuickRequest>) {
-    step.requests.retain(|r| !matches!(r, QuickRequest::Plot { .. }));
+    step.requests
+        .retain(|r| !matches!(r, QuickRequest::Plot { .. }));
     step.requests.extend(requests);
 }
 
@@ -730,7 +727,13 @@ impl Workbench {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
         };
         requests.push(request);
-        self.guided_run(None, "Drawing the plot...", requests, |_, _, _, _, _| {}, cx);
+        self.guided_run(
+            None,
+            "Drawing the plot...",
+            requests,
+            |_, _, _, _, _| {},
+            cx,
+        );
     }
 
     /// Gene symbols added to or taken from the count table: the steps that
@@ -831,7 +834,10 @@ impl Workbench {
                 let checks: Vec<GuidedCheck> =
                     serde_json::from_value(quality.facts["checks"].clone()).unwrap_or_default();
                 let warning = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
-                let figures = results.into_iter().flat_map(|result| result.figures).collect();
+                let figures = results
+                    .into_iter()
+                    .flat_map(|result| result.figures)
+                    .collect();
                 this.guided_update(
                     |analysis| {
                         if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
@@ -1000,12 +1006,15 @@ impl Workbench {
                 if plot == QuickPlot::Ma && settings.mean.is_none() {
                     continue;
                 }
-                plots.push((QuickRequest::Plot {
-                    plot,
-                    settings: Box::new(settings.clone()),
-                    table: table.clone(),
-                    output: None,
-                }, label.clone()));
+                plots.push((
+                    QuickRequest::Plot {
+                        plot,
+                        settings: Box::new(settings.clone()),
+                        table: table.clone(),
+                        output: None,
+                    },
+                    label.clone(),
+                ));
             }
         }
         plots
@@ -1191,9 +1200,11 @@ impl Workbench {
                     }
                     this.quick_keep_gmt(&result);
                     if found_any(&result) {
-                        plots.extend(result_plots(settings.choices.method).iter().map(|&plot| {
-                            (plot_request(plot, settings), label.clone())
-                        }));
+                        plots.extend(
+                            result_plots(settings.choices.method)
+                                .iter()
+                                .map(|&plot| (plot_request(plot, settings), label.clone())),
+                        );
                     }
                     facts.push(
                         serde_json::json!({"table": settings.object, "counts": result.facts}),
@@ -1374,11 +1385,19 @@ mod tests {
         changed.facts = serde_json::json!({"comparisons":[{"counts":{"up":610,"down":624}}]});
         assert_eq!(
             step_summary(&changed, None, "compare"),
-            "1,234 genes changed"
+            "1,234 changed genes"
         );
         changed.facts =
             serde_json::json!({"comparisons":[{"counts":{"up":6,"down":4,"omnibus_changed":12}}]});
-        assert_eq!(step_summary(&changed, None, "compare"), "12 genes changed");
+        assert_eq!(step_summary(&changed, None, "compare"), "12 changed genes");
+        changed.facts = serde_json::json!({"comparisons": [
+            {"counts": {"up": 688, "down": 194}},
+            {"counts": {"up": 1487, "down": 375}},
+        ]});
+        assert_eq!(
+            step_summary(&changed, None, "compare"),
+            "2 comparisons · 2,744 changed genes"
+        );
     }
     fn counts(values: QuickValues) -> QuickCardTable {
         let samples = ["c1", "c2", "c3", "t1", "t2", "t3"]

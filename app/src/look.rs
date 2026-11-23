@@ -164,8 +164,9 @@ mod consistency_tokens {
     pub const GUIDE_RAIL: f32 = 232.;
     pub const GUIDE_FACTS: f32 = 320.;
     pub const GUIDE_TILE: f32 = 88.;
-    pub const GUIDE_FIGURE_WIDTH: f32 = 133.;
-    pub const GUIDE_FIGURE_HEIGHT: f32 = 67.;
+    pub const GUIDE_FIGURE_MAX_WIDTH: f32 = 280.;
+    /// Room given to a preview; the complete plot fits inside without stretching.
+    pub const GUIDE_FIGURE_RATIO: f32 = 4. / 3.;
     pub const GUIDE_NUMBER_FIELD: f32 = 72.;
     pub const GUIDE_FORM_FIELD: f32 = 240.;
     pub const GUIDE_PROSE: f32 = 480.;
