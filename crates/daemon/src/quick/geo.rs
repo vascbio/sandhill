@@ -32,6 +32,9 @@ const BIOSAMPLE_BATCH: usize = 200;
 const BIOSAMPLE_SPACING: Duration = Duration::from_millis(334);
 static BIOSAMPLE_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
 const DOWNLOAD_BACKOFF: Duration = Duration::from_millis(500);
+/// NCBI sometimes refuses a burst of requests for a few seconds (403 or 429);
+/// a look-up waits and asks again before giving up (2026-11-23).
+const LOOKUP_BACKOFF: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(3)];
 const BUFFER: usize = 64 * 1024;
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const UNREACHABLE: &str = "Sandhill couldn't reach GEO.";
@@ -235,9 +238,7 @@ impl Geo {
     }
 
     fn page(&self, url: &str) -> Result<String> {
-        self.metadata
-            .get(url)
-            .call()?
+        get_retrying(&self.metadata, url)?
             .body_mut()
             .with_config()
             .limit(METADATA_LIMIT)
@@ -294,7 +295,7 @@ impl Geo {
             "{}/geo/query/acc.cgi?acc={accession}&targ=self&form=text&view=quick",
             self.web
         );
-        let soft = self.page(&page).context(UNREACHABLE)?;
+        let soft = self.page(&page).map_err(not_reached)?;
         let (mut study, platforms) = soft_series(&soft, accession)?;
         let bucket = bucket(accession);
         let matrix_dir = format!("{}/geo/series/{bucket}/{accession}/matrix", self.ftp);
@@ -309,7 +310,7 @@ impl Geo {
         }
         let page = self
             .page(&format!("{}/geo/download/?acc={accession}", self.web))
-            .context(UNREACHABLE)?;
+            .map_err(not_reached)?;
         let listing = Listing::parse(&page, accession).context(UNREACHABLE)?;
         let ready = listing.ready.map(|files| {
             study.availability = GeoAvailability::Ready {
@@ -890,9 +891,17 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
     } = geo.describe(&id)?;
     let mut meta = MatrixMeta::default();
     for (url, _) in matrices {
-        let response = match geo.metadata.get(url).call() {
-            Err(ureq::Error::StatusCode(404)) if ready.is_none() => continue,
-            result => result.context(UNREACHABLE)?,
+        let response = match get_retrying(&geo.metadata, &url) {
+            Err(err)
+                if ready.is_none()
+                    && matches!(
+                        err.downcast_ref::<ureq::Error>(),
+                        Some(ureq::Error::StatusCode(404))
+                    ) =>
+            {
+                continue;
+            }
+            result => result.map_err(not_reached)?,
         };
         let reader = BufReader::new(MultiGzDecoder::new(response.into_body().into_reader()));
         meta.extend(series_matrix(reader, &mut study).context(UNREACHABLE)?);
@@ -904,11 +913,7 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
         study.author_samples = study.samples.clone();
     }
     if let Some(ready) = ready {
-        let response = geo
-            .metadata
-            .get(&ready.counts)
-            .call()
-            .context(UNREACHABLE)?;
+        let response = get_retrying(&geo.metadata, &ready.counts).map_err(not_reached)?;
         let ids = counts_header(&mut BufReader::new(MultiGzDecoder::new(
             response.into_body().into_reader(),
         )))
@@ -954,6 +959,38 @@ fn connection_reset(err: &anyhow::Error) -> bool {
         _ => err.downcast_ref::<io::Error>(),
     };
     io_err.is_some_and(|err| err.kind() == io::ErrorKind::ConnectionReset)
+}
+
+/// A GET that asks again after NCBI's brief refusals (403, 429, 5xx) and
+/// dropped connections, waiting a little longer each time.
+fn get_retrying(agent: &ureq::Agent, url: &str) -> Result<ureq::http::Response<ureq::Body>> {
+    let mut waits = LOOKUP_BACKOFF.iter();
+    loop {
+        let err: anyhow::Error = match agent.get(url).call() {
+            Ok(response) => return Ok(response),
+            Err(err) => err.into(),
+        };
+        let passing = connection_reset(&err)
+            || matches!(
+                err.downcast_ref::<ureq::Error>(),
+                Some(ureq::Error::StatusCode(403 | 429 | 500..=599))
+            );
+        match waits.next() {
+            Some(wait) if passing => std::thread::sleep(*wait),
+            _ => return Err(err),
+        }
+    }
+}
+
+/// "Sandhill couldn't reach GEO", saying what the server answered rather
+/// than chaining the HTTP library's own wording onto it.
+fn not_reached(err: anyhow::Error) -> anyhow::Error {
+    match err.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::StatusCode(status)) => anyhow::anyhow!(
+            "Sandhill couldn't reach GEO (the server answered {status}). Try again in a minute."
+        ),
+        _ => err.context(UNREACHABLE),
+    }
 }
 
 struct Download<'a> {
