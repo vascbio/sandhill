@@ -30,6 +30,7 @@ pub(super) struct GeoSetup {
     widths: Vec<f32>,
     width_size: f32,
     sample_scroll: ScrollHandle,
+    sample_scroll_x: ScrollHandle,
     job: Option<Job>,
     cancelled: bool,
     _subscriptions: [Subscription; 2],
@@ -78,6 +79,7 @@ impl GeoSetup {
             widths: Vec::new(),
             width_size: 0.,
             sample_scroll: ScrollHandle::new(),
+            sample_scroll_x: ScrollHandle::new(),
             job: None,
             cancelled: false,
             _subscriptions: subscriptions,
@@ -477,6 +479,7 @@ impl AppWindow {
                     geo.group_automatic = true;
                     geo.widths.clear();
                     geo.sample_scroll.set_offset(Point::default());
+                    geo.sample_scroll_x.set_offset(Point::default());
                     let name = study_name(study);
                     geo.name
                         .update(cx, |input, cx| input.set_value(name, window, cx));
@@ -659,18 +662,18 @@ impl AppWindow {
                         }),
                 )
         }));
-        div().child(
-            div()
-                .id("geo-samples-table")
-                .w(px(width + 2.))
-                .max_w_full()
-                .overflow_x_scroll()
-                .rounded(px(look::CONTROL_RADIUS))
-                .border_1()
-                .border_color(p.line)
-                .text_size(px(look::small()))
-                .child(v_flex().w(px(width)).child(header).child(body)),
-        )
+        div()
+            .flex_none()
+            .w_full()
+            .max_w(px(width + 2.))
+            .rounded(px(look::CONTROL_RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .text_size(px(look::small()))
+            .child(
+                look::inner_scroll_x(div().id("geo-samples-table").w_full(), &geo.sample_scroll_x)
+                    .child(v_flex().w(px(width)).child(header).child(body)),
+            )
     }
 
     fn geo_to_place(&mut self, cx: &mut Context<Self>) {

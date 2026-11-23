@@ -1,5 +1,7 @@
 //! Saving plots and choosing their folder.
 
+use base64::Engine as _;
+
 use super::recipe::{self, RECIPE_TIMEOUT};
 use super::*;
 
@@ -242,10 +244,13 @@ impl Workbench {
                         recipe.stopped,
                     ));
                 }
-                // As drawn: the image's own text (base64 for a PNG).
-                let text = match (&item.value, blob) {
-                    (Value::String(text), _) => text.clone(),
-                    (_, Some(hash)) => {
+                // As drawn: reuse the original bytes without resizing.
+                let text = match (item.saved_png, item.value, blob) {
+                    (Some(image), _, _) => {
+                        base64::engine::general_purpose::STANDARD.encode(image.bytes())
+                    }
+                    (_, Value::String(text), _) => text,
+                    (_, _, Some(hash)) => {
                         daemon
                             .call::<sandhill_proto::Blob>(Call::GetBlob { hash, near })
                             .await?

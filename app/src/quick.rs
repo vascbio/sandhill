@@ -56,7 +56,7 @@ pub(crate) enum Edit {
     /// `(factor, sample, level)`; no level takes the sample out.
     Group(String, String, Option<String>),
     AddLevel(String, String),
-    AddFactor(String),
+    AddFactor(QuickFactor),
     RenameFactor(String, String),
     RemoveFactor(String),
     MoveLevel(String, usize, usize),
@@ -336,6 +336,7 @@ pub(crate) fn plot_label(plot: QuickPlot) -> &'static str {
         QuickPlot::TopGenes => "Top genes table",
         QuickPlot::ResultsHeatmap => "Heatmap of top genes",
         QuickPlot::LibrarySizes => "Library sizes",
+        QuickPlot::CountDistribution => "Count distribution",
         QuickPlot::Pca => "PCA of samples",
         QuickPlot::Correlation => "Sample correlation",
         QuickPlot::VariableHeatmap => "Heatmap of variable genes",
@@ -465,7 +466,7 @@ pub(crate) fn missing(
                 "what the sample values are",
             );
         }
-        QuickPlot::LibrarySizes => {
+        QuickPlot::LibrarySizes | QuickPlot::CountDistribution => {
             need(samples >= 2, "the sample columns");
             need(
                 usable(&table.values) == Some(QuickValues::Counts),
@@ -585,7 +586,18 @@ pub(crate) fn apply(card: &mut QuickCard, table: Option<&str>, edit: Edit) {
                 factor.assignments.push((sample, group));
             }
         }),
-        Edit::AddFactor(name) => change_factor(card, &name, |_| {}),
+        Edit::AddFactor(factor) => {
+            if samples::available_factor_name(card, &factor.name) {
+                let mut known = card
+                    .factors
+                    .take()
+                    .filter(|known| known.usable().is_some())
+                    .unwrap_or_else(|| Known::told(Vec::new()));
+                known.value.push(factor);
+                known.from = QuickFrom::Told;
+                card.factors = Some(known);
+            }
+        }
         Edit::RenameFactor(old, new) => {
             if samples::available_factor_name(card, &new)
                 && let Some(known) = card.factors.as_mut().filter(|k| k.usable().is_some())
@@ -1587,7 +1599,7 @@ impl Workbench {
             .unwrap_or_default()
     }
 
-    /// Adds gene symbols beside `table`'s gene IDs; plots then label genes
+    /// Adds a first column of gene symbols to `table`; plots then label genes
     /// by them.
     pub(crate) fn quick_add_symbols(&mut self, table: String, cx: &mut Context<Self>) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
@@ -2554,7 +2566,9 @@ mod tests {
         QuickTableKind, apply, factors, is_archive, is_excel, is_table, merge, missing,
         session_name, settings, symbols_request, variable_name,
     };
-    use sandhill_proto::{QuickColumn, QuickColumnKind, QuickRecognition, QuickRequest};
+    use sandhill_proto::{
+        QuickColumn, QuickColumnKind, QuickFactor, QuickRecognition, QuickRequest,
+    };
 
     fn recognition(kind: QuickTableKind) -> QuickRecognition {
         QuickRecognition {
@@ -2736,7 +2750,11 @@ mod tests {
             None,
             Edit::Group("condition".into(), "S1".into(), Some("control".into())),
         );
-        apply(&mut card, None, Edit::AddFactor("batch".into()));
+        apply(
+            &mut card,
+            None,
+            Edit::AddFactor(QuickFactor::from_pairs("batch".into(), Vec::new())),
+        );
         apply(
             &mut card,
             None,

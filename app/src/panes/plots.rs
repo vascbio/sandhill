@@ -51,10 +51,11 @@ const MIN_FIT: f32 = 80.;
 /// Redrawn plots kept to show again without drawing.
 const FITS_KEPT: usize = 12;
 
-/// A plot in the history.
+/// A plot in the history or opened from a saved Guide figure.
 #[derive(Clone)]
 pub(crate) struct PlotItem {
     /// The run, then the image: the same plot read twice has the same key.
+    /// For a saved figure this is its project-relative file.
     pub key: String,
     pub run: String,
     pub session: String,
@@ -67,6 +68,7 @@ pub(crate) struct PlotItem {
     journal_code: Option<SharedString>,
     pub mime: String,
     pub value: Value,
+    saved_png: Option<Arc<Image>>,
 }
 
 /// The large view of one plot, to save it.
@@ -110,8 +112,8 @@ pub(crate) struct Zoom {
     /// A path that is there already; saving again replaces it.
     pub replace: Option<String>,
     pub working: bool,
-    /// Opened from under a notebook cell: that cell's plots, and the one
-    /// shown; otherwise the view steps through the Plots pane's.
+    /// Plots from a notebook cell, Console run or saved file; otherwise the
+    /// view steps through the Plots pane's history.
     pub only: Option<(Vec<PlotItem>, usize)>,
 }
 
@@ -265,10 +267,20 @@ pub(crate) fn clipboard_image(image: &Image) -> anyhow::Result<Image> {
 impl History {
     /// Recorded plots remain available after their session ends.
     fn shown(&self) -> Vec<&PlotItem> {
+        self.visible_items().collect()
+    }
+
+    fn visible_items(&self) -> impl Iterator<Item = &PlotItem> {
         self.items
             .iter()
             .filter(|p| self.cleared.is_none_or(|c| p.ts_ms > c))
-            .collect()
+    }
+
+    pub(crate) fn figure_plot_key(&self, run: &str, index: usize, count: usize) -> Option<&str> {
+        let mut matching = self.visible_items().filter(|plot| plot.run == run);
+        let found = matching.nth(index)?;
+        // Do not guess if the run's history is incomplete or has extra plots.
+        (matching.count() + index + 1 == count).then_some(found.key.as_str())
     }
 
     /// Adds plots, or updates ones it has, oldest first, keeping the newest
@@ -317,6 +329,7 @@ fn plot_item(
         journal_code: None,
         mime: mime.to_string(),
         value,
+        saved_png: None,
     })
 }
 
@@ -327,6 +340,9 @@ pub(crate) fn from_notebook(cell: &Option<(String, String)>) -> bool {
 
 /// Where a plot came from: "Console", an agent, or a file's name.
 fn source(item: &PlotItem) -> String {
+    if item.saved_png.is_some() {
+        return crate::panes::files::base_name(&item.key).into();
+    }
     match (&item.cell, &item.by) {
         (Some((file, _)), _) => file.rsplit('/').next().unwrap_or(file).to_string(),
         (None, Some(by)) => by.clone(),
@@ -352,6 +368,9 @@ pub(crate) fn now_ms() -> i64 {
 /// A file name for a plot, without its extension: its file's name, else
 /// "plot"; numbered when its run drew several.
 fn plot_name(item: &PlotItem, all: &[&PlotItem]) -> String {
+    if item.saved_png.is_some() {
+        return crate::panes::files::base_name(item.key.trim_end_matches(".png")).into();
+    }
     let base = match &item.cell {
         Some((file, _)) => {
             let name = file.rsplit('/').next().unwrap_or(file);
@@ -1017,6 +1036,30 @@ mod tests {
             &json!({"image/png": format!("{run}-png")}),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn guide_figure_uses_the_matching_run_and_plot_order() {
+        let first = item("quality", 10, true);
+        let mut second = item("quality", 12, true);
+        second.key.push_str("-second");
+        let mut history = History::default();
+        history.add(vec![
+            second.clone(),
+            item("console", 11, true),
+            first.clone(),
+        ]);
+        assert_eq!(
+            history.figure_plot_key("quality", 0, 2),
+            Some(first.key.as_str())
+        );
+        assert_eq!(
+            history.figure_plot_key("quality", 1, 2),
+            Some(second.key.as_str())
+        );
+        assert_eq!(history.figure_plot_key("quality", 0, 1), None);
+        history.cleared = Some(10);
+        assert_eq!(history.figure_plot_key("quality", 0, 2), None);
     }
 
     #[test]

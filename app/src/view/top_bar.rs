@@ -253,20 +253,6 @@ impl Workbench {
         if guide_visible {
             let picked = expanded && guide_active;
             let lead = icon("skill").size(px(look::ICON)).into_any_element();
-            let (lead, trailing) = if expanded {
-                look::place_close(
-                    lead,
-                    look::tab_close("guide-close", picked, &p).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.set_guide_closed(true, cx);
-                        },
-                    )),
-                    picked,
-                )
-            } else {
-                (lead, None)
-            };
             tabs.push(
                 Self::tab(
                     "guide-tab",
@@ -277,7 +263,6 @@ impl Workbench {
                 )
                 .when(!expanded, |d| d.px(px(5.)).gap_0())
                 .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Guide").build(w, cx))
-                .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.select_editor_tab(EditorTab::Guide);
                     cx.notify();

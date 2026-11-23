@@ -798,6 +798,7 @@ pub enum QuickPlot {
     ResultsHeatmap,
     // From counts or normalized values.
     LibrarySizes,
+    CountDistribution,
     Pca,
     Correlation,
     VariableHeatmap,
@@ -1140,7 +1141,7 @@ pub enum QuickRequest {
     },
     /// Adds the gene symbols of `column`'s Ensembl or Entrez `ids` for
     /// `organism` (`human` or `mouse`) to `table` as the column `output`,
-    /// else the first free of `symbol`, `symbol_2`…, beside `column`.
+    /// else the first free of `gene_symbol`, `gene_symbol_2`…, at the left.
     /// Version endings (`.17`) are dropped before matching.
     Symbols {
         table: String,
@@ -1347,4 +1348,7 @@ pub struct QuickResult {
     /// PNGs saved by a guided run, in the order they were drawn.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub figures: Vec<crate::GuidedFigure>,
+    /// The journal run whose plots correspond to these saved figures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plot_run: Option<String>,
 }

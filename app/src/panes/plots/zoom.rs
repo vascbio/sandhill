@@ -114,6 +114,35 @@ impl Workbench {
         self.open_zoom_on(None, None, window, cx);
     }
 
+    /// Opens the original PNG when the Guide's live plot is not in history.
+    pub(crate) fn open_saved_plot_png(
+        &mut self,
+        file: String,
+        mtime_ms: Option<i64>,
+        bytes: Vec<u8>,
+        dimensions: (u32, u32),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let item = PlotItem {
+            key: file,
+            run: String::new(),
+            session: String::new(),
+            ts_ms: mtime_ms.unwrap_or_else(now_ms),
+            exact: true,
+            cell: None,
+            by: None,
+            journal_code: None,
+            mime: "image/png".into(),
+            value: Value::Null,
+            saved_png: Some(Arc::new(Image::from_bytes(ImageFormat::Png, bytes))),
+        };
+        let (width, height) = (dimensions.0 as f32, dimensions.1 as f32);
+        let scale = (614. / width).min(461. / height).min(1.);
+        let picture = size(px(width * scale), px(height * scale));
+        self.open_zoom_on(Some((vec![item], 0)), Some(picture), window, cx);
+    }
+
     pub(super) fn open_zoom_on(
         &mut self,
         only: Option<(Vec<PlotItem>, usize)>,
@@ -192,8 +221,13 @@ impl Workbench {
                 }
             },
         ));
+        let saved = item.saved_png.is_some();
         self.plot_history.zoom = Some(Zoom {
-            redraw: None,
+            redraw: saved.then(|| PlotRedraw {
+                can: false,
+                reason: Some("this figure is a saved PNG".into()),
+                png: None,
+            }),
             key: item.key.clone(),
             retained: only.is_none().then(|| item.clone()),
             preview: only.is_none().then(|| self.fitted_image(&item)).flatten(),
@@ -206,8 +240,8 @@ impl Workbench {
             moving: None,
             initial_picture: Some(picture),
             follow: matches!(self.plot_history.sizing, PlotSizing::Fit),
-            redraw_preview: true,
-            save_recipe: crate::prefs::plot_recipe(),
+            redraw_preview: !saved,
+            save_recipe: !saved && crate::prefs::plot_recipe(),
             unit,
             units_open: false,
             rasterize: self
@@ -230,6 +264,10 @@ impl Workbench {
             working: false,
             only,
         });
+        if saved {
+            cx.notify();
+            return;
+        }
         let Some(daemon) = self.daemon() else {
             if let Some(zoom) = &mut self.plot_history.zoom {
                 zoom.redraw = Some(PlotRedraw {

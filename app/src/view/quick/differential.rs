@@ -378,15 +378,8 @@ impl Workbench {
             .children(single_cell.then(|| sample_cell(metric_w).child("Cells")))
             .children(single_cell.then(|| sample_cell(metric_w).child("Genes")))
             .child(
-                sample_cell(add_w).child(
-                    Button::new("quick-add-factor")
-                        .small()
-                        .label("+ Factor")
-                        .disabled(busy || q.inputs.is_none())
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.show_sample_edit(SampleEdit::AddFactor, window, cx)
-                        })),
-                ),
+                sample_cell(add_w)
+                    .child(Self::add_sample_factor_menu(busy || q.inputs.is_none(), cx)),
             );
         let list = look::inner_scroll(
             div()
@@ -502,6 +495,56 @@ impl Workbench {
             .gap(px(look::GAP_6))
             .children(Self::sample_factor_field(q, busy, cx).map(|field| field.flex_none()))
             .child(viewport)
+    }
+
+    fn add_sample_factor_menu(disabled: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let owner = cx.entity().downgrade();
+        Button::new("quick-add-factor")
+            .small()
+            .label("+ Factor")
+            .dropdown_caret(true)
+            .disabled(disabled)
+            .dropdown_menu_with_anchor(Anchor::TopLeft, move |mut menu, _, cx| {
+                let mut has_columns = false;
+                if let Some(entity) = owner.upgrade()
+                    && let Some(q) = &entity.read(cx).quick
+                {
+                    for (sheet, key) in quick::sheet_columns(q) {
+                        for name in samples::sheet_factor_columns(&sheet.columns, &key, &q.card) {
+                            let (owner, table, key, column) = (
+                                owner.clone(),
+                                sheet.name.clone(),
+                                key.clone(),
+                                name.to_owned(),
+                            );
+                            menu = menu.item(PopupMenuItem::new(column.clone()).on_click(
+                                move |_, _, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.quick_add_sheet_factor(
+                                            table.clone(),
+                                            key.clone(),
+                                            column.clone(),
+                                            cx,
+                                        )
+                                    });
+                                },
+                            ));
+                            has_columns = true;
+                        }
+                    }
+                }
+                if has_columns {
+                    menu = menu.separator();
+                }
+                let owner = owner.clone();
+                menu.item(
+                    PopupMenuItem::new("New Factor...").on_click(move |_, window, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.show_sample_edit(SampleEdit::AddFactor, window, cx)
+                        });
+                    }),
+                )
+            })
     }
 
     fn sample_factor_menu(

@@ -23,7 +23,7 @@ use crate::agents::Agents;
 use crate::daemon::{Daemon, Streams};
 use crate::editor::notebook::{self, CellKind, Format, Notebook};
 use crate::editor::pages::PageView;
-use crate::editor::shown::{Page, Shown, page_title, show};
+use crate::editor::shown::{Shown, page_title, show};
 use crate::editor::statements;
 use crate::panes::explorer::Explorer;
 use crate::panes::terminal::TerminalView;

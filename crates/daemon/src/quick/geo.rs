@@ -27,6 +27,7 @@ const EUTILS: &str = "https://eutils.ncbi.nlm.nih.gov";
 const BIOSAMPLE_BATCH: usize = 200;
 const BIOSAMPLE_SPACING: Duration = Duration::from_millis(334);
 static BIOSAMPLE_REQUEST: Mutex<Option<Instant>> = Mutex::new(None);
+const DOWNLOAD_BACKOFF: Duration = Duration::from_millis(500);
 const BUFFER: usize = 64 * 1024;
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const UNREACHABLE: &str = "Sandhill couldn't reach GEO.";
@@ -870,6 +871,23 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
     Ok(study)
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "Sandhill couldn't download {file} from GEO (the server answered {status}). Try again in a minute."
+)]
+struct DownloadStatus {
+    file: String,
+    status: u16,
+}
+
+fn connection_reset(err: &anyhow::Error) -> bool {
+    let io_err = match err.downcast_ref::<ureq::Error>() {
+        Some(ureq::Error::Io(err)) => Some(err),
+        _ => err.downcast_ref::<io::Error>(),
+    };
+    io_err.is_some_and(|err| err.kind() == io::ErrorKind::ConnectionReset)
+}
+
 struct Download<'a> {
     reader: ureq::BodyReader<'static>,
     task: &'a Task,
@@ -879,14 +897,49 @@ struct Download<'a> {
 }
 
 impl<'a> Download<'a> {
+    /// Retry the whole transfer, not just the request: the reader, digests,
+    /// progress, and any partial file must start over after a reset.
+    fn retry<T>(
+        geo: &Geo,
+        url: &str,
+        file: &str,
+        stage: GeoStage,
+        task: &'a Task,
+        write: impl Fn(Self) -> Result<T>,
+    ) -> Result<T> {
+        let attempt = || Self::open(geo, url, stage, task).and_then(&write);
+        let result = match attempt() {
+            Err(err)
+                if connection_reset(&err)
+                    || matches!(
+                        err.downcast_ref::<ureq::Error>(),
+                        Some(ureq::Error::StatusCode(403 | 429 | 500..=599))
+                    ) =>
+            {
+                task.check()?;
+                std::thread::sleep(DOWNLOAD_BACKOFF);
+                attempt()
+            }
+            result => result,
+        };
+        result.map_err(|err| match err.downcast_ref::<ureq::Error>() {
+            Some(ureq::Error::StatusCode(status)) => DownloadStatus {
+                file: file.to_owned(),
+                status: *status,
+            }
+            .into(),
+            _ if connection_reset(&err) => anyhow::anyhow!(
+                "Sandhill couldn't download {file} from GEO (the connection was reset). Try again in a minute."
+            ),
+            Some(_) => err.context(format!("Sandhill couldn't download {file} from GEO")),
+            None => err,
+        })
+    }
+
     fn open(geo: &Geo, url: &str, stage: GeoStage, task: &'a Task) -> Result<Self> {
         task.check()?;
         task.stage(stage, None);
-        let response = geo
-            .download
-            .get(url)
-            .call()
-            .with_context(|| format!("Sandhill couldn't download {url} from GEO."))?;
+        let response = geo.download.get(url).call()?;
         let total = response
             .headers()
             .get("content-length")
@@ -1159,19 +1212,29 @@ impl Provenance<'_> {
 #[error("GEO didn't return the requested gzip file: {0}")]
 struct NotGzip(String);
 
-fn keep_gzip(geo: &Geo, url: &str, path: &Path, stage: GeoStage, task: &Task) -> Result<String> {
-    let mut reader = BufReader::with_capacity(BUFFER, Download::open(geo, url, stage, task)?);
-    let mut magic = [0; 2];
-    reader.read_exact(&mut magic)?;
-    if magic != [0x1f, 0x8b] {
-        return Err(NotGzip(url.to_owned()).into());
-    }
+fn keep_gzip(
+    geo: &Geo,
+    url: &str,
+    dir: &Path,
+    file: &str,
+    stage: GeoStage,
+    task: &Task,
+) -> Result<String> {
+    let path = dir.join(file);
     let part = path.with_extension("gz.part");
-    let mut writer = BufWriter::new(File::create(&part)?);
-    writer.write_all(&magic)?;
-    io::copy(&mut reader, &mut writer)?;
-    writer.flush()?;
-    let sha = reader.into_inner().finish()?;
+    let sha = Download::retry(geo, url, file, stage, task, |download| {
+        let mut reader = BufReader::with_capacity(BUFFER, download);
+        let mut magic = [0; 2];
+        reader.read_exact(&mut magic)?;
+        if magic != [0x1f, 0x8b] {
+            return Err(NotGzip(url.to_owned()).into());
+        }
+        let mut writer = BufWriter::new(File::create(&part)?);
+        writer.write_all(&magic)?;
+        io::copy(&mut reader, &mut writer)?;
+        writer.flush()?;
+        reader.into_inner().finish()
+    })?;
     fs::rename(part, path)?;
     Ok(sha)
 }
@@ -1183,14 +1246,13 @@ fn keep_annotation(
     task: &Task,
     provenance: &Provenance<'_>,
 ) -> Result<Option<GuidedInput>> {
-    let path = data.join(name);
     let mirror = format!("{}/geo/rnaseq_counts/annot/{name}", geo.ftp);
     let web = format!(
         "{}/geo/download/?format=file&type=rnaseq_counts&file={name}",
         geo.web
     );
     for url in [mirror, web] {
-        match keep_gzip(geo, &url, &path, GeoStage::Annotation, task) {
+        match keep_gzip(geo, &url, data, name, GeoStage::Annotation, task) {
             Ok(sha) => {
                 return Ok(Some(provenance.downloaded(
                     GuidedInputRole::GeneAnnotation,
@@ -1203,8 +1265,11 @@ fn keep_annotation(
             Err(err)
                 if err.is::<NotGzip>()
                     || matches!(
-                        err.downcast_ref::<ureq::Error>(),
-                        Some(ureq::Error::StatusCode(403 | 404))
+                        err.downcast_ref::<DownloadStatus>(),
+                        Some(DownloadStatus {
+                            status: 403 | 404,
+                            ..
+                        })
                     ) =>
             {
                 // GEO can serve a browser challenge instead of the shared
@@ -1212,6 +1277,11 @@ fn keep_annotation(
             }
             Err(err) => return Err(err),
         }
+    }
+    match fs::remove_file(data.join(name).with_extension("gz.part")) {
+        Ok(()) => {}
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
     }
     Ok(None)
 }
@@ -1257,10 +1327,9 @@ pub(crate) fn create(
         let mut inputs = Vec::with_capacity(3 + matrices.len());
         let mut links = BioSampleLinks::new();
         for (url, name) in &matrices {
-            let path = data.join(name);
-            let sha = keep_gzip(&geo, url, &path, GeoStage::Matrix, task)?;
+            let sha = keep_gzip(&geo, url, data, name, GeoStage::Matrix, task)?;
             links.extend(series_matrix(
-                BufReader::new(MultiGzDecoder::new(File::open(path)?)),
+                BufReader::new(MultiGzDecoder::new(File::open(data.join(name))?)),
                 &mut study,
             )?);
             inputs.push(provenance.downloaded(
@@ -1279,18 +1348,28 @@ pub(crate) fn create(
         let name = format!("{id}_raw_counts.tsv.gz");
         let path = data.join(&name);
         let part = path.with_extension("gz.part");
-        let mut download = Download::open(&geo, &ready.counts, GeoStage::Counts, task)?;
-        let mut output = GzEncoder::new(
-            DigestWriter::new(BufWriter::with_capacity(BUFFER, File::create(&part)?)),
-            Compression::fast(),
-        );
-        let chosen = filter_counts(
-            BufReader::with_capacity(BUFFER, MultiGzDecoder::new(&mut download)),
-            &mut output,
-            &study.samples,
-            &keep,
-        )
-        .context("Sandhill couldn't read the raw counts from GEO.")?;
+        let counts_file = ready.counts.rsplit('/').next().unwrap_or(&name);
+        let (chosen, source_sha, local_sha) = Download::retry(
+            &geo,
+            &ready.counts,
+            counts_file,
+            GeoStage::Counts,
+            task,
+            |mut download| {
+                let mut output = GzEncoder::new(
+                    DigestWriter::new(BufWriter::with_capacity(BUFFER, File::create(&part)?)),
+                    Compression::fast(),
+                );
+                let chosen = filter_counts(
+                    BufReader::with_capacity(BUFFER, MultiGzDecoder::new(&mut download)),
+                    &mut output,
+                    &study.samples,
+                    &keep,
+                )
+                .context("Sandhill couldn't read the raw counts from GEO")?;
+                Ok((chosen, download.finish()?, output.finish()?.finish()?))
+            },
+        )?;
         if let Some(group) = group {
             ensure!(
                 geo_groups(chosen.iter().map(|item| item.sample))
@@ -1303,8 +1382,6 @@ pub(crate) fn create(
         if group == Some(GEO_TITLE_GROUP) {
             labels.push(GEO_TITLE_GROUP.to_owned());
         }
-        let source_sha = download.finish()?;
-        let local_sha = output.finish()?.finish()?;
         fs::rename(part, path)?;
         inputs.push(provenance.downloaded(
             GuidedInputRole::Counts,

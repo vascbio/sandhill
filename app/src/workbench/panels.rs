@@ -133,7 +133,7 @@ impl Workbench {
     /// stay on screen.
     pub(crate) fn sync_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sync_media(cx);
-        let mut wanted: Vec<Page> = Vec::new();
+        let mut wanted = Vec::new();
         if self.panel_visible(crate::shell::pane_sizes::Panel::Editor)
             && !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
             && !self.guide_active()
@@ -156,7 +156,7 @@ impl Workbench {
                     .and_then(|id| self.runs.get(id));
                 let outputs = run.map_or(&open.notebook.cells[ix].outputs, |r| &r.outputs);
                 wanted.extend(outputs.iter().filter_map(|o| match show(o) {
-                    Shown::Page(page) => Some(page),
+                    Shown::Page(page) => Some((page.key(true), page, true)),
                     _ => None,
                 }));
             }
@@ -167,22 +167,21 @@ impl Workbench {
             .then(|| self.viewer_page())
             .flatten()
             .and_then(|(item, ..)| item.page);
-        let viewer_shown = viewer_page.is_some();
-        wanted.extend(viewer_page);
-        let keys: HashSet<String> = wanted.iter().map(Page::key).collect();
+        wanted.extend(viewer_page.map(|page| (page.key(false), page, false)));
+        let keys: HashSet<&str> = wanted.iter().map(|(key, ..)| key.as_str()).collect();
         // Pages no longer drawn are parked, hidden, and come back when they
         // are drawn again (a cell run again with the same output). Dropping
         // a web view soon after it was drawn can end the app in X11
         // (BadWindow), so only the oldest parked ones go, a while later.
         let gone: Vec<(String, Entity<PageView>)> = self
             .pages
-            .extract_if(|key, _| !keys.contains(key))
+            .extract_if(|key, _| !keys.contains(key.as_str()))
             .collect();
         for (key, view) in gone {
             view.update(cx, |page, cx| page.hide(cx));
             self.parked.push((key, view));
         }
-        for key in &keys {
+        for key in keys {
             if self.pages.contains_key(key) {
                 continue;
             }
@@ -207,15 +206,13 @@ impl Workbench {
         }
         let remote = self.target != Target::Local;
         let near = self.open.as_ref().map(|o| o.notebook.path.clone());
-        let in_notebook = wanted.len() - usize::from(viewer_shown);
-        for (ix, page) in wanted.into_iter().enumerate() {
-            let key = page.key();
+        for (key, page, inline) in wanted {
             if self.pages.contains_key(&key) {
                 continue;
             }
             let daemon = self.daemon();
             let near = near.clone();
-            let wheel = (ix < in_notebook).then(|| self.page_wheel.clone());
+            let wheel = inline.then(|| self.page_wheel.clone());
             let view = cx.new(|cx| PageView::new(page, daemon, remote, near, wheel, window, cx));
             self.pages.insert(key, view);
         }

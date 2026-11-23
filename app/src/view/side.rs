@@ -289,7 +289,7 @@ impl Workbench {
                 .whitespace_normal()
                 .child(note.clone())
                 .into_any_element(),
-            (Some(page), None) => match self.pages.get(&page.key()) {
+            (Some(page), None) => match self.pages.get(&page.key(false)) {
                 Some(view) => view.clone().into_any_element(),
                 None => div().child("Loading the page…").into_any_element(),
             },

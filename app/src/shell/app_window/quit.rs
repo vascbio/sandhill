@@ -776,6 +776,7 @@ mod tests {
     /// project has no Guide.
     #[gpui_kit::test]
     fn an_explored_table_opens_guided_and_an_ordinary_folder_does_not(cx: &mut TestAppContext) {
+        use crate::shell::command_palette::Cmd;
         use crate::shell::guided_layout::Panes;
         use crate::shell::pane_sizes::Vertical;
         use crate::workbench::{BottomTab, EditorTab, TopTab};
@@ -799,6 +800,7 @@ mod tests {
             let guided = tabs[0].workbench.read(cx);
             assert!(guided.quick.is_some());
             assert!(guided.guided && guided.guide_tab_visible() && guided.guide_active());
+            assert!(!guided.show_files);
             assert_eq!(
                 (guided.top_tab, guided.bottom_tab),
                 (TopTab::Variables, BottomTab::Plots)
@@ -807,38 +809,50 @@ mod tests {
             assert_eq!(guided.left_share, Panes::default().left_share);
             let plain = tabs[1].workbench.read(cx);
             assert!(plain.quick.is_none() && !plain.guided && !plain.guide_tab_visible());
+            assert!(plain.show_files);
             assert_eq!(plain.top_tab, TopTab::Variables);
             assert_eq!(plain.middle_vertical, Vertical::Split);
         });
         let guided = cx.read(|cx| shell.read(cx).tabs[0].workbench.clone());
+        let handle = cx.read(|cx| guided.read(cx).window_handle);
         cx.update(|cx| {
-            guided.update(cx, |guided, cx| {
-                guided.panes_saved = None;
-                guided.select_editor_tab(EditorTab::Explorer);
-                assert!(guided.explorer_shown && !guided.guide_active());
-                assert!(guided.guide_tab_visible());
-                guided.set_guide_closed(true, cx);
-                assert!(!guided.guide_tab_visible());
-                assert!(
-                    guided.explorer_shown,
-                    "closing an inactive tab keeps the editor"
-                );
+            cx.update_window(handle, |_, window, cx| {
+                guided.update(cx, |guided, cx| {
+                    guided.panes_saved = None;
+                    assert!(!guided.commands().iter().any(|cmd| cmd.cmd == Cmd::CloseTab));
+                    guided.run_command(Cmd::CloseTab, window, cx);
+                    assert!(guided.guide_active() && !guided.panes().guide_closed);
+                    guided.run_command(Cmd::ToggleFiles, window, cx);
+                    assert!(guided.show_files);
+                    guided.select_editor_tab(EditorTab::Explorer);
+                    assert!(guided.explorer_shown && !guided.guide_active());
+                    assert!(guided.guide_tab_visible());
+                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    assert!(!guided.guide_tab_visible());
+                    assert!(
+                        guided.explorer_shown,
+                        "closing an inactive tab keeps the editor"
+                    );
 
-                guided.show_middle = false;
-                guided.middle_vertical = Vertical::Bottom;
-                guided.set_guide_closed(false, cx);
-                assert!(guided.guide_active() && guided.show_middle);
-                assert_eq!(guided.middle_vertical, Vertical::Split);
-                assert!(!guided.explorer_shown);
+                    guided.show_middle = false;
+                    guided.middle_vertical = Vertical::Bottom;
+                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    assert!(guided.guide_active() && guided.show_middle);
+                    assert_eq!(guided.middle_vertical, Vertical::Split);
+                    assert!(!guided.explorer_shown);
 
-                guided.use_guided_layout(false, cx);
-                assert!(guided.guide_active());
-                guided.use_guided_layout(true, cx);
-                assert!(guided.guide_active());
-                guided.set_guide_closed(true, cx);
-                assert!(!guided.guide_active() && !guided.guide_tab_visible());
-                assert!(guided.panes().guide_closed);
-            });
+                    guided.use_guided_layout(false, cx);
+                    assert!(guided.guide_active());
+                    assert!(guided.show_files);
+                    guided.use_guided_layout(true, cx);
+                    assert!(guided.guide_active());
+                    assert!(!guided.show_files);
+                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    assert!(!guided.guide_active() && !guided.guide_tab_visible());
+                    assert!(guided.panes().guide_closed);
+                })
+            })
+            .unwrap();
         });
     }
 

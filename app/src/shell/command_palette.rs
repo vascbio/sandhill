@@ -114,15 +114,16 @@ impl Workbench {
             cmd,
         };
         let mut list = Vec::new();
-        if self.guide_active()
-            || self.objects.is_shown()
-            || self.explorer_shown
-            || self.diff_shown
-            || self.history_shown
-            || self.preview_shown.is_some()
+        let guide_active = self.guide_active();
+        if !guide_active
+            && (self.objects.is_shown()
+                || self.explorer_shown
+                || self.diff_shown
+                || self.history_shown
+                || self.preview_shown.is_some())
         {
             list.push(c("Close tab", "⌘W", Cmd::CloseTab));
-        } else if let Some(open) = &self.open {
+        } else if let Some(open) = self.open.as_ref().filter(|_| !guide_active) {
             list.push(c("Save", "⌘S", Cmd::Save));
             list.push(c("Save all", "⌥⌘S", Cmd::SaveAll));
             list.push(c("Close tab", "⌘W", Cmd::CloseTab));
@@ -243,8 +244,9 @@ impl Workbench {
             }
             Cmd::CloseTab => {
                 if self.guide_active() {
-                    self.set_guide_closed(true, cx)
-                } else if self.objects.is_shown() {
+                    return;
+                }
+                if self.objects.is_shown() {
                     self.close_shown_object_explorer(cx)
                 } else if self.explorer_shown {
                     self.close_explorer(cx)

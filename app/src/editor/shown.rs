@@ -48,10 +48,12 @@ pub enum Page {
 }
 
 impl Page {
-    /// Tells pages apart, for keeping one web view per page.
-    pub fn key(&self) -> String {
+    /// A Viewer page and the same content under a cell need different native
+    /// surfaces: only the inline view hands its unused wheel turns to the editor.
+    pub fn key(&self, inline: bool) -> String {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        inline.hash(&mut hasher);
         self.hash(&mut hasher);
         format!("{:016x}", hasher.finish())
     }

@@ -730,6 +730,9 @@ impl Daemon {
         }
         let reply = run::reply(&stdout, &token)?;
         let mut result = run::result(&request, reply)?;
+        if !result.figures.is_empty() {
+            result.plot_run = Some(started.run);
+        }
         if matches!(request, QuickRequest::ScQuality { .. })
             && result.facts["checks"]
                 .as_array()

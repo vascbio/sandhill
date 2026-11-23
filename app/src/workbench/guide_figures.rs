@@ -1,19 +1,19 @@
 //! Small thumbnails of saved Guide figures, read from the project's daemon.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui_kit::*;
 use image::{DynamicImage, Frame, ImageDecoder, codecs::png::PngDecoder};
-use sandhill_proto::{Call, FileBytes, GuidedStep, GuidedStepId};
+use sandhill_proto::{GuidedStep, GuidedStepId, QuickResult};
 
 use super::{Link, Workbench};
 use crate::editor::md_images::{MAX_PIXELS, read_file};
 use crate::look;
-use crate::quick::guided::{open_step, step};
+use crate::quick::guided::open_step;
 
 struct Thumbnail {
     image: Arc<RenderImage>,
@@ -24,14 +24,21 @@ struct Thumbnail {
 // should enqueue the same read on each render.
 type StepCache = RefCell<HashMap<String, Option<Thumbnail>>>;
 
+struct FigureRun {
+    run: String,
+    files: Vec<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Cache {
     steps: RefCell<HashMap<GuidedStepId, Rc<StepCache>>>,
-    stale_previews: HashSet<String>,
+    runs: HashMap<GuidedStepId, Vec<FigureRun>>,
+    opening: Option<Task<()>>,
 }
 
 impl Cache {
     pub(super) fn clear_thumbnails(&mut self) -> bool {
+        self.opening = None;
         let steps = self.steps.get_mut();
         let changed = !steps.is_empty();
         steps.clear();
@@ -40,7 +47,7 @@ impl Cache {
 
     pub(super) fn clear(&mut self) {
         self.clear_thumbnails();
-        self.stale_previews.clear();
+        self.runs.clear();
     }
 }
 
@@ -137,31 +144,61 @@ impl Workbench {
 
     /// A rerun can replace a PNG without changing its name or metadata in the Guide.
     pub(crate) fn invalidate_guide_figures(&mut self, id: GuidedStepId, cx: &mut Context<Self>) {
+        self.guide_figures.runs.remove(&id);
         if self.guide_figures.steps.get_mut().remove(&id).is_some() {
             cx.notify();
         }
-        let (Some(project), Some(analysis)) = (
-            self.project.as_deref(),
-            self.quick.as_ref().and_then(|q| q.analysis.as_ref()),
-        ) else {
-            return;
-        };
-        let Some(step) = step(analysis, id) else {
-            return;
-        };
-        let previews = &self.previews;
-        self.guide_figures.stale_previews.extend(
-            step.figures
-                .iter()
-                .filter_map(|figure| figure_path(project, &figure.file))
-                .filter(|path| previews.contains_key(path)),
-        );
     }
 
-    pub(crate) fn open_saved_guide_figure(
+    pub(crate) fn remember_guide_figure_runs(&mut self, id: GuidedStepId, results: &[QuickResult]) {
+        let runs = results
+            .iter()
+            .filter_map(|result| {
+                Some(FigureRun {
+                    run: result.plot_run.clone()?,
+                    files: result.figures.iter().map(|f| f.file.clone()).collect(),
+                })
+            })
+            .collect();
+        self.guide_figures.runs.insert(id, runs);
+    }
+
+    fn guide_figure_plot(&self, id: GuidedStepId, file: &str) -> Option<&str> {
+        let (run, index) = self
+            .guide_figures
+            .runs
+            .get(&id)?
+            .iter()
+            .rev()
+            .find_map(|run| {
+                let index = run.files.iter().rposition(|name| name == file)?;
+                Some((run, index))
+            })?;
+        self.plot_history
+            .figure_plot_key(&run.run, index, run.files.len())
+    }
+
+    pub(crate) fn open_guide_figure(
         &mut self,
         id: GuidedStepId,
         file: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.guide_figures.opening = None;
+        if let Some(key) = self.guide_figure_plot(id, &file) {
+            self.plot_history.picked = Some(key.to_string());
+            self.open_zoom(window, cx);
+            return;
+        }
+        self.open_saved_guide_figure(id, file, window, cx);
+    }
+
+    fn open_saved_guide_figure(
+        &mut self,
+        id: GuidedStepId,
+        file: String,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let (Some(path), Some(daemon)) = (
@@ -179,16 +216,18 @@ impl Workbench {
             };
             Rc::downgrade(cache)
         };
-        cx.spawn(async move |this, cx| {
-            // An already displayed thumbnail may outlive a file removed outside Sandhill.
-            let metadata = daemon
-                .call::<FileBytes>(Call::ReadBytes {
-                    path: path.clone(),
-                    offset: 0,
-                    limit: Some(0),
-                })
-                .await;
-            this.update(cx, |this, cx| {
+        self.guide_figures.opening = Some(cx.spawn_in(window, async move |this, cx| {
+            let saved = read_file(&daemon, path)
+                .await
+                .ok()
+                .and_then(|(mtime, bytes)| {
+                    let (width, height) = PngDecoder::new(Cursor::new(bytes.as_slice()))
+                        .ok()?
+                        .dimensions();
+                    (u64::from(width) * u64::from(height) <= MAX_PIXELS)
+                        .then_some((mtime, bytes, width, height))
+                });
+            this.update_in(cx, |this, window, cx| {
                 let Some(cache) = pending.upgrade() else {
                     return;
                 };
@@ -196,35 +235,30 @@ impl Workbench {
                 let Some(Some(cached)) = entries.get(&file) else {
                     return;
                 };
-                let metadata = match metadata {
-                    Ok(metadata) if metadata.size > 0 => metadata,
+                let (mtime, bytes, width, height) = match saved {
+                    Some(saved) => saved,
                     _ => {
                         entries.insert(file, None);
                         cx.notify();
                         return;
                     }
                 };
-                if this.guide_active()
+                if this.plot_history.zoom.is_none()
+                    && this.guide_active()
                     && this
                         .quick
                         .as_ref()
                         .and_then(|q| open_step(q.analysis.as_ref()?, q.step_open))
                         == Some(id)
                 {
-                    let changed = cached.mtime_ms != Some(metadata.mtime_ms);
-                    if changed {
+                    if cached.mtime_ms != mtime {
                         entries.remove(&file);
                     }
                     drop(entries);
-                    let stale = this.guide_figures.stale_previews.remove(&path);
-                    if changed || stale {
-                        this.close_tab(&path, cx);
-                    }
-                    this.open_file(file, cx);
+                    this.open_saved_plot_png(file, mtime, bytes, (width, height), window, cx);
                 }
             })
             .ok();
-        })
-        .detach();
+        }));
     }
 }

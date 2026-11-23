@@ -727,6 +727,9 @@ impl Workbench {
                     quick.made = true;
                     if let Some(id) = step_id {
                         this.invalidate_guide_figures(id, cx);
+                        if failed.is_none() {
+                            this.remember_guide_figure_runs(id, &results);
+                        }
                     }
                     match failed {
                         Some(err) => {
@@ -854,7 +857,7 @@ impl Workbench {
         cx.notify();
     }
 
-    /// Step 2: library sizes, PCA and sample correlation, and their checks.
+    /// Step 2: library sizes, count distribution, PCA, sample correlation, and their checks.
     pub(crate) fn guided_run_quality(&mut self, cx: &mut Context<Self>) {
         let Some((mut requests, table)) = self.guided_load_counts() else {
             return self.guided_fail("The count table hasn't loaded yet.", cx);
@@ -871,6 +874,7 @@ impl Workbench {
         };
         requests.extend([
             plot(QuickPlot::LibrarySizes),
+            plot(QuickPlot::CountDistribution),
             plot(QuickPlot::Pca),
             plot(QuickPlot::Correlation),
             QuickRequest::Quality {

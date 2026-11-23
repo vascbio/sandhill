@@ -32,6 +32,7 @@ pub(crate) struct SelectionOwner {
     selection: Selection,
     drag_origin: Option<Target>,
     focus: FocusHandle,
+    scroll: ScrollHandle,
 }
 
 impl SelectionOwner {
@@ -43,6 +44,7 @@ impl SelectionOwner {
             selection: Selection::default(),
             drag_origin: None,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
         };
         owner.replace_table(table);
         owner
@@ -244,16 +246,11 @@ impl Render for SelectionOwner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
         let width: f32 = self.widths.iter().sum();
-        div()
+        let grid = div()
             .id("grid")
             .track_focus(&self.focus)
             .w_full()
             .max_w_full()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .rounded(px(look::CODE_RADIUS))
-            .border(px(0.5))
-            .border_color(p.line)
             .font_family(look::mono())
             .text_size(px(look::small()))
             .text_color(p.text)
@@ -331,7 +328,13 @@ impl Render for SelectionOwner {
                                 )
                             }))
                     })),
-            )
+            );
+        div()
+            .w_full()
+            .rounded(px(look::CODE_RADIUS))
+            .border(px(0.5))
+            .border_color(p.line)
+            .child(look::inner_scroll_x(grid, &self.scroll))
     }
 }
 

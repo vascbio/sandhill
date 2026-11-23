@@ -7,7 +7,8 @@ use std::io::Write as _;
 
 use gpui_kit::*;
 use sandhill_proto::{
-    Call, GuidedStepId, Known, QuickCard, QuickFactor, RunStarted, SessionStatus,
+    Call, GuidedStepId, Known, QuickCard, QuickColumn, QuickFactor, QuickRequest, QuickResult,
+    RunStarted, SessionStatus,
 };
 
 use super::single_cell::{self, ReadSample};
@@ -24,6 +25,22 @@ pub(crate) enum SampleEdit {
 
 pub(super) fn available_factor_name(card: &QuickCard, name: &str) -> bool {
     !name.is_empty() && name != "." && factors(card).iter().all(|f| f.name != name)
+}
+
+pub(crate) fn sheet_factor_columns<'a>(
+    columns: &'a [QuickColumn],
+    key: &str,
+    card: &QuickCard,
+) -> impl Iterator<Item = &'a str> {
+    columns.iter().filter_map(move |column| {
+        let name = column.name.as_str();
+        (column.distinct > 1
+            && name != key
+            && !name.eq_ignore_ascii_case("sample")
+            && !name.eq_ignore_ascii_case("GSM")
+            && available_factor_name(card, name))
+        .then_some(name)
+    })
 }
 
 impl SampleEdit {
@@ -60,7 +77,7 @@ impl SampleEdit {
 
     pub(crate) fn into_edit(self, name: String) -> Edit {
         match self {
-            Self::AddFactor => Edit::AddFactor(name),
+            Self::AddFactor => Edit::AddFactor(QuickFactor::from_pairs(name, Vec::new())),
             Self::RenameFactor(factor) => Edit::RenameFactor(factor, name),
             Self::AddLevel(factor) => Edit::AddLevel(factor, name),
         }
@@ -223,6 +240,69 @@ impl Workbench {
         self.guided_sync_samples(true, cx);
     }
 
+    pub(crate) fn quick_add_sheet_factor(
+        &mut self,
+        table: String,
+        key: String,
+        column: String,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(daemon), Some(project), Some(quick)) =
+            (self.daemon(), self.project.clone(), &mut self.quick)
+        else {
+            return;
+        };
+        let Some(session) = quick.loaded_in.clone() else {
+            return;
+        };
+        if quick.busy.is_some()
+            || quick.sc.sheet_loading
+            || !available_factor_name(&quick.card, &column)
+        {
+            return;
+        }
+        quick.busy = Some("Reading the sample sheet...".into());
+        quick.error = None;
+        let generation = self.generation;
+        let read = daemon.call::<QuickResult>(Call::QuickRun {
+            session,
+            project,
+            request: QuickRequest::Pairs {
+                table,
+                key,
+                value: column.clone(),
+            },
+            guided_step: None,
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let read = read.await;
+            this.update(cx, |this, cx| {
+                if this.generation != generation {
+                    return;
+                }
+                let Some(quick) = &mut this.quick else {
+                    return;
+                };
+                quick.busy = None;
+                match read {
+                    Ok(result) if !result.pairs.is_empty() => this.quick_edit(
+                        Edit::AddFactor(QuickFactor::from_pairs(column, result.pairs)),
+                        cx,
+                    ),
+                    Ok(_) => {
+                        this.guided_fail("The sample sheet has no values for this factor.", cx)
+                    }
+                    Err(err) => {
+                        this.guided_fail(&format!("The sample sheet couldn't be read: {err:#}"), cx)
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Updates the data frame without starting a kernel. A visible run, like
     /// the other Guide actions, refreshes Variables and any open Explorer.
     pub(super) fn guided_sync_samples(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -294,8 +374,69 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::summary_text;
-    use sandhill_proto::QuickFactor;
+    use super::{sheet_factor_columns, summary_text};
+    use sandhill_proto::{Known, QuickCard, QuickColumn, QuickColumnKind, QuickFactor};
+
+    use crate::quick::{Edit, apply, factors};
+
+    #[test]
+    fn offers_varying_sheet_columns_that_are_not_ids_or_existing_factors() {
+        let columns = [
+            ("sample", 13),
+            ("GSM", 13),
+            ("barcode", 13),
+            ("Sex", 2),
+            ("cell type", 1),
+            ("source name", 3),
+            ("tissue source", 4),
+            ("condition", 3),
+            ("empty", 0),
+        ]
+        .map(|(name, distinct)| QuickColumn {
+            name: name.into(),
+            kind: QuickColumnKind::Text,
+            missing: 0,
+            distinct,
+            whole: false,
+            min: None,
+            max: None,
+            examples: Vec::new(),
+            patterns: Default::default(),
+        });
+        let card = QuickCard {
+            factors: Some(Known::told(vec![QuickFactor::from_pairs(
+                "condition".into(),
+                Vec::new(),
+            )])),
+            ..QuickCard::default()
+        };
+        assert_eq!(
+            sheet_factor_columns(&columns, "barcode", &card).collect::<Vec<_>>(),
+            ["Sex", "source name", "tissue source"],
+        );
+    }
+
+    #[test]
+    fn adding_a_sheet_factor_keeps_the_current_factor_and_sample_assignments() {
+        let mut card = QuickCard::default();
+        let condition =
+            QuickFactor::from_pairs("condition".into(), vec![("GBM_3".into(), "GBM".into())]);
+        let sex = QuickFactor::from_pairs(
+            "Sex".into(),
+            vec![
+                ("GBM_3".into(), "male".into()),
+                ("GBM_4".into(), "female".into()),
+            ],
+        );
+        apply(&mut card, None, Edit::AddFactor(condition.clone()));
+        apply(&mut card, None, Edit::AddFactor(sex.clone()));
+        apply(
+            &mut card,
+            None,
+            Edit::AddFactor(QuickFactor::from_pairs("Sex".into(), Vec::new())),
+        );
+        assert_eq!(factors(&card), [condition, sex]);
+    }
 
     #[test]
     fn sample_summary_counts_only_assigned_samples_in_the_step() {

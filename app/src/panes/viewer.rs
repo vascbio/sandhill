@@ -214,7 +214,7 @@ impl Workbench {
             return;
         }
         let Some(page) = item.page else { return };
-        if let Some(view) = self.pages.get(&page.key())
+        if let Some(view) = self.pages.get(&page.key(false))
             && let Err(err) = view.read(cx).reload(cx)
         {
             self.problem = Some(format!("{err:#}"));

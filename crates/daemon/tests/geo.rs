@@ -6,7 +6,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -140,6 +140,7 @@ enum AnnotationTransfer {
 struct MockData {
     studies: [Study; 4],
     counts: Vec<u8>,
+    counts_refusals: AtomicUsize,
     mouse_counts: Vec<u8>,
     annotation: Vec<u8>,
     transfer: AnnotationTransfer,
@@ -164,6 +165,7 @@ impl MockGeo {
         let data = Arc::new(MockData {
             studies: study_fixtures(),
             counts: gzip(COUNTS),
+            counts_refusals: AtomicUsize::new(0),
             mouse_counts: gzip(MOUSE_COUNTS),
             annotation: gzip(ANNOTATION),
             transfer,
@@ -266,7 +268,16 @@ async fn serve(stream: TcpStream, data: &MockData) -> io::Result<()> {
         {
             return send(&mut stream, "200 OK", study.soft.as_bytes()).await;
         }
-        (COUNTS_URL, _) => return send(&mut stream, "200 OK", &data.counts).await,
+        (COUNTS_URL, _) => {
+            if data
+                .counts_refusals
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+                .is_ok()
+            {
+                return send(&mut stream, "403 Forbidden", b"").await;
+            }
+            return send(&mut stream, "200 OK", &data.counts).await;
+        }
         (MOUSE_COUNTS_URL, _) => return send(&mut stream, "200 OK", &data.mouse_counts).await,
         (MOUSE_ANNOTATION_URL, _) => {
             data.mouse_annotation_ftp_requested
@@ -896,6 +907,40 @@ async fn assert_idle_and_clean(client: &Client, place: &TestPlace, task: &str) {
 }
 
 #[tokio::test]
+async fn retries_a_refused_download_once_and_names_the_file_if_it_fails() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    mock.data.counts_refusals.store(3, Ordering::Relaxed);
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+
+    let refused = client
+        .call::<String>(place.create("Refused", None, "refused"))
+        .await;
+    let expected = format!(
+        "Sandhill couldn't download {COUNTS_FILE} from GEO (the server answered 403). Try again in a minute."
+    );
+    assert!(
+        matches!(&refused, Err(ClientError::Remote(message)) if message == &expected),
+        "{refused:?}"
+    );
+    assert_eq!(mock.data.counts_refusals.load(Ordering::Relaxed), 1);
+    assert_idle_and_clean(&client, &place, "refused").await;
+
+    let folder: String = client
+        .call(place.create("Retried", None, "retried"))
+        .await
+        .unwrap();
+    assert_eq!(mock.data.counts_refusals.load(Ordering::Relaxed), 0);
+    let analysis = record(&client, &folder).await;
+    check_download(
+        input(&analysis, GuidedInputRole::Counts),
+        Path::new(&folder),
+        COUNTS_URL,
+        &mock.data.counts,
+    );
+}
+
+#[tokio::test]
 async fn reports_download_bytes_and_cancels_without_leaving_a_project() {
     let mock = MockGeo::start(AnnotationTransfer::Hold).await;
     let place = TestPlace::new();
@@ -1073,6 +1118,7 @@ async fn geo_counts_go_through_quality_and_changed_genes_with_ncbi_symbols() {
         return;
     };
     let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    mock.data.counts_refusals.store(1, Ordering::Relaxed);
     let (_daemon, client) = place.start(Some(&mock), Some(&r.libraries)).await;
     let folder: String = client
         .call(place.create("GEO in R", Some(GEO_TITLE_GROUP), "geo-r"))
@@ -1143,12 +1189,8 @@ async fn mouse_geo_counts_use_installed_entrez_symbols_and_report_the_package() 
     assert_eq!(loaded.facts["package"], MOUSE_PACKAGE);
     assert_eq!(with_symbols.recognition, table.recognition);
     assert_eq!(with_symbols.rows, table.rows);
-    assert!(
-        with_symbols
-            .columns
-            .iter()
-            .any(|column| column.name == GEO_SYMBOL_COLUMN)
-    );
+    assert_eq!(with_symbols.columns[0].name, GEO_SYMBOL_COLUMN);
+    assert_eq!(with_symbols.columns[1].name, "GeneID");
     let pairs = run(QuickRequest::Pairs {
         table: "counts".into(),
         key: "GeneID".into(),
@@ -1213,12 +1255,8 @@ async fn check_r_steps(client: &Client, folder: &str, r: &RKernel) {
     .unwrap();
     assert_eq!(loaded.recognition.kind, QuickTableKind::Counts);
     assert_eq!(loaded.recognition.samples, TITLES);
-    assert!(
-        loaded
-            .columns
-            .iter()
-            .any(|column| column.name == GEO_SYMBOL_COLUMN)
-    );
+    assert_eq!(loaded.columns[0].name, GEO_SYMBOL_COLUMN);
+    assert_eq!(loaded.columns[1].name, "GeneID");
 
     let card: QuickCard = client
         .call(Call::QuickCard {

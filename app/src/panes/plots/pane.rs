@@ -56,6 +56,9 @@ impl Workbench {
 
     /// The image of a plot, as cached; asks for it the first time.
     pub(super) fn plot_image(&self, item: &PlotItem) -> Option<std::sync::Arc<Image>> {
+        if let Some(image) = &item.saved_png {
+            return Some(image.clone());
+        }
         match self.plots.get(&plot_key(&item.value)) {
             Some(Plot::Ready(image)) => Some(image.clone()),
             _ => None,

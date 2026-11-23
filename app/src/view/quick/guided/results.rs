@@ -29,6 +29,10 @@ pub(super) fn preview(q: &quick::Quick, id: GuidedStepId, single_cell: bool, p: 
                     "Library sizes",
                     "Compare the number of reads in each sample.",
                 ),
+                (
+                    "Count distribution",
+                    "Compare how counts are spread in each sample.",
+                ),
                 ("PCA", "See which samples look alike overall."),
                 (
                     "Sample correlation",

@@ -1,7 +1,7 @@
-//! A guided project opens on the Guide in the editor, with Variables above
-//! Plots on the left and the Console collapsed to its title row. The full
-//! layout opens every pane. Switching never changes column widths. Each
-//! project's panes are remembered on this Mac.
+//! A guided project opens on the Guide in the editor, with the left column
+//! hidden and the Console collapsed to its title row. The full layout opens
+//! every pane. Switching never changes widths. Each project's panes are
+//! remembered on this Mac.
 
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
@@ -62,12 +62,12 @@ impl Panes {
         }
     }
 
-    /// The guided layout: Variables over Plots and the Console collapsed
-    /// to its title row. The editor's selected tab is unchanged.
+    /// The guided layout hides the left column with Variables and Plots
+    /// ready when shown, and collapses the Console to its title row.
     pub(crate) fn guided(self) -> Self {
         Self {
             guided: true,
-            files: true,
+            files: false,
             console: true,
             left: Vertical::Split,
             middle: Vertical::Top,
@@ -241,9 +241,10 @@ mod tests {
     use super::{BottomTab, Panes, TopTab, Vertical};
 
     #[test]
-    fn guided_panes_open_variables_and_plots_with_the_console_collapsed() {
+    fn guided_panes_hide_the_left_column_and_collapse_the_console() {
         let panes = Panes::first(true);
         assert!(panes.guided);
+        assert!(!panes.files);
         assert_eq!(
             (panes.top, panes.bottom),
             (TopTab::Variables, BottomTab::Plots)
@@ -267,8 +268,10 @@ mod tests {
         };
         let full = dragged.full();
         assert!(!full.guided);
+        assert!(full.files);
         assert_eq!(full.middle, Vertical::Split);
         let back = full.guided();
+        assert!(!back.files);
         for panes in [full, back] {
             assert_eq!(
                 (
@@ -315,5 +318,13 @@ mod tests {
         let panes = Panes::first(true);
         let again: Panes = serde_json::from_value(serde_json::to_value(panes).unwrap()).unwrap();
         assert_eq!(again, panes);
+        let user_changed = Panes {
+            files: true,
+            guide_closed: true,
+            ..panes
+        };
+        let again: Panes =
+            serde_json::from_value(serde_json::to_value(user_changed).unwrap()).unwrap();
+        assert_eq!(again, user_changed);
     }
 }

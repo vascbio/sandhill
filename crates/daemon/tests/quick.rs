@@ -197,7 +197,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     assert_eq!(top.output.as_deref(), Some("de_results_top_genes"));
     assert_eq!(top.facts["rows"], Value::from(30));
 
-    // Gene symbols beside the Ensembl IDs, from org.Hs.eg.db when it is
+    // Gene symbols before the Ensembl IDs, from org.Hs.eg.db when it is
     // installed; labels then use them and fall back to the IDs.
     let symbols = |output: Option<&str>| QuickRequest::Symbols {
         table: "de_results".into(),
@@ -212,7 +212,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
         }
         added => {
             let added = added.unwrap();
-            assert_eq!(added.facts["column"], "symbol");
+            assert_eq!(added.facts["column"], "gene_symbol");
             assert_eq!(added.facts["total"], Value::from(200));
             let mapped = added.facts["mapped"].as_u64().unwrap();
             // ENSG00000000003 is TSPAN6 and ENSG00000000005 TNMD; most of
@@ -224,12 +224,12 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
                 "{sentence}"
             );
             // A reopened session writes the same column again.
-            let again = run(symbols(Some("symbol"))).await.unwrap();
-            assert_eq!(again.facts["column"], "symbol");
+            let again = run(symbols(Some("gene_symbol"))).await.unwrap();
+            assert_eq!(again.facts["column"], "gene_symbol");
             let named = run(QuickRequest::Pairs {
                 table: "de_results".into(),
                 key: "id".into(),
-                value: "symbol".into(),
+                value: "gene_symbol".into(),
             })
             .await
             .unwrap();
@@ -260,7 +260,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
                 table: "de_results".into(),
                 settings: Box::new(QuickSettings {
                     gene: Some("id".into()),
-                    label: Some("symbol".into()),
+                    label: Some("gene_symbol".into()),
                     fc: Some("log2FoldChange".into()),
                     padj: Some("padj".into()),
                     ..QuickSettings::default()

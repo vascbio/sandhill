@@ -183,8 +183,8 @@ impl GuidedMissingInput {
 pub enum GuidedStepId {
     /// Which samples belong to which group, and batches.
     Samples,
-    /// Bulk: library sizes, PCA and sample correlation; single-cell: genes,
-    /// counts and % mitochondrial per cell, and the cells kept.
+    /// Bulk: library sizes, count distribution, PCA and sample correlation;
+    /// single-cell: genes, counts and % mitochondrial per cell, and the cells kept.
     Quality,
     /// Find changed genes (Explore's Find Changed Genes).
     Changed,

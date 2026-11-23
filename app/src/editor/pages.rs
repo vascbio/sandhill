@@ -211,23 +211,39 @@ pub fn at_port(url: &str, port: u16) -> String {
     format!("http://127.0.0.1:{port}{path}")
 }
 
-/// Sends the wheel's turns up to the window when nothing in the page
-/// scrolls or uses them (a map's zoom does), as an iframe in a web page
-/// would.
+/// Sends vertical wheel turns the web view can't use to the document.
+/// Wheel events don't bubble out of embedded frames, so their unused turns
+/// go to the main frame, which owns the native bridge.
 const PASS_WHEEL: &str = r#"
-addEventListener("wheel", (e) => {
-  if (e.defaultPrevented || e.ctrlKey) return;
-  for (let el = e.target; el && el.nodeType === 1; el = el.parentElement) {
-    const style = getComputedStyle(el);
-    const scrolls = /(auto|scroll)/.test(style.overflowY) || el === document.scrollingElement;
-    if (scrolls && el.scrollHeight > el.clientHeight + 1) {
-      const atTop = el.scrollTop <= 0, atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-      if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atEnd)) return;
-    }
+(() => {
+  const main = window === window.top;
+  const send = wheel => window.ipc.postMessage(JSON.stringify({ wheel }));
+  if (main) {
+    addEventListener("message", e => {
+      if (Number.isFinite(e.data?.sandhillOutputWheel)) send(e.data.sandhillOutputWheel);
+    });
   }
-  const px = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1);
-  window.ipc.postMessage(JSON.stringify({ wheel: px }));
-});
+  addEventListener("wheel", e => {
+    if (e.defaultPrevented || e.ctrlKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const root = document.scrollingElement;
+    const moves = el => {
+      let overflow = getComputedStyle(el).overflowY;
+      if (el === root && overflow === "visible" && el !== document.body && document.body) {
+        overflow = getComputedStyle(document.body).overflowY;
+      }
+      if (overflow !== "auto" && overflow !== "scroll" && !(el === root && overflow === "visible")) {
+        return false;
+      }
+      const end = el.scrollHeight - el.clientHeight;
+      return end > 0 && (e.deltaY < 0 ? el.scrollTop > 0.5 : el.scrollTop < end - 0.5);
+    };
+    if (e.composedPath().some(el => el.nodeType === 1 && moves(el)) || (root && moves(root))) return;
+    const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? innerHeight : 1;
+    const wheel = e.deltaY * unit;
+    if (main) send(wheel);
+    else window.top.postMessage({ sandhillOutputWheel: wheel }, "*");
+  }, { passive: true });
+})();
 "#;
 
 fn build(
@@ -239,12 +255,14 @@ fn build(
     let mut builder = wry::WebViewBuilder::new();
     if let Some(wheel) = wheel {
         builder = builder
-            .with_initialization_script(PASS_WHEEL)
+            .with_initialization_script_for_main_only(PASS_WHEEL, false)
             .with_ipc_handler(move |request| {
                 let message: serde_json::Value =
                     serde_json::from_str(request.body()).unwrap_or_default();
-                if let Some(px) = message["wheel"].as_f64() {
-                    let _ = wheel.send(px as f32);
+                if let Some(px) = message["wheel"].as_f64().map(|px| px as f32)
+                    && px.is_finite()
+                {
+                    let _ = wheel.send(px);
                 }
             });
     }

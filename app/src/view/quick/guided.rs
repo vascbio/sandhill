@@ -861,8 +861,8 @@ impl Workbench {
                         )
                         .child(div().truncate().text_center().child(label)),
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.open_saved_guide_figure(step, file.clone(), cx)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_guide_figure(step, file.clone(), window, cx)
                 })),
         )
     }

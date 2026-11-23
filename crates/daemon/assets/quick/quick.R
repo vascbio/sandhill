@@ -210,7 +210,7 @@ sandhill_quick <- local({
         setNames(ifelse(header %in% fields, "character", "NULL"), header)
       })
       genes <- read_tsv(request$annotation, annotation)
-      tab$gene_symbol <- genes$Symbol[match(tab$GeneID, genes$GeneID)]
+      tab <- first_column(tab, "gene_symbol", genes$Symbol[match(tab$GeneID, genes$GeneID)])
       facts <- list(column = "gene_symbol")
     } else if (!is.null(request$fallback_organism)) {
       org <- symbols_org(request$fallback_organism)
@@ -280,8 +280,13 @@ sandhill_quick <- local({
            fail("Gene symbols are available for human and mouse."))
   }
 
+  first_column <- function(tab, name, values) {
+    tab[[name]] <- values
+    tab[c(name, names(tab)[names(tab) != name])]
+  }
+
   # Adds the gene symbols for an Ensembl or Entrez ID column, from the
-  # organism's Bioconductor package, as a column beside it.
+  # organism's Bioconductor package, as the first column.
   add_symbols <- function(request) {
     org <- symbols_org(request$organism)
     need_packages(c("AnnotationDbi", org))
@@ -299,18 +304,14 @@ sandhill_quick <- local({
     symbol[is.na(symbol)] <- written[is.na(symbol)]
     out <- request$output
     if (is.null(out)) {
-      out <- "symbol"
+      out <- "gene_symbol"
       n <- 1L
       while (out %in% names(tab)) {
         n <- n + 1L
-        out <- paste0("symbol_", n)
+        out <- paste0("gene_symbol_", n)
       }
     }
-    tab[[out]] <- symbol
-    others <- setdiff(names(tab), out)
-    at <- match(request$column, others)
-    tab <- tab[, append(others, out, after = if (is.na(at)) length(others) else at), drop = FALSE]
-    assign(request$table, tab, envir = .GlobalEnv)
+    assign(request$table, first_column(tab, out, symbol), envir = .GlobalEnv)
     list(facts = list(column = out, package = org, total = length(ids), mapped = mapped,
                       several = sum(lengths(found[names(found) %in% ids]) > 1L)))
   }
@@ -950,22 +951,23 @@ sandhill_quick <- local({
     factor(assigned, levels = intersect(unique(c(strings(s$group_levels), assigned)), assigned))
   }
 
-  sample_values <- function(tab, s, library_sizes = FALSE) {
+  sample_values <- function(tab, s, raw_plot = NULL) {
     samples <- vapply(s$samples, identity, character(1))
     if (length(unique(samples)) < 2L) fail("Choose at least two samples.")
     for (sample in samples) column(tab, sample, "samples", numeric = TRUE)
     x <- as.matrix(tab[samples])
     if (!nrow(x)) fail("The table has no values to plot.")
     if (any(!is.finite(x))) fail("The sample columns have missing or invalid values.")
-    if (library_sizes && !identical(s$values, "counts")) fail("Library sizes need raw counts.")
+    if (!is.null(raw_plot) && !identical(s$values, "counts")) fail(raw_plot)
     if (is.null(s$values)) fail("Choose whether the sample values are counts, normalized, or already logged.")
     if (s$values == "counts") {
       if (any(x != trunc(x))) fail("These values aren't whole numbers, so they can't be raw counts.")
       if (any(x < 0)) fail("Raw counts cannot be negative.")
-      totals <- colSums(x)
-      if (library_sizes) return(list(totals = totals, group = sample_groups(samples, s)))
-      if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
-      x <- log2(sweep(x, 2L, totals / 1e6, "/") + 1)
+      if (is.null(raw_plot)) {
+        totals <- colSums(x)
+        if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
+        x <- log_cpm(x, totals)
+      }
     } else if (s$values == "normalized") {
       if (any(x < 0)) fail("Normalized values cannot be negative unless they are already logged.")
       x <- log2(x + 1)
@@ -994,19 +996,17 @@ sandhill_quick <- local({
     x / spread
   }
 
-  # Diverging around 0 (z-scores) up to `bound`, or with `range`, a
-  # sequential scale over the values' own span (correlations all above 0).
+  # Z-scores are centred at zero; positive correlations can use their own span.
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
                            group_name = NULL, range = NULL) {
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
     colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
-    if (is.null(range)) {
-      gradient <- grDevices::colorRampPalette(c(col_down, col_down_light, "white", col_up_light, col_up))(100L)
-      breaks <- seq(-bound, bound, length.out = 101L)
-    } else {
-      gradient <- grDevices::colorRampPalette(c("white", col_up_light, col_up))(100L)
-      breaks <- seq(range[1L], range[2L], length.out = 101L)
-    }
+    # PubOmixR's blue-to-red scale, reversing the GSEA ridge fill gradient
+    # in .viz_gsea_ridge (R/vizEnrichment.R).
+    stops <- c(col_down, col_down_light, "white", col_up_light, col_up)
+    gradient <- grDevices::colorRampPalette(stops)(100L)
+    if (is.null(range)) range <- c(-bound, bound)
+    breaks <- seq(range[1L], range[2L], length.out = length(gradient) + 1L)
     p <- pheatmap::pheatmap(x, color = gradient, breaks = breaks,
                             cluster_rows = nrow(x) > 1L, annotation_col = annotation,
                             annotation_colors = colours, labels_row = labels_row, main = title,
@@ -1019,10 +1019,12 @@ sandhill_quick <- local({
   }
 
   expression_plots <- function(plot, tab, s, render) {
-    expr <- sample_values(tab, s, library_sizes = plot == "library_sizes")
+    raw_plot <- switch(plot, library_sizes = "Library sizes need raw counts.",
+                      count_distribution = "The count distribution needs raw counts.", NULL)
+    expr <- sample_values(tab, s, raw_plot)
     group <- expr$group
     if (plot == "library_sizes") {
-      millions <- expr$totals / 1e6
+      millions <- colSums(expr$x) / 1e6
       d <- data.frame(sample = factor(names(millions), levels = names(millions)), millions = unname(millions))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = millions)) + ggplot2::labs(x = NULL, y = "Total counts (millions)")
       if (is.null(group)) p <- p + ggplot2::geom_col(fill = col_down) else {
@@ -1036,6 +1038,21 @@ sandhill_quick <- local({
     }
 
     x <- expr$x
+    if (plot == "count_distribution") {
+      samples <- colnames(x)
+      d <- data.frame(sample = factor(rep(samples, each = nrow(x)), levels = samples),
+                      count = as.vector(log2(x + 1)))
+      p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = count)) +
+        ggplot2::labs(title = "Count distribution", x = NULL, y = "log2(raw count + 1)")
+      if (is.null(group)) {
+        p <- p + ggplot2::geom_boxplot(fill = col_down, outlier.size = 0.5)
+      } else {
+        d$group <- rep(group, each = nrow(x))
+        p <- p + ggplot2::geom_boxplot(data = d, ggplot2::aes(fill = group), outlier.size = 0.5) +
+          ggplot2::scale_fill_manual(name = plot_group_name(s$group_name), values = group_palette(group))
+      }
+      return(finish_plot(p, list(genes = nrow(x), samples = ncol(x)), render, angled_x = TRUE))
+    }
     if (plot == "gene_by_group") {
       genes <- as.character(column(tab, s$gene, "gene names"))
       if (is.null(s$show_gene) || !nzchar(s$show_gene)) fail("Choose a gene to show.")
@@ -1233,7 +1250,8 @@ sandhill_quick <- local({
     for (text in warnings) add("warning", text)
     if (!is.null(warnings) && !length(warnings)) add("pass", "Each sample is most like its own group.")
     libraries <- Map(function(sample, m) list(sample = sample, millions = m), samples, millions, USE.NAMES = FALSE)
-    methods <- paste0("Library sizes are the sums of each sample's raw counts. Samples were compared by the ",
+    methods <- paste0("Library sizes are the sums of each sample's raw counts. The count distribution shows ",
+                      "log2(raw count + 1) across genes for each sample. Samples were compared by the ",
                       "Pearson correlation of log2 counts per million (+1) over the ", length(top),
                       " most variable genes.")
     list(facts = list(checks = I(checks), libraries = I(libraries), methods = methods))
@@ -3450,7 +3468,7 @@ sandhill_quick <- local({
     groups <- if (!is.null(s$groups) && length(s$groups)) "ggsci"
     need_packages(switch(plot, top_genes = character(), results_heatmap = , variable_heatmap = ,
                          correlation = c("pheatmap", groups), pca = c("ggplot2", "ggrepel", groups),
-                         library_sizes = , gene_by_group = c("ggplot2", groups),
+                         library_sizes = , count_distribution = , gene_by_group = c("ggplot2", groups),
                          volcano = c("PubOmixR", "ggplot2", if (!is.null(s$gene)) "ggrepel"),
                          enrichment_dot = c("PubOmixR", "ggplot2", "patchwork"),
                          gsea_volcano = c("PubOmixR", "ggplot2", "ggrepel"),

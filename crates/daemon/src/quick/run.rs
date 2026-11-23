@@ -836,6 +836,7 @@ pub(crate) fn figure_target(
         (Step::Quality, QuickRequest::Plot { plot, .. }) => {
             let info = match plot {
                 Plot::LibrarySizes => ("library-sizes", "Library sizes"),
+                Plot::CountDistribution => ("count-distribution", "Count distribution"),
                 Plot::Pca => ("pca", "PCA"),
                 Plot::Correlation => ("sample-correlation", "Sample correlation"),
                 _ => return Ok(None),
@@ -1613,6 +1614,11 @@ pub fn sentence(plot: QuickPlot, settings: &QuickSettings, facts: &Value) -> Opt
                 large.get("sample")?.as_str()?
             )
         }
+        QuickPlot::CountDistribution => format!(
+            "One box per sample shows log2(raw count + 1) for {} genes across {} samples.",
+            thousands(number(facts, "genes")?),
+            thousands(number(facts, "samples")?)
+        ),
         QuickPlot::Pca => format!(
             "The first two components explain {}% and {}% of the variation in the {} most variable genes. Samples close together have similar expression.",
             facts.get("pc1")?.as_f64()?,

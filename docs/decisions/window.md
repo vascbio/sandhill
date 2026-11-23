@@ -138,8 +138,11 @@ differs, this wins.
   of files, notebooks and the Data Explorer, only in guided projects
   (Juanjose, 2026-11-22, `docs/design/guide-in-editor-plan.md`, replacing the
   first tab of the Variables group: the Guide was too small and hid
-  Variables). Its × hides it, as Close Guide does. The left column has
-  Variables open over Plots, the Console, Terminal and Jobs are collapsed
+  Variables). The Guide tab has no × (Juanjose, 2026-11-23: closed by
+  accident, it was hard to bring back); Close Guide and Show Guide stay in
+  the project's menu. The left column starts hidden in the guided layout
+  (Juanjose, 2026-11-23: the Guide shows the plots; the title bar's toggle
+  shows it), the Console, Terminal and Jobs are collapsed
   to their title row, the AI is on the right when an agent is signed in,
   and the columns are the usual 1 : 2 : 1. Explored tables' Guide (What
   we know) is a tab there too. "Your samples" starts with a summary line,
@@ -154,7 +157,12 @@ differs, this wins.
   column's menu renames it, orders its levels and removes it) beside
   cards for the sample sheet (by its file name), gene symbols and Open as
   Table; a finished step shows number tiles, thumbnails of its plots saved
-  in `results/figures/`, and its tables. Controls keep their natural width;
+  in `results/figures/` (a click opens the plot's zoom window, Juanjose,
+  2026-11-23), and its tables. "+ Factor" offers the sample sheet's
+  columns before New Factor… (Juanjose, 2026-11-23). Quality check also shows
+  each sample's count distribution; the sample correlation heatmap uses
+  PubOmixR's blue-to-red map; Add Gene Symbols puts gene_symbol first
+  (Juanjose, 2026-11-23). Controls keep their natural width;
   a narrow editor folds the steps into a row of chips. Explored tables'
   Guide uses the same frame.
   The View menu switches a project between
@@ -175,11 +183,15 @@ differs, this wins.
   samples to keep (all at first) and picks the label that holds the groups
   (Juanjose, 2026-11-22: the sample titles without their number are a choice
   too; sex, age and IDs are never suggested; a control-like level is the
-  reference; the place starts in Documents);
+  reference; the place starts in Documents). The sample table scrolls down
+  through the rows and sideways through every label, handing the wheel back
+  to the page at its ends (Juanjose, 2026-11-23);
   samples are named by their GEO titles, with the GSM numbers in the
   samples sheet; the counts, the samples sheet, GEO's series matrix and
   gene annotation are downloaded into `data/` (downloads, not links), and
-  the report says where and when. A single-cell analysis takes one Cell Ranger output per sample
+  the report says where and when. GEO file downloads retry once after a
+  brief pause on a 403, 429, server error or connection reset (2026-11-23).
+  A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into
   `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
@@ -364,7 +376,8 @@ differs, this wins.
   in black, red to white, on banded rows. Groups and other categories take
   ggsci's D3 colours (Juanjose, 2026-11-21): category10, category20 past ten.
   The sample correlation heatmap's scale runs from the lowest correlation
-  (down to the next 0.05) to 1 when all are above 0, white to red; a
+  (down to the next 0.05) to 1 when all are above 0, in PubOmixR's blue to
+  red (Juanjose, 2026-11-23; it was white to red); a
   negative one brings back the -1 to 1 scale. In a guided analysis, Your
   samples offers Add Gene Symbols for Ensembl or Entrez IDs, and each step
   adds them again after reading the counts. PubOmixR itself (Juanjose,
@@ -390,8 +403,8 @@ differs, this wins.
   step.
   Gene symbols (Juanjose, 2026-11-19; `docs/design/gene-symbols-plan.md`):
   for a gene column of Ensembl or Entrez IDs in a human or mouse table,
-  the card offers Add Gene Symbols. It adds a `symbol` column beside the
-  IDs in the session's copy (the file is never changed), from
+  the card offers Add Gene Symbols. It adds a symbol column as the first
+  (left-most) column (Juanjose, 2026-11-23) in the session's copy (the file is never changed), from
   org.Hs.eg.db or org.Mm.eg.db via `AnnotationDbi::mapIds` (version
   endings dropped, the first symbol when there are several), says how
   many genes got one, and plots then label genes by symbol. A gene with

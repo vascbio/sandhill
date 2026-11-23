@@ -169,16 +169,10 @@ impl Workbench {
                 .child(label)
         };
         let pdf = zoom.format == "pdf" && redrawn;
-        let settings = v_flex()
+        let settings_fields = v_flex()
             .id("plot-zoom-settings")
-            .when(beside, |d| {
-                d.w(px(260.))
-                    .flex_none()
-                    .h_full()
-                    .border_l(px(0.5))
-            })
-            .when(!beside, |d| d.w_full().max_h(px(260.)).border_t(px(0.5)))
-            .border_color(p.glass_edge)
+            .min_h_0()
+            .flex_auto()
             .overflow_y_scroll()
             .px(px(look::PANE_PAD_X))
             .py(px(look::PANE_PAD_Y))
@@ -301,6 +295,7 @@ impl Workbench {
                     .small()
                     .color(p.accent)
                     .checked(zoom.save_recipe)
+                    .disabled(item.saved_png.is_some())
                     .accessibility_label("Save recipe beside it")
                     .on_change(cx.listener(|this, on: &bool, _, cx| {
                         if let Some(zoom) = &mut this.plot_history.zoom {
@@ -358,6 +353,15 @@ impl Workbench {
                 .disabled(zoom.working || zoom.redraw.is_none())
                 .on_click(cx.listener(|this, _, window, cx| this.save_plot(window, cx))),
             );
+        let settings = v_flex()
+            .when(beside, |d| {
+                d.w(px(260.)).flex_none().h_full().border_l(px(0.5))
+            })
+            .when(!beside, |d| d.w_full().max_h(px(260.)).border_t(px(0.5)))
+            .border_color(p.glass_edge)
+            // Keep the resize target outside the scrollable controls.
+            .pb(px(look::control_row()))
+            .child(settings_fields);
         let shown = zoom.settings;
         let card = v_flex()
             .id("plot-zoom")

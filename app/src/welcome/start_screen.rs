@@ -756,6 +756,7 @@ impl AppWindow {
                 h_flex().items_stretch().flex_1().min_h_0().w_full()
                     .child(sidebar)
                     .child(div().id("start-content").flex_1().min_w_0().h_full().overflow_y_scroll().bg(p.bg).p(px(CONTENT_PAD)).pt(px(look::TITLE_BAR + CONTENT_PAD))
+                        .restrict_scroll_to_axis()
                         .track_scroll(&self.start.content_scroll)
                         // Folders dragged from Finder open as projects on this
                         // Mac; tables go to Explore a Table (Juanjose, 2026-11-19).

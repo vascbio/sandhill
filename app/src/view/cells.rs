@@ -823,57 +823,36 @@ impl Workbench {
                     .when(
                         !outputs.is_empty() || failed.is_some() || busy && !folded,
                         |d| {
-                            let scroll = self
-                                .output_scrolls
-                                .borrow_mut()
-                                .entry(cell.id.clone())
-                                .or_default()
-                                .clone();
-                            let inner = scroll.clone();
-                            d.child(
-                                // The wheel capture area exactly matches the
-                                // scroll box. Metadata and borders outside it
-                                // leave the wheel to the notebook.
-                                div()
-                                    .id(("outputs-wheel", ix))
-                                    .w_full()
-                                    .on_scroll(move |event, window, cx| {
-                                        let dy = event.delta.pixel_delta(window.line_height()).y;
-                                        if look::box_takes(
-                                            inner.offset().y,
-                                            inner.max_offset().y,
-                                            dy,
-                                        ) {
-                                            cx.stop_propagation();
-                                        }
-                                    })
-                                    .child(
-                                        v_flex()
-                                            .id(("outputs", ix))
-                                            .track_scroll(&scroll)
-                                            .w_full()
-                                            .px(px(12.))
-                                            .pt(px(2.))
-                                            .pb(px(8.))
-                                            .gap_1()
-                                            // Long outputs scroll, while web pages
-                                            // keep their own height.
-                                            .when(!pages, |d| {
-                                                d.max_h(px(OUTPUT_MAX_HEIGHT)).overflow_y_scroll()
-                                            })
-                                            .children(outputs)
-                                            .when_some(failed, |d, s| {
-                                                d.child(
-                                                    div().text_color(p.err).cursor_text().child(
-                                                        OutputText::new(
-                                                            ("failed-output", ix),
-                                                            format!("Run ended: {s}"),
-                                                        ),
-                                                    ),
-                                                )
-                                            }),
-                                    ),
-                            )
+                            let body = v_flex().flex_none().gap_1().children(outputs).when_some(
+                                failed,
+                                |d, s| {
+                                    d.child(div().text_color(p.err).cursor_text().child(
+                                        OutputText::new(
+                                            ("failed-output", ix),
+                                            format!("Run ended: {s}"),
+                                        ),
+                                    ))
+                                },
+                            );
+                            let area = v_flex()
+                                .id(("outputs", ix))
+                                .w_full()
+                                .px(px(12.))
+                                .pt(px(2.))
+                                .pb(px(8.))
+                                .child(body);
+                            if pages {
+                                // Native pages keep their own height and pass unused
+                                // wheel turns to the document through their bridge.
+                                d.child(area)
+                            } else {
+                                let mut scrolls = self.output_scrolls.borrow_mut();
+                                let scroll = scrolls.entry(cell.id.clone()).or_default();
+                                d.child(look::inner_scroll(
+                                    area.max_h(px(OUTPUT_MAX_HEIGHT)),
+                                    scroll,
+                                ))
+                            }
                         },
                     )
                     .when(fixable, |d| {
@@ -934,7 +913,7 @@ impl Workbench {
             Shown::Note(s) => note(s),
             Shown::Table(table) => self.render_table(table, id, cell, cx),
             Shown::Page(_) if !pages => note("A web page: see the Viewer.".into()),
-            Shown::Page(page) => match self.pages.get(&page.key()) {
+            Shown::Page(page) => match self.pages.get(&page.key(true)) {
                 Some(view) => div()
                     .w_full()
                     .h(px(PAGE_HEIGHT))

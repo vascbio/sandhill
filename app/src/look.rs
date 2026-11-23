@@ -1083,6 +1083,7 @@ impl RenderOnce for PaneScroll {
                     .size_full()
                     .pt(px(self.inset + self.padding))
                     .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
                     .track_scroll(&handle),
             )
             .child(inset_scrollbar(&handle, self.inset, cx))
@@ -1108,27 +1109,45 @@ pub(crate) fn inset_scrollbar<H: gpui_kit::component::scroll::ScrollbarHandle + 
         )
 }
 
-/// Whether a box scrolling inside a scrolling page took a wheel turn of
-/// `dy` (negative moves down), so the page must not scroll too. Its own
-/// scroll listener runs first: it adds a turn that can move it, unclamped,
-/// and skips one that can't (at its top or bottom, or when it fits),
-/// leaving `offset` where it was. `max` is how far down it can go. A turn
-/// that lands exactly on an end reads as skipped, so the page moves once
-/// with it.
-pub(crate) fn box_takes(offset: Pixels, max: Pixels, dy: Pixels) -> bool {
-    !dy.is_zero() && (offset + dy).clamp(-max, px(0.)) != offset
+/// Whether a wheel turn can still move this axis of an inner box.
+/// Offsets are negative going down or right.
+fn box_takes(offset: Pixels, max: Pixels, delta: Pixels) -> bool {
+    !delta.is_zero() && (offset + delta).clamp(-max, px(0.)) != offset
 }
 
 /// A box that scrolls inside a scrolling page keeps the wheel while it can
 /// move, so the page doesn't scroll along with it; at its ends, and when it
 /// fits, the wheel goes on to the page.
 pub(crate) fn inner_scroll(list: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
+    inner_scroll_axis(list, scroll, Axis::Vertical)
+}
+
+pub(crate) fn inner_scroll_x(list: Stateful<Div>, scroll: &ScrollHandle) -> Stateful<Div> {
+    inner_scroll_axis(list, scroll, Axis::Horizontal)
+}
+
+fn inner_scroll_axis(list: Stateful<Div>, scroll: &ScrollHandle, axis: Axis) -> Stateful<Div> {
     let inner = scroll.clone();
-    list.overflow_y_scroll()
+    // Track and clip the box, but move it ourselves: GPUI's built-in
+    // listener runs before the custom listener, so a turn that lands on
+    // the exact end would otherwise move both the box and the page.
+    list.overflow_hidden()
         .track_scroll(scroll)
         .on_scroll(move |event, window, cx| {
-            let dy = event.delta.pixel_delta(window.line_height()).y;
-            if box_takes(inner.offset().y, inner.max_offset().y, dy) {
+            let delta = event.delta.pixel_delta(window.line_height());
+            let mut offset = inner.offset();
+            let max = inner.max_offset();
+            let (value, limit, step) = match axis {
+                Axis::Horizontal if delta.x.abs() > delta.y.abs() => {
+                    (&mut offset.x, max.x, delta.x)
+                }
+                Axis::Vertical if delta.y.abs() >= delta.x.abs() => (&mut offset.y, max.y, delta.y),
+                _ => return,
+            };
+            if box_takes(*value, limit, step) {
+                *value = (*value + step).clamp(-limit, px(0.));
+                inner.set_offset(offset);
+                window.refresh();
                 cx.stop_propagation();
             }
         })
@@ -1237,26 +1256,90 @@ mod header_tests {
 
 #[cfg(test)]
 mod wheel_tests {
-    use super::box_takes;
-    use gpui_kit::px;
+    use super::{box_takes, inner_scroll, inner_scroll_x};
+    use gpui_kit::component::v_flex;
+    use gpui_kit::{
+        Context, InteractiveElement, IntoElement, ParentElement, Render, ScrollDelta, ScrollEvent,
+        ScrollHandle, StatefulInteractiveElement, Styled, TestAppContext, Window, div, point, px,
+    };
 
     #[test]
     fn inner_boxes_hand_the_wheel_on_at_their_ends() {
         let max = px(300.);
-        // At the top: up was skipped and goes to the page; down moved it.
+        // Moves that reach or pass an end belong to the box.
+        assert!(box_takes(px(0.), max, px(-300.)));
+        assert!(box_takes(px(-290.), max, px(-20.)));
+        assert!(box_takes(px(-300.), max, px(300.)));
+        // A turn at an end in that direction goes to the page.
         assert!(!box_takes(px(0.), max, px(10.)));
-        assert!(box_takes(px(-10.), max, px(-10.)));
-        // In the middle the box takes both ways.
-        assert!(box_takes(px(-90.), max, px(10.)));
-        assert!(box_takes(px(-110.), max, px(-10.)));
-        // Past the bottom by a turn that moved it: kept.
-        assert!(box_takes(px(-305.), max, px(-10.)));
-        // At the bottom: down was skipped and goes on; up moved it.
         assert!(!box_takes(px(-300.), max, px(-10.)));
-        assert!(box_takes(px(-290.), max, px(10.)));
         // A box that fits never takes it, nor a sideways turn.
         assert!(!box_takes(px(0.), px(0.), px(-10.)));
         assert!(!box_takes(px(-100.), max, px(0.)));
+    }
+
+    #[derive(Clone, Default)]
+    struct Scrolls {
+        page: ScrollHandle,
+        columns: ScrollHandle,
+        rows: ScrollHandle,
+    }
+
+    impl Render for Scrolls {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let table = inner_scroll_x(div().id("columns").w(px(120.)).flex_none(), &self.columns)
+                .child(
+                    v_flex().w(px(320.)).child(div().h(px(20.))).child(
+                        inner_scroll(v_flex().id("rows").max_h(px(60.)), &self.rows)
+                            .child(div().flex_none().h(px(100.))),
+                    ),
+                );
+            v_flex()
+                .id("page")
+                .w(px(150.))
+                .h(px(100.))
+                .overflow_y_scroll()
+                .restrict_scroll_to_axis()
+                .track_scroll(&self.page)
+                .child(table)
+                .child(div().flex_none().h(px(300.)))
+        }
+    }
+
+    #[gpui_kit::test]
+    fn wheel_keeps_its_axis_and_moves_the_page_only_after_the_box(cx: &mut TestAppContext) {
+        let scrolls = Scrolls::default();
+        let (_, cx) = cx.add_window_view(|_, _| scrolls.clone());
+        assert_eq!(scrolls.columns.max_offset().x, px(200.));
+        assert_eq!(scrolls.rows.max_offset().y, px(40.));
+        let position = point(px(50.), px(40.));
+        assert!(scrolls.rows.bounds().contains(&position));
+
+        let mut wheel = |x, y| {
+            cx.simulate_event(ScrollEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(x), px(y))),
+                ..Default::default()
+            });
+        };
+        wheel(-200., 0.);
+        assert_eq!(scrolls.columns.offset(), point(px(-200.), px(0.)));
+        assert_eq!(scrolls.rows.offset().y, px(0.));
+        assert_eq!(scrolls.page.offset().y, px(0.));
+
+        wheel(0., -40.);
+        assert_eq!(scrolls.rows.offset().y, px(-40.));
+        assert_eq!(scrolls.columns.offset().x, px(-200.));
+        assert_eq!(scrolls.page.offset().y, px(0.));
+
+        wheel(0., -10.);
+        assert_eq!(scrolls.page.offset().y, px(-10.));
+        wheel(50., 0.);
+        assert_eq!(scrolls.columns.offset().x, px(-150.));
+        assert_eq!(scrolls.rows.offset().y, px(-40.));
+        wheel(0., 10.);
+        assert_eq!(scrolls.rows.offset().y, px(-30.));
+        assert_eq!(scrolls.page.offset().y, px(-10.));
     }
 }
 

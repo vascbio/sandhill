@@ -28,8 +28,11 @@ by sentence); where an older plan differs, this wins.
   taking room from the pane above (at most 60% of the window); a double
   click on the edge puts the box back. The height is kept on this Mac.
   The line between a code cell and its outputs reads `#3  Output [5]
-  0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number. The wheel over an
-  output box scrolls the box while it can move, then the notebook.
+  0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number.
+  In notebooks and Quarto documents, the wheel over an output scrolls that
+  output while it can move, then scrolls the document. Outputs that fit
+  pass the wheel through right away, including embedded pages
+  (Juanjose, 2026-11-23).
 - When a notebook cell's current code differs from the code that made its
   output, the run line adds "edited since run" in the warning colour.
   Clicking it shows removed and added lines. Trailing whitespace on each

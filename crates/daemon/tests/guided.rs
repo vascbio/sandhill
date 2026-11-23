@@ -501,6 +501,37 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     let samples_step = &mut analysis.steps[step(GuidedStepId::Samples)];
     samples_step.status = GuidedStatus::Done;
     samples_step.requests = vec![load_counts];
+    let symbol_packages = r.missing(&["AnnotationDbi", "org.Hs.eg.db"]).await;
+    if symbol_packages.is_empty() {
+        let symbols = QuickRequest::Symbols {
+            table: "counts".into(),
+            column: "gene".into(),
+            ids: GeneIds::Ensembl,
+            organism: "human".into(),
+            output: None,
+        };
+        let added = run(symbols.clone()).await.unwrap();
+        assert_eq!(added.facts["column"], "gene_symbol");
+        assert!(added.facts["mapped"].as_u64().unwrap() > 0);
+        let table = client
+            .table_rows(&session.id, &["counts".into()], 0, Some(1), &[], &[], "")
+            .await
+            .unwrap();
+        assert_eq!(table.columns[0].name, "gene_symbol");
+        assert_eq!(table.columns[1].name, "gene");
+        assert!(
+            table.columns[2..]
+                .iter()
+                .map(|column| &column.name)
+                .eq(&samples)
+        );
+        samples_step.requests.push(symbols);
+    } else {
+        eprintln!(
+            "skipping Add Gene Symbols: R lacks {}",
+            symbol_packages.join(", ")
+        );
+    }
     samples_step.sentence = Some("6 samples: 3 control and 3 treated.".into());
 
     // Quality check: save its plots, a small library and a sample like the other group.
@@ -519,6 +550,10 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             (
                 QuickPlot::LibrarySizes,
                 "results/figures/quality-check-library-sizes.png",
+            ),
+            (
+                QuickPlot::CountDistribution,
+                "results/figures/quality-check-count-distribution.png",
             ),
             (QuickPlot::Pca, "results/figures/quality-check-pca.png"),
             (
@@ -545,12 +580,41 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             assert_eq!(figure.plot, Some(plot));
             assert_eq!(figure.table.as_deref(), Some("counts"));
             assert_png(project, file);
+            let plot_run = result
+                .plot_run
+                .as_deref()
+                .expect("the figure's journal run");
+            let history: sandhill_proto::SessionPlots = client
+                .call(Call::SessionPlots {
+                    session: session.id.clone(),
+                    limit: Some(12),
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                history.plots.iter().filter(|p| p.run == plot_run).count(),
+                1,
+                "{plot:?} must match its own plot in the session's history"
+            );
+            if plot == QuickPlot::CountDistribution {
+                assert_eq!(figure.label, "Count distribution");
+                assert_eq!(result.facts["genes"], Value::from(1580));
+                assert_eq!(result.facts["samples"], Value::from(6));
+                assert!(
+                    result
+                        .sentence
+                        .as_deref()
+                        .unwrap()
+                        .contains("log2(raw count + 1)")
+                );
+            }
             if plot == QuickPlot::LibrarySizes {
                 fs::write(project.join(file), b"old figure").unwrap();
                 let rerun = run_for(Some(GuidedStepId::Quality), request.clone())
                     .await
                     .unwrap();
                 assert_eq!(rerun.figures, result.figures);
+                assert_ne!(rerun.plot_run, result.plot_run);
                 assert_png(project, file);
             }
             quality_figures.extend(result.figures);
@@ -979,6 +1043,17 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     let report = std::fs::read_to_string(project.join("report.qmd")).unwrap();
     assert!(report.contains("code-fold: true"), "{report}");
     assert!(report.contains("## Quality check"));
+    let quality_section = report
+        .split_once("## Quality check\n")
+        .unwrap()
+        .1
+        .split("\n## ")
+        .next()
+        .unwrap();
+    assert_eq!(
+        quality_section.contains(r#""plot":"count_distribution""#),
+        plots
+    );
     assert!(report.contains("- **Warning:** trt_3 is more like the control samples"));
     assert!(report.contains("- trt_3: It looks like a control sample."));
     assert_eq!(report.contains("## Find changed genes"), changed);
@@ -1008,6 +1083,15 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         })
         .await
         .unwrap();
+    let quality_step = &saved.steps[step(GuidedStepId::Quality)];
+    assert_eq!(quality_step.figures.len(), if plots { 4 } else { 0 });
+    assert_eq!(
+        quality_step
+            .outputs
+            .iter()
+            .any(|file| file == "results/figures/quality-check-count-distribution.png"),
+        plots
+    );
     for id in [
         GuidedStepId::Quality,
         GuidedStepId::Changed,
