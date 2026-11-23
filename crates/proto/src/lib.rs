@@ -1260,12 +1260,15 @@ pub enum Call {
     },
     /// Downloads selected GEO counts and starts a bulk guided analysis on
     /// this device. Returns its project path.
+    /// `group` is the label to compare; `also_use` lists extra factors in display order.
     GuidedCreateGeo {
         accession: String,
         parent: String,
         name: String,
         samples: Vec<String>,
         group: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        also_use: Vec<String>,
         task: String,
         #[serde(default)]
         source: GeoCountSource,
@@ -1716,6 +1719,31 @@ fn is_zero(n: &u32) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn geo_create_accepts_requests_without_extra_factors() {
+        let old = json!({
+            "method": "guided_create_geo",
+            "params": {
+                "accession": "GSE337220", "parent": "/projects", "name": "Strain study",
+                "samples": ["GSM9850914", "GSM9850917"], "group": "treatment", "task": "geo-1"
+            }
+        });
+        let mut call: Call = serde_json::from_value(old).unwrap();
+        let Call::GuidedCreateGeo {
+            group, also_use, ..
+        } = &mut call
+        else {
+            panic!("expected a GEO create request");
+        };
+        assert_eq!(group.as_deref(), Some("treatment"));
+        assert!(also_use.is_empty());
+        also_use.push("genotype".into());
+
+        let wire = serde_json::to_value(&call).unwrap();
+        assert_eq!(wire["params"]["also_use"], json!(["genotype"]));
+        assert_eq!(serde_json::from_value::<Call>(wire).unwrap(), call);
+    }
 
     #[test]
     fn quota_selection_preserves_the_legacy_account_request() {

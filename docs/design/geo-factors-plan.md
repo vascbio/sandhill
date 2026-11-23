@@ -1,6 +1,8 @@
 # What to compare in a GEO study
 
-Juanjose, 2026-11-23. Status: waiting for Juanjose.
+Juanjose, 2026-11-23. Status: approved by Juanjose (2026-11-23) with every
+recommended answer: the Compare menu with Also use tick boxes, named
+"Compare:".
 
 ## Why
 

@@ -824,6 +824,7 @@ impl TestPlace {
             name: name.into(),
             samples: KEPT.map(str::to_owned).to_vec(),
             group: group.map(str::to_owned),
+            also_use: Vec::new(),
             task: task.into(),
             source: GeoCountSource::Ready,
         }
@@ -836,6 +837,7 @@ impl TestPlace {
             name: "Mouse GEO".into(),
             samples: MOUSE_KEPT.map(str::to_owned).to_vec(),
             group: Some("treatment".into()),
+            also_use: Vec::new(),
             task: "mouse".into(),
             source: GeoCountSource::Ready,
         }
@@ -855,6 +857,7 @@ impl TestPlace {
             name: spec.name.into(),
             samples,
             group: spec.group.map(str::to_owned),
+            also_use: Vec::new(),
             task: spec.task.into(),
             source: GeoCountSource::Authors {
                 preview: spec.preview.into(),
@@ -2046,9 +2049,11 @@ async fn creates_an_analysis_from_the_authors_whole_study_table() {
         })
         .await
         .unwrap();
-    let factor = &card.factors.unwrap().value[0];
+    let factors = card.factors.unwrap().value;
+    assert_eq!(factors.len(), 1);
+    let factor = &factors[0];
     assert_eq!(factor.name, "treatment");
-    assert_eq!(factor.levels.len(), 2);
+    assert_eq!(factor.levels, ["No treatment", "Mechanical strain"]);
     for (_, _, title) in &truth {
         let (_, level) = factor
             .assignments
@@ -2090,6 +2095,64 @@ async fn creates_an_analysis_from_the_authors_whole_study_table() {
         .await;
     assert!(matches!(again, Err(ClientError::Remote(_))), "{again:?}");
     assert!(!cancel_geo(&client, task).await);
+}
+
+#[tokio::test]
+async fn geo_writes_selected_factors_in_order_and_skips_constants() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, WHOLE_STUDY).await;
+
+    for (task, wildtype_only) in [("all-genotypes", false), ("only-wildtype", true)] {
+        let (_, matches) = read_whole(&client, &study, task).await;
+        let mut create = place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: task,
+            group: Some("treatment"),
+            task: &format!("{task}-create"),
+            preview: task,
+            matches,
+        });
+        let Call::GuidedCreateGeo {
+            samples, also_use, ..
+        } = &mut create
+        else {
+            unreachable!()
+        };
+        *also_use = vec!["genotype".into(), "cell line".into()];
+        if wildtype_only {
+            samples.retain(|gsm| {
+                study.author_samples.iter().any(|sample| {
+                    sample.gsm == *gsm && sample.group_value("genotype") == Some("Wildtype")
+                })
+            });
+            assert_eq!(samples.len(), 12);
+        }
+
+        let project: String = client.call(create).await.unwrap();
+        let card: QuickCard = client.call(Call::QuickCard { project }).await.unwrap();
+        let factors = card.factors.unwrap().value;
+        assert_eq!(factors.len(), if wildtype_only { 1 } else { 2 });
+        assert_eq!(factors[0].name, "treatment");
+        assert_eq!(factors[0].levels, ["No treatment", "Mechanical strain"]);
+        if !wildtype_only {
+            let genotype = &factors[1];
+            assert_eq!(genotype.name, "genotype");
+            assert_eq!(genotype.levels, ["Wildtype", "NOTCH1+/-"]);
+            assert_eq!(genotype.assignments.len(), 18);
+            for (sample, level) in &genotype.assignments {
+                assert_eq!(
+                    level,
+                    if sample.starts_with("NOTCH1") {
+                        "NOTCH1+/-"
+                    } else {
+                        "Wildtype"
+                    }
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]

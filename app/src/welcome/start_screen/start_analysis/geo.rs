@@ -1,6 +1,7 @@
 //! Set up a bulk RNA-seq analysis from GEO counts on the chosen device.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -8,8 +9,9 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
-    CANCELLED_ERROR, DirEntry, EntryKind, GeoAuthorChoice, GeoAvailability, GeoCountSource,
-    GeoGroups, GeoProgress, GeoSample, GeoStage, GeoStudy, geo_group_names, geo_groups,
+    CANCELLED_ERROR, DirEntry, EntryKind, GEO_TITLE_GROUP, GeoAuthorChoice, GeoAvailability,
+    GeoCountSource, GeoGroups, GeoProgress, GeoSample, GeoStage, GeoStudy, geo_group_names,
+    geo_group_values_vary, geo_groups, geo_reference,
 };
 
 use super::*;
@@ -33,6 +35,7 @@ pub(super) struct GeoSetup {
     kept: Vec<bool>,
     group: Option<String>,
     group_automatic: bool,
+    also_use: HashSet<String>,
     name: Entity<InputState>,
     parent: Option<String>,
     widths: Vec<f32>,
@@ -117,6 +120,7 @@ impl GeoSetup {
             kept: Vec::new(),
             group: None,
             group_automatic: true,
+            also_use: HashSet::new(),
             name,
             parent: None,
             widths: Vec::new(),
@@ -174,6 +178,7 @@ impl GeoSetup {
         self.kept.clear();
         self.group = None;
         self.group_automatic = true;
+        self.also_use.clear();
         self.widths.clear();
         self.sample_scroll.set_offset(Point::default());
         self.sample_scroll_x.set_offset(Point::default());
@@ -252,6 +257,54 @@ impl GeoSetup {
         {
             self.group = None;
         }
+        let mut also_use = std::mem::take(&mut self.also_use);
+        also_use.retain(|label| {
+            self.group.as_deref() != Some(label.as_str())
+                && geo_group_values_vary(self.kept_samples(), label)
+        });
+        self.also_use = also_use;
+    }
+
+    fn compare_detail(&self, names: &HashMap<&str, &str>) -> Option<String> {
+        let label = self.group.as_deref()?;
+        let mut counts = HashMap::new();
+        let mut levels = Vec::new();
+        for value in self
+            .kept_samples()
+            .filter_map(|sample| sample.group_value(label))
+        {
+            let name = names.get(value).copied().unwrap_or(value);
+            *counts.entry(name).or_insert_with(|| {
+                levels.push(name);
+                0
+            }) += 1;
+        }
+        let reference = levels[geo_reference(levels.iter().copied())?];
+        let sample_word = |count| if count == 1 { "sample" } else { "samples" };
+        let mut detail = String::from("Find changed genes compares ");
+        for (ix, level) in levels
+            .iter()
+            .copied()
+            .filter(|&level| level != reference)
+            .enumerate()
+        {
+            if ix > 0 {
+                detail.push_str(if ix == levels.len() - 2 {
+                    " and "
+                } else {
+                    ", "
+                });
+            }
+            let count = counts[level];
+            let _ = write!(detail, "{level} ({count} {})", sample_word(count));
+        }
+        let count = counts[reference];
+        let _ = write!(
+            detail,
+            " with {reference} (reference, {count} {}).",
+            sample_word(count)
+        );
+        Some(detail)
     }
 
     pub(super) fn measure_table(&mut self, window: &Window) {
@@ -657,28 +710,21 @@ impl AppWindow {
             SampleSource::Ready => Stage::GeoLookup,
             SampleSource::Authors(_) => Stage::GeoAuthorPreview,
         };
+        let names = geo
+            .group
+            .as_deref()
+            .map(|label| geo_group_names(geo.kept_samples(), label))
+            .unwrap_or_default();
         v_flex()
             .gap(px(look::GAP_8))
-            .child(section("Choose samples and groups"))
+            .child(section("Choose samples"))
             .child(div().text_color(p.muted).child(format!(
                 "{kept} of {} samples kept for {}.",
                 geo.kept.len(),
                 study.accession
             )))
-            .child(self.geo_sample_table(p, cx))
-            .child(
-                h_flex()
-                    .flex_wrap()
-                    .gap(px(look::GAP_8))
-                    .child("Groups come from:")
-                    .child(self.geo_group_button(cx))
-                    .when(geo.group.is_none(), |row| {
-                        row.child(look::settings_detail(
-                            "You can make the groups in Your samples.",
-                            p,
-                        ))
-                    }),
-            )
+            .child(self.geo_sample_table(&names, p, cx))
+            .child(self.geo_comparison_section(&names, p, cx))
             .when(study.biosample_unavailable, |page| {
                 page.child(look::settings_detail(
                     "Couldn't read SRA's sample details, so the groups use GEO's labels.",
@@ -698,6 +744,90 @@ impl AppWindow {
                             .on_click(cx.listener(|this, _, _, cx| this.geo_to_place(cx))),
                     ),
             )
+    }
+
+    fn geo_comparison_section(
+        &self,
+        names: &HashMap<&str, &str>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let geo = &self.start.analysis.geo;
+        let detail = geo
+            .compare_detail(names)
+            .unwrap_or_else(|| "You can make the groups in Your samples.".into());
+        let options: Vec<_> = geo
+            .labels
+            .iter()
+            .enumerate()
+            .filter(|(_, label)| {
+                *label != GEO_TITLE_GROUP
+                    && geo.group.as_deref() != Some(label.as_str())
+                    && geo_group_values_vary(geo.kept_samples(), label)
+            })
+            .map(|(ix, label)| {
+                let mut seen = HashSet::new();
+                let values = geo
+                    .kept_samples()
+                    .filter_map(|sample| sample.group_value(label))
+                    .filter(|&value| seen.insert(value))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let checked = geo.also_use.contains(label);
+                let label = label.clone();
+                Checkbox::new(("geo-also-use", ix))
+                    .small()
+                    .accessibility_label(label.clone())
+                    .checked(checked)
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_4))
+                            .child(label.clone())
+                            .child(look::settings_detail(format!("({values})"), p)),
+                    )
+                    .on_click(cx.listener(move |this, checked: &bool, _, cx| {
+                        let also_use = &mut this.start.analysis.geo.also_use;
+                        if *checked {
+                            also_use.insert(label.clone());
+                        } else {
+                            also_use.remove(&label);
+                        }
+                        cx.notify();
+                    }))
+            })
+            .collect();
+        v_flex()
+            .gap(px(look::GAP_8))
+            .child(section("What to compare"))
+            .child(
+                v_flex()
+                    .gap(px(look::GAP_4))
+                    .child(
+                        h_flex()
+                            .flex_wrap()
+                            .gap(px(look::GAP_8))
+                            .child("Compare:")
+                            .child(self.geo_group_button(cx)),
+                    )
+                    .child(look::settings_detail(detail, p)),
+            )
+            // Other labels only make sense once there are groups to compare.
+            .when(geo.group.is_some() && !options.is_empty(), |section| {
+                section.child(
+                    v_flex()
+                        .gap(px(look::GAP_4))
+                        .child("Also use:")
+                        .children(options)
+                        .child(look::settings_detail(
+                            "A ticked label becomes a second factor: Find changed genes can then \
+                             compare within each of its values, take it into account, or test \
+                             whether the change differs between them. You can add factors later \
+                             in Your samples too.",
+                            p,
+                        )),
+                )
+            })
     }
 
     fn geo_group_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -724,8 +854,12 @@ impl AppWindow {
                             move |_, _, cx| {
                                 owner
                                     .update(cx, |this, cx| {
-                                        this.start.analysis.geo.group.clone_from(&value);
-                                        this.start.analysis.geo.group_automatic = false;
+                                        let geo = &mut this.start.analysis.geo;
+                                        geo.group.clone_from(&value);
+                                        geo.group_automatic = false;
+                                        if let Some(label) = &geo.group {
+                                            geo.also_use.remove(label);
+                                        }
                                         cx.notify();
                                     })
                                     .ok();
@@ -735,10 +869,14 @@ impl AppWindow {
             })
     }
 
-    fn geo_sample_table(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn geo_sample_table(
+        &self,
+        names: &HashMap<&str, &str>,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let geo = &self.start.analysis.geo;
         let group = geo.group.as_deref();
-        let names = group.map(|label| geo_group_names(geo.kept_samples(), label));
         let group_width = group.map(|label| {
             let index = geo.labels.iter().position(|value| value == label);
             // The preview can only shorten the raw label (or title).
@@ -801,13 +939,7 @@ impl AppWindow {
                     let name = group
                         .filter(|_| geo.kept[ix])
                         .and_then(|label| sample.group_value(label))
-                        .map(|value| {
-                            names
-                                .as_ref()
-                                .and_then(|names| names.get(value))
-                                .copied()
-                                .unwrap_or(value)
-                        });
+                        .map(|value| names.get(value).copied().unwrap_or(value));
                     row.child(sample_cell(width).children(name.map(str::to_owned)))
                 })
                 .children(
@@ -1077,6 +1209,13 @@ impl AppWindow {
             name,
             samples,
             group: geo.group.clone(),
+            // Extra factors only go with a compared label, as on the page.
+            also_use: geo
+                .labels
+                .iter()
+                .filter(|label| geo.group.is_some() && geo.also_use.contains(*label))
+                .cloned()
+                .collect(),
             task: id.clone(),
             source,
         });

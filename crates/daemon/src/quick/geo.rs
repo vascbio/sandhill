@@ -17,7 +17,8 @@ use sandhill_proto::{
     GeoAuthorChoice, GeoAuthorColumn, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
     GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
     GuidedAuthorCounts, GuidedAuthorFile, GuidedAuthorMatch, GuidedDownload, GuidedInput,
-    GuidedInputRole, GuidedKind, Known, QuickCard, QuickFactor, geo_group_names, geo_groups, hex,
+    GuidedInputRole, GuidedKind, Known, QuickCard, QuickFactor, geo_group_names,
+    geo_group_values_vary, geo_groups, geo_reference, hex,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
@@ -823,41 +824,10 @@ fn geo_factor(label: &str, chosen: &[Selected<'_>]) -> QuickFactor {
             })
             .collect(),
     );
-    if let Some(reference) = factor.levels.iter().position(|level| control_level(level)) {
+    if let Some(reference) = geo_reference(factor.levels.iter().map(String::as_str)) {
         factor.levels[..=reference].rotate_right(1);
     }
     factor
-}
-
-fn control_level(level: &str) -> bool {
-    let mut previous = "";
-    for word in level
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-    {
-        if [
-            "control",
-            "ctrl",
-            "normal",
-            "healthy",
-            "untreated",
-            "vehicle",
-            "mock",
-            "wildtype",
-            "wt",
-            "baseline",
-            "nontumor",
-        ]
-        .iter()
-        .any(|control| word.eq_ignore_ascii_case(control))
-            || previous.eq_ignore_ascii_case("wild") && word.eq_ignore_ascii_case("type")
-            || previous.eq_ignore_ascii_case("non") && word.eq_ignore_ascii_case("tumor")
-        {
-            return true;
-        }
-        previous = word;
-    }
-    false
 }
 
 fn counts_header(reader: &mut impl BufRead) -> Result<Vec<String>> {
@@ -1421,7 +1391,13 @@ pub(crate) struct Create {
     pub name: String,
     pub samples: Vec<String>,
     pub group: Option<String>,
+    pub also_use: Vec<String>,
     pub source: GeoCountSource,
+}
+
+struct Factors<'a> {
+    compare: Option<&'a str>,
+    also_use: &'a [String],
 }
 
 pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
@@ -1431,6 +1407,7 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
         name,
         samples,
         group,
+        also_use,
         source,
     } = request;
     let id = accession(&query)?;
@@ -1441,9 +1418,12 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
         "Choose the samples to keep from GEO."
     );
     task.check()?;
-    let group = group.as_deref();
+    let factors = Factors {
+        compare: group.as_deref(),
+        also_use: &also_use,
+    };
     let made = match &source {
-        GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, group, task),
+        GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, factors, task),
         GeoCountSource::Authors { preview, matches } => {
             let prepared = JOBS
                 .lock()
@@ -1455,7 +1435,7 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
                 .context(
                     "This count preview is no longer available. Read the authors' file again.",
                 )?;
-            create_authors(&prepared, &parent, &name, &keep, group, matches, task)
+            create_authors(&prepared, &parent, &name, &keep, factors, matches, task)
         }
     };
     if let Err(err) = task.seal() {
@@ -1591,7 +1571,7 @@ fn create_authors(
     parent: &str,
     name: &str,
     keep: &HashSet<String>,
-    group: Option<&str>,
+    factors: Factors<'_>,
     matches: &[GeoAuthorMatch],
     task: &Task,
 ) -> Result<PathBuf> {
@@ -1640,7 +1620,7 @@ fn create_authors(
         chosen.len() == keep.len(),
         "Confirm a matching count column for every sample being kept."
     );
-    validate_group(group, &chosen)?;
+    validate_group(factors.compare, &chosen)?;
 
     let provenance = Provenance {
         accession: &study.accession,
@@ -1714,7 +1694,7 @@ fn create_authors(
             study,
             &chosen,
             Some(&prepared.columns),
-            group,
+            factors,
             inputs,
             task,
         )
@@ -1726,7 +1706,7 @@ fn create_ready(
     parent: &str,
     name: &str,
     keep: &HashSet<String>,
-    group: Option<&str>,
+    factors: Factors<'_>,
     task: &Task,
 ) -> Result<PathBuf> {
     let geo = Geo::new();
@@ -1785,7 +1765,7 @@ fn create_ready(
                 Ok((chosen, download.finish()?, output.finish()?.finish()?))
             },
         )?;
-        validate_group(group, &chosen)?;
+        validate_group(factors.compare, &chosen)?;
         fs::rename(part, path)?;
         inputs.push(provenance.downloaded(
             GuidedInputRole::Counts,
@@ -1799,7 +1779,7 @@ fn create_ready(
         {
             inputs.push(annotation);
         }
-        finish_inputs(data, &study, &chosen, None, group, inputs, task)
+        finish_inputs(data, &study, &chosen, None, factors, inputs, task)
     })
 }
 
@@ -1820,13 +1800,13 @@ fn finish_inputs(
     study: &GeoStudy,
     chosen: &[Selected<'_>],
     columns: Option<&[GeoAuthorColumn]>,
-    group: Option<&str>,
+    selection: Factors<'_>,
     mut inputs: Vec<GuidedInput>,
     task: &Task,
 ) -> Result<(Vec<GuidedInput>, QuickCard)> {
     task.stage(GeoStage::Creating, None);
     let mut labels = labels(study);
-    if group == Some(GEO_TITLE_GROUP) {
+    if selection.compare == Some(GEO_TITLE_GROUP) {
         labels.push(GEO_TITLE_GROUP.to_owned());
     }
     let sheet = format!("{}_samples.tsv", study.accession);
@@ -1839,10 +1819,16 @@ fn finish_inputs(
         downloaded: None,
         sample: None,
     });
-    let factors = group
-        .map(|label| geo_factor(label, chosen))
-        .into_iter()
-        .collect();
+    let mut factors = Vec::new();
+    factors.extend(selection.compare.map(|label| geo_factor(label, chosen)));
+    for label in selection.also_use {
+        if label != GEO_TITLE_GROUP
+            && !factors.iter().any(|factor| factor.name == *label)
+            && geo_group_values_vary(chosen.iter().map(|item| item.sample), label)
+        {
+            factors.push(geo_factor(label, chosen));
+        }
+    }
     let organism = match study.organism.as_str() {
         "Homo sapiens" => Some("human"),
         "Mus musculus" => Some("mouse"),
@@ -1862,8 +1848,8 @@ fn finish_inputs(
 #[cfg(test)]
 mod tests {
     use super::{
-        Listing, accession, bucket, control_level, counts_header, filter_counts, geo_factor,
-        labels, merge_biosamples, safe_name, series_matrix, soft_series,
+        Listing, accession, bucket, counts_header, filter_counts, geo_factor, labels,
+        merge_biosamples, safe_name, series_matrix, soft_series,
     };
     use sandhill_proto::{
         GEO_SOURCE_NAME, GEO_TITLE_GROUP, GeoAvailability, GeoSample, geo_group_names, geo_groups,
@@ -2082,38 +2068,6 @@ mod tests {
             geo_factor(GEO_TITLE_GROUP, &chosen).levels,
             ["warm", "cold", "other"]
         );
-    }
-
-    #[test]
-    fn recognizes_control_words_but_not_substrings() {
-        for control in [
-            "CONTROL",
-            "ctrl",
-            "Normal tissue",
-            "Healthy donor",
-            "untreated",
-            "Vehicle (PBS)",
-            "mock",
-            "wild-type",
-            "WT",
-            "baseline",
-            "Non-tumor",
-            "nontumor",
-            "BMDM treated with vehicle",
-        ] {
-            assert!(control_level(control), "{control}");
-        }
-        for other in [
-            "uncontrolled",
-            "abnormal",
-            "wildlife",
-            "highway",
-            "mocking",
-            "control2",
-            "newt",
-        ] {
-            assert!(!control_level(other), "{other}");
-        }
     }
 
     #[test]

@@ -62,6 +62,61 @@ impl GeoSample {
     }
 }
 
+/// Whether at least two distinct values are recorded for a label.
+pub fn geo_group_values_vary<'a>(
+    samples: impl IntoIterator<Item = &'a GeoSample>,
+    label: &str,
+) -> bool {
+    let mut values = samples
+        .into_iter()
+        .filter_map(|sample| sample.group_value(label));
+    values
+        .next()
+        .is_some_and(|first| values.any(|value| value != first))
+}
+
+/// The index of the first control-like level, or the first level if none is control-like.
+pub fn geo_reference<'a>(levels: impl IntoIterator<Item = &'a str>) -> Option<usize> {
+    let mut levels = levels.into_iter();
+    if control_level(levels.next()?) {
+        Some(0)
+    } else {
+        Some(levels.position(control_level).map_or(0, |index| index + 1))
+    }
+}
+
+fn control_level(level: &str) -> bool {
+    let mut previous = "";
+    for word in level
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        if [
+            "control",
+            "ctrl",
+            "normal",
+            "healthy",
+            "untreated",
+            "vehicle",
+            "mock",
+            "wildtype",
+            "wt",
+            "baseline",
+            "nontumor",
+        ]
+        .iter()
+        .any(|control| word.eq_ignore_ascii_case(control))
+            || previous.eq_ignore_ascii_case("wild") && word.eq_ignore_ascii_case("type")
+            || previous.eq_ignore_ascii_case("non") && word.eq_ignore_ascii_case("tumor")
+            || previous.eq_ignore_ascii_case("no") && word.eq_ignore_ascii_case("treatment")
+        {
+            return true;
+        }
+        previous = word;
+    }
+    false
+}
+
 /// Group choices for the samples still ticked. A suggestion covers them
 /// all with at least two members in every group.
 #[derive(Default)]
@@ -379,4 +434,51 @@ pub struct GeoProgress {
     pub done: u64,
     /// The size of the current download, when GEO supplies it.
     pub total: Option<u64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::geo_reference;
+
+    #[test]
+    fn detects_control_levels_and_keeps_the_first_when_none_is_found() {
+        for control in [
+            "CONTROL",
+            "ctrl",
+            "Normal tissue",
+            "Healthy donor",
+            "untreated",
+            "Vehicle (PBS)",
+            "mock",
+            "wild-type",
+            "Wildtype",
+            "WT",
+            "baseline",
+            "Non-tumor",
+            "nontumor",
+            "BMDM treated with vehicle",
+            "No treatment",
+        ] {
+            assert_eq!(
+                geo_reference(["Mechanical strain", control, "Control"]),
+                Some(1),
+                "{control}"
+            );
+        }
+        for other in [
+            "uncontrolled",
+            "abnormal",
+            "wildlife",
+            "highway",
+            "mocking",
+            "control2",
+            "newt",
+            "No response to treatment",
+        ] {
+            assert_eq!(geo_reference([other, "Control"]), Some(1), "{other}");
+        }
+        assert_eq!(geo_reference(["Control", "Mock"]), Some(0));
+        assert_eq!(geo_reference(["Mechanical strain", "Heat shock"]), Some(0));
+        assert_eq!(geo_reference([]), None);
+    }
 }
