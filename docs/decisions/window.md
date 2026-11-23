@@ -179,24 +179,28 @@ differs, this wins.
   GEO's annotation, else org.Hs.eg.db or org.Mm.eg.db), else from the
   authors' own count files (Juanjose, 2026-11-23,
   `docs/design/geo-author-counts-plan.md`; "Use the authors' file instead"
-  also offered): whole-study tables or one file per sample (featureCounts,
-  HTSeq, RSEM, Salmon, kallisto), estimated counts rounded and said so,
-  FPKM, TPM, CPM and log values refused with the reason; columns that don't
-  each match one sample exactly are matched by the user in a table filled
-  with confirmed-only guesses (an AI helper may suggest, accepted with a
-  click). A study with neither is named as such with
-  its GEO page. The user ticks the
+  also offered). Sandhill lists the names and sizes before downloading
+  the chosen whole-study table or per-sample files (featureCounts,
+  HTSeq, RSEM, Salmon, kallisto). The preview describes the counts;
+  estimated counts are rounded and reported, and FPKM, TPM, CPM and log
+  values are refused with the reason. Columns that do not each match
+  one sample are matched in a table, where word guesses must be confirmed
+  and a signed-in AI helper's suggestions can be accepted with a click.
+  A study with neither source still offers its GEO page. The user ticks the
   samples to keep (all at first) and picks the label that holds the groups
   (Juanjose, 2026-11-22: the sample titles without their number are a choice
   too; sex, age and IDs are never suggested; a control-like level is the
   reference; the place starts in Documents). The sample table scrolls down
   through the rows and sideways through every label, handing the wheel back
   to the page at its ends (Juanjose, 2026-11-23);
-  samples are named by their GEO titles, with the GSM numbers in the
-  samples sheet; the counts, the samples sheet, GEO's series matrix and
-  gene annotation are downloaded into `data/` (downloads, not links), and
-  the report says where and when. GEO file downloads retry once after a
-  brief pause on a 403, 429, server error or connection reset (2026-11-23).
+  samples are named by their GEO titles, with the GSM numbers and, when
+  used, original count column names in the samples sheet. The samples
+  sheet, series matrix and any GEO gene annotation are kept in `data/`
+  along with the selected ready counts or the prepared author count table.
+  The report says where and when the counts came from and, for the
+  authors' files, how the columns were matched. GEO file downloads retry
+  once after a brief pause on a 403, 429, server error or connection reset
+  (2026-11-23).
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into

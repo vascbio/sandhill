@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GUIDED_RECORD, GeneIds, GuidedCheck, GuidedFigure, GuidedInputRole, GuidedOutcome,
-    GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch, QuickDifferentialInfo,
-    QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch, QuickRequest, QuickResult,
-    QuickSettings, QuickTable, QuickTableKind, QuickValues, ScSample, hex,
+    GEO_SYMBOL_COLUMN, GUIDED_RECORD, GeneIds, GuidedCheck, GuidedFigure, GuidedInputRole,
+    GuidedOutcome, GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch,
+    QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
+    QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues, ScSample,
+    hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -1077,16 +1078,24 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             let raw: RawTable = serde_json::from_value(reply["table"].clone())
                 .context("the GEO counts table can't be read")?;
             let mut table = raw.recognized(file.clone(), None);
+            // The only non-sample columns are the gene IDs and, when
+            // present, symbols brought forward by the R load template.
+            let mut columns = table.columns.iter().filter(|c| c.name != GEO_SYMBOL_COLUMN);
+            let gene = &columns
+                .next()
+                .context("The GEO counts table has no gene ID column.")?
+                .name;
+            let ids = match gene.as_str() {
+                "GeneID" => GeneIds::Entrez,
+                "EnsemblID" => GeneIds::Ensembl,
+                "Symbol" => GeneIds::Symbol,
+                _ => bail!("The GEO counts table has no recognised gene ID column."),
+            };
             let recognition = &mut table.recognition;
             recognition.kind = QuickTableKind::Counts;
-            recognition.gene = Some("GeneID".into());
-            recognition.gene_ids = Some(GeneIds::Entrez);
-            recognition.samples = table
-                .columns
-                .iter()
-                .filter(|c| c.name != "GeneID" && c.name != sandhill_proto::GEO_SYMBOL_COLUMN)
-                .map(|c| c.name.clone())
-                .collect();
+            recognition.gene = Some(gene.clone());
+            recognition.gene_ids = Some(ids);
+            recognition.samples = columns.map(|c| c.name.clone()).collect();
             recognition.values = Some(sandhill_proto::QuickValues::Counts);
             recognition.groups.clear();
             recognition.question = None;
@@ -1837,6 +1846,35 @@ mod tests {
                 .unwrap()
                 .contains(&*project.to_string_lossy())
         );
+    }
+
+    #[test]
+    fn geo_counts_keep_the_authors_id_type_and_only_sample_columns() {
+        let request = QuickRequest::LoadGeoCounts {
+            file: "data/GSE1_counts.tsv".into(),
+            annotation: None,
+            name: "counts".into(),
+            fallback_organism: None,
+        };
+        for (gene, ids) in [("EnsemblID", GeneIds::Ensembl), ("Symbol", GeneIds::Symbol)] {
+            let reply = json!({
+                "table": {"name": "counts", "rows": 2, "columns": [
+                    {"name": GEO_SYMBOL_COLUMN, "kind": "text", "missing": 0, "distinct": 2},
+                    {"name": gene, "kind": "text", "missing": 0, "distinct": 2},
+                    {"name": "control", "kind": "number", "missing": 0, "distinct": 2, "whole": true},
+                    {"name": "treated", "kind": "number", "missing": 0, "distinct": 2, "whole": true}
+                ]},
+                "facts": {"column": GEO_SYMBOL_COLUMN}
+            });
+            let found = result(&request, reply).unwrap();
+            assert_eq!(found.facts["column"], GEO_SYMBOL_COLUMN);
+            let table = found.table.unwrap();
+            assert_eq!(table.recognition.kind, QuickTableKind::Counts);
+            assert_eq!(table.recognition.gene.as_deref(), Some(gene));
+            assert_eq!(table.recognition.gene_ids, Some(ids));
+            assert_eq!(table.recognition.samples, ["control", "treated"]);
+            assert_eq!(table.recognition.values, Some(QuickValues::Counts));
+        }
     }
 
     #[test]

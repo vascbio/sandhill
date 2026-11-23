@@ -16,7 +16,7 @@ usually upload counts themselves, in many different forms. How can Sandhill
 import them?
 
 What one such study looks like (GSE337220, checked 2026-11-23): one file,
-`GSE337220_raw.counts.csv.gz`, 17,300 Ensembl genes by 18 columns of whole
+`GSE337220_raw.counts.csv.gz`, 17,301 Ensembl genes by 18 columns of whole
 numbers. Its columns are named `WT_Con1A`, `N1_Het_Exp1A`, `HASMC_Con1A`...,
 while GEO calls the samples `Wildtype_Baseline_Rep1`, `NOTCH1_Stretch_Rep1`,
 `HAS..._Baseline_Rep1`..., in a different order. Matching by position would
@@ -36,7 +36,8 @@ names and sizes are listed before anything big is downloaded.
 
 **2. Read the layout.** Two shapes:
 - one table for the whole study: a gene column and a column per sample;
-- one small file per sample: Sandhill joins them by gene.
+- one small file per sample: Sandhill joins them by gene. If GEO lists
+  alternatives for a sample, choose one file for it before previewing.
 It recognises the common tools' outputs: featureCounts (its 6 annotation
 columns), HTSeq (its `__no_feature` and other summary lines are dropped),
 RSEM `.genes.results` (`expected_count`), Salmon `quant.sf` (`NumReads`)
@@ -44,6 +45,8 @@ and kallisto `abundance.tsv` (`est_counts`). The gene column is found and
 named for what it holds: Ensembl (version endings kept as written), symbol
 or Entrez. Extra columns such as gene name, length or chromosome are set
 aside; a gene name column, when there is one, gives the symbols.
+Transcript-level Salmon and kallisto output needs a transcript-to-gene
+mapping first. Sandhill does not assume transcript IDs are genes.
 
 **3. Check the numbers are counts.**
 - Whole numbers, none negative, column totals in the hundreds of thousands
@@ -56,7 +59,8 @@ aside; a gene name column, when there is one, gives the symbols.
 
 **4. Match columns to samples.** In turn: exact sample title, GSM number,
 or the sample's description or source name; then the same ignoring case
-and punctuation. When every column matches exactly once, nothing is asked.
+and punctuation. A file GEO attaches to a sample can be matched by that
+sample's GSM. When every column has one unambiguous match, nothing is asked.
 Otherwise a matching table shows each column with a chooser of GEO's
 samples (title and labels), filled with Sandhill's best guess from shared
 words (for GSE337220: WT and Wildtype, Con and Baseline or No treatment,
@@ -64,17 +68,21 @@ Exp and Stretch or Mechanical strain, N1_Het and NOTCH1+/-), each guess
 marked as a guess until the user confirms it (see questions 3 and 4).
 Columns can also be left out.
 
-**5. Preview, then continue.** "GSE337220_raw.counts.csv.gz: 17,300 genes
+**5. Preview, then continue.** "GSE337220_raw.counts.csv.gz: 17,301 genes
 by 18 samples, whole numbers, raw counts." Then the same samples and
 groups stage, name and place, and Create as for GEO's ready counts. The
 samples sheet keeps each column's name beside its GSM number and GEO
 title.
+The preview is kept on the chosen device; Create uses the same counts
+and does not download the authors' files a second time.
 
 **The record and the report** say the counts are the authors' file, with
 its address, date and checksum, how the columns were matched, and any
 rounding: "Raw counts were downloaded from the authors' file on GEO
 (GSE337220_raw.counts.csv.gz) on <date>; columns were matched to GEO's
 samples as listed in the samples sheet."
+For a set of files the record keeps the address and SHA-256 of each
+original download, as well as the SHA-256 of the prepared count table.
 
 **Organisms:** with the authors' files, mouse and other studies become
 possible. Gene symbols come from the file's gene name column, else
@@ -104,22 +112,22 @@ org.Hs.eg.db or org.Mm.eg.db as today, else Add Gene Symbols.
 
 ## How it is built
 
-- **Daemon** (`crates/daemon/src/quick/geo.rs`, split into
-  `geo/supplementary.rs` and `geo/counts.rs` when it grows): list a
-  study's and its samples' supplementary files, download the chosen ones
-  (with progress, Cancel and the retry already there), unpack gzip and
-  tar, read delimited text in Rust and Excel through the existing table
-  reading, recognise the layouts, check the numbers, propose the
-  matching, and write `data/<GSE>_counts.tsv` (genes by matched samples)
-  for the existing guided create path. The exact file naming on GEO is
-  checked against real studies while building.
+- **Daemon** (`crates/daemon/src/quick/geo.rs`,
+  `geo/supplementary.rs` and `geo/counts.rs`): list a study's and its
+  samples' supplementary files and download the chosen ones with progress,
+  Cancel and the existing retry. Read gzip, tar and delimited text on the
+  chosen device. Read XLSX using the daemon's ZIP and XML readers, so the
+  preview does not need an R session. Recognise the layouts, check the
+  numbers, propose the matching and write `data/<GSE>_counts.tsv` (genes by
+  matched samples) for the same guided create path.
 - **Protocol** (`crates/proto/src/geo.rs`): Look Up also returns the
   candidate files; a new call reads a chosen file and returns its preview,
   verdict and proposed matching; create takes the chosen source and the
   confirmed matching.
-- **App** (`app/src/welcome/start_screen/start_analysis/geo.rs`): the
-  count file choice, the preview line, the matching table, and "Use the
-  authors' file instead"; AI suggestions through the existing agent path.
+- **App** (`app/src/welcome/start_screen/start_analysis/geo.rs` and
+  `geo_authors.rs`): the count file choice, preview, matching table and
+  "Use the authors' file instead". Optional suggestions use the same
+  one-shot helper as notebook suggestions, without passing the counts.
 - **Record** (`GuidedInput`): role "author-counts" with source, date,
   checksum and the column matching; the report's Methods line.
 - Docs: `docs/decisions/window.md` (the GEO sentence), this plan.

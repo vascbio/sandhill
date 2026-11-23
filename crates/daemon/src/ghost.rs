@@ -115,10 +115,27 @@ pub fn parse(reply: &str) -> Option<String> {
 
 /// Asks the agent `kind` at `program` once, in `cwd`, and returns its reply.
 pub async fn ask(kind: &str, program: &Path, cwd: &Path, prompt: &str) -> Result<String> {
+    ask_once(kind, program, cwd, prompt, false).await
+}
+
+/// Public metadata is not trusted as instructions. Use a fresh folder and
+/// turn off tools and local customizations before passing it to the helper.
+pub(crate) async fn ask_metadata(kind: &str, program: &Path, prompt: &str) -> Result<String> {
+    let folder = tempfile::tempdir()?;
+    ask_once(kind, program, folder.path(), prompt, true).await
+}
+
+async fn ask_once(
+    kind: &str,
+    program: &Path,
+    cwd: &Path,
+    prompt: &str,
+    metadata: bool,
+) -> Result<String> {
     let help = agents::help_text(program).await;
     let has = |flag: &str| help.contains(flag);
     let answer_file = tempfile_path();
-    let args: Vec<String> = match kind {
+    let mut args: Vec<String> = match kind {
         CLAUDE => {
             let mut args: Vec<String> = ["-p", "--output-format", "text", "--model", CLAUDE_MODEL]
                 .map(String::from)
@@ -150,6 +167,47 @@ pub async fn ask(kind: &str, program: &Path, cwd: &Path, prompt: &str) -> Result
         ],
         _ => bail!("{kind} can't suggest cells"),
     };
+    if metadata {
+        use anyhow::ensure;
+        match kind {
+            CLAUDE => {
+                ensure!(
+                    ["--safe-mode", "--strict-mcp-config", "--tools"]
+                        .into_iter()
+                        .all(has),
+                    "Update Claude Code to ask it for GEO matches without tools."
+                );
+                args.push("--safe-mode".into());
+                if has("--restricted") {
+                    args.push("--restricted".into());
+                }
+            }
+            CODEX => {
+                ensure!(
+                    has("--disable"),
+                    "Update Codex to ask it for GEO matches without tools."
+                );
+                args.splice(
+                    1..1,
+                    [
+                        "--ignore-user-config",
+                        "--ephemeral",
+                        "--disable=shell_tool",
+                        "--disable=unified_exec",
+                        "--disable=plugins",
+                        "--disable=apps",
+                        "--disable=browser_use",
+                        "--disable=computer_use",
+                        "--disable=multi_agent_v2",
+                        "-c",
+                        "web_search=\"disabled\"",
+                    ]
+                    .map(String::from),
+                );
+            }
+            _ => unreachable!("helper kind checked above"),
+        }
+    }
     let mut child = tokio::process::Command::new(program)
         .args(&args)
         .current_dir(cwd)

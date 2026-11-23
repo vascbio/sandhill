@@ -4,6 +4,7 @@
 //! Quick Tools templates in the project's R session and saves the record.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::symlink;
@@ -13,9 +14,10 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GUIDED_RECORD, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
-    GuidedMissingInput, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickCard, QuickRequest, hex,
+    GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts, GuidedDownload,
+    GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedMissingInput,
+    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard,
+    QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -363,11 +365,7 @@ pub(crate) fn record_geo_symbol_package(
         return Ok(());
     }
     let mut analysis = read(project)?;
-    let Some(counts) = analysis
-        .inputs
-        .iter()
-        .find(|input| input.role == GuidedInputRole::Counts && input.downloaded.is_some())
-    else {
+    let Some((counts, _)) = analysis.downloaded_counts() else {
         return Ok(());
     };
     let used_for_counts = match request {
@@ -379,13 +377,18 @@ pub(crate) fn record_geo_symbol_package(
         } => file == &counts.file && sandhill_proto::symbols_package(organism) == Some(package),
         QuickRequest::Symbols {
             table,
-            ids: sandhill_proto::GeneIds::Entrez,
+            ids,
             organism,
             ..
-        } if sandhill_proto::symbols_package(organism) == Some(package) => folder::card(project)?
-            .tables
-            .iter()
-            .any(|known| &known.name == table && known.file == counts.file),
+        } if (*ids == GeneIds::Entrez
+            || counts.role == GuidedInputRole::AuthorCounts && *ids == GeneIds::Ensembl)
+            && sandhill_proto::symbols_package(organism) == Some(package) =>
+        {
+            folder::card(project)?
+                .tables
+                .iter()
+                .any(|known| &known.name == table && known.file == counts.file)
+        }
         _ => false,
     };
     if used_for_counts && analysis.geo_symbol_package.as_deref() != Some(package) {
@@ -550,6 +553,73 @@ fn report_name(file: &str) -> bool {
             .is_some_and(|n| n.parse::<u32>().is_ok_and(|n| n >= 2))
 }
 
+fn author_counts_method(download: &GuidedDownload, authors: &GuidedAuthorCounts) -> String {
+    let files = if authors.files.len() == 1 {
+        "file"
+    } else {
+        "files"
+    };
+    let kind = if authors.rounded_from.is_some() {
+        "Estimated counts"
+    } else {
+        "Raw counts"
+    };
+    let mut text = format!(
+        "{kind} were downloaded from the authors' {files} on GEO ({}) on {}.",
+        download.accession, download.date
+    );
+    if let Some(tool) = &authors.rounded_from {
+        write!(
+            text,
+            " {} estimated counts were rounded to whole numbers before analysis.",
+            heading(tool)
+        )
+        .expect("writing to a string cannot fail");
+    }
+    let mut methods = [0; 6];
+    for column in &authors.matches {
+        methods[match column.method {
+            GeoMatchMethod::Exact => 0,
+            GeoMatchMethod::Normalized => 1,
+            GeoMatchMethod::SampleFile => 2,
+            GeoMatchMethod::Guess => 3,
+            GeoMatchMethod::User => 4,
+            GeoMatchMethod::Ai => 5,
+        }] += 1;
+    }
+    text.push_str(" Columns were matched to GEO's samples as listed in the samples sheet");
+    if !authors.matches.is_empty() {
+        let matching = methods.into_iter().zip([
+            "exact",
+            "ignoring case and punctuation",
+            "from the GEO sample's file",
+            "Sandhill suggestions confirmed",
+            "chosen by the user",
+            "AI suggestions accepted",
+        ]);
+        text.push_str(" (");
+        for (index, (count, label)) in matching.filter(|(count, _)| *count > 0).enumerate() {
+            if index != 0 {
+                text.push_str("; ");
+            }
+            write!(text, "{label}: {count}").expect("writing to a string cannot fail");
+        }
+        text.push(')');
+    }
+    text.push_str(".\n\n");
+    for file in &authors.files {
+        writeln!(
+            text,
+            "- {}: {} (SHA-256 `{}`).",
+            heading(&file.name),
+            heading(&file.url),
+            file.sha256
+        )
+        .expect("writing to a string cannot fail");
+    }
+    text
+}
+
 /// The report, in Quarto markdown: a section for each step done, with its
 /// figures drawn again by the templates when it is rendered.
 pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
@@ -564,6 +634,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         .map(|input| {
             let role = match input.role {
                 GuidedInputRole::Counts => "the count table",
+                GuidedInputRole::AuthorCounts => "the authors' count table",
                 GuidedInputRole::SampleSheet => "the sample sheet",
                 GuidedInputRole::CellRanger => "a filtered Cell Ranger matrix",
                 GuidedInputRole::SeriesMatrix => "the GEO series matrix",
@@ -659,20 +730,31 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
 
-    let geo_method = analysis.inputs.iter().find_map(|input| {
-        let source = input.downloaded.as_ref()?;
-        (input.role == GuidedInputRole::Counts).then(|| {
-            format!(
-                "Raw counts were downloaded from NCBI GEO ({}, NCBI-generated RNA-seq counts, {}) on {}.",
-                source.accession, source.genome, source.date
-            )
-        })
+    let geo_download = analysis.downloaded_counts().map(|(_, download)| download);
+    let geo_method = geo_download.map(|source| {
+        if let Some(authors) = &source.authors {
+            return author_counts_method(source, authors);
+        }
+        format!(
+            "Raw counts were downloaded from NCBI GEO ({}, NCBI-generated RNA-seq counts, {}) on {}.",
+            source.accession, source.genome, source.date
+        )
     });
-    let geo_symbols = geo_method.as_ref().and_then(|_| {
+    let geo_symbols = geo_download.and_then(|source| {
         if let Some(package) = &analysis.geo_symbol_package {
+            let ids = if source.authors.is_some() {
+                "the authors' gene IDs"
+            } else {
+                "NCBI Gene IDs"
+            };
             return Some(format!(
-                "Gene symbols were mapped from NCBI Gene IDs using the Bioconductor package `{package}`."
+                "Gene symbols were mapped from {ids} using the Bioconductor package `{package}`."
             ));
+        }
+        if let Some(authors) = &source.authors {
+            return authors
+                .gene_symbols
+                .then(|| "Gene symbols came from the authors' count files.".into());
         }
         let annotation = analysis
             .inputs
@@ -1132,10 +1214,10 @@ pub(super) fn file_sha256(path: &Path) -> Result<String> {
 mod tests {
     use super::*;
     use sandhill_proto::{
-        GeneIds, GuidedCheck, GuidedLeftOut, QuickComparison, QuickCutoffs, QuickDeBatch,
-        QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
-        QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickGeneSets, QuickPlot,
-        QuickSettings, QuickValues,
+        GeneIds, GuidedAuthorFile, GuidedAuthorMatch, GuidedCheck, GuidedLeftOut, QuickComparison,
+        QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
+        QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickGeneSets,
+        QuickPlot, QuickSettings, QuickValues,
     };
     use std::os::unix::fs::PermissionsExt;
 
@@ -1847,6 +1929,61 @@ mod tests {
         assert!(!text.contains("clusterProfiler 4.0"), "Pathways didn't run");
         assert!(!text.contains("edgeR v4"));
         assert!(!text.contains('\u{2013}') && !text.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn author_methods_name_the_originals_matching_rounding_and_symbols() {
+        let mut analysis = worked();
+        let counts = &mut analysis.inputs[0];
+        counts.role = GuidedInputRole::AuthorCounts;
+        counts.downloaded = Some(GuidedDownload {
+            accession: "GSE1".into(),
+            genome: String::new(),
+            date: "2026-11-21".into(),
+            sha256: String::new(),
+            authors: Some(GuidedAuthorCounts {
+                files: vec![
+                    GuidedAuthorFile {
+                        name: "a.genes.results.gz".into(),
+                        url: "https://example.com/a.genes.results.gz".into(),
+                        sha256: "abcdef".into(),
+                    },
+                    GuidedAuthorFile {
+                        name: "b.genes.results.gz".into(),
+                        url: "https://example.com/b.genes.results.gz".into(),
+                        sha256: "123456".into(),
+                    },
+                ],
+                matches: vec![
+                    GuidedAuthorMatch {
+                        column: "original A".into(),
+                        gsm: "GSM1".into(),
+                        method: GeoMatchMethod::SampleFile,
+                    },
+                    GuidedAuthorMatch {
+                        column: "original B".into(),
+                        gsm: "GSM2".into(),
+                        method: GeoMatchMethod::Ai,
+                    },
+                ],
+                rounded_from: Some("RSEM".into()),
+                gene_symbols: true,
+            }),
+        });
+        let text = report_text(&analysis, "2026-11-23");
+        assert!(text.contains(
+            "Estimated counts were downloaded from the authors' files on GEO (GSE1) on 2026-11-21."
+        ));
+        assert!(
+            text.contains("RSEM estimated counts were rounded to whole numbers before analysis.")
+        );
+        assert!(text.contains(
+            "as listed in the samples sheet (from the GEO sample's file: 1; AI suggestions accepted: 1)."
+        ));
+        assert!(text.contains("https://example.com/a.genes.results.gz (SHA-256 `abcdef`)"));
+        assert!(text.contains("https://example.com/b.genes.results.gz (SHA-256 `123456`)"));
+        assert!(text.contains("Gene symbols came from the authors' count files."));
+        assert!(!text.contains("NCBI-generated"));
     }
 
     #[test]

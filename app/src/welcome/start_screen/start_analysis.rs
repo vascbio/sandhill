@@ -25,6 +25,8 @@ pub(crate) enum Stage {
     /// The analysis's name and the folder it goes in.
     Place,
     GeoLookup,
+    GeoAuthors,
+    GeoAuthorPreview,
     GeoSamples,
     GeoPlace,
 }
@@ -147,7 +149,11 @@ impl AppWindow {
         let p = welcome_palette(cx);
         let geo = matches!(
             self.start.analysis.stage,
-            Stage::GeoLookup | Stage::GeoSamples | Stage::GeoPlace
+            Stage::GeoLookup
+                | Stage::GeoAuthors
+                | Stage::GeoAuthorPreview
+                | Stage::GeoSamples
+                | Stage::GeoPlace
         );
         let not_ready = (!geo || self.start.analysis.geo.is_local()) && self.quick_not_ready(cx);
         if self.start.analysis.stage == Stage::GeoSamples {
@@ -383,6 +389,8 @@ impl AppWindow {
                         ),
                 ),
             Stage::GeoLookup => page.child(self.geo_lookup_page(&p, cx)),
+            Stage::GeoAuthors => page.child(self.geo_authors_page(&p, cx)),
+            Stage::GeoAuthorPreview => page.child(self.geo_author_preview_page(&p, cx)),
             Stage::GeoSamples => page.child(self.geo_samples_page(&p, cx)),
             Stage::GeoPlace => page.child(self.geo_place_page(&p, cx)),
         };

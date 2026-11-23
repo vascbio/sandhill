@@ -13,6 +13,9 @@ pub const GEO_TITLE_GROUP: &str = "Title (before the number)";
 /// GEO's sample source name, also available on linked BioSample records.
 pub const GEO_SOURCE_NAME: &str = "source name";
 
+/// GEO's sample description, used when identifying the authors' columns.
+pub const GEO_DESCRIPTION: &str = "description";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeoStudy {
     pub accession: String,
@@ -28,6 +31,12 @@ pub struct GeoStudy {
     #[serde(default)]
     pub biosample_unavailable: bool,
     pub availability: GeoAvailability,
+    /// Supplementary count candidates, with compressed sizes when published.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub author_files: Vec<GeoAuthorFile>,
+    /// Full series metadata; GEO's own count table may cover only part of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub author_samples: Vec<GeoSample>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -219,6 +228,9 @@ pub fn geo_group_names<'a>(
 /// mistaken for experimental conditions.
 fn sample_attribute(label: &str) -> bool {
     let label = label.to_ascii_lowercase();
+    if label == GEO_DESCRIPTION {
+        return true;
+    }
     let words = || {
         label
             .split(|c: char| !c.is_ascii_alphanumeric())
@@ -268,6 +280,88 @@ pub enum GeoAvailability {
     SuperSeries { parts: Vec<String> },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoAuthorFile {
+    pub name: String,
+    pub url: String,
+    pub bytes: Option<u64>,
+    /// Present when GEO explicitly attaches this file to a sample.
+    pub gsm: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum GeoAuthorChoice {
+    File {
+        url: String,
+    },
+    PerSample,
+    /// One explicitly chosen file per sample, when GEO lists alternatives.
+    PerSampleFiles {
+        urls: Vec<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoAuthorPreview {
+    pub name: String,
+    pub genes: usize,
+    pub columns: Vec<GeoAuthorColumn>,
+    pub verdict: GeoAuthorVerdict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoAuthorColumn {
+    pub name: String,
+    pub gsm: Option<String>,
+    pub method: Option<GeoMatchMethod>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GeoMatchMethod {
+    Exact,
+    Normalized,
+    SampleFile,
+    Guess,
+    User,
+    Ai,
+}
+
+impl GeoMatchMethod {
+    pub fn automatic(self) -> bool {
+        matches!(self, Self::Exact | Self::Normalized | Self::SampleFile)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum GeoAuthorVerdict {
+    Raw,
+    Estimated { tool: String },
+    Refused { reason: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoAuthorMatch {
+    /// Zero-based position in the preview, not a possibly repeated header.
+    pub column: usize,
+    pub gsm: String,
+    pub method: GeoMatchMethod,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum GeoCountSource {
+    #[default]
+    Ready,
+    Authors {
+        /// The task identifier supplied when reading the preview.
+        preview: String,
+        matches: Vec<GeoAuthorMatch>,
+    },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GeoStage {
@@ -275,6 +369,7 @@ pub enum GeoStage {
     Counts,
     Matrix,
     Annotation,
+    Reading,
     Creating,
 }
 

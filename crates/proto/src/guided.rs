@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{QuickPlot, QuickRequest};
+use crate::{GeoMatchMethod, QuickPlot, QuickRequest};
 
 /// `.sandhill/analysis.json`, relative to the project.
 pub const GUIDED_RECORD: &str = ".sandhill/analysis.json";
@@ -51,6 +51,17 @@ impl GuidedAnalysis {
         }
         steps.append(&mut self.steps);
         self.steps = steps;
+    }
+
+    /// The ready or author count table downloaded for a GEO project.
+    pub fn downloaded_counts(&self) -> Option<(&GuidedInput, &GuidedDownload)> {
+        self.inputs.iter().find_map(|input| {
+            input
+                .downloaded
+                .as_ref()
+                .filter(|_| input.role.is_counts())
+                .map(|download| (input, download))
+        })
     }
 }
 
@@ -109,7 +120,7 @@ pub struct GuidedInput {
     pub sha256: String,
     /// The original source when the analysis was made.
     pub source: String,
-    /// GEO's download date and checksum before any local filtering.
+    /// GEO provenance, including checksums before any local filtering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub downloaded: Option<GuidedDownload>,
     /// [`GuidedInputRole::CellRanger`]: the sample's name, from the folder
@@ -123,19 +134,58 @@ pub struct GuidedDownload {
     pub accession: String,
     pub genome: String,
     pub date: String,
+    /// The original download's checksum (empty for a set of authors' files).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authors: Option<GuidedAuthorCounts>,
+}
+
+/// Provenance of the normalized count table Sandhill made from GEO supplements.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedAuthorCounts {
+    pub files: Vec<GuidedAuthorFile>,
+    pub matches: Vec<GuidedAuthorMatch>,
+    /// The tool whose estimated counts were rounded before use, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rounded_from: Option<String>,
+    /// Whether the authors' file supplied the normalized table's gene symbols.
+    pub gene_symbols: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedAuthorFile {
+    pub name: String,
+    pub url: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedAuthorMatch {
+    /// Original column name (before GEO sample names replaced it).
+    pub column: String,
+    pub gsm: String,
+    pub method: GeoMatchMethod,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GuidedInputRole {
     Counts,
+    AuthorCounts,
     SampleSheet,
     SeriesMatrix,
     GeneAnnotation,
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
+}
+
+impl GuidedInputRole {
+    /// Whether this is the bulk RNA-seq table used by the Guide.
+    pub fn is_counts(self) -> bool {
+        matches!(self, Self::Counts | Self::AuthorCounts)
+    }
 }
 
 /// The project's input links, as seen on the analysis device.
@@ -162,7 +212,9 @@ impl GuidedMissingInput {
     pub fn message(&self) -> String {
         let source = &self.source;
         match self.role {
-            GuidedInputRole::Counts => format!("The count table isn't at {source} any more."),
+            GuidedInputRole::Counts | GuidedInputRole::AuthorCounts => {
+                format!("The count table isn't at {source} any more.")
+            }
             GuidedInputRole::SampleSheet => format!("The sample sheet isn't at {source} any more."),
             GuidedInputRole::SeriesMatrix => {
                 format!("The series matrix isn't at {source} any more.")

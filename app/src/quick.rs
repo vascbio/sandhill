@@ -1063,10 +1063,10 @@ impl Workbench {
         // An analysis keeps its inputs in `data/` on either device.
         let guided = quick.analysis.is_some();
         let geo = quick.analysis.as_ref().and_then(|analysis| {
-            let (counts, annotation) = guided::geo_counts(analysis)?;
+            let (counts, _) = analysis.downloaded_counts()?;
             Some((
-                counts.to_owned(),
-                annotation.map(str::to_owned),
+                counts.file.clone(),
+                guided::geo_annotation(analysis).map(str::to_owned),
                 analysis.geo_symbol_package.clone(),
             ))
         });
@@ -1317,7 +1317,7 @@ impl Workbench {
         quick.busy = None;
         quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
         let relinked = matches!(mode, TableLoad::Relinked(..));
-        let recovered_counts = matches!(mode, TableLoad::Relinked(_, GuidedInputRole::Counts));
+        let recovered_counts = matches!(mode, TableLoad::Relinked(_, role) if role.is_counts());
         let new_names: Vec<String> = loaded.iter().map(|(t, _)| t.name.clone()).collect();
         for (table, symbols) in loaded {
             merge(&mut quick.card, &table);
@@ -1699,12 +1699,12 @@ impl Workbench {
                         if column.is_some()
                             && let Some(package) = result.facts["package"].as_str()
                             && let Some(analysis) = &mut quick.analysis
-                            && let Some((file, _)) = guided::geo_counts(analysis)
+                            && let Some((counts, _)) = analysis.downloaded_counts()
                             && quick
                                 .card
                                 .tables
                                 .iter()
-                                .any(|t| t.name == table && t.file == file)
+                                .any(|t| t.name == table && t.file == counts.file)
                         {
                             analysis.geo_symbol_package = Some(package.into());
                         }

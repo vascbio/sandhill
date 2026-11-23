@@ -2,6 +2,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -14,11 +15,13 @@ use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     CANCELLED_ERROR, Call, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeneIds,
-    GeoAvailability, GeoProgress, GeoStage, GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole,
-    GuidedInputsStatus, GuidedKind, GuidedReportWritten, Known, QuickCard, QuickComparison,
-    QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput,
-    QuickDeSettings, QuickFactor, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
-    QuickValues, SessionInfo, TrustedFolder, geo_group_names,
+    GeoAuthorChoice, GeoAuthorFile, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
+    GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
+    GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
+    GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch,
+    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor,
+    QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues, SessionInfo,
+    TrustedFolder, geo_group_names,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -83,12 +86,155 @@ const MOUSE_TITLES: [&str; 4] = [
     "BMDM.treated.with.resting.platelets.2",
 ];
 
+macro_rules! fixture {
+    ($name:literal) => {
+        include_str!(concat!("fixtures/geo/", $name))
+    };
+}
+
+/// One authors' file attached to a GEO sample: its GSM, the name GEO lists it
+/// under, and the (trimmed, not yet gzipped) real contents.
+macro_rules! sample {
+    ($study:literal, $gsm:literal, $file:literal) => {
+        (
+            $gsm,
+            concat!($gsm, "_", $file, ".gz"),
+            include_str!(concat!("fixtures/geo/", $study, "/", $gsm, "_", $file)),
+        )
+    };
+}
+
+type SampleFile = (&'static str, &'static str, &'static str);
+
+// GSE337220: one gene-by-sample table whose columns carry the authors' names.
+const WHOLE_STUDY: &str = "GSE337220";
+const WHOLE_FILE: &str = "GSE337220_raw.counts.csv.gz";
+const WHOLE_PATH: &str = "/geo/series/GSE337nnn/GSE337220/suppl/GSE337220_raw.counts.csv.gz";
+const WHOLE_MATRIX_PATH: &str =
+    "/geo/series/GSE337nnn/GSE337220/matrix/GSE337220_series_matrix.txt.gz";
+const WHOLE_COUNTS: &str = fixture!("GSE337220_raw.counts.csv");
+/// Column name, first GSM and GEO title of each condition; three replicates.
+const WHOLE_GROUPS: [(&str, u32, &str); 6] = [
+    ("HASMC_Con", 9850926, "HASMC_Baseline"),
+    ("HASMC_Exp", 9850929, "HASMC_Stretch"),
+    ("N1_Het_Con", 9850920, "NOTCH1_Baseline"),
+    ("N1_Het_Exp", 9850923, "NOTCH1_Stretch"),
+    ("WT_Con", 9850914, "Wildtype_Baseline"),
+    ("WT_Exp", 9850917, "Wildtype_Stretch"),
+];
+
+// GSE196813: featureCounts, with GEO's own counts available as well.
+const FEATURE_STUDY: &str = "GSE196813";
+const FEATURE_FILE: &str = "GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz";
+const FEATURE_PATH: &str =
+    "/geo/series/GSE196nnn/GSE196813/suppl/GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz";
+const FEATURE_COUNTS: &str = fixture!("GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt");
+/// GEO's own count table for GSE196813 (header `GeneID`, then the GSM
+/// numbers), unchanged. The mock also offers it as an authors' file, to
+/// read a count table whose columns are GSM numbers; GEO has no such
+/// submitter file in these fixtures.
+const GSM_FILE: &str = "GSE196813_GSM_counts.tsv.gz";
+const GSM_PATH: &str = "/geo/series/GSE196nnn/GSE196813/suppl/GSE196813_GSM_counts.tsv.gz";
+const GSM_COUNTS: &str = fixture!("GSE196813.counts.tsv");
+/// Knockdown and first GSM, two replicates each; GEO lists siYAPTAZ first.
+const FEATURE_GROUPS: [(&str, u32); 5] = [
+    ("siCtrl", 5901351),
+    ("siFOSL1", 5901353),
+    ("siTAZ", 5901355),
+    ("siYAPTAZ", 5901357),
+    ("siYAP", 5901359),
+];
+
+// GSE171979: mouse, one RSEM genes.results file per sample, and a RAW.tar of them.
+const RSEM_STUDY: &str = "GSE171979";
+const RSEM_FILES: [SampleFile; 6] = [
+    sample!("GSE171979", "GSM5239329", "C2S_1.genes.results.txt"),
+    sample!("GSE171979", "GSM5239330", "C2S_2.genes.results.txt"),
+    sample!("GSE171979", "GSM5239331", "C2S_3.genes.results.txt"),
+    sample!("GSE171979", "GSM5239332", "PM_1.genes.results.txt"),
+    sample!("GSE171979", "GSM5239333", "PM_2.genes.results.txt"),
+    sample!("GSE171979", "GSM5239334", "PM_3.genes.results.txt"),
+];
+const RSEM_TITLES: [&str; 6] = [
+    "Macrophage C2S_1",
+    "Macrophage C2S_2",
+    "Macrophage C2S_3",
+    "Macrophage PM_1",
+    "Macrophage PM_2",
+    "Macrophage PM_3",
+];
+
+// GSE159334: HTSeq counts per sample, with their summary lines.
+const HTSEQ_STUDY: &str = "GSE159334";
+const HTSEQ_FILES: [SampleFile; 6] = [
+    sample!(
+        "GSE159334",
+        "GSM4826819",
+        "FGG011_CS001_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+    sample!(
+        "GSE159334",
+        "GSM4826820",
+        "FGG011_CS002_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+    sample!(
+        "GSE159334",
+        "GSM4826821",
+        "FGG011_CS003_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+    sample!(
+        "GSE159334",
+        "GSM4826822",
+        "FGG011_CS004_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+    sample!(
+        "GSE159334",
+        "GSM4826823",
+        "FGG011_CS005_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+    sample!(
+        "GSE159334",
+        "GSM4826824",
+        "FGG011_CS006_hg19uniqueAligned.genename.htcounts.txt"
+    ),
+];
+const HTSEQ_TITLES: [&str; 6] = [
+    "Panc_PDX_18269_Veh_16d_rep1",
+    "Panc_PDX_18269_Veh_16d_rep2",
+    "Panc_PDX_18269_Veh_16d_rep3",
+    "Panc_PDX_18269_LDE225_7d_rep1",
+    "Panc_PDX_18269_LDE225_7d_rep2",
+    "Panc_PDX_18269_LDE225_7d_rep3",
+];
+
+// GSE162734: FPKM only, one file per sample, and a RAW.tar of them.
+const FPKM_STUDY: &str = "GSE162734";
+const FPKM_FILES: [SampleFile; 6] = [
+    sample!("GSE162734", "GSM4958651", "EV1_FPKM.txt"),
+    sample!("GSE162734", "GSM4958652", "EV2_FPKM.txt"),
+    sample!("GSE162734", "GSM4958653", "EV3_FPKM.txt"),
+    sample!("GSE162734", "GSM4958654", "LACTB1_FPKM.txt"),
+    sample!("GSE162734", "GSM4958655", "LACTB2_FPKM.txt"),
+    sample!("GSE162734", "GSM4958656", "LACTB3_FPKM.txt"),
+];
+
+/// A file the mock serves, at the path GEO's FTP mirror has it.
+struct Served {
+    path: String,
+    body: Vec<u8>,
+}
+
 struct Study {
     accession: &'static str,
     dir: &'static str,
     html: &'static str,
     soft: &'static str,
     matrix: Vec<u8>,
+    /// The authors' files, series and sample, and any `_RAW.tar`.
+    files: Vec<Served>,
+    /// GEO's own listing of the series' `suppl` folder. GEO refuses to list
+    /// most of them (HTTP 403), so most studies have none.
+    index: Option<String>,
 }
 
 fn gzip(source: &str) -> Vec<u8> {
@@ -97,37 +243,191 @@ fn gzip(source: &str) -> Vec<u8> {
     gz.finish().unwrap()
 }
 
-fn study_fixtures() -> [Study; 4] {
-    [
-        Study {
-            accession: ACCESSION,
-            dir: "/geo/series/GSE159nnn/GSE159851/matrix/",
-            html: include_str!("fixtures/geo/GSE159851.html"),
-            soft: include_str!("fixtures/geo/GSE159851.soft"),
-            matrix: gzip(include_str!("fixtures/geo/GSE159851.matrix.txt")),
-        },
-        Study {
-            accession: "GSE2553",
-            dir: "/geo/series/GSE2nnn/GSE2553/matrix/",
-            html: include_str!("fixtures/geo/GSE2553.html"),
-            soft: include_str!("fixtures/geo/GSE2553.soft"),
-            matrix: gzip(include_str!("fixtures/geo/GSE2553.matrix.txt")),
-        },
-        Study {
-            accession: "GSE10143",
-            dir: "/geo/series/GSE10nnn/GSE10143/matrix/",
-            html: include_str!("fixtures/geo/GSE10143.html"),
-            soft: include_str!("fixtures/geo/GSE10143.soft"),
-            matrix: gzip(include_str!("fixtures/geo/GSE10143.matrix.txt")),
-        },
-        Study {
-            accession: MOUSE_ACCESSION,
-            dir: "/geo/series/GSE262nnn/GSE262128/matrix/",
-            html: include_str!("fixtures/geo/GSE262128.mock-listing.html"),
-            soft: include_str!("fixtures/geo/GSE262128.soft"),
-            matrix: gzip(include_str!("fixtures/geo/GSE262128.matrix.txt")),
-        },
+fn sample_bucket(gsm: &str) -> String {
+    format!("GSM{}nnn", &gsm[3..gsm.len() - 3])
+}
+
+impl Study {
+    fn new(
+        accession: &'static str,
+        dir: &'static str,
+        html: &'static str,
+        soft: &'static str,
+        matrix: &str,
+    ) -> Self {
+        Self {
+            accession,
+            dir,
+            html,
+            soft,
+            matrix: gzip(matrix),
+            files: Vec::new(),
+            index: None,
+        }
+    }
+
+    fn suppl(&self) -> String {
+        let dir = self.dir.strip_suffix("matrix/").expect("a matrix folder");
+        format!("{dir}suppl/")
+    }
+
+    /// Adds series files (gzipped as given), each sample's file and, when
+    /// asked, the `_RAW.tar` GEO builds from the sample files.
+    fn with_files(
+        mut self,
+        series: Vec<(&str, Vec<u8>)>,
+        samples: &[SampleFile],
+        archive: bool,
+    ) -> Self {
+        let suppl = self.suppl();
+        self.files
+            .extend(series.into_iter().map(|(name, body)| Served {
+                path: format!("{suppl}{name}"),
+                body,
+            }));
+        self.files
+            .extend(samples.iter().map(|(gsm, name, text)| Served {
+                path: format!("/geo/samples/{}/{gsm}/suppl/{name}", sample_bucket(gsm)),
+                body: gzip(text),
+            }));
+        if archive {
+            let mut tar = tar::Builder::new(Vec::new());
+            for (_, name, text) in samples {
+                let body = gzip(text);
+                let mut header = tar::Header::new_gnu();
+                header.set_size(body.len() as u64);
+                header.set_mode(0o644);
+                tar.append_data(&mut header, name, body.as_slice()).unwrap();
+            }
+            self.files.push(Served {
+                path: format!("{suppl}{}_RAW.tar", self.accession),
+                body: tar.into_inner().unwrap(),
+            });
+        }
+        self
+    }
+
+    fn with_index(mut self, index: impl Into<String>) -> Self {
+        self.index = Some(index.into());
+        self
+    }
+}
+
+fn author_studies() -> Vec<Study> {
+    vec![
+        Study::new(
+            WHOLE_STUDY,
+            "/geo/series/GSE337nnn/GSE337220/matrix/",
+            fixture!("GSE337220.html"),
+            fixture!("GSE337220.soft"),
+            fixture!("GSE337220.matrix.txt"),
+        )
+        .with_files(vec![(WHOLE_FILE, gzip(WHOLE_COUNTS))], &[], false)
+        .with_index(fixture!("GSE337220.suppl.html")),
+        Study::new(
+            FEATURE_STUDY,
+            "/geo/series/GSE196nnn/GSE196813/matrix/",
+            fixture!("GSE196813.html"),
+            fixture!("GSE196813.soft"),
+            fixture!("GSE196813.matrix.txt"),
+        )
+        .with_files(
+            vec![
+                (FEATURE_FILE, gzip(FEATURE_COUNTS)),
+                (GSM_FILE, gzip(GSM_COUNTS)),
+            ],
+            &[],
+            false,
+        )
+        .with_index(format!(
+            "<pre><a href=\"{FEATURE_FILE}\">{FEATURE_FILE}</a> 2022-03-01 10:00  {}  \n<a href=\"{GSM_FILE}\">{GSM_FILE}</a> 2022-03-01 10:00  {}  \n</pre>\n",
+            gzip(FEATURE_COUNTS).len(),
+            gzip(GSM_COUNTS).len()
+        )),
+        Study::new(
+            RSEM_STUDY,
+            "/geo/series/GSE171nnn/GSE171979/matrix/",
+            fixture!("GSE171979.html"),
+            fixture!("GSE171979.soft"),
+            fixture!("GSE171979.matrix.txt"),
+        )
+        .with_files(vec![], &RSEM_FILES, true),
+        Study::new(
+            HTSEQ_STUDY,
+            "/geo/series/GSE159nnn/GSE159334/matrix/",
+            fixture!("GSE159334.html"),
+            fixture!("GSE159334.soft"),
+            fixture!("GSE159334.matrix.txt"),
+        )
+        .with_files(vec![], &HTSEQ_FILES, true),
+        Study::new(
+            FPKM_STUDY,
+            "/geo/series/GSE162nnn/GSE162734/matrix/",
+            fixture!("GSE162734.html"),
+            fixture!("GSE162734.soft"),
+            fixture!("GSE162734.matrix.txt"),
+        )
+        .with_files(vec![], &FPKM_FILES, true),
     ]
+}
+
+/// GEO's own count tables for the author studies that also have them.
+fn ready_counts() -> Vec<Served> {
+    [
+        (
+            "/geo/rnaseq_counts/GSE196nnn/GSE196813_raw_counts_GRCh38.p13_NCBI.tsv.gz",
+            fixture!("GSE196813.counts.tsv"),
+        ),
+        (
+            "/geo/rnaseq_counts/GSE159nnn/GSE159334_raw_counts_GRCh38.p13_NCBI.tsv.gz",
+            fixture!("GSE159334.counts.tsv"),
+        ),
+        (
+            "/geo/rnaseq_counts/GSE162nnn/GSE162734_raw_counts_GRCh38.p13_NCBI.tsv.gz",
+            fixture!("GSE162734.counts.tsv"),
+        ),
+    ]
+    .into_iter()
+    .map(|(path, text)| Served {
+        path: path.into(),
+        body: gzip(text),
+    })
+    .collect()
+}
+
+fn study_fixtures() -> Vec<Study> {
+    let mut studies = vec![
+        Study::new(
+            ACCESSION,
+            "/geo/series/GSE159nnn/GSE159851/matrix/",
+            fixture!("GSE159851.html"),
+            fixture!("GSE159851.soft"),
+            fixture!("GSE159851.matrix.txt"),
+        ),
+        Study::new(
+            "GSE2553",
+            "/geo/series/GSE2nnn/GSE2553/matrix/",
+            fixture!("GSE2553.html"),
+            fixture!("GSE2553.soft"),
+            fixture!("GSE2553.matrix.txt"),
+        ),
+        Study::new(
+            "GSE10143",
+            "/geo/series/GSE10nnn/GSE10143/matrix/",
+            fixture!("GSE10143.html"),
+            fixture!("GSE10143.soft"),
+            fixture!("GSE10143.matrix.txt"),
+        ),
+        Study::new(
+            MOUSE_ACCESSION,
+            "/geo/series/GSE262nnn/GSE262128/matrix/",
+            fixture!("GSE262128.mock-listing.html"),
+            fixture!("GSE262128.soft"),
+            fixture!("GSE262128.matrix.txt"),
+        ),
+    ];
+    studies.extend(author_studies());
+    studies
 }
 
 #[derive(Clone, Copy)]
@@ -138,7 +438,13 @@ enum AnnotationTransfer {
 }
 
 struct MockData {
-    studies: [Study; 4],
+    studies: Vec<Study>,
+    ready: Vec<Served>,
+    /// Every path asked for, in order, without its query.
+    requests: Mutex<Vec<String>>,
+    /// The authors' file whose transfer stops half way until released.
+    hold: Mutex<Option<String>>,
+    author_release: Notify,
     counts: Vec<u8>,
     counts_refusals: AtomicUsize,
     mouse_counts: Vec<u8>,
@@ -150,6 +456,25 @@ struct MockData {
     biosample_unavailable: AtomicBool,
     biosample_requests: Mutex<Vec<String>>,
     release: Notify,
+}
+
+impl MockData {
+    fn requested(&self, path: &str) -> usize {
+        self.requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|asked| *asked == path)
+            .count()
+    }
+
+    fn served(&self, path: &str) -> &Served {
+        self.studies
+            .iter()
+            .flat_map(|study| study.files.iter())
+            .find(|file| file.path == path)
+            .unwrap_or_else(|| panic!("{path} isn't a served file"))
+    }
 }
 
 struct MockGeo {
@@ -164,6 +489,10 @@ impl MockGeo {
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let data = Arc::new(MockData {
             studies: study_fixtures(),
+            ready: ready_counts(),
+            requests: Mutex::new(Vec::new()),
+            hold: Mutex::new(None),
+            author_release: Notify::new(),
             counts: gzip(COUNTS),
             counts_refusals: AtomicUsize::new(0),
             mouse_counts: gzip(MOUSE_COUNTS),
@@ -223,6 +552,7 @@ async fn serve(stream: TcpStream, data: &MockData) -> io::Result<()> {
     }
     let target = fields.next().unwrap_or_default();
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    data.requests.lock().unwrap().push(path.to_owned());
     let param = |key| {
         query
             .split('&')
@@ -316,7 +646,19 @@ async fn serve(stream: TcpStream, data: &MockData) -> io::Result<()> {
         }
         _ => {}
     }
+    if let Some(ready) = data.ready.iter().find(|ready| ready.path == path) {
+        return send(&mut stream, "200 OK", &ready.body).await;
+    }
+    if let Some(page) = index_page(data, path) {
+        return match page {
+            Some(page) => send(&mut stream, "200 OK", page.as_bytes()).await,
+            None => send(&mut stream, "403 Forbidden", b"").await,
+        };
+    }
     for study in &data.studies {
+        if let Some(file) = study.files.iter().find(|file| file.path == path) {
+            return serve_file(&mut stream, data, file).await;
+        }
         if let Some(file) = path.strip_prefix(study.dir) {
             let matrix = format!("{}_series_matrix.txt.gz", study.accession);
             if file.is_empty() {
@@ -339,6 +681,57 @@ async fn headers(stream: &mut TcpStream, status: &str, len: usize) -> io::Result
 async fn send(stream: &mut TcpStream, status: &str, body: &[u8]) -> io::Result<()> {
     headers(stream, status, body.len()).await?;
     stream.write_all(body).await
+}
+
+async fn serve_file(stream: &mut TcpStream, data: &MockData, file: &Served) -> io::Result<()> {
+    let held = data.hold.lock().unwrap().as_deref() == Some(file.path.as_str());
+    if !held {
+        return send(stream, "200 OK", &file.body).await;
+    }
+    headers(stream, "200 OK", file.body.len()).await?;
+    let (first, second) = file.body.split_at(file.body.len() / 2);
+    stream.write_all(first).await?;
+    data.author_release.notified().await;
+    stream.write_all(second).await
+}
+
+/// The folder listings GEO's FTP mirror gives: `Some(None)` is a folder it
+/// refuses to list (most series' `suppl` folders), and a sample's folder is
+/// listed in the same Apache layout as the saved real one.
+fn index_page(data: &MockData, path: &str) -> Option<Option<String>> {
+    if let Some(study) = data.studies.iter().find(|study| study.suppl() == path) {
+        return Some(study.index.clone());
+    }
+    if !path.starts_with("/geo/samples/") || !path.ends_with('/') {
+        return None;
+    }
+    let files: Vec<_> = data
+        .studies
+        .iter()
+        .flat_map(|study| study.files.iter())
+        .filter(|file| {
+            file.path
+                .rsplit_once('/')
+                .is_some_and(|(dir, _)| dir.len() + 1 == path.len() && path.starts_with(dir))
+        })
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    let folder = path.trim_end_matches('/');
+    let parent = folder.rsplit_once('/').map_or("/", |(parent, _)| parent);
+    let mut page = format!(
+        "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<html>\n <head>\n  <title>Index of {folder}</title>\n </head>\n <body>\n<h1>Index of {folder}</h1>\n<pre>Name                                  Last modified      Size  <hr><a href=\"{parent}/\">Parent Directory</a>                                           -   \n"
+    );
+    for file in files {
+        let name = file.path.rsplit('/').next().unwrap();
+        page.push_str(&format!(
+            "<a href=\"{name}\">{name}</a> 2021-04-13 08:20  {}  \n",
+            file.body.len()
+        ));
+    }
+    page.push_str("<hr></pre>\n</body>\n</html>\n");
+    Some(Some(page))
 }
 
 fn home_command(program: impl AsRef<Path>, home: &Path) -> Command {
@@ -432,6 +825,7 @@ impl TestPlace {
             samples: KEPT.map(str::to_owned).to_vec(),
             group: group.map(str::to_owned),
             task: task.into(),
+            source: GeoCountSource::Ready,
         }
     }
 
@@ -443,6 +837,29 @@ impl TestPlace {
             samples: MOUSE_KEPT.map(str::to_owned).to_vec(),
             group: Some("treatment".into()),
             task: "mouse".into(),
+            source: GeoCountSource::Ready,
+        }
+    }
+
+    /// Keeps the samples of `spec.matches`, as the Guide does.
+    fn create_authors(&self, spec: AuthorCreate<'_>) -> Call {
+        let mut samples: Vec<String> = Vec::new();
+        for entry in &spec.matches {
+            if !samples.contains(&entry.gsm) {
+                samples.push(entry.gsm.clone());
+            }
+        }
+        Call::GuidedCreateGeo {
+            accession: spec.accession.into(),
+            parent: self.projects.to_string_lossy().into_owned(),
+            name: spec.name.into(),
+            samples,
+            group: spec.group.map(str::to_owned),
+            task: spec.task.into(),
+            source: GeoCountSource::Authors {
+                preview: spec.preview.into(),
+                matches: spec.matches,
+            },
         }
     }
 }
@@ -500,16 +917,20 @@ fn check_download<'a>(
         item.sha256,
         sha256(&fs::read(project.join(&item.file)).unwrap())
     );
-    let date = downloaded.date.as_bytes();
-    assert_eq!(date.len(), 10, "{}", downloaded.date);
-    assert!(date.iter().enumerate().all(|(i, c)| {
+    assert_date(&downloaded.date);
+    &downloaded.date
+}
+
+fn assert_date(date: &str) {
+    let bytes = date.as_bytes();
+    assert_eq!(bytes.len(), 10, "{date}");
+    assert!(bytes.iter().enumerate().all(|(i, c)| {
         if matches!(i, 4 | 7) {
             *c == b'-'
         } else {
             c.is_ascii_digit()
         }
     }));
-    &downloaded.date
 }
 
 #[tokio::test]
@@ -1005,6 +1426,1265 @@ async fn a_truncated_download_fails_and_cleans_up() {
     assert_idle_and_clean(&client, &place, task).await;
 }
 
+struct AuthorCreate<'a> {
+    accession: &'a str,
+    name: &'a str,
+    group: Option<&'a str>,
+    task: &'a str,
+    preview: &'a str,
+    matches: Vec<GeoAuthorMatch>,
+}
+
+async fn read_file(
+    client: &Client,
+    accession: &str,
+    choice: GeoAuthorChoice,
+    task: &str,
+) -> Result<GeoAuthorPreview, ClientError> {
+    client
+        .call(Call::GeoPreviewAuthors {
+            accession: accession.into(),
+            choice,
+            task: task.into(),
+        })
+        .await
+}
+
+async fn cancel_geo(client: &Client, task: &str) -> bool {
+    client
+        .call(Call::CancelGeo { task: task.into() })
+        .await
+        .unwrap()
+}
+
+fn author_file<'a>(study: &'a GeoStudy, name: &str) -> &'a GeoAuthorFile {
+    study
+        .author_files
+        .iter()
+        .find(|file| file.name == name)
+        .unwrap_or_else(|| panic!("{name} isn't listed: {:?}", study.author_files))
+}
+
+fn file_choice(study: &GeoStudy, name: &str) -> GeoAuthorChoice {
+    GeoAuthorChoice::File {
+        url: author_file(study, name).url.clone(),
+    }
+}
+
+fn gsms(samples: &[GeoSample]) -> Vec<&str> {
+    samples.iter().map(|sample| sample.gsm.as_str()).collect()
+}
+
+/// A GEO title as an R-safe sample name.
+fn safe(title: &str) -> String {
+    title
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') {
+                c
+            } else {
+                '.'
+            }
+        })
+        .collect()
+}
+
+/// The authors' column, GSM and GEO title of every GSE337220 sample, as the
+/// real GEO pages and count file give them (not in the same order).
+fn whole_samples() -> Vec<(String, String, String)> {
+    WHOLE_GROUPS
+        .iter()
+        .flat_map(|(column, first, title)| {
+            (1..=3u32).map(move |rep| {
+                (
+                    format!("{column}{rep}A"),
+                    format!("GSM{}", first + rep - 1),
+                    format!("{title}_Rep{rep}"),
+                )
+            })
+        })
+        .collect()
+}
+
+/// GSE196813's columns are `MSKPCa3_siCtrl_1`; GEO's titles `..._Rep1`.
+fn feature_samples() -> Vec<(String, String, String)> {
+    FEATURE_GROUPS
+        .iter()
+        .flat_map(|(knockdown, first)| {
+            (1..=2u32).map(move |rep| {
+                (
+                    format!("MSKPCa3_{knockdown}_{rep}"),
+                    format!("GSM{}", first + rep - 1),
+                    format!("MSKPCa3_{knockdown}_Rep{rep}"),
+                )
+            })
+        })
+        .collect()
+}
+
+/// What the Guide sends without asking: only the automatic matches.
+fn automatic_matches(preview: &GeoAuthorPreview) -> Vec<GeoAuthorMatch> {
+    preview
+        .columns
+        .iter()
+        .enumerate()
+        .filter_map(|(column, proposed)| {
+            let method = proposed.method.filter(|method| method.automatic())?;
+            Some(GeoAuthorMatch {
+                column,
+                gsm: proposed.gsm.clone()?,
+                method,
+            })
+        })
+        .collect()
+}
+
+/// The user settles every column (apart from `leave_out`): automatic matches
+/// stay as proposed, guesses and unmatched columns become the user's own
+/// choice. Whatever Sandhill proposed must already be the right sample;
+/// pairing columns to GEO's samples by position would not be.
+fn confirmed_matches(
+    preview: &GeoAuthorPreview,
+    truth: &[(String, String, String)],
+    leave_out: &[&str],
+) -> Vec<GeoAuthorMatch> {
+    let mut matches = Vec::new();
+    for (column, proposed) in preview.columns.iter().enumerate() {
+        let Some((_, gsm, _)) = truth.iter().find(|(name, ..)| *name == proposed.name) else {
+            panic!("the preview has an unexpected column {}", proposed.name);
+        };
+        if leave_out.contains(&proposed.name.as_str()) {
+            continue;
+        }
+        if let Some(found) = &proposed.gsm {
+            assert_eq!(
+                found, gsm,
+                "{} was proposed for the wrong sample",
+                proposed.name
+            );
+        }
+        let method = proposed
+            .method
+            .filter(|method| method.automatic())
+            .unwrap_or(GeoMatchMethod::User);
+        matches.push(GeoAuthorMatch {
+            column,
+            gsm: gsm.clone(),
+            method,
+        });
+    }
+    matches
+}
+
+struct Counts {
+    header: Vec<String>,
+    rows: Vec<Vec<String>>,
+}
+
+impl Counts {
+    fn read(path: impl AsRef<Path>) -> Self {
+        let text = fs::read_to_string(path).unwrap();
+        let mut lines = text
+            .lines()
+            .map(|line| line.split('\t').map(str::to_owned).collect::<Vec<String>>());
+        let header = lines.next().expect("a header line");
+        Self {
+            header,
+            rows: lines.collect(),
+        }
+    }
+
+    fn column(&self, name: &str) -> HashMap<&str, &str> {
+        let at = self
+            .header
+            .iter()
+            .position(|field| field == name)
+            .unwrap_or_else(|| panic!("no {name} column in {:?}", self.header));
+        self.rows
+            .iter()
+            .map(|row| (row[0].as_str(), row[at].as_str()))
+            .collect()
+    }
+
+    /// The sample columns: not the gene ID and not the symbols.
+    fn samples(&self) -> Vec<&str> {
+        self.header[1..]
+            .iter()
+            .map(String::as_str)
+            .filter(|name| *name != GEO_SYMBOL_COLUMN)
+            .collect()
+    }
+}
+
+/// One column of a delimited file, by gene ID.
+fn source_column(text: &str, separator: char, id: &str, value: &str) -> HashMap<String, String> {
+    let mut lines = text.lines();
+    let header: Vec<_> = lines.next().unwrap().split(separator).collect();
+    let id = header.iter().position(|name| *name == id).unwrap();
+    let value = header
+        .iter()
+        .position(|name| *name == value)
+        .unwrap_or_else(|| panic!("no {value} column"));
+    lines
+        .map(|line| {
+            let cells: Vec<_> = line.split(separator).collect();
+            (cells[id].to_owned(), cells[value].to_owned())
+        })
+        .collect()
+}
+
+/// An HTSeq file: gene, count, and counter lines (`__no_feature`) below.
+fn htseq_column(text: &str) -> HashMap<String, String> {
+    text.lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter(|(gene, _)| !gene.starts_with("__"))
+        .map(|(gene, count)| (gene.to_owned(), count.to_owned()))
+        .collect()
+}
+
+/// Every wanted sample column has exactly the authors' numbers, gene by gene.
+/// Estimated counts differ from the file's by the rounding.
+fn assert_counts(counts: &Counts, expected: &[(String, HashMap<String, String>)], round: bool) {
+    let mut wanted: Vec<_> = expected.iter().map(|(name, _)| name.as_str()).collect();
+    wanted.sort_unstable();
+    let mut found = counts.samples();
+    found.sort_unstable();
+    assert_eq!(found, wanted);
+    for (name, source) in expected {
+        assert_eq!(counts.rows.len(), source.len(), "{name}");
+        let column = counts.column(name);
+        for (gene, original) in source {
+            let written = column
+                .get(gene.as_str())
+                .unwrap_or_else(|| panic!("{gene} is missing from {name}"));
+            if round {
+                let whole: u32 = written.parse().unwrap_or_else(|_| {
+                    panic!("{gene} in {name} is {written}, not a whole number")
+                });
+                let estimate: f64 = original.parse().unwrap();
+                assert!(
+                    (f64::from(whole) - estimate).abs() <= 0.5 + 1e-9,
+                    "{gene} in {name}: {written} from {original}"
+                );
+            } else {
+                assert_eq!(written, original, "{gene} in {name}");
+            }
+        }
+    }
+}
+
+fn read_sheet(path: impl AsRef<Path>) -> (Vec<String>, Vec<Vec<String>>) {
+    let counts = Counts::read(path);
+    (counts.header, counts.rows)
+}
+
+fn assert_recorded(
+    authors: &sandhill_proto::GuidedAuthorCounts,
+    preview: &GeoAuthorPreview,
+    sent: &[GeoAuthorMatch],
+) {
+    assert_eq!(authors.matches.len(), sent.len());
+    for entry in sent {
+        let column = &preview.columns[entry.column].name;
+        let recorded = authors
+            .matches
+            .iter()
+            .find(|recorded| &recorded.column == column)
+            .unwrap_or_else(|| panic!("{column} wasn't recorded"));
+        assert_eq!(
+            (&recorded.gsm, recorded.method),
+            (&entry.gsm, entry.method),
+            "{column}"
+        );
+    }
+}
+
+async fn write_report(client: &Client, project: &Path) -> String {
+    let report: GuidedReportWritten = client
+        .call(Call::GuidedReport {
+            project: project.to_string_lossy().into_owned(),
+            render: false,
+        })
+        .await
+        .unwrap();
+    fs::read_to_string(project.join(report.file)).unwrap()
+}
+
+/// The report's sentence on how the columns were matched, as it counts them.
+fn matching_sentence(matches: &[GeoAuthorMatch]) -> String {
+    let mut counts = [0usize; 6];
+    for entry in matches {
+        counts[match entry.method {
+            GeoMatchMethod::Exact => 0,
+            GeoMatchMethod::Normalized => 1,
+            GeoMatchMethod::SampleFile => 2,
+            GeoMatchMethod::Guess => 3,
+            GeoMatchMethod::User => 4,
+            GeoMatchMethod::Ai => 5,
+        }] += 1;
+    }
+    let labels = [
+        "exact",
+        "ignoring case and punctuation",
+        "from the GEO sample's file",
+        "Sandhill suggestions confirmed",
+        "chosen by the user",
+        "AI suggestions accepted",
+    ];
+    let parts: Vec<_> = counts
+        .into_iter()
+        .zip(labels)
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, label)| format!("{label}: {count}"))
+        .collect();
+    format!(
+        "Columns were matched to GEO's samples as listed in the samples sheet ({})",
+        parts.join("; ")
+    )
+}
+
+/// Looks the study up, reads GSE337220's table and settles its columns.
+async fn read_whole(
+    client: &Client,
+    study: &GeoStudy,
+    task: &str,
+) -> (GeoAuthorPreview, Vec<GeoAuthorMatch>) {
+    let preview = read_file(client, WHOLE_STUDY, file_choice(study, WHOLE_FILE), task)
+        .await
+        .unwrap();
+    let matches = confirmed_matches(&preview, &whole_samples(), &[]);
+    (preview, matches)
+}
+
+async fn create_whole(client: &Client, place: &TestPlace, name: &str, task: &str) -> String {
+    let study = lookup(client, WHOLE_STUDY).await;
+    let (_, matches) = read_whole(client, &study, task).await;
+    client
+        .call(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name,
+            group: Some("treatment"),
+            task: &format!("{task}-create"),
+            preview: task,
+            matches,
+        }))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn lookup_lists_the_authors_files_and_samples_without_downloading_them() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+
+    let whole = lookup(
+        &client,
+        "https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE337220",
+    )
+    .await;
+    assert_eq!(whole.accession, WHOLE_STUDY);
+    assert_eq!(whole.organism, "Homo sapiens");
+    assert_eq!(whole.availability, GeoAvailability::NoCounts);
+    assert_eq!(whole.author_files.len(), 1, "{:?}", whole.author_files);
+    let file = author_file(&whole, WHOLE_FILE);
+    assert_eq!(file.url, format!("{}{WHOLE_PATH}", mock.origin));
+    assert_eq!(file.gsm, None);
+    // GEO's download page says "542.7 Kb"; the file's own size isn't asked for.
+    assert_eq!(file.bytes, Some(555_725));
+    let numbers: Vec<_> = (9850914..=9850931).map(|n| format!("GSM{n}")).collect();
+    assert_eq!(gsms(&whole.author_samples), numbers);
+    let titles: Vec<_> = whole_samples()
+        .into_iter()
+        .map(|(_, _, title)| title)
+        .collect();
+    for sample in &whole.author_samples {
+        assert!(titles.contains(&sample.title), "{}", sample.title);
+    }
+    assert_eq!(whole.author_samples[0].title, "Wildtype_Baseline_Rep1");
+    assert_eq!(
+        whole.author_samples[0].characteristics["genotype"],
+        "Wildtype"
+    );
+    assert_eq!(
+        whole.author_samples[17].characteristics["treatment"],
+        "Mechanical strain"
+    );
+
+    // A study GEO has counts for still lists its own files, with every sample
+    // GEO describes, even if GEO's table were to cover fewer.
+    let featured = lookup(&client, FEATURE_STUDY).await;
+    assert_eq!(
+        featured.availability,
+        GeoAvailability::Ready {
+            genome: GENOME.into()
+        }
+    );
+    assert_eq!(featured.samples.len(), 10);
+    assert_eq!(gsms(&featured.author_samples), gsms(&featured.samples));
+    assert_eq!(
+        featured.author_files.len(),
+        2,
+        "{:?}",
+        featured.author_files
+    );
+    let table = author_file(&featured, GSM_FILE);
+    assert_eq!(table.url, format!("{}{GSM_PATH}", mock.origin));
+    assert_eq!(table.bytes, Some(gzip(GSM_COUNTS).len() as u64));
+    let file = author_file(&featured, FEATURE_FILE);
+    assert_eq!(file.url, format!("{}{FEATURE_PATH}", mock.origin));
+    assert_eq!(file.bytes, Some(5_138_022));
+
+    // Per-sample files come with their GSM, sizes from each sample's folder,
+    // and the series' RAW.tar with the size on GEO's download page.
+    let mouse = lookup(&client, RSEM_STUDY).await;
+    assert_eq!(mouse.organism, "Mus musculus");
+    assert_eq!(mouse.availability, GeoAvailability::NoCounts);
+    assert_eq!(mouse.author_files.len(), 7, "{:?}", mouse.author_files);
+    for (gsm, name, text) in RSEM_FILES {
+        let file = author_file(&mouse, name);
+        assert_eq!(file.gsm.as_deref(), Some(gsm));
+        assert_eq!(file.bytes, Some(gzip(text).len() as u64), "{name}");
+        let path = format!("/geo/samples/{}/{gsm}/suppl/{name}", sample_bucket(gsm));
+        assert_eq!(file.url, format!("{}{path}", mock.origin));
+    }
+    let archive = author_file(&mouse, "GSE171979_RAW.tar");
+    assert_eq!(archive.gsm, None);
+    assert_eq!(archive.bytes, Some(6_501_171));
+    for (study, files) in [(HTSEQ_STUDY, &HTSEQ_FILES), (FPKM_STUDY, &FPKM_FILES)] {
+        let listed = lookup(&client, study).await;
+        assert_eq!(listed.author_files.len(), 13, "{study}");
+        assert_eq!(listed.author_samples.len(), 6, "{study}");
+        for (gsm, name, _) in files {
+            assert_eq!(author_file(&listed, name).gsm.as_deref(), Some(*gsm));
+        }
+        author_file(&listed, &format!("{study}_RAW.tar"));
+    }
+
+    // Nothing was downloaded to say all that.
+    for study in &mock.data.studies {
+        for file in &study.files {
+            assert_eq!(mock.data.requested(&file.path), 0, "{}", file.path);
+        }
+    }
+}
+
+#[tokio::test]
+async fn creates_an_analysis_from_the_authors_whole_study_table() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, WHOLE_STUDY).await;
+    assert!(
+        study.labels.iter().any(|label| label == "treatment"),
+        "{:?}",
+        study.labels
+    );
+
+    let task = "whole";
+    let preview = read_file(&client, WHOLE_STUDY, file_choice(&study, WHOLE_FILE), task)
+        .await
+        .unwrap();
+    assert_eq!(preview.name, WHOLE_FILE);
+    assert_eq!(preview.genes, WHOLE_COUNTS.lines().count() - 1);
+    assert_eq!(preview.verdict, GeoAuthorVerdict::Raw);
+    let header: Vec<_> = WHOLE_COUNTS
+        .lines()
+        .next()
+        .unwrap()
+        .split(',')
+        .skip(1)
+        .collect();
+    assert_eq!(
+        preview
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        header
+    );
+    // The file's columns are not in GEO's order and carry other names.
+    assert_ne!(header[0], study.author_samples[0].title);
+    assert!(
+        preview
+            .columns
+            .iter()
+            .all(|column| column.method != Some(GeoMatchMethod::SampleFile))
+    );
+    let truth = whole_samples();
+    let matches = confirmed_matches(&preview, &truth, &[]);
+    assert_eq!(matches.len(), 18);
+    assert_eq!(mock.data.requested(WHOLE_PATH), 1);
+
+    // One sample claimed twice is refused, and nothing is made. The preview
+    // stays for the corrected try.
+    let mut twice = matches.clone();
+    twice[1].gsm = twice[0].gsm.clone();
+    let refused = client
+        .call::<String>(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: "Twice",
+            group: None,
+            task: "twice",
+            preview: task,
+            matches: twice,
+        }))
+        .await;
+    assert!(
+        matches!(refused, Err(ClientError::Remote(_))),
+        "{refused:?}"
+    );
+    assert!(fs::read_dir(&place.projects).unwrap().next().is_none());
+
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: "Authors counts",
+            group: Some("treatment"),
+            task: "whole-create",
+            preview: task,
+            matches: matches.clone(),
+        }))
+        .await
+        .unwrap();
+    // The file was read once, for the preview, not again for the analysis.
+    assert_eq!(mock.data.requested(WHOLE_PATH), 1);
+    let project = Path::new(&folder);
+    let analysis = record(&client, &folder).await;
+    assert_eq!(analysis.kind, GuidedKind::BulkRnaseq);
+    assert!(
+        !analysis
+            .inputs
+            .iter()
+            .any(|item| item.role == GuidedInputRole::Counts)
+    );
+    for item in &analysis.inputs {
+        assert!(
+            fs::symlink_metadata(project.join(&item.file))
+                .unwrap()
+                .is_file(),
+            "{}",
+            item.file
+        );
+    }
+    let status: GuidedInputsStatus = client
+        .call(Call::GuidedInputs {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(!status.linked && status.missing.is_empty(), "{status:?}");
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    assert_eq!(item.file, "data/GSE337220_counts.tsv");
+    assert!(item.source.ends_with(WHOLE_PATH), "{}", item.source);
+    assert_eq!(
+        item.sha256,
+        sha256(&fs::read(project.join(&item.file)).unwrap())
+    );
+    let gz = &mock.data.served(WHOLE_PATH).body;
+    let downloaded = item.downloaded.as_ref().unwrap();
+    assert_eq!(downloaded.accession, WHOLE_STUDY);
+    assert_date(&downloaded.date);
+    assert_eq!(downloaded.sha256, sha256(gz));
+    let authors = downloaded.authors.as_ref().unwrap();
+    assert_eq!(authors.files.len(), 1);
+    assert_eq!(authors.files[0].name, WHOLE_FILE);
+    assert!(authors.files[0].url.ends_with(WHOLE_PATH));
+    assert_eq!(authors.files[0].sha256, sha256(gz));
+    assert!(authors.rounded_from.is_none());
+    assert!(!authors.gene_symbols);
+    assert_recorded(authors, &preview, &matches);
+    let matrix = input(&analysis, GuidedInputRole::SeriesMatrix);
+    assert_eq!(matrix.file, "data/GSE337220_series_matrix.txt.gz");
+    assert!(matrix.source.ends_with(WHOLE_MATRIX_PATH));
+    assert_eq!(
+        analysis
+            .inputs
+            .iter()
+            .filter(|item| item.role == GuidedInputRole::SeriesMatrix)
+            .count(),
+        1
+    );
+
+    // The analysis' samples are GEO's titles; the numbers are the authors',
+    // each under the sample it belongs to.
+    let counts = Counts::read(project.join(&item.file));
+    assert_eq!(counts.header[0], "EnsemblID");
+    let expected: Vec<_> = truth
+        .iter()
+        .map(|(column, _, title)| (safe(title), source_column(WHOLE_COUNTS, ',', "", column)))
+        .collect();
+    assert_counts(&counts, &expected, false);
+
+    let sheet = input(&analysis, GuidedInputRole::SampleSheet);
+    assert_eq!(sheet.file, "data/GSE337220_samples.tsv");
+    let (names, rows) = read_sheet(project.join(&sheet.file));
+    assert_eq!(
+        &names[..4],
+        &["sample", "GSM", "GEO title", "Author column"]
+    );
+    let treatment = names.iter().position(|name| name == "treatment").unwrap();
+    assert_eq!(rows.len(), 18);
+    for (column, gsm, title) in &truth {
+        let row = rows.iter().find(|row| row[1] == *gsm).unwrap();
+        assert_eq!(row[0], safe(title));
+        assert_eq!(row[2], *title);
+        assert_eq!(row[3], *column);
+        let strained = title.contains("Stretch");
+        assert_eq!(
+            row[treatment],
+            if strained {
+                "Mechanical strain"
+            } else {
+                "No treatment"
+            }
+        );
+    }
+    let card: QuickCard = client
+        .call(Call::QuickCard {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    let factor = &card.factors.unwrap().value[0];
+    assert_eq!(factor.name, "treatment");
+    assert_eq!(factor.levels.len(), 2);
+    for (_, _, title) in &truth {
+        let (_, level) = factor
+            .assignments
+            .iter()
+            .find(|(sample, _)| *sample == safe(title))
+            .unwrap();
+        assert_eq!(
+            level,
+            if title.contains("Stretch") {
+                "Mechanical strain"
+            } else {
+                "No treatment"
+            }
+        );
+    }
+
+    let report = write_report(&client, project).await;
+    let date = &downloaded.date;
+    assert!(
+        report.contains(&format!(
+            "Raw counts were downloaded from the authors' file on GEO (GSE337220) on {date}."
+        )),
+        "{report}"
+    );
+    assert!(report.contains(&matching_sentence(&matches)), "{report}");
+    assert!(report.contains(&WHOLE_FILE.replace('_', "\\_")));
+    assert!(report.contains(&sha256(gz)));
+
+    // The preview is used up by the analysis it made.
+    let again = client
+        .call::<String>(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: "Again",
+            group: None,
+            task: "again",
+            preview: task,
+            matches,
+        }))
+        .await;
+    assert!(matches!(again, Err(ClientError::Remote(_))), "{again:?}");
+    assert!(!cancel_geo(&client, task).await);
+}
+
+#[tokio::test]
+async fn featurecounts_columns_are_only_guesses_until_the_user_confirms_them() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, FEATURE_STUDY).await;
+    let task = "feature";
+    let preview = read_file(
+        &client,
+        FEATURE_STUDY,
+        file_choice(&study, FEATURE_FILE),
+        task,
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.name, FEATURE_FILE);
+    assert_eq!(preview.genes, FEATURE_COUNTS.lines().count() - 1);
+    assert_eq!(preview.verdict, GeoAuthorVerdict::Raw);
+    // Its six annotation columns (Chr, Start, End, Strand, Length) aren't samples.
+    let header: Vec<_> = FEATURE_COUNTS
+        .lines()
+        .next()
+        .unwrap()
+        .split('\t')
+        .skip(6)
+        .collect();
+    assert_eq!(
+        preview
+            .columns
+            .iter()
+            .map(|column| column.name.as_str())
+            .collect::<Vec<_>>(),
+        header
+    );
+    // No column is named like a GEO sample, so nothing is automatic; whatever
+    // is proposed is a guess and must be the right one (siYAP and siYAPTAZ
+    // are in the opposite order in GEO).
+    assert!(
+        preview
+            .columns
+            .iter()
+            .all(|column| !column.method.is_some_and(|method| method.automatic())),
+        "{:?}",
+        preview.columns
+    );
+    assert!(
+        preview
+            .columns
+            .iter()
+            .any(|column| column.method == Some(GeoMatchMethod::Guess)),
+        "{:?}",
+        preview.columns
+    );
+    let truth = feature_samples();
+    let leave_out = "MSKPCa3_siYAPTAZ_2";
+    let matches = confirmed_matches(&preview, &truth, &[leave_out]);
+    assert_eq!(matches.len(), 9);
+    assert!(
+        matches
+            .iter()
+            .all(|entry| entry.method == GeoMatchMethod::User)
+    );
+
+    // Sending a guess as it was never proposed is refused, however plausible.
+    if let Some((column, proposed)) = preview
+        .columns
+        .iter()
+        .enumerate()
+        .find(|(_, column)| column.method == Some(GeoMatchMethod::Guess))
+    {
+        let other = truth
+            .iter()
+            .map(|(_, gsm, _)| gsm)
+            .find(|gsm| Some(*gsm) != proposed.gsm.as_ref())
+            .unwrap();
+        let bad = vec![GeoAuthorMatch {
+            column,
+            gsm: other.clone(),
+            method: GeoMatchMethod::Guess,
+        }];
+        let refused = client
+            .call::<String>(place.create_authors(AuthorCreate {
+                accession: FEATURE_STUDY,
+                name: "Unproposed",
+                group: None,
+                task: "unproposed",
+                preview: task,
+                matches: bad,
+            }))
+            .await;
+        assert!(
+            matches!(refused, Err(ClientError::Remote(_))),
+            "{refused:?}"
+        );
+        assert!(fs::read_dir(&place.projects).unwrap().next().is_none());
+    }
+
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: FEATURE_STUDY,
+            name: "Feature counts",
+            group: None,
+            task: "feature-create",
+            preview: task,
+            matches: matches.clone(),
+        }))
+        .await
+        .unwrap();
+    let project = Path::new(&folder);
+    let analysis = record(&client, &folder).await;
+    assert!(
+        !analysis
+            .inputs
+            .iter()
+            .any(|item| item.role == GuidedInputRole::GeneAnnotation)
+    );
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    assert!(item.source.ends_with(FEATURE_PATH), "{}", item.source);
+    let downloaded = item.downloaded.as_ref().unwrap();
+    assert_eq!(
+        downloaded.sha256,
+        sha256(&mock.data.served(FEATURE_PATH).body)
+    );
+    let authors = downloaded.authors.as_ref().unwrap();
+    assert_recorded(authors, &preview, &matches);
+    assert!(authors.rounded_from.is_none());
+    assert!(!authors.gene_symbols);
+
+    // Nine samples with GEO's titles; the left-out column is nowhere, and
+    // version endings stay as written.
+    let counts = Counts::read(project.join(&item.file));
+    assert_eq!(counts.header[0], "EnsemblID");
+    assert!(counts.rows.iter().any(|row| row[0] == "ENSG00000225972.1"));
+    let kept: Vec<_> = truth
+        .iter()
+        .filter(|(column, ..)| column != leave_out)
+        .collect();
+    let expected: Vec<_> = kept
+        .iter()
+        .map(|(column, _, title)| {
+            (
+                safe(title),
+                source_column(FEATURE_COUNTS, '\t', "Geneid", column),
+            )
+        })
+        .collect();
+    assert_counts(&counts, &expected, false);
+    let sheet = input(&analysis, GuidedInputRole::SampleSheet);
+    let (names, rows) = read_sheet(project.join(&sheet.file));
+    assert_eq!(
+        &names[..4],
+        &["sample", "GSM", "GEO title", "Author column"]
+    );
+    assert_eq!(rows.len(), 9);
+    for (column, gsm, title) in &kept {
+        let row = rows.iter().find(|row| row[1] == *gsm).unwrap();
+        assert_eq!((&row[0], &row[2], &row[3]), (&safe(title), title, column));
+    }
+    assert!(rows.iter().all(|row| row[1] != "GSM5901358"));
+    let report = write_report(&client, project).await;
+    assert!(
+        report.contains("Raw counts were downloaded from the authors' file on GEO (GSE196813) on")
+    );
+    assert!(report.contains(&matching_sentence(&matches)), "{report}");
+}
+
+#[tokio::test]
+async fn a_table_headed_by_gsm_numbers_matches_every_column_exactly() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, FEATURE_STUDY).await;
+    let task = "gsm-headed";
+    let preview = read_file(&client, FEATURE_STUDY, file_choice(&study, GSM_FILE), task)
+        .await
+        .unwrap();
+    assert_eq!(preview.genes, GSM_COUNTS.lines().count() - 1);
+    assert_eq!(preview.verdict, GeoAuthorVerdict::Raw);
+    assert_eq!(preview.columns.len(), 10);
+    // Each column is a GSM number, so nothing is left to ask the user.
+    for column in &preview.columns {
+        assert_eq!(column.gsm.as_deref(), Some(column.name.as_str()));
+        assert!(
+            column.method.is_some_and(|method| method.automatic()),
+            "{column:?}"
+        );
+    }
+    let matches = automatic_matches(&preview);
+    assert_eq!(matches.len(), 10);
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: FEATURE_STUDY,
+            name: "GSM headed",
+            group: None,
+            task: "gsm-headed-create",
+            preview: task,
+            matches: matches.clone(),
+        }))
+        .await
+        .unwrap();
+    let project = Path::new(&folder);
+    let analysis = record(&client, &folder).await;
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    let downloaded = item.downloaded.as_ref().unwrap();
+    assert_eq!(downloaded.sha256, sha256(&mock.data.served(GSM_PATH).body));
+    let authors = downloaded.authors.as_ref().unwrap();
+    assert_recorded(authors, &preview, &matches);
+    let counts = Counts::read(project.join(&item.file));
+    // NCBI Gene IDs are whole numbers.
+    assert_eq!(counts.header[0], "GeneID");
+    let expected: Vec<_> = feature_samples()
+        .into_iter()
+        .map(|(_, gsm, title)| {
+            (
+                safe(&title),
+                source_column(GSM_COUNTS, '\t', "GeneID", &gsm),
+            )
+        })
+        .collect();
+    assert_counts(&counts, &expected, false);
+    let report = write_report(&client, project).await;
+    assert!(report.contains(&matching_sentence(&matches)), "{report}");
+}
+
+#[tokio::test]
+async fn per_sample_rsem_counts_are_rounded_whether_read_from_files_or_the_archive() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, RSEM_STUDY).await;
+    let genes = RSEM_FILES[0].2.lines().count() - 1;
+    let expected: Vec<_> = RSEM_FILES
+        .iter()
+        .zip(RSEM_TITLES)
+        .map(|((_, _, text), title)| {
+            (
+                safe(title),
+                source_column(text, '\t', "gene_id", "expected_count"),
+            )
+        })
+        .collect();
+
+    let per_sample = read_file(
+        &client,
+        RSEM_STUDY,
+        GeoAuthorChoice::PerSample,
+        "rsem-files",
+    )
+    .await
+    .unwrap();
+    let archive = read_file(
+        &client,
+        RSEM_STUDY,
+        file_choice(&study, "GSE171979_RAW.tar"),
+        "rsem-tar",
+    )
+    .await
+    .unwrap();
+    for preview in [&per_sample, &archive] {
+        assert_eq!(
+            preview.verdict,
+            GeoAuthorVerdict::Estimated {
+                tool: "RSEM".into()
+            }
+        );
+        assert_eq!(preview.genes, genes);
+        assert_eq!(preview.columns.len(), 6);
+        // The sample's number is in its file's name or GEO's list, never a guess.
+        for (column, (gsm, ..)) in preview.columns.iter().zip(RSEM_FILES) {
+            assert_eq!(column.gsm.as_deref(), Some(gsm), "{}", column.name);
+            assert_eq!(column.method, Some(GeoMatchMethod::SampleFile));
+        }
+    }
+    assert_eq!(archive.name, "GSE171979_RAW.tar");
+
+    for (preview, task, name, from_archive) in [
+        (&per_sample, "rsem-files", "RSEM files", false),
+        (&archive, "rsem-tar", "RSEM archive", true),
+    ] {
+        let matches = automatic_matches(preview);
+        assert_eq!(matches.len(), 6);
+        let folder: String = client
+            .call(place.create_authors(AuthorCreate {
+                accession: RSEM_STUDY,
+                name,
+                group: None,
+                task: &format!("{task}-create"),
+                preview: task,
+                matches: matches.clone(),
+            }))
+            .await
+            .unwrap();
+        let project = Path::new(&folder);
+        let analysis = record(&client, &folder).await;
+        let item = input(&analysis, GuidedInputRole::AuthorCounts);
+        let counts = Counts::read(project.join(&item.file));
+        assert_eq!(counts.header[0], "EnsemblID");
+        assert_counts(&counts, &expected, true);
+        let downloaded = item.downloaded.as_ref().unwrap();
+        let authors = downloaded.authors.as_ref().unwrap();
+        assert_eq!(authors.rounded_from.as_deref(), Some("RSEM"));
+        assert_recorded(authors, preview, &matches);
+        if from_archive {
+            let tar = &mock
+                .data
+                .served("/geo/series/GSE171nnn/GSE171979/suppl/GSE171979_RAW.tar")
+                .body;
+            assert_eq!(authors.files.len(), 1);
+            assert_eq!(authors.files[0].name, "GSE171979_RAW.tar");
+            assert_eq!(authors.files[0].sha256, sha256(tar));
+            assert_eq!(downloaded.sha256, sha256(tar));
+        } else {
+            // A set of files has no one checksum; each file keeps its own.
+            assert!(downloaded.sha256.is_empty());
+            assert_eq!(authors.files.len(), 6);
+            for (gsm, name, _) in RSEM_FILES {
+                let path = format!("/geo/samples/{}/{gsm}/suppl/{name}", sample_bucket(gsm));
+                let file = authors.files.iter().find(|file| file.name == name).unwrap();
+                assert!(file.url.ends_with(&path), "{}", file.url);
+                assert_eq!(file.sha256, sha256(&mock.data.served(&path).body));
+            }
+        }
+        let sheet = input(&analysis, GuidedInputRole::SampleSheet);
+        let (names, rows) = read_sheet(project.join(&sheet.file));
+        assert_eq!(
+            &names[..4],
+            &["sample", "GSM", "GEO title", "Author column"]
+        );
+        for ((gsm, ..), title) in RSEM_FILES.iter().zip(RSEM_TITLES) {
+            let row = rows.iter().find(|row| row[1] == *gsm).unwrap();
+            assert_eq!((&row[0], &row[2]), (&safe(title), &title.to_owned()));
+        }
+        let report = write_report(&client, project).await;
+        let date = &downloaded.date;
+        assert!(
+            report.contains(&format!(
+                "downloaded from the authors' {} on GEO (GSE171979) on {date}. RSEM estimated counts were rounded to whole numbers before analysis.",
+                if from_archive { "file" } else { "files" }
+            )),
+            "{report}"
+        );
+        assert!(
+            report.contains("Estimated counts were downloaded"),
+            "{report}"
+        );
+        assert!(report.contains(&matching_sentence(&matches)), "{report}");
+    }
+
+    // Each file crossed the network once, for its preview and its analysis.
+    for (_, name, _) in RSEM_FILES {
+        let gsm = name.split('_').next().unwrap();
+        let path = format!("/geo/samples/{}/{gsm}/suppl/{name}", sample_bucket(gsm));
+        assert_eq!(mock.data.requested(&path), 1, "{path}");
+    }
+    assert_eq!(
+        mock.data
+            .requested("/geo/series/GSE171nnn/GSE171979/suppl/GSE171979_RAW.tar"),
+        1
+    );
+}
+
+#[tokio::test]
+async fn per_sample_htseq_counts_lose_their_summary_lines() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, HTSEQ_STUDY).await;
+    // GEO has its own counts for this study too; the authors' are chosen.
+    assert!(matches!(study.availability, GeoAvailability::Ready { .. }));
+    let genes = HTSEQ_FILES[0]
+        .2
+        .lines()
+        .filter(|line| !line.starts_with("__"))
+        .count();
+    assert!(genes < HTSEQ_FILES[0].2.lines().count());
+
+    let ambiguous = read_file(
+        &client,
+        HTSEQ_STUDY,
+        GeoAuthorChoice::PerSample,
+        "htseq-ambiguous",
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        ambiguous.to_string().contains("one per sample"),
+        "{ambiguous}"
+    );
+
+    let per_sample = read_file(
+        &client,
+        HTSEQ_STUDY,
+        GeoAuthorChoice::PerSampleFiles {
+            urls: HTSEQ_FILES
+                .iter()
+                .map(|(_, name, _)| author_file(&study, name).url.clone())
+                .collect(),
+        },
+        "htseq-files",
+    )
+    .await
+    .unwrap();
+    let archive = read_file(
+        &client,
+        HTSEQ_STUDY,
+        file_choice(&study, "GSE159334_RAW.tar"),
+        "htseq-tar",
+    )
+    .await
+    .unwrap();
+    for preview in [&per_sample, &archive] {
+        assert_eq!(preview.verdict, GeoAuthorVerdict::Raw);
+        assert_eq!(preview.genes, genes);
+        assert_eq!(preview.columns.len(), 6);
+        for (column, (gsm, ..)) in preview.columns.iter().zip(HTSEQ_FILES) {
+            assert_eq!(column.gsm.as_deref(), Some(gsm), "{}", column.name);
+            assert_eq!(column.method, Some(GeoMatchMethod::SampleFile));
+        }
+    }
+
+    let matches = automatic_matches(&per_sample);
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: HTSEQ_STUDY,
+            name: "HTSeq files",
+            group: None,
+            task: "htseq-create",
+            preview: "htseq-files",
+            matches: matches.clone(),
+        }))
+        .await
+        .unwrap();
+    let project = Path::new(&folder);
+    let analysis = record(&client, &folder).await;
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    let counts = Counts::read(project.join(&item.file));
+    // HTSeq names its genes by symbol.
+    assert_eq!(counts.header[0], "Symbol");
+    assert!(counts.rows.iter().all(|row| !row[0].starts_with("__")));
+    assert_eq!(counts.rows.len(), genes);
+    let expected: Vec<_> = HTSEQ_FILES
+        .iter()
+        .zip(HTSEQ_TITLES)
+        .map(|((_, _, text), title)| (safe(title), htseq_column(text)))
+        .collect();
+    assert_counts(&counts, &expected, false);
+    let authors = item.downloaded.as_ref().unwrap().authors.as_ref().unwrap();
+    assert!(authors.rounded_from.is_none());
+    assert_recorded(authors, &per_sample, &matches);
+
+    // The archive gives the same table.
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: HTSEQ_STUDY,
+            name: "HTSeq archive",
+            group: None,
+            task: "htseq-tar-create",
+            preview: "htseq-tar",
+            matches: automatic_matches(&archive),
+        }))
+        .await
+        .unwrap();
+    let analysis = record(&client, &folder).await;
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    assert_counts(
+        &Counts::read(Path::new(&folder).join(&item.file)),
+        &expected,
+        false,
+    );
+}
+
+#[tokio::test]
+async fn fpkm_files_are_refused_and_nothing_is_kept() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, FPKM_STUDY).await;
+    let per_sample = read_file(
+        &client,
+        FPKM_STUDY,
+        GeoAuthorChoice::PerSampleFiles {
+            urls: FPKM_FILES
+                .iter()
+                .map(|(_, name, _)| author_file(&study, name).url.clone())
+                .collect(),
+        },
+        "fpkm-files",
+    )
+    .await
+    .unwrap();
+    let archive = read_file(
+        &client,
+        FPKM_STUDY,
+        file_choice(&study, "GSE162734_RAW.tar"),
+        "fpkm-tar",
+    )
+    .await
+    .unwrap();
+    for (preview, task) in [(&per_sample, "fpkm-files"), (&archive, "fpkm-tar")] {
+        let GeoAuthorVerdict::Refused { reason } = &preview.verdict else {
+            panic!("FPKM was accepted: {:?}", preview.verdict);
+        };
+        assert!(reason.contains("FPKM"), "{reason}");
+        assert!(reason.contains("raw counts"), "{reason}");
+        // A refused preview is not kept for a later analysis.
+        assert!(!cancel_geo(&client, task).await);
+        let refused = client
+            .call::<String>(place.create_authors(AuthorCreate {
+                accession: FPKM_STUDY,
+                name: "FPKM",
+                group: None,
+                task: &format!("{task}-create"),
+                preview: task,
+                matches: automatic_matches(preview),
+            }))
+            .await;
+        assert!(
+            matches!(refused, Err(ClientError::Remote(_))),
+            "{refused:?}"
+        );
+    }
+    assert!(fs::read_dir(&place.projects).unwrap().next().is_none());
+    let trusted: Vec<TrustedFolder> = client.call(Call::ListTrustedFolders).await.unwrap();
+    assert!(trusted.is_empty(), "{trusted:?}");
+}
+
+#[tokio::test]
+async fn cancels_an_authors_download_and_discards_an_unused_preview() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    *mock.data.hold.lock().unwrap() = Some(WHOLE_PATH.to_owned());
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, WHOLE_STUDY).await;
+    let choice = file_choice(&study, WHOLE_FILE);
+    let task = "cancel-authors";
+    let total = mock.data.served(WHOLE_PATH).body.len() as u64;
+    let cancel = async {
+        loop {
+            let progress: Option<GeoProgress> = client
+                .call(Call::GeoProgress { task: task.into() })
+                .await
+                .unwrap();
+            if let Some(progress) = progress
+                && progress.stage == GeoStage::Counts
+                && progress.done > 0
+            {
+                assert_eq!(progress.total, Some(total));
+                assert!(progress.done <= total / 2, "{progress:?}");
+                assert!(cancel_geo(&client, task).await);
+                mock.data.author_release.notify_one();
+                break;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let (result, ()) = timeout(Duration::from_secs(15), async {
+        tokio::join!(
+            read_file(&client, WHOLE_STUDY, choice.clone(), task),
+            cancel
+        )
+    })
+    .await
+    .expect("never saw partial download progress or cancellation did not finish");
+    assert!(
+        matches!(&result, Err(ClientError::Remote(message)) if message.starts_with(CANCELLED_ERROR)),
+        "{result:?}"
+    );
+    assert_idle_and_clean(&client, &place, task).await;
+
+    // A preview nobody is going to use is thrown away with Cancel.
+    *mock.data.hold.lock().unwrap() = None;
+    let kept = "kept-preview";
+    let preview = read_file(&client, WHOLE_STUDY, choice, kept).await.unwrap();
+    let matches = confirmed_matches(&preview, &whole_samples(), &[]);
+    assert!(cancel_geo(&client, kept).await);
+    assert!(!cancel_geo(&client, kept).await);
+    let discarded = client
+        .call::<String>(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: "Discarded",
+            group: None,
+            task: "discarded",
+            preview: kept,
+            matches,
+        }))
+        .await;
+    assert!(
+        matches!(discarded, Err(ClientError::Remote(_))),
+        "{discarded:?}"
+    );
+    assert_idle_and_clean(&client, &place, "discarded").await;
+}
+
 struct RKernel {
     libraries: std::ffi::OsString,
     has_deseq2: bool,
@@ -1429,5 +3109,219 @@ async fn live_geo_lookup_and_download() {
     assert_eq!(factor.levels, [BRAIN_CONTROL, GLIOBLASTOMA]);
     if let Some(r) = r {
         check_r_steps(&client, &folder, &r).await;
+    }
+}
+
+/// Quality check and Find Changed Genes on the authors' counts, which have
+/// GEO sample names and Ensembl IDs and no symbols.
+async fn check_author_r_steps(client: &Client, folder: &str, r: &RKernel) {
+    let analysis = record(client, folder).await;
+    let counts = input(&analysis, GuidedInputRole::AuthorCounts).file.clone();
+    let session: SessionInfo = client
+        .call(Call::StartSession {
+            kernel: "ir".into(),
+            cwd: Some(folder.to_owned()),
+            project: Some(folder.to_owned()),
+        })
+        .await
+        .unwrap();
+    let run = |request| {
+        client.call::<QuickResult>(Call::QuickRun {
+            session: session.id.clone(),
+            project: folder.to_owned(),
+            request,
+            guided_step: None,
+        })
+    };
+    let loaded = run(QuickRequest::Load {
+        file: counts,
+        sheet: None,
+        name: "counts".into(),
+    })
+    .await
+    .unwrap()
+    .table
+    .unwrap();
+    assert_eq!(loaded.recognition.kind, QuickTableKind::Counts);
+    assert_eq!(loaded.recognition.gene.as_deref(), Some("EnsemblID"));
+    assert_eq!(loaded.recognition.gene_ids, Some(GeneIds::Ensembl));
+    let mut wanted: Vec<_> = whole_samples()
+        .into_iter()
+        .map(|(_, _, title)| safe(&title))
+        .collect();
+    wanted.sort_unstable();
+    let mut samples = loaded.recognition.samples.clone();
+    samples.sort_unstable();
+    assert_eq!(samples, wanted);
+
+    let card: QuickCard = client
+        .call(Call::QuickCard {
+            project: folder.to_owned(),
+        })
+        .await
+        .unwrap();
+    let factors = card.factors.unwrap().value;
+    let [treatment] = factors.as_slice() else {
+        panic!("{factors:?}")
+    };
+    assert_eq!(treatment.name, "treatment");
+    let quality = run(QuickRequest::Quality {
+        table: "counts".into(),
+        settings: Box::new(QuickSettings {
+            samples: loaded.recognition.samples.clone(),
+            values: Some(QuickValues::Counts),
+            groups: treatment.assignments.clone(),
+            group_levels: treatment.levels.clone(),
+            group_name: Some(treatment.name.clone()),
+            ..QuickSettings::default()
+        }),
+    })
+    .await
+    .unwrap();
+    let libraries = quality.facts["libraries"].as_array().unwrap();
+    assert_eq!(libraries.len(), wanted.len());
+    for readout in libraries {
+        let sample = readout["sample"].as_str().unwrap();
+        assert!(wanted.iter().any(|name| name == sample), "{sample}");
+        assert!(readout["millions"].as_f64().unwrap() > 0.0);
+    }
+    if !r.has_deseq2 {
+        eprintln!("skipping the authors' changed genes: R lacks DESeq2");
+        return;
+    }
+
+    let (higher, lower) = ("Mechanical strain", "No treatment");
+    assert!(
+        treatment
+            .levels
+            .iter()
+            .all(|level| level == higher || level == lower),
+        "{:?}",
+        treatment.levels
+    );
+    let diff = run(QuickRequest::Differential {
+        table: "counts".into(),
+        settings: Box::new(QuickDeSettings {
+            method: QuickDeMethod::Deseq2,
+            design: QuickDeDesign {
+                formula: format!("~ `{}`", treatment.name),
+                factors: vec![treatment.clone()],
+                numeric: None,
+                combined: None,
+            },
+            reduced: None,
+            batch: QuickDeBatch::None,
+            shrink: false,
+            quality_weights: false,
+            gene: "EnsemblID".into(),
+            label: None,
+            samples: loaded.recognition.samples,
+            cutoffs: QuickCutoffs::default(),
+            outputs: vec![QuickDeOutput {
+                name: "strain_vs_baseline".into(),
+                comparison: QuickComparison {
+                    higher: higher.into(),
+                    lower: lower.into(),
+                },
+                contrast: QuickDeContrast::Levels {
+                    factor: treatment.name.clone(),
+                    higher: higher.into(),
+                    lower: lower.into(),
+                    at: vec![],
+                },
+            }],
+            normalized: "normalized".into(),
+            directory: "results".into(),
+        }),
+    })
+    .await
+    .unwrap();
+    let result = diff
+        .differential
+        .iter()
+        .find(|result| result.table.name == "strain_vs_baseline")
+        .expect("the differential results table");
+    assert!(result.table.rows > 0);
+    let csv = fs::read_to_string(Path::new(folder).join(&result.table.file)).unwrap();
+    assert!(csv.lines().count() > 1);
+    assert!(
+        csv.contains("ENSG"),
+        "the Ensembl IDs were not in the results"
+    );
+}
+
+#[tokio::test]
+async fn authors_counts_go_through_quality_and_changed_genes() {
+    let place = TestPlace::new();
+    let Some(r) = r_kernel(&place.home).await else {
+        return;
+    };
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let (_daemon, client) = place.start(Some(&mock), Some(&r.libraries)).await;
+    let folder = create_whole(&client, &place, "Authors in R", "authors-r").await;
+    check_author_r_steps(&client, &folder, &r).await;
+}
+
+#[tokio::test]
+async fn live_geo_authors_counts() {
+    if std::env::var("SANDHILL_GEO_LIVE").as_deref() != Ok("1") {
+        eprintln!(
+            "skipping live GEO authors' counts: set SANDHILL_GEO_LIVE=1 to download from NCBI"
+        );
+        return;
+    }
+    let place = TestPlace::new();
+    let r = r_kernel(&place.home).await;
+    let (_daemon, client) = place
+        .start(None, r.as_ref().map(|r| r.libraries.as_os_str()))
+        .await;
+    let study = lookup(&client, WHOLE_STUDY).await;
+    assert_eq!(study.accession, WHOLE_STUDY);
+    let file = author_file(&study, WHOLE_FILE);
+    assert!(
+        file.url.starts_with("https://ftp.ncbi.nlm.nih.gov/"),
+        "{}",
+        file.url
+    );
+    assert!(file.url.ends_with(WHOLE_PATH), "{}", file.url);
+    assert_eq!(file.gsm, None);
+    assert!(
+        file.bytes.is_none_or(|bytes| bytes > 500_000),
+        "{:?}",
+        file.bytes
+    );
+    assert_eq!(study.author_samples.len(), 18);
+
+    let (preview, matches) = read_whole(&client, &study, "live-authors").await;
+    assert_eq!(preview.name, WHOLE_FILE);
+    assert_eq!(preview.genes, 17_301);
+    assert_eq!(preview.columns.len(), 18);
+    assert_eq!(preview.verdict, GeoAuthorVerdict::Raw);
+    let folder: String = client
+        .call(place.create_authors(AuthorCreate {
+            accession: WHOLE_STUDY,
+            name: "Live authors",
+            group: Some("treatment"),
+            task: "live-authors-create",
+            preview: "live-authors",
+            matches: matches.clone(),
+        }))
+        .await
+        .unwrap();
+    let analysis = record(&client, &folder).await;
+    let item = input(&analysis, GuidedInputRole::AuthorCounts);
+    let downloaded = item.downloaded.as_ref().unwrap();
+    assert_date(&downloaded.date);
+    assert_eq!(downloaded.sha256.len(), 64);
+    let authors = downloaded.authors.as_ref().unwrap();
+    assert_eq!(authors.files[0].name, WHOLE_FILE);
+    assert_eq!(authors.files[0].sha256, downloaded.sha256);
+    assert_recorded(authors, &preview, &matches);
+    let counts = Counts::read(Path::new(&folder).join(&item.file));
+    assert_eq!(counts.rows.len(), preview.genes);
+    assert_eq!(counts.samples().len(), preview.columns.len());
+    assert!(counts.rows.iter().any(|row| row[0] == "ENSG00000000003"));
+    if let Some(r) = r {
+        check_author_r_steps(&client, &folder, &r).await;
     }
 }

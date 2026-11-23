@@ -1244,6 +1244,20 @@ pub enum Call {
     GeoLookup {
         query: String,
     },
+    /// Reads a chosen supplementary count source. Returns [`GeoAuthorPreview`].
+    /// Cancel the task to stop the download or discard an unused preview.
+    GeoPreviewAuthors {
+        accession: String,
+        choice: GeoAuthorChoice,
+        task: String,
+    },
+    /// Asks a signed-in helper for optional GEO column matches. Returns
+    /// `Vec<GeoAuthorMatch>`; nothing is applied without the user's click.
+    GeoSuggestAuthorMatches {
+        agent: String,
+        columns: Vec<(usize, String)>,
+        samples: Vec<GeoSample>,
+    },
     /// Downloads selected GEO counts and starts a bulk guided analysis on
     /// this device. Returns its project path.
     GuidedCreateGeo {
@@ -1253,12 +1267,14 @@ pub enum Call {
         samples: Vec<String>,
         group: Option<String>,
         task: String,
+        #[serde(default)]
+        source: GeoCountSource,
     },
     /// Returns [`GeoProgress`], or null when the task isn't running.
     GeoProgress {
         task: String,
     },
-    /// Stops a GEO download and removes the unfinished project.
+    /// Stops a GEO download or discards its unused count preview.
     CancelGeo {
         task: String,
     },

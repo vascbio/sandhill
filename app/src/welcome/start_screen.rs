@@ -882,6 +882,9 @@ impl AppWindow {
         if uninstall_running(cx) && page != Page::Footprint {
             return;
         }
+        if self.start.page == Page::Analysis && page != Page::Analysis {
+            self.geo_leave_analysis(cx);
+        }
         if self.start.page != page {
             self.start.content_scroll.set_offset(Point::default());
         }

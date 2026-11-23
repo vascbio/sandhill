@@ -695,6 +695,9 @@ impl AppWindow {
             .into_iter()
             .filter(|p| crate::quick::is_table(p) || crate::quick::is_archive(p))
             .partition(|p| crate::quick::is_table(p));
+        if self.start.page == Page::Analysis {
+            self.geo_leave_analysis(cx);
+        }
         self.start.page = Page::Explore;
         self.start.problem.clear();
         if tables.is_empty() && archives.is_empty() {

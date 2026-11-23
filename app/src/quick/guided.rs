@@ -19,18 +19,13 @@ use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
 use super::{add_differential_table, factors, merge, replay_symbols_request, settings, usable};
 use crate::workbench::Workbench;
 
-/// The downloaded GEO counts and, when available, their annotation.
-pub(super) fn geo_counts(analysis: &GuidedAnalysis) -> Option<(&str, Option<&str>)> {
-    let counts = analysis
-        .inputs
-        .iter()
-        .find(|i| i.role == GuidedInputRole::Counts && i.downloaded.is_some())?;
-    let annotation = analysis
+/// The GEO annotation kept beside the ready count table, when available.
+pub(super) fn geo_annotation(analysis: &GuidedAnalysis) -> Option<&str> {
+    analysis
         .inputs
         .iter()
         .find(|i| i.role == GuidedInputRole::GeneAnnotation)
-        .map(|i| i.file.as_str());
-    Some((&counts.file, annotation))
+        .map(|i| i.file.as_str())
 }
 
 pub(super) fn load_geo_counts_request(
@@ -54,23 +49,29 @@ fn counts_requests(
     analysis: &GuidedAnalysis,
     organism: Option<&str>,
 ) -> Vec<QuickRequest> {
-    let geo = geo_counts(analysis).filter(|(file, _)| *file == table.file);
-    let load = match geo {
-        Some((_, annotation)) => {
-            load_geo_counts_request(table.file.clone(), table.name.clone(), annotation, None)
-        }
-        None => QuickRequest::Load {
+    let geo = analysis
+        .downloaded_counts()
+        .filter(|(input, _)| input.file == table.file);
+    let annotation = geo.and_then(|_| geo_annotation(analysis));
+    let load = if geo.is_some() {
+        load_geo_counts_request(table.file.clone(), table.name.clone(), annotation, None)
+    } else {
+        QuickRequest::Load {
             file: table.file.clone(),
             sheet: table.sheet.clone(),
             name: table.name.clone(),
-        },
+        }
     };
     let symbols = replay_symbols_request(
         table,
         organism,
         geo.and(analysis.geo_symbol_package.as_deref()),
         |label| {
-            geo.is_some_and(|(_, annotation)| annotation.is_some() && label == GEO_SYMBOL_COLUMN)
+            label == GEO_SYMBOL_COLUMN
+                && (annotation.is_some()
+                    || geo
+                        .and_then(|(_, download)| download.authors.as_ref())
+                        .is_some_and(|authors| authors.gene_symbols))
         },
     );
     std::iter::once(load).chain(symbols).collect()
@@ -553,11 +554,7 @@ impl Workbench {
     pub(crate) fn guided_counts(&self) -> Option<&QuickCardTable> {
         let quick = self.quick.as_ref()?;
         let analysis = quick.analysis.as_ref()?;
-        let file = &analysis
-            .inputs
-            .iter()
-            .find(|i| i.role == GuidedInputRole::Counts)?
-            .file;
+        let file = &analysis.inputs.iter().find(|i| i.role.is_counts())?.file;
         quick.card.tables.iter().find(|t| &t.file == file)
     }
 
@@ -1416,11 +1413,11 @@ mod tests {
         outdate_after, put_plots, reads_input, recut, sample_checks, step, step_mut, step_summary,
     };
     use sandhill_proto::{
-        GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedCheck, GuidedDownload, GuidedInput,
-        GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, Known,
-        QuickCard, QuickCardTable, QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod,
-        QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest, QuickSettings, QuickTableKind,
-        QuickValues,
+        GEO_SYMBOL_COLUMN, GeneIds, GuidedAnalysis, GuidedAuthorCounts, GuidedCheck,
+        GuidedDownload, GuidedInput, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
+        GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable, QuickCutoffs,
+        QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickPlot,
+        QuickRequest, QuickSettings, QuickTableKind, QuickValues,
     };
 
     #[test]
@@ -1805,6 +1802,7 @@ mod tests {
                 genome: "GRCm39".into(),
                 date: "2026-11-22".into(),
                 sha256: String::new(),
+                authors: None,
             }),
             sample: None,
         });
@@ -1848,6 +1846,59 @@ mod tests {
                 QuickRequest::LoadGeoCounts { annotation: Some(_), fallback_organism: None, .. },
                 QuickRequest::Symbols { output: Some(column), .. },
             ] if column == "symbol"
+        ));
+    }
+
+    #[test]
+    fn author_replay_uses_inline_symbols_or_rebuilds_package_symbols() {
+        let mut table = counts(QuickValues::Counts);
+        table.gene = Some(Known::found("EnsemblID".into()));
+        table.gene_ids = Some(Known::found(GeneIds::Ensembl));
+        table.labels = Some(Known::found(GEO_SYMBOL_COLUMN.into()));
+        let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
+        analysis.inputs.push(GuidedInput {
+            file: table.file.clone(),
+            role: GuidedInputRole::AuthorCounts,
+            sha256: String::new(),
+            source: "https://example.com/counts.tsv".into(),
+            downloaded: Some(GuidedDownload {
+                accession: "GSE1".into(),
+                genome: String::new(),
+                date: "2026-11-23".into(),
+                sha256: String::new(),
+                authors: Some(GuidedAuthorCounts {
+                    files: Vec::new(),
+                    matches: Vec::new(),
+                    rounded_from: None,
+                    gene_symbols: true,
+                }),
+            }),
+            sample: None,
+        });
+        assert!(matches!(
+            counts_requests(&table, &analysis, Some("mouse")).as_slice(),
+            [QuickRequest::LoadGeoCounts {
+                annotation: None,
+                fallback_organism: None,
+                ..
+            }]
+        ));
+
+        analysis.inputs[0]
+            .downloaded
+            .as_mut()
+            .unwrap()
+            .authors
+            .as_mut()
+            .unwrap()
+            .gene_symbols = false;
+        analysis.geo_symbol_package = Some("org.Mm.eg.db".into());
+        assert!(matches!(
+            counts_requests(&table, &analysis, Some("human")).as_slice(),
+            [
+                QuickRequest::LoadGeoCounts { annotation: None, fallback_organism: None, .. },
+                QuickRequest::Symbols { ids: GeneIds::Ensembl, organism, output: Some(column), .. },
+            ] if organism == "mouse" && column == GEO_SYMBOL_COLUMN
         ));
     }
 

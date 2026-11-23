@@ -194,15 +194,31 @@ sandhill_quick <- local({
   }
 
   load_geo_counts <- function(request) {
-    read_tsv <- function(file, classes = NA) {
+    read_tsv <- function(file, classes, quote = "", na = "NA") {
       table_input(file, function(input) {
-        utils::read.delim(input, check.names = FALSE, quote = "", comment.char = "",
-                          colClasses = classes, stringsAsFactors = FALSE)
+        utils::read.delim(input, check.names = FALSE, quote = quote, comment.char = "",
+                          colClasses = classes, na.strings = na, stringsAsFactors = FALSE)
       })
     }
-    tab <- read_tsv(request$file, c(GeneID = "character"))
+    fields <- table_input(request$file, function(input) {
+      scan(input, what = character(), sep = "\t", quote = '"', nlines = 1L, quiet = TRUE)
+    })
+    if (!length(fields)) fail("The GEO counts table has no header.")
+    # Ready NCBI counts use GeneID. The authors' normalized table uses a
+    # header describing its identifiers and can supply gene_symbol itself.
+    gene <- fields[1L]
+    ids <- switch(gene, GeneID = "entrez", EnsemblID = "ensembl", Symbol = "symbol",
+                  fail("The GEO counts table has no recognised gene ID column."))
+    symbol <- "gene_symbol"
+    inline <- symbol %in% fields
+    classes <- ifelse(fields %in% c(gene, symbol), "character", NA_character_)
+    tab <- read_tsv(request$file, classes, quote = '"',
+                    na = if (gene == "GeneID" && !inline) "NA" else NULL)
     facts <- list()
-    if (!is.null(request$annotation)) {
+    if (inline) {
+      tab <- first_column(tab, symbol, tab[[symbol]])
+      facts <- list(column = symbol)
+    } else if (!is.null(request$annotation)) {
       fields <- c("GeneID", "Symbol")
       annotation <- table_input(request$annotation, function(input) {
         header <- strsplit(readLines(input, n = 1L), "\t", fixed = TRUE)[[1L]]
@@ -210,14 +226,14 @@ sandhill_quick <- local({
         setNames(ifelse(header %in% fields, "character", "NULL"), header)
       })
       genes <- read_tsv(request$annotation, annotation)
-      tab <- first_column(tab, "gene_symbol", genes$Symbol[match(tab$GeneID, genes$GeneID)])
-      facts <- list(column = "gene_symbol")
-    } else if (!is.null(request$fallback_organism)) {
+      tab <- first_column(tab, symbol, genes$Symbol[match(tab$GeneID, genes$GeneID)])
+      facts <- list(column = symbol)
+    } else if (!is.null(request$fallback_organism) && ids != "symbol") {
       org <- symbols_org(request$fallback_organism)
       if (all(vapply(c("AnnotationDbi", org), requireNamespace, logical(1), quietly = TRUE))) {
         assign(request$name, tab, envir = .GlobalEnv)
-        facts <- add_symbols(list(organism = request$fallback_organism, ids = "entrez",
-                                  table = request$name, column = "GeneID", output = "gene_symbol"))$facts
+        facts <- add_symbols(list(organism = request$fallback_organism, ids = ids,
+                                  table = request$name, column = gene, output = symbol))$facts
         tab <- get_table(request$name)
       }
     }

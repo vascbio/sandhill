@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use tokio::runtime::Runtime;
 
 use crate::look::{self, Palette, capsule, capsule_divider, dot, icon_button};
-use crate::welcome::start_screen::{Start, StartMode};
+use crate::welcome::start_screen::{Page, Start, StartMode};
 use crate::workbench::{Link, Workbench};
 use crate::{
     About, CloseWindow, ConnectServer, Minimize, NewProject, OpenProject, ToggleFullScreen, Zoom,
@@ -974,7 +974,11 @@ impl AppWindow {
             StartMode::Resources(host) => Some(host.clone()),
             _ => None,
         };
+        let was_analysis = self.start.page == Page::Analysis;
         self.start.set_mode(mode, window, cx);
+        if was_analysis && self.start.page != Page::Analysis {
+            self.geo_leave_analysis(cx);
+        }
         match resources {
             Some(host) if self.resource_manager.is_none() => self.open_resource_manager(host, cx),
             Some(_) => {}

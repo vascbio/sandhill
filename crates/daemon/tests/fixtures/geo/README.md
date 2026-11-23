@@ -48,3 +48,101 @@ listing and uses the submitter's data; it is not a live GEO smoke test. Its
 annotation responses model what the mouse `Mouse.GRCm38.p6.annot.tsv.gz`
 name returned when probed: HTTP 403 on GEO's FTP mirror and an HTTP 200
 reCAPTCHA HTML page on the web download endpoint.
+
+## The authors' own count files
+
+Retrieved from NCBI GEO on 2026-11-23, one request at a time with pauses
+(GEO answered some requests in a burst with HTTP 403, which went away when
+they were repeated later). All of these are real files, trimmed; nothing is
+edited except as written here.
+
+| Fixture | Source |
+| --- | --- |
+| `GSE337220.html` | [GSE337220 download page](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE337220) |
+| `GSE337220.soft` | [GSE337220 quick SOFT](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE337220&targ=self&form=text&view=quick) |
+| `GSE337220.matrix.txt` | [GSE337220 series matrix](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE337nnn/GSE337220/matrix/GSE337220_series_matrix.txt.gz) |
+| `GSE337220.suppl.html` | [GSE337220 `suppl` folder listing](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE337nnn/GSE337220/suppl/), as GEO's FTP mirror lists it |
+| `GSE337220_raw.counts.csv` | [GSE337220_raw.counts.csv.gz](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE337nnn/GSE337220/suppl/GSE337220_raw.counts.csv.gz) |
+| `GSE196813.{html,soft,matrix.txt}` | The same three pages for [GSE196813](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE196813) |
+| `GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt` | [GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/series/GSE196nnn/GSE196813/suppl/GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt.gz) |
+| `GSE196813.counts.tsv` | [NCBI-generated counts](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE196nnn/GSE196813_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
+| `GSE171979.{html,soft,matrix.txt}` | The same three pages for [GSE171979](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE171979) |
+| `GSE171979/GSM52393nn_*.genes.results.txt` | Each sample's file under `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM52393nn/suppl/`, such as [GSM5239329_C2S_1.genes.results.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM5239329/suppl/GSM5239329_C2S_1.genes.results.txt.gz) |
+| `GSE159334.{html,soft,matrix.txt}` | The same three pages for [GSE159334](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE159334) |
+| `GSE159334/GSM48268nn_*.htcounts.txt` | Each sample's file under `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4826nnn/GSM48268nn/suppl/`, such as [GSM4826819_FGG011_CS001_hg19uniqueAligned.genename.htcounts.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4826nnn/GSM4826819/suppl/GSM4826819_FGG011_CS001_hg19uniqueAligned.genename.htcounts.txt.gz) |
+| `GSE159334.counts.tsv` | [NCBI-generated counts](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE159nnn/GSE159334_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
+| `GSE162734.{html,soft,matrix.txt}` | The same three pages for [GSE162734](https://www.ncbi.nlm.nih.gov/geo/download/?acc=GSE162734) |
+| `GSE162734/GSM49586nn_*_FPKM.txt` | Each sample's file under `https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4958nnn/GSM49586nn/suppl/`, such as [GSM4958651_EV1_FPKM.txt.gz](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM4958nnn/GSM4958651/suppl/GSM4958651_EV1_FPKM.txt.gz) |
+| `GSE162734.counts.tsv` | [NCBI-generated counts](https://ftp.ncbi.nlm.nih.gov/geo/rnaseq_counts/GSE162nnn/GSE162734_raw_counts_GRCh38.p13_NCBI.tsv.gz) |
+
+What each study is for, and what is real about it:
+
+- **GSE337220** (human): one table, `GSE337220_raw.counts.csv.gz`, with
+  17,301 Ensembl genes and 18 columns of whole numbers; GEO has no counts of
+  its own for it. The table's first header cell is empty and its columns
+  (`HASMC_Con1A`, `N1_Het_Exp1A`, `WT_Con1A`...) come in a different order
+  from GEO's samples, whose titles are `Wildtype_Baseline_Rep1`,
+  `NOTCH1_Stretch_Rep1`... Each sample has two `Sample_description` lines
+  (`Library name: ...` and the column name `WT_Con1A`); its samples' own
+  `Sample_supplementary_file_1` lines say `NONE`. Its `suppl` folder is the
+  only one of these whose listing GEO serves.
+- **GSE196813** (human): a featureCounts table with its six annotation
+  columns (`Geneid`, `Chr`, `Start`, `End`, `Strand`, `Length`; `Chr`,
+  `Start`, `End` and `Strand` list one value per exon, joined by `;`) and
+  Ensembl IDs with version endings. Columns are `MSKPCa3_siCtrl_1`; GEO's
+  titles are `MSKPCa3_siCtrl_Rep1`, and GEO lists `siYAPTAZ` before `siYAP`
+  where the file lists `siYAP` first, so position would pair them wrongly.
+  GEO also has its own counts for it.
+- **GSE171979** (mouse): RSEM `genes.results` files, one per sample, with
+  `expected_count` in decimals, and the study's `_RAW.tar`.
+- **GSE159334** (human): HTSeq counts per sample: gene symbols, a count, and
+  the counter lines (`__no_feature`, `__ambiguous`, `__too_low_aQual`,
+  `__not_aligned`, `__alignment_not_unique`) below the genes. GEO supplies
+  human and mouse alignment counts for each sample; both show in lookup.
+  The test serves the human-aligned files and builds its archive from them.
+- **GSE162734** (human): the test reads only the FPKM files (`gene_name`,
+  `gene_id`, then the FPKM under the sample's name, with trailing empty
+  cells) and assembles a test tar from them. GEO's sample metadata also
+  lists a separate raw gene count file per sample.
+
+How they were trimmed (the genes are kept in the file's own order, and
+every column of a kept row is kept unchanged):
+
+- `GSE337220_raw.counts.csv`: the header and the 300 of 17,301 genes with the
+  most reads in total (every column then adds up to 6.4 to 12.9 million).
+- `GSE196813_featurecounts_MSKPCa3_KD_gencodev19.txt`: the header and the 120
+  genes with the most reads among those listing at most three exons (the full
+  rows of the busiest genes run to many kilobytes).
+- `GSE171979/*`: the header and the 100 genes with the most `expected_count`
+  over the six samples, the same genes in every file.
+- `GSE159334/*`: the 100 genes with the most counts over the six samples and
+  the five counter lines, the same in every file.
+- `GSE162734/*`: the header and the 100 genes with the highest FPKM in the
+  first sample, the same genes in every file, each file in its own order.
+- `GSE196813.counts.tsv`, `GSE159334.counts.tsv`, `GSE162734.counts.tsv`: the
+  header and the 100 genes with the most reads in total.
+- The three pages of each study are trimmed like the earlier ones: the
+  download page keeps its download section, and the series matrix keeps the
+  series lines, and for each sample its title, accession, source name,
+  organism, characteristics, description and supplementary files. It drops
+  contact, protocol, BioSample and SRA lines and the expression rows.
+
+The test's local web server answers like GEO's FTP mirror, as checked on
+2026-11-23: the `suppl` folder of GSE337220 lists (`GSE337220.suppl.html`);
+the `suppl` folders of the other four author studies answer HTTP 403 (except GSE196813's, see the end). A sample's folder
+lists its files with their sizes; the test builds that listing in the same
+Apache layout as a real one (for example
+[GSM5239329's](https://ftp.ncbi.nlm.nih.gov/geo/samples/GSM5239nnn/GSM5239329/suppl/)),
+with the sizes of the trimmed, gzipped files it serves. The `_RAW.tar` of a
+study is built by the test from the trimmed per-sample files (as GEO builds
+it, the files inside stay gzipped); the real ones are 1.8 to 7.7 MB. GEO's
+size for a series' file comes from the download page ("542.7 Kb" for
+GSE337220's table), not from the trimmed copy the server sends.
+
+No real submitter table with GSM numbers as column headings was found in
+the searches made. To exercise that layout the test serves
+`GSE196813.counts.tsv`, GEO's own ready counts for GSE196813 (header
+`GeneID`, then the GSM numbers), byte for byte, also as
+`GSE196813_GSM_counts.tsv.gz` in GSE196813's `suppl` folder, with a folder
+listing the test writes for it. Only the test's response pretends it is the
+authors' file; GEO does not list it, and nothing in it was relabelled.

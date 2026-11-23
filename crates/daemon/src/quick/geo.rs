@@ -1,5 +1,7 @@
-//! Start a bulk analysis with NCBI-generated GEO counts. GEO's listing tells
-//! us whether it has raw counts and which annotation goes with their genome.
+//! Start a bulk analysis with GEO-generated or author-supplied counts.
+
+mod counts;
+mod supplementary;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
@@ -11,9 +13,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
 use sandhill_proto::{
-    CANCELLED_ERROR, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeoAvailability,
-    GeoProgress, GeoSample, GeoStage, GeoStudy, GuidedDownload, GuidedInput, GuidedInputRole,
-    GuidedKind, Known, QuickCard, QuickFactor, geo_group_names, geo_groups, hex,
+    CANCELLED_ERROR, GEO_DESCRIPTION, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP,
+    GeoAuthorChoice, GeoAuthorColumn, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
+    GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
+    GuidedAuthorCounts, GuidedAuthorFile, GuidedAuthorMatch, GuidedDownload, GuidedInput,
+    GuidedInputRole, GuidedKind, Known, QuickCard, QuickFactor, geo_group_names, geo_groups, hex,
 };
 use scraper::{Html, Selector};
 use sha2::{Digest, Sha256};
@@ -31,7 +35,8 @@ const DOWNLOAD_BACKOFF: Duration = Duration::from_millis(500);
 const BUFFER: usize = 64 * 1024;
 const METADATA_LIMIT: u64 = 16 * 1024 * 1024;
 const UNREACHABLE: &str = "Sandhill couldn't reach GEO.";
-const NO_COUNTS: &str = "GEO has no ready counts for this study, so Sandhill can't set it up. Its own files are on its GEO page.";
+const NO_COUNTS: &str = "GEO has no ready counts for this study, and Sandhill didn't find a count file from the authors.";
+const PREVIEWS_TO_KEEP: usize = 8;
 
 struct State {
     cancelled: bool,
@@ -40,7 +45,14 @@ struct State {
 }
 
 type SharedState = Arc<Mutex<State>>;
-static TASKS: LazyLock<Mutex<HashMap<String, SharedState>>> = LazyLock::new(Default::default);
+
+#[derive(Default)]
+struct Jobs {
+    running: HashMap<String, SharedState>,
+    previews: Vec<(String, Arc<Prepared>)>,
+}
+
+static JOBS: LazyLock<Mutex<Jobs>> = LazyLock::new(Default::default);
 
 pub(crate) struct Task {
     id: String,
@@ -49,9 +61,9 @@ pub(crate) struct Task {
 
 impl Task {
     pub(crate) fn start(id: String) -> Result<Self> {
-        let mut tasks = TASKS.lock().unwrap();
+        let mut jobs = JOBS.lock().unwrap();
         ensure!(
-            !tasks.contains_key(&id),
+            !jobs.running.contains_key(&id) && !jobs.previews.iter().any(|(key, _)| key == &id),
             "This GEO download is already running."
         );
         let state = Arc::new(Mutex::new(State {
@@ -63,7 +75,7 @@ impl Task {
                 total: None,
             },
         }));
-        tasks.insert(id.clone(), state.clone());
+        jobs.running.insert(id.clone(), state.clone());
         Ok(Self { id, state })
     }
 
@@ -90,6 +102,16 @@ impl Task {
         state.finished = true;
         Ok(())
     }
+
+    fn publish(&self, prepared: Prepared) -> io::Result<()> {
+        let mut jobs = JOBS.lock().unwrap();
+        self.seal()?;
+        if jobs.previews.len() == PREVIEWS_TO_KEEP {
+            jobs.previews.remove(0);
+        }
+        jobs.previews.push((self.id.clone(), Arc::new(prepared)));
+        Ok(())
+    }
 }
 
 fn cancelled() -> io::Error {
@@ -98,18 +120,23 @@ fn cancelled() -> io::Error {
 
 impl Drop for Task {
     fn drop(&mut self) {
-        TASKS.lock().unwrap().remove(&self.id);
+        JOBS.lock().unwrap().running.remove(&self.id);
     }
 }
 
 pub(crate) fn progress(id: &str) -> Option<GeoProgress> {
-    let task = TASKS.lock().unwrap().get(id)?.clone();
+    let task = JOBS.lock().unwrap().running.get(id)?.clone();
     let state = task.lock().unwrap();
     (!state.finished).then_some(state.progress)
 }
 
 pub(crate) fn cancel(id: &str) -> bool {
-    let Some(task) = TASKS.lock().unwrap().get(id).cloned() else {
+    let mut jobs = JOBS.lock().unwrap();
+    if let Some(index) = jobs.previews.iter().position(|(key, _)| key == id) {
+        jobs.previews.remove(index);
+        return true;
+    }
+    let Some(task) = jobs.running.get(id) else {
         return false;
     };
     let mut state = task.lock().unwrap();
@@ -277,6 +304,7 @@ impl Geo {
                 study,
                 matrices: vec![],
                 ready: None,
+                supplementary_listing: None,
             });
         }
         let page = self
@@ -292,7 +320,6 @@ impl Geo {
                 counts: format!("{}/geo/rnaseq_counts/{bucket}/{}", self.ftp, files.counts),
                 annotation: files.annotation,
                 genome: files.genome,
-                species: files.species,
             }
         });
         let matrices = if !listing.matrices.is_empty() {
@@ -312,6 +339,7 @@ impl Geo {
             study,
             matrices,
             ready,
+            supplementary_listing: Some((soft, page)),
         })
     }
 }
@@ -368,6 +396,8 @@ fn soft_series<'a>(soft: &'a str, accession: &str) -> Result<(GeoStudy, Vec<&'a 
             suggested_group: None,
             biosample_unavailable: false,
             availability,
+            author_files: Vec::new(),
+            author_samples: Vec::new(),
         },
         platforms,
     ))
@@ -384,13 +414,13 @@ struct Ready {
     counts: String,
     annotation: Option<String>,
     genome: String,
-    species: &'static str,
 }
 
 struct Description {
     study: GeoStudy,
     matrices: Vec<(String, String)>,
     ready: Option<Ready>,
+    supplementary_listing: Option<(String, String)>,
 }
 
 struct CountsFiles {
@@ -499,7 +529,20 @@ fn unquote(cell: &str) -> &str {
 
 type BioSampleLinks = HashMap<String, String>;
 
-fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSampleLinks> {
+#[derive(Default)]
+struct MatrixMeta {
+    links: BioSampleLinks,
+    supplementary: Vec<(String, String)>,
+}
+
+impl MatrixMeta {
+    fn extend(&mut self, other: Self) {
+        self.links.extend(other.links);
+        self.supplementary.extend(other.supplementary);
+    }
+}
+
+fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<MatrixMeta> {
     let mut fields: Vec<(String, String)> = Vec::new();
     let mut line = String::new();
     while reader.read_line(&mut line)? != 0 {
@@ -514,8 +557,10 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSa
                     | "!Sample_title"
                     | "!Sample_organism_ch1"
                     | "!Sample_source_name_ch1"
+                    | "!Sample_description"
                     | "!Sample_relation"
-            ) || field.starts_with("!Sample_characteristics_ch"))
+            ) || field.starts_with("!Sample_characteristics_ch")
+                || field.starts_with("!Sample_supplementary_file"))
         {
             fields.push((field.to_owned(), cells.to_owned()));
         }
@@ -568,12 +613,24 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSa
             characteristics,
         });
     }
-    let mut links = BioSampleLinks::new();
+    let mut meta = MatrixMeta::default();
     for (field, cells) in &fields {
-        let relations = field == "!Sample_relation";
-        if !relations && !field.starts_with("!Sample_characteristics_ch") {
-            continue;
-        }
+        let label = match field.as_str() {
+            "!Sample_relation" => None, // A BioSample link rather than a label.
+            "!Sample_description" => Some(GEO_DESCRIPTION),
+            field if field.starts_with("!Sample_supplementary_file") => {
+                meta.supplementary.extend(
+                    study.samples[start..]
+                        .iter()
+                        .zip(cells.split('\t').map(unquote))
+                        .filter(|(_, cell)| !cell.is_empty() && !cell.eq_ignore_ascii_case("none"))
+                        .map(|(sample, cell)| (sample.gsm.clone(), cell.to_owned())),
+                );
+                continue;
+            }
+            field if field.starts_with("!Sample_characteristics_ch") => None,
+            _ => continue,
+        };
         for (sample, cell) in study.samples[start..]
             .iter_mut()
             .zip(cells.split('\t').map(unquote))
@@ -582,15 +639,19 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSa
             if cell.is_empty() {
                 continue;
             }
-            if relations {
+            if field == "!Sample_relation" {
                 if let Some(id) = biosample_accession(cell) {
-                    links.insert(sample.gsm.clone(), id.to_ascii_uppercase());
+                    meta.links
+                        .insert(sample.gsm.clone(), id.to_ascii_uppercase());
                 }
                 continue;
             }
-            let (label, value) = cell
-                .split_once(':')
-                .map_or(("characteristics", cell), |(l, v)| (l.trim(), v.trim()));
+            let (label, value) = if let Some(label) = label {
+                (label, cell)
+            } else {
+                cell.split_once(':')
+                    .map_or(("characteristics", cell), |(l, v)| (l.trim(), v.trim()))
+            };
             if label.is_empty() || value.is_empty() {
                 continue;
             }
@@ -607,7 +668,7 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<BioSa
                 .or_insert(value);
         }
     }
-    Ok(links)
+    Ok(meta)
 }
 
 fn biosample_accession(relation: &str) -> Option<&str> {
@@ -825,15 +886,22 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
         mut study,
         matrices,
         ready,
+        supplementary_listing,
     } = geo.describe(&id)?;
-    let mut links = BioSampleLinks::new();
+    let mut meta = MatrixMeta::default();
     for (url, _) in matrices {
         let response = match geo.metadata.get(url).call() {
             Err(ureq::Error::StatusCode(404)) if ready.is_none() => continue,
             result => result.context(UNREACHABLE)?,
         };
         let reader = BufReader::new(MultiGzDecoder::new(response.into_body().into_reader()));
-        links.extend(series_matrix(reader, &mut study).context(UNREACHABLE)?);
+        meta.extend(series_matrix(reader, &mut study).context(UNREACHABLE)?);
+    }
+    if let Some((soft, page)) = supplementary_listing {
+        study.author_files = supplementary::discover(&geo, &id, &soft, &page, &meta.supplementary);
+    }
+    if !study.author_files.is_empty() {
+        study.author_samples = study.samples.clone();
     }
     if let Some(ready) = ready {
         let response = geo
@@ -861,7 +929,7 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
                     .with_context(|| format!("The GEO series matrix is missing sample {gsm}."))
             })
             .collect::<Result<_>>()?;
-        if let Err(err) = geo.enrich(&mut study.samples, &links, None) {
+        if let Err(err) = geo.enrich(&mut study.samples, &meta.links, None) {
             tracing::debug!(%err, "BioSample lookup failed");
             study.biosample_unavailable = true;
         }
@@ -939,7 +1007,15 @@ impl<'a> Download<'a> {
     fn open(geo: &Geo, url: &str, stage: GeoStage, task: &'a Task) -> Result<Self> {
         task.check()?;
         task.stage(stage, None);
-        let response = geo.download.get(url).call()?;
+        let request = geo.download.get(url);
+        let response = if url.starts_with(&geo.ftp) && url.contains("/suppl/") {
+            request.config().max_redirects(0).build().call()?
+        } else {
+            request.call()?
+        };
+        if !response.status().is_success() {
+            return Err(ureq::Error::StatusCode(response.status().as_u16()).into());
+        }
         let total = response
             .headers()
             .get("content-length")
@@ -1155,10 +1231,19 @@ fn tsv_field(writer: &mut impl Write, value: &str) -> io::Result<()> {
     }
 }
 
-fn sample_sheet(path: &Path, samples: &[Selected<'_>], labels: &[String]) -> Result<String> {
+fn sample_sheet(
+    path: &Path,
+    samples: &[Selected<'_>],
+    labels: &[String],
+    authors: Option<&[GeoAuthorColumn]>,
+) -> Result<String> {
     let mut writer = DigestWriter::new(BufWriter::new(File::create(path)?));
     write!(writer, "sample\tGSM")?;
     let mut used = HashSet::from(["sample".to_owned(), "GSM".to_owned()]);
+    if authors.is_some() {
+        write!(writer, "\tGEO title\tAuthor column")?;
+        used.extend(["GEO title".to_owned(), "Author column".to_owned()]);
+    }
     for label in labels {
         write!(writer, "\t")?;
         tsv_field(&mut writer, &unique(label.clone(), &mut used))?;
@@ -1166,6 +1251,12 @@ fn sample_sheet(path: &Path, samples: &[Selected<'_>], labels: &[String]) -> Res
     writeln!(writer)?;
     for sample in samples {
         write!(writer, "{}\t{}", sample.name, sample.sample.gsm)?;
+        if let Some(columns) = authors {
+            write!(writer, "\t")?;
+            tsv_field(&mut writer, &sample.sample.title)?;
+            write!(writer, "\t")?;
+            tsv_field(&mut writer, &columns[sample.col].name)?;
+        }
         for label in labels {
             write!(writer, "\t")?;
             if let Some(value) = sample.sample.group_value(label) {
@@ -1203,6 +1294,7 @@ impl Provenance<'_> {
                 genome: self.genome.to_owned(),
                 date: self.date.clone(),
                 sha256: source_sha256,
+                authors: None,
             }),
         }
     }
@@ -1286,29 +1378,329 @@ fn keep_annotation(
     Ok(None)
 }
 
-pub(crate) fn create(
-    query: &str,
-    parent: &str,
-    name: &str,
-    samples: Vec<String>,
-    group: Option<&str>,
-    task: &Task,
-) -> Result<PathBuf> {
-    let id = accession(query)?;
+pub(crate) struct Create {
+    pub accession: String,
+    pub parent: String,
+    pub name: String,
+    pub samples: Vec<String>,
+    pub group: Option<String>,
+    pub source: GeoCountSource,
+}
+
+pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
+    let Create {
+        accession: query,
+        parent,
+        name,
+        samples,
+        group,
+        source,
+    } = request;
+    let id = accession(&query)?;
     let n = samples.len();
     let keep: HashSet<_> = samples.into_iter().collect();
     ensure!(
         !keep.is_empty() && keep.len() == n,
         "Choose the samples to keep from GEO."
     );
+    task.check()?;
+    let group = group.as_deref();
+    let made = match &source {
+        GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, group, task),
+        GeoCountSource::Authors { preview, matches } => {
+            let prepared = JOBS
+                .lock()
+                .unwrap()
+                .previews
+                .iter()
+                .find(|(key, data)| key == preview && data.study.accession == id)
+                .map(|(_, data)| Arc::clone(data))
+                .context(
+                    "This count preview is no longer available. Read the authors' file again.",
+                )?;
+            create_authors(&prepared, &parent, &name, &keep, group, matches, task)
+        }
+    };
+    if let Err(err) = task.seal() {
+        if let Ok(path) = made {
+            fs::remove_dir_all(path)?;
+        }
+        return Err(err.into());
+    }
+    if made.is_ok()
+        && let GeoCountSource::Authors { preview, .. } = source
+    {
+        cancel(&preview);
+    }
+    made
+}
+
+struct Prepared {
+    study: GeoStudy,
+    table: counts::Table,
+    downloads: Vec<supplementary::Source>,
+    columns: Vec<GeoAuthorColumn>,
+    rounded_from: Option<String>,
+    matrix_files: tempfile::TempDir,
+    matrices: Vec<GuidedInput>,
+    date: String,
+}
+
+pub(crate) fn preview_authors(
+    query: &str,
+    choice: &GeoAuthorChoice,
+    task: &Task,
+) -> Result<GeoAuthorPreview> {
+    let id = accession(query)?;
     let geo = Geo::new();
     task.check()?;
-    let description = geo.describe(&id);
+    let Description {
+        mut study,
+        matrices,
+        supplementary_listing,
+        ..
+    } = geo.describe(&id)?;
+    task.check()?;
+    let (soft, page) = supplementary_listing.context("Choose one study from this SuperSeries.")?;
+    let matrix_files = tempfile::tempdir()?;
+    let provenance = Provenance {
+        accession: &id,
+        genome: "",
+        date: record::today(),
+    };
+    let (matrices, meta) = keep_matrices(
+        &geo,
+        &matrices,
+        matrix_files.path(),
+        &mut study,
+        &provenance,
+        true,
+        task,
+    )?;
+    ensure!(
+        !study.samples.is_empty(),
+        "GEO didn't publish sample information for {id}. Sandhill can't match the counts."
+    );
+    let files = supplementary::discover(&geo, &id, &soft, &page, &meta.supplementary);
+    task.check()?;
+    let supplementary::ReadSet {
+        name,
+        table,
+        downloads,
+    } = supplementary::read(&geo, &files, choice, task)?;
+    task.stage(GeoStage::Reading, None);
+    let preview = table.preview(name, &study.samples);
+    let rounded_from = match &preview.verdict {
+        GeoAuthorVerdict::Refused { .. } => {
+            task.seal()?;
+            return Ok(preview);
+        }
+        GeoAuthorVerdict::Estimated { tool } => Some(tool.clone()),
+        GeoAuthorVerdict::Raw => None,
+    };
+    task.publish(Prepared {
+        study,
+        table,
+        downloads,
+        columns: preview.columns.clone(),
+        rounded_from,
+        matrix_files,
+        matrices,
+        date: provenance.date,
+    })?;
+    Ok(preview)
+}
+
+fn keep_matrices(
+    geo: &Geo,
+    files: &[(String, String)],
+    data: &Path,
+    study: &mut GeoStudy,
+    provenance: &Provenance<'_>,
+    allow_missing: bool,
+    task: &Task,
+) -> Result<(Vec<GuidedInput>, MatrixMeta)> {
+    let mut inputs = Vec::with_capacity(files.len() + 3);
+    let mut meta = MatrixMeta::default();
+    for (url, name) in files {
+        let sha = match keep_gzip(geo, url, data, name, GeoStage::Matrix, task) {
+            Err(err)
+                if allow_missing
+                    && err
+                        .downcast_ref::<DownloadStatus>()
+                        .is_some_and(|err| err.status == 404) =>
+            {
+                continue;
+            }
+            result => result?,
+        };
+        meta.extend(series_matrix(
+            BufReader::new(MultiGzDecoder::new(File::open(data.join(name))?)),
+            study,
+        )?);
+        inputs.push(provenance.downloaded(
+            GuidedInputRole::SeriesMatrix,
+            name,
+            url,
+            sha.clone(),
+            sha,
+        ));
+    }
+    Ok((inputs, meta))
+}
+
+fn create_authors(
+    prepared: &Prepared,
+    parent: &str,
+    name: &str,
+    keep: &HashSet<String>,
+    group: Option<&str>,
+    matches: &[GeoAuthorMatch],
+    task: &Task,
+) -> Result<PathBuf> {
+    let study = &prepared.study;
+    let mut resolved = vec![None; prepared.columns.len()];
+    let samples: HashMap<_, _> = study.samples.iter().map(|s| (s.gsm.as_str(), s)).collect();
+    let mut matched = HashSet::with_capacity(matches.len());
+    for entry in matches {
+        let proposal = prepared
+            .columns
+            .get(entry.column)
+            .context("A column is missing from the count preview. Read the authors' file again.")?;
+        ensure!(
+            samples.contains_key(entry.gsm.as_str())
+                && matched.insert(entry.gsm.as_str())
+                && resolved[entry.column].is_none(),
+            "Match each column to a different GEO sample."
+        );
+        if entry.method.automatic() || entry.method == GeoMatchMethod::Guess {
+            ensure!(
+                proposal.method == Some(entry.method)
+                    && proposal.gsm.as_deref() == Some(entry.gsm.as_str()),
+                "The count preview's matching has changed. Confirm your matches again."
+            );
+        }
+        resolved[entry.column] = Some(entry);
+    }
+    let mut used = ["GeneID", "EnsemblID", "Symbol", GEO_SYMBOL_COLUMN]
+        .map(String::from)
+        .into_iter()
+        .collect();
+    let chosen: Vec<_> = resolved
+        .iter()
+        .flatten()
+        .filter(|entry| keep.contains(&entry.gsm))
+        .map(|entry| {
+            let sample = samples[entry.gsm.as_str()];
+            Selected {
+                sample,
+                name: unique(safe_name(&sample.title), &mut used),
+                col: entry.column,
+            }
+        })
+        .collect();
+    ensure!(
+        chosen.len() == keep.len(),
+        "Confirm a matching count column for every sample being kept."
+    );
+    validate_group(group, &chosen)?;
+
+    let provenance = Provenance {
+        accession: &study.accession,
+        genome: "",
+        date: prepared.date.clone(),
+    };
+    guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
+        task.stage(GeoStage::Creating, None);
+        let mut inputs = prepared.matrices.clone();
+        for input in &inputs {
+            task.check()?;
+            let file = input
+                .file
+                .strip_prefix("data/")
+                .expect("saved GEO matrix path");
+            fs::copy(prepared.matrix_files.path().join(file), data.join(file))?;
+        }
+        let name = format!("{}_counts.tsv", study.accession);
+        let mut output = DigestWriter::new(BufWriter::with_capacity(
+            BUFFER,
+            File::create(data.join(&name))?,
+        ));
+        prepared
+            .table
+            .write(&mut output, chosen.iter().map(|s| (s.col, s.name.as_str())))?;
+        let local_sha = output.finish()?;
+        let files: Vec<_> = prepared
+            .downloads
+            .iter()
+            .map(|item| GuidedAuthorFile {
+                name: item.file.name.clone(),
+                url: item.file.url.clone(),
+                sha256: item.sha256.clone(),
+            })
+            .collect();
+        let (url, source_sha) = if let [file] = files.as_slice() {
+            (file.url.as_str(), file.sha256.clone())
+        } else {
+            (study.url.as_str(), String::new())
+        };
+        let mut counts = provenance.downloaded(
+            GuidedInputRole::AuthorCounts,
+            &name,
+            url,
+            source_sha,
+            local_sha,
+        );
+        counts
+            .downloaded
+            .as_mut()
+            .expect("downloaded input")
+            .authors = Some(GuidedAuthorCounts {
+            files,
+            matches: chosen
+                .iter()
+                .map(|sample| {
+                    let matching = resolved[sample.col].expect("chosen column was matched");
+                    GuidedAuthorMatch {
+                        column: prepared.columns[sample.col].name.clone(),
+                        gsm: matching.gsm.clone(),
+                        method: matching.method,
+                    }
+                })
+                .collect(),
+            rounded_from: prepared.rounded_from.clone(),
+            gene_symbols: prepared.table.has_gene_symbols(),
+        });
+        inputs.push(counts);
+        finish_inputs(
+            data,
+            study,
+            &chosen,
+            Some(&prepared.columns),
+            group,
+            inputs,
+            task,
+        )
+    })
+}
+
+fn create_ready(
+    id: &str,
+    parent: &str,
+    name: &str,
+    keep: &HashSet<String>,
+    group: Option<&str>,
+    task: &Task,
+) -> Result<PathBuf> {
+    let geo = Geo::new();
+    task.check()?;
+    let description = geo.describe(id);
     task.check()?;
     let Description {
         mut study,
         matrices,
         ready,
+        ..
     } = description?;
     let ready = match (ready, &study.availability) {
         (Some(ready), _) => ready,
@@ -1319,29 +1711,15 @@ pub(crate) fn create(
         _ => bail!("{NO_COUNTS} {}", study.url),
     };
     let provenance = Provenance {
-        accession: &id,
+        accession: id,
         genome: &ready.genome,
         date: record::today(),
     };
-    let made = guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
-        let mut inputs = Vec::with_capacity(3 + matrices.len());
-        let mut links = BioSampleLinks::new();
-        for (url, name) in &matrices {
-            let sha = keep_gzip(&geo, url, data, name, GeoStage::Matrix, task)?;
-            links.extend(series_matrix(
-                BufReader::new(MultiGzDecoder::new(File::open(data.join(name))?)),
-                &mut study,
-            )?);
-            inputs.push(provenance.downloaded(
-                GuidedInputRole::SeriesMatrix,
-                name,
-                url,
-                sha.clone(),
-                sha,
-            ));
-        }
+    guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
+        let (mut inputs, meta) =
+            keep_matrices(&geo, &matrices, data, &mut study, &provenance, false, task)?;
         study.samples.retain(|sample| keep.contains(&sample.gsm));
-        if let Err(err) = geo.enrich(&mut study.samples, &links, Some(task)) {
+        if let Err(err) = geo.enrich(&mut study.samples, &meta.links, Some(task)) {
             tracing::debug!(%err, "BioSample lookup failed");
         }
         task.check()?;
@@ -1364,24 +1742,13 @@ pub(crate) fn create(
                     BufReader::with_capacity(BUFFER, MultiGzDecoder::new(&mut download)),
                     &mut output,
                     &study.samples,
-                    &keep,
+                    keep,
                 )
                 .context("Sandhill couldn't read the raw counts from GEO")?;
                 Ok((chosen, download.finish()?, output.finish()?.finish()?))
             },
         )?;
-        if let Some(group) = group {
-            ensure!(
-                geo_groups(chosen.iter().map(|item| item.sample))
-                    .choices
-                    .contains(&group),
-                "The chosen label doesn't group the samples being kept."
-            );
-        }
-        let mut labels = labels(&study);
-        if group == Some(GEO_TITLE_GROUP) {
-            labels.push(GEO_TITLE_GROUP.to_owned());
-        }
+        validate_group(group, &chosen)?;
         fs::rename(part, path)?;
         inputs.push(provenance.downloaded(
             GuidedInputRole::Counts,
@@ -1395,44 +1762,64 @@ pub(crate) fn create(
         {
             inputs.push(annotation);
         }
-        task.stage(GeoStage::Creating, None);
-        let sheet = format!("{id}_samples.tsv");
-        let sha256 = sample_sheet(&data.join(&sheet), &chosen, &labels)?;
-        inputs.push(GuidedInput {
-            role: GuidedInputRole::SampleSheet,
-            file: format!("data/{sheet}"),
-            sha256,
-            source: study.url.clone(),
-            downloaded: None,
-            sample: None,
-        });
-        let factors = group
-            .map(|label| geo_factor(label, &chosen))
-            .into_iter()
-            .collect();
-        let card = QuickCard {
-            factors: Some(Known::told(factors)),
-            organism: Some(Known::told(
-                if ready.species == "Homo sapiens" {
-                    "human"
-                } else {
-                    "mouse"
-                }
-                .into(),
-            )),
-            sources: inputs.iter().map(|input| input.source.clone()).collect(),
-            ..QuickCard::default()
-        };
-        task.check()?;
-        Ok((inputs, card))
-    });
-    if let Err(err) = task.seal() {
-        if let Ok(path) = made {
-            fs::remove_dir_all(path)?;
-        }
-        return Err(err.into());
+        finish_inputs(data, &study, &chosen, None, group, inputs, task)
+    })
+}
+
+fn validate_group(group: Option<&str>, chosen: &[Selected<'_>]) -> Result<()> {
+    if let Some(group) = group {
+        ensure!(
+            geo_groups(chosen.iter().map(|item| item.sample))
+                .choices
+                .contains(&group),
+            "The chosen label doesn't group the samples being kept."
+        );
     }
-    made
+    Ok(())
+}
+
+fn finish_inputs(
+    data: &Path,
+    study: &GeoStudy,
+    chosen: &[Selected<'_>],
+    columns: Option<&[GeoAuthorColumn]>,
+    group: Option<&str>,
+    mut inputs: Vec<GuidedInput>,
+    task: &Task,
+) -> Result<(Vec<GuidedInput>, QuickCard)> {
+    task.stage(GeoStage::Creating, None);
+    let mut labels = labels(study);
+    if group == Some(GEO_TITLE_GROUP) {
+        labels.push(GEO_TITLE_GROUP.to_owned());
+    }
+    let sheet = format!("{}_samples.tsv", study.accession);
+    let sha256 = sample_sheet(&data.join(&sheet), chosen, &labels, columns)?;
+    inputs.push(GuidedInput {
+        role: GuidedInputRole::SampleSheet,
+        file: format!("data/{sheet}"),
+        sha256,
+        source: study.url.clone(),
+        downloaded: None,
+        sample: None,
+    });
+    let factors = group
+        .map(|label| geo_factor(label, chosen))
+        .into_iter()
+        .collect();
+    let organism = match study.organism.as_str() {
+        "Homo sapiens" => Some("human"),
+        "Mus musculus" => Some("mouse"),
+        "" => None,
+        organism => Some(organism),
+    };
+    let card = QuickCard {
+        factors: Some(Known::told(factors)),
+        organism: organism.map(|value| Known::told(value.to_owned())),
+        sources: inputs.iter().map(|input| input.source.clone()).collect(),
+        ..QuickCard::default()
+    };
+    task.check()?;
+    Ok((inputs, card))
 }
 
 #[cfg(test)]
@@ -1546,7 +1933,7 @@ mod tests {
     #[test]
     fn merges_biosample_labels_and_uses_the_harmonized_values() {
         let (mut study, _) = soft_series(SOFT, "GSE159851").unwrap();
-        let links = series_matrix(MATRIX.as_bytes(), &mut study).unwrap();
+        let links = series_matrix(MATRIX.as_bytes(), &mut study).unwrap().links;
         assert_eq!(links["GSM4848463"], "SAMN16516697");
         for sample in &mut study.samples[..2] {
             sample.characteristics.remove("cell type");

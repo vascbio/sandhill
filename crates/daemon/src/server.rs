@@ -417,6 +417,19 @@ impl Daemon {
                     .await?
             }
             Call::GeoLookup { query } => self.geo_lookup(query).await?,
+            Call::GeoPreviewAuthors {
+                accession,
+                choice,
+                task,
+            } => self.geo_preview_authors(accession, choice, task).await?,
+            Call::GeoSuggestAuthorMatches {
+                agent,
+                columns,
+                samples,
+            } => {
+                self.geo_suggest_author_matches(agent, columns, samples)
+                    .await?
+            }
             Call::GuidedCreateGeo {
                 accession,
                 parent,
@@ -424,9 +437,20 @@ impl Daemon {
                 samples,
                 group,
                 task,
+                source,
             } => {
-                self.guided_create_geo(accession, parent, name, samples, group, task)
-                    .await?
+                self.guided_create_geo(
+                    crate::quick::geo::Create {
+                        accession,
+                        parent,
+                        name,
+                        samples,
+                        group,
+                        source,
+                    },
+                    task,
+                )
+                .await?
             }
             Call::GeoProgress { task } => serde_json::to_value(crate::quick::geo::progress(&task))?,
             Call::CancelGeo { task } => serde_json::to_value(crate::quick::geo::cancel(&task))?,
