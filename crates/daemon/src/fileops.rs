@@ -506,6 +506,44 @@ mod tests {
     }
 
     #[test]
+    fn trashing_a_project_moves_its_links_without_touching_the_originals() {
+        let dir = tempfile::tempdir().unwrap();
+        let trash_root = dir.path().join("Trash");
+        let trash = Trash::Freedesktop(trash_root.clone());
+        let originals = dir.path().join("originals");
+        let counts = originals.join("counts.csv");
+        let matrix = originals.join("filtered_feature_bc_matrix");
+        fs::create_dir_all(&matrix).unwrap();
+        fs::write(&counts, "gene,count\nA,7\n").unwrap();
+        fs::write(matrix.join("barcodes.tsv"), "AAAC\n").unwrap();
+
+        let project = dir.path().join("Analysis");
+        fs::create_dir_all(project.join("data")).unwrap();
+        fs::write(project.join("steps.R"), "# steps\n").unwrap();
+        std::os::unix::fs::symlink(&counts, project.join("data/counts.csv")).unwrap();
+        std::os::unix::fs::symlink(&matrix, project.join("data/matrix")).unwrap();
+
+        let trashed = trash.put(&project).unwrap();
+
+        assert_eq!(trashed, trash_root.join("files/Analysis"));
+        assert!(!project.exists());
+        assert_eq!(
+            fs::read_link(trashed.join("data/counts.csv")).unwrap(),
+            counts
+        );
+        assert_eq!(fs::read_link(trashed.join("data/matrix")).unwrap(), matrix);
+        assert_eq!(
+            fs::read_to_string(trashed.join("steps.R")).unwrap(),
+            "# steps\n"
+        );
+        assert_eq!(fs::read_to_string(&counts).unwrap(), "gene,count\nA,7\n");
+        assert_eq!(
+            fs::read_to_string(matrix.join("barcodes.tsv")).unwrap(),
+            "AAAC\n"
+        );
+    }
+
+    #[test]
     fn nothing_is_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a.R");

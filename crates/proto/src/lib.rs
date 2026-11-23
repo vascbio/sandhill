@@ -1170,9 +1170,9 @@ pub enum Call {
         tables: Vec<String>,
     },
     /// Keeps a session the user agreed to keep: makes `parent/name` with
-    /// copies of the tables, the results, `steps.R` and the card, trusts it,
-    /// and from then on copies what the session writes there too. Returns
-    /// the new folder's path.
+    /// links to the tables and copies of the results, `steps.R` and the
+    /// card. Trusts it and copies later results there too. Returns the new
+    /// folder's path.
     QuickKeep {
         project: String,
         parent: String,
@@ -1183,9 +1183,8 @@ pub enum Call {
     QuickDiscard {
         project: String,
     },
-    /// Adds more `tables` to the session `project`: linked in a session in
-    /// Sandhill's storage, copied into a kept one. Returns their names
-    /// there, in order.
+    /// Adds links to more `tables` in the session `project`, whether or
+    /// not it was kept. Returns their names there, in order.
     QuickAddTables {
         project: String,
         tables: Vec<String>,
@@ -1219,13 +1218,13 @@ pub enum Call {
         request: QuickRequest,
     },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
-    /// the folder `parent/name` with `data/` (copies of `inputs` and the
+    /// the folder `parent/name` with `data/` (links to `inputs` and the
     /// optional `sheet`, all absolute paths), `results/`, an Explore card
     /// and `.sandhill/analysis.json`, and trusts it. `inputs`: bulk, the
     /// one count table; single-cell, one Cell Ranger output per sample (an
     /// `outs` folder or the folder above it, a `filtered_feature_bc_matrix`
     /// folder or its `.h5` file), of which only the filtered matrix is
-    /// copied. Refuses a name already taken, a folder it can't write, a raw
+    /// linked. Refuses a name already taken, a folder it can't write, a raw
     /// (unfiltered) matrix, and inputs it can't use. Returns the new
     /// folder's path.
     GuidedCreate {
@@ -1239,6 +1238,17 @@ pub enum Call {
     /// The project's guided analysis. Returns [`GuidedAnalysis`].
     GuidedRead {
         project: String,
+    },
+    /// Lists missing originals, if any. Returns [`GuidedInputsStatus`].
+    GuidedInputs {
+        project: String,
+    },
+    /// Repoints the recorded input `file` to an absolute `replacement`
+    /// with the same SHA-256. Returns [`GuidedInputsStatus`].
+    GuidedLocate {
+        project: String,
+        file: String,
+        replacement: String,
     },
     /// Saves the project's guided analysis. The name, the inputs and the
     /// report's file and hash stay as stored, so a record read before

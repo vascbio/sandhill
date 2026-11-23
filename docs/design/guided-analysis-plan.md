@@ -153,7 +153,8 @@ Changed Genes uses.)
    to, says so.
 
 Create makes the folder:
-- `data/`: copies of the count table and sample sheet;
+- `data/`: links to the count table and sample sheet (older analyses
+  keep their copies);
 - `results/`: what the steps write;
 - `report.qmd`: the report (3.5), written when asked for;
 - `.sandhill/analysis.json`: the analysis (3.4);
@@ -162,6 +163,10 @@ Create makes the folder:
 
 Sandhill trusts that folder alone, as it does a kept Explore session, and
 opens it in the main window in the guided layout, at step 1.
+
+The original files stay where they are. If an original goes missing,
+the Guide names its last location and offers Locate…, which takes only
+the same data, checked against the recorded SHA-256.
 
 ### 3.3 The steps of a bulk RNA-seq analysis
 Each step has, in the Guide: what it is for in one line; its choices

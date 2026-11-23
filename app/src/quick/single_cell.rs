@@ -485,10 +485,13 @@ impl Workbench {
         if q.loaded_in.is_none()
             || q.busy.is_some()
             || q.sc.sheet_loading
-            || q.step_open.is_some_and(|id| id != GuidedStepId::Samples)
-            || !analysis(q)
-                .and_then(|a| step(a, GuidedStepId::Samples))
-                .is_some_and(|s| s.facts.is_null())
+            || q.links.locating.is_some()
+            || q.links.has_missing()
+            || !q.links.reread_matrices
+                && (q.step_open.is_some_and(|id| id != GuidedStepId::Samples)
+                    || !analysis(q)
+                        .and_then(|a| step(a, GuidedStepId::Samples))
+                        .is_some_and(|s| s.facts.is_null()))
         {
             return;
         }
@@ -511,6 +514,9 @@ impl Workbench {
                     unreachable!()
                 };
                 let checks = sample_checks(&facts_list(&result.facts["samples"]), samples);
+                if let Some(q) = this.quick_mut() {
+                    q.links.reread_matrices = false;
+                }
                 this.guided_update(
                     |a| {
                         if let Some(s) = step_mut(a, GuidedStepId::Samples) {
@@ -974,7 +980,7 @@ mod tests {
     }
 
     #[test]
-    fn samples_use_copied_paths_and_join_conditions_by_sample_name() {
+    fn samples_use_analysis_paths_and_join_conditions_by_sample_name() {
         let a = analysis();
         let factors = [
             QuickFactor::from_pairs("batch".into(), vec![("pbmc".into(), "1".into())]),

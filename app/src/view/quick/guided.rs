@@ -4,8 +4,8 @@
 
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
-    QuickRequest,
+    GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
+    GuidedStep, GuidedStepId, QuickRequest,
 };
 
 use super::*;
@@ -171,7 +171,7 @@ impl Workbench {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-        let body = v_flex()
+        let mut body = v_flex()
             .gap(px(look::GAP_8))
             .child(
                 v_flex()
@@ -184,6 +184,9 @@ impl Workbench {
                     .child(div().text_color(p.muted).child(sub)),
             )
             .children(self.guide_tables(q, &p, cx));
+        if open.is_none() {
+            body = body.children(self.guided_input_problems(q, &p, cx));
+        }
         let mut steps = v_flex().gap(px(look::GAP_2));
         for (ix, step) in analysis.steps.iter().enumerate() {
             let shown = open == Some(step.id);
@@ -193,6 +196,76 @@ impl Workbench {
             }
         }
         body.child(steps)
+    }
+
+    fn guided_input_problems(
+        &self,
+        q: &quick::Quick,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        if q.links.status_error.is_none() && !q.links.has_missing() {
+            return None;
+        }
+        let busy = q.busy.is_some() || q.sc.sheet_loading || q.links.locating.is_some();
+        Some(
+            v_flex()
+                .gap(px(look::GAP_4))
+                .children(
+                    q.links
+                        .status_error
+                        .iter()
+                        .map(|error| div().text_color(p.err).child(error.clone())),
+                )
+                .children(
+                    q.links
+                        .status
+                        .missing
+                        .iter()
+                        .enumerate()
+                        .map(|(ix, input)| {
+                            let file = input.file.clone();
+                            let error = q
+                                .links
+                                .locate_error
+                                .as_ref()
+                                .filter(|(file, _)| *file == input.file);
+                            v_flex()
+                                .gap(px(look::GAP_4))
+                                .child(
+                                    h_flex()
+                                        .gap(px(look::GAP_8))
+                                        .child(
+                                            div()
+                                                .flex_1()
+                                                .min_w_0()
+                                                .text_color(p.warn)
+                                                .child(input.message()),
+                                        )
+                                        .child(
+                                            Button::new(("guided-locate-input", ix))
+                                                .small()
+                                                .label("Locate…")
+                                                .disabled(busy)
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.guided_locate(
+                                                            file.clone(),
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    },
+                                                )),
+                                        ),
+                                )
+                                .children(
+                                    error.map(|(_, error)| {
+                                        div().text_color(p.err).child(error.clone())
+                                    }),
+                                )
+                        }),
+                ),
+        )
     }
 
     /// A step's line: its mark, number and name, then what it found or is for.
@@ -285,7 +358,7 @@ impl Workbench {
             return div();
         };
         let single_cell = crate::quick::single_cell::analysis(q).is_some();
-        let busy = q.busy.is_some() || q.loaded_in.is_none();
+        let busy = q.busy.is_some() || q.loaded_in.is_none() || q.links.locating.is_some();
         let ran = finished(step.status);
         let mut body = v_flex()
             .gap(px(look::GAP_6))
@@ -298,6 +371,12 @@ impl Workbench {
                     .child(explanation(step.id, single_cell)),
             );
         let id = step.id;
+        if id == GuidedStepId::Samples && q.links.status.linked {
+            body = body.child(div().text_color(p.muted).child(
+                "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
+            ));
+        }
+        body = body.children(self.guided_input_problems(q, p, cx));
         let run_label = |first: &'static str| if ran { "Run Again" } else { first };
         match step.id {
             id if single_cell && id != GuidedStepId::Report => {
@@ -340,10 +419,17 @@ impl Workbench {
                                 ),
                             );
                     }
-                    None => {
+                    None if !q
+                        .links
+                        .status
+                        .missing
+                        .iter()
+                        .any(|input| input.role == GuidedInputRole::Counts) =>
+                    {
                         body =
                             body.child(div().text_color(p.muted).child("Reading the count table…"))
                     }
+                    None => {}
                 }
                 let checks = self.guided_sample_checks();
                 let blocked =

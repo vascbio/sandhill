@@ -266,6 +266,11 @@ impl Render for Workbench {
             .children(self.render_irkernel_dialog(cx))
             .children(self.render_import_dialog(cx))
             .children(self.render_import_chooser())
+            .children(
+                self.quick
+                    .as_ref()
+                    .and_then(|q| q.links.chooser.as_ref().map(|(chooser, _)| chooser.clone())),
+            )
             .children(self.render_delimited_dialog(cx))
             .children(self.render_main_menu(cx))
             .children(self.render_connection_menu(cx))

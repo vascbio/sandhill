@@ -413,6 +413,12 @@ impl Daemon {
                     .await?
             }
             Call::GuidedRead { project } => self.guided_read(project).await?,
+            Call::GuidedInputs { project } => self.guided_inputs(project).await?,
+            Call::GuidedLocate {
+                project,
+                file,
+                replacement,
+            } => self.guided_locate(project, file, replacement).await?,
             Call::GuidedSave { project, analysis } => self.guided_save(project, analysis).await?,
             Call::GuidedReport { project, render } => self.guided_report(project, render).await?,
             Call::StartSession {

@@ -55,7 +55,10 @@ differs, this wins.
   is its own window, as wide as its sidebar and widest page (1036px; Juanjose,
   2026-11-13, after half the display left empty space beside the lists) and
   half the display's height, at least 800×600 and never resized smaller,
-  never drawn inside the main window. Sandhill
+  never drawn inside the main window. A new Sandhill window (the main
+  window, Welcome, a Data Explorer of its own) opens on the screen of the
+  Sandhill window used last (Juanjose, 2026-11-22: with two monitors the main
+  window opened on the other one). Sandhill
   starts with the projects open at the last quit, else with Welcome alone;
   `+` brings Welcome up beside the main window, as does the house button
   beside the theme switch (Juanjose, 2026-11-13), and the project chosen opens
@@ -153,7 +156,7 @@ differs, this wins.
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
   FASTQ). A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
-  folder or its `.h5`), copies only the filtered matrix into
+  folder or its `.h5`), links only the filtered matrix into
   `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
   sample after the folder Cell Ranger wrote. Add Samples… picks several
   at once (Juanjose, 2026-11-22). Its steps: Your samples

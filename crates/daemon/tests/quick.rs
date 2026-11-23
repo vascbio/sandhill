@@ -1,8 +1,8 @@
-//! Quick Tools against a real R kernel: a session folder made beside a
-//! table and trusted alone, the table loaded and recognised, a volcano plot
-//! with its sentence reaching Plots, a made table, a workbook, and the
-//! steps recorded. Skips (and says so) without IRkernel or the R packages
-//! the templates use.
+//! Quick Tools against a real R kernel: a session kept where the user
+//! chooses with links to its tables, the table loaded and recognised, a
+//! volcano plot with its sentence reaching Plots, a made table, a workbook,
+//! and the steps recorded. Skips (and says so) without IRkernel or the R
+//! packages the templates use.
 
 mod common;
 #[path = "quick/differential.rs"]
@@ -329,8 +329,8 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     assert!(steps.contains("\"plot\":\"volcano\""));
     assert!(Path::new(&folder).join(".sandhill/quick.R").is_file());
 
-    // Kept where and as the user says, trusted alone, with a copy of the
-    // table; later results follow it there.
+    // Kept where and as the user says, trusted alone, with a link to the
+    // original table; later results follow it there.
     let kept: String = client
         .call(Call::QuickKeep {
             project: folder.clone(),
@@ -341,7 +341,10 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
         .unwrap();
     let kept = Path::new(&kept);
     assert_eq!(kept, downloads.join("DE for Anna"));
-    assert!(kept.join("de results.csv").is_file());
+    assert_eq!(
+        std::fs::read_link(kept.join("de results.csv")).unwrap(),
+        downloads.join("de results.csv")
+    );
     assert!(kept.join("steps.R").is_file());
     let trusted: Vec<TrustedFolder> = client.call(Call::ListTrustedFolders).await.unwrap();
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap();
@@ -370,7 +373,7 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     let steps = std::fs::read_to_string(kept.join("steps.R")).unwrap();
     assert!(steps.contains("\"plot\":\"up_down\""), "{steps}");
 
-    // Done with: the copy in Sandhill's storage goes; the kept folder stays.
+    // Done with: the session in Sandhill's storage goes; the kept folder stays.
     client
         .call::<Value>(Call::QuickDiscard {
             project: folder.clone(),
@@ -379,6 +382,21 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
         .unwrap();
     assert!(!Path::new(&folder).exists());
     assert!(kept.join("de results.csv").is_file());
+
+    let additional = downloads.join("additional.csv");
+    std::fs::write(&additional, deseq2_csv()).unwrap();
+    let names: Vec<String> = client
+        .call(Call::QuickAddTables {
+            project: kept.to_string_lossy().into_owned(),
+            tables: vec![additional.to_string_lossy().into_owned()],
+        })
+        .await
+        .unwrap();
+    assert_eq!(names, ["additional.csv"]);
+    assert_eq!(
+        std::fs::read_link(kept.join(&names[0])).unwrap(),
+        additional
+    );
 }
 
 struct Mcp {
@@ -816,7 +834,18 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
         .await
         .unwrap();
     let kept = Path::new(&kept);
+    for name in ["de results.csv", "de results.csv.gz"] {
+        assert_eq!(
+            std::fs::read_link(kept.join(name)).unwrap(),
+            downloads.join(name)
+        );
+    }
     for file in &counts.files {
+        assert!(
+            std::fs::symlink_metadata(kept.join(file))
+                .unwrap()
+                .is_file()
+        );
         assert_eq!(
             std::fs::read(kept.join(file)).unwrap(),
             std::fs::read(Path::new(&folder).join(file)).unwrap()
@@ -825,6 +854,11 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
     assert_eq!(
         std::fs::read_to_string(kept.join(&counts.file)).unwrap(),
         csv
+    );
+    assert!(
+        std::fs::symlink_metadata(kept.join(&counts.file))
+            .unwrap()
+            .is_file()
     );
     let steps = std::fs::read_to_string(kept.join("steps.R")).unwrap();
     assert!(steps.contains(r#""action":"combine_counts""#), "{steps}");
@@ -845,6 +879,10 @@ async fn gzipped_tables_and_counts_archives_open_in_explore() {
     assert_eq!(opened.files, ["GSM456_treated_counts.tsv"]);
     assert!(opened.combine.is_none());
     assert!(Path::new(&folder).join(&opened.files[0]).is_file());
-    assert!(kept.join(&opened.files[0]).is_file());
+    assert!(
+        std::fs::symlink_metadata(kept.join(&opened.files[0]))
+            .unwrap()
+            .is_file()
+    );
     client.shutdown(&session.id).await.unwrap();
 }

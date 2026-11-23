@@ -2,11 +2,12 @@
 //! (`<state>/explore/<id>`), with links to the tables where they are,
 //! `results/`, and the What we know card in `.sandhill/quick.json`: opening
 //! a table makes nothing beside it (Juanjose, 2026-11-19). Only when the user
-//! agrees is it kept, as a folder they name where they choose, with copies
-//! of the tables; what the session writes afterwards is copied there too.
+//! agrees is it kept, as a folder they name where they choose, with the same
+//! links to the tables and copies of what the session has made or makes later.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -132,12 +133,7 @@ fn unpack_archives(
     archives: &[QuickArchiveSelection],
     combine: bool,
 ) -> Result<QuickArchiveOpened> {
-    let kept = card
-        .kept
-        .as_deref()
-        .map(Path::new)
-        .filter(|path| card.scratch && path.is_dir());
-    let (files, combine) = archive::extract(folder, kept, archives, combine)?;
+    let (files, combine) = archive::extract(folder, kept_folder(card), archives, combine)?;
     card.sources.extend(
         archives
             .iter()
@@ -168,8 +164,7 @@ fn prune(explore: &Path) {
     }
 }
 
-/// Adds more tables to `folder`: linked in a session still in Sandhill's
-/// storage, copied into a kept one. Returns their names there.
+/// Adds links to more tables in `folder`. Returns their names there.
 pub fn add_tables(folder: &Path, tables: &[String]) -> Result<Vec<String>> {
     let tables = tables
         .iter()
@@ -183,89 +178,56 @@ pub fn add_tables(folder: &Path, tables: &[String]) -> Result<Vec<String>> {
 }
 
 fn add_to_card(folder: &Path, tables: &[PathBuf], card: &mut QuickCard) -> Result<Vec<String>> {
-    let names = if card.scratch {
-        link_tables(folder, tables)?
-    } else {
-        copy_tables(folder, tables)?
-    };
+    let kept = kept_folder(card);
+    let mut names = Vec::with_capacity(tables.len());
+    for table in tables {
+        let name = table
+            .file_name()
+            .and_then(|n| n.to_str())
+            .context("a table has no name")?;
+        let to = crate::archives::free_path_in(folder, kept, name, false)?;
+        let name = to.file_name().context("a table has no name")?;
+        symlink(table, &to).with_context(|| format!("cannot open {}", table.display()))?;
+        if let Some(kept) = kept
+            && let Err(err) = symlink(table, kept.join(name))
+        {
+            let _ = fs::remove_file(&to);
+            return Err(err)
+                .with_context(|| format!("cannot keep the link to {}", table.display()));
+        }
+        names.push(name.to_string_lossy().into_owned());
+    }
     card.sources
         .extend(tables.iter().map(|t| t.to_string_lossy().into_owned()));
-    if let Some(kept) = card.kept.clone().filter(|_| card.scratch) {
-        copy_tables(Path::new(&kept), tables)?;
-    }
     Ok(names)
 }
 
-fn free_name(folder: &Path, table: &Path) -> Result<PathBuf> {
-    let name = table
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .context("a table has no name")?;
-    crate::archives::free_path(folder, &name, false)
+/// A kept folder may have been moved or deleted. Don't write through a
+/// link put in its place.
+fn kept_folder(card: &QuickCard) -> Option<&Path> {
+    card.kept
+        .as_deref()
+        .filter(|_| card.scratch)
+        .map(Path::new)
+        .filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
-
-fn link_tables(folder: &Path, tables: &[PathBuf]) -> Result<Vec<String>> {
-    tables
-        .iter()
-        .map(|table| {
-            let to = free_name(folder, table)?;
-            std::os::unix::fs::symlink(table, &to)
-                .with_context(|| format!("cannot open {}", table.display()))?;
-            Ok(file_name(&to))
-        })
-        .collect()
-}
-
-fn copy_tables(folder: &Path, tables: &[PathBuf]) -> Result<Vec<String>> {
-    tables
-        .iter()
-        .map(|table| {
-            let to = free_name(folder, table)?;
-            fs::copy(table, &to)
-                .with_context(|| format!("cannot copy {} into the session", table.display()))?;
-            Ok(file_name(&to))
-        })
-        .collect()
-}
-
-/// Keeps the session in `scratch` as `parent/name`: the tables copied, and
-/// its results, steps and card. Returns the new folder.
+/// Keeps the session in `scratch` as `parent/name`, with the same links to
+/// the tables and copies of its other files. Returns the new folder.
 pub fn keep(scratch: &Path, parent: &str, name: &str) -> Result<PathBuf> {
     let mut card = card(scratch)?;
     if !card.scratch {
         bail!("this session is already a folder of its own");
     }
     let dest = make_named(parent, name)?;
-    let copied = (|| {
-        for entry in fs::read_dir(scratch)?.flatten() {
-            let from = entry.path();
-            let to = dest.join(entry.file_name());
-            if from.is_dir() {
-                copy_dir(&from, &to)?;
-            } else {
-                // A link to a table becomes a copy of it.
-                fs::copy(&from, &to).with_context(|| format!("cannot copy {}", from.display()))?;
-            }
-        }
-        save_card(
-            &dest,
-            &QuickCard {
-                scratch: false,
-                kept: None,
-                ..card.clone()
-            },
-        )
-    })();
+    card.scratch = false;
+    card.kept = None;
+    let copied = copy_contents(scratch, &dest).and_then(|()| save_card(&dest, &card));
     if let Err(err) = copied {
         let _ = fs::remove_dir_all(&dest);
         return Err(err);
     }
+    card.scratch = true;
     card.kept = Some(dest.to_string_lossy().into_owned());
     save_card(scratch, &card)?;
     Ok(dest)
@@ -298,47 +260,91 @@ pub(super) fn make_named(parent: &str, name: &str) -> Result<PathBuf> {
     Ok(dest)
 }
 
-fn copy_dir(from: &Path, to: &Path) -> Result<()> {
-    fs::create_dir_all(to)?;
-    for entry in fs::read_dir(from)?.flatten() {
-        let path = entry.path();
-        let target = to.join(entry.file_name());
-        if path.is_dir() {
-            copy_dir(&path, &target)?;
-        } else {
-            fs::copy(&path, &target).with_context(|| format!("cannot copy {}", path.display()))?;
-        }
+fn copy_contents(from: &Path, to: &Path) -> Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        copy_entry(
+            &entry.path(),
+            &to.join(entry.file_name()),
+            entry.file_type()?,
+        )?;
     }
     Ok(())
+}
+
+/// Copy ordinary files and merge directories, but recreate links as links
+/// (even if dangling). An existing link belongs to the destination folder,
+/// not the thing it points to.
+fn copy_entry(from: &Path, to: &Path, kind: fs::FileType) -> Result<()> {
+    if kind.is_dir() {
+        make_copy_dir(to)?;
+        copy_contents(from, to)?;
+    } else if kind.is_symlink() {
+        let target = fs::read_link(from)?;
+        match fs::remove_file(to) {
+            Ok(()) => {}
+            Err(err) if err.kind() == ErrorKind::NotFound => {}
+            Err(err) => return Err(err.into()),
+        }
+        symlink(target, to)?;
+    } else {
+        if fs::symlink_metadata(to).is_ok_and(|m| m.is_symlink()) {
+            fs::remove_file(to)?;
+        }
+        fs::copy(from, to)
+            .with_context(|| format!("cannot copy {} to {}", from.display(), to.display()))?;
+    }
+    Ok(())
+}
+
+fn make_copy_dir(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => return Ok(()),
+        Ok(meta) if meta.is_symlink() => fs::remove_file(path)?,
+        Ok(_) => bail!("{} isn't a folder", path.display()),
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(err.into()),
+    }
+    fs::create_dir(path).with_context(|| format!("cannot make {}", path.display()))
+}
+
+fn copy_if_present(from: &Path, to: &Path) -> Result<()> {
+    match fs::symlink_metadata(from) {
+        Ok(meta) => copy_entry(from, to, meta.file_type()),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err.into()),
+    }
 }
 
 /// A kept session's writes, copied from Sandhill's storage to where it was
 /// kept: `results/`, the GMT files copied into `data/`, `steps.R` and the
 /// card. Nothing when not kept.
 pub fn mirror(scratch: &Path) -> Result<()> {
+    let storage = scratch.join(".sandhill");
+    match fs::symlink_metadata(&storage) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Ok(()),
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(err.into()),
+    }
     let card = card(scratch)?;
-    let Some(kept) = card.kept.clone().filter(|_| card.scratch) else {
+    let Some(kept) = kept_folder(&card) else {
         return Ok(());
     };
-    let kept = PathBuf::from(kept);
-    if !kept.is_dir() {
-        return Ok(());
+    let results = scratch.join("results");
+    copy_entry(
+        &results,
+        &kept.join("results"),
+        fs::symlink_metadata(&results)?.file_type(),
+    )?;
+    for name in ["data", "steps.R"] {
+        copy_if_present(&scratch.join(name), &kept.join(name))?;
     }
-    copy_dir(&scratch.join("results"), &kept.join("results"))?;
-    if scratch.join("data").is_dir() {
-        copy_dir(&scratch.join("data"), &kept.join("data"))?;
-    }
-    for file in ["steps.R", ".sandhill/quick.R"] {
-        let from = scratch.join(file);
-        if from.is_file() {
-            if let Some(dir) = kept.join(file).parent() {
-                fs::create_dir_all(dir)?;
-            }
-            fs::copy(&from, kept.join(file))?;
-        }
-    }
-    save_card(
-        &kept,
+    let kept_storage = kept.join(".sandhill");
+    make_copy_dir(&kept_storage)?;
+    copy_if_present(&storage.join("quick.R"), &kept_storage.join("quick.R"))?;
+    write_card(
+        &kept.join(CARD),
         &QuickCard {
             scratch: false,
             kept: None,
@@ -369,12 +375,17 @@ pub fn card(folder: &Path) -> Result<QuickCard> {
 
 pub fn save_card(folder: &Path, card: &QuickCard) -> Result<()> {
     let path = folder.join(CARD);
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, serde_json::to_vec_pretty(card)?)?;
-    fs::rename(&tmp, &path).context("cannot save the card")
+    let dir = path.parent().context("the card has no parent folder")?;
+    make_copy_dir(dir)?;
+    write_card(&path, card)
+}
+
+fn write_card(path: &Path, card: &QuickCard) -> Result<()> {
+    let dir = path.parent().context("the card has no parent folder")?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(&serde_json::to_vec_pretty(card)?)?;
+    tmp.persist(path).context("cannot save the card")?;
+    Ok(())
 }
 
 /// `name` inside `folder`, refusing anything that reaches outside it.
@@ -433,31 +444,38 @@ mod tests {
     }
 
     #[test]
-    fn keeping_copies_the_session_where_and_as_the_user_says() {
+    fn keeping_recreates_links_where_and_as_the_user_says() {
         let dir = tempfile::tempdir().unwrap();
         let downloads = dir.path().join("Downloads");
         fs::create_dir(&downloads).unwrap();
         let de = table(&downloads, "de_results.csv");
         let explore = dir.path().join("explore");
         let session = start(&explore, std::slice::from_ref(&de)).unwrap();
+        symlink("absent.csv", session.join("missing.csv")).unwrap();
+        let matrix = downloads.join("matrix");
+        fs::create_dir(&matrix).unwrap();
+        fs::write(matrix.join("barcodes.tsv"), "AAAC\n").unwrap();
+        symlink(&matrix, session.join("matrix")).unwrap();
         fs::write(session.join("steps.R"), "# steps\n").unwrap();
         let parent = downloads.to_string_lossy().into_owned();
 
         assert!(keep(&session, &parent, "../x").is_err());
         let kept = keep(&session, &parent, "My results").unwrap();
         assert_eq!(kept, downloads.join("My results"));
-        let copy = kept.join("de_results.csv");
-        assert!(
-            !fs::symlink_metadata(&copy)
-                .unwrap()
-                .file_type()
-                .is_symlink()
+        assert_eq!(
+            fs::read_link(kept.join("de_results.csv")).unwrap(),
+            Path::new(&de)
         );
         assert_eq!(
-            fs::read_to_string(&copy).unwrap(),
-            fs::read_to_string(&de).unwrap()
+            fs::read_link(kept.join("missing.csv")).unwrap(),
+            Path::new("absent.csv")
         );
-        assert!(kept.join("steps.R").is_file());
+        assert_eq!(fs::read_link(kept.join("matrix")).unwrap(), matrix);
+        assert!(
+            fs::symlink_metadata(kept.join("steps.R"))
+                .unwrap()
+                .is_file()
+        );
         assert!(!card(&kept).unwrap().scratch);
         assert_eq!(
             card(&session).unwrap().kept,
@@ -466,15 +484,96 @@ mod tests {
         let again = keep(&session, &parent, "My results").unwrap_err();
         assert!(again.to_string().contains("already"));
 
-        // What the session writes afterwards follows it there.
-        fs::write(session.join("results/table.xlsx"), "x").unwrap();
-        mirror(&session).unwrap();
-        assert!(kept.join("results/table.xlsx").is_file());
+        let absent = downloads.join("absent.csv");
+        symlink(&absent, kept.join("counts.csv")).unwrap();
+        let counts = table(&downloads, "counts.csv");
+        let names = add_tables(&session, std::slice::from_ref(&counts)).unwrap();
+        assert_eq!(names, ["counts 2.csv"]);
+        for folder in [&session, &kept] {
+            assert_eq!(
+                fs::read_link(folder.join(&names[0])).unwrap(),
+                Path::new(&counts)
+            );
+        }
+        assert_eq!(fs::read_link(kept.join("counts.csv")).unwrap(), absent);
+
+        let more = table(&downloads, "more.csv");
+        let names = add_tables(&kept, std::slice::from_ref(&more)).unwrap();
+        assert_eq!(names, ["more.csv"]);
         assert_eq!(
-            add_tables(&session, &[table(&downloads, "counts.csv")]).unwrap(),
-            vec!["counts.csv".to_string()]
+            fs::read_link(kept.join(&names[0])).unwrap(),
+            Path::new(&more)
         );
-        assert!(kept.join("counts.csv").is_file());
+    }
+
+    #[test]
+    fn mirror_recreates_source_links_without_writing_through_destination_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let originals = dir.path().join("originals");
+        fs::create_dir(&originals).unwrap();
+        let de = table(&originals, "de.csv");
+        let original = originals.join("untouched.txt");
+        fs::write(&original, "original").unwrap();
+        let session = start(&dir.path().join("explore"), &[de]).unwrap();
+        let kept = keep(&session, dir.path().to_str().unwrap(), "Kept").unwrap();
+
+        fs::create_dir(session.join("results/plots")).unwrap();
+        fs::create_dir(session.join("data")).unwrap();
+        symlink(&originals, kept.join("data")).unwrap();
+        symlink(&originals, kept.join("results/plots")).unwrap();
+        for name in ["results/table.xlsx", "steps.R", ".sandhill/quick.R"] {
+            symlink(&original, kept.join(name)).unwrap();
+        }
+        fs::remove_file(kept.join(CARD)).unwrap();
+        symlink(&original, kept.join(CARD)).unwrap();
+        symlink(&original, kept.join(".sandhill/quick.json.tmp")).unwrap();
+
+        let outputs = [
+            ("results/table.xlsx", "new workbook"),
+            ("results/plots/plot.svg", "new plot"),
+            ("data/sets.gmt", "new gene sets"),
+            ("steps.R", "new steps"),
+            (".sandhill/quick.R", "new script"),
+        ];
+        for (name, contents) in outputs {
+            fs::write(session.join(name), contents).unwrap();
+        }
+        symlink(&originals, session.join("results/matrix")).unwrap();
+        symlink("absent.csv", session.join("results/missing.csv")).unwrap();
+        symlink(&original, kept.join("results/matrix")).unwrap();
+        symlink(&original, kept.join("results/missing.csv")).unwrap();
+
+        mirror(&session).unwrap();
+
+        for (name, contents) in outputs {
+            let path = kept.join(name);
+            assert!(fs::symlink_metadata(&path).unwrap().is_file());
+            assert_eq!(fs::read_to_string(path).unwrap(), contents);
+        }
+        assert_eq!(
+            fs::read_link(kept.join("results/matrix")).unwrap(),
+            originals
+        );
+        assert_eq!(
+            fs::read_link(kept.join("results/missing.csv")).unwrap(),
+            Path::new("absent.csv")
+        );
+        assert!(fs::symlink_metadata(kept.join(CARD)).unwrap().is_file());
+        assert!(!card(&kept).unwrap().scratch);
+
+        let storage = kept.join(".sandhill");
+        fs::rename(&storage, kept.join(".sandhill-old")).unwrap();
+        symlink(&originals, &storage).unwrap();
+        mirror(&session).unwrap();
+        assert!(fs::symlink_metadata(&storage).unwrap().is_dir());
+        assert!(!card(&kept).unwrap().scratch);
+
+        fs::rename(&kept, dir.path().join("Moved")).unwrap();
+        symlink(&originals, &kept).unwrap();
+        mirror(&session).unwrap();
+        assert_eq!(fs::read_link(&kept).unwrap(), originals);
+        assert_eq!(fs::read_to_string(&original).unwrap(), "original");
+        assert_eq!(fs::read_dir(&originals).unwrap().count(), 2);
     }
 
     #[test]

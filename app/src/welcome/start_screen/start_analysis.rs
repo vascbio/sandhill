@@ -237,7 +237,7 @@ impl AppWindow {
                 })
                 .when(setup.kind == GuidedKind::SingleCell, |page| {
                     page.child(div().text_color(p.muted).child(
-                        "Choose each sample's outs folder, its filtered_feature_bc_matrix folder or the .h5 file; ⌘-click picks several at once. Only the filtered matrix is copied.",
+                        "Choose each sample's outs folder, its filtered_feature_bc_matrix folder or the .h5 file. ⌘-click picks several at once. Sandhill links to the filtered matrix, not the rest of the Cell Ranger output.",
                     ))
                     .children(setup.samples.iter().enumerate().map(|(ix, path)| {
                         let row = h_flex()
@@ -325,7 +325,7 @@ impl AppWindow {
             Stage::Place => page
                 .child(div().font_weight(FontWeight::SEMIBOLD).child("Name and place"))
                 .child(div().text_color(p.muted).child(
-                    "Sandhill makes a folder for the analysis, with copies of your files in data/, the results in results/ and the report.",
+                    "Sandhill makes a folder for the analysis, with links to your files in data/ (your files stay where they are and aren't copied), the results in results/ and the report.",
                 ))
                 .child(
                     h_flex()

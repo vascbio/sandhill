@@ -13,13 +13,13 @@ use std::time::Duration;
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     BLOB_KEY, Call, GUIDED_RECORD, GeneIds, GuidedAnalysis, GuidedCheck, GuidedInputRole,
-    GuidedKind, GuidedLeftOut, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep,
-    GuidedStepId, QuickComparison, QuickCutoffs, QuickDeBatch, QuickDeContrast, QuickDeDesign,
-    QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickEnrichChoices, QuickEnrichMethod,
-    QuickEnrichSettings, QuickFactor, QuickGeneSets, QuickPlot, QuickRequest, QuickResult,
-    QuickSettings, QuickTableKind, QuickValues, ScClusterName, ScClusterSettings,
-    ScCompareSettings, ScCutoffs, ScEnrichMethod, ScPathwaysSettings, ScSample, SessionInfo,
-    TrustedFolder,
+    GuidedInputsStatus, GuidedKind, GuidedLeftOut, GuidedOutcome, GuidedReportWritten,
+    GuidedStatus, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs, QuickDeBatch,
+    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
+    QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickGeneSets,
+    QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues,
+    ScClusterName, ScClusterSettings, ScCompareSettings, ScCutoffs, ScEnrichMethod,
+    ScPathwaysSettings, ScSample, SessionInfo, TrustedFolder,
 };
 use serde_json::Value;
 use tokio::process::Command;
@@ -323,7 +323,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     assert!(made.success(), "the fixture script failed");
     let (_daemon, client) = r.start(dir.path()).await;
 
-    // Made beside the count table, with copies of the inputs, and trusted
+    // Made beside the count table, with links to the inputs, and trusted
     // alone.
     let folder: String = client
         .call(Call::GuidedCreate {
@@ -341,8 +341,12 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
         canonical(&downloads.join("Treated vs control"))
     );
     let project = Path::new(&folder);
-    assert!(project.join("data/counts.csv").is_file());
-    assert!(project.join("data/samples.csv").is_file());
+    for file in ["counts.csv", "samples.csv"] {
+        assert_eq!(
+            fs::read_link(project.join("data").join(file)).unwrap(),
+            canonical(&downloads.join(file))
+        );
+    }
     assert!(project.join("results").is_dir());
     let trusted: Vec<TrustedFolder> = client.call(Call::ListTrustedFolders).await.unwrap();
     assert!(
@@ -378,6 +382,50 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
             .steps
             .iter()
             .all(|step| step.status == GuidedStatus::NotRun)
+    );
+
+    // Move the original before R reads it; Locate must restore the same
+    // data without making R or the later report use a different path.
+    let original = canonical(&downloads.join("counts.csv"));
+    let moved = downloads.join("renamed counts.csv");
+    fs::rename(&original, &moved).unwrap();
+    let inputs: GuidedInputsStatus = client
+        .call(Call::GuidedInputs {
+            project: folder.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(inputs.linked);
+    let [missing] = inputs.missing.as_slice() else {
+        panic!("expected one missing input, got {inputs:?}");
+    };
+    assert_eq!(
+        missing.message(),
+        format!("The count table isn't at {} any more.", original.display())
+    );
+    let locate = |replacement: &Path| {
+        client.call::<GuidedInputsStatus>(Call::GuidedLocate {
+            project: folder.clone(),
+            file: missing.file.clone(),
+            replacement: replacement.to_string_lossy().into_owned(),
+        })
+    };
+    let wrong = locate(&downloads.join("samples.csv")).await.unwrap_err();
+    assert!(
+        wrong
+            .to_string()
+            .contains("This isn't the same file the analysis started with."),
+        "{wrong:#}"
+    );
+    assert_eq!(
+        fs::read_link(project.join("data/counts.csv")).unwrap(),
+        original
+    );
+    let restored = locate(&moved).await.unwrap();
+    assert!(restored.linked && restored.missing.is_empty());
+    assert_eq!(
+        fs::read_link(project.join("data/counts.csv")).unwrap(),
+        canonical(&moved)
     );
 
     let session: SessionInfo = client
@@ -1858,7 +1906,7 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     if !can_render(&r, "the single-cell report").await {
         return;
     }
-    // Replay from copied matrices, not the outputs of the live session.
+    // Replay from the linked matrices, not the outputs of the live session.
     let outputs = [
         SC_FILTERED,
         SC_CLUSTERED,
@@ -2180,7 +2228,7 @@ restrict(c('ctrl_1', 'trt_1'), 'results/sc_singletons.rds')
 restrict(c('ctrl_1', 'ctrl_2'), 'results/sc_controls.rds')
 "#;
 
-// Verify exact pseudobulk sums against the copied matrices, not the
+// Verify exact pseudobulk sums against the linked matrices, not the
 // normalized layers used for clustering, and check BH separately.
 const SC_COMPARE_VERIFY: &str = r#"
 suppressPackageStartupMessages(library(Seurat))
@@ -2567,7 +2615,7 @@ fn sc_pathway_table<'a>(facts: &'a Value, direction: &str, expected: &str) -> &'
     file
 }
 
-fn copied_sc_samples(
+fn sc_samples(
     analysis: &GuidedAnalysis,
     condition: impl Fn(&str) -> &'static str,
 ) -> Vec<ScSample> {
@@ -2629,7 +2677,7 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
     }
 
     let conditions = ["control", "treated", "recovery"];
-    let samples = copied_sc_samples(&analysis, |name| match name {
+    let samples = sc_samples(&analysis, |name| match name {
         "ctrl_1" | "ctrl_2" => "control",
         "rec_1" | "rec_2" => "recovery",
         "trt_1" | "trt_2" => "treated",
@@ -3118,7 +3166,7 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
     let project =
         ScProject::create(&client, dir.path(), "Kang 2018", &paths, Some(&samples_csv)).await;
     let mut analysis = project.read().await;
-    let samples = copied_sc_samples(&analysis, condition);
+    let samples = sc_samples(&analysis, condition);
     assert!(samples.iter().map(|s| &s.name).eq(&runs));
     annotated_sc_steps(
         &r,

@@ -785,6 +785,25 @@ impl Daemon {
         )?)
     }
 
+    pub(super) async fn guided_inputs(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || guided::inputs_status(&root)).await?,
+        )?)
+    }
+
+    pub(super) async fn guided_locate(
+        &self,
+        project: String,
+        file: String,
+        replacement: String,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        Ok(serde_json::to_value(
+            blocking(move || guided::locate(&root, &file, &replacement)).await?,
+        )?)
+    }
+
     pub(super) async fn guided_save(
         &self,
         project: String,

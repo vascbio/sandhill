@@ -6,18 +6,20 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GUIDED_RECORD, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedKind, GuidedOutcome,
-    GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickRequest, hex,
+    GUIDED_RECORD, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
+    GuidedMissingInput, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId,
+    QuickCard, QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
-use super::cell_ranger::Matrix;
+use super::cell_ranger::{self, Matrix};
 use super::folder::{self, inside};
 use super::run;
 
@@ -30,7 +32,7 @@ const RENDER_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const RENDER_LINES: usize = 20;
 
 /// Makes `parent/name` for a `kind` analysis of `inputs` and an optional
-/// sample `sheet`: `data/` with their copies, `results/`, the Explore card
+/// sample `sheet`: `data/` with links to them, `results/`, the Explore card
 /// and the record. Returns the folder's canonical path.
 pub fn create(
     kind: GuidedKind,
@@ -75,7 +77,7 @@ pub fn create(
         fs::create_dir(&data)?;
         fs::create_dir(dest.join("results"))?;
         fs::create_dir(dest.join(".sandhill"))?;
-        let mut copied = Vec::with_capacity(tables.len() + matrices.len());
+        let mut linked = Vec::with_capacity(tables.len() + matrices.len());
         let mut names: HashSet<_> = tables
             .iter()
             .filter_map(|(_, path)| path.file_name())
@@ -90,7 +92,7 @@ pub fn create(
                 }
                 sample = format!("{base}_{suffix}");
             }
-            copied.push(matrix.copy_to(&data, sample)?);
+            linked.push(matrix.link_to(&data, sample)?);
         }
         for (role, source) in &tables {
             let file_name = source
@@ -99,9 +101,10 @@ pub fn create(
                 .to_string_lossy()
                 .into_owned();
             let to = data.join(&file_name);
-            fs::copy(source, &to)
-                .with_context(|| format!("cannot copy {} into the analysis", source.display()))?;
-            copied.push(GuidedInput {
+            let source = source.canonicalize()?;
+            symlink(&source, &to)
+                .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
+            linked.push(GuidedInput {
                 role: *role,
                 file: format!("data/{file_name}"),
                 sha256: file_sha256(&to)?,
@@ -113,7 +116,7 @@ pub fn create(
         folder::save_card(
             &dest,
             &QuickCard {
-                sources: copied.iter().map(|input| input.source.clone()).collect(),
+                sources: linked.iter().map(|input| input.source.clone()).collect(),
                 ..QuickCard::default()
             },
         )?;
@@ -123,7 +126,7 @@ pub fn create(
                 version: VERSION,
                 kind,
                 name: name.trim().to_string(),
-                inputs: copied,
+                inputs: linked,
                 steps: kind.steps().iter().map(|&id| GuidedStep::new(id)).collect(),
                 report_file: None,
                 report_sha256: None,
@@ -151,6 +154,119 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
         analysis.add_missing_steps();
     }
     Ok(analysis)
+}
+
+/// A recorded input's link, not following symlinks in its parent path.
+/// Older analyses have regular files or folders here and need no Locate.
+pub(super) fn input_link(project: &Path, input: &GuidedInput) -> Result<Option<PathBuf>> {
+    let at = inside(project, &input.file)?;
+    if !at.starts_with(project.join("data")) {
+        bail!(
+            "{} isn't an input in the analysis's data folder.",
+            input.file
+        );
+    }
+    // Check from the project down so we don't read or rename a link
+    // through a project subdirectory that has itself become a symlink.
+    let mut parent = project.to_path_buf();
+    let relative = Path::new(&input.file);
+    for part in relative.parent().into_iter().flat_map(Path::components) {
+        parent.push(part);
+        match fs::symlink_metadata(&parent) {
+            Ok(info) if info.is_dir() => {}
+            Ok(_) => return Ok(None),
+            Err(err) if err.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err.into()),
+        }
+    }
+    match fs::symlink_metadata(&at) {
+        Ok(info) if info.is_symlink() => Ok(Some(at)),
+        Ok(_) => Ok(None),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err.into()),
+    }
+}
+
+fn matrix_directory(input: &GuidedInput) -> bool {
+    input.role == GuidedInputRole::CellRanger && Path::new(&input.file).extension().is_none()
+}
+
+/// Checks the links without rereading potentially large matrices.
+pub fn inputs_status(project: &Path) -> Result<GuidedInputsStatus> {
+    links_status(project, &read(project)?)
+}
+
+fn links_status(project: &Path, analysis: &GuidedAnalysis) -> Result<GuidedInputsStatus> {
+    let mut status = GuidedInputsStatus::default();
+    for input in &analysis.inputs {
+        let Some(at) = input_link(project, input)? else {
+            continue;
+        };
+        status.linked = true;
+        let directory = matrix_directory(input);
+        let found = match fs::metadata(&at) {
+            Ok(info) if directory => info.is_dir() && cell_ranger::matrix_files(&at).is_some(),
+            Ok(info) => info.is_file(),
+            Err(err) if err.kind() == ErrorKind::NotFound => false,
+            Err(err) => return Err(err.into()),
+        };
+        if !found {
+            status.missing.push(GuidedMissingInput {
+                file: input.file.clone(),
+                role: input.role,
+                source: fs::read_link(&at)?.to_string_lossy().into_owned(),
+                sample: input.sample.clone(),
+                directory,
+            });
+        }
+    }
+    Ok(status)
+}
+
+/// Verifies data before replacing a link; the record keeps its original
+/// provenance and the link itself records the latest location.
+pub fn locate(project: &Path, file: &str, replacement: &str) -> Result<GuidedInputsStatus> {
+    const MISMATCH: &str = "This isn't the same file the analysis started with.";
+    let analysis = read(project)?;
+    let input = analysis
+        .inputs
+        .iter()
+        .find(|input| input.file == file)
+        .context("That file isn't a recorded input of this analysis.")?;
+    let at = input_link(project, input)?.context("That input isn't a link.")?;
+    let chosen = Path::new(replacement);
+    if !chosen.is_absolute() {
+        bail!("Choose a file or folder with a full path.");
+    }
+    let target = chosen
+        .canonicalize()
+        .with_context(|| format!("{replacement} can't be found."))?;
+    if input.role == GuidedInputRole::CellRanger {
+        cell_ranger::reject_raw(chosen)?;
+        cell_ranger::reject_raw(&target)?;
+    }
+    let sha256 = if matrix_directory(input) {
+        let files = cell_ranger::matrix_files(&target).context(MISMATCH)?;
+        for name in files {
+            cell_ranger::reject_raw(&target.join(name).canonicalize()?)?;
+        }
+        cell_ranger::matrix_sha256(&target, Some(files))?
+    } else if target.is_file() {
+        file_sha256(&target)?
+    } else {
+        bail!("{MISMATCH}");
+    };
+    if sha256 != input.sha256 {
+        bail!("{MISMATCH}");
+    }
+
+    let tmp = at.with_file_name(format!(".locate-{}", uuid::Uuid::new_v4().simple()));
+    symlink(&target, &tmp)?;
+    if let Err(err) = fs::rename(&tmp, &at) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err).with_context(|| format!("cannot replace the link for {file}"));
+    }
+    links_status(project, &analysis)
 }
 
 /// Saves what the app ran. The folder's name, its inputs and the report
@@ -928,23 +1044,36 @@ mod tests {
     #[test]
     fn a_new_analysis_has_its_inputs_card_and_steps() {
         let dir = tempfile::tempdir().unwrap();
-        let (counts, sheet) = inputs(dir.path());
+        let counts = dir.path().join("counts.csv");
+        let sheet = dir.path().join("samples.tsv");
         let project = made(dir.path());
         assert_eq!(
             project,
             fs::canonicalize(dir.path().join("Treated vs control")).unwrap()
         );
+        let counts = counts.canonicalize().unwrap();
+        let sheet = sheet.canonicalize().unwrap();
+        assert_eq!(
+            fs::read_link(project.join("data/counts.csv")).unwrap(),
+            counts
+        );
         assert_eq!(
             fs::read(project.join("data/counts.csv")).unwrap(),
             fs::read(&counts).unwrap()
         );
-        assert!(project.join("data/samples.tsv").is_file());
+        assert_eq!(
+            fs::read_link(project.join("data/samples.tsv")).unwrap(),
+            sheet
+        );
         assert!(project.join("results").is_dir());
 
         let card = folder::card(&project).unwrap();
         assert!(!card.scratch);
         assert!(card.tables.is_empty());
-        assert_eq!(card.sources, vec![counts.clone(), sheet.clone()]);
+        assert_eq!(
+            card.sources,
+            [counts.to_str().unwrap(), sheet.to_str().unwrap()]
+        );
 
         let analysis = read(&project).unwrap();
         assert_eq!(analysis.version, 1);
@@ -954,13 +1083,21 @@ mod tests {
         let first = &analysis.inputs[0];
         assert_eq!(first.role, GuidedInputRole::Counts);
         assert_eq!(first.file, "data/counts.csv");
-        assert_eq!(first.source, counts);
+        assert_eq!(first.source, counts.to_str().unwrap());
         assert_eq!(
             first.sha256,
             hex(&Sha256::digest(fs::read(&counts).unwrap()))
         );
         assert_eq!(analysis.inputs[1].role, GuidedInputRole::SampleSheet);
         assert_eq!(analysis.inputs[1].file, "data/samples.tsv");
+        assert_eq!(analysis.inputs[1].sha256, file_sha256(&sheet).unwrap());
+        assert_eq!(
+            inputs_status(&project).unwrap(),
+            GuidedInputsStatus {
+                linked: true,
+                missing: Vec::new()
+            }
+        );
         let ids: Vec<_> = analysis.steps.iter().map(|s| s.id).collect();
         assert_eq!(ids, GuidedKind::BulkRnaseq.steps());
         assert!(
@@ -970,6 +1107,81 @@ mod tests {
                 .all(|s| s.status == GuidedStatus::NotRun)
         );
         assert!(analysis.report_file.is_none());
+    }
+
+    #[test]
+    fn locate_accepts_only_the_original_data_and_remembers_the_new_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let file = "data/counts.csv";
+        let link = project.join(file);
+        let original = fs::read_link(&link).unwrap();
+        let moved = dir.path().join("renamed counts.csv");
+        fs::rename(&original, &moved).unwrap();
+        let missing = inputs_status(&project).unwrap();
+        assert!(missing.linked);
+        assert_eq!(
+            missing.missing,
+            [GuidedMissingInput {
+                file: file.into(),
+                role: GuidedInputRole::Counts,
+                source: original.to_str().unwrap().into(),
+                sample: None,
+                directory: false,
+            }]
+        );
+        let wrong = dir.path().join("different.csv");
+        fs::write(&wrong, "not the original").unwrap();
+        assert_eq!(
+            locate(&project, file, wrong.to_str().unwrap())
+                .unwrap_err()
+                .to_string(),
+            "This isn't the same file the analysis started with."
+        );
+        assert_eq!(fs::read_link(&link).unwrap(), original);
+        assert_eq!(inputs_status(&project).unwrap(), missing);
+
+        let status = locate(&project, file, moved.to_str().unwrap()).unwrap();
+        let moved = moved.canonicalize().unwrap();
+        assert!(status.linked && status.missing.is_empty());
+        assert_eq!(fs::read_link(&link).unwrap(), moved);
+        assert_eq!(
+            read(&project).unwrap().inputs[0].source,
+            original.to_str().unwrap()
+        );
+        fs::remove_file(&moved).unwrap();
+        assert_eq!(
+            inputs_status(&project).unwrap().missing[0].source,
+            moved.to_str().unwrap()
+        );
+    }
+
+    #[test]
+    fn old_analyses_keep_their_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let analysis = read(&project).unwrap();
+        for input in &analysis.inputs {
+            let at = project.join(&input.file);
+            fs::remove_file(&at).unwrap();
+            fs::copy(&input.source, at).unwrap();
+        }
+        assert_eq!(
+            inputs_status(&project).unwrap(),
+            GuidedInputsStatus::default()
+        );
+        let input = &analysis.inputs[0];
+        assert_eq!(
+            locate(&project, &input.file, &input.source)
+                .unwrap_err()
+                .to_string(),
+            "That input isn't a link."
+        );
+        assert!(
+            fs::symlink_metadata(project.join(&input.file))
+                .unwrap()
+                .is_file()
+        );
     }
 
     #[test]
@@ -1044,7 +1256,7 @@ mod tests {
     }
 
     #[test]
-    fn single_cell_copies_only_the_filtered_matrices_and_names_the_samples() {
+    fn single_cell_links_the_filtered_matrices_and_names_the_samples() {
         let dir = tempfile::tempdir().unwrap();
         let parent = dir.path();
         let source = parent.join("sources");
@@ -1055,17 +1267,13 @@ mod tests {
         let v2 = ["barcodes.tsv", "genes.tsv", "matrix.mtx"];
         matrix(&outs.join("filtered_feature_bc_matrix"), gzip);
         fs::write(&h5, "counts").unwrap();
-        fs::write(outs.join("possorted_genome_bam.bam"), "not brought in").unwrap();
+        fs::write(outs.join("possorted_genome_bam.bam"), "not linked").unwrap();
         let h5_direct = source.join("donor.h5");
         fs::write(&h5_direct, "other counts").unwrap();
         let folder = matrix(&source.join("B/Treated #1/selected matrix"), plain);
         let run = source.join("Controls");
         let run_matrix = matrix(&run.join("outs/filtered_feature_bc_matrix"), gzip);
-        fs::write(
-            Path::new(&run_matrix).join("unrelated.bam"),
-            "not brought in",
-        )
-        .unwrap();
+        fs::write(Path::new(&run_matrix).join("unrelated.bam"), "not hashed").unwrap();
         let pbmc = source.join("pbmc3k/filtered_gene_bc_matrices");
         let genome = matrix(&pbmc.join("hg19"), v2);
         let (_, sheet) = inputs(parent);
@@ -1121,36 +1329,82 @@ mod tests {
         for (input, (sample, basename, source)) in record.inputs.iter().zip(expected) {
             assert_eq!(input.role, GuidedInputRole::CellRanger);
             assert_eq!(input.sample.as_deref(), Some(sample));
-            assert_eq!(input.source, source);
+            let source = Path::new(source).canonicalize().unwrap();
+            assert_eq!(input.source, source.to_str().unwrap());
             assert_eq!(input.file, format!("data/{sample}/{basename}"));
             let at = project.join(&input.file);
+            assert_eq!(fs::read_link(&at).unwrap(), source);
             assert_eq!(fs::read_dir(at.parent().unwrap()).unwrap().count(), 1);
             if at.is_dir() {
-                let mut files: Vec<_> = fs::read_dir(&at)
-                    .unwrap()
-                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-                    .collect();
-                files.sort();
+                let files = match sample {
+                    "Treated__1_2" => plain,
+                    "Controls" => gzip,
+                    _ => v2,
+                };
                 let mut sha = Sha256::new();
-                assert_eq!(files.len(), 3);
                 for file in files {
-                    let bytes = fs::read(Path::new(source).join(&file)).unwrap();
-                    assert_eq!(bytes, fs::read(at.join(&file)).unwrap());
+                    let bytes = fs::read(source.join(file)).unwrap();
+                    assert_eq!(bytes, fs::read(at.join(file)).unwrap());
                     sha.update(file.as_bytes());
                     sha.update(bytes);
                 }
                 assert_eq!(input.sha256, hex(&sha.finalize()));
             } else {
-                assert_eq!(fs::read(&at).unwrap(), fs::read(source).unwrap());
-                assert_eq!(input.sha256, file_sha256(&at).unwrap());
+                assert_eq!(fs::read(&at).unwrap(), fs::read(&source).unwrap());
+                assert_eq!(input.sha256, file_sha256(&source).unwrap());
             }
         }
         assert_eq!(record.inputs.len(), expected.len() + 1);
         let sheet = record.inputs.last().unwrap();
         assert_eq!(sheet.role, GuidedInputRole::SampleSheet);
         assert_eq!(sheet.file, "data/samples.tsv");
-        assert!(project.join(&sheet.file).is_file());
+        assert_eq!(
+            fs::read_link(project.join(&sheet.file)).unwrap(),
+            Path::new(&sheet.source)
+        );
         assert!(folder::card(&project).unwrap().tables.is_empty());
+    }
+
+    #[test]
+    fn locate_a_matrix_folder_checks_its_three_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = ["barcodes.tsv", "features.tsv", "matrix.mtx"];
+        let source = matrix(&dir.path().join("raw/sample"), files);
+        let project = create(
+            GuidedKind::SingleCell,
+            dir.path().to_str().unwrap(),
+            "Project",
+            &[source],
+            None,
+        )
+        .unwrap();
+        let record = read(&project).unwrap();
+        let input = &record.inputs[0];
+        let moved = dir.path().join("moved");
+        fs::rename(&input.source, &moved).unwrap();
+        let missing = inputs_status(&project).unwrap().missing;
+        assert_eq!(missing.len(), 1);
+        assert!(missing[0].directory);
+        assert_eq!(missing[0].source, input.source);
+
+        let wrong = matrix(&dir.path().join("different"), files);
+        fs::write(Path::new(&wrong).join("matrix.mtx"), "changed").unwrap();
+        assert_eq!(
+            locate(&project, &input.file, &wrong)
+                .unwrap_err()
+                .to_string(),
+            "This isn't the same file the analysis started with."
+        );
+        assert_eq!(
+            fs::read_link(project.join(&input.file)).unwrap(),
+            Path::new(&input.source)
+        );
+        let status = locate(&project, &input.file, moved.to_str().unwrap()).unwrap();
+        assert!(status.linked && status.missing.is_empty());
+        assert_eq!(
+            fs::read_link(project.join(&input.file)).unwrap(),
+            moved.canonicalize().unwrap()
+        );
     }
 
     #[test]

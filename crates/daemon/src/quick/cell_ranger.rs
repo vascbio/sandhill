@@ -1,6 +1,7 @@
 //! The filtered gene expression files that may be brought into a guided project.
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -164,31 +165,23 @@ impl Matrix {
         })
     }
 
-    pub(super) fn copy_to(self, data: &Path, sample: String) -> Result<GuidedInput> {
+    pub(super) fn link_to(self, data: &Path, sample: String) -> Result<GuidedInput> {
         let dir = data.join(&sample);
         fs::create_dir(&dir)?;
-        let mut hash = Sha256::new();
-        let basename = if let Some(files) = self.files {
-            let matrix = dir.join(FILTERED);
-            fs::create_dir(&matrix)?;
-            for name in files {
-                let dest = matrix.join(name);
-                copy(&self.path.join(name), &dest)?;
-                hash.update(name.as_bytes());
-                super::hash_file(&mut hash, &dest)?;
-            }
+        let basename = if self.files.is_some() {
             FILTERED
         } else {
-            let dest = dir.join(FILTERED_H5);
-            copy(&self.path, &dest)?;
-            super::hash_file(&mut hash, &dest)?;
             FILTERED_H5
         };
+        let source = self.path.canonicalize()?;
+        let dest = dir.join(basename);
+        symlink(&source, &dest)
+            .with_context(|| format!("cannot link {} into the analysis", source.display()))?;
         Ok(GuidedInput {
             role: GuidedInputRole::CellRanger,
             file: format!("data/{sample}/{basename}"),
-            sha256: hex(&hash.finalize()),
-            source: self.path.to_string_lossy().into_owned(),
+            sha256: matrix_sha256(&dest, self.files)?,
+            source: source.to_string_lossy().into_owned(),
             sample: Some(sample),
         })
     }
@@ -218,8 +211,17 @@ fn genome_name(name: &str) -> bool {
     })
 }
 
-fn copy(source: &Path, dest: &Path) -> Result<()> {
-    fs::copy(source, dest)
-        .with_context(|| format!("cannot copy {} into the analysis", source.display()))?;
-    Ok(())
+/// Hash the files the R reader uses, with the same names and byte order as
+/// a copied matrix. In an H5 matrix the bytes alone are the input.
+pub(super) fn matrix_sha256(path: &Path, files: Option<[&str; 3]>) -> Result<String> {
+    let mut hash = Sha256::new();
+    if let Some(files) = files {
+        for name in files {
+            hash.update(name.as_bytes());
+            super::hash_file(&mut hash, &path.join(name))?;
+        }
+    } else {
+        super::hash_file(&mut hash, path)?;
+    }
+    Ok(hex(&hash.finalize()))
 }

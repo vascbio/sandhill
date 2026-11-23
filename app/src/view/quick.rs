@@ -1053,13 +1053,13 @@ impl Workbench {
         let title = format!("Keep the plots and steps from {}?", self.quick_name());
         let detail = match reason {
             quick::KeepReason::Close => {
-                "Sandhill makes a folder with copies of the tables, the results and steps.R. If you don't keep them, nothing is left behind."
+                "Sandhill saves the results and steps.R in a folder with links to your tables. Your tables stay where they are. If you don't keep the session, nothing is left behind."
             }
             quick::KeepReason::Export => {
-                "Exported files go in a folder of their own, with copies of the tables, the results and steps.R."
+                "Exported files go in a folder with the results, steps.R and links to your tables. Your tables stay where they are."
             }
             quick::KeepReason::Save => {
-                "Sandhill makes a folder with copies of the tables, the results and steps.R. What you make next goes there too."
+                "Sandhill saves the results and steps.R in a folder with links to your tables. Your tables stay where they are. What you make next goes there too."
             }
         };
         let input = q.inputs.as_ref().map(|i| i.keep_name.clone());

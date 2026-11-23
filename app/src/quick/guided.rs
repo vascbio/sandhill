@@ -14,6 +14,7 @@ use sandhill_proto::{
     QuickTableKind, QuickValues,
 };
 
+use super::links;
 use super::pathways::{enrich_runs, found_any, plot_request, result_plots};
 use super::{add_differential_table, factors, merge, settings, symbols_request, usable};
 use crate::workbench::Workbench;
@@ -350,8 +351,19 @@ pub(crate) fn pathways_text(results: &[(QuickCardTable, QuickComparison)]) -> Op
     (!pairs.is_empty()).then(|| format!("For {}.", listed(&pairs)))
 }
 
+/// Whether a request reads one of the original inputs, not a saved result.
+fn reads_input(analysis: &GuidedAnalysis, request: &QuickRequest) -> bool {
+    match request {
+        QuickRequest::Load { file, .. } | QuickRequest::Sheets { file } => {
+            analysis.inputs.iter().any(|input| input.file == *file)
+        }
+        QuickRequest::ScRead { .. } | QuickRequest::ScQuality { .. } => true,
+        _ => false,
+    }
+}
+
 impl Workbench {
-    /// The count table on the card: the input copied into `data/`.
+    /// The count table on the card: the input in `data/`.
     pub(crate) fn guided_counts(&self) -> Option<&QuickCardTable> {
         let quick = self.quick.as_ref()?;
         let analysis = quick.analysis.as_ref()?;
@@ -453,6 +465,14 @@ impl Workbench {
         let Some(quick) = self.quick_mut() else {
             return;
         };
+        if quick.links.locating.is_some() {
+            return;
+        }
+        let check_inputs = quick.analysis.as_ref().is_some_and(|analysis| {
+            requests
+                .iter()
+                .any(|request| reads_input(analysis, request))
+        });
         let (Some(session), None) = (quick.loaded_in.clone(), &quick.busy) else {
             if quick.loaded_in.is_none() {
                 quick.error = Some("R isn't ready yet. Wait for the tables to load.".into());
@@ -467,31 +487,50 @@ impl Workbench {
         let generation = self.generation;
         cx.notify();
         cx.spawn(async move |this, cx| {
+            let inputs = if check_inputs {
+                Some(links::check(&daemon, &project).await)
+            } else {
+                None
+            };
+            let blocked = inputs.as_ref().is_some_and(links::blocked);
             let mut results = Vec::new();
             let mut failed = None;
-            for request in &requests {
-                let run = daemon.call::<QuickResult>(Call::QuickRun {
-                    session: session.clone(),
-                    project: project.clone(),
-                    request: request.clone(),
-                });
-                match run.await {
-                    Ok(result) => results.push(result),
-                    Err(err) => {
-                        failed = Some(format!("{err:#}"));
-                        break;
+            if !blocked {
+                for request in &requests {
+                    let run = daemon.call::<QuickResult>(Call::QuickRun {
+                        session: session.clone(),
+                        project: project.clone(),
+                        request: request.clone(),
+                    });
+                    match run.await {
+                        Ok(result) => results.push(result),
+                        Err(err) => {
+                            failed = Some(format!("{err:#}"));
+                            break;
+                        }
                     }
                 }
             }
             cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
-                    if this.generation != generation {
+                    if this.generation != generation || this.project.as_deref() != Some(&project) {
                         return;
                     }
-                    if let Some(quick) = this.quick_mut() {
-                        quick.busy = None;
-                        quick.made = true;
+                    let Some(quick) = this.quick_mut() else {
+                        return;
+                    };
+                    if quick.loaded_in.as_deref() != Some(&session) {
+                        return;
                     }
+                    quick.busy = None;
+                    if let Some(inputs) = inputs {
+                        quick.links.update(inputs);
+                    }
+                    if blocked {
+                        cx.notify();
+                        return;
+                    }
+                    quick.made = true;
                     match failed {
                         Some(err) => {
                             if let Some(quick) = this.quick_mut() {
@@ -1020,7 +1059,7 @@ impl Workbench {
         let Some(quick) = self.quick_mut() else {
             return;
         };
-        if quick.busy.is_some() {
+        if quick.busy.is_some() || quick.links.locating.is_some() {
             return;
         }
         quick.busy = Some(
@@ -1032,33 +1071,54 @@ impl Workbench {
             .into(),
         );
         quick.error = None;
-        let written = daemon.call::<GuidedReportWritten>(Call::GuidedReport {
-            project: project.clone(),
-            render,
-        });
+        let check_inputs = render && quick.analysis.is_some();
         let generation = self.generation;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let written = written.await;
-            let read = match &written {
-                Ok(_) => Some(
+            // Writing the source does not read the inputs; making HTML runs
+            // the report's recorded steps again.
+            let inputs = if check_inputs {
+                Some(links::check(&daemon, &project).await)
+            } else {
+                None
+            };
+            let written = if inputs.as_ref().is_some_and(links::blocked) {
+                None
+            } else {
+                Some(
                     daemon
-                        .call::<GuidedAnalysis>(Call::GuidedRead { project })
+                        .call::<GuidedReportWritten>(Call::GuidedReport {
+                            project: project.clone(),
+                            render,
+                        })
+                        .await,
+                )
+            };
+            let read = match &written {
+                Some(Ok(_)) => Some(
+                    daemon
+                        .call::<GuidedAnalysis>(Call::GuidedRead {
+                            project: project.clone(),
+                        })
                         .await,
                 ),
-                Err(_) => None,
+                _ => None,
             };
             this.update(cx, |this, cx| {
-                if this.generation != generation {
+                if this.generation != generation || this.project.as_deref() != Some(&project) {
                     return;
                 }
                 let Some(quick) = this.quick_mut() else {
                     return;
                 };
                 quick.busy = None;
+                if let Some(inputs) = inputs {
+                    quick.links.update(inputs);
+                }
                 match written {
-                    Ok(written) => quick.report = Some(written),
-                    Err(err) => quick.error = Some(format!("{err:#}")),
+                    Some(Ok(written)) => quick.report = Some(written),
+                    Some(Err(err)) => quick.error = Some(format!("{err:#}")),
+                    None => {}
                 }
                 if let Some(Ok(mut analysis)) = read {
                     analysis.add_missing_steps();
@@ -1078,14 +1138,14 @@ mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
     use super::super::differential::DeForm;
     use super::{
-        comparisons_text, cutoffs_text, open_step, outdate_after, put_plots, recut, sample_checks,
-        step, step_mut,
+        comparisons_text, cutoffs_text, open_step, outdate_after, put_plots, reads_input, recut,
+        sample_checks, step, step_mut,
     };
     use sandhill_proto::{
-        GeneIds, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
-        GuidedStepId, Known, QuickCard, QuickCardTable, QuickCutoffs, QuickEnrichChoices,
-        QuickEnrichMethod, QuickEnrichSettings, QuickFactor, QuickPlot, QuickRequest,
-        QuickSettings, QuickTableKind, QuickValues,
+        GeneIds, GuidedAnalysis, GuidedCheck, GuidedInput, GuidedInputRole, GuidedKind,
+        GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard, QuickCardTable,
+        QuickCutoffs, QuickEnrichChoices, QuickEnrichMethod, QuickEnrichSettings, QuickFactor,
+        QuickPlot, QuickRequest, QuickSettings, QuickTableKind, QuickValues,
     };
 
     fn counts(values: QuickValues) -> QuickCardTable {
@@ -1341,6 +1401,38 @@ mod tests {
             .unwrap()
             .requests = vec![enrich];
         analysis
+    }
+
+    #[test]
+    fn input_checks_distinguish_originals_from_saved_results() {
+        let mut analysis = ran_with(QuickEnrichMethod::ClusterProfiler);
+        analysis.inputs.push(GuidedInput {
+            file: "data/counts.csv".into(),
+            role: GuidedInputRole::Counts,
+            sha256: String::new(),
+            source: "/raw/counts.csv".into(),
+            sample: None,
+        });
+        let load = |file: &str| QuickRequest::Load {
+            file: file.into(),
+            sheet: None,
+            name: "counts".into(),
+        };
+        assert!(reads_input(&analysis, &load("data/counts.csv")));
+        assert!(!reads_input(&analysis, &load("results/changed.csv")));
+        assert!(reads_input(
+            &analysis,
+            &QuickRequest::ScRead {
+                samples: Vec::new(),
+            },
+        ));
+        assert!(!reads_input(
+            &analysis,
+            &QuickRequest::ScMarkers {
+                input: "results/sc_clustered.rds".into(),
+                table: "markers".into(),
+            },
+        ));
     }
 
     fn status(analysis: &GuidedAnalysis, id: GuidedStepId) -> GuidedStatus {

@@ -126,8 +126,12 @@ where an older plan differs, this wins.
   plots and steps from <table>?" on Save Session…, Export…, and closing
   after making a plot or export (Keep, Don't Keep, Cancel); the user may
   change the folder name ("<table> (Sandhill)" at first) and where it
-  goes (the table's folder at first). Kept, it gets copies of the tables,
+  goes (the table's folder at first). Kept, it gets links to the tables,
   `results/` and `steps.R`, and is trusted alone, not the folder around
   it. A folder made by Start an Analysis (Juanjose, 2026-11-21;
   `docs/design/guided-analysis-plan.md`) is trusted the same way when
-  Sandhill makes it, the folder around it not.
+  Sandhill makes it, the folder around it not. Neither copies the user's
+  files (Juanjose, 2026-11-22, `docs/design/analysis-links-plan.md`): `data/`
+  and a kept session hold links to them; a moved or deleted original is
+  named in the Guide with Locate…, which takes only the same file (same
+  SHA-256). Analyses made before keep their copies.

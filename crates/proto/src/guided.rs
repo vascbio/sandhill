@@ -1,6 +1,6 @@
 //! A guided analysis made by Start an Analysis (Juanjose, 2026-11-21;
 //! `docs/design/guided-analysis-plan.md`, section 3): a project folder with
-//! `data/` (copies of the inputs), `results/`, `report.qmd`, the Explore card
+//! `data/` (links to the inputs), `results/`, `report.qmd`, the Explore card
 //! in `.sandhill/quick.json` and this record in `.sandhill/analysis.json`.
 //! The app runs the steps through [`crate::QuickRequest`]s in the project's
 //! R session and records them here; the daemon makes the folder and writes
@@ -21,7 +21,7 @@ pub struct GuidedAnalysis {
     pub kind: GuidedKind,
     /// The name the user gave it, which is also the folder's.
     pub name: String,
-    /// The inputs as copied into `data/`.
+    /// The inputs in `data/`.
     pub inputs: Vec<GuidedInput>,
     /// Every step of the kind, in order.
     pub steps: Vec<GuidedStep>,
@@ -92,7 +92,7 @@ impl GuidedKind {
     }
 }
 
-/// An input, copied into `data/` when the analysis was made.
+/// An input linked into `data/` when the analysis was made (copied in older analyses).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GuidedInput {
     pub role: GuidedInputRole,
@@ -100,10 +100,10 @@ pub struct GuidedInput {
     /// is `data/<sample>/filtered_feature_bc_matrix.h5` or the folder
     /// `data/<sample>/filtered_feature_bc_matrix`.
     pub file: String,
-    /// The SHA-256 of the copy; of a folder, of its files' names and bytes
+    /// The SHA-256 of the input; of a folder, of its files' names and bytes
     /// in name order.
     pub sha256: String,
-    /// Where it was copied from.
+    /// The original source when the analysis was made.
     pub source: String,
     /// [`GuidedInputRole::CellRanger`]: the sample's name, from the folder
     /// Cell Ranger wrote (the one holding `outs`).
@@ -119,6 +119,40 @@ pub enum GuidedInputRole {
     /// One sample's filtered Cell Ranger matrix (never its BAM or raw
     /// matrix).
     CellRanger,
+}
+
+/// The project's input links, as seen on the analysis device.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct GuidedInputsStatus {
+    /// Whether any input in `data/` is a link.
+    pub linked: bool,
+    pub missing: Vec<GuidedMissingInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedMissingInput {
+    /// The input's path relative to the project.
+    pub file: String,
+    pub role: GuidedInputRole,
+    /// Where the link last pointed.
+    pub source: String,
+    pub sample: Option<String>,
+    /// Locate asks for a folder, not a file.
+    pub directory: bool,
+}
+
+impl GuidedMissingInput {
+    pub fn message(&self) -> String {
+        let source = &self.source;
+        match self.role {
+            GuidedInputRole::Counts => format!("The count table isn't at {source} any more."),
+            GuidedInputRole::SampleSheet => format!("The sample sheet isn't at {source} any more."),
+            GuidedInputRole::CellRanger => match &self.sample {
+                Some(sample) => format!("The matrix for {sample} isn't at {source} any more."),
+                None => format!("The Cell Ranger matrix isn't at {source} any more."),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

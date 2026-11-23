@@ -24,6 +24,7 @@ use crate::workbench::{Session, Workbench};
 
 pub(crate) mod differential;
 pub(crate) mod guided;
+mod links;
 pub(crate) mod pathways;
 pub(crate) mod samples;
 pub(crate) mod single_cell;
@@ -150,6 +151,7 @@ pub(crate) struct Quick {
     pub pending_counts: Option<QuickArchiveCounts>,
     /// The project's guided analysis (`quick::guided`), when it has one.
     pub analysis: Option<sandhill_proto::GuidedAnalysis>,
+    pub links: links::Links,
     pub sc: single_cell::ScGuide,
     /// The step open in the Guide; else the first not done.
     pub step_open: Option<sandhill_proto::GuidedStepId>,
@@ -161,6 +163,12 @@ pub(crate) struct Quick {
     /// Explore's Find Enriched Pathways runs in this session, for their
     /// plots.
     pub enriched: Vec<QuickRequest>,
+}
+
+enum TableLoad {
+    All,
+    New,
+    Relinked(String, GuidedInputRole),
 }
 
 pub(crate) fn is_table(name: &str) -> bool {
@@ -802,6 +810,12 @@ impl Workbench {
             .detach();
             quick.inputs = Some(inputs);
         }
+        if let Some(quick) = self.quick_mut() {
+            quick.links = links::Links::default();
+            quick.card_read = false;
+            quick.loaded_in = None;
+            quick.busy = None;
+        }
         self.recover_console_sessions(cx);
         let kernel = quick_kernel(&self.kernels);
         match kernel {
@@ -818,12 +832,15 @@ impl Workbench {
                 }
             }
         }
-        let analysis = guided::has_record(&project).then(|| {
+        let guided = self.host() != sandhill_link::LOCAL || guided::has_record(&project);
+        let analysis = guided.then(|| {
             daemon.call::<GuidedAnalysis>(Call::GuidedRead {
                 project: project.clone(),
             })
         });
-        let read = daemon.call::<QuickCard>(Call::QuickCard { project });
+        let read = daemon.call::<QuickCard>(Call::QuickCard {
+            project: project.clone(),
+        });
         let generation = self.generation;
         let handle = self.window_handle;
         cx.spawn(async move |this, cx| {
@@ -832,9 +849,14 @@ impl Workbench {
                 Some(read) => Some(read.await),
                 None => None,
             };
+            let inputs = if matches!(&analysis, Some(Ok(_))) {
+                Some(links::check(&daemon, &project).await)
+            } else {
+                None
+            };
             cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
-                    if this.generation != generation {
+                    if this.generation != generation || this.project.as_deref() != Some(&project) {
                         return;
                     }
                     if let Some(quick) = this.quick_mut() {
@@ -845,6 +867,9 @@ impl Workbench {
                             }
                         }
                         quick.card_read = true;
+                        if let Some(inputs) = inputs {
+                            quick.links.update(inputs);
+                        }
                     }
                     if let Some(analysis) = analysis {
                         this.sc_load_record(analysis, window, cx);
@@ -884,19 +909,27 @@ impl Workbench {
         if let Some(quick) = self.quick_mut() {
             quick.loaded_in = Some(session.clone());
         }
-        self.quick_load(session, false, cx);
+        self.quick_load(session, TableLoad::All, cx);
     }
 
-    /// Reads the folder's tables into `session`: every one, or only those
-    /// not on the card yet.
-    fn quick_load(&mut self, session: String, only_new: bool, cx: &mut Context<Self>) {
+    /// Reads the folder's tables into `session`, or just a repaired input.
+    fn quick_load(&mut self, session: String, mode: TableLoad, cx: &mut Context<Self>) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
             return;
         };
         let Some(quick) = &mut self.quick else {
             return;
         };
-        let combine = quick.pending_counts.take();
+        let only_new = matches!(mode, TableLoad::New);
+        let relinked = match &mode {
+            TableLoad::Relinked(file, _) => Some(file),
+            _ => None,
+        };
+        let combine = if relinked.is_none() {
+            quick.pending_counts.take()
+        } else {
+            None
+        };
         quick.busy = Some(
             if combine.is_some() {
                 "Combining counts…"
@@ -906,45 +939,61 @@ impl Workbench {
             .into(),
         );
         quick.error = None;
-        let mut known = quick.card.tables.clone();
+        let mut taken: Vec<String> = quick.card.tables.iter().map(|t| t.name.clone()).collect();
+        let mut known: Vec<_> = quick
+            .card
+            .tables
+            .iter()
+            .filter(|table| relinked.is_none_or(|file| table.file == *file))
+            .cloned()
+            .collect();
         let organism = usable(&quick.card.organism);
-        let listed = daemon.call::<Vec<DirEntry>>(Call::ListDir {
-            path: project.clone(),
-            sizes: false,
-            marks: false,
+        let listed = relinked.is_none().then(|| {
+            daemon.call::<Vec<DirEntry>>(Call::ListDir {
+                path: project.clone(),
+                sizes: false,
+                marks: false,
+            })
         });
-        // A guided analysis keeps its inputs in `data/`.
-        let guided = guided::has_record(&project);
-        let data = guided.then(|| {
+        // An analysis keeps its inputs in `data/` on either device.
+        let guided = quick.analysis.is_some();
+        let data = (guided && relinked.is_none()).then(|| {
             daemon.call::<Vec<DirEntry>>(Call::ListDir {
                 path: format!("{project}/data"),
                 sizes: false,
                 marks: false,
             })
         });
-        let results =
-            (!only_new && known.iter().any(|t| t.file.starts_with("results/"))).then(|| {
-                daemon.call::<Vec<DirEntry>>(Call::ListDir {
-                    path: format!("{project}/results"),
-                    sizes: false,
-                    marks: false,
-                })
-            });
+        let results = (matches!(mode, TableLoad::All)
+            && known.iter().any(|t| t.file.starts_with("results/")))
+        .then(|| {
+            daemon.call::<Vec<DirEntry>>(Call::ListDir {
+                path: format!("{project}/results"),
+                sizes: false,
+                marks: false,
+            })
+        });
         let handle = self.window_handle;
         let generation = self.generation;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let mut problems = Vec::new();
-            let mut files: Vec<String> = match listed.await {
-                Ok(entries) => entries
-                    .into_iter()
-                    .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
-                    .map(|e| e.name)
-                    .collect(),
-                Err(err) => {
-                    problems.push(format!("The session folder can't be read: {err:#}"));
-                    Vec::new()
+            let mut files: Vec<String> = if let Some(listed) = listed {
+                match listed.await {
+                    Ok(entries) => entries
+                        .into_iter()
+                        .filter(|e| e.kind == EntryKind::File && is_table(&e.name))
+                        .map(|e| e.name)
+                        .collect(),
+                    Err(err) => {
+                        problems.push(format!("The session folder can't be read: {err:#}"));
+                        Vec::new()
+                    }
                 }
+            } else if let TableLoad::Relinked(file, _) = &mode {
+                vec![file.clone()]
+            } else {
+                unreachable!()
             };
             if let Some(data) = data {
                 match data.await {
@@ -980,7 +1029,6 @@ impl Workbench {
                     request,
                 })
             };
-            let mut taken: Vec<String> = known.iter().map(|t| t.name.clone()).collect();
             if guided {
                 taken.push(samples::TABLE.into());
                 // The Guide owns `samples`, including in older projects
@@ -1072,7 +1120,11 @@ impl Workbench {
             }
             cx.update_window(handle, |_, window, cx| {
                 this.update(cx, |this, cx| {
-                    if this.generation == generation {
+                    if this.generation == generation
+                        && this.project.as_deref() == Some(&project)
+                        && this.quick.as_ref().and_then(|q| q.loaded_in.as_deref())
+                            == Some(&session)
+                    {
                         let sentence = if let Some((name, file, sentence)) = combined {
                             if let Some(quick) = &mut this.quick {
                                 quick.shown = Some(name);
@@ -1087,7 +1139,7 @@ impl Workbench {
                         } else {
                             None
                         };
-                        this.quick_loaded(session, loaded, problems, only_new, window, cx);
+                        this.quick_loaded(session, loaded, problems, mode, window, cx);
                         if let Some(quick) = &mut this.quick
                             && sentence.is_some()
                         {
@@ -1107,7 +1159,7 @@ impl Workbench {
         session: String,
         loaded: Vec<QuickTable>,
         problems: Vec<String>,
-        only_new: bool,
+        mode: TableLoad,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1116,6 +1168,8 @@ impl Workbench {
         };
         quick.busy = None;
         quick.error = (!problems.is_empty()).then(|| problems.join("\n"));
+        let relinked = matches!(mode, TableLoad::Relinked(..));
+        let recovered_counts = matches!(mode, TableLoad::Relinked(_, GuidedInputRole::Counts));
         let new_names: Vec<String> = loaded.iter().map(|t| t.name.clone()).collect();
         for table in loaded {
             merge(&mut quick.card, &table);
@@ -1129,7 +1183,7 @@ impl Workbench {
             .or_else(|| quick.card.tables.first().map(|t| t.name.clone()));
         self.quick_save_card(cx);
         if let Some(name) = shown {
-            if only_new || !self.guide_tab_visible() {
+            if matches!(mode, TableLoad::New) || !relinked && !self.guide_tab_visible() {
                 self.quick_show(session, name, window, cx);
             } else if self
                 .explorer
@@ -1165,14 +1219,14 @@ impl Workbench {
                 return None;
             }
             let sc = single_cell::analysis(q);
-            let supplied = sc.and_then(|a| {
+            let supplied = q.analysis.as_ref().and_then(|a| {
                 a.inputs
                     .iter()
                     .find(|i| i.role == GuidedInputRole::SampleSheet)
             });
             sheet_columns(q).into_iter().find(|(name, _)| {
-                new_names.contains(name)
-                    && (sc.is_none()
+                (new_names.contains(name) || recovered_counts)
+                    && (!relinked && sc.is_none()
                         || supplied.is_some_and(|i| {
                             q.tables.iter().any(|t| t.name == *name && t.file == i.file)
                         }))
@@ -1192,6 +1246,11 @@ impl Workbench {
             quick.error = Some(
                 "A sample sheet needs a column with sample names and at least one other column for a factor.".into(),
             );
+        } else if relinked {
+            self.guided_sync_samples(false, cx);
+        }
+        if relinked {
+            self.refresh_variables(cx);
         }
         self.sc_maybe_read(cx);
         cx.notify();
@@ -1949,7 +2008,7 @@ impl Workbench {
                             agents.update(cx, |agents, cx| agents.add_explore_files(files, cx));
                         }
                         if let Some(session) = session {
-                            this.quick_load(session, true, cx);
+                            this.quick_load(session, TableLoad::New, cx);
                         }
                     }
                     Err(err) => {
@@ -2255,7 +2314,9 @@ impl Workbench {
 
 /// Pickable sample sheets and their sample-name columns.
 pub(crate) fn sheet_columns(quick: &Quick) -> Vec<(String, String)> {
-    let supplied = single_cell::analysis(quick)
+    let supplied = quick
+        .analysis
+        .as_ref()
         .and_then(|analysis| {
             analysis
                 .inputs

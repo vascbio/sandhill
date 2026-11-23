@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
-    GeneIds, GuidedCheck, GuidedOutcome, Known, QuickColumn, QuickComparison, QuickDeBatch,
-    QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
-    QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind, QuickValues, ScSample,
-    hex,
+    GUIDED_RECORD, GeneIds, GuidedCheck, GuidedInputRole, GuidedOutcome, Known, QuickColumn,
+    QuickComparison, QuickDeBatch, QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets,
+    QuickPlot, QuickPlotBatch, QuickRequest, QuickResult, QuickSettings, QuickTable,
+    QuickTableKind, QuickValues, ScSample, hex,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 
 use super::cell_ranger;
 use super::folder::inside;
+use super::guided;
 
 /// The templates (`assets/quick/quick.R`).
 pub const SCRIPT: &str = concat!(
@@ -192,10 +193,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             if sheets.iter().any(|(_, variable)| !r_name(variable)) {
                 bail!("not an R variable's name");
             }
-            let at = inside(folder, path)?;
-            if let Some(dir) = at.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
+            let at = sc_write_at(&folder.canonicalize()?, path, "xlsx")?;
             QuickRequest::Workbook {
                 path: at.to_string_lossy().into_owned(),
                 readme: readme.clone(),
@@ -499,6 +497,11 @@ fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
     if samples.is_empty() {
         bail!("Choose at least one filtered Cell Ranger matrix.");
     }
+    let analysis = root
+        .join(GUIDED_RECORD)
+        .is_file()
+        .then(|| guided::read(root))
+        .transpose()?;
     let mut names = std::collections::HashSet::with_capacity(samples.len());
     samples
         .iter()
@@ -507,8 +510,24 @@ fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
                 bail!("Each single-cell sample needs a different name.");
             }
             cell_ranger::reject_raw(Path::new(&sample.path))?;
-            let path = inside(root, sc_relative(root, &sample.path)?)?;
-            let at = sc_read_at(root, &path)?;
+            let relative = sc_relative(root, &sample.path)?;
+            let path = inside(root, relative)?;
+            // Only a recorded Cell Ranger input may link outside the
+            // project. Keep the project path for R and its replay.
+            let linked = if let Some(input) = analysis.as_ref().and_then(|analysis| {
+                analysis.inputs.iter().find(|input| {
+                    input.role == GuidedInputRole::CellRanger && input.file == relative
+                })
+            }) {
+                guided::input_link(root, input)?.is_some()
+            } else {
+                false
+            };
+            let at = if linked {
+                path.canonicalize()?
+            } else {
+                sc_read_at(root, &path)?
+            };
             cell_ranger::reject_raw(&at)?;
             if !cell_ranger::is_h5(&path) {
                 let files = cell_ranger::matrix_files(&at).with_context(|| {
@@ -518,7 +537,11 @@ fn sc_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
                     )
                 })?;
                 for file in files {
-                    let entry = sc_read_at(root, &at.join(file))?;
+                    let entry = if linked {
+                        at.join(file).canonicalize()?
+                    } else {
+                        sc_read_at(root, &at.join(file))?
+                    };
                     cell_ranger::reject_raw(&entry)?;
                 }
             }
@@ -695,18 +718,32 @@ fn project_gmt(folder: &Path, gmt: &str, copy: bool) -> Result<(PathBuf, String)
     let data = folder.join("data");
     let to = data.join(name);
     if copy {
-        let bytes = fs::read(&source).with_context(|| format!("{gmt} can't be read."))?;
-        match fs::read(&to) {
-            Ok(there) if there == bytes => {}
+        use std::io::ErrorKind::NotFound;
+        match fs::symlink_metadata(&data) {
+            Ok(info) if info.is_dir() => {}
+            Ok(_) => bail!("The analysis's data folder must not be a link."),
+            Err(err) if err.kind() == NotFound => fs::create_dir(&data)?,
+            Err(err) => return Err(err.into()),
+        }
+        let context = || format!("cannot copy {name} into the data folder");
+        let mut from = fs::File::open(&source).with_context(|| format!("{gmt} can't be read."))?;
+        match fs::symlink_metadata(&to) {
+            Ok(info) if info.is_file() => {
+                let mut bytes = Vec::new();
+                std::io::Read::read_to_end(&mut from, &mut bytes)?;
+                if fs::read(&to)? != bytes {
+                    bail!(
+                        "A different file named {name} is already in the data folder. Rename one of them first."
+                    );
+                }
+            }
             Ok(_) => bail!(
                 "A different file named {name} is already in the data folder. Rename one of them first."
             ),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir_all(&data)?;
-                let part = data.join(format!(".{name}.part"));
-                fs::write(&part, &bytes)
-                    .and_then(|()| fs::rename(&part, &to))
-                    .with_context(|| format!("cannot copy {name} into the data folder"))?;
+            Err(err) if err.kind() == NotFound => {
+                let mut part = tempfile::NamedTempFile::new_in(&data).with_context(context)?;
+                std::io::copy(&mut from, &mut part).with_context(context)?;
+                part.persist_noclobber(&to).with_context(context)?;
             }
             Err(err) => return Err(err).with_context(|| format!("cannot read data/{name}")),
         }
@@ -1441,6 +1478,31 @@ mod tests {
     }
 
     #[test]
+    fn workbook_cannot_write_through_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        fs::create_dir_all(project.join("results")).unwrap();
+        let original = dir.path().join("table.xlsx");
+        fs::write(&original, "original").unwrap();
+        std::os::unix::fs::symlink(&original, project.join("table.xlsx")).unwrap();
+        std::os::unix::fs::symlink(&original, project.join("results/table.xlsx")).unwrap();
+        for path in ["table.xlsx", "results/table.xlsx"] {
+            assert!(
+                resolve(
+                    &project,
+                    &QuickRequest::Workbook {
+                        path: path.into(),
+                        readme: Vec::new(),
+                        sheets: Vec::new(),
+                    }
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(fs::read_to_string(original).unwrap(), "original");
+    }
+
+    #[test]
     fn single_cell_uses_local_matrices_and_only_writes_under_results() {
         use std::os::unix::fs::symlink;
 
@@ -1826,6 +1888,31 @@ mod tests {
             assert!(resolve(&folder, &wrong).is_err(), "{gmt}");
         }
         assert!(resolve(&folder, &with_gmt(None)).is_err());
+    }
+
+    #[test]
+    fn keeping_a_gmt_does_not_write_through_linked_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("project");
+        let data = folder.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let source = dir.path().join("sets.gmt");
+        fs::write(&source, "chosen gene sets").unwrap();
+        let original = dir.path().join("not created.gmt");
+        let dest = data.join("sets.gmt");
+        std::os::unix::fs::symlink(&original, &dest).unwrap();
+        let gmt = source.to_str().unwrap();
+        assert!(project_gmt(&folder, gmt, true).is_err());
+        assert!(!original.exists());
+        assert_eq!(fs::read_link(&dest).unwrap(), original);
+
+        fs::remove_file(&dest).unwrap();
+        fs::remove_dir(&data).unwrap();
+        let external = dir.path().join("external");
+        fs::create_dir(&external).unwrap();
+        std::os::unix::fs::symlink(&external, &data).unwrap();
+        assert!(project_gmt(&folder, gmt, true).is_err());
+        assert!(!external.join("sets.gmt").exists());
     }
 
     /// A column as the template describes it.
