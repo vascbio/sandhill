@@ -12,7 +12,15 @@
   The data is example data.
 -->
 <style>
-:root { font: 15px/1.4 system-ui, -apple-system, "SF Pro Text", sans-serif; --mono: ui-monospace, "SF Mono", Menlo, monospace; }
+:root {
+  font: 15px/1.4 system-ui, -apple-system, sans-serif;
+  --small: 13px; --tab-text: 14px; --title: 16px;
+  --tab-h: 20px; --tab-track: 24px; --strip: 29px; --dense-row: 22px; --row: 28px;
+  --title-bar: 31px; --status-bar: 26px;
+  --gap: 3px; --gap-2: 2px; --gap-4: 4px; --gap-6: 6px; --gap-8: 8px; --gap-12: 12px;
+  --edge: 7px; --pane-radius: 12px; --control-radius: 6px;
+  --icon: 14px; --icon-large: 16px; --icon-small: 12px;
+}
 * { box-sizing: border-box; }
 body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; }
 .head { display: flex; align-items: center; gap: 16px; margin: 0 0 14px; }
@@ -22,125 +30,147 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 .head .seg button { font: 13px system-ui, sans-serif; border: 0; background: #f6f6f6; padding: 4px 12px; cursor: pointer; }
 .head .seg button[aria-pressed="true"] { background: #142844; color: #fff; }
 
-/* The desktop behind the frosted window. */
-.desk { width: 1496px; padding: 28px; border-radius: 16px;
-  background: radial-gradient(1200px 600px at 10% 0%, #b9c7e6 0%, transparent 60%),
-              radial-gradient(900px 700px at 100% 100%, #e7c9b5 0%, transparent 60%),
-              linear-gradient(135deg, #c9d3ea, #d9d2e6 50%, #e9dccf); }
-
+/* Neutral desktop underneath the frosted window. */
+.desk {
+  width: 1496px; padding: 22px 28px; border-radius: 16px;
+  background: linear-gradient(145deg, #adb1b4, #a5a7aa 55%, #b3b3b4);
+}
+.desk:has(.dark) { background: linear-gradient(145deg, #23262a, #191b1d 60%, #202124); }
 .win {
-  --bg: #ffffff; --card: #f6f6f6; --ink: #191919; --muted: #545454; --faint: #8a8a8a; --line: #d5d5d5;
-  --accent: #142844; --on-accent: #ffffff; --accent-wash: rgba(20, 40, 68, .08);
-  --wall: rgba(240, 240, 243, .66); --glass: rgba(255, 255, 255, .62); --edge: rgba(0, 0, 0, .1);
-  --cap: rgba(25, 25, 25, .055); --cap-on: #ffffff; --shadow: rgba(25, 25, 25, .22);
-  --ok: #2f8a4f; --warn: #b26b00; --up: #E41A1C; --down: #1F78B4;
-  width: 1440px; height: 900px; border-radius: 12px; overflow: hidden; position: relative;
-  color: var(--ink); background: var(--wall); backdrop-filter: blur(40px) saturate(1.5);
-  box-shadow: 0 30px 70px -20px rgba(20, 30, 60, .45), 0 0 0 1px rgba(0, 0, 0, .14);
-  display: grid; grid-template-rows: 31px minmax(0, 1fr) 26px;
+  --ink: #191919; --muted: #626262; --faint: #8a8a8a; --line: #d5d5d5;
+  --accent: #142844; --on-accent: #fff; --accent-wash: #eef0f4;
+  --wall: #aaabad66; --glass: #ffffffa0; --header: #ffffffd9; --edge-line: #0000001a;
+  --cap: #1919190e; --cap-on: #fff; --shadow: #19191938;
+  --ok: #0bbf66; --warn: #a66f09; --up: #c5191b; --down: #18689f;
+  width: 1440px; height: 944px; border-radius: var(--pane-radius); overflow: hidden;
+  color: var(--ink); background: var(--wall); backdrop-filter: blur(40px);
+  box-shadow: 0 28px 60px -24px #0005, 0 0 0 1px var(--edge-line);
+  display: grid; grid-template-rows: var(--title-bar) minmax(0, 1fr) var(--status-bar);
 }
 .win.dark {
-  --bg: #111111; --card: #242424; --ink: #efefef; --muted: #b7b7b7; --faint: #858585; --line: #515151;
-  --accent: #8dacd5; --on-accent: #142844; --accent-wash: rgba(141, 172, 213, .16);
-  --wall: rgba(28, 28, 31, .72); --glass: rgba(17, 17, 17, .62); --edge: rgba(255, 255, 255, .1);
-  --cap: rgba(239, 239, 239, .075); --cap-on: rgba(239, 239, 239, .2); --shadow: rgba(0, 0, 0, .7);
-  --ok: #6fcf8f; --warn: #f0b44c; --up: #ff6b5e; --down: #7fb4ff;
+  color-scheme: dark;
+  --ink: #efefef; --muted: #ababab; --faint: #858585; --line: #515151;
+  --accent: #8dacd5; --on-accent: #142844; --accent-wash: #252c35;
+  --wall: #11131766; --glass: #090909a0; --header: #0d0d0de0; --edge-line: #ffffff1a;
+  --cap: #efefef13; --cap-on: #efefef33; --shadow: #000b;
+  --ok: #60d7a1; --warn: #f0b44c; --up: #ff6b5e; --down: #7fb4ff;
 }
-.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.ico.sm { width: 14px; height: 14px; }
-.ico.xs { width: 12px; height: 12px; }
+.ico { display: inline-block; flex: none; width: var(--icon); height: var(--icon); }
+.dark .ico { filter: invert(1); }
+.icon-ok, .dark .icon-ok { filter: invert(50%) sepia(93%) saturate(1150%) hue-rotate(112deg) brightness(86%); }
+.icon-warn, .dark .icon-warn { filter: invert(52%) sepia(66%) saturate(1442%) hue-rotate(3deg) brightness(91%); }
+.ico.large, .art.large { width: var(--icon-large); height: var(--icon-large); }
+.ico.small, .art.small { width: var(--icon-small); height: var(--icon-small); }
+.art { display: inline-block; flex: none; width: var(--icon); height: var(--icon); }
+.tools .ico, .x .ico, .title-btn:not(.on) .ico { opacity: .65; }
+.spacer { flex: 1; min-width: 0; }
+.divider { width: 1px; height: 14px; margin: 0 var(--gap-4); background: currentColor; opacity: .22; }
 
-/* Title bar */
-.titlebar { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; }
-.lights { display: flex; gap: 8px; margin-right: 10px; }
+/* The active project and its tabs sit in the center of the title bar. */
+.titlebar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 0 var(--edge); }
+.title-tools, .project-tabs, .project { display: flex; align-items: center; }
+.title-tools.right { justify-content: flex-end; }
+.lights { display: flex; gap: var(--gap-8); padding: 0 var(--gap-8) 0 var(--gap-4); }
 .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
-.lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
-.tbtn { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 999px; color: var(--muted); }
-.tbtn.on { color: var(--ink); }
-.capsule { display: flex; align-items: center; gap: 2px; height: 26px; padding: 3px; border-radius: 999px; background: var(--cap); font-size: 14px; }
-.capsule .proj { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 6px; font-weight: 600; }
-.capsule .div { width: 1px; height: 14px; background: var(--line); margin: 0 4px; }
-.pill { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 999px; white-space: nowrap; color: var(--muted); font-size: 14px; }
+.lights i:nth-child(2) { background: #febc2e; }
+.lights i:nth-child(3) { background: #28c840; }
+.title-btn { width: 28px; height: 26px; display: grid; place-items: center; color: var(--muted); }
+.title-btn.on { color: var(--ink); }
+.theme-toggle { border: 0; padding: 0; background: transparent; cursor: pointer; border-radius: 50%; }
+.theme-toggle:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
+.dark-only, .dark .light-only { display: none; }
+.dark .dark-only { display: inline-block; }
+.capsule { display: flex; align-items: center; gap: var(--gap-2); height: var(--tab-track); padding: var(--gap-2); border-radius: 999px; background: var(--cap); }
+.project { gap: var(--gap-4); padding-left: var(--gap-4); font-size: var(--tab-text); font-weight: 650; }
+.pill { display: inline-flex; align-items: center; gap: var(--gap-4); height: var(--tab-h); padding: 0 var(--gap-8); border-radius: 999px; white-space: nowrap; color: var(--muted); font-size: var(--tab-text); }
 .pill.on { background: var(--cap-on); color: var(--ink); box-shadow: 0 1px 2px var(--shadow); }
-.pill .x { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
-.spacer { flex: 1; }
+.project-tabs .pill { padding-right: var(--gap-2); }
+.x { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--muted); }
 
-/* Body: three columns with 3px gaps, 7px from the window's edges. */
-.body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 3px; padding: 0 7px; min-height: 0; }
-.col { display: grid; gap: 3px; min-height: 0; }
-.col.left { grid-template-rows: 1fr 1fr; }
-.col.mid { grid-template-rows: minmax(0, 1fr) 29px; }
-.pane { background: var(--glass); border: 1px solid var(--edge); border-radius: 12px; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
-.pane.solid { background: var(--bg); }
-.strip { height: 29px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 4px; }
-.track { display: flex; align-items: center; gap: 2px; height: 24px; padding: 2px; border-radius: 999px; background: var(--cap); }
-.ib { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; color: var(--muted); }
-.kpill { height: 20px; padding: 0 8px; border-radius: 999px; background: var(--cap); font-size: 13px; display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
-.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
-.scroll { flex: 1; min-height: 0; overflow: hidden; }
-
-/* The Guide */
-.guide { padding: 8px 12px; display: grid; gap: 8px; align-content: start; }
-.gtitle { font-size: 16px; font-weight: 650; margin-top: -4px; }
-.gsub { font-size: 13px; color: var(--muted); margin-top: -6px; }
-.steps { display: grid; gap: 2px; }
-.step { display: grid; grid-template-columns: 18px 1fr; gap: 2px 8px; align-items: start; padding: 5px 6px; border-radius: 6px; }
-.step .mark { width: 18px; height: 18px; display: grid; place-items: center; margin-top: 1px; }
-.step .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.step .name .what { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 6px; }
-.step.done .mark { color: var(--ok); }
-.step.warn .mark { color: var(--warn); }
-.step.todo .name { color: var(--muted); font-weight: 500; }
-.step.todo .mark { color: var(--faint); }
-.step.now { background: var(--accent-wash); }
-.step.now .mark { color: var(--accent); }
-.step.now .name { color: var(--ink); }
-.now-body { grid-column: 2; display: grid; gap: 6px; font-size: 13px; }
-.method { color: var(--muted); }
-.result { font-size: 14px; }
-.result b.up { color: var(--up); } .result b.down { color: var(--down); }
-.look { color: var(--muted); }
-.look b { color: var(--ink); font-weight: 600; }
-.checks { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); }
-.checks span { display: inline-flex; align-items: center; gap: 3px; }
-.checks .ok { color: var(--ok); }
-.btns { display: flex; gap: 8px; margin-top: 2px; }
-.btn { height: 20px; padding: 0 8px; border-radius: 6px; font: 13px system-ui, sans-serif; display: inline-flex; align-items: center; border: 1px solid var(--line); color: var(--ink); }
+/* The Guide uses the editor strip; the Console keeps only its strip. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); padding: 0 var(--edge); min-height: 0; }
+.col { display: grid; gap: var(--gap); min-height: 0; }
+.col.left { grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+.col.mid { grid-template-rows: minmax(0, 1fr) var(--strip); }
+.pane { background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge-line); border-radius: var(--pane-radius); min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.strip { height: var(--strip); flex: none; display: flex; align-items: center; padding: 0 var(--gap-4); background: var(--header); }
+.tools { display: flex; align-items: center; flex: none; color: var(--muted); }
+.tools > .ico { box-sizing: content-box; padding: 0 var(--gap-4); }
+.tool-label, .pane-label { display: flex; align-items: center; gap: var(--gap-4); white-space: nowrap; }
+.pane-label { min-width: 0; padding: 0 var(--gap-6); font-size: var(--tab-text); }
+.pane-label > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--ok); }
+.scroll { flex: 1; min-height: 0; overflow: auto; }
+.btn { height: var(--tab-h); padding: 0 var(--gap-8); border-radius: var(--control-radius); font: inherit; display: inline-flex; align-items: center; gap: var(--gap-4); border: 1px solid var(--line); background: transparent; color: var(--ink); white-space: nowrap; }
 .btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 
-/* Plots */
-.plotwrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px 10px 10px; }
-.plot { width: 100%; height: 100%; background: #fff; border-radius: 4px; }
-
 /* Variables */
-.vars { padding: 8px 12px; font-size: 13px; }
-.vars-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.vars-search { display: flex; align-items: center; gap: 4px; flex: 1; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
-.var-row { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+.vars-filter { display: flex; align-items: center; gap: var(--gap-8); padding: var(--gap-8) var(--gap-12); background: var(--header); }
+.field { flex: 1; min-width: 0; height: var(--dense-row); padding: 0 var(--gap-8); border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--cap); color: var(--muted); display: flex; align-items: center; }
+.vars-filter .tools .small { width: var(--icon-small); height: var(--icon-small); padding: 0 var(--gap-2); }
+.vars { padding: var(--gap-4); }
+.var-row { display: flex; align-items: center; gap: var(--gap-4); height: var(--dense-row); padding: 0 var(--gap-8); border-radius: var(--control-radius); white-space: nowrap; font-size: var(--small); }
 .var-row:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .var-row b { font-weight: 500; }
-.var-class { color: var(--faint); }
+.var-class, .var-row > .ico { color: var(--faint); }
 .var-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.var-row .ico { color: var(--muted); }
 
-/* The AI pane */
-.ahead { height: 29px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 14px; font-weight: 600; }
-.ahead .model { margin-left: auto; font-weight: 400; font-size: 13px; color: var(--muted); }
-.chat { flex: 1; min-height: 0; padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; overflow: hidden; }
-.me { align-self: flex-end; max-width: 85%; background: var(--cap); padding: 6px 10px; border-radius: 12px; }
-.ai p { margin: 0 0 8px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips span { font-size: 13px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); display: inline-flex; align-items: center; }
-.composer { margin: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); padding: 8px 10px; display: grid; gap: 8px; }
-.composer .ph { color: var(--faint); font-size: 14px; }
-.composer .row { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
-.at { height: 20px; padding: 0 6px; border-radius: 6px; background: var(--accent-wash); color: var(--ink); display: inline-flex; align-items: center; gap: 4px; }
-.send { margin-left: auto; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+/* Plots: keep all tabs and tools visible in a quarter-width column. */
+.plot-strip .pill { padding: 0 var(--gap-4); }
+.plot-strip .tools { margin-left: var(--gap-4); }
+.plot-strip .tools > .ico { width: var(--icon-small); height: var(--icon-small); padding: 0 var(--gap-2); }
+.tool-label { color: var(--muted); font-size: var(--small); }
+.plotwrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: var(--gap-8) var(--gap-12); }
+.plot { width: 100%; height: 100%; background: #fff; border-radius: 4px; }
+
+/* The Guide */
+.guide { padding: var(--gap-8) var(--gap-12); font-size: var(--small); }
+.guide h2 { font-size: var(--title); font-weight: 650; margin: 0; }
+.guide .sub { color: var(--muted); margin: 0 0 var(--gap-8); }
+.steps { display: grid; gap: var(--gap-2); margin-top: var(--gap-8); }
+.step { display: flex; align-items: center; gap: var(--gap-8); min-height: var(--row); padding: 0 var(--gap-6); border-radius: var(--control-radius); white-space: nowrap; }
+.step b { font-weight: 650; }
+.step .what { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.step .mark { width: var(--icon); height: var(--icon); display: grid; place-items: center; flex: none; }
+.step .circle { width: var(--icon-small); height: var(--icon-small); border: 1px solid currentColor; border-radius: 50%; }
+.step.done .mark { color: var(--ok); }
+.step.warn .mark { color: var(--warn); }
+.step.todo .mark { color: var(--faint); }
+.step.todo b { color: var(--muted); }
+.step.open { background: var(--accent-wash); }
+.step-body { display: grid; gap: var(--gap-6); padding: var(--gap-4) var(--gap-6) var(--gap-8) var(--row); }
+.step-body p { margin: 0; color: var(--muted); }
+.sample-actions, .sample-row { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-8); }
+.sample-actions .btn:only-child { justify-content: center; flex: 1; }
+.sample-actions .field { background: transparent; }
+.sample-actions .order { display: flex; gap: var(--gap-4); }
+.btn.disabled { opacity: .4; }
+.sample-list { max-height: calc(var(--row) * 8); overflow-y: auto; }
+.sample-row { min-height: var(--row); color: var(--muted); }
+.sample-row .btn { min-width: 80px; justify-content: space-between; }
+.result .up { color: var(--up); }
+.result .down { color: var(--down); }
+
+/* An existing Codex conversation, with the same chrome as a new one. */
+.chat { display: flex; flex-direction: column; gap: var(--gap-12); padding: var(--gap-8) var(--gap-12); }
+.me { align-self: flex-end; max-width: 88%; margin: var(--gap-6) 0 0; padding: 8px 11px; border-radius: var(--pane-radius); background: color-mix(in srgb, var(--ink) 8%, transparent); line-height: 1.45; }
+.reply { line-height: 1.5; }
+.reply p { margin: 0 0 .4rem; }
+.hint-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--gap-4) var(--gap-8); padding: 0 var(--gap-12) var(--gap-8); color: var(--muted); font-size: var(--small); }
+.hint-row span { white-space: nowrap; }
+.hint-row kbd { padding: 0 var(--gap-4); border: 1px solid var(--line); border-radius: var(--control-radius); font: inherit; }
+.composer { margin: 0 var(--gap-12) var(--gap-8); border: 1px solid var(--line); border-radius: var(--pane-radius); padding: var(--gap-8) var(--gap-8) var(--gap-6); }
+.composer .placeholder { min-height: 46px; padding: var(--gap-8) var(--gap-12) 0; color: var(--muted); }
+.composer-row { display: flex; align-items: center; gap: var(--gap-6); height: 26px; }
+.chip { display: inline-flex; align-items: center; gap: var(--gap-4); height: var(--tab-h); padding: 0 var(--gap-6); border-radius: 999px; background: var(--cap); white-space: nowrap; font-size: var(--small); }
+.chip.icon-only { width: var(--tab-h); justify-content: center; padding: 0; }
+.composer-row .muted { color: var(--muted); }
+.send { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 50%, transparent); color: var(--on-accent); }
 
 /* Status bar */
-.status { display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 13px; }
-.scap { height: 20px; padding: 0 8px; border-radius: 999px; background: var(--cap); display: inline-flex; align-items: center; gap: 5px; color: var(--ink); }
-.scap.msg { background: none; color: var(--muted); }
+.status { display: flex; align-items: center; gap: var(--gap-6); padding: 0 10px; }
+.status .quota { color: var(--muted); }
+.quota .period { margin-left: var(--gap-4); }
 
 /* Notes under the window */
 .notes { width: 1496px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; list-style: none; padding: 0; margin: 16px 0 0; counter-reset: n; font-size: 13px; }
@@ -150,36 +180,6 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-left" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
-  <symbol id="i-right" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
-  <symbol id="i-mid" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></symbol>
-  <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M17 7 7 17M7 7l10 10"/></symbol>
-  <symbol id="i-max" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
-  <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
-  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
-  <symbol id="i-prev" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
-  <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
-  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M11 8v6M8 11h6"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
-  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
-  <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
-  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9v5M12 17.5v.01"/></symbol>
-  <symbol id="i-now" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></symbol>
-  <symbol id="i-todo" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></symbol>
-  <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></symbol>
-  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
-  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></symbol>
-  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-claude" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#d97757" stroke-width="2.4"/></symbol>
-</svg>
-
 <div class="head">
   <h1>The guided layout</h1>
   <p>A guided bulk RNA-seq analysis with the Guide open in the editor and Variables and Plots still in view. Example data.</p>
@@ -192,139 +192,206 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 <div class="desk">
 <div class="win" id="win">
   <div class="titlebar">
-    <div class="lights"><i></i><i></i><i></i></div>
-    <span class="tbtn on" title="Left column"><svg class="ico"><use href="#i-left"/></svg></span>
-    <span class="tbtn on" title="Middle column"><svg class="ico"><use href="#i-mid"/></svg></span>
-    <span class="tbtn on" title="AI"><svg class="ico"><use href="#i-right"/></svg></span>
-    <div class="capsule">
-      <span class="proj"><svg class="ico sm" style="color:#41a1c0"><use href="#i-folder"/></svg>Treated vs control</span>
-      <span class="div"></span>
-      <span class="pill on">Guide<span class="x" title="Close Guide"><svg class="ico xs"><use href="#i-x"/></svg></span></span>
-      <span class="pill"><svg class="ico sm" style="color:#41a1c0"><use href="#i-doc"/></svg>report.qmd</span>
-      <span class="pill"><svg class="ico sm"><use href="#i-table"/></svg>treated_vs_control</span>
+    <div class="title-tools">
+      <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span class="title-btn on" title="Left column"><img class="ico large" src="icons/system/sidebar.left.svg" alt=""></span>
+      <span class="title-btn on" title="Middle column"><img class="ico large" src="icons/system/sidebar.middle.svg" alt=""></span>
+      <span class="title-btn on" title="AI"><img class="ico large" src="icons/system/chat.svg" alt=""></span>
+      <span class="divider"></span>
+      <span class="title-btn" title="Search"><img class="ico large" src="icons/system/search.svg" alt=""></span>
+      <span class="title-btn" title="Menu"><img class="ico large" src="icons/system/menu.svg" alt=""></span>
     </div>
-    <span class="tbtn"><svg class="ico"><use href="#i-plus"/></svg></span>
-    <span class="spacer"></span>
-    <span class="tbtn"><svg class="ico"><use href="#i-house"/></svg></span>
-    <span class="tbtn"><svg class="ico"><use href="#i-sun"/></svg></span>
+    <div class="project-tabs">
+      <div class="capsule">
+        <span class="project"><img class="ico large" src="icons/system/device.laptop.svg" alt="">Treated vs control<span class="x" title="Close project"><img class="ico small" src="icons/system/close.svg" alt=""></span></span>
+        <span class="divider"></span>
+        <span class="pill on"><img class="ico large" src="icons/system/skill.svg" alt="">Guide<span class="x" title="Close Guide"><img class="ico small" src="icons/system/close.svg" alt=""></span></span>
+        <span class="pill"><img class="art large light-only" src="icons/bio/quarto.light.svg" alt=""><img class="art large dark-only" src="icons/bio/quarto.svg" alt="">report.qmd<span class="x" title="Close report.qmd"><img class="ico small" src="icons/system/close.svg" alt=""></span></span>
+        <span class="pill"><img class="ico" src="icons/system/table.svg" alt="">treated_vs_control<span class="x" title="Close Data Explorer"><img class="ico small" src="icons/system/close.svg" alt=""></span></span>
+      </div>
+      <span class="title-btn" title="New tab"><img class="ico" src="icons/system/add.svg" alt=""></span>
+    </div>
+    <div class="title-tools right">
+      <button class="title-btn theme-toggle" type="button" aria-label="Switch to the dark theme">
+        <img class="ico large light-only" src="icons/system/theme.dark.svg" alt="">
+        <img class="ico large dark-only" src="icons/system/theme.light.svg" alt="">
+      </button>
+      <span class="title-btn" title="Welcome"><img class="ico large" src="icons/system/welcome.svg" alt=""></span>
+    </div>
   </div>
 
   <div class="body">
     <div class="col left">
-      <section class="pane">
+      <section class="pane" aria-label="Variables">
         <div class="strip">
-          <div class="track">
-            <span class="pill on">Variables</span><span class="pill">Help</span><span class="pill">Packages</span><span class="pill">Kernels</span>
+          <div class="capsule">
+            <span class="pill on">Variables</span><span class="pill">Kernels</span><span class="pill">Help</span><span class="pill">Packages</span>
           </div>
           <span class="spacer"></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-min"/></svg></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-max"/></svg></span>
+          <div class="tools">
+            <img class="ico" src="icons/system/window.minimize.svg" title="Collapse to title row" alt="">
+            <img class="ico" src="icons/system/window.maximize.svg" title="Fill the column" alt="">
+            <img class="ico" src="icons/system/pane.maximize.svg" title="Maximize to the window" alt="">
+          </div>
+        </div>
+        <div class="vars-filter">
+          <span class="field">Filter</span>
+          <span class="tools" title="Import data"><img class="ico" src="icons/system/data.import.svg" alt=""><img class="ico small" src="icons/system/chevron.down.svg" alt=""></span>
+          <span class="tools" title="Refresh Variables"><img class="ico" src="icons/system/refresh.svg" alt=""></span>
         </div>
         <div class="scroll vars">
-          <div class="vars-filter">
-            <span class="vars-search"><svg class="ico xs"><use href="#i-search"/></svg>Filter variables</span>
-            <span class="btn">Import</span>
+          <div class="var-row">
+            <img class="ico small" src="icons/system/chevron.right.svg" alt=""><b>counts</b><span class="var-class">data.frame</span>
+            <span class="var-summary" title="21,507 × 7; columns: gene_ID, ctrl_1, ctrl_2, ctrl_3, trt_1, trt_2, trt_3">21,507 × 7; columns: gene_ID, ctrl_1, ctrl_2, ctrl_3, trt_1, trt_2, trt_3</span>
+            <span class="tools"><img class="ico small" src="icons/system/table.svg" title="Open in Data Explorer" alt=""><img class="ico small" src="icons/system/edit.copy.svg" title="Copy variable" alt=""><img class="ico small" src="icons/system/search.svg" title="Inspect variable" alt=""></span>
           </div>
           <div class="var-row">
-            <svg class="ico xs"><use href="#i-next"/></svg><b>counts</b><span class="var-class">data.frame</span>
-            <span class="var-summary">21,507 rows, 6 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
+            <img class="ico small" src="icons/system/chevron.right.svg" alt=""><b>samples</b><span class="var-class">data.frame</span>
+            <span class="var-summary" title="6 × 2; columns: sample, condition">6 × 2; columns: sample, condition</span>
+            <span class="tools"><img class="ico small" src="icons/system/table.svg" title="Open in Data Explorer" alt=""><img class="ico small" src="icons/system/edit.copy.svg" title="Copy variable" alt=""><img class="ico small" src="icons/system/search.svg" title="Inspect variable" alt=""></span>
           </div>
           <div class="var-row">
-            <svg class="ico xs"><use href="#i-next"/></svg><b>samples</b><span class="var-class">data.frame</span>
-            <span class="var-summary">6 rows, 2 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
-          </div>
-          <div class="var-row">
-            <svg class="ico xs"><use href="#i-next"/></svg><b>treated_vs_control</b><span class="var-class">data.frame</span>
-            <span class="var-summary">21,507 rows, 5 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
+            <img class="ico small" src="icons/system/chevron.right.svg" alt=""><b>treated_vs_control</b><span class="var-class">data.frame</span>
+            <span class="var-summary" title="21,507 × 5; columns: gene_ID, symbol, baseMean, log2FoldChange, padj">21,507 × 5; columns: gene_ID, symbol, baseMean, log2FoldChange, padj</span>
+            <span class="tools"><img class="ico small" src="icons/system/table.svg" title="Open in Data Explorer" alt=""><img class="ico small" src="icons/system/edit.copy.svg" title="Copy variable" alt=""><img class="ico small" src="icons/system/search.svg" title="Inspect variable" alt=""></span>
           </div>
         </div>
       </section>
-
-      <section class="pane">
-        <div class="strip">
-          <div class="track">
-            <span class="pill">Files</span><span class="pill">Git</span><span class="pill on">Plots</span><span class="pill">Viewer</span>
-          </div>
+      <section class="pane" aria-label="Plots">
+        <div class="strip plot-strip">
+          <div class="capsule"><span class="pill">Files</span><span class="pill">Git</span><span class="pill on">Plots</span><span class="pill">Viewer</span></div>
           <span class="spacer"></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-prev"/></svg></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-next"/></svg></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-zoom"/></svg></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-save"/></svg></span>
+          <span class="tool-label"><img class="ico small" src="icons/system/chevron.down.svg" alt="">Fit</span>
+          <div class="tools">
+            <img class="ico" src="icons/system/previous.svg" title="Previous plot" alt="">
+            <img class="ico" src="icons/system/next.svg" title="Next plot" alt="">
+            <img class="ico" src="icons/system/zoom.svg" title="Zoom plot" alt="">
+            <img class="ico" src="icons/system/edit.copy.svg" title="Copy plot" alt="">
+            <img class="ico" src="icons/system/doc.save.svg" title="Save plot" alt="">
+            <img class="ico" src="icons/system/delete.svg" title="Delete plot" alt="">
+          </div>
+          <div class="tools">
+            <img class="ico" src="icons/system/window.minimize.svg" title="Collapse to title row" alt="">
+            <img class="ico" src="icons/system/window.maximize.svg" title="Fill the column" alt="">
+            <img class="ico" src="icons/system/pane.maximize.svg" title="Maximize to the window" alt="">
+          </div>
         </div>
-        <div class="plotwrap"><svg class="plot" id="volcano" viewBox="0 0 330 340" preserveAspectRatio="xMidYMid meet"></svg></div>
+        <div class="plotwrap"><svg class="plot" id="volcano" viewBox="0 0 330 340" role="img" aria-label="Volcano plot of genes changed in the treated samples"></svg></div>
       </section>
     </div>
 
     <div class="col mid">
-      <section class="pane solid">
+      <section class="pane" aria-label="Editor">
+        <div class="strip">
+          <span class="spacer"></span>
+          <div class="tools">
+            <img class="ico" src="icons/system/window.minimize.svg" title="Collapse to title row" alt="">
+            <img class="ico" src="icons/system/window.restore.svg" title="Restore pane heights" alt="">
+            <img class="ico" src="icons/system/pane.maximize.svg" title="Maximize to the window" alt="">
+          </div>
+        </div>
         <div class="scroll guide">
-          <div class="gtitle">Treated vs control</div>
-          <div class="gsub">Bulk RNA-seq · human · 6 samples</div>
+          <h2>Treated vs control</h2>
+          <p class="sub">Bulk RNA-seq · human · 6 samples</p>
+          <div class="capsule">
+            <span class="pill">data/counts.csv</span><span class="pill">data/samples.tsv</span><span class="pill on">treated_vs_control</span>
+          </div>
           <div class="steps">
-            <div class="step done"><span class="mark"><svg class="ico sm"><use href="#i-checkc"/></svg></span><span class="name">1  Your samples<span class="what">6 samples · 2 conditions (control 3, treated 3)</span></span></div>
-            <div class="step warn"><span class="mark"><svg class="ico sm"><use href="#i-warn"/></svg></span><span class="name">2  Quality check<span class="what">1 warning: trt_2 sits apart</span></span></div>
-            <div class="step now"><span class="mark"><svg class="ico sm"><use href="#i-now"/></svg></span><span class="name">3  Find changed genes</span>
-              <div class="now-body">
-                <div class="method">DESeq2 · treated vs control</div>
-                <div class="result"><b>1,234</b> genes changed: <b class="up">610</b> higher in treated, <b class="down">624</b> lower.</div>
-                <div class="look"><b>What to look at:</b> genes far out and high up changed most; grey ones missed the cutoffs (adjusted p below 0.05, at least 2-fold).</div>
-                <div class="checks"><span><svg class="ico xs ok"><use href="#i-check"/></svg>raw counts</span><span><svg class="ico xs ok"><use href="#i-check"/></svg>3 replicates per group</span></div>
-                <div class="btns"><span class="btn primary">Continue</span><span class="btn">Change…</span></div>
+            <div class="step done open"><span class="mark"><img class="ico icon-ok" src="icons/system/step.done.svg" alt="Done"></span><b>1&nbsp; Your samples</b><span class="what">conditions checked</span></div>
+            <div class="step-body">
+              <div>6 samples · 2 conditions (control 3, treated 3)</div>
+              <p>Finding changed genes compares groups of samples. Check which group each sample is in; a sample sheet fills this in. Batches, such as samples prepared on different days, can be another factor.</p>
+              <div><span class="btn">Open as Table</span></div>
+              <div>counts.csv: 21,507 genes</div>
+              <div class="sample-actions"><p>Add a symbol for each gene, from org.Hs.eg.db.</p><span class="btn primary">Add Gene Symbols</span></div>
+              <div class="sample-list">
+                <div class="sample-row"><span>ctrl_1</span><span class="btn">control<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
+                <div class="sample-row"><span>ctrl_2</span><span class="btn">control<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
+                <div class="sample-row"><span>ctrl_3</span><span class="btn">control<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
+                <div class="sample-row"><span>trt_1</span><span class="btn">treated<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
+                <div class="sample-row"><span>trt_2</span><span class="btn">treated<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
+                <div class="sample-row"><span>trt_3</span><span class="btn">treated<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span></div>
               </div>
+              <p>Take all factors from a loaded sample sheet:</p>
+              <div class="sample-actions"><span class="btn">samples</span></div>
+              <div class="sample-actions"><span class="btn">Import a Sample Sheet…</span></div>
+              <div><span class="btn primary">condition</span></div>
+              <div class="sample-actions"><span class="field">New factor name</span><span class="btn">Add Factor</span></div>
+              <div class="sample-actions"><span class="field">New level</span><span class="btn">Add Level</span></div>
+              <p>The first level is the reference. Change the order before comparing groups.</p>
+              <div class="sample-actions"><span>control (reference)</span><span class="order"><span class="btn disabled">Up</span><span class="btn">Down</span></span></div>
+              <div class="sample-actions"><span>treated</span><span class="order"><span class="btn">Up</span><span class="btn disabled">Down</span></span></div>
+              <div><span class="btn primary">Continue</span></div>
             </div>
-            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">4  Pathways<span class="what">what the changed genes do together</span></span></div>
-            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">5  Report<span class="what">figures, tables and methods</span></span></div>
+            <div class="step warn"><span class="mark"><img class="ico icon-warn" src="icons/system/warning.svg" alt="Warning"></span><b>2&nbsp; Quality check</b><span class="what">1 warning: trt_2 sits apart</span></div>
+            <div class="step done"><span class="mark"><img class="ico icon-ok" src="icons/system/step.done.svg" alt="Done"></span><b>3&nbsp; Find changed genes</b><span class="what result">1,234 genes changed: <b class="up">610</b> higher in treated, <b class="down">624</b> lower</span></div>
+            <div class="step todo"><span class="mark"><span class="circle"></span></span><b>4&nbsp; Pathways</b><span class="what">what the changed genes do together</span></div>
+            <div class="step todo"><span class="mark"><span class="circle"></span></span><b>5&nbsp; Report</b><span class="what">figures, tables and methods</span></div>
           </div>
         </div>
       </section>
-      <section class="pane">
+      <section class="pane" aria-label="Collapsed Console">
         <div class="strip">
-          <div class="track">
-            <span class="pill on">Console</span><span class="pill">Terminal</span><span class="pill">Jobs</span>
-          </div>
+          <div class="capsule"><span class="pill on">Console</span><span class="pill">Terminal</span><span class="pill">Jobs</span></div>
           <span class="spacer"></span>
-          <span class="kpill"><span class="dot"></span>R 4.6.2</span>
-          <span class="ib" title="Open"><svg class="ico sm"><use href="#i-up"/></svg></span>
-          <span class="ib"><svg class="ico sm"><use href="#i-max"/></svg></span>
+          <div class="tools">
+            <img class="ico" src="icons/system/window.restore.svg" title="Restore pane heights" alt="">
+            <img class="ico" src="icons/system/window.maximize.svg" title="Fill the column" alt="">
+            <img class="ico" src="icons/system/pane.maximize.svg" title="Maximize to the window" alt="">
+          </div>
         </div>
       </section>
     </div>
 
-    <div class="col">
-      <section class="pane">
-        <div class="ahead"><svg class="ico sm"><use href="#i-claude"/></svg>Why is trt_2 flagged?<span class="model">Claude Code</span></div>
-        <div class="chat">
-          <div class="me">Why is trt_2 flagged in the quality check?</div>
-          <div class="ai">
-            <p>On the PCA, trt_2 sits apart from the other two treated samples, closer to the controls. Its library is also the smallest: 9.8 million reads, against 21 to 26 million for the others.</p>
-            <p>That can mean the treatment worked less well in that sample, or a sample mix-up. It doesn't stop the analysis: DESeq2 allows for library size.</p>
-            <p>If you have a reason to leave it out, say so in step 2 and the Guide runs again from there.</p>
-          </div>
-          <div class="chips"><span>Show the PCA</span><span>Compare trt_2 with the others</span></div>
+    <section class="pane" aria-label="AI conversation">
+      <div class="strip">
+        <span class="pane-label"><img class="ico" src="icons/agents/codex.svg" alt="Codex"><span>Why is trt_2 flagged?</span></span>
+        <span class="spacer"></span>
+        <div class="tools">
+          <img class="ico" src="icons/system/add.svg" title="New conversation" alt="">
+          <img class="ico" src="icons/system/history.svg" title="History" alt="">
+          <img class="ico" src="icons/system/settings.svg" title="Conversation settings" alt="">
+          <img class="ico" src="icons/system/pane.maximize.svg" title="Maximize to the window" alt="">
         </div>
-        <div class="composer">
-          <div class="ph">Ask about this analysis</div>
-          <div class="row"><span class="at"><svg class="ico xs"><use href="#i-table"/></svg>treated_vs_control</span><span class="send"><svg class="ico xs"><use href="#i-send"/></svg></span></div>
+      </div>
+      <div class="scroll chat">
+        <div class="me">Why is trt_2 flagged in the quality check?</div>
+        <div class="reply">
+          <p>On the PCA, trt_2 sits apart from the other two treated samples, closer to the controls. Its library is also the smallest: 9.8 million reads, against 21 to 26 million for the others.</p>
+          <p>That can mean the treatment worked less well in that sample, or a sample mix-up. It doesn't stop the analysis: DESeq2 allows for library size.</p>
+          <p>If you have a reason to leave it out, say so in step 2 and the Guide runs again from there.</p>
         </div>
-      </section>
-    </div>
+      </div>
+      <div class="hint-row">
+        <span><kbd>@</kbd> attach a file</span><span><kbd>#</kbd> attach a cell</span>
+        <span><kbd>/</kbd> commands and skills</span><span><kbd>↩</kbd> send</span>
+      </div>
+      <div class="composer">
+        <div class="placeholder">Ask Codex…</div>
+        <div class="composer-row">
+          <span class="chip icon-only muted" title="Add context"><img class="ico" src="icons/system/add.svg" alt=""></span>
+          <span class="chip muted" title="Change permissions"><img class="ico" src="icons/system/preview.hand.svg" alt=""><img class="ico small" src="icons/system/chevron.down.svg" alt=""></span>
+          <span class="spacer"></span>
+          <span class="chip"><img class="ico" src="icons/agents/codex.svg" alt="">GPT-6.2-Sol (Low)<img class="ico small" src="icons/system/chevron.down.svg" alt=""></span>
+          <span class="send"><img class="ico" src="icons/system/arrow.up.svg" alt="Send"></span>
+        </div>
+      </div>
+    </section>
   </div>
 
   <div class="status">
-    <span class="scap"><svg class="ico xs"><use href="#i-laptop"/></svg>This Mac</span>
-    <span class="scap">CPU 12%</span>
-    <span class="scap">Memory 41%</span>
-    <span class="scap msg">Find changed genes finished in 38 s</span>
+    <span class="chip"><img class="ico small" src="icons/system/device.laptop.svg" alt="">This Mac<span class="dot"></span><img class="ico small" src="icons/system/chevron.right.svg" alt=""></span>
     <span class="spacer"></span>
-    <span class="scap"><svg class="ico xs"><use href="#i-claude"/></svg>5h 62%  7d 88%</span>
+    <span class="chip quota"><img class="art" src="icons/agents/claude.svg" alt="Claude">5h <span class="period">7d</span></span>
+    <span class="chip quota"><img class="ico" src="icons/agents/codex.svg" alt="OpenAI">5h <span class="period">7d</span></span>
   </div>
 </div>
 </div>
 
 <ol class="notes">
-  <li><b>The Guide is the first editor tab</b>It opens with the project. Its close button hides it, and Show Guide brings it back. Tables open in the same tab capsule.</li>
-  <li><b>Collapsed, not hidden</b>Console, Terminal and Jobs show only their title row. One click opens them, in the same R session the steps ran in.</li>
-  <li><b>Variables and Plots stay in view</b>The sample sheet is in Variables as <code>samples</code>, ready to use in R. In the Guide, use Open as Table under Your samples to see it in the Data Explorer.</li>
+  <li><b>The Guide is the first editor tab</b>It opens with the project. Close it with ×, or choose Show Guide to bring it back. The report and Data Explorer are one click away in the same capsule.</li>
+  <li><b>Console stays a title row</b>Console, Terminal and Jobs are still there. Restore the pane to use the same R session that ran the steps.</li>
+  <li><b>Variables and Plots stay visible</b>The 1 : 2 : 1 layout leaves both panes in view. Open as Table shows the sample sheet in the Data Explorer; the same data frame is <code>samples</code> in R.</li>
 </ol>
 
 <script>
@@ -376,14 +443,21 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 })();
 
 // Light and dark.
-for (const button of document.querySelectorAll("[data-theme]")) {
-  button.addEventListener("click", () => {
-    const dark = button.dataset.theme === "dark";
-    document.getElementById("win").classList.toggle("dark", dark);
-    for (const b of document.querySelectorAll("[data-theme]")) b.setAttribute("aria-pressed", String(b === button));
-  });
+const win = document.getElementById("win");
+const themeButtons = document.querySelectorAll("[data-theme]");
+const themeToggle = document.querySelector(".theme-toggle");
+function setTheme(dark) {
+  win.classList.toggle("dark", dark);
+  for (const button of themeButtons) {
+    button.setAttribute("aria-pressed", String((button.dataset.theme === "dark") === dark));
+  }
+  themeToggle.setAttribute("aria-label", `Switch to the ${dark ? "light" : "dark"} theme`);
 }
-if (location.hash === "#dark") document.querySelector('[data-theme="dark"]').click();
+for (const button of themeButtons) {
+  button.addEventListener("click", () => setTheme(button.dataset.theme === "dark"));
+}
+themeToggle.addEventListener("click", () => setTheme(!win.classList.contains("dark")));
+setTheme(location.hash === "#dark");
 </script>
 </body>
 </html>
