@@ -1,16 +1,85 @@
 //! The filtered gene expression files that may be brought into a guided project.
 
 use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
+use flate2::read::MultiGzDecoder;
 use sandhill_proto::{GuidedInput, GuidedInputRole, hex};
 use sha2::{Digest, Sha256};
 
-const FILTERED: &str = "filtered_feature_bc_matrix";
-const FILTERED_H5: &str = "filtered_feature_bc_matrix.h5";
+pub(super) const FILTERED: &str = "filtered_feature_bc_matrix";
+pub(super) const FILTERED_H5: &str = "filtered_feature_bc_matrix.h5";
 const RAW: &str = "This is the raw matrix, with empty droplets. Choose filtered_feature_bc_matrix.";
+const MAX_FILTERED_BARCODES: u64 = 100_000;
+
+/// Inspect dimensions only. Do not inflate a whole Matrix Market file or
+/// read the possibly large barcode dataset from HDF5 into memory.
+pub(super) fn check_downloaded_matrix(path: &Path) -> Result<()> {
+    let count = if is_h5(path) {
+        h5_barcodes(path).context("Couldn't read the barcodes in the Cell Ranger .h5 file.")?
+    } else {
+        mex_barcodes(&path.join("matrix.mtx.gz"))
+            .context("Couldn't read the dimensions in the Cell Ranger matrix header.")?
+    };
+    ensure!(count <= MAX_FILTERED_BARCODES, "{RAW}");
+    Ok(())
+}
+
+fn mex_barcodes(path: &Path) -> Result<u64> {
+    let mut reader = BufReader::new(MultiGzDecoder::new(fs::File::open(path)?).take(1024 * 1024));
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    ensure!(
+        line.starts_with("%%MatrixMarket matrix coordinate "),
+        "Not a Matrix Market coordinate matrix"
+    );
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            bail!("Matrix Market dimensions are missing");
+        }
+        let row = line.trim();
+        if !row.is_empty() && !row.starts_with('%') {
+            let mut fields = row.split_ascii_whitespace();
+            let features: u64 = fields.next().context("Missing feature count")?.parse()?;
+            let barcodes: u64 = fields.next().context("Missing barcode count")?.parse()?;
+            let _: u64 = fields
+                .next()
+                .context("Missing matrix entry count")?
+                .parse()?;
+            ensure!(
+                features > 0 && barcodes > 0 && fields.next().is_none(),
+                "Invalid matrix dimensions"
+            );
+            return Ok(barcodes);
+        }
+    }
+}
+
+fn h5_barcodes(path: &Path) -> Result<u64> {
+    let file = hdf5_pure::File::open_streaming(path)?;
+    let root = file.root();
+    let matrix = match root.group("matrix") {
+        Ok(group) => group,
+        Err(hdf5_pure::Error::Format(hdf5_pure::FormatError::PathNotFound(_))) => {
+            let names = root.groups()?;
+            let [genome] = names.as_slice() else {
+                bail!("Choose an HDF5 matrix containing a single genome.");
+            };
+            root.group(genome)?
+        }
+        Err(err) => return Err(err.into()),
+    };
+    let shape = matrix.dataset("barcodes")?.shape()?;
+    let [count] = shape.as_slice() else {
+        bail!("Invalid barcode array dimensions");
+    };
+    ensure!(*count > 0, "The barcode array is empty");
+    Ok(*count)
+}
 
 fn raw_name(name: &str) -> bool {
     [

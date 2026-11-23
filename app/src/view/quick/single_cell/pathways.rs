@@ -20,11 +20,12 @@ impl Workbench {
         analysis: &GuidedAnalysis,
         cx: &App,
     ) -> Option<&'static str> {
-        let source = match source(analysis) {
+        let q = self.quick.as_ref()?;
+        let source = match source(analysis, &q.card) {
             Ok(source) => source,
             Err(reason) => return Some(reason),
         };
-        let form = self.quick.as_ref()?.sc.pathways.as_ref()?;
+        let form = q.sc.pathways.as_ref()?;
         source.blocked(form.method, &form.db).or_else(|| {
             form.value(cx).is_none().then_some("Choose an adjusted p above 0 and at most 1, and whole gene set sizes from 1 with the smallest no larger than the largest.")
         })
@@ -39,7 +40,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let mut body = v_flex().gap(px(look::GAP_6));
-        let source = match source(analysis) {
+        let Some(q) = self.quick.as_ref() else {
+            return body;
+        };
+        let source = match source(analysis, &q.card) {
             Ok(source) => source,
             Err(reason) => {
                 body = body.child(div().text_color(p.muted).child(reason));

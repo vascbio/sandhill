@@ -1,0 +1,6 @@
+!Series_geo_accession	"GSE999881"
+!Sample_geo_accession	"GSM9998811"
+!Sample_title	"PBMC"
+!Sample_library_source	"transcriptomic single cell"
+!Sample_organism_ch1	"Homo sapiens"
+!series_matrix_table_begin

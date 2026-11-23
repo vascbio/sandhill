@@ -1,4 +1,4 @@
-//! Discover submitter-supplied counts and read only the selected GEO files.
+//! Discover GEO supplementary files and read the selected author count tables.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use flate2::bufread::MultiGzDecoder;
-use sandhill_proto::{GeoAuthorChoice, GeoAuthorFile, GeoStage};
+use sandhill_proto::{GeoAuthorChoice, GeoAuthorFile, GeoSample, GeoStage};
 use scraper::{ElementRef, Html, Selector};
 
 use super::{
     BUFFER, Download, FTP, Geo, METADATA_LIMIT, Task, WEB, bucket, counts, number, query_value,
+    tenx,
 };
 
 pub(super) struct ReadSet {
@@ -231,10 +232,24 @@ fn index_size(link: ElementRef<'_>) -> Option<u64> {
 
 type Files = BTreeMap<String, Option<u64>>;
 
+fn listed_file(owner: &str, name: &str) -> bool {
+    candidate(name).is_some()
+        || if owner.starts_with("GSM") {
+            tenx_name(owner, name)
+        } else {
+            tenx::whole_study_name(name)
+        }
+}
+
+fn tenx_name(gsm: &str, name: &str) -> bool {
+    gsm_prefix(name).is_some_and(|prefix| prefix.eq_ignore_ascii_case(gsm))
+        && tenx::file(name).is_some()
+}
+
 fn add(files: &mut Files, path: &str, owner: &str, bytes: Option<u64>) {
     if let Some((dir, id, name)) = location(path)
         && id == owner
-        && candidate(&name).is_some()
+        && listed_file(id, &name)
     {
         let existing = files
             .entry(format!("{dir}/{}", encoded(&name)))
@@ -301,10 +316,10 @@ fn series_listing(
         };
         if let Some((directory, owner, name)) = location(&path)
             && owner == accession
-            && let Some(kind) = candidate(&name)
+            && listed_file(owner, &name)
         {
             let path = format!("{directory}/{}", encoded(&name));
-            if kind == Kind::Tar && read_archive_listing(link) {
+            if candidate(&name) == Some(Kind::Tar) && read_archive_listing(link) {
                 excluded.insert(path);
             } else {
                 let bytes = files.entry(path).or_default();
@@ -337,9 +352,9 @@ fn index_listing(
         };
         if name == "filelist.txt" {
             has_manifest = true;
-        } else if candidate(&name).is_some() {
+        } else if listed_file(accession, &name) {
             let path = format!("{dir}{}", encoded(&name));
-            if discover {
+            if discover || tenx_name(accession, &name) {
                 add(files, &path, accession, index_size(link));
             } else if let Some(bytes) = files.get_mut(&path)
                 && bytes.is_none()
@@ -367,7 +382,9 @@ fn soft_urls(soft: &str) -> impl Iterator<Item = &str> {
 /// GEO often packs per-sample files into a generated `_RAW.tar`. Its filelist
 /// supplies exact sizes and tells us if the archive instead contains reads or
 /// alignments; do not download those archives to find out.
-fn manifest_sizes(path: &str, text: &str, files: &mut Files) {
+fn manifest_sizes(path: &str, accession: &str, text: &str, files: &mut Files) {
+    let raw = format!("{accession}_RAW.tar");
+    let mut raw_archive = false;
     let mut archive = None;
     let mut tables = None;
     let mut reads = false;
@@ -390,6 +407,7 @@ fn manifest_sizes(path: &str, text: &str, files: &mut Files) {
                 finish(archive.take(), tables, reads, files);
                 tables = None;
                 reads = false;
+                raw_archive = name.eq_ignore_ascii_case(&raw);
                 if let Some(name) = file_name(name) {
                     let key = format!("{path}{}", encoded(&name));
                     if let Some(existing) = files.get_mut(&key) {
@@ -398,7 +416,28 @@ fn manifest_sizes(path: &str, text: &str, files: &mut Files) {
                     }
                 }
             }
-            "File" if archive.is_some() => {
+            "File" => {
+                if raw_archive
+                    && let Some((name, Some(gsm))) = member(name)
+                    && !name.contains('/')
+                    && tenx_name(gsm, name)
+                {
+                    let gsm = gsm.to_ascii_uppercase();
+                    let key = format!(
+                        "/geo/samples/{}/{gsm}/suppl/{}",
+                        bucket(&gsm),
+                        encoded(name)
+                    );
+                    let existing = files.entry(key).or_default();
+                    *existing = size(bytes).or(*existing);
+                    if archive.is_some() {
+                        tables.get_or_insert(false);
+                    }
+                    continue;
+                }
+                if archive.is_none() {
+                    continue;
+                }
                 let has_table = tables.get_or_insert(false);
                 reads |= data_kind(&kind.to_ascii_lowercase()) || {
                     let lower = name.to_ascii_lowercase();
@@ -432,13 +471,22 @@ fn manifest_sizes(path: &str, text: &str, files: &mut Files) {
     finish(archive, tables, reads, files);
 }
 
+#[derive(Default)]
+pub(super) struct Discovery {
+    pub authors: Vec<GeoAuthorFile>,
+    pub tenx: Vec<GeoAuthorFile>,
+    pub whole_study: Vec<GeoAuthorFile>,
+}
+
 pub(super) fn discover(
     geo: &Geo,
     accession: &str,
     soft: &str,
     html: &str,
     sample_urls: &[(String, String)],
-) -> Vec<GeoAuthorFile> {
+    samples: &[GeoSample],
+    task: Option<&Task>,
+) -> Discovery {
     let dir = format!("/geo/series/{}/{accession}/suppl/", bucket(accession));
     let mut files = Files::new();
     let excluded = series_listing(geo, accession, &dir, html, &mut files);
@@ -457,12 +505,13 @@ pub(super) fn discover(
     // many samples wait for a full network timeout for each sample.
     let deadline = Instant::now() + Duration::from_secs(6);
     let has_manifest = page(geo, &dir, deadline)
-        .is_some_and(|index| index_listing(&geo.ftp, &dir, accession, &index, &mut files, true));
+        .is_some_and(|index| index_listing(&geo.ftp, &dir, accession, &index, &mut files, true))
+        || (!samples.is_empty() && files.contains_key(&format!("{dir}{accession}_RAW.tar")));
     files.retain(|path, _| !excluded.contains(path));
     if has_manifest && let Some(manifest) = page(geo, &format!("{dir}filelist.txt"), deadline) {
-        manifest_sizes(&dir, &manifest, &mut files);
+        manifest_sizes(&dir, accession, &manifest, &mut files);
     }
-    let directories: BTreeSet<_> = files
+    let mut directories: BTreeSet<_> = files
         .iter()
         .filter(|(path, bytes)| path.starts_with("/geo/samples/") && bytes.is_none())
         .filter_map(|(path, _)| {
@@ -470,25 +519,45 @@ pub(super) fn discover(
             Some((format!("{dir}/"), gsm.to_owned()))
         })
         .collect();
+    for sample in samples {
+        let gsm = &sample.gsm;
+        directories.insert((
+            format!("/geo/samples/{}/{gsm}/suppl/", bucket(gsm)),
+            gsm.clone(),
+        ));
+    }
     for (dir, gsm) in directories {
-        if let Some(index) = page(geo, &dir, deadline) {
-            index_listing(&geo.ftp, &dir, &gsm, &index, &mut files, false);
-        } else if Instant::now() >= deadline {
+        if Instant::now() >= deadline || task.is_some_and(|task| task.check().is_err()) {
             break;
         }
+        if let Some(index) = page(geo, &dir, deadline) {
+            index_listing(&geo.ftp, &dir, &gsm, &index, &mut files, false);
+        }
     }
-    files
-        .into_iter()
-        .filter_map(|(path, bytes)| {
-            let (_, id, name) = location(&path)?;
-            Some(GeoAuthorFile {
-                name: name.into_owned(),
-                url: format!("{}{path}", geo.ftp),
-                bytes,
-                gsm: id.starts_with("GSM").then(|| id.to_owned()),
-            })
-        })
-        .collect()
+    let mut result = Discovery::default();
+    for (path, bytes) in files {
+        let Some((_, id, name)) = location(&path) else {
+            continue;
+        };
+        let gsm = id.starts_with("GSM").then_some(id);
+        let file = || GeoAuthorFile {
+            name: name.to_string(),
+            url: format!("{}{path}", geo.ftp),
+            bytes,
+            gsm: gsm.map(str::to_owned),
+        };
+        if gsm.is_some_and(|gsm| tenx_name(gsm, &name)) {
+            result.tenx.push(file());
+        } else {
+            if candidate(&name).is_some() {
+                result.authors.push(file());
+            }
+            if gsm.is_none() && tenx::whole_study_file(&name, bytes) {
+                result.whole_study.push(file());
+            }
+        }
+    }
+    result
 }
 
 fn selected<'a>(
@@ -601,7 +670,7 @@ pub(super) fn read(
 fn download(geo: &Geo, url: &str, name: &str, task: &Task) -> Result<(File, String)> {
     // Separate transfer from parsing. A connection reset retries only the
     // transfer, and a parser error is never reported as a short download.
-    Download::retry(geo, url, name, GeoStage::Counts, task, |download| {
+    Download::retry(geo, url, name, GeoStage::Counts, None, task, |download| {
         let mut reader = BufReader::with_capacity(BUFFER, download);
         let mut file = tempfile::tempfile()?;
         io::copy(&mut reader, &mut file)?;
@@ -837,11 +906,11 @@ mod tests {
         let sample = "/geo/samples/GSMnnn/GSM1/suppl/GSM1_counts.tsv.gz";
         files.insert(sample.into(), None);
         let manifest = "Archive\tGSE337220_RAW.tar\t10/07/2021 16:05:54\t555008\tTAR\nFile\tGSM1_counts.tsv.gz\t09/10/2021 12:19:07\t321\tTSV\n";
-        manifest_sizes(dir, manifest, &mut files);
+        manifest_sizes(dir, "GSE337220", manifest, &mut files);
         assert_eq!(files[&archive], Some(555008));
         assert_eq!(files[sample], Some(321));
         let mixed = format!("{manifest}File\tGSM1_alignment\t09/10/2021 12:19:07\t8192\tBAM\n");
-        manifest_sizes(dir, &mixed, &mut files);
+        manifest_sizes(dir, "GSE337220", &mixed, &mut files);
         assert!(!files.contains_key(&archive));
     }
 

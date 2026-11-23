@@ -1,0 +1,8 @@
+!Series_geo_accession	"GSE999880"
+!Sample_geo_accession	"GSM9998801"	"GSM9998802"	"GSM9998803"	"GSM9998804"	"GSM9998805"	"GSM9998806"	"GSM9998807"
+!Sample_title	"Donor / A"	"donor / A"	"Donor B"	"Raw"	"Ambiguous"	"Too many droplets"	"No data"
+!Sample_organism_ch1	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"	"Homo sapiens"
+!Sample_library_source	"transcriptomic single cell"	"transcriptomic single cell"	"transcriptomic single cell"	"transcriptomic single cell"	"transcriptomic single cell"	"transcriptomic single cell"	"transcriptomic single cell"
+!Sample_characteristics_ch1	"disease status: Healthy"	"disease status: Ill"	"disease status: Healthy"	"disease status: Ill"	"disease status: Ill"	"disease status: Ill"	"disease status: Healthy"
+!series_matrix_table_begin
+!series_matrix_table_end

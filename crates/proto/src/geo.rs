@@ -39,6 +39,19 @@ pub struct GeoStudy {
     /// Full series metadata; GEO's own count table may cover only part of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub author_samples: Vec<GeoSample>,
+    /// Bulk or single-cell, as GEO labels the libraries; the user can switch.
+    #[serde(default)]
+    pub kind: GeoKind,
+    /// Each sample's filtered 10x files, in sample order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tenx: Vec<GeoTenx>,
+    /// Samples without usable 10x files, with the reason.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tenx_skipped: Vec<GeoSkipped>,
+    /// Whole-study single-cell files (`.h5ad`, `.rds`, big tables), listed
+    /// so the user knows why the guided analysis can't use them yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub whole_study_files: Vec<GeoAuthorFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -441,6 +454,38 @@ pub enum GeoCountSource {
         preview: String,
         matches: Vec<GeoAuthorMatch>,
     },
+    /// A single-cell analysis from each kept sample's 10x files
+    /// ([`GeoStudy::tenx`]; `docs/design/geo-single-cell-plan.md`).
+    Tenx,
+}
+
+/// What a study holds, from GEO's library label for its samples
+/// ("transcriptomic single cell") and its files (Juanjose, 2026-11-23,
+/// `docs/design/geo-single-cell-plan.md`). The user can switch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GeoKind {
+    #[default]
+    Bulk,
+    SingleCell,
+}
+
+/// One sample's filtered 10x files on GEO: the three matrix files
+/// (barcodes, features or genes, matrix) or one filtered `.h5`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoTenx {
+    pub gsm: String,
+    pub files: Vec<GeoAuthorFile>,
+    /// The files' compressed total, when GEO lists every size.
+    pub bytes: Option<u64>,
+}
+
+/// A sample that can't join a single-cell analysis, and why in plain
+/// words: "Only a raw matrix, with empty droplets."
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GeoSkipped {
+    pub gsm: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -451,6 +496,8 @@ pub enum GeoStage {
     Matrix,
     Annotation,
     Reading,
+    /// A single-cell sample's 10x files.
+    Files,
     Creating,
 }
 
@@ -460,6 +507,9 @@ pub struct GeoProgress {
     pub done: u64,
     /// The size of the current download, when GEO supplies it.
     pub total: Option<u64>,
+    /// Which file of how many, counted from 1, when several are downloaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<[u32; 2]>,
 }
 
 #[cfg(test)]

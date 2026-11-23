@@ -1714,11 +1714,14 @@ sandhill_quick <- local({
     keep <- if (is.null(type)) rep(TRUE, length(id)) else type == "Gene Expression"
     if (!any(keep)) fail("The matrix has no Gene Expression features.")
     if (!sc_ids(id[keep])) fail("Gene Expression feature IDs must be present and unique.")
-    missing <- is.na(symbol) | !nzchar(symbol)
-    labels <- symbol
-    labels[missing] <- id[missing]
-    list(keep = keep, labels = make.unique(labels),
-         id = id[keep], symbol = labels[keep])
+    ids <- id[keep]
+    symbols <- symbol[keep]
+    missing <- is.na(symbols) | !nzchar(symbols)
+    symbols[missing] <- ids[missing]
+    antibodies <- sum(type %in% "Antibody Capture")
+    list(keep = keep, id = ids, symbol = symbols,
+         antibody_rows_set_aside = antibodies,
+         other_feature_rows_set_aside = sum(!keep) - antibodies)
   }
 
   sc_mex <- function(path) {
@@ -1738,23 +1741,14 @@ sandhill_quick <- local({
     tab <- tsv(features)
     if (ncol(tab) < 2L) fail("The feature file needs a gene ID and name for each row.")
     genes <- sc_features(tab[[1L]], tab[[2L]], if (ncol(tab) >= 3L) tab[[3L]])
-    trio <- basename(c(features, barcodes, matrix))
-    canonical <- identical(trio, c("genes.tsv", "barcodes.tsv", "matrix.mtx")) ||
-      (identical(trio, c("features.tsv.gz", "barcodes.tsv.gz", "matrix.mtx.gz")) &&
-       !file.exists(file.path(path, "genes.tsv")))
-    if (canonical) {
-      counts <- Seurat::Read10X(path)
-    } else {
-      # Read10X requires all three files in one of its two fixed layouts.
-      # Read the resolved files directly for the other layouts, without copying them.
-      cells <- tsv(barcodes)[[1L]]
-      counts <- table_input(matrix, Matrix::readMM)
-      if (!identical(dim(counts), c(length(genes$keep), length(cells)))) {
-        fail("Matrix dimensions do not match the features and barcodes.")
-      }
-      dimnames(counts) <- list(genes$labels, cells)
-      counts <- counts[genes$keep, , drop = FALSE]
+    cells <- tsv(barcodes)[[1L]]
+    counts <- table_input(matrix, Matrix::readMM)
+    if (!identical(dim(counts), c(length(genes$keep), length(cells)))) {
+      fail("Matrix dimensions do not match the features and barcodes.")
     }
+    colnames(counts) <- cells
+    if (any(!genes$keep)) counts <- counts[genes$keep, , drop = FALSE]
+    rownames(counts) <- genes$id
     list(counts = counts, genes = genes)
   }
 
@@ -1779,7 +1773,7 @@ sandhill_quick <- local({
       }
       if (grepl("\\.h5$", path, ignore.case = TRUE)) {
         genes <- sc_h5_features(path)
-        counts <- Seurat::Read10X_h5(path)
+        counts <- Seurat::Read10X_h5(path, use.names = FALSE, unique.features = FALSE)
       } else {
         mex <- sc_mex(path)
         counts <- mex$counts
@@ -1787,16 +1781,18 @@ sandhill_quick <- local({
       }
       if (is.list(counts)) counts <- counts[["Gene Expression"]]
       if (!inherits(counts, "sparseMatrix") || !sc_ids(colnames(counts)) ||
-          !identical(rownames(counts), genes$labels[genes$keep])) {
+          !identical(rownames(counts), genes$id)) {
         fail("The Gene Expression matrix needs nonempty, unique barcodes and rows matching the feature file.")
       }
       counts <- methods::as(counts, "CsparseMatrix")
       if (!inherits(counts, "dgCMatrix")) fail("The Gene Expression matrix must contain numeric counts.")
       # Use Assay5-safe display names while keeping the original feature IDs and symbols.
-      labels <- make.unique(gsub("[_|]", "-", rownames(counts)))
+      labels <- make.unique(gsub("[_|]", "-", genes$symbol))
       rownames(counts) <- labels
       list(counts = counts, genes = data.frame(gene_id = genes$id, gene_symbol = genes$symbol,
-                                              row.names = labels, stringsAsFactors = FALSE))
+                                              row.names = labels, stringsAsFactors = FALSE),
+           antibody_rows_set_aside = genes$antibody_rows_set_aside,
+           other_feature_rows_set_aside = genes$other_feature_rows_set_aside)
     }, error = function(e) fail(paste0("Sample '", sample$name, "': ", conditionMessage(e))))
   }
 
@@ -1810,12 +1806,19 @@ sandhill_quick <- local({
       human <<- human || any(startsWith(symbols, "MT-"))
       mouse <<- mouse || any(startsWith(symbols, "mt-"))
       list(sample = sample$name, cells = ncol(input$counts), genes = nrow(input$counts),
-           raw = sc_raw(input$counts), mito_genes = sum(sc_mito(symbols)))
+           raw = sc_raw(input$counts), mito_genes = sum(sc_mito(symbols)),
+           antibody_rows_set_aside = input$antibody_rows_set_aside,
+           other_feature_rows_set_aside = input$other_feature_rows_set_aside)
     })
     organism <- if (human && !mouse) "human" else if (mouse && !human) "mouse"
     parts <- vapply(facts, function(x) {
       paste0(x$sample, ": ", sc_number(x$cells), " cells, ", sc_number(x$genes), " genes",
-             if (!x$raw) " (not whole, nonnegative counts)")
+             if (!x$raw) " (not whole, nonnegative counts)",
+             if (x$antibody_rows_set_aside > 0)
+               paste0(" (Antibody rows set aside: ", sc_number(x$antibody_rows_set_aside), ")"),
+             if (x$other_feature_rows_set_aside > 0)
+               paste0(" (Other non-gene expression rows set aside: ",
+                      sc_number(x$other_feature_rows_set_aside), ")"))
     }, character(1))
     list(sentence = paste0(paste(parts, collapse = "; "), ".",
                            if (is.null(organism)) " Organism could not be determined from the gene names."

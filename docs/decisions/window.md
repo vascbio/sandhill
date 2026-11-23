@@ -189,7 +189,7 @@ differs, this wins.
   me, a study in GEO, a project folder); bulk RNA-seq from a count table, and single-cell
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
   FASTQ). A study in GEO (Juanjose, 2026-11-22,
-  `docs/design/geo-bulk-plan.md`; bulk RNA-seq only for now) is looked up
+  `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them
   (NCBI-generated, which NCBI makes for human studies; gene symbols from
   GEO's annotation, else org.Hs.eg.db or org.Mm.eg.db), else from the
@@ -225,7 +225,19 @@ differs, this wins.
   The report says where and when the counts came from and, for the
   authors' files, how the columns were matched. GEO file downloads retry
   once after a brief pause on a 403, 429, server error or connection reset
-  (2026-11-23).
+  (2026-11-23). Single-cell studies from GEO (Juanjose, 2026-11-23,
+  `docs/design/geo-single-cell-plan.md`): GEO's library label for the
+  samples and the files decide single-cell or bulk, and the user can
+  switch. Each sample's filtered 10x files (three matrix files or a
+  filtered `.h5`, found by sample number in its folder or the `_RAW.tar`
+  list) download one by one, never the whole `_RAW.tar`, into the layout
+  the single-cell steps read; raw matrices are refused and antibody or
+  hashtag rows set aside, with the reason. The samples page is the bulk
+  one without Also use, with each sample's size, the total and the
+  device's free space; Create is refused only when the download would
+  leave less than 10% free. Studies with only whole-study `.h5ad`, `.rds`
+  or tables list them and explain that the guided analysis needs one 10x
+  output per sample for now.
   A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into

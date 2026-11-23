@@ -16,8 +16,8 @@ use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     CANCELLED_ERROR, Call, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP, GeneIds,
     GeoAuthorChoice, GeoAuthorFile, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
-    GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
-    GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
+    GeoAvailability, GeoCountSource, GeoKind, GeoMatchMethod, GeoProgress, GeoSample, GeoStage,
+    GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
     GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch,
     QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor,
     QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues, SessionInfo,
@@ -85,6 +85,13 @@ const MOUSE_TITLES: [&str; 4] = [
     "BMDM.treated.with.resting.platelets.1",
     "BMDM.treated.with.resting.platelets.2",
 ];
+
+const SC_ACCESSION: &str = "GSE999880";
+const SC_KEPT: [&str; 2] = ["GSM9998801", "GSM9998802"];
+const SC_GROUP: &str = "disease status";
+const SC_ARCHIVE: &str = "/geo/series/GSE999nnn/GSE999880/suppl/GSE999880_RAW.tar";
+const SC_MANIFEST: &str = "/geo/series/GSE999nnn/GSE999880/suppl/filelist.txt";
+const SC_FIRST_FILE: &str = "/geo/samples/GSM9998nnn/GSM9998801/suppl/GSM9998801_A_barcodes.tsv";
 
 macro_rules! fixture {
     ($name:literal) => {
@@ -386,6 +393,10 @@ fn ready_counts() -> Vec<Served> {
             "/geo/rnaseq_counts/GSE162nnn/GSE162734_raw_counts_GRCh38.p13_NCBI.tsv.gz",
             fixture!("GSE162734.counts.tsv"),
         ),
+        (
+            "/geo/rnaseq_counts/GSE999nnn/GSE999882_raw_counts_GRCh38.p13_NCBI.tsv.gz",
+            "GeneID\tGSM9998821\n1\t2\n",
+        ),
     ]
     .into_iter()
     .map(|(path, text)| Served {
@@ -393,6 +404,119 @@ fn ready_counts() -> Vec<Served> {
         body: gzip(text),
     })
     .collect()
+}
+
+fn tenx_h5() -> Vec<u8> {
+    let mut file = hdf5_pure::FileBuilder::new();
+    let mut matrix = file.create_group("matrix");
+    let mut features = matrix.create_group("features");
+    features
+        .create_dataset("id")
+        .with_vlen_strings(&["g1", "g2"]);
+    features
+        .create_dataset("name")
+        .with_vlen_strings(&["MT-CO1", "CD4"]);
+    features
+        .create_dataset("feature_type")
+        .with_vlen_strings(&["Gene Expression", "Gene Expression"]);
+    matrix.add_group(features.finish());
+    matrix
+        .create_dataset("barcodes")
+        .with_vlen_strings(&["AAA-1", "TTT-1"]);
+    matrix.create_dataset("shape").with_i32_data(&[2, 2]);
+    matrix.create_dataset("data").with_i32_data(&[5, 7]);
+    matrix.create_dataset("indices").with_i32_data(&[0, 1]);
+    matrix.create_dataset("indptr").with_i32_data(&[0, 1, 2]);
+    file.add_group(matrix.finish());
+    file.finish().unwrap()
+}
+
+fn single_cell_studies() -> [Study; 3] {
+    let barcodes = fixture!("GSE999880.barcodes.tsv");
+    let genes = fixture!("GSE999880.genes.tsv");
+    let features = fixture!("GSE999880.features.tsv");
+    let matrix = fixture!("GSE999880.mtx");
+    let v2 = "%%MatrixMarket matrix coordinate integer general\n2 2 2\n1 1 5\n2 2 7\n";
+    let raw = "%%MatrixMarket matrix coordinate integer general\n2 100001 2\n1 1 5\n2 2 7\n";
+    let mut study = Study::new(
+        SC_ACCESSION,
+        "/geo/series/GSE999nnn/GSE999880/matrix/",
+        fixture!("GSE999880.html"),
+        fixture!("GSE999880.soft"),
+        fixture!("GSE999880.matrix.txt"),
+    )
+    .with_files(
+        vec![(
+            "filelist.txt",
+            fixture!("GSE999880.filelist.txt").as_bytes().to_vec(),
+        )],
+        &[
+            ("GSM9998802", "GSM9998802_B_5DGE_barcodes.tsv.gz", barcodes),
+            ("GSM9998802", "GSM9998802_B_5DGE_features.tsv.gz", features),
+            ("GSM9998802", "GSM9998802_B_5DGE_matrix.mtx.gz", matrix),
+            (
+                "GSM9998806",
+                "GSM9998806_filtered_barcodes.tsv.gz",
+                barcodes,
+            ),
+            ("GSM9998806", "GSM9998806_filtered_genes.tsv.gz", genes),
+            ("GSM9998806", "GSM9998806_filtered_matrix.mtx.gz", raw),
+        ],
+        false,
+    );
+    let mut sample_file = |sample: &str, name: &str, body| {
+        study.files.push(Served {
+            path: format!(
+                "/geo/samples/{}/{sample}/suppl/{name}",
+                sample_bucket(sample)
+            ),
+            body,
+        });
+    };
+    for (name, contents) in [
+        ("barcodes.tsv", barcodes),
+        ("genes.tsv", genes),
+        ("matrix.mtx", v2),
+    ] {
+        sample_file(
+            "GSM9998801",
+            &format!("GSM9998801_A_{name}"),
+            contents.as_bytes().to_vec(),
+        );
+    }
+    let h5 = tenx_h5();
+    for (sample, name) in [
+        ("GSM9998803", "A"),
+        ("GSM9998803", "B_filtered_feature_bc_matrix"),
+        ("GSM9998804", "unfiltered"),
+        ("GSM9998805", "A"),
+        ("GSM9998805", "B"),
+    ] {
+        sample_file(sample, &format!("{sample}_{name}.h5"), h5.clone());
+    }
+    let whole = Study::new(
+        "GSE999881",
+        "/geo/series/GSE999nnn/GSE999881/matrix/",
+        fixture!("GSE999881.html"),
+        fixture!("GSE999881.soft"),
+        fixture!("GSE999881.matrix.txt"),
+    );
+    let mut mislabelled = Study::new(
+        "GSE999882",
+        "/geo/series/GSE999nnn/GSE999882/matrix/",
+        fixture!("GSE999882.html"),
+        fixture!("GSE999882.soft"),
+        fixture!("GSE999882.matrix.txt"),
+    );
+    for sample in ["GSM9998821", "GSM9998822"] {
+        mislabelled.files.push(Served {
+            path: format!(
+                "/geo/samples/GSM9998nnn/{sample}/suppl/{sample}_filtered_feature_bc_matrix.h5"
+            ),
+            body: h5.clone(),
+        });
+    }
+    [study, whole, mislabelled]
 }
 
 fn study_fixtures() -> Vec<Study> {
@@ -427,6 +551,7 @@ fn study_fixtures() -> Vec<Study> {
         ),
     ];
     studies.extend(author_studies());
+    studies.extend(single_cell_studies());
     studies
 }
 
@@ -702,6 +827,12 @@ fn index_page(data: &MockData, path: &str) -> Option<Option<String>> {
     if let Some(study) = data.studies.iter().find(|study| study.suppl() == path) {
         return Some(study.index.clone());
     }
+    if path == "/geo/samples/GSM9998nnn/GSM9998801/suppl/" {
+        return Some(Some(fixture!("GSM9998801.suppl.html").into()));
+    }
+    if path == "/geo/samples/GSM9998nnn/GSM9998802/suppl/" {
+        return Some(None);
+    }
     if !path.starts_with("/geo/samples/") || !path.ends_with('/') {
         return None;
     }
@@ -758,6 +889,7 @@ struct TestPlace {
     root: common::TempDir,
     home: PathBuf,
     projects: PathBuf,
+    geo_free_bytes: Option<u64>,
 }
 
 impl TestPlace {
@@ -771,6 +903,7 @@ impl TestPlace {
             root,
             home,
             projects,
+            geo_free_bytes: None,
         }
     }
 
@@ -796,6 +929,9 @@ impl TestPlace {
         }
         if let Some(libs) = user_libs {
             command.env("R_LIBS_USER", libs);
+        }
+        if let Some(bytes) = self.geo_free_bytes {
+            command.env("SANDHILL_TEST_GEO_FREE_BYTES", bytes.to_string());
         }
         let mut daemon = command
             .stdin(Stdio::null())
@@ -842,6 +978,26 @@ impl TestPlace {
             combine: Vec::new(),
             task: "mouse".into(),
             source: GeoCountSource::Ready,
+        }
+    }
+
+    fn create_tenx(
+        &self,
+        accession: &str,
+        samples: &[&str],
+        group: Option<&str>,
+        task: &str,
+    ) -> Call {
+        Call::GuidedCreateGeo {
+            accession: accession.into(),
+            parent: self.projects.to_string_lossy().into_owned(),
+            name: task.into(),
+            samples: samples.iter().copied().map(str::to_owned).collect(),
+            group: group.map(str::to_owned),
+            also_use: Vec::new(),
+            combine: Vec::new(),
+            task: task.into(),
+            source: GeoCountSource::Tenx,
         }
     }
 
@@ -3491,5 +3647,454 @@ async fn live_geo_authors_counts() {
     assert!(counts.rows.iter().any(|row| row[0] == "ENSG00000000003"));
     if let Some(r) = r {
         check_author_r_steps(&client, &folder, &r).await;
+    }
+}
+
+#[tokio::test]
+async fn geo_tenx_discovers_filtered_samples_and_whole_study_files() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let study = lookup(&client, SC_ACCESSION).await;
+    assert_eq!(study.kind, GeoKind::SingleCell);
+    assert_eq!(study.availability, GeoAvailability::NoCounts);
+    assert!(study.author_files.is_empty());
+    assert!(study.whole_study_files.is_empty());
+    let [from_folder, from_manifest, h5, large_header] = study.tenx.as_slice() else {
+        panic!("unexpected 10x files: {:?}", study.tenx);
+    };
+    assert_eq!(from_folder.gsm, SC_KEPT[0]);
+    assert_eq!(from_folder.bytes, Some(115));
+    assert_eq!(
+        from_folder
+            .files
+            .iter()
+            .map(|file| file.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "GSM9998801_A_barcodes.tsv",
+            "GSM9998801_A_genes.tsv",
+            "GSM9998801_A_matrix.mtx"
+        ]
+    );
+    assert_eq!(from_manifest.gsm, SC_KEPT[1]);
+    assert_eq!(from_manifest.bytes, Some(230));
+    assert!(from_manifest.files.iter().all(|file| {
+        file.url.starts_with(&mock.origin)
+            && file
+                .url
+                .contains("/geo/samples/GSM9998nnn/GSM9998802/suppl/")
+            && file.gsm.as_deref() == Some(SC_KEPT[1])
+    }));
+    assert_eq!(h5.gsm, "GSM9998803");
+    assert_eq!(h5.files.len(), 1);
+    assert_eq!(
+        h5.files[0].name,
+        "GSM9998803_B_filtered_feature_bc_matrix.h5"
+    );
+    assert_eq!(large_header.gsm, "GSM9998806");
+    assert_eq!(
+        study
+            .tenx_skipped
+            .iter()
+            .map(|s| (s.gsm.as_str(), s.reason.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("GSM9998804", "Only a raw matrix, with empty droplets."),
+            (
+                "GSM9998805",
+                "Several 10x file sets; Sandhill can't tell which to use."
+            ),
+            ("GSM9998807", "No 10x files."),
+        ],
+    );
+    assert_eq!(mock.data.requested(SC_MANIFEST), 1);
+    assert_eq!(mock.data.requested(SC_ARCHIVE), 0);
+    assert_eq!(mock.data.requested(SC_FIRST_FILE), 0);
+
+    let whole = lookup(&client, "GSE999881").await;
+    assert_eq!(whole.kind, GeoKind::SingleCell);
+    assert!(whole.tenx.is_empty());
+    assert_eq!(
+        whole
+            .whole_study_files
+            .iter()
+            .map(|f| (f.name.as_str(), f.bytes))
+            .collect::<Vec<_>>(),
+        [
+            ("GSE999881_cells.h5ad", Some(11 * 1024 * 1024)),
+            ("matrix.tsv.gz", Some(14 * 1024 * 1024)),
+            ("pbmc.RData", Some(19 * 1024 * 1024)),
+        ]
+    );
+
+    let automatic = lookup(&client, "GSE999882").await;
+    assert_eq!(automatic.kind, GeoKind::SingleCell);
+    assert!(matches!(
+        automatic.availability,
+        GeoAvailability::Ready { .. }
+    ));
+    assert_eq!(gsms(&automatic.samples), ["GSM9998821"]);
+    assert_eq!(
+        gsms(&automatic.author_samples),
+        ["GSM9998821", "GSM9998822"]
+    );
+    assert_eq!(automatic.tenx.len(), 2);
+    assert_eq!(lookup(&client, ACCESSION).await.kind, GeoKind::Bulk);
+}
+
+#[tokio::test]
+async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let project: String = client
+        .call(place.create_tenx(SC_ACCESSION, &SC_KEPT, None, "Single cell GEO"))
+        .await
+        .unwrap();
+    let analysis = record(&client, &project).await;
+    assert_eq!(analysis.kind, GuidedKind::SingleCell);
+    assert!(
+        analysis
+            .steps
+            .iter()
+            .map(|step| step.id)
+            .eq(GuidedKind::SingleCell.steps().iter().copied())
+    );
+    let project_path = Path::new(&project);
+    let matrices: Vec<_> = analysis
+        .inputs
+        .iter()
+        .filter(|input| input.sample.is_some())
+        .collect();
+    assert_eq!(matrices.len(), 2);
+    for (&sample, matrix) in ["Donor...A", "donor...A.2"].iter().zip(matrices) {
+        assert_eq!(matrix.sample.as_deref(), Some(sample));
+        assert_eq!(
+            matrix.file,
+            format!("data/{sample}/filtered_feature_bc_matrix")
+        );
+        let folder = project_path.join(&matrix.file);
+        assert!(!folder.is_symlink());
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+        let mut hash = Sha256::new();
+        for basename in ["barcodes.tsv.gz", "features.tsv.gz", "matrix.mtx.gz"] {
+            let path = folder.join(basename);
+            assert!(!path.is_symlink());
+            let bytes = fs::read(path).unwrap();
+            let file = analysis
+                .inputs
+                .iter()
+                .find(|i| i.file == format!("{}/{basename}", matrix.file))
+                .unwrap();
+            let download = file.downloaded.as_ref().unwrap();
+            let source = mock
+                .data
+                .served(file.source.strip_prefix(&mock.origin).unwrap());
+            assert_eq!(download.accession, SC_ACCESSION);
+            assert_date(&download.date);
+            assert_eq!(download.sha256, sha256(&source.body));
+            assert_eq!(file.sha256, sha256(&bytes));
+            if source.path.ends_with(".gz") {
+                assert_eq!(bytes, source.body);
+            }
+            hash.update(basename.as_bytes());
+            hash.update(&bytes);
+        }
+        assert_eq!(matrix.sha256, sandhill_proto::hex(&hash.finalize()));
+    }
+    assert_eq!(
+        read_gzip(project_path.join("data/Donor...A/filtered_feature_bc_matrix/features.tsv.gz")),
+        fixture!("GSE999880.genes.tsv")
+    );
+    assert_eq!(
+        read_gzip(project_path.join("data/donor...A.2/filtered_feature_bc_matrix/features.tsv.gz")),
+        fixture!("GSE999880.features.tsv")
+    );
+    let card: QuickCard = client
+        .call(Call::QuickCard {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(card.organism, Some(Known::told("human".to_owned())));
+    let report = write_report(&client, project_path).await;
+    assert!(
+        report.contains("Filtered 10x files were downloaded from NCBI GEO (GSE999880)"),
+        "{report}"
+    );
+    assert!(report.contains(r"GSM9998802\_B\_5DGE\_matrix.mtx.gz"));
+    assert_eq!(mock.data.requested(SC_ARCHIVE), 0);
+
+    let project: String = client
+        .call(place.create_tenx(
+            SC_ACCESSION,
+            &[SC_KEPT[0], SC_KEPT[1], "GSM9998803"],
+            Some(SC_GROUP),
+            "Filtered H5",
+        ))
+        .await
+        .unwrap();
+    let analysis = record(&client, &project).await;
+    let matrix = analysis
+        .inputs
+        .iter()
+        .find(|i| i.sample.as_deref() == Some("Donor.B"))
+        .unwrap();
+    assert_eq!(matrix.file, "data/Donor.B/filtered_feature_bc_matrix.h5");
+    let source = mock
+        .data
+        .served(matrix.source.strip_prefix(&mock.origin).unwrap());
+    assert!(
+        source
+            .path
+            .ends_with("GSM9998803_B_filtered_feature_bc_matrix.h5")
+    );
+    assert_eq!(
+        fs::read(Path::new(&project).join(&matrix.file)).unwrap(),
+        source.body
+    );
+    assert_eq!(
+        matrix.downloaded.as_ref().unwrap().sha256,
+        sha256(&source.body)
+    );
+    let card: QuickCard = client.call(Call::QuickCard { project }).await.unwrap();
+    let factors = card.factors.unwrap().value;
+    assert_eq!(factors.len(), 1);
+    assert_eq!(factors[0].name, SC_GROUP);
+    assert_eq!(factors[0].levels, ["Healthy", "Ill"]);
+    assert_eq!(
+        factors[0].assignments,
+        [
+            ("Donor...A".into(), "Healthy".into()),
+            ("donor...A.2".into(), "Ill".into()),
+            ("Donor.B".into(), "Healthy".into()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn geo_tenx_checks_disk_space_before_download() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let mut place = TestPlace::new();
+    place.geo_free_bytes = Some(16);
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let task = "Not enough space";
+    let result = client
+        .call::<String>(place.create_tenx(SC_ACCESSION, &SC_KEPT, None, task))
+        .await;
+    assert!(
+        matches!(&result, Err(ClientError::Remote(message)) if
+        message.contains("needs 345 bytes") && message.contains("Available space: 16 bytes")
+            && message.contains("less than 10% of the disk free")),
+        "{result:?}"
+    );
+    assert_eq!(mock.data.requested(SC_FIRST_FILE), 0);
+    assert_idle_and_clean(&client, &place, task).await;
+}
+
+#[tokio::test]
+async fn geo_tenx_refuses_a_raw_matrix_by_barcode_count_and_cleans_up() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let task = "Not a filtered matrix";
+    let result = client
+        .call::<String>(place.create_tenx(SC_ACCESSION, &["GSM9998806"], None, task))
+        .await;
+    assert!(
+        matches!(&result, Err(ClientError::Remote(message)) if
+        message.contains("Too many droplets") && message.contains("raw matrix, with empty droplets")),
+        "{result:?}"
+    );
+    assert_idle_and_clean(&client, &place, task).await;
+}
+
+#[tokio::test]
+async fn geo_tenx_reports_file_progress_and_cancels_cleanly() {
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    *mock.data.hold.lock().unwrap() = Some(SC_FIRST_FILE.into());
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let task = "Cancel 10x";
+    let stop = async {
+        loop {
+            let progress: Option<GeoProgress> = client
+                .call(Call::GeoProgress { task: task.into() })
+                .await
+                .unwrap();
+            if let Some(progress) = progress
+                && progress.stage == GeoStage::Files
+                && progress.done > 0
+            {
+                assert_eq!(progress.file, Some([1, 6]));
+                assert_eq!(
+                    progress.total,
+                    Some(mock.data.served(SC_FIRST_FILE).body.len() as u64)
+                );
+                assert!(cancel_geo(&client, task).await);
+                mock.data.author_release.notify_one();
+                break;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let (result, ()) = timeout(Duration::from_secs(15), async {
+        tokio::join!(
+            client.call::<String>(place.create_tenx(SC_ACCESSION, &SC_KEPT, None, task)),
+            stop
+        )
+    })
+    .await
+    .expect("did not see a partial 10x download");
+    assert!(
+        matches!(&result, Err(ClientError::Remote(message)) if message.starts_with(CANCELLED_ERROR)),
+        "{result:?}"
+    );
+    assert_idle_and_clean(&client, &place, task).await;
+}
+
+#[tokio::test]
+async fn geo_tenx_r_sets_aside_non_gene_expression_rows() {
+    let place = TestPlace::new();
+    let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let brew = PathBuf::from("/opt/homebrew/bin/Rscript");
+            if brew.is_file() {
+                brew
+            } else {
+                PathBuf::from("Rscript")
+            }
+        });
+    let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+    let (_daemon, client) = place.start(Some(&mock), None).await;
+    let project: String = client
+        .call(place.create_tenx(SC_ACCESSION, &SC_KEPT, None, "CITE-seq"))
+        .await
+        .unwrap();
+    let output = match home_command(rscript, &place.home)
+        .args([
+            "--vanilla",
+            "-e",
+            r#"
+            if (!requireNamespace("Matrix", quietly = TRUE)) quit(status = 77L)
+            args <- commandArgs(trailingOnly = TRUE)
+            source(args[[1L]])
+            reader <- environment(sandhill_quick)$sc_input
+            v2 <- reader(list(name = "v2", path = args[[2L]]))
+            stopifnot(identical(dim(v2$counts), c(2L, 2L)),
+                      v2$antibody_rows_set_aside == 0)
+            cite <- reader(list(name = "CITE", path = args[[3L]]))
+            stopifnot(identical(dim(cite$counts), c(2L, 2L)),
+                      identical(cite$genes$gene_id, c("g1", "g2")),
+                      identical(rownames(v2$counts), rownames(cite$counts)),
+                      sum(cite$counts) == 79, cite$antibody_rows_set_aside == 1,
+                      cite$other_feature_rows_set_aside == 1)
+            if (requireNamespace("Seurat", quietly = TRUE) &&
+                utils::packageVersion("Seurat") >= "5.0.0") {
+              result <- sandhill_quick(list(action = "sc_read",
+                samples = list(list(name = "CITE", path = args[[3L]]))))
+              stopifnot(grepl("Antibody rows set aside: 1", result$sentence, fixed = TRUE),
+                        result$facts$samples[[1L]]$antibody_rows_set_aside == 1)
+            }
+        "#,
+        ])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/quick/quick.R"))
+        .arg(Path::new(&project).join("data/Donor...A/filtered_feature_bc_matrix"))
+        .arg(Path::new(&project).join("data/donor...A.2/filtered_feature_bc_matrix"))
+        .output()
+        .await
+    {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            eprintln!("Skipping the 10x reader check: Rscript is not installed.");
+            return;
+        }
+        result => result.unwrap(),
+    };
+    if output.status.code() == Some(77) {
+        eprintln!("Skipping the 10x reader check: R's Matrix package is not installed.");
+        return;
+    }
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[tokio::test]
+async fn live_geo_single_cell() {
+    if std::env::var("SANDHILL_GEO_LIVE").as_deref() != Ok("1") {
+        eprintln!("Skipping live 10x GEO: set SANDHILL_GEO_LIVE=1 to download from NCBI.");
+        return;
+    }
+    const PBMC: &str = "GSE166992";
+    let accession = std::env::var("SANDHILL_GEO_SC_LIVE").unwrap_or_else(|_| PBMC.into());
+    let place = TestPlace::new();
+    let (_daemon, client) = place.start(None, None).await;
+    let study = lookup(&client, &accession).await;
+    assert_eq!(study.kind, GeoKind::SingleCell);
+    let mut usable: Vec<_> = study.tenx.iter().collect();
+    usable.sort_by_key(|s| s.bytes.unwrap_or(u64::MAX));
+    let (samples, group) = if accession == PBMC {
+        assert_eq!(usable.len(), 8);
+        assert!(
+            study
+                .tenx_skipped
+                .iter()
+                .any(|s| s.gsm == "GSM5090452" && s.reason == "No 10x files.")
+        );
+        let mut groups = [Vec::new(), Vec::new()];
+        let metadata = if study.author_samples.is_empty() {
+            &study.samples
+        } else {
+            &study.author_samples
+        };
+        for tenx in usable {
+            let sample = metadata.iter().find(|s| s.gsm == tenx.gsm).unwrap();
+            let disease = sample.group_value(SC_GROUP).unwrap();
+            let chosen = &mut groups[usize::from(disease != "Healthy")];
+            if chosen.len() < 2 {
+                chosen.push(tenx.gsm.as_str());
+            }
+        }
+        assert!(groups.iter().all(|group| group.len() == 2));
+        (groups.concat(), Some(SC_GROUP))
+    } else {
+        assert!(!usable.is_empty());
+        (
+            usable.into_iter().take(2).map(|s| s.gsm.as_str()).collect(),
+            None,
+        )
+    };
+    let project: String = client
+        .call(place.create_tenx(&accession, &samples, group, "Live 10x GEO"))
+        .await
+        .unwrap();
+    let analysis = record(&client, &project).await;
+    assert_eq!(analysis.kind, GuidedKind::SingleCell);
+    assert_eq!(
+        analysis
+            .inputs
+            .iter()
+            .filter(|i| i.sample.is_some())
+            .count(),
+        samples.len()
+    );
+    assert!(
+        analysis
+            .inputs
+            .iter()
+            .filter(|i| i.downloaded.is_some())
+            .all(|i| i
+                .source
+                .starts_with("https://ftp.ncbi.nlm.nih.gov/geo/samples/"))
+    );
+    if accession == PBMC {
+        let card: QuickCard = client.call(Call::QuickCard { project }).await.unwrap();
+        let factor = &card.factors.as_ref().unwrap().value[0];
+        assert_eq!(factor.name, SC_GROUP);
+        assert_eq!(factor.levels.first().map(String::as_str), Some("Healthy"));
     }
 }

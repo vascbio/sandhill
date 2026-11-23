@@ -1831,10 +1831,13 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
     assert_eq!(result.facts["organism"], "human");
     assert_eq!(result.facts["samples"].as_array().unwrap().len(), 2);
     for sample in &samples {
+        // batch_b is the .h5 sample, which carries two antibody rows.
+        let antibodies = if sample.name == "batch_b" { 2 } else { 0 };
         assert_eq!(
             *sample_facts(&result, &sample.name),
             serde_json::json!({
                 "sample": sample.name, "cells": 300, "genes": 240, "raw": true, "mito_genes": 5,
+                "antibody_rows_set_aside": antibodies, "other_feature_rows_set_aside": 0,
             })
         );
     }

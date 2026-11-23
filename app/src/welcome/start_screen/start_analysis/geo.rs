@@ -1,5 +1,6 @@
-//! Set up a bulk RNA-seq analysis from GEO counts on the chosen device.
+//! Set up a bulk or single-cell RNA-seq analysis from GEO on the chosen device.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,9 +10,10 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
-    CANCELLED_ERROR, DirEntry, EntryKind, GEO_TITLE_GROUP, GeoAuthorChoice, GeoAvailability,
-    GeoCountSource, GeoGroups, GeoProgress, GeoSample, GeoStage, GeoStudy, QuickFactor, geo_factor,
-    geo_group_names, geo_group_values_vary, geo_groups,
+    CANCELLED_ERROR, DirEntry, DiskStats, EntryKind, GEO_TITLE_GROUP, GeoAuthorChoice,
+    GeoAvailability, GeoCountSource, GeoGroups, GeoKind, GeoProgress, GeoSample, GeoStage,
+    GeoStudy, GeoTenx, QuickFactor, SystemStats, geo_factor, geo_group_names,
+    geo_group_values_vary, geo_groups,
 };
 
 use super::*;
@@ -24,12 +26,16 @@ use authors::AuthorPreview;
 
 const POLL: Duration = Duration::from_millis(250);
 const VISIBLE_SAMPLE_ROWS: usize = 8;
+const DOWNLOAD_COLUMN: &str = "Download";
+const LOW_SPACE: &str =
+    "This would leave less than 10% of the disk free. Free up space in Resources and Storage.";
 
 pub(super) struct GeoSetup {
     host: String,
     query: Entity<InputState>,
     looking_up: bool,
     lookup: Option<(String, Result<GeoStudy, String>)>,
+    kind_override: Option<GeoKind>,
     source: SampleSource,
     labels: Vec<String>,
     kept: Vec<bool>,
@@ -39,6 +45,8 @@ pub(super) struct GeoSetup {
     combine: Option<HashSet<String>>,
     name: Entity<InputState>,
     parent: Option<String>,
+    disk: Option<DiskStats>,
+    disk_check: Option<Task<()>>,
     widths: Vec<f32>,
     width_size: f32,
     sample_scroll: ScrollHandle,
@@ -57,6 +65,165 @@ enum SampleSource {
     #[default]
     Ready,
     Authors(Vec<usize>),
+    Tenx(Vec<TenxRow>),
+}
+
+#[derive(PartialEq, Eq)]
+struct TenxRow {
+    sample: usize,
+    // Index into `study.tenx` when usable, `study.tenx_skipped` otherwise.
+    download: Result<usize, usize>,
+}
+
+impl TenxRow {
+    fn download_text<'a>(&self, study: &'a GeoStudy) -> Cow<'a, str> {
+        match self.download {
+            Ok(ix) => size_text(study.tenx[ix].bytes),
+            Err(ix) => Cow::Borrowed(&study.tenx_skipped[ix].reason),
+        }
+    }
+}
+
+impl SampleSource {
+    fn tenx(study: &GeoStudy) -> Self {
+        let downloads: HashMap<_, _> = study
+            .tenx
+            .iter()
+            .enumerate()
+            .map(|(ix, tenx)| (tenx.gsm.as_str(), Ok(ix)))
+            .chain(
+                study
+                    .tenx_skipped
+                    .iter()
+                    .enumerate()
+                    .map(|(ix, skipped)| (skipped.gsm.as_str(), Err(ix))),
+            )
+            .collect();
+        Self::Tenx(
+            series_samples(study)
+                .iter()
+                .enumerate()
+                .filter_map(|(sample, metadata)| {
+                    let &download = downloads.get(metadata.gsm.as_str())?;
+                    Some(TenxRow { sample, download })
+                })
+                .collect(),
+        )
+    }
+
+    fn is_tenx(&self) -> bool {
+        matches!(self, Self::Tenx(_))
+    }
+
+    fn can_keep(&self, ix: usize) -> bool {
+        match self {
+            Self::Tenx(rows) => rows[ix].download.is_ok(),
+            _ => true,
+        }
+    }
+
+    fn samples<'a>(
+        &'a self,
+        study: &'a GeoStudy,
+    ) -> impl ExactSizeIterator<Item = &'a GeoSample> + Clone {
+        let (samples, len) = match self {
+            Self::Ready => (&study.samples[..], study.samples.len()),
+            Self::Authors(indices) => (&study.author_samples[..], indices.len()),
+            Self::Tenx(rows) => (series_samples(study), rows.len()),
+        };
+        (0..len).map(move |ix| {
+            &samples[match self {
+                Self::Ready => ix,
+                Self::Authors(indices) => indices[ix],
+                Self::Tenx(rows) => rows[ix].sample,
+            }]
+        })
+    }
+
+    fn kept_samples<'a>(
+        &'a self,
+        study: &'a GeoStudy,
+        kept: &'a [bool],
+    ) -> impl Iterator<Item = &'a GeoSample> + Clone {
+        self.samples(study)
+            .zip(kept)
+            .enumerate()
+            .filter(|(ix, (_, kept))| **kept && self.can_keep(*ix))
+            .map(|(_, (sample, _))| sample)
+    }
+
+    fn additional_factors(
+        &self,
+        labels: &[String],
+        group: Option<&str>,
+        also_use: &HashSet<String>,
+    ) -> Vec<String> {
+        if self.is_tenx() || group.is_none() {
+            return Vec::new();
+        }
+        labels
+            .iter()
+            .filter(|label| also_use.contains(*label))
+            .cloned()
+            .collect()
+    }
+}
+
+fn series_samples(study: &GeoStudy) -> &[GeoSample] {
+    if study.author_samples.is_empty() {
+        &study.samples
+    } else {
+        &study.author_samples
+    }
+}
+
+#[derive(Default)]
+struct DownloadSize {
+    known: u64,
+    incomplete: bool,
+}
+
+impl DownloadSize {
+    fn from_samples<'a>(samples: impl IntoIterator<Item = &'a GeoTenx>) -> Self {
+        let mut total = Self::default();
+        for sample in samples {
+            if let Some(bytes) = sample.bytes {
+                total.known = total.known.saturating_add(bytes);
+            } else {
+                total.incomplete = true;
+                for bytes in sample.files.iter().filter_map(|file| file.bytes) {
+                    total.known = total.known.saturating_add(bytes);
+                }
+            }
+        }
+        total
+    }
+
+    fn text(&self) -> Cow<'static, str> {
+        size_text((!self.incomplete).then_some(self.known))
+    }
+}
+
+fn size_text(bytes: Option<u64>) -> Cow<'static, str> {
+    bytes.map_or(Cow::Borrowed("size not listed"), |bytes| {
+        Cow::Owned(format_bytes(bytes))
+    })
+}
+
+fn study_tenx_summary(study: &GeoStudy) -> String {
+    let count = study.tenx.len();
+    let samples = if count == 1 { "sample" } else { "samples" };
+    let size = DownloadSize::from_samples(&study.tenx);
+    format!(
+        "Single-cell RNA-seq: {count} {samples} with 10x files ({})",
+        size.text()
+    )
+}
+
+fn leaves_too_little_space(download: u64, available: u64, total: u64) -> bool {
+    available
+        .checked_sub(download)
+        .is_none_or(|left| left < total.div_ceil(10))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -116,6 +283,7 @@ impl GeoSetup {
             query,
             looking_up: false,
             lookup: None,
+            kind_override: None,
             source: SampleSource::Ready,
             labels: Vec::new(),
             kept: Vec::new(),
@@ -125,6 +293,8 @@ impl GeoSetup {
             combine: None,
             name,
             parent: None,
+            disk: None,
+            disk_check: None,
             widths: Vec::new(),
             width_size: 0.,
             sample_scroll: ScrollHandle::new(),
@@ -147,6 +317,7 @@ impl GeoSetup {
         if self.host != host && !self.looking_up && self.job.is_none() {
             self.host = host;
             self.lookup = None;
+            self.kind_override = None;
             self.author_sample_files.clear();
             self.abandon_authors();
             self.clear_samples();
@@ -182,6 +353,8 @@ impl GeoSetup {
         self.group_automatic = true;
         self.also_use.clear();
         self.combine = None;
+        self.disk = None;
+        self.disk_check = None;
         self.widths.clear();
         self.sample_scroll.set_offset(Point::default());
         self.sample_scroll_x.set_offset(Point::default());
@@ -192,39 +365,35 @@ impl GeoSetup {
             return;
         }
         let Some(study) = self.study() else { return };
-        let (size, labels, group) = match &source {
-            SampleSource::Ready => (
-                study.samples.len(),
-                study.labels.clone(),
-                study.suggested_group.clone(),
-            ),
-            SampleSource::Authors(indices) => {
-                let samples = indices.iter().map(|&ix| &study.author_samples[ix]);
-                let labels = samples
-                    .clone()
-                    .flat_map(|sample| sample.characteristics.keys())
-                    .collect::<std::collections::BTreeSet<_>>()
-                    .into_iter()
-                    .cloned()
-                    .collect();
-                let group = geo_groups(samples).suggested.map(str::to_owned);
-                (indices.len(), labels, group)
-            }
+        let kept: Vec<_> = (0..source.samples(study).len())
+            .map(|ix| source.can_keep(ix))
+            .collect();
+        let (labels, group) = if source == SampleSource::Ready {
+            (study.labels.clone(), study.suggested_group.clone())
+        } else {
+            let labels = source
+                .samples(study)
+                .flat_map(|sample| sample.characteristics.keys())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .cloned()
+                .collect();
+            let group = geo_groups(source.kept_samples(study, &kept))
+                .suggested
+                .map(str::to_owned);
+            (labels, group)
         };
         self.clear_samples();
         self.source = source;
-        self.kept.resize(size, true);
+        self.kept = kept;
         self.labels = labels;
         self.group = group;
     }
 
     fn sample_rows(&self) -> impl Iterator<Item = &GeoSample> + Clone {
-        self.study().into_iter().flat_map(move |study| {
-            (0..self.kept.len()).map(move |ix| match &self.source {
-                SampleSource::Ready => &study.samples[ix],
-                SampleSource::Authors(indices) => &study.author_samples[indices[ix]],
-            })
-        })
+        self.study()
+            .into_iter()
+            .flat_map(move |study| self.source.samples(study))
     }
 
     fn current_lookup(&self, cx: &App) -> Option<&Result<GeoStudy, String>> {
@@ -238,10 +407,25 @@ impl GeoSetup {
     }
 
     fn kept_samples(&self) -> impl Iterator<Item = &GeoSample> + Clone {
-        self.sample_rows()
-            .zip(&self.kept)
-            .filter(|(_, kept)| **kept)
-            .map(|(sample, _)| sample)
+        self.study()
+            .into_iter()
+            .flat_map(move |study| self.source.kept_samples(study, &self.kept))
+    }
+
+    fn kept_download(&self) -> DownloadSize {
+        let (Some(study), SampleSource::Tenx(rows)) = (self.study(), &self.source) else {
+            return DownloadSize::default();
+        };
+        DownloadSize::from_samples(rows.iter().zip(&self.kept).filter_map(|(row, &kept)| {
+            let ix = row.download.ok()?;
+            kept.then_some(&study.tenx[ix])
+        }))
+    }
+
+    fn too_little_space(&self, download: &DownloadSize) -> bool {
+        self.disk
+            .as_ref()
+            .is_some_and(|disk| leaves_too_little_space(download.known, disk.available, disk.total))
     }
 
     fn groups(&self) -> GeoGroups<'_> {
@@ -249,6 +433,9 @@ impl GeoSetup {
     }
 
     fn keep_sample(&mut self, index: usize, kept: bool) {
+        if !self.source.can_keep(index) {
+            return;
+        }
         self.kept[index] = kept;
         if let Some(mut combine) = self.combine.take() {
             combine.retain(|label| geo_group_values_vary(self.kept_samples(), label));
@@ -379,6 +566,17 @@ impl GeoSetup {
                     measure,
                 )
             }))
+            .chain(self.study().and_then(|study| {
+                let SampleSource::Tenx(rows) = &self.source else {
+                    return None;
+                };
+                Some(
+                    rows.iter()
+                        .fold(measure(DOWNLOAD_COLUMN, true), |width, row| {
+                            width.max(measure(&row.download_text(study), false))
+                        }),
+                )
+            }))
             .collect();
         self.width_size = size;
     }
@@ -410,7 +608,7 @@ fn geo_open_page(study: &GeoStudy) -> Button {
     let url = study.url.clone();
     Button::new("geo-open-page")
         .small()
-        .label("Open the GEO Page")
+        .label("Open GEO Page")
         .on_click(move |_, _, cx| cx.open_url(&url))
 }
 
@@ -552,11 +750,22 @@ impl AppWindow {
         let geo = &self.start.analysis.geo;
         let answer = geo.current_lookup(cx);
         let study = answer.and_then(|answer| answer.as_ref().ok());
-        let ready = study.is_some_and(|s| matches!(s.availability, GeoAvailability::Ready { .. }));
-        let authors = study.is_some_and(|s| {
-            !s.author_files.is_empty()
-                && !matches!(s.availability, GeoAvailability::SuperSeries { .. })
+        let single_cell = study.is_some_and(|study| {
+            !matches!(study.availability, GeoAvailability::SuperSeries { .. })
+                && geo.kind_override.unwrap_or(study.kind) == GeoKind::SingleCell
         });
+        let ready = study.is_some_and(|study| {
+            if single_cell {
+                !study.tenx.is_empty()
+            } else {
+                matches!(study.availability, GeoAvailability::Ready { .. })
+            }
+        });
+        let authors = !single_cell
+            && study.is_some_and(|study| {
+                !study.author_files.is_empty()
+                    && !matches!(study.availability, GeoAvailability::SuperSeries { .. })
+            });
         let failed = answer.is_some_and(Result::is_err);
         let connected = self.machine_daemon(&geo.host).is_some();
         let blank = geo.query.read(cx).value().trim().is_empty();
@@ -597,7 +806,7 @@ impl AppWindow {
                     ),
             )
             .children(answer.map(|answer| match answer {
-                Ok(study) => self.geo_study(study, p, cx),
+                Ok(study) => self.geo_study(study, single_cell, p, cx),
                 Err(problem) => div().text_color(p.err).child(problem.clone()),
             }))
             .child(
@@ -611,8 +820,15 @@ impl AppWindow {
                                 .small()
                                 .primary()
                                 .label("Continue")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.start.analysis.geo.select_samples(SampleSource::Ready);
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let geo = &mut this.start.analysis.geo;
+                                    let source = if single_cell {
+                                        let Some(study) = geo.study() else { return };
+                                        SampleSource::tenx(study)
+                                    } else {
+                                        SampleSource::Ready
+                                    };
+                                    geo.select_samples(source);
                                     this.geo_stage(Stage::GeoSamples, cx)
                                 })),
                         )
@@ -635,7 +851,13 @@ impl AppWindow {
             )
     }
 
-    fn geo_study(&self, study: &GeoStudy, p: &Palette, cx: &mut Context<Self>) -> Div {
+    fn geo_study(
+        &self,
+        study: &GeoStudy,
+        single_cell: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let card = v_flex()
             .gap(px(look::GAP_6))
             .p(px(look::PANE_PAD_X))
@@ -652,7 +874,52 @@ impl AppWindow {
             })
             .when(!study.summary.is_empty(), |d| {
                 d.child(div().text_color(p.muted).child(excerpt(&study.summary)))
-            });
+            })
+            .when(
+                !matches!(study.availability, GeoAvailability::SuperSeries { .. }),
+                |card| {
+                    card.child(
+                        h_flex().child(
+                            Button::new("geo-switch-kind")
+                                .small()
+                                .label(if single_cell {
+                                    "Analyse as bulk"
+                                } else {
+                                    "Analyse as single-cell"
+                                })
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    let setup = &mut this.start.analysis;
+                                    setup.geo.kind_override = Some(if single_cell {
+                                        GeoKind::Bulk
+                                    } else {
+                                        GeoKind::SingleCell
+                                    });
+                                    setup.geo.abandon_authors();
+                                    setup.geo.clear_samples();
+                                    setup.geo.cancelled = false;
+                                    setup.problem = None;
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                },
+            );
+        if single_cell {
+            return card
+                .child(study_tenx_summary(study))
+                .when(study.tenx.is_empty(), |card| {
+                    card.children(study.whole_study_files.iter().map(|file| {
+                        look::settings_detail(
+                            format!("{} ({})", file.name, size_text(file.bytes)),
+                            p,
+                        )
+                    }))
+                    .child(
+                        "The guided single-cell analysis needs one 10x output per sample for now.",
+                    )
+                    .child(h_flex().child(geo_open_page(study)))
+                });
+        }
         match &study.availability {
             GeoAvailability::Ready { genome } => card.child(format!(
                 "Ready counts from GEO: {} {} ({genome}).",
@@ -706,6 +973,7 @@ impl AppWindow {
         geo.author_sample_files.clear();
         geo.abandon_authors();
         geo.clear_samples();
+        geo.kind_override = None;
         geo.looking_up = true;
         cx.notify();
         let lookup = daemon.call::<GeoStudy>(Call::GeoLookup {
@@ -738,7 +1006,7 @@ impl AppWindow {
         };
         let kept = geo.n_kept();
         let back = match geo.source {
-            SampleSource::Ready => Stage::GeoLookup,
+            SampleSource::Ready | SampleSource::Tenx(_) => Stage::GeoLookup,
             SampleSource::Authors(_) => Stage::GeoAuthorPreview,
         };
         let names = geo
@@ -754,7 +1022,10 @@ impl AppWindow {
                 geo.kept.len(),
                 study.accession
             )))
-            .child(self.geo_sample_table(&names, p, cx))
+            .child(self.geo_sample_table(study, &names, p, cx))
+            .when(geo.source.is_tenx(), |page| {
+                page.child(Self::geo_download_detail(geo, &geo.kept_download(), p))
+            })
             .child(self.geo_comparison_section(&names, p, cx))
             .when(study.biosample_unavailable, |page| {
                 page.child(look::settings_detail(
@@ -809,7 +1080,7 @@ impl AppWindow {
             .iter()
             .enumerate()
             .filter(|(_, label)| {
-                (combining || group.is_some())
+                (combining || (!geo.source.is_tenx() && group.is_some()))
                     && *label != GEO_TITLE_GROUP
                     && group != Some(label.as_str())
                     && geo_group_values_vary(geo.kept_samples(), label)
@@ -952,6 +1223,7 @@ impl AppWindow {
 
     fn geo_sample_table(
         &self,
+        study: &GeoStudy,
         names: &HashMap<&str, &str>,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -963,6 +1235,10 @@ impl AppWindow {
             // The preview can only shorten the raw label (or title).
             geo.widths[index.map_or(1, |index| index + 3)].max(look::row() * 2.)
         });
+        let download = match &geo.source {
+            SampleSource::Tenx(rows) => Some((geo.widths[3 + geo.labels.len()], rows)),
+            _ => None,
+        };
         let width = geo.widths.iter().sum::<f32>() + group_width.unwrap_or_default();
         let row = || {
             h_flex()
@@ -980,13 +1256,16 @@ impl AppWindow {
                     .zip(&geo.widths[..3])
                     .map(|(label, &width)| sample_cell(width).child(label)),
             )
+            .when_some(download, |row, (width, _)| {
+                row.child(sample_cell(width).child(DOWNLOAD_COLUMN))
+            })
             .when_some(group_width, |row, width| {
                 row.child(sample_cell(width).child("Group"))
             })
             .children(
                 geo.labels
                     .iter()
-                    .zip(&geo.widths[3..])
+                    .zip(&geo.widths[3..3 + geo.labels.len()])
                     .map(|(label, &width)| sample_cell(width).child(label.to_owned())),
             );
         let body = look::inner_scroll(
@@ -996,14 +1275,17 @@ impl AppWindow {
             &geo.sample_scroll,
         )
         .children(geo.sample_rows().enumerate().map(|(ix, sample)| {
+            let usable = geo.source.can_keep(ix);
             row()
                 .when(ix % 2 == 1, |row| row.bg(p.ink(look::ROW_HOVER / 2.)))
+                .when(!usable, |row| row.text_color(p.muted))
                 .child(
                     sample_cell(geo.widths[0]).child(
                         Checkbox::new(("geo-keep-sample", ix))
                             .small()
                             .accessibility_label(format!("Keep {}", sample.gsm))
-                            .checked(geo.kept[ix])
+                            .checked(usable && geo.kept[ix])
+                            .disabled(!usable)
                             .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                                 this.start.analysis.geo.keep_sample(ix, *checked);
                                 cx.notify();
@@ -1016,6 +1298,9 @@ impl AppWindow {
                         .text_color(p.muted)
                         .child(sample.gsm.clone()),
                 )
+                .when_some(download, |row, (width, rows)| {
+                    row.child(sample_cell(width).child(rows[ix].download_text(study).into_owned()))
+                })
                 .when_some(group_width, |row, width| {
                     let name = group
                         .filter(|_| geo.kept[ix])
@@ -1026,7 +1311,7 @@ impl AppWindow {
                 .children(
                     geo.labels
                         .iter()
-                        .zip(&geo.widths[3..])
+                        .zip(&geo.widths[3..3 + geo.labels.len()])
                         .map(|(label, &width)| {
                             sample_cell(width).children(sample.characteristics.get(label).cloned())
                         }),
@@ -1050,6 +1335,7 @@ impl AppWindow {
         self.geo_stage(Stage::GeoPlace, cx);
         let geo = &self.start.analysis.geo;
         if geo.parent.is_some() {
+            self.geo_read_disk(cx);
             return;
         }
         let host = geo.host.clone();
@@ -1103,12 +1389,37 @@ impl AppWindow {
         }
     }
 
+    fn geo_download_detail(geo: &GeoSetup, download: &DownloadSize, p: &Palette) -> Div {
+        let kept = geo.n_kept();
+        let samples = if kept == 1 { "sample" } else { "samples" };
+        let mut text = format!("Download: {} for {kept} {samples}.", download.text());
+        if geo.parent.is_some() {
+            let host = host_label(&geo.host);
+            if geo.disk_check.is_some() {
+                let _ = write!(text, " Checking free space on {host}…");
+            } else {
+                let free = geo
+                    .disk
+                    .as_ref()
+                    .map_or(Cow::Borrowed("unavailable"), |disk| {
+                        Cow::Owned(format_bytes(disk.available))
+                    });
+                let _ = write!(text, " Free on {host}: {free}.");
+            }
+        }
+        look::settings_detail(text, p)
+    }
+
     pub(super) fn geo_place_page(&self, p: &Palette, cx: &mut Context<Self>) -> Div {
         let geo = &self.start.analysis.geo;
         let creating = geo.job.is_some();
         let connected = self.machine_daemon(&geo.host).is_some();
         let blank = geo.name.read(cx).value().trim().is_empty();
         let authors = matches!(geo.source, SampleSource::Authors(_));
+        let download = geo.source.is_tenx().then(|| geo.kept_download());
+        let low_space = download
+            .as_ref()
+            .is_some_and(|download| geo.too_little_space(download));
         v_flex()
             .gap(px(look::GAP_8))
             .child(section("Name and place"))
@@ -1169,6 +1480,12 @@ impl AppWindow {
                             })),
                     ),
             )
+            .when_some(download.as_ref(), |page, download| {
+                page.child(Self::geo_download_detail(geo, download, p))
+            })
+            .when(low_space, |page| {
+                page.child(div().text_color(p.err).child(LOW_SPACE))
+            })
             .when_some(geo.job.as_ref(), |page, job| {
                 page.child(self.geo_progress(job, p, cx))
             })
@@ -1192,7 +1509,13 @@ impl AppWindow {
                                 .small()
                                 .primary()
                                 .label("Create")
-                                .disabled(!connected || blank || geo.parent.is_none())
+                                .disabled(
+                                    !connected
+                                        || blank
+                                        || geo.parent.is_none()
+                                        || geo.disk_check.is_some()
+                                        || low_space,
+                                )
                                 .on_click(cx.listener(|this, _, _, cx| this.geo_create(cx))),
                         ),
                 )
@@ -1248,13 +1571,43 @@ impl AppWindow {
         if setup.stage == Stage::GeoPlace && setup.geo.host == host && setup.geo.job.is_none() {
             setup.geo.parent = Some(path);
             setup.problem = None;
+            self.geo_read_disk(cx);
             cx.notify();
         }
     }
 
+    fn geo_read_disk(&mut self, cx: &mut Context<Self>) {
+        let geo = &mut self.start.analysis.geo;
+        geo.disk = None;
+        geo.disk_check = None;
+        if !geo.source.is_tenx() {
+            return;
+        }
+        let geo = &self.start.analysis.geo;
+        let (Some(daemon), Some(parent)) = (self.machine_daemon(&geo.host), geo.parent.clone())
+        else {
+            return;
+        };
+        let stats = daemon.call::<SystemStats>(Call::SystemStats { path: Some(parent) });
+        self.start.analysis.geo.disk_check = Some(cx.spawn(async move |this, cx| {
+            let disk = stats.await.ok().and_then(|stats| stats.disk);
+            this.update(cx, |this, cx| {
+                let geo = &mut this.start.analysis.geo;
+                geo.disk = disk;
+                geo.disk_check = None;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn geo_create(&mut self, cx: &mut Context<Self>) {
         let geo = &self.start.analysis.geo;
-        if self.start.analysis.stage != Stage::GeoPlace || geo.job.is_some() {
+        if self.start.analysis.stage != Stage::GeoPlace
+            || geo.job.is_some()
+            || geo.disk_check.is_some()
+            || (geo.source.is_tenx() && geo.too_little_space(&geo.kept_download()))
+        {
             return;
         }
         let (Some(daemon), Some(study), Some(parent)) =
@@ -1272,6 +1625,7 @@ impl AppWindow {
         }
         let (source, preview_token) = match geo.source {
             SampleSource::Ready => (GeoCountSource::Ready, None),
+            SampleSource::Tenx(_) => (GeoCountSource::Tenx, None),
             SampleSource::Authors(_) => {
                 let Some(preview) = &geo.author_preview else {
                     return;
@@ -1290,13 +1644,11 @@ impl AppWindow {
             name,
             samples,
             group: geo.group.clone(),
-            // Extra factors only go with a compared label, as on the page.
-            also_use: geo
-                .labels
-                .iter()
-                .filter(|label| geo.group.is_some() && geo.also_use.contains(*label))
-                .cloned()
-                .collect(),
+            also_use: geo.source.additional_factors(
+                &geo.labels,
+                geo.group.as_deref(),
+                &geo.also_use,
+            ),
             combine: geo.combined_labels().cloned().collect(),
             task: id.clone(),
             source,
@@ -1391,13 +1743,32 @@ impl AppWindow {
             Some(GeoStage::Matrix) => "Downloading sample information",
             Some(GeoStage::Annotation) => "Downloading gene annotation",
             Some(GeoStage::Reading) => "Reading the authors' counts",
+            Some(GeoStage::Files) => "Downloading file",
             Some(GeoStage::Creating) => "Creating the analysis",
         };
+        let stage = match job.progress {
+            Some(GeoProgress {
+                stage: GeoStage::Files,
+                file: Some([file, count]),
+                ..
+            }) => format!("{stage} {file} of {count}…"),
+            _ => format!("{stage}…"),
+        };
         let row = h_flex().flex_wrap().gap(px(look::GAP_8));
-        row.child(div().text_color(p.muted).child(format!("{stage}…")))
+        row.child(div().text_color(p.muted).child(stage))
             .when_some(job.progress.as_ref(), |row, progress| {
                 if let Some(total) = progress.total.filter(|&total| total > 0) {
                     let share = (progress.done as f32 / total as f32).clamp(0., 1.);
+                    let percent = share * 100.;
+                    let detail = if progress.stage == GeoStage::Files {
+                        format!(
+                            "{} of {} ({percent:.0}%)",
+                            format_bytes(progress.done),
+                            format_bytes(total)
+                        )
+                    } else {
+                        format!("{percent:.0}%")
+                    };
                     row.child(
                         div()
                             .w(px(look::row() * 5.))
@@ -1413,7 +1784,7 @@ impl AppWindow {
                                     .bg(p.accent),
                             ),
                     )
-                    .child(look::settings_detail(format!("{:.0}%", share * 100.), p))
+                    .child(look::settings_detail(detail, p))
                 } else if progress.done > 0 {
                     row.child(look::settings_detail(format_bytes(progress.done), p))
                 } else {
@@ -1471,5 +1842,133 @@ impl AppWindow {
             .ok();
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use sandhill_proto::{
+        GeoAuthorFile, GeoAvailability, GeoKind, GeoSample, GeoSkipped, GeoStudy, GeoTenx,
+    };
+
+    use super::{DownloadSize, SampleSource, leaves_too_little_space, study_tenx_summary};
+
+    fn sample(gsm: &str) -> GeoSample {
+        GeoSample {
+            gsm: gsm.into(),
+            title: gsm.into(),
+            characteristics: Default::default(),
+        }
+    }
+
+    fn study() -> GeoStudy {
+        GeoStudy {
+            accession: "GSE1".into(),
+            url: String::new(),
+            title: String::new(),
+            organism: String::new(),
+            summary: String::new(),
+            samples: vec![sample("GSM1")],
+            labels: Vec::new(),
+            suggested_group: None,
+            biosample_unavailable: false,
+            availability: GeoAvailability::Ready {
+                genome: "human".into(),
+            },
+            author_files: Vec::new(),
+            author_samples: vec![sample("GSM1"), sample("GSM2"), sample("GSM3")],
+            kind: GeoKind::SingleCell,
+            tenx: vec![
+                GeoTenx {
+                    gsm: "GSM1".into(),
+                    files: Vec::new(),
+                    bytes: Some(1_288_490_189),
+                },
+                GeoTenx {
+                    gsm: "GSM3".into(),
+                    files: Vec::new(),
+                    bytes: Some(1_288_490_189),
+                },
+            ],
+            tenx_skipped: vec![GeoSkipped {
+                gsm: "GSM2".into(),
+                reason: "Only a raw matrix.".into(),
+            }],
+            whole_study_files: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn tenx_summary_sums_known_sizes_and_names_unknown_totals() {
+        let mut study = study();
+        assert_eq!(
+            study_tenx_summary(&study),
+            "Single-cell RNA-seq: 2 samples with 10x files (2.4 GB)"
+        );
+        study.tenx[1].bytes = None;
+        study.tenx[1].files.push(GeoAuthorFile {
+            name: "barcodes.tsv.gz".into(),
+            url: String::new(),
+            bytes: Some(1_024),
+            gsm: None,
+        });
+        assert_eq!(
+            study_tenx_summary(&study),
+            "Single-cell RNA-seq: 2 samples with 10x files (size not listed)"
+        );
+        assert_eq!(DownloadSize::from_samples(&study.tenx).known, 1_288_491_213);
+    }
+
+    #[test]
+    fn disk_reserve_accepts_exactly_ten_percent_but_not_less() {
+        assert!(!leaves_too_little_space(20, 30, 100));
+        assert!(leaves_too_little_space(21, 30, 100));
+        assert!(leaves_too_little_space(31, 30, 100));
+        assert!(!leaves_too_little_space(20, 31, 101));
+        assert!(leaves_too_little_space(20, 30, 101));
+    }
+
+    #[test]
+    fn tenx_request_keeps_only_selected_samples_with_usable_files() {
+        let study = study();
+        let source = SampleSource::tenx(&study);
+        assert_eq!(
+            source
+                .samples(&study)
+                .map(|sample| sample.gsm.as_str())
+                .collect::<Vec<_>>(),
+            ["GSM1", "GSM2", "GSM3"]
+        );
+        assert!(!source.can_keep(1));
+        let SampleSource::Tenx(rows) = &source else {
+            panic!("expected 10x rows");
+        };
+        assert_eq!(rows[1].download_text(&study), "Only a raw matrix.");
+        assert_eq!(
+            source
+                .kept_samples(&study, &[false, true, true])
+                .map(|sample| sample.gsm.as_str())
+                .collect::<Vec<_>>(),
+            ["GSM3"]
+        );
+    }
+
+    #[test]
+    fn tenx_request_sends_no_additional_factors() {
+        let study = study();
+        let source = SampleSource::tenx(&study);
+        let labels = ["sex".to_owned()];
+        let also_use = HashSet::from(labels.clone());
+        assert!(
+            source
+                .additional_factors(&labels, Some("condition"), &also_use)
+                .is_empty()
+        );
+        assert_eq!(
+            SampleSource::Ready.additional_factors(&labels, Some("condition"), &also_use),
+            labels
+        );
     }
 }

@@ -1,0 +1,5 @@
+^SERIES = GSE999880
+!Series_title = PBMC single-cell counts
+!Series_platform_id = GPL1
+!Series_sample_taxid = 9606
+!Series_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE999nnn/GSE999880/suppl/GSE999880_RAW.tar

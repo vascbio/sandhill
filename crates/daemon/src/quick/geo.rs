@@ -1,7 +1,8 @@
-//! Start a bulk analysis with GEO-generated or author-supplied counts.
+//! Start a guided analysis with GEO bulk counts or per-sample 10x matrices.
 
 mod counts;
 mod supplementary;
+mod tenx;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{self, File};
@@ -15,8 +16,8 @@ use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
 use sandhill_proto::{
     CANCELLED_ERROR, GEO_DESCRIPTION, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP,
     GeoAuthorChoice, GeoAuthorColumn, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
-    GeoAvailability, GeoCountSource, GeoMatchMethod, GeoProgress, GeoSample, GeoStage, GeoStudy,
-    GuidedAuthorCounts, GuidedAuthorFile, GuidedAuthorMatch, GuidedDownload, GuidedInput,
+    GeoAvailability, GeoCountSource, GeoKind, GeoMatchMethod, GeoProgress, GeoSample, GeoStage,
+    GeoStudy, GuidedAuthorCounts, GuidedAuthorFile, GuidedAuthorMatch, GuidedDownload, GuidedInput,
     GuidedInputRole, GuidedKind, Known, QuickCard, QuickFactor, geo_group_names,
     geo_group_values_vary, geo_groups, hex,
 };
@@ -77,6 +78,7 @@ impl Task {
                 stage: GeoStage::LookingUp,
                 done: 0,
                 total: None,
+                file: None,
             },
         }));
         jobs.running.insert(id.clone(), state.clone());
@@ -91,10 +93,15 @@ impl Task {
     }
 
     fn stage(&self, stage: GeoStage, total: Option<u64>) {
+        self.transfer(stage, total, None);
+    }
+
+    fn transfer(&self, stage: GeoStage, total: Option<u64>, file: Option<[u32; 2]>) {
         self.state.lock().unwrap().progress = GeoProgress {
             stage,
             done: 0,
             total,
+            file,
         };
     }
 
@@ -400,6 +407,10 @@ fn soft_series<'a>(soft: &'a str, accession: &str) -> Result<(GeoStudy, Vec<&'a 
             availability,
             author_files: Vec::new(),
             author_samples: Vec::new(),
+            kind: GeoKind::Bulk,
+            tenx: Vec::new(),
+            tenx_skipped: Vec::new(),
+            whole_study_files: Vec::new(),
         },
         platforms,
     ))
@@ -562,7 +573,8 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<Matri
                     | "!Sample_description"
                     | "!Sample_relation"
             ) || field.starts_with("!Sample_characteristics_ch")
-                || field.starts_with("!Sample_supplementary_file"))
+                || field.starts_with("!Sample_supplementary_file")
+                || field.starts_with("!Sample_library_source"))
         {
             fields.push((field.to_owned(), cells.to_owned()));
         }
@@ -616,6 +628,20 @@ fn series_matrix(mut reader: impl BufRead, study: &mut GeoStudy) -> Result<Matri
         });
     }
     let mut meta = MatrixMeta::default();
+    if fields.iter().any(|(field, cells)| {
+        field.starts_with("!Sample_library_source")
+            && cells
+                .split('\t')
+                .take(study.samples.len() - start)
+                .any(|cell| {
+                    unquote(cell)
+                        .to_ascii_lowercase()
+                        .replace('-', " ")
+                        .contains("single cell")
+                })
+    }) {
+        study.kind = GeoKind::SingleCell;
+    }
     for (field, cells) in &fields {
         let label = match field.as_str() {
             "!Sample_relation" => None, // A BioSample link rather than a label.
@@ -838,20 +864,25 @@ fn counts_header(reader: &mut impl BufRead) -> Result<Vec<String>> {
         .collect()
 }
 
-pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
-    let id = accession(query)?;
-    let geo = Geo::new();
+fn listed_study(
+    geo: &Geo,
+    id: &str,
+    task: Option<&Task>,
+) -> Result<(GeoStudy, Option<Ready>, MatrixMeta)> {
     let Description {
         mut study,
         matrices,
         ready,
         supplementary_listing,
-    } = geo.describe(&id)?;
+    } = geo.describe(id)?;
     let mut meta = MatrixMeta::default();
     for (url, _) in matrices {
+        if let Some(task) = task {
+            task.check()?;
+        }
         let response = match get_retrying(&geo.metadata, &url) {
             Err(err)
-                if ready.is_none()
+                if (ready.is_none() || task.is_some())
                     && matches!(
                         err.downcast_ref::<ureq::Error>(),
                         Some(ureq::Error::StatusCode(404))
@@ -865,9 +896,29 @@ pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
         meta.extend(series_matrix(reader, &mut study).context(UNREACHABLE)?);
     }
     if let Some((soft, page)) = supplementary_listing {
-        study.author_files = supplementary::discover(&geo, &id, &soft, &page, &meta.supplementary);
+        let files = supplementary::discover(
+            geo,
+            id,
+            &soft,
+            &page,
+            &meta.supplementary,
+            &study.samples,
+            task,
+        );
+        study.author_files = files.authors;
+        tenx::describe(&mut study, files.tenx, files.whole_study);
     }
-    if !study.author_files.is_empty() {
+    Ok((study, ready, meta))
+}
+
+pub(crate) fn lookup(query: &str) -> Result<GeoStudy> {
+    let id = accession(query)?;
+    let geo = Geo::new();
+    let (mut study, ready, meta) = listed_study(&geo, &id, None)?;
+    if !study.author_files.is_empty()
+        || (ready.is_some() && study.kind == GeoKind::SingleCell)
+        || (ready.is_some() && !study.tenx.is_empty())
+    {
         study.author_samples = study.samples.clone();
     }
     if let Some(ready) = ready {
@@ -967,10 +1018,11 @@ impl<'a> Download<'a> {
         url: &str,
         file: &str,
         stage: GeoStage,
+        index: Option<[u32; 2]>,
         task: &'a Task,
         write: impl Fn(Self) -> Result<T>,
     ) -> Result<T> {
-        let attempt = || Self::open(geo, url, stage, task).and_then(&write);
+        let attempt = || Self::open(geo, url, stage, index, task).and_then(&write);
         let result = match attempt() {
             Err(err)
                 if connection_reset(&err)
@@ -999,9 +1051,15 @@ impl<'a> Download<'a> {
         })
     }
 
-    fn open(geo: &Geo, url: &str, stage: GeoStage, task: &'a Task) -> Result<Self> {
+    fn open(
+        geo: &Geo,
+        url: &str,
+        stage: GeoStage,
+        index: Option<[u32; 2]>,
+        task: &'a Task,
+    ) -> Result<Self> {
         task.check()?;
-        task.stage(stage, None);
+        task.transfer(stage, None, index);
         let request = geo.download.get(url);
         let response = if url.starts_with(&geo.ftp) && url.contains("/suppl/") {
             request.config().max_redirects(0).build().call()?
@@ -1015,7 +1073,7 @@ impl<'a> Download<'a> {
             .headers()
             .get("content-length")
             .and_then(|n| n.to_str().ok()?.parse().ok());
-        task.stage(stage, total);
+        task.transfer(stage, total, index);
         Ok(Self {
             reader: response.into_body().into_reader(),
             task,
@@ -1309,7 +1367,7 @@ fn keep_gzip(
 ) -> Result<String> {
     let path = dir.join(file);
     let part = path.with_extension("gz.part");
-    let sha = Download::retry(geo, url, file, stage, task, |download| {
+    let sha = Download::retry(geo, url, file, stage, None, task, |download| {
         let mut reader = BufReader::with_capacity(BUFFER, download);
         let mut magic = [0; 2];
         reader.read_exact(&mut magic)?;
@@ -1419,11 +1477,16 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
     );
     let factors = Factors {
         compare: group.as_deref().filter(|_| combine.is_empty()),
-        also_use: &also_use,
+        also_use: if source == GeoCountSource::Tenx {
+            &[]
+        } else {
+            &also_use
+        },
         combine: &combine,
     };
     let made = match &source {
         GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, factors, task),
+        GeoCountSource::Tenx => tenx::create(&id, &parent, &name, &keep, factors, task),
         GeoCountSource::Authors { preview, matches } => {
             let prepared = JOBS
                 .lock()
@@ -1498,13 +1561,21 @@ pub(crate) fn preview_authors(
         !study.samples.is_empty(),
         "GEO didn't publish sample information for {id}. Sandhill can't match the counts."
     );
-    let files = supplementary::discover(&geo, &id, &soft, &page, &meta.supplementary);
+    let files = supplementary::discover(
+        &geo,
+        &id,
+        &soft,
+        &page,
+        &meta.supplementary,
+        &[],
+        Some(task),
+    );
     task.check()?;
     let supplementary::ReadSet {
         name,
         table,
         downloads,
-    } = supplementary::read(&geo, &files, choice, task)?;
+    } = supplementary::read(&geo, &files.authors, choice, task)?;
     task.stage(GeoStage::Reading, None);
     let preview = table.preview(name, &study.samples);
     let rounded_from = match &preview.verdict {
@@ -1749,6 +1820,7 @@ fn create_ready(
             &ready.counts,
             counts_file,
             GeoStage::Counts,
+            None,
             task,
             |mut download| {
                 let mut output = GzEncoder::new(

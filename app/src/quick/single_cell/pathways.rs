@@ -3,8 +3,8 @@
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::{App, Context, Entity, Window};
 use sandhill_proto::{
-    GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs,
-    QuickRequest, ScEnrichMethod, ScPathwaysSettings,
+    GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickComparison,
+    QuickCutoffs, QuickRequest, ScEnrichMethod, ScPathwaysSettings,
 };
 use serde::Deserialize;
 
@@ -110,11 +110,14 @@ pub(crate) struct Source<'a> {
     cutoffs: QuickCutoffs,
 }
 
-pub(crate) fn source(analysis: &GuidedAnalysis) -> Result<Source<'_>, &'static str> {
+pub(crate) fn source<'a>(
+    analysis: &'a GuidedAnalysis,
+    card: &'a QuickCard,
+) -> Result<Source<'a>, &'static str> {
     let compare = step(analysis, GuidedStepId::Compare)
         .filter(|s| finished(s.status))
         .ok_or("Compare conditions first.")?;
-    let organism = step(analysis, GuidedStepId::Samples).and_then(|s| s.facts["organism"].as_str())
+    let organism = super::sc_organism(step(analysis, GuidedStepId::Samples), card)
         .filter(|&o| matches!(o, "human" | "mouse"))
         .ok_or("Pathways need human or mouse genes for now. The organism could not be told from the gene names in Your samples.")?;
     let mut comparisons = compare.facts["cell_types"]
@@ -227,7 +230,7 @@ impl Workbench {
         let Some(settings) = q.sc.pathways.as_ref().and_then(|form| form.value(cx)) else {
             return;
         };
-        let source = match source(a) {
+        let source = match source(a, &q.card) {
             Ok(source) => source,
             Err(reason) => return self.guided_fail(reason, cx),
         };
@@ -247,8 +250,8 @@ impl Workbench {
 mod tests {
     use super::{RERUN_COMPARE, outdate_choices, source};
     use sandhill_proto::{
-        GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId, QuickCutoffs,
-        QuickRequest, ScCompareSettings, ScEnrichMethod, ScPathwaysSettings,
+        GuidedAnalysis, GuidedKind, GuidedStatus, GuidedStep, GuidedStepId, Known, QuickCard,
+        QuickCutoffs, QuickRequest, ScCompareSettings, ScEnrichMethod, ScPathwaysSettings,
     };
     use serde_json::json;
 
@@ -297,7 +300,9 @@ mod tests {
         };
         let a = record("mouse");
         assert_eq!(
-            source(&a).unwrap().request(settings.clone()),
+            source(&a, &QuickCard::default())
+                .unwrap()
+                .request(settings.clone()),
             QuickRequest::ScPathways {
                 input: "results/sc_compared.rds".into(),
                 organism: "mouse".into(),
@@ -313,11 +318,22 @@ mod tests {
 
     #[test]
     fn unsupported_organisms_and_old_compare_outputs_cannot_run() {
+        let card = QuickCard::default();
         let a = record("zebrafish");
-        assert!(source(&a).err().unwrap().contains("human or mouse"));
+        assert!(source(&a, &card).err().unwrap().contains("human or mouse"));
         let mut a = record("human");
         a.steps[5].outputs.clear();
-        assert_eq!(source(&a).err(), Some(RERUN_COMPARE));
+        assert_eq!(source(&a, &card).err(), Some(RERUN_COMPARE));
+    }
+
+    #[test]
+    fn a_recorded_organism_stands_in_when_gene_names_dont_tell() {
+        let mut a = record("human");
+        a.steps[0].facts = json!({});
+        let mut card = QuickCard::default();
+        assert!(source(&a, &card).is_err());
+        card.organism = Some(Known::told("human".to_owned()));
+        assert_eq!(source(&a, &card).unwrap().organism, "human");
     }
 
     #[test]

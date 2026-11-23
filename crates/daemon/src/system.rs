@@ -136,7 +136,7 @@ fn cores() -> u32 {
 
 // The statvfs fields are u64 on Linux but u32 on macOS.
 #[allow(clippy::unnecessary_cast)]
-fn disk(path: &Path) -> Option<DiskStats> {
+pub(crate) fn disk(path: &Path) -> Option<DiskStats> {
     use std::os::unix::ffi::OsStrExt;
     let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut fs = std::mem::MaybeUninit::<libc::statvfs>::uninit();

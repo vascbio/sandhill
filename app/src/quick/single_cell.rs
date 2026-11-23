@@ -6,8 +6,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
-    GuidedStep, GuidedStepId, QuickFactor, QuickRequest, QuickResult, ScClusterName,
-    ScClusterSettings, ScCutoffs, ScSample,
+    GuidedStep, GuidedStepId, Known, QuickCard, QuickFactor, QuickRequest, QuickResult,
+    ScClusterName, ScClusterSettings, ScCutoffs, ScSample,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -171,15 +171,40 @@ pub(crate) fn quality_samples(step: &GuidedStep) -> Vec<QualitySample> {
     facts_list(&step.facts["samples"])
 }
 
-pub(crate) fn organism(step: &GuidedStep, read: &[ReadSample]) -> &'static str {
+/// The organism the single-cell steps use: the one the gene names show,
+/// else the one recorded for the analysis (a GEO study's, or the user's).
+pub(crate) fn sc_organism<'a>(
+    step: Option<&'a GuidedStep>,
+    card: &'a QuickCard,
+) -> Option<&'a str> {
+    step.and_then(|s| s.facts["organism"].as_str()).or_else(|| {
+        card.organism
+            .as_ref()
+            .and_then(Known::usable)
+            .map(String::as_str)
+    })
+}
+
+pub(crate) fn organism(step: &GuidedStep, read: &[ReadSample], card: &QuickCard) -> String {
     match step.facts["organism"].as_str() {
-        Some("human") => "Human, from MT- gene names",
-        Some("mouse") => "Mouse, from mt- gene names",
-        _ if read.iter().any(|sample| sample.mito_genes > 0) => {
-            "Not known: both MT- and mt- gene names were found"
-        }
-        _ => "Not known: no gene names start with MT- or mt-",
+        Some("human") => "Human, from MT- gene names".into(),
+        Some("mouse") => "Mouse, from mt- gene names".into(),
+        _ => match sc_organism(None, card) {
+            Some(recorded) => format!("{}, as recorded for this analysis", capitalized(recorded)),
+            None if read.iter().any(|sample| sample.mito_genes > 0) => {
+                "Not known: both MT- and mt- gene names were found".into()
+            }
+            None => "Not known: no gene names start with MT- or mt-".into(),
+        },
     }
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 fn sample_checks(read: &[ReadSample], samples: &[ScSample]) -> Vec<GuidedCheck> {

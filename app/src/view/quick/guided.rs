@@ -662,7 +662,7 @@ impl Workbench {
         if matches!(id, GuidedStepId::Clusters | GuidedStepId::Names) && !finished(step.status)
             || id == GuidedStepId::Pathways
                 && single_cell
-                && sc::pathways::source(q.analysis.as_ref()?).is_err()
+                && sc::pathways::source(q.analysis.as_ref()?, &q.card).is_err()
         {
             return None;
         }

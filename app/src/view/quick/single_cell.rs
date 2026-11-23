@@ -237,7 +237,7 @@ impl Workbench {
             div()
                 .flex_none()
                 .text_color(p.muted)
-                .child(sc::organism(step, &read)),
+                .child(sc::organism(step, &read, &q.card)),
         )
     }
 

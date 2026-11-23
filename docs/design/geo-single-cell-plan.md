@@ -1,6 +1,9 @@
 # Single-cell studies from GEO
 
-Juanjose, 2026-11-23. Status: waiting for Juanjose.
+Juanjose, 2026-11-23. Status: approved by Juanjose (2026-11-23) with every
+recommended answer: per-sample 10x files first, single-cell or bulk
+decided from GEO's label and the files with a switch, refused only below
+10% free space.
 
 ## Why
 

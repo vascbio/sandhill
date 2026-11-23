@@ -1,0 +1,6 @@
+!Series_geo_accession	"GSE999882"
+!Sample_geo_accession	"GSM9998821"	"GSM9998822"
+!Sample_title	"Donor 1"	"Donor 2"
+!Sample_library_source	"transcriptomic"	"transcriptomic"
+!Sample_organism_ch1	"Homo sapiens"	"Homo sapiens"
+!series_matrix_table_begin

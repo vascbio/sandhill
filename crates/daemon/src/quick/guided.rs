@@ -620,6 +620,30 @@ fn author_counts_method(download: &GuidedDownload, authors: &GuidedAuthorCounts)
     text
 }
 
+fn geo_tenx_method(analysis: &GuidedAnalysis) -> Option<String> {
+    let mut files = analysis
+        .inputs
+        .iter()
+        .filter(|input| input.role == GuidedInputRole::CellRanger)
+        .filter_map(|input| input.downloaded.as_ref().map(|source| (input, source)));
+    let first = files.next()?;
+    let mut text = format!(
+        "Filtered 10x files were downloaded from NCBI GEO ({}) on {}.\n\n",
+        first.1.accession, first.1.date
+    );
+    for (input, source) in std::iter::once(first).chain(files) {
+        writeln!(
+            text,
+            "- `{}`: {} (download SHA-256 `{}`).",
+            input.file,
+            heading(&input.source),
+            source.sha256,
+        )
+        .expect("writing to a string cannot fail");
+    }
+    Some(text)
+}
+
 /// The report, in Quarto markdown: a section for each step done, with its
 /// figures drawn again by the templates when it is rendered.
 pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
@@ -631,6 +655,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
     let inputs: Vec<String> = analysis
         .inputs
         .iter()
+        .filter(|input| input.role != GuidedInputRole::CellRanger || input.sample.is_some())
         .map(|input| {
             let role = match input.role {
                 GuidedInputRole::Counts => "the count table",
@@ -747,7 +772,7 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             "Raw counts were downloaded from NCBI GEO ({}, NCBI-generated RNA-seq counts, {}) on {}.",
             source.accession, source.genome, source.date
         )
-    });
+    }).or_else(|| geo_tenx_method(analysis));
     let geo_symbols = geo_download.and_then(|source| {
         if let Some(package) = &analysis.geo_symbol_package {
             let ids = if source.authors.is_some() {

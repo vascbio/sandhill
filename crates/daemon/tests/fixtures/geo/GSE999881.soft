@@ -1,0 +1,4 @@
+^SERIES = GSE999881
+!Series_title = Whole study PBMC
+!Series_platform_id = GPL1
+!Series_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE999nnn/GSE999881/suppl/GSE999881_cells.h5ad
