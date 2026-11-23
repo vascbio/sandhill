@@ -819,15 +819,20 @@ mod tests {
             cx.update_window(handle, |_, window, cx| {
                 guided.update(cx, |guided, cx| {
                     guided.panes_saved = None;
-                    assert!(!guided.commands().iter().any(|cmd| cmd.cmd == Cmd::CloseTab));
+                    assert!(
+                        !guided
+                            .commands()
+                            .iter()
+                            .any(|cmd| { cmd.cmd == Cmd::CloseTab || cmd.label == "Close Guide" })
+                    );
                     guided.run_command(Cmd::CloseTab, window, cx);
-                    assert!(guided.guide_active() && !guided.panes().guide_closed);
+                    assert!(guided.guide_active() && !guided.panes().guide_hidden_by_user);
                     guided.run_command(Cmd::ToggleFiles, window, cx);
                     assert!(guided.show_files);
                     guided.select_editor_tab(EditorTab::Explorer);
                     assert!(guided.explorer_shown && !guided.guide_active());
                     assert!(guided.guide_tab_visible());
-                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    guided.toggle_guide_from_menu(cx);
                     assert!(!guided.guide_tab_visible());
                     assert!(
                         guided.explorer_shown,
@@ -836,7 +841,7 @@ mod tests {
 
                     guided.show_middle = false;
                     guided.middle_vertical = Vertical::Bottom;
-                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    guided.toggle_guide_from_menu(cx);
                     assert!(guided.guide_active() && guided.show_middle);
                     assert_eq!(guided.middle_vertical, Vertical::Split);
                     assert!(!guided.explorer_shown);
@@ -847,9 +852,9 @@ mod tests {
                     guided.use_guided_layout(true, cx);
                     assert!(guided.guide_active());
                     assert!(!guided.show_files);
-                    guided.run_command(Cmd::ToggleGuide, window, cx);
+                    guided.toggle_guide_from_menu(cx);
                     assert!(!guided.guide_active() && !guided.guide_tab_visible());
-                    assert!(guided.panes().guide_closed);
+                    assert!(guided.panes().guide_hidden_by_user);
                 })
             })
             .unwrap();
@@ -857,8 +862,9 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn a_guide_found_after_the_first_layout_uses_the_guided_defaults(cx: &mut TestAppContext) {
+    fn a_guide_found_after_the_first_layout_stays_visible_on_reopen(cx: &mut TestAppContext) {
         use crate::quick::GuideRecord;
+        use crate::shell::command_palette::Cmd;
         use crate::shell::pane_sizes::Vertical;
         use crate::workbench::{BottomTab, TopTab};
         use sandhill_proto::GUIDED_RECORD;
@@ -872,7 +878,13 @@ mod tests {
             .iter()
             .map(|folder| Place {
                 host: sandhill_link::LOCAL.into(),
-                path: folder.path().to_str().unwrap().to_owned(),
+                path: folder
+                    .path()
+                    .canonicalize()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_owned(),
             })
             .collect();
         let shell = open_main(
@@ -916,6 +928,32 @@ mod tests {
                     wb.open_panes(sandhill_link::LOCAL, &path, GuideRecord::on_disk(&path));
                     assert!(!wb.guided && wb.show_files && wb.guide_active());
                 });
+            });
+            let id = wb.entity_id();
+            let handle = cx.read(|cx| wb.read(cx).window_handle);
+            cx.update(|cx| {
+                cx.update_window(handle, |_, window, cx| {
+                    wb.update(cx, |wb, cx| {
+                        wb.run_command(Cmd::CloseTab, window, cx);
+                        assert!(wb.guide_active() && !wb.panes().guide_hidden_by_user);
+                    });
+                    shell.update(cx, |shell, cx| shell.ask_close_tab(id, window, cx));
+                })
+                .unwrap();
+            });
+            cx.run_until_parked();
+            cx.update(|cx| {
+                cx.update_window(handle, |_, window, cx| {
+                    shell.update(cx, |shell, cx| {
+                        assert!(!shell.tabs.iter().any(|tab| tab.workbench.entity_id() == id));
+                        shell.open_place(sandhill_link::LOCAL.into(), path.clone(), window, cx);
+                        let reopened = shell.tabs.iter().find(|tab| tab.wanted == path).unwrap();
+                        let wb = reopened.workbench.read(cx);
+                        assert!(wb.guided && wb.guide_active() && !wb.show_files);
+                        assert!(!wb.panes().guide_hidden_by_user);
+                    });
+                })
+                .unwrap();
             });
         }
     }

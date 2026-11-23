@@ -491,8 +491,8 @@ pub struct Workbench {
     pub(crate) agents: Option<Entity<Agents>>,
     /// The project is in the guided layout (`shell::guided_layout`).
     pub(crate) guided: bool,
-    /// The Guide tab was closed in this guided project.
-    pub(crate) guide_closed: bool,
+    /// The user chose Close Guide from the project menu.
+    pub(crate) guide_hidden_by_user: bool,
     /// The Guide is selected in the editor, not just open in the capsule.
     pub(crate) guide_selected: bool,
     guide_figures: guide_figures::Cache,
@@ -772,7 +772,7 @@ impl Workbench {
             show_agents: true,
             agents: None,
             guided: false,
-            guide_closed: false,
+            guide_hidden_by_user: false,
             guide_selected: false,
             guide_figures: Default::default(),
             agents_follow_ready: false,

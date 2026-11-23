@@ -276,15 +276,15 @@ impl Workbench {
             rows.push(menu_item(
                 "mm-guide",
                 None,
-                if self.guide_closed {
-                    "Show Guide"
-                } else {
+                if self.guide_tab_visible() {
                     "Close Guide"
+                } else {
+                    "Show Guide"
                 },
                 "",
                 &p,
                 cx,
-                |this, w, cx| this.run_command(Cmd::ToggleGuide, w, cx),
+                |this, _, cx| this.toggle_guide_from_menu(cx),
             ));
         }
         rows.push(separator(&p));

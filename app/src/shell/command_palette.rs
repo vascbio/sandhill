@@ -37,10 +37,9 @@ pub(crate) enum Cmd {
     ToggleAgents,
     ToggleRight,
     FocusEditor,
-    /// A guided project's layouts and its Guide tab.
+    /// A guided project's layouts.
     GuidedLayout,
     FullLayout,
-    ToggleGuide,
     OpenTerminal,
     ShowJobs,
     RefreshFiles,
@@ -212,15 +211,6 @@ impl Workbench {
             } else {
                 c("Guided layout", "", Cmd::GuidedLayout)
             });
-            list.push(c(
-                if self.guide_closed {
-                    "Show Guide"
-                } else {
-                    "Close Guide"
-                },
-                "",
-                Cmd::ToggleGuide,
-            ));
         }
         if self.project.is_some() {
             list.push(c("Project settings…", "", Cmd::ProjectSettings));
@@ -309,7 +299,6 @@ impl Workbench {
             Cmd::FocusEditor => self.toggle_focus_editor(cx),
             Cmd::GuidedLayout => self.use_guided_layout(true, cx),
             Cmd::FullLayout => self.use_guided_layout(false, cx),
-            Cmd::ToggleGuide => self.set_guide_closed(!self.guide_closed, cx),
             Cmd::OpenTerminal => self.show_tab(ConsoleTab::Terminal, window, cx),
             Cmd::ShowJobs => self.show_tab(ConsoleTab::Jobs, window, cx),
             Cmd::RefreshFiles => self.refresh_files(cx),

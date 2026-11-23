@@ -16,7 +16,9 @@ use crate::workbench::{BottomTab, ConsoleTab, EditorTab, TopTab, Workbench};
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct Panes {
     pub guided: bool,
-    pub guide_closed: bool,
+    /// Legacy `guideClosed` could come from Close Tab or the Guide's ×, so
+    /// it is not read into this menu-only preference.
+    pub guide_hidden_by_user: bool,
     pub files: bool,
     pub agents: bool,
     pub console: bool,
@@ -36,7 +38,7 @@ impl Default for Panes {
     fn default() -> Self {
         Self {
             guided: false,
-            guide_closed: false,
+            guide_hidden_by_user: false,
             files: true,
             agents: true,
             console: true,
@@ -98,7 +100,7 @@ impl Workbench {
     pub(crate) fn panes(&self) -> Panes {
         Panes {
             guided: self.guided,
-            guide_closed: self.guide_closed,
+            guide_hidden_by_user: self.guide_hidden_by_user,
             files: self.show_files,
             agents: self.show_agents,
             console: self.show_console,
@@ -116,7 +118,7 @@ impl Workbench {
 
     fn set_panes(&mut self, panes: Panes) {
         self.guided = panes.guided;
-        self.guide_closed = panes.guide_closed;
+        self.guide_hidden_by_user = panes.guide_hidden_by_user;
         self.show_files = panes.files;
         self.show_agents = panes.agents;
         self.show_console = panes.console;
@@ -184,7 +186,7 @@ impl Workbench {
 
     /// The Guide tab shows: a guided project whose Guide isn't closed.
     pub(crate) fn guide_tab_visible(&self) -> bool {
-        self.quick.is_some() && !self.guide_closed
+        self.quick.is_some() && !self.guide_hidden_by_user
     }
 
     /// The Guide fills the editor if selected or if no other body is active.
@@ -218,13 +220,13 @@ impl Workbench {
 
     /// Close Guide and Show Guide in the ☰ menu: the tab goes or comes back;
     /// nothing in the folder changes.
-    pub(crate) fn set_guide_closed(&mut self, closed: bool, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_guide_from_menu(&mut self, cx: &mut Context<Self>) {
         if self.quick.is_none() {
             return;
         }
         let was_active = self.guide_active();
-        self.guide_closed = closed;
-        if !closed {
+        self.guide_hidden_by_user = !self.guide_hidden_by_user;
+        if !self.guide_hidden_by_user {
             self.select_editor_tab(EditorTab::Guide);
         } else {
             self.guide_selected = false;
@@ -242,6 +244,7 @@ impl Workbench {
                 }
             }
         }
+        self.remember_panes();
         cx.notify();
     }
 }
@@ -298,21 +301,22 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_guide_stays_closed_in_the_guided_layout() {
+    fn a_guide_hidden_by_the_user_stays_hidden_in_the_guided_layout() {
         let panes = Panes {
-            guide_closed: true,
+            guide_hidden_by_user: true,
             top: TopTab::Help,
             ..Panes::default()
         }
         .guided();
         assert_eq!(panes.top, TopTab::Variables);
-        assert!(panes.guide_closed);
+        assert!(panes.guide_hidden_by_user);
     }
 
     #[test]
-    fn panes_saved_by_an_older_version_read_with_the_rest_as_usual() {
+    fn older_panes_ignore_an_unverified_guide_close_and_keep_the_other_choices() {
         let read: Panes = serde_json::from_value(serde_json::json!({
             "guided": true,
+            "guideClosed": true,
             "top": "guide",
             "leftShare": 0.4
         }))
@@ -331,11 +335,13 @@ mod tests {
         assert_eq!(again, panes);
         let user_changed = Panes {
             files: true,
-            guide_closed: true,
+            guide_hidden_by_user: true,
             ..panes
         };
-        let again: Panes =
-            serde_json::from_value(serde_json::to_value(user_changed).unwrap()).unwrap();
+        let saved = serde_json::to_value(user_changed).unwrap();
+        assert_eq!(saved["guideHiddenByUser"], true);
+        assert!(saved.get("guideClosed").is_none());
+        let again: Panes = serde_json::from_value(saved).unwrap();
         assert_eq!(again, user_changed);
     }
 }
