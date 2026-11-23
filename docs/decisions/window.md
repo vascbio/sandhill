@@ -185,7 +185,10 @@ differs, this wins.
   estimated counts are rounded and reported, and FPKM, TPM, CPM and log
   values are refused with the reason. Columns that do not each match
   one sample are matched in a table, where word guesses must be confirmed
-  and a signed-in AI helper's suggestions can be accepted with a click.
+  and a signed-in AI helper's suggestions can be accepted with a click,
+  one row at a time or all together ("Confirm 12 Guesses", "Use 12 AI
+  Suggestions"; Juanjose, 2026-11-23). Guesses that name the same sample are
+  left for the user to choose.
   A study with neither source still offers its GEO page. The user ticks the
   samples to keep (all at first) and picks the label that holds the groups
   (Juanjose, 2026-11-22: the sample titles without their number are a choice

@@ -143,6 +143,39 @@ impl Matching {
             })
     }
 
+    /// Guesses or AI suggestions that can be confirmed together: the column
+    /// is still unmatched, its sample still free, and no other column
+    /// proposes the same sample (those stay for the user to settle).
+    fn proposals(&self, method: GeoMatchMethod) -> Vec<(usize, usize)> {
+        let open: Vec<_> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| row.selection == Selection::Unmatched)
+            .filter_map(|(column, row)| match method {
+                GeoMatchMethod::Guess => Some((column, row.guess?)),
+                GeoMatchMethod::Ai => Some((column, row.ai?)),
+                _ => None,
+            })
+            .filter(|&(column, sample)| self.available(column, sample))
+            .collect();
+        let mut claims = HashMap::<usize, usize>::new();
+        for &(_, sample) in &open {
+            *claims.entry(sample).or_default() += 1;
+        }
+        open.into_iter()
+            .filter(|(_, sample)| claims[sample] == 1)
+            .collect()
+    }
+
+    fn confirm_all(&mut self, method: GeoMatchMethod) -> bool {
+        let proposals = self.proposals(method);
+        for &(column, sample) in &proposals {
+            self.select(column, Selection::Confirmed { sample, method });
+        }
+        !proposals.is_empty()
+    }
+
     fn offer_ai(&mut self, suggestions: Vec<GeoAuthorMatch>, samples: &[GeoSample]) -> usize {
         let indices = sample_indices(samples);
         for row in &mut self.rows {
@@ -631,6 +664,7 @@ impl AppWindow {
             .when(matching.needs_review && !study.author_samples.is_empty(), |page| page
                 .child(section("Match columns to GEO samples"))
                 .child(look::settings_detail("Confirm a guess, choose a sample, or leave the column out. Only confirmed matches are included.", p))
+                .children(self.geo_match_all(preview, cx))
                 .child(self.geo_match_table(preview, &study.author_samples, p, cx))
                 .child(look::settings_detail(format!("{} of {} columns matched.", count(n as u64), count(info.columns.len() as u64)), p))
                 .children(self.geo_match_ai(preview, &study.author_samples, p, cx)))
@@ -852,6 +886,61 @@ impl AppWindow {
                 .as_mut()
                 .filter(|preview| preview.token.id == token)
             && preview.matching.select(column, choice)
+        {
+            cx.notify();
+        }
+    }
+
+    /// "Confirm 12 Guesses" and "Use 12 AI Suggestions", shown when more
+    /// than one row could be confirmed by its own button.
+    fn geo_match_all(&self, preview: &AuthorPreview, cx: &mut Context<Self>) -> Option<Div> {
+        let button = |method, id, verb: &str, noun: &str| {
+            let n = preview.matching.proposals(method).len();
+            let token = preview.token.id.clone();
+            (n > 1).then(|| {
+                Button::new(id)
+                    .small()
+                    .label(format!("{verb} {} {noun}", count(n as u64)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.geo_confirm_all_matches(&token, method, cx)
+                    }))
+            })
+        };
+        let guesses = button(
+            GeoMatchMethod::Guess,
+            "geo-confirm-guesses",
+            "Confirm",
+            "Guesses",
+        );
+        let ai = button(
+            GeoMatchMethod::Ai,
+            "geo-use-ai-all",
+            "Use",
+            "AI Suggestions",
+        );
+        (guesses.is_some() || ai.is_some()).then(|| {
+            h_flex()
+                .flex_wrap()
+                .gap(px(look::GAP_8))
+                .children(guesses)
+                .children(ai)
+        })
+    }
+
+    fn geo_confirm_all_matches(
+        &mut self,
+        token: &str,
+        method: GeoMatchMethod,
+        cx: &mut Context<Self>,
+    ) {
+        let setup = &mut self.start.analysis;
+        if setup.stage == Stage::GeoAuthorPreview
+            && let Some(preview) = setup
+                .geo
+                .author_preview
+                .as_mut()
+                .filter(|preview| preview.token.id == token)
+            && preview.matching.confirm_all(method)
         {
             cx.notify();
         }
@@ -1238,5 +1327,26 @@ mod tests {
             matching.confirmed().next(),
             Some((0, 1, GeoMatchMethod::Guess))
         );
+    }
+
+    #[test]
+    fn confirming_all_guesses_leaves_contested_samples_for_the_user() {
+        let mut matching = Matching::new(
+            &[
+                column("GSM1", GeoMatchMethod::Guess),
+                column("GSM2", GeoMatchMethod::Guess),
+                column("GSM2", GeoMatchMethod::Guess),
+                column("GSM3", GeoMatchMethod::Guess),
+            ],
+            &samples(),
+        );
+        assert!(matching.confirm_all(GeoMatchMethod::Guess));
+        assert_eq!(
+            matching.confirmed().collect::<Vec<_>>(),
+            [(0, 0, GeoMatchMethod::Guess), (3, 2, GeoMatchMethod::Guess)]
+        );
+        assert!(matching.rows[1].selection == Selection::Unmatched);
+        assert!(matching.rows[2].selection == Selection::Unmatched);
+        assert!(!matching.confirm_all(GeoMatchMethod::Guess));
     }
 }
