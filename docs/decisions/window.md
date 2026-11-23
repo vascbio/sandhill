@@ -164,9 +164,18 @@ differs, this wins.
   Which layout, the open panes and the column widths are this Mac's, per
   project. Ordinary projects have no Guide tab. Start an Analysis asks
   "What do you have?" (data from my own experiment, a table someone gave
-  me, a project folder); bulk RNA-seq from a count table, and single-cell
+  me, a study in GEO, a project folder); bulk RNA-seq from a count table, and single-cell
   RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
-  FASTQ). A single-cell analysis takes one Cell Ranger output per sample
+  FASTQ). A study in GEO (Juanjose, 2026-11-22,
+  `docs/design/geo-bulk-plan.md`; bulk RNA-seq only for now) is looked up
+  by its GSE number and set up only from GEO's own ready counts (NCBI-
+  generated, human and mouse); a study without them is named as such with
+  its GEO page, never guessed from the authors' files. The user ticks the
+  samples to keep (all at first) and picks the label that holds the groups;
+  samples are named by their GEO titles, with the GSM numbers in the
+  samples sheet; the counts, the samples sheet, GEO's series matrix and
+  gene annotation are downloaded into `data/` (downloads, not links), and
+  the report says where and when. A single-cell analysis takes one Cell Ranger output per sample
   (an `outs` folder or the one above it, a `filtered_feature_bc_matrix`
   folder or its `.h5`), links only the filtered matrix into
   `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
