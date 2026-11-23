@@ -172,7 +172,10 @@ differs, this wins.
   generated, which NCBI makes for human studies; gene symbols from GEO's
   annotation, else org.Hs.eg.db or org.Mm.eg.db); a study without them is named as such with
   its GEO page, never guessed from the authors' files. The user ticks the
-  samples to keep (all at first) and picks the label that holds the groups;
+  samples to keep (all at first) and picks the label that holds the groups
+  (Juanjose, 2026-11-22: the sample titles without their number are a choice
+  too; sex, age and IDs are never suggested; a control-like level is the
+  reference; the place starts in Documents);
   samples are named by their GEO titles, with the GSM numbers in the
   samples sheet; the counts, the samples sheet, GEO's series matrix and
   gene annotation are downloaded into `data/` (downloads, not links), and
