@@ -114,7 +114,8 @@ impl Workbench {
             cmd,
         };
         let mut list = Vec::new();
-        if self.objects.is_shown()
+        if self.guide_active()
+            || self.objects.is_shown()
             || self.explorer_shown
             || self.diff_shown
             || self.history_shown
@@ -241,7 +242,9 @@ impl Workbench {
                 }
             }
             Cmd::CloseTab => {
-                if self.objects.is_shown() {
+                if self.guide_active() {
+                    self.set_guide_closed(true, cx)
+                } else if self.objects.is_shown() {
                     self.close_shown_object_explorer(cx)
                 } else if self.explorer_shown {
                     self.close_explorer(cx)

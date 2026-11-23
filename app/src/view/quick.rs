@@ -1,6 +1,4 @@
-//! The Guide (`crate::quick`): an explored table's session actions and
-//! tables, what we know about them, and what can be made, as the first tab
-//! of the main window's left panel (`docs/design/guided-analysis-plan.md`).
+//! The Guide is the first editor tab in a guided analysis or explored table.
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::InputState;
@@ -50,17 +48,33 @@ fn ids_to_name(table: &sandhill_proto::QuickCardTable) -> bool {
 }
 
 impl Workbench {
-    /// The Guide tab: the session's actions and tables, then what is known
-    /// and what can be made. It scrolls under the pane's floating tabs.
-    pub(crate) fn render_guide(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The Guide shares the editor's controls and has its own scrolling body.
+    pub(super) fn render_guide(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = *Palette::get(cx);
-        let Some(q) = &self.quick else {
-            return div().into_any_element();
+        let body = match &self.quick {
+            Some(q) => match &q.analysis {
+                Some(analysis) => self.render_guided(q, analysis, cx),
+                None => self.render_explored_guide(q, p, cx),
+            },
+            None => div(),
         };
-        // A project made by Start an Analysis shows its steps instead.
-        if q.analysis.is_some() {
-            return self.render_guided(cx);
-        }
+        pane(&p)
+            .flex_1()
+            .h_full()
+            .child(self.render_tabs(cx))
+            .child(
+                div()
+                    .id("guide")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .text_size(px(look::small()))
+                    .child(body.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))),
+            )
+            .into_any_element()
+    }
+
+    fn render_explored_guide(&self, q: &quick::Quick, p: Palette, cx: &mut Context<Self>) -> Div {
         let ready = q.loaded_in.is_some() && q.busy.is_none();
         let actions = h_flex()
             .flex_wrap()
@@ -101,9 +115,6 @@ impl Workbench {
             );
         let mut body = v_flex()
             .gap(px(look::GAP_8))
-            .px(px(look::PANE_PAD_X))
-            .pt(px(look::strip() + look::PANE_PAD_Y))
-            .pb(px(look::PANE_PAD_Y))
             .child(actions)
             .children(self.guide_tables(q, &p, cx));
         if q.not_ready {
@@ -231,13 +242,7 @@ impl Workbench {
                 );
             }
         }
-        div()
-            .id("guide")
-            .size_full()
-            .overflow_y_scroll()
-            .text_size(px(look::small()))
-            .child(body)
-            .into_any_element()
+        body
     }
 
     /// Find Enriched Pathways for a results table: the choices, what they

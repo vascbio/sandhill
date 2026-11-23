@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <title>Sandhill: the guided layout (mockup)</title>
 <!--
-  Mockup of a guided analysis opened in the main window (Juanjose, 2026-11-21):
-  the Guide is a tab in the Variables, Help, Packages and Kernels group;
-  Plots below it; the Data Explorer in the middle with the Console,
-  Terminal and Jobs collapsed to their title row; the AI on the right.
+  Mockup of a guided analysis opened in the main window:
+  the Guide is the first editor tab in the middle, with Console, Terminal
+  and Jobs collapsed below it. Variables is open above Plots on the left,
+  and the AI is on the right.
   Sizes and colours follow app/src/look.rs and docs/design/ui/consistency.html.
   The data is example data.
 -->
@@ -65,10 +65,8 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 .pill .x { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); }
 .spacer { flex: 1; }
 
-/* Body: three columns with 3px gaps, 7px from the window's edges. The guided
-   layout starts the left column a little wider than the usual 1:2:1, so the
-   Guide's five tabs and the plot fit on a 14-inch screen. */
-.body { display: grid; grid-template-columns: 1.2fr 1.8fr 1fr; gap: 3px; padding: 0 7px; min-height: 0; }
+/* Body: three columns with 3px gaps, 7px from the window's edges. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 3px; padding: 0 7px; min-height: 0; }
 .col { display: grid; gap: 3px; min-height: 0; }
 .col.left { grid-template-rows: 1fr 1fr; }
 .col.mid { grid-template-rows: minmax(0, 1fr) 29px; }
@@ -83,7 +81,6 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 
 /* The Guide */
 .guide { padding: 8px 12px; display: grid; gap: 8px; align-content: start; }
-.kind { font-size: 13px; color: var(--muted); }
 .gtitle { font-size: 16px; font-weight: 650; margin-top: -4px; }
 .gsub { font-size: 13px; color: var(--muted); margin-top: -6px; }
 .steps { display: grid; gap: 2px; }
@@ -115,20 +112,16 @@ body { margin: 0; padding: 20px 24px 32px; background: #e4e4e8; color: #191919; 
 .plotwrap { flex: 1; min-height: 0; display: grid; place-items: center; padding: 6px 10px 10px; }
 .plot { width: 100%; height: 100%; background: #fff; border-radius: 4px; }
 
-/* Data Explorer */
-.dtool { display: flex; align-items: center; gap: 8px; padding: 4px 10px; height: 34px; flex: none; font-size: 13px; color: var(--muted); white-space: nowrap; }
-.dtool .name { color: var(--ink); font-weight: 600; font-size: 14px; }
-.search { margin-left: auto; display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; width: 130px; border-radius: 6px; background: var(--cap); color: var(--faint); }
-.chip { height: 22px; padding: 0 8px; border-radius: 6px; background: var(--accent-wash); color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { height: 28px; padding: 0 10px; text-align: left; white-space: nowrap; border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-th { font-weight: 600; color: var(--ink); position: relative; }
-th .sort { color: var(--faint); font-weight: 400; margin-left: 4px; }
-td.n, th.n { text-align: right; font-family: var(--mono); font-size: 13px; }
-td.id { font-family: var(--mono); color: var(--muted); }
-td.rn { color: var(--faint); width: 36px; text-align: right; font-family: var(--mono); }
-td.up { color: var(--up); } td.down { color: var(--down); }
-tr.sel td { background: var(--accent-wash); }
+/* Variables */
+.vars { padding: 8px 12px; font-size: 13px; }
+.vars-filter { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.vars-search { display: flex; align-items: center; gap: 4px; flex: 1; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
+.var-row { display: flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+.var-row:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.var-row b { font-weight: 500; }
+.var-class { color: var(--faint); }
+.var-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.var-row .ico { color: var(--muted); }
 
 /* The AI pane */
 .ahead { height: 29px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; font-size: 14px; font-weight: 600; }
@@ -174,8 +167,6 @@ tr.sel td { background: var(--accent-wash); }
   <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></symbol>
-  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8z"/></symbol>
-  <symbol id="i-columns" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-checkc" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M10.3 4.2 2.6 18a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z"/><path d="M12 9v5M12 17.5v.01"/></symbol>
@@ -186,13 +177,12 @@ tr.sel td { background: var(--accent-wash); }
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
   <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-at" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></symbol>
   <symbol id="i-claude" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4" stroke="#d97757" stroke-width="2.4"/></symbol>
 </svg>
 
 <div class="head">
   <h1>The guided layout</h1>
-  <p>A guided bulk RNA-seq analysis in the main window, with the Guide beside Variables, Help, Packages and Kernels. Example data.</p>
+  <p>A guided bulk RNA-seq analysis with the Guide open in the editor and Variables and Plots still in view. Example data.</p>
   <div class="seg" role="group" aria-label="Theme">
     <button type="button" data-theme="light" aria-pressed="true">Light</button>
     <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
@@ -209,8 +199,9 @@ tr.sel td { background: var(--accent-wash); }
     <div class="capsule">
       <span class="proj"><svg class="ico sm" style="color:#41a1c0"><use href="#i-folder"/></svg>Treated vs control</span>
       <span class="div"></span>
-      <span class="pill on"><svg class="ico sm"><use href="#i-table"/></svg>treated_vs_control<span class="x"><svg class="ico xs"><use href="#i-x"/></svg></span></span>
+      <span class="pill on">Guide<span class="x" title="Close Guide"><svg class="ico xs"><use href="#i-x"/></svg></span></span>
       <span class="pill"><svg class="ico sm" style="color:#41a1c0"><use href="#i-doc"/></svg>report.qmd</span>
+      <span class="pill"><svg class="ico sm"><use href="#i-table"/></svg>treated_vs_control</span>
     </div>
     <span class="tbtn"><svg class="ico"><use href="#i-plus"/></svg></span>
     <span class="spacer"></span>
@@ -223,29 +214,28 @@ tr.sel td { background: var(--accent-wash); }
       <section class="pane">
         <div class="strip">
           <div class="track">
-            <span class="pill on">Guide</span><span class="pill">Variables</span><span class="pill">Help</span><span class="pill">Packages</span><span class="pill">Kernels</span>
+            <span class="pill on">Variables</span><span class="pill">Help</span><span class="pill">Packages</span><span class="pill">Kernels</span>
           </div>
           <span class="spacer"></span>
           <span class="ib"><svg class="ico sm"><use href="#i-min"/></svg></span>
           <span class="ib"><svg class="ico sm"><use href="#i-max"/></svg></span>
         </div>
-        <div class="scroll guide">
-          <div class="gtitle">Treated vs control</div>
-          <div class="gsub">Bulk RNA-seq · human · 6 samples</div>
-          <div class="steps">
-            <div class="step done"><span class="mark"><svg class="ico sm"><use href="#i-checkc"/></svg></span><span class="name">1  Your samples<span class="what">2 groups, 3 replicates each</span></span></div>
-            <div class="step warn"><span class="mark"><svg class="ico sm"><use href="#i-warn"/></svg></span><span class="name">2  Quality check<span class="what">1 warning: trt_2 sits apart</span></span></div>
-            <div class="step now"><span class="mark"><svg class="ico sm"><use href="#i-now"/></svg></span><span class="name">3  Find changed genes</span>
-              <div class="now-body">
-                <div class="method">DESeq2 · treated vs control</div>
-                <div class="result"><b>1,234</b> genes changed: <b class="up">610</b> higher in treated, <b class="down">624</b> lower.</div>
-                <div class="look"><b>What to look at:</b> genes far out and high up changed most; grey ones missed the cutoffs (adjusted p below 0.05, at least 2-fold).</div>
-                <div class="checks"><span><svg class="ico xs ok"><use href="#i-check"/></svg>raw counts</span><span><svg class="ico xs ok"><use href="#i-check"/></svg>3 replicates per group</span></div>
-                <div class="btns"><span class="btn primary">Continue</span><span class="btn">Change…</span></div>
-              </div>
-            </div>
-            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">4  Pathways<span class="what">what the changed genes do together</span></span></div>
-            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">5  Report<span class="what">figures, tables and methods</span></span></div>
+        <div class="scroll vars">
+          <div class="vars-filter">
+            <span class="vars-search"><svg class="ico xs"><use href="#i-search"/></svg>Filter variables</span>
+            <span class="btn">Import</span>
+          </div>
+          <div class="var-row">
+            <svg class="ico xs"><use href="#i-next"/></svg><b>counts</b><span class="var-class">data.frame</span>
+            <span class="var-summary">21,507 rows, 6 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
+          </div>
+          <div class="var-row">
+            <svg class="ico xs"><use href="#i-next"/></svg><b>samples</b><span class="var-class">data.frame</span>
+            <span class="var-summary">6 rows, 2 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
+          </div>
+          <div class="var-row">
+            <svg class="ico xs"><use href="#i-next"/></svg><b>treated_vs_control</b><span class="var-class">data.frame</span>
+            <span class="var-summary">21,507 rows, 5 columns</span><svg class="ico xs"><use href="#i-table"/></svg>
           </div>
         </div>
       </section>
@@ -267,18 +257,24 @@ tr.sel td { background: var(--accent-wash); }
 
     <div class="col mid">
       <section class="pane solid">
-        <div class="dtool">
-          <span class="name">treated_vs_control</span>
-          <span>1,234 of 21,507 genes</span>
-          <span class="chip"><svg class="ico xs"><use href="#i-filter"/></svg>Changed genes only<svg class="ico xs"><use href="#i-x"/></svg></span>
-          <span class="search"><svg class="ico xs"><use href="#i-search"/></svg>Search genes</span>
-          <span class="ib"><svg class="ico sm"><use href="#i-columns"/></svg></span>
-        </div>
-        <div class="scroll">
-          <table>
-            <thead><tr><th></th><th>gene</th><th>symbol</th><th class="n">baseMean</th><th class="n">log2FoldChange</th><th class="n">padj<span class="sort">▲</span></th></tr></thead>
-            <tbody id="rows"></tbody>
-          </table>
+        <div class="scroll guide">
+          <div class="gtitle">Treated vs control</div>
+          <div class="gsub">Bulk RNA-seq · human · 6 samples</div>
+          <div class="steps">
+            <div class="step done"><span class="mark"><svg class="ico sm"><use href="#i-checkc"/></svg></span><span class="name">1  Your samples<span class="what">6 samples · 2 conditions (control 3, treated 3)</span></span></div>
+            <div class="step warn"><span class="mark"><svg class="ico sm"><use href="#i-warn"/></svg></span><span class="name">2  Quality check<span class="what">1 warning: trt_2 sits apart</span></span></div>
+            <div class="step now"><span class="mark"><svg class="ico sm"><use href="#i-now"/></svg></span><span class="name">3  Find changed genes</span>
+              <div class="now-body">
+                <div class="method">DESeq2 · treated vs control</div>
+                <div class="result"><b>1,234</b> genes changed: <b class="up">610</b> higher in treated, <b class="down">624</b> lower.</div>
+                <div class="look"><b>What to look at:</b> genes far out and high up changed most; grey ones missed the cutoffs (adjusted p below 0.05, at least 2-fold).</div>
+                <div class="checks"><span><svg class="ico xs ok"><use href="#i-check"/></svg>raw counts</span><span><svg class="ico xs ok"><use href="#i-check"/></svg>3 replicates per group</span></div>
+                <div class="btns"><span class="btn primary">Continue</span><span class="btn">Change…</span></div>
+              </div>
+            </div>
+            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">4  Pathways<span class="what">what the changed genes do together</span></span></div>
+            <div class="step todo"><span class="mark"><svg class="ico sm"><use href="#i-todo"/></svg></span><span class="name">5  Report<span class="what">figures, tables and methods</span></span></div>
+          </div>
         </div>
       </section>
       <section class="pane">
@@ -326,45 +322,12 @@ tr.sel td { background: var(--accent-wash); }
 </div>
 
 <ol class="notes">
-  <li><b>The Guide reads first</b>A tab beside Variables, Help, Packages and Kernels. The steps are on the left, your data in the middle, questions on the right. The left column starts a little wider than usual (1.2 : 1.8 : 1), so five tabs and the plot fit on a 14-inch screen.</li>
+  <li><b>The Guide is the first editor tab</b>It opens with the project. Its close button hides it, and Show Guide brings it back. Tables open in the same tab capsule.</li>
   <li><b>Collapsed, not hidden</b>Console, Terminal and Jobs show only their title row. One click opens them, in the same R session the steps ran in.</li>
-  <li><b>An ordinary project</b>Plots, Files and Git are where they are in every project. report.qmd is the document the steps write; open it like any file.</li>
+  <li><b>Variables and Plots stay in view</b>The sample sheet is in Variables as <code>samples</code>, ready to use in R. In the Guide, use Open as Table under Your samples to see it in the Data Explorer.</li>
 </ol>
 
 <script>
-// Example results, sorted by adjusted p.
-const rows = [
-  ["ENSG00000120129", "DUSP1", "2,841.3", 3.42, "1.2e-48"],
-  ["ENSG00000170345", "FOS", "1,203.8", 4.11, "3.9e-41"],
-  ["ENSG00000120738", "EGR1", "980.2", 3.87, "6.1e-39"],
-  ["ENSG00000136244", "IL6", "412.6", 5.02, "2.4e-33"],
-  ["ENSG00000169429", "CXCL8", "655.1", 4.56, "8.8e-31"],
-  ["ENSG00000106366", "SERPINE1", "3,120.9", 2.31, "1.7e-28"],
-  ["ENSG00000171223", "JUNB", "1,876.4", 2.05, "4.2e-26"],
-  ["ENSG00000148773", "MKI67", "760.3", -2.64, "9.0e-25"],
-  ["ENSG00000131747", "TOP2A", "1,145.0", -3.48, "2.2e-23"],
-  ["ENSG00000170312", "CDK1", "532.7", -2.37, "5.6e-22"],
-  ["ENSG00000117399", "CDC20", "418.9", -2.21, "1.3e-20"],
-  ["ENSG00000134057", "CCNB1", "689.4", -2.10, "3.8e-19"],
-  ["ENSG00000105974", "CAV1", "2,410.2", 1.88, "7.7e-18"],
-  ["ENSG00000164687", "FABP5", "1,330.5", -1.79, "2.0e-16"],
-  ["ENSG00000115414", "FN1", "8,904.6", 1.74, "6.4e-15"],
-  ["ENSG00000163739", "CXCL1", "233.4", 3.05, "1.9e-14"],
-  ["ENSG00000134321", "RSAD2", "141.8", -2.96, "4.4e-13"],
-  ["ENSG00000125968", "ID1", "1,022.7", 1.62, "9.1e-13"],
-  ["ENSG00000138755", "CXCL9", "88.2", -3.31, "2.7e-12"],
-  ["ENSG00000118523", "CCN2", "4,310.5", 1.55, "5.0e-12"],
-  ["ENSG00000164761", "TNFRSF11B", "376.0", 1.97, "8.3e-12"],
-  ["ENSG00000183486", "MX2", "205.9", -2.42, "1.6e-11"],
-  ["ENSG00000185745", "IFIT1", "312.4", -2.18, "3.0e-11"],
-  ["ENSG00000134531", "EMP1", "1,688.1", 1.49, "5.2e-11"],
-  ["ENSG00000123610", "TNFAIP6", "97.5", 3.66, "7.9e-11"],
-];
-document.getElementById("rows").innerHTML = rows.map(([id, sym, mean, lfc, p], i) =>
-  `<tr${i === 3 ? ' class="sel"' : ""}><td class="rn">${i + 1}</td><td class="id">${id}</td><td>${sym}</td>` +
-  `<td class="n">${mean}</td><td class="n ${lfc > 0 ? "up" : "down"}">${lfc.toFixed(2).replace("-", "−")}</td><td class="n">${p}</td></tr>`
-).join("");
-
 // A volcano plot in the PubOmixR look: theme_classic, up red, down blue,
 // grey for the rest, dashed cutoffs and bold counts.
 (() => {

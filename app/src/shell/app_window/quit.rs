@@ -771,13 +771,13 @@ mod tests {
         });
     }
 
-    /// A folder carrying an explored table's card opens in the guided layout
-    /// (`docs/design/guided-analysis-plan.md`); an ordinary folder opens as
-    /// it always did.
+    /// An explored table opens on the Guide in the editor; an ordinary
+    /// project has no Guide.
     #[gpui_kit::test]
     fn an_explored_table_opens_guided_and_an_ordinary_folder_does_not(cx: &mut TestAppContext) {
+        use crate::shell::guided_layout::Panes;
         use crate::shell::pane_sizes::Vertical;
-        use crate::workbench::{BottomTab, TopTab};
+        use crate::workbench::{BottomTab, EditorTab, TopTab};
         let explored = crate::daemon::test_common::tempdir().unwrap();
         std::fs::create_dir(explored.path().join(".sandhill")).unwrap();
         std::fs::write(explored.path().join(".sandhill/quick.json"), "{}").unwrap();
@@ -797,17 +797,47 @@ mod tests {
             let tabs = &shell.read(cx).tabs;
             let guided = tabs[0].workbench.read(cx);
             assert!(guided.quick.is_some());
-            assert!(guided.guided && guided.guide_shown());
+            assert!(guided.guided && guided.guide_tab_visible() && guided.guide_active());
             assert_eq!(
                 (guided.top_tab, guided.bottom_tab),
-                (TopTab::Guide, BottomTab::Plots)
+                (TopTab::Variables, BottomTab::Plots)
             );
             assert_eq!(guided.middle_vertical, Vertical::Top);
-            assert_eq!(guided.left_share, crate::shell::guided_layout::GUIDED_LEFT);
+            assert_eq!(guided.left_share, Panes::default().left_share);
             let plain = tabs[1].workbench.read(cx);
-            assert!(plain.quick.is_none() && !plain.guided && !plain.guide_shown());
+            assert!(plain.quick.is_none() && !plain.guided && !plain.guide_tab_visible());
             assert_eq!(plain.top_tab, TopTab::Variables);
             assert_eq!(plain.middle_vertical, Vertical::Split);
+        });
+        let guided = cx.read(|cx| shell.read(cx).tabs[0].workbench.clone());
+        cx.update(|cx| {
+            guided.update(cx, |guided, cx| {
+                guided.panes_saved = None;
+                guided.select_editor_tab(EditorTab::Explorer);
+                assert!(guided.explorer_shown && !guided.guide_active());
+                assert!(guided.guide_tab_visible());
+                guided.set_guide_closed(true, cx);
+                assert!(!guided.guide_tab_visible());
+                assert!(
+                    guided.explorer_shown,
+                    "closing an inactive tab keeps the editor"
+                );
+
+                guided.show_middle = false;
+                guided.middle_vertical = Vertical::Bottom;
+                guided.set_guide_closed(false, cx);
+                assert!(guided.guide_active() && guided.show_middle);
+                assert_eq!(guided.middle_vertical, Vertical::Split);
+                assert!(!guided.explorer_shown);
+
+                guided.use_guided_layout(false, cx);
+                assert!(guided.guide_active());
+                guided.use_guided_layout(true, cx);
+                assert!(guided.guide_active());
+                guided.set_guide_closed(true, cx);
+                assert!(!guided.guide_active() && !guided.guide_tab_visible());
+                assert!(guided.panes().guide_closed);
+            });
         });
     }
 

@@ -136,8 +136,13 @@ impl Workbench {
         let mut wanted: Vec<Page> = Vec::new();
         if self.panel_visible(crate::shell::pane_sizes::Panel::Editor)
             && !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
+            && !self.guide_active()
             && !self.objects.is_shown()
-            && self.explorer.is_none()
+            && !self.explorer_shown
+            && !self.diff_shown
+            && !self.history_shown
+            && self.opening_shown.is_none()
+            && self.preview_shown.is_none()
             && let Some(open) = &self.open
         {
             for (ix, cell) in open.notebook.cells.iter().enumerate() {
@@ -249,11 +254,24 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.prepare_session_explorer(session, language, path, window, cx) {
+            self.select_editor_tab(EditorTab::Explorer);
+            cx.notify();
+        }
+    }
+
+    /// Prepares the Data Explorer tab without changing which tab is selected.
+    pub(crate) fn prepare_session_explorer(
+        &mut self,
+        session: String,
+        language: String,
+        path: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(daemon) = self.daemon() else {
-            return;
+            return false;
         };
-        self.hide_object_explorer();
-        self.reveal_middle();
         let project = self.project.clone();
         let busy = self.session_is_busy(&session);
         self.explorer =
@@ -277,10 +295,7 @@ impl Workbench {
             )
             .detach();
         }
-        self.explorer_shown = true;
-        self.diff_shown = false;
-        self.history_shown = false;
-        cx.notify();
+        true
     }
 
     /// Code starts or ends in a session: the Data Explorer waits for it,

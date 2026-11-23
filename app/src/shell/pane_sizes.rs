@@ -274,17 +274,11 @@ impl Workbench {
             .children(body)
     }
 
-    /// The left panel: the Guide (in guided projects), Variables, Kernels,
-    /// Help and Packages over Files, Git, Plots and the Viewer.
+    /// The left panel: Variables, Kernels, Help and Packages over Files,
+    /// Git, Plots and the Viewer.
     pub(crate) fn render_left(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = *Palette::get(cx);
-        // A project that isn't guided, or whose Guide is closed, shows
-        // Variables where the Guide was.
-        let shown_top = if self.top_tab == TopTab::Guide && !self.guide_shown() {
-            TopTab::Variables
-        } else {
-            self.top_tab
-        };
+        let shown_top = self.top_tab;
         let top_tab =
             |id: &'static str, label: &'static str, which: TopTab, cx: &mut Context<Self>| {
                 Self::tab(id, None, label, shown_top == which, &p).on_click(cx.listener(
@@ -321,7 +315,6 @@ impl Workbench {
             TopTab::Packages if restricted => {
                 (self.restricted_note("see packages", true, cx), Vec::new())
             }
-            TopTab::Guide => (self.render_guide(cx), Vec::new()),
             // Its Import and refresh buttons are beside its filter, leaving
             // the strip to the tabs.
             TopTab::Variables => (self.render_variables(cx), Vec::new()),
@@ -373,14 +366,6 @@ impl Workbench {
                                         .flex_shrink(1.)
                                         .overflow_x_scroll()
                                         .gap(px(1.))
-                                        .when(self.guide_shown(), |d| {
-                                            d.child(top_tab(
-                                                "tab-guide",
-                                                "Guide",
-                                                TopTab::Guide,
-                                                cx,
-                                            ))
-                                        })
                                         .child(top_tab(
                                             "tab-variables",
                                             "Variables",

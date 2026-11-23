@@ -919,6 +919,14 @@ impl AppWindow {
                 )],
                 &p,
             ))
+            .child(
+                h_flex().child(
+                    Button::new("explore-back")
+                        .small()
+                        .label("Back")
+                        .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Analysis, cx))),
+                ),
+            )
             .into_any_element()
     }
 

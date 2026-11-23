@@ -7,8 +7,7 @@ use sandhill_proto::{GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, ScCu
 
 use super::guided::check_line;
 use super::*;
-use crate::quick::Quick;
-use crate::quick::single_cell as sc;
+use crate::quick::{Quick, samples, single_cell as sc};
 
 mod compare;
 mod pathways;
@@ -241,25 +240,34 @@ impl Workbench {
                 let checks = self.sc_sample_checks();
                 let blocked =
                     checks.is_empty() || checks.iter().any(|c| c.outcome == GuidedOutcome::Fail);
+                let waiting = busy || q.sc.sheet_loading;
                 body = body
-                    .children(read.iter().map(|s| {
-                        div().child(format!(
-                            "{}: {} cells, {} genes",
-                            s.sample,
-                            count(s.cells),
-                            count(s.genes)
-                        ))
-                    }))
+                    .child(samples::summary(
+                        q,
+                        read.iter().map(|row| row.sample.as_str()),
+                    ))
+                    .child(h_flex().child(self.guided_samples_table_button(waiting, cx)))
+                    .child(self.render_guided_samples(
+                        read.iter().map(|row| {
+                            (
+                                row.sample.as_str(),
+                                format!(
+                                    "{}: {} cells, {} genes",
+                                    row.sample,
+                                    count(row.cells),
+                                    count(row.genes)
+                                ),
+                            )
+                        }),
+                        !blocked && !waiting,
+                        cx,
+                    ))
                     .child(div().text_color(p.muted).child(sc::organism(step, &read)));
                 body = body.children(
                     q.sc.sheet_error
                         .iter()
                         .map(|problem| div().text_color(p.warn).child(problem.clone())),
                 );
-                if !blocked && !busy && !q.sc.sheet_loading {
-                    let table = sc::sample_table(q);
-                    body = body.child(self.render_sample_factors(&table, cx));
-                }
                 return body
                     .children(checks.iter().map(|check| check_line(check, p)))
                     .child(
@@ -268,7 +276,7 @@ impl Workbench {
                                 .small()
                                 .primary()
                                 .label("Continue")
-                                .disabled(blocked || busy || q.sc.sheet_loading)
+                                .disabled(blocked || waiting)
                                 .on_click(
                                     cx.listener(|this, _, _, cx| this.sc_continue_samples(cx)),
                                 ),

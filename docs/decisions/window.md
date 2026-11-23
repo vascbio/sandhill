@@ -62,12 +62,14 @@ differs, this wins.
   there, closing Welcome; closing the main window (or its last project)
   brings Welcome back; closing Welcome alone quits (with the background-work
   question). Welcome's sidebar and content reach the window top; the sidebar
-  is Start (Recent, Start an Analysis, Explore a Table, R and Python),
+  is Start (Recent, Start an Analysis, R and Python),
   Devices, then Manage (General, Resources and Storage, Trusted Folders,
   Agents), one row selected with its page on the right; it opens on
   Recent, or on Start an Analysis when nothing is recent (Juanjose,
   2026-11-19: Start replaced the Projects row under Devices; 2026-11-21:
-  Start an Analysis added). A device has one name everywhere (Juanjose,
+  Start an Analysis added; 2026-11-22: the Explore a Table row removed,
+  as Start an Analysis → A table someone gave me opens the same page,
+  with Start an Analysis selected). A device has one name everywhere (Juanjose,
   2026-11-15): the one given it, else "This Mac" ("This computer" off a
   Mac) or the server's ssh name, in Welcome, the status bar, title-bar
   capsules, cards and menus. Recent lists the tables explored, then Pinned
@@ -118,7 +120,7 @@ differs, this wins.
   Mac's choices. Sandhill sends them on connect and when they change; each
   daemon keeps the last limits it received.
 - Explore a Table (Juanjose, 2026-11-19, renamed from Quick Tools the same
-  day; `docs/design/quick-tools-plan.md`): Start → Explore a Table takes
+  day; `docs/design/quick-tools-plan.md`): Explore a Table takes
   tables, Getting Ready checks for R, its kernel and the packages and
   installs what is missing, and Recent lists the tables explored. Make
   Plots, Find Changed Genes and Find Enriched Pathways (2026-11-21) work
@@ -129,11 +131,18 @@ differs, this wins.
   `docs/design/guided-analysis-plan.md`, replacing Explore's own window
   of 2026-11-19): an explored table, and an analysis made by Start an
   Analysis, open as a project in the main window, in the guided layout.
-  The Guide is the first tab of the Variables, Help, Packages and Kernels
-  group, only in guided projects; Plots is open below it, the Data
-  Explorer in the middle with the Console, Terminal and Jobs collapsed to
-  their title row, the AI on the right when an agent is signed in, and
-  the columns 1.2 : 1.8 : 1. The View menu switches a project between
+  The Guide is the first tab of the editor in the middle column, in front
+  of files, notebooks and the Data Explorer, only in guided projects
+  (Juanjose, 2026-11-22, `docs/design/guide-in-editor-plan.md`, replacing the
+  first tab of the Variables group: the Guide was too small and hid
+  Variables). Its × hides it, as Close Guide does. The left column has
+  Variables open over Plots, the Console, Terminal and Jobs are collapsed
+  to their title row, the AI is on the right when an agent is signed in,
+  and the columns are the usual 1 : 2 : 1. Explored tables' Guide (What
+  we know) is a tab there too. "Your samples" starts with a summary line,
+  its sample rows scroll on their own after about 8, and Open as Table
+  shows the sample sheet in the Data Explorer, also in Variables as
+  `samples`. The View menu switches a project between
   Guided Layout and Full Layout, which opens or collapses panes and never
   changes widths; a guided project keeps its Guide tab in both. Close
   Guide and Show Guide in the project's menu hide and bring back the tab.

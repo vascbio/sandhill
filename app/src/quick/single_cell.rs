@@ -6,8 +6,8 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use sandhill_proto::{
     GuidedAnalysis, GuidedCheck, GuidedInputRole, GuidedKind, GuidedOutcome, GuidedStatus,
-    GuidedStep, GuidedStepId, Known, QuickCardTable, QuickFactor, QuickRequest, QuickResult,
-    QuickTableKind, ScClusterName, ScClusterSettings, ScCutoffs, ScSample,
+    GuidedStep, GuidedStepId, QuickFactor, QuickRequest, QuickResult, ScClusterName,
+    ScClusterSettings, ScCutoffs, ScSample,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -159,29 +159,8 @@ fn samples(analysis: &GuidedAnalysis, factors: &[QuickFactor]) -> Vec<ScSample> 
         .collect()
 }
 
-/// Only for the shared factor editor; a Cell Ranger matrix is not an Explore table.
-pub(crate) fn sample_table(quick: &Quick) -> QuickCardTable {
-    QuickCardTable {
-        name: String::new(),
-        file: String::new(),
-        sheet: None,
-        kind: Known::found(QuickTableKind::Unknown),
-        gene: None,
-        gene_ids: None,
-        fc: None,
-        padj: None,
-        mean: None,
-        mean_log: false,
-        samples: Some(Known::found(input_names(quick).cloned().collect())),
-        values: None,
-        term: None,
-        count: None,
-        ratio: None,
-        labels: None,
-        differential: None,
-        dates: 0,
-        question: None,
-    }
+pub(super) fn sample_condition_factor(factors: &[QuickFactor]) -> Option<&QuickFactor> {
+    compare::condition_factor(factors)
 }
 
 pub(crate) fn read_samples(step: &GuidedStep) -> Vec<ReadSample> {
@@ -543,6 +522,7 @@ impl Workbench {
                     },
                     cx,
                 );
+                this.guided_sync_samples(false, cx);
             },
             cx,
         );

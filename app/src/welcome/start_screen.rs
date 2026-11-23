@@ -487,20 +487,11 @@ impl AppWindow {
                     "start-analysis",
                     "plan",
                     "Start an Analysis",
-                    page == Page::Analysis,
+                    // Explore a Table is reached from here (Juanjose, 2026-11-22).
+                    matches!(page, Page::Analysis | Page::Explore),
                     &p,
                 )
                 .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Analysis, cx))),
-            )
-            .child(
-                sidebar_row(
-                    "start-explore",
-                    "table",
-                    "Explore a Table",
-                    page == Page::Explore,
-                    &p,
-                )
-                .on_click(cx.listener(|this, _, _, cx| this.show_page(Page::Explore, cx))),
             )
             .child(
                 sidebar_row(

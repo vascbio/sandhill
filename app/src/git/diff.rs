@@ -15,7 +15,7 @@ use sandhill_proto::{Call, GitAction, GitDiff};
 
 use crate::git::{DiffKind, DiffLine, diff_lines, hunk_label, split_path};
 use crate::look::{self, ButtonSize::Row, Palette, bar_button, icon, pane, picture};
-use crate::workbench::Workbench;
+use crate::workbench::{EditorTab, Workbench};
 
 /// Lines drawn before "Show all".
 const SHOWN_LINES: usize = 4000;
@@ -83,8 +83,7 @@ impl Workbench {
         sha: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        self.reveal_middle();
-        self.hide_object_explorer();
+        self.select_editor_tab(EditorTab::Diff);
         let repo = self
             .git
             .status
@@ -110,9 +109,6 @@ impl Workbench {
                 generation: 0,
             });
         }
-        self.diff_shown = true;
-        self.history_shown = false;
-        self.explorer_shown = false;
         self.read_diff(cx);
         cx.notify();
     }
@@ -659,11 +655,7 @@ impl Workbench {
             .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Git diff").build(w, cx))
             .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
             .on_click(cx.listener(|this, _, _, cx| {
-                this.reveal_middle();
-                this.hide_object_explorer();
-                this.diff_shown = true;
-                this.history_shown = false;
-                this.explorer_shown = false;
+                this.select_editor_tab(EditorTab::Diff);
                 this.read_diff(cx);
                 cx.notify();
             }))

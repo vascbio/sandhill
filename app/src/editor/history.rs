@@ -12,7 +12,7 @@ use crate::editor::notebook::{Format, format_of};
 use crate::editor::text_diff::{DiffLine, diff};
 use crate::look::{self, Palette};
 use crate::panes::files::base_name;
-use crate::workbench::Workbench;
+use crate::workbench::{EditorTab, Workbench};
 
 mod restore;
 pub(crate) use restore::NotebookHistoryEdits;
@@ -96,14 +96,7 @@ impl Comparison {
 
 impl Workbench {
     fn show_file_history(&mut self) {
-        self.reveal_middle();
-        if self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor) {
-            self.middle_vertical = crate::shell::pane_sizes::Vertical::Split;
-        }
-        self.hide_object_explorer();
-        self.diff_shown = false;
-        self.explorer_shown = false;
-        self.history_shown = true;
+        self.select_editor_tab(EditorTab::History);
     }
 
     pub(crate) fn open_file_history(&mut self, path: String, cx: &mut Context<Self>) {

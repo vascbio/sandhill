@@ -419,6 +419,7 @@ impl Workbench {
     pub(crate) fn sync_media(&self, cx: &mut App) {
         let visible = self.panel_visible(crate::shell::pane_sizes::Panel::Editor)
             && !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
+            && !self.guide_active()
             && !self.explorer_shown
             && !self.diff_shown
             && !self.history_shown;

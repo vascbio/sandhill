@@ -81,6 +81,9 @@ impl Workbench {
                 .child(self.render_tabs(cx))
                 .into_any_element();
         }
+        if self.guide_active() {
+            return self.render_guide(cx);
+        }
         if self.history_shown && self.history.is_some() {
             return self.render_file_history(cx);
         }

@@ -11,7 +11,7 @@ use gpui_kit::*;
 use sandhill_proto::{Call, FileBytes, SessionInfo, SessionStatus};
 
 use crate::look::{self, Palette};
-use crate::workbench::{Open, Workbench};
+use crate::workbench::{EditorTab, Open, Workbench};
 
 pub(crate) const TEXT_LIMIT: u64 = 5_000_000;
 
@@ -390,8 +390,7 @@ impl Workbench {
                             this.show_file_tab(&nb.path, cx);
                         } else {
                             this.put_away();
-                            this.explorer_shown = false;
-                            this.diff_shown = false;
+                            this.select_editor_tab(EditorTab::Document);
                             this.tabs.push(nb.path.clone());
                             this.notebook_scroll.set_offset(Point::default());
                             this.show_notebook(nb, mtime, window, cx);

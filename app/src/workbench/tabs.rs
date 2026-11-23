@@ -9,6 +9,28 @@ impl Workbench {
             .or_else(|| self.open.as_ref().map(|o| o.notebook.path.as_str()))
     }
 
+    /// Selects a body in the editor without closing the other tabs.
+    pub(crate) fn select_editor_tab(&mut self, tab: EditorTab) {
+        use crate::shell::pane_sizes::{Panel, Vertical};
+
+        self.reveal_middle();
+        if self.panel_collapsed(Panel::Editor) {
+            self.middle_vertical = Vertical::Split;
+        }
+        self.guide_selected = tab == EditorTab::Guide;
+        self.explorer_shown = tab == EditorTab::Explorer;
+        self.diff_shown = tab == EditorTab::Diff;
+        self.history_shown = tab == EditorTab::History;
+        self.objects.shown = match tab {
+            EditorTab::Object(id) => Some(id),
+            _ => None,
+        };
+        if self.guide_selected {
+            // A file still loading must not become selected once it arrives.
+            self.opening_shown = None;
+        }
+    }
+
     /// The open notebook with this path, shown or in another tab.
     pub(crate) fn open_at(&mut self, path: &str) -> Option<&mut Open> {
         if self.open.as_ref().is_some_and(|o| o.notebook.path == path) {
@@ -19,12 +41,8 @@ impl Workbench {
 
     /// Shows the notebook open in another tab.
     pub(crate) fn show_file_tab(&mut self, path: &str, cx: &mut Context<Self>) {
-        self.reveal_middle();
-        self.hide_object_explorer();
+        self.select_editor_tab(EditorTab::Document);
         self.notebook_ai_menu = false;
-        self.explorer_shown = false;
-        self.diff_shown = false;
-        self.history_shown = false;
         if self.document_loads.contains_key(path) {
             self.put_away();
             self.opening_shown = Some(path.to_string());
@@ -66,10 +84,8 @@ impl Workbench {
     /// Moves the shown notebook to the other tabs.
     pub(crate) fn put_away(&mut self) {
         self.opening_shown = None;
-        self.hide_object_explorer();
         self.notebook_ai_menu = false;
         self.preview_shown = None;
-        self.history_shown = false;
         if let Some(mut open) = self.open.take() {
             open.scroll = self.notebook_scroll.offset();
             self.others.push(open);
@@ -126,19 +142,27 @@ impl Workbench {
         }
         // A notebook is closed by showing it first. Closing a tab that isn't
         // in view then brings back the document that was, and anything that
-        // covered it (Data Explorer, diff, Object Explorer).
+        // covered it (Guide, Data Explorer, diff, history, Object Explorer).
         let kept = self
             .active_document_path()
             .filter(|shown| *shown != path)
             .map(str::to_string);
-        let (explorer, diff, objects) = (self.explorer_shown, self.diff_shown, self.objects.shown);
+        let (guide, explorer, diff, history, objects) = (
+            self.guide_active(),
+            self.explorer_shown,
+            self.diff_shown,
+            self.history_shown,
+            self.objects.shown,
+        );
         self.show_file_tab(path, cx);
         self.close_notebook(cx);
         if let Some(kept) = kept {
             self.show_file_tab(&kept, cx);
         }
+        self.guide_selected = guide;
         self.explorer_shown = explorer;
         self.diff_shown = diff;
+        self.history_shown = history;
         self.objects.shown = objects;
     }
 
@@ -150,10 +174,11 @@ impl Workbench {
         self.tabs.retain(|p| p != path);
         if self.preview_shown.as_deref() == Some(path) {
             self.preview_shown = None;
-            if let Some(next) = self
-                .tabs
-                .get(index.min(self.tabs.len().saturating_sub(1)))
-                .cloned()
+            if !self.guide_selected
+                && let Some(next) = self
+                    .tabs
+                    .get(index.min(self.tabs.len().saturating_sub(1)))
+                    .cloned()
             {
                 self.show_file_tab(&next, cx);
             }
@@ -198,8 +223,7 @@ impl Workbench {
         self.next_document_load += 1;
         self.document_loads.insert(path.clone(), load);
         self.put_away();
-        self.explorer_shown = false;
-        self.diff_shown = false;
+        self.select_editor_tab(EditorTab::Document);
         self.problem = None;
         self.tabs.push(path.clone());
         self.opening_shown = Some(path.clone());
@@ -370,7 +394,8 @@ impl Workbench {
     /// The editor that import code would be inserted into: a script, or the
     /// notebook's current code cell.
     pub(super) fn insertion_editor(&self) -> Option<Entity<EditorState>> {
-        if self.objects.is_shown()
+        if self.guide_active()
+            || self.objects.is_shown()
             || self.preview_shown.is_some()
             || self.explorer_shown
             || self.diff_shown

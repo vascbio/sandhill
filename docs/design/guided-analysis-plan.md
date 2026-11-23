@@ -20,6 +20,9 @@ from Cell Ranger output, the six steps of section 4, and AI suggestions
 of cluster names that take a click. Each step saves a Seurat object in
 `results/` (`sc_filtered.rds`, `sc_clustered.rds`, `sc_named.rds`) that
 the next step reads, so renaming clusters doesn't redo clustering.
+On 2026-11-22 the Guide moved to the first tab of the editor, the left
+column keeping Variables and the columns back at 1 : 2 : 1
+(`docs/design/guide-in-editor-plan.md`); section 1 below is how it was.
 
 ## Why
 

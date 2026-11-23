@@ -1,6 +1,7 @@
 //! The title bar and the document and pane tab strips.
 
 use super::*;
+use crate::workbench::EditorTab;
 
 /// Use the actual source icon key, including special names and compressed types.
 fn collapsed_file_groups(paths: &[String]) -> Vec<(String, Vec<usize>)> {
@@ -232,15 +233,18 @@ impl Workbench {
         }
     }
 
-    /// The middle pane's tabs: the open notebooks, in the order they were
-    /// opened, then the Data Explorer.
+    /// The editor's tabs: the Guide first when open, followed by the file
+    /// tabs in opening order and the other editor tabs.
     pub(crate) fn render_document_tabs(
         &self,
         expanded: bool,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let p = *Palette::get(cx);
-        let shown = if self.objects.is_shown()
+        let guide_visible = self.guide_tab_visible();
+        let guide_active = self.guide_active();
+        let shown = if guide_active
+            || self.objects.is_shown()
             || self.explorer_shown
             || self.diff_shown
             || self.history_shown
@@ -258,55 +262,85 @@ impl Workbench {
         } else {
             collapsed_file_groups(&self.tabs)
         };
-        let mut tabs: Vec<AnyElement> = groups
-            .into_iter()
-            .map(|(file_icon, files)| {
-                let ix = files[0];
-                let path = &self.tabs[ix];
-                let name = if expanded {
-                    crate::panes::files::base_name(path).to_string()
-                } else if files.len() > 1 {
-                    files.len().to_string()
-                } else {
-                    String::new()
-                };
-                let show = path.clone();
-                let tip = files
-                    .iter()
-                    .map(|ix| self.tabs[*ix].as_str())
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                let dirty = files.iter().any(|ix| self.tab_dirty(&self.tabs[*ix]));
-                let picked = expanded && shown == Some(path.as_str());
-                let lead = picture(&file_icon)
-                    .size(px(look::ICON_LARGE))
-                    .into_any_element();
-                let (lead, trailing) = if expanded {
-                    look::place_close(
-                        lead,
-                        self.close_button(ix, path.clone(), dirty, picked, cx),
-                        picked || dirty,
-                    )
-                } else {
-                    (lead, None)
-                };
-                Self::tab(("file-tab", ix), Some(lead), name, picked, &p)
-                    .flex_none()
-                    .when(!expanded, |d| d.px(px(5.)).gap(px(3.)))
-                    .tooltip(move |w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
-                    })
-                    .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
-                    .when(!expanded && dirty, |d| d.child(dot(p.muted).size(px(4.))))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.show_file_tab(&show, cx);
-                        if this.panel_collapsed(crate::shell::pane_sizes::Panel::Editor) {
-                            this.middle_vertical = crate::shell::pane_sizes::Vertical::Split;
-                        }
-                    }))
-                    .into_any_element()
-            })
-            .collect();
+        let mut tabs = Vec::with_capacity(groups.len() + usize::from(guide_visible));
+        if guide_visible {
+            let picked = expanded && guide_active;
+            let lead = icon("skill").size(px(look::ICON)).into_any_element();
+            let (lead, trailing) = if expanded {
+                look::place_close(
+                    lead,
+                    look::tab_close("guide-close", picked, &p).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.set_guide_closed(true, cx);
+                        },
+                    )),
+                    picked,
+                )
+            } else {
+                (lead, None)
+            };
+            tabs.push(
+                Self::tab(
+                    "guide-tab",
+                    Some(lead),
+                    if expanded { "Guide" } else { "" },
+                    picked,
+                    &p,
+                )
+                .when(!expanded, |d| d.px(px(5.)).gap_0())
+                .tooltip(|w, cx| gpui_kit::component::tooltip::Tooltip::new("Guide").build(w, cx))
+                .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.select_editor_tab(EditorTab::Guide);
+                    cx.notify();
+                }))
+                .into_any_element(),
+            );
+        }
+        tabs.extend(groups.into_iter().map(|(file_icon, files)| {
+            let ix = files[0];
+            let path = &self.tabs[ix];
+            let name = if expanded {
+                crate::panes::files::base_name(path).to_string()
+            } else if files.len() > 1 {
+                files.len().to_string()
+            } else {
+                String::new()
+            };
+            let show = path.clone();
+            let tip = files
+                .iter()
+                .map(|ix| self.tabs[*ix].as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let dirty = files.iter().any(|ix| self.tab_dirty(&self.tabs[*ix]));
+            let picked = expanded && shown == Some(path.as_str());
+            let lead = picture(&file_icon)
+                .size(px(look::ICON_LARGE))
+                .into_any_element();
+            let (lead, trailing) = if expanded {
+                look::place_close(
+                    lead,
+                    self.close_button(ix, path.clone(), dirty, picked, cx),
+                    picked || dirty,
+                )
+            } else {
+                (lead, None)
+            };
+            Self::tab(("file-tab", ix), Some(lead), name, picked, &p)
+                .flex_none()
+                .when(!expanded, |d| d.px(px(5.)).gap(px(3.)))
+                .tooltip(move |w, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(w, cx)
+                })
+                .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
+                .when(!expanded && dirty, |d| d.child(dot(p.muted).size(px(4.))))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.show_file_tab(&show, cx);
+                }))
+                .into_any_element()
+        }));
         if let Some(explorer) = &self.explorer {
             let picked =
                 expanded && self.explorer_shown && !self.diff_shown && !self.objects.is_shown();
@@ -344,11 +378,7 @@ impl Workbench {
                 })
                 .when_some(trailing, |d, close| d.pr(px(3.)).child(close))
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.reveal_middle();
-                    this.hide_object_explorer();
-                    this.explorer_shown = true;
-                    this.diff_shown = false;
-                    this.history_shown = false;
+                    this.select_editor_tab(EditorTab::Explorer);
                     cx.notify();
                 }))
                 .into_any_element(),
@@ -364,8 +394,10 @@ impl Workbench {
     /// remain in the project's titlebar capsule.
     pub(crate) fn render_tabs(&self, cx: &mut Context<Self>) -> Div {
         let p = *Palette::get(cx);
+        let guide_active = self.guide_active();
         let document = self.open.as_ref().filter(|_| {
-            !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
+            !guide_active
+                && !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
                 && !self.diff_shown
                 && !self.history_shown
                 && !self.explorer_shown
@@ -376,7 +408,8 @@ impl Workbench {
             .preview_shown
             .as_ref()
             .filter(|_| {
-                !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
+                !guide_active
+                    && !self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor)
                     && !self.diff_shown
                     && !self.history_shown
                     && !self.explorer_shown

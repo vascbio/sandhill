@@ -345,7 +345,8 @@ impl Workbench {
         let Some(open) = &self.open else {
             return false;
         };
-        if self.objects.is_shown()
+        if self.guide_active()
+            || self.objects.is_shown()
             || self.explorer_shown
             || self.diff_shown
             || self.history_shown

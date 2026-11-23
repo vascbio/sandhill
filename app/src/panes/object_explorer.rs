@@ -11,7 +11,7 @@ use sandhill_proto::{Call, Variable, VariableMatch, VariableMatches, Variables};
 
 use crate::look::{self, Palette, icon, icon_button, pane};
 use crate::panes::explorer::Explorer;
-use crate::workbench::Workbench;
+use crate::workbench::{EditorTab, Workbench};
 
 type Path = Vec<String>;
 
@@ -25,6 +25,10 @@ pub(crate) struct ObjectExplorers {
 impl ObjectExplorers {
     pub(crate) fn is_shown(&self) -> bool {
         self.shown.is_some()
+    }
+
+    pub(crate) fn first_tab(&self) -> Option<u64> {
+        self.tabs.first().map(|tab| tab.id)
     }
 }
 
@@ -279,20 +283,9 @@ impl Workbench {
         if !self.objects.tabs.iter().any(|tab| tab.id == id) {
             return;
         }
-        self.reveal_middle();
-        self.objects.shown = Some(id);
-        self.explorer_shown = false;
-        self.diff_shown = false;
-        self.history_shown = false;
+        self.select_editor_tab(EditorTab::Object(id));
         self.preview_shown = None;
-        if self.panel_collapsed(crate::shell::pane_sizes::Panel::Editor) {
-            self.middle_vertical = crate::shell::pane_sizes::Vertical::Split;
-        }
         cx.notify();
-    }
-
-    pub(crate) fn hide_object_explorer(&mut self) {
-        self.objects.shown = None;
     }
 
     pub(crate) fn clear_object_explorers(&mut self) {
@@ -590,7 +583,6 @@ impl Workbench {
         let session = tab.session.clone();
         let language = tab.language.clone();
         let project = self.project.clone();
-        self.reveal_middle();
         let busy = self.session_is_busy(&session);
         self.explorer =
             Some(cx.new(|cx| {
@@ -606,10 +598,7 @@ impl Workbench {
             )
             .detach();
         }
-        self.hide_object_explorer();
-        self.explorer_shown = true;
-        self.diff_shown = false;
-        self.history_shown = false;
+        self.select_editor_tab(EditorTab::Explorer);
         cx.notify();
     }
 

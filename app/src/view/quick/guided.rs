@@ -4,7 +4,8 @@
 
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use sandhill_proto::{
-    GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest,
+    GuidedAnalysis, GuidedCheck, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep, GuidedStepId,
+    QuickRequest,
 };
 
 use super::*;
@@ -141,14 +142,13 @@ pub(super) fn check_line(check: &GuidedCheck, p: &Palette) -> Div {
 
 impl Workbench {
     /// The Guide of a project made by Start an Analysis.
-    pub(super) fn render_guided(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_guided(
+        &self,
+        q: &quick::Quick,
+        analysis: &GuidedAnalysis,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let p = *Palette::get(cx);
-        let Some(q) = &self.quick else {
-            return div().into_any_element();
-        };
-        let Some(analysis) = &q.analysis else {
-            return div().into_any_element();
-        };
         let open = open_step(analysis, q.step_open);
         let single_cell = analysis.kind == GuidedKind::SingleCell;
         let organism = q.card.organism.as_ref().and_then(Known::usable).cloned();
@@ -171,11 +171,8 @@ impl Workbench {
         .flatten()
         .collect::<Vec<_>>()
         .join(" · ");
-        let mut body = v_flex()
+        let body = v_flex()
             .gap(px(look::GAP_8))
-            .px(px(look::PANE_PAD_X))
-            .pt(px(look::strip() + look::PANE_PAD_Y))
-            .pb(px(look::PANE_PAD_Y))
             .child(
                 v_flex()
                     .child(
@@ -195,14 +192,7 @@ impl Workbench {
                 steps = steps.child(self.guided_body(step, &p, cx));
             }
         }
-        body = body.child(steps);
-        div()
-            .id("guide")
-            .size_full()
-            .overflow_y_scroll()
-            .text_size(px(look::small()))
-            .child(body)
-            .into_any_element()
+        body.child(steps)
     }
 
     /// A step's line: its mark, number and name, then what it found or is for.
@@ -314,8 +304,7 @@ impl Workbench {
                 body = body.child(self.render_sc_step(q, step, busy, p, cx));
             }
             GuidedStepId::Samples => {
-                let counts = self.guided_counts().cloned();
-                match &counts {
+                match self.guided_counts() {
                     Some(table) => {
                         let rows = q
                             .tables
@@ -326,15 +315,30 @@ impl Workbench {
                             .samples
                             .as_ref()
                             .and_then(Known::usable)
-                            .map_or(0, Vec::len);
-                        let file = crate::panes::files::base_name(&table.file).to_string();
+                            .map_or(&[][..], Vec::as_slice);
+                        let file = crate::panes::files::base_name(&table.file);
                         body = body
+                            .child(quick::samples::summary(
+                                q,
+                                samples.iter().map(String::as_str),
+                            ))
+                            .child(h_flex().child(
+                                self.guided_samples_table_button(busy || samples.is_empty(), cx),
+                            ))
                             .child(match rows {
-                                Some(rows) => format!("{file}: {rows} genes, {samples} samples."),
-                                None => format!("{file}: {samples} samples."),
+                                Some(rows) => format!("{file}: {rows} genes"),
+                                None => file.to_string(),
                             })
                             .children(self.symbols_line(table, false, p, cx))
-                            .child(self.render_sample_factors(table, cx));
+                            .child(
+                                self.render_guided_samples(
+                                    samples
+                                        .iter()
+                                        .map(|sample| (sample.as_str(), sample.clone())),
+                                    true,
+                                    cx,
+                                ),
+                            );
                     }
                     None => {
                         body =

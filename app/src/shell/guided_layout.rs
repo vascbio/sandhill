@@ -1,18 +1,13 @@
-//! The guided and full layouts (Juanjose, 2026-11-21;
-//! `docs/design/guided-analysis-plan.md`, section 1). A guided project
-//! opens with the Guide over Plots, the Data Explorer in the middle, the
-//! Console collapsed to its title row and the left column a little wider
-//! (1.2 : 1.8 : 1); the full layout opens every pane. Switching never
-//! changes the widths. Each project's panes are remembered on this Mac.
+//! A guided project opens on the Guide in the editor, with Variables above
+//! Plots on the left and the Console collapsed to its title row. The full
+//! layout opens every pane. Switching never changes column widths. Each
+//! project's panes are remembered on this Mac.
 
 use gpui_kit::*;
 use serde::{Deserialize, Serialize};
 
-use crate::shell::pane_sizes::{Panel, Vertical};
-use crate::workbench::{BottomTab, ConsoleTab, TopTab, Workbench};
-
-/// The left column's share in a guided project at first: 1.2 of 1.2 : 1.8 : 1.
-pub(crate) const GUIDED_LEFT: f32 = 0.3;
+use crate::shell::pane_sizes::Vertical;
+use crate::workbench::{BottomTab, ConsoleTab, EditorTab, TopTab, Workbench};
 
 /// A project's panes as remembered: the layout, what is open and how wide.
 /// Maximizing a pane and hiding the middle column stay session-only.
@@ -61,18 +56,14 @@ impl Panes {
     /// What a project opens with the first time on this Mac.
     pub(crate) fn first(guided: bool) -> Self {
         if guided {
-            Self {
-                left_share: GUIDED_LEFT,
-                ..Self::default()
-            }
-            .guided()
+            Self::default().guided()
         } else {
             Self::default()
         }
     }
 
-    /// The guided layout: the Guide over Plots, the Console collapsed to its
-    /// title row. A closed Guide stays closed.
+    /// The guided layout: Variables over Plots and the Console collapsed
+    /// to its title row. The editor's selected tab is unchanged.
     pub(crate) fn guided(self) -> Self {
         Self {
             guided: true,
@@ -80,11 +71,7 @@ impl Panes {
             console: true,
             left: Vertical::Split,
             middle: Vertical::Top,
-            top: if self.guide_closed {
-                self.top
-            } else {
-                TopTab::Guide
-            },
+            top: TopTab::Variables,
             bottom: BottomTab::Plots,
             console_tab: ConsoleTab::Console,
             ..self
@@ -157,6 +144,9 @@ impl Workbench {
         }
         self.set_panes(panes);
         self.panes_saved = Some(panes);
+        if self.guide_tab_visible() {
+            self.select_editor_tab(EditorTab::Guide);
+        }
     }
 
     /// Remembers the panes for this project when they changed: not while a
@@ -182,8 +172,19 @@ impl Workbench {
     }
 
     /// The Guide tab shows: a guided project whose Guide isn't closed.
-    pub(crate) fn guide_shown(&self) -> bool {
+    pub(crate) fn guide_tab_visible(&self) -> bool {
         self.quick.is_some() && !self.guide_closed
+    }
+
+    /// The Guide fills the editor if selected or if no other body is active.
+    pub(crate) fn guide_active(&self) -> bool {
+        self.guide_tab_visible()
+            && (self.guide_selected
+                || (!self.explorer_shown
+                    && !self.diff_shown
+                    && !self.history_shown
+                    && !self.objects.is_shown()
+                    && self.active_document_path().is_none()))
     }
 
     /// View → Guided Layout and Full Layout: which panes are open changes,
@@ -198,6 +199,9 @@ impl Workbench {
             panes.agents = ready;
         }
         self.set_panes(panes);
+        if guided {
+            self.show_middle = true;
+        }
         cx.notify();
     }
 
@@ -207,14 +211,24 @@ impl Workbench {
         if self.quick.is_none() {
             return;
         }
+        let was_active = self.guide_active();
         self.guide_closed = closed;
-        if closed && self.top_tab == TopTab::Guide {
-            self.top_tab = TopTab::Variables;
-        } else if !closed {
-            self.top_tab = TopTab::Guide;
-            self.show_files = true;
-            if self.panel_collapsed(Panel::LeftTop) {
-                self.left_vertical = Vertical::Split;
+        if !closed {
+            self.select_editor_tab(EditorTab::Guide);
+        } else {
+            self.guide_selected = false;
+            if was_active && self.active_document_path().is_none() {
+                if let Some(next) = self.tabs.first().cloned() {
+                    self.show_file_tab(&next, cx);
+                } else if self.explorer.is_some() {
+                    self.select_editor_tab(EditorTab::Explorer);
+                } else if self.diff.is_some() {
+                    self.select_editor_tab(EditorTab::Diff);
+                } else if self.history.is_some() {
+                    self.select_editor_tab(EditorTab::History);
+                } else if let Some(id) = self.objects.first_tab() {
+                    self.select_editor_tab(EditorTab::Object(id));
+                }
             }
         }
         cx.notify();
@@ -224,16 +238,21 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
-    use super::{BottomTab, GUIDED_LEFT, Panes, TopTab, Vertical};
+    use super::{BottomTab, Panes, TopTab, Vertical};
 
     #[test]
-    fn a_guided_project_opens_on_the_guide_and_plots_with_the_console_collapsed() {
+    fn guided_panes_open_variables_and_plots_with_the_console_collapsed() {
         let panes = Panes::first(true);
         assert!(panes.guided);
-        assert_eq!((panes.top, panes.bottom), (TopTab::Guide, BottomTab::Plots));
+        assert_eq!(
+            (panes.top, panes.bottom),
+            (TopTab::Variables, BottomTab::Plots)
+        );
+        assert_eq!(panes.left, Vertical::Split);
         assert_eq!(panes.middle, Vertical::Top);
         assert!(panes.console, "collapsed to its title row, not hidden");
-        assert_eq!(panes.left_share, GUIDED_LEFT);
+        assert_eq!(panes.left_share, Panes::default().left_share);
+        assert_eq!(panes.agents_share, Panes::default().agents_share);
         assert_eq!(Panes::first(false), Panes::default());
     }
 
@@ -272,14 +291,18 @@ mod tests {
             ..Panes::default()
         }
         .guided();
-        assert_eq!(panes.top, TopTab::Help);
+        assert_eq!(panes.top, TopTab::Variables);
         assert!(panes.guide_closed);
     }
 
     #[test]
     fn panes_saved_by_an_older_version_read_with_the_rest_as_usual() {
-        let read: Panes =
-            serde_json::from_value(serde_json::json!({"guided": true, "leftShare": 0.4})).unwrap();
+        let read: Panes = serde_json::from_value(serde_json::json!({
+            "guided": true,
+            "top": "guide",
+            "leftShare": 0.4
+        }))
+        .unwrap();
         assert_eq!(
             read,
             Panes {
@@ -288,6 +311,7 @@ mod tests {
                 ..Panes::default()
             }
         );
+        assert_eq!(serde_json::to_value(read).unwrap()["top"], "variables");
         let panes = Panes::first(true);
         let again: Panes = serde_json::from_value(serde_json::to_value(panes).unwrap()).unwrap();
         assert_eq!(again, panes);

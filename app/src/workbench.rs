@@ -282,12 +282,11 @@ pub(crate) enum ConsoleTab {
     Jobs,
 }
 
-/// The left panel's top tabs. The Guide shows only in guided projects
-/// (`docs/design/guided-analysis-plan.md`).
+/// The left panel's top tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum TopTab {
-    Guide,
+    #[serde(alias = "guide")]
     Variables,
     Kernels,
     Help,
@@ -302,6 +301,17 @@ pub(crate) enum BottomTab {
     Git,
     Plots,
     Viewer,
+}
+
+/// The body selected in the editor. File tabs keep their own paths.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EditorTab {
+    Document,
+    Guide,
+    Explorer,
+    Diff,
+    History,
+    Object(u64),
 }
 
 /// The Variables pane: the active kernel's variables, and the parts of
@@ -444,8 +454,7 @@ pub struct Workbench {
     pub(crate) popped_explorers: Vec<(AnyWindowHandle, WeakEntity<Explorer>)>,
     /// The Data Explorer's tab is the one shown.
     pub(crate) explorer_shown: bool,
-    /// An Explore a Table session's window shows only the Data Explorer, Plots
-    /// and the Guide (`crate::quick`).
+    /// The guided analysis or explored table behind the Guide tab.
     pub(crate) quick: Option<crate::quick::Quick>,
     pub(crate) objects: crate::panes::object_explorer::ObjectExplorers,
     pub(crate) focus_mode: crate::shell::focus_mode::FocusMode,
@@ -483,6 +492,8 @@ pub struct Workbench {
     pub(crate) guided: bool,
     /// The Guide tab was closed in this guided project.
     pub(crate) guide_closed: bool,
+    /// The Guide is selected in the editor, not just open in the capsule.
+    pub(crate) guide_selected: bool,
     /// A guided project's AI pane shows once a helper is signed in, until
     /// the user shows or hides it.
     pub(crate) agents_follow_ready: bool,
@@ -760,6 +771,7 @@ impl Workbench {
             agents: None,
             guided: false,
             guide_closed: false,
+            guide_selected: false,
             agents_follow_ready: false,
             panes_saved: None,
             trust: Default::default(),

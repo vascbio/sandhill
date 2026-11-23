@@ -25,6 +25,7 @@ use crate::workbench::{Session, Workbench};
 pub(crate) mod differential;
 pub(crate) mod guided;
 pub(crate) mod pathways;
+pub(crate) mod samples;
 pub(crate) mod single_cell;
 
 /// A fact on the card that can be opened to change it.
@@ -152,6 +153,7 @@ pub(crate) struct Quick {
     pub sc: single_cell::ScGuide,
     /// The step open in the Guide; else the first not done.
     pub step_open: Option<sandhill_proto::GuidedStepId>,
+    pub sample_scroll: ScrollHandle,
     /// The report last written.
     pub report: Option<sandhill_proto::GuidedReportWritten>,
     /// A sample chosen to leave out, waiting for its reason.
@@ -871,7 +873,12 @@ impl Workbench {
         let Some(quick) = &self.quick else {
             return;
         };
-        if !quick.card_read || quick.loaded_in.as_deref() == Some(&session) {
+        if !quick.card_read
+            || quick.loaded_in.as_deref() == Some(&session)
+            || !self
+                .session_language(&session)
+                .is_some_and(|language| language.eq_ignore_ascii_case("r"))
+        {
             return;
         }
         if let Some(quick) = self.quick_mut() {
@@ -899,7 +906,7 @@ impl Workbench {
             .into(),
         );
         quick.error = None;
-        let known: Vec<QuickCardTable> = quick.card.tables.clone();
+        let mut known = quick.card.tables.clone();
         let organism = usable(&quick.card.organism);
         let listed = daemon.call::<Vec<DirEntry>>(Call::ListDir {
             path: project.clone(),
@@ -907,7 +914,8 @@ impl Workbench {
             marks: false,
         });
         // A guided analysis keeps its inputs in `data/`.
-        let data = guided::has_record(&project).then(|| {
+        let guided = guided::has_record(&project);
+        let data = guided.then(|| {
             daemon.call::<Vec<DirEntry>>(Call::ListDir {
                 path: format!("{project}/data"),
                 sizes: false,
@@ -972,6 +980,16 @@ impl Workbench {
                     request,
                 })
             };
+            let mut taken: Vec<String> = known.iter().map(|t| t.name.clone()).collect();
+            if guided {
+                taken.push(samples::TABLE.into());
+                // The Guide owns `samples`, including in older projects
+                // with an imported table of that name.
+                for table in known.iter_mut().filter(|t| t.name == samples::TABLE) {
+                    table.name = variable_name(samples::TABLE, None, &taken);
+                    taken.push(table.name.clone());
+                }
+            }
             let mut wanted: Vec<(String, Option<String>, String)> = Vec::new();
             if !only_new {
                 wanted.extend(
@@ -981,7 +999,6 @@ impl Workbench {
                         .map(|t| (t.file.clone(), t.sheet.clone(), t.name.clone())),
                 );
             }
-            let mut taken: Vec<String> = known.iter().map(|t| t.name.clone()).collect();
             for file in files
                 .iter()
                 .filter(|f| !known.iter().any(|t| &t.file == *f))
@@ -1070,7 +1087,7 @@ impl Workbench {
                         } else {
                             None
                         };
-                        this.quick_loaded(session, loaded, problems, window, cx);
+                        this.quick_loaded(session, loaded, problems, only_new, window, cx);
                         if let Some(quick) = &mut this.quick
                             && sentence.is_some()
                         {
@@ -1090,6 +1107,7 @@ impl Workbench {
         session: String,
         loaded: Vec<QuickTable>,
         problems: Vec<String>,
+        only_new: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1111,7 +1129,18 @@ impl Workbench {
             .or_else(|| quick.card.tables.first().map(|t| t.name.clone()));
         self.quick_save_card(cx);
         if let Some(name) = shown {
-            self.quick_show(session, name, window, cx);
+            if only_new || !self.guide_tab_visible() {
+                self.quick_show(session, name, window, cx);
+            } else if self
+                .explorer
+                .as_ref()
+                .is_none_or(|explorer| explorer.read(cx).session() != session)
+            {
+                // At startup the table is one click away, but the Guide
+                // stays selected until the user opens another tab.
+                self.quick_select_source(&name);
+                self.prepare_session_explorer(session, "r".into(), vec![name], window, cx);
+            }
         }
         // A sample sheet provides every column other than the sample names.
         let wanted = self
@@ -1235,6 +1264,7 @@ impl Workbench {
                             quick.card.factors = Some(Known { value: incoming, from });
                             this.quick_save_card(cx);
                             this.sc_conditions_changed(cx);
+                            this.guided_sync_samples(false, cx);
                         }
                     }
                     other => {
@@ -1265,13 +1295,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.quick_select_source(&name);
+        self.open_session_explorer(session, "r".into(), vec![name], window, cx);
+    }
+
+    fn quick_select_source(&mut self, name: &str) {
         if let Some(quick) = self.quick_mut() {
-            quick.shown = Some(name.clone());
-            quick.viewing = Some(name.clone());
+            quick.shown = Some(name.to_string());
+            quick.viewing = Some(name.to_string());
             quick.open = None;
             quick.sentence = None;
         }
-        self.open_session_explorer(session, "r".into(), vec![name], window, cx);
     }
 
     /// Shows a table a template made, keeping the card on its source.
@@ -1373,6 +1407,7 @@ impl Workbench {
         self.quick_save_card(cx);
         if stays {
             self.sc_conditions_changed(cx);
+            self.guided_sync_samples(false, cx);
         }
         cx.notify();
     }

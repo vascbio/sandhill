@@ -508,6 +508,8 @@ struct TabInfo {
 struct Documents {
     files: Vec<(String, bool)>,
     active: Option<String>,
+    guide_visible: bool,
+    guide_active: bool,
     explorer: Option<EntityId>,
     explorer_shown: bool,
     diff: Option<(String, Option<String>, bool)>,
@@ -519,6 +521,8 @@ struct Documents {
 impl Documents {
     fn update(&mut self, wb: &Workbench) -> bool {
         let active = wb.active_document_path();
+        let guide_visible = wb.guide_tab_visible();
+        let guide_active = wb.guide_active();
         let explorer = wb.explorer.as_ref().map(Entity::entity_id);
         let history = wb.history.as_ref().map(|tab| tab.path.as_str());
         let diff_matches = match (&self.diff, &wb.diff) {
@@ -535,6 +539,8 @@ impl Documents {
                 .zip(&wb.tabs)
                 .all(|((path, dirty), next)| path == next && *dirty == wb.tab_dirty(next))
             && self.active.as_deref() == active
+            && self.guide_visible == guide_visible
+            && self.guide_active == guide_active
             && self.explorer == explorer
             && self.explorer_shown == wb.explorer_shown
             && diff_matches
@@ -550,6 +556,8 @@ impl Documents {
             .map(|p| (p.clone(), wb.tab_dirty(p)))
             .collect();
         self.active = active.map(str::to_string);
+        self.guide_visible = guide_visible;
+        self.guide_active = guide_active;
         self.explorer = explorer;
         self.explorer_shown = wb.explorer_shown;
         self.diff = wb
@@ -707,15 +715,15 @@ impl AppWindow {
         let shell = cx.weak_entity();
         let rt = self.rt.clone();
         let project = (!path.is_empty()).then(|| path.clone());
-        // An explored table's folder carries its card; it opens guided
-        // (`docs/design/guided-analysis-plan.md`). Explore is this Mac's.
-        let explored = host == sandhill_link::LOCAL
+        // Guided analyses and explored tables both carry a local card and
+        // open with a Guide tab.
+        let has_guide = host == sandhill_link::LOCAL
             && std::path::Path::new(&path)
                 .join(".sandhill/quick.json")
                 .is_file();
         let workbench = cx.new(|cx| {
             let mut wb = Workbench::new(rt, target, project, shell, window, cx);
-            if explored {
+            if has_guide {
                 wb.quick = Some(crate::quick::Quick::default());
             }
             if !path.is_empty() {

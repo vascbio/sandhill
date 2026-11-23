@@ -3,7 +3,7 @@ use std::rc::Rc;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::InputState;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use sandhill_proto::{QuickCardTable, QuickDeMethod, QuickFrom};
+use sandhill_proto::{QuickCardTable, QuickDeMethod, QuickFactor, QuickFrom};
 
 use super::*;
 use crate::quick::{Inputs, Quick, differential as de};
@@ -40,26 +40,149 @@ pub(super) fn note(p: &Palette, text: impl Into<SharedString>) -> Div {
 }
 
 impl Workbench {
-    pub(super) fn render_sample_factors(
+    pub(super) fn guided_samples_table_button(&self, busy: bool, cx: &mut Context<Self>) -> Button {
+        Button::new("guided-open-samples-table")
+            .small()
+            .label("Open as Table")
+            .disabled(busy || self.guided_samples_session().is_none())
+            .on_click(cx.listener(|this, _, _, cx| this.guided_open_samples_table(cx)))
+    }
+
+    pub(super) fn render_guided_samples<'a>(
         &self,
-        table: &QuickCardTable,
+        samples: impl Iterator<Item = (&'a str, String)>,
+        editable: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(q) = &self.quick else {
             return div().into_any_element();
         };
-        let p = *Palette::get(cx);
-        let factors = quick::factors(&q.card);
-        let selected = factors
-            .iter()
-            .find(|f| Some(&f.name) == q.editing_factor.as_ref())
-            .or_else(|| factors.first());
-        let factor_name = selected.map_or("group", |f| f.name.as_str());
+        self.render_sample_editor(samples, Some(&q.sample_scroll), editable, cx)
+    }
+
+    pub(super) fn render_sample_factors(
+        &self,
+        table: &QuickCardTable,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let samples = table
             .samples
             .as_ref()
             .and_then(Known::usable)
-            .map_or(&[][..], Vec::as_slice);
+            .into_iter()
+            .flatten()
+            .map(|sample| (sample.as_str(), sample.clone()));
+        self.render_sample_editor(samples, None, true, cx)
+    }
+
+    fn render_sample_editor<'a>(
+        &self,
+        samples: impl Iterator<Item = (&'a str, String)>,
+        scroll: Option<&ScrollHandle>,
+        editable: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(q) = &self.quick else {
+            return div().into_any_element();
+        };
+        let factors = quick::factors(&q.card);
+        let selected = factors
+            .iter()
+            .find(|f| Some(&f.name) == q.editing_factor.as_ref())
+            .or_else(|| {
+                if scroll.is_some() {
+                    quick::samples::condition(q)
+                } else {
+                    factors.first()
+                }
+            });
+        let controls = editable.then(|| Self::factor_controls(q, factors, selected, cx));
+        let factor = selected.filter(|f| editable && !f.levels.is_empty());
+        if factor.is_none() && scroll.is_none() {
+            return div().children(controls).into_any_element();
+        }
+        let p = *Palette::get(cx);
+        let levels = factor.map(|f| Rc::new(f.levels.clone()));
+        let owner = cx.entity().downgrade();
+        let assigned: std::collections::HashMap<_, _> = factor
+            .into_iter()
+            .flat_map(|f| &f.assignments)
+            .map(|(sample, level)| (sample.as_str(), level.as_str()))
+            .collect();
+        let rows = samples.enumerate().map(|(ix, (sample, text))| {
+            h_flex()
+                .flex_shrink_0()
+                .when(scroll.is_some(), |row| row.min_h(px(look::row())))
+                .gap(px(look::GAP_4))
+                .child(
+                    note(&p, text)
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap(),
+                )
+                .children(factor.zip(levels.as_ref()).map(|(factor, levels)| {
+                    let (owner, levels) = (owner.clone(), levels.clone());
+                    let name = factor.name.clone();
+                    let key = sample.to_owned();
+                    let current = assigned.get(sample).copied().unwrap_or("Unassigned");
+                    Button::new(("quick-factor-sample", ix))
+                        .small()
+                        .label(current.to_string())
+                        .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                            levels
+                                .iter()
+                                .map(|level| (level.as_str(), Some(level.clone())))
+                                .chain([("Unassigned", None)])
+                                .fold(menu, |menu, (label, level)| {
+                                    let (owner, name, key) =
+                                        (owner.clone(), name.clone(), key.clone());
+                                    menu.item(PopupMenuItem::new(label.to_string()).on_click(
+                                        move |_, _, cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                this.quick_edit(
+                                                    Edit::Group(
+                                                        name.clone(),
+                                                        key.clone(),
+                                                        level.clone(),
+                                                    ),
+                                                    cx,
+                                                )
+                                            });
+                                        },
+                                    ))
+                                })
+                        })
+                }))
+        });
+        let body = v_flex().gap(px(look::GAP_6));
+        if let Some(scroll) = scroll {
+            let list = look::inner_scroll(
+                div()
+                    .id("guided-sample-list")
+                    .w_full()
+                    .min_w_0()
+                    .max_h(px(look::row() * 8.))
+                    .flex()
+                    .flex_col(),
+                scroll,
+            );
+            body.child(list.children(rows)).children(controls)
+        } else {
+            body.children(controls).children(rows)
+        }
+        .into_any_element()
+    }
+
+    fn factor_controls(
+        q: &Quick,
+        factors: &[QuickFactor],
+        selected: Option<&QuickFactor>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = *Palette::get(cx);
+        let factor_name = selected.map_or("group", |f| f.name.as_str());
         let sheets = quick::sheet_columns(q);
         let mut body = v_flex()
             .gap(px(look::GAP_6))
@@ -161,61 +284,8 @@ impl Workbench {
                         })),
                 );
             }
-            let levels = Rc::new(factor.levels.clone());
-            let owner = cx.entity().downgrade();
-            let assigned: std::collections::HashMap<_, _> = factor
-                .assignments
-                .iter()
-                .map(|(sample, level)| (sample.as_str(), level.as_str()))
-                .collect();
-            for (ix, sample) in samples.iter().enumerate() {
-                let levels = levels.clone();
-                let owner = owner.clone();
-                let name = factor.name.clone();
-                let key = sample.clone();
-                let current = assigned
-                    .get(sample.as_str())
-                    .copied()
-                    .unwrap_or("Unassigned");
-                body = body.child(
-                    h_flex()
-                        .gap(px(look::GAP_4))
-                        .child(note(&p, sample.clone()).flex_1())
-                        .child(
-                            Button::new(("quick-factor-sample", ix))
-                                .small()
-                                .label(current.to_string())
-                                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
-                                    levels
-                                        .iter()
-                                        .map(|level| (level.as_str(), Some(level.clone())))
-                                        .chain([("Unassigned", None)])
-                                        .fold(menu, |menu, (label, level)| {
-                                            let (owner, name, key) =
-                                                (owner.clone(), name.clone(), key.clone());
-                                            menu.item(
-                                                PopupMenuItem::new(label.to_string()).on_click(
-                                                    move |_, _, cx| {
-                                                        let _ = owner.update(cx, |this, cx| {
-                                                            this.quick_edit(
-                                                                Edit::Group(
-                                                                    name.clone(),
-                                                                    key.clone(),
-                                                                    level.clone(),
-                                                                ),
-                                                                cx,
-                                                            )
-                                                        });
-                                                    },
-                                                ),
-                                            )
-                                        })
-                                }),
-                        ),
-                );
-            }
         }
-        body.into_any_element()
+        body
     }
 
     fn factor_input(

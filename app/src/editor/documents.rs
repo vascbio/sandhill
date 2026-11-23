@@ -14,7 +14,7 @@ use crate::daemon::Daemon;
 use crate::editor::delimited::TEXT_LIMIT;
 use crate::editor::notebook;
 use crate::look::{self, Palette};
-use crate::workbench::{Open, Workbench};
+use crate::workbench::{EditorTab, Open, Workbench};
 
 /// The last codepoint may be cut by the prefix request, but invalid UTF-8
 /// anywhere else and NULs identify a binary-looking file.
@@ -148,8 +148,7 @@ impl Workbench {
         self.next_document_load += 1;
         self.document_loads.insert(path.clone(), load);
         self.put_away();
-        self.explorer_shown = false;
-        self.diff_shown = false;
+        self.select_editor_tab(EditorTab::Document);
         self.problem = None;
         self.tabs.push(path.clone());
         self.opening_shown = Some(path.clone());
