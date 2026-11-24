@@ -142,14 +142,11 @@ impl TerminalView {
         let config = TerminalConfig::default()
             .with_colors(colors(&p))
             .with_appearance(appearance());
-        let state = cx.new(|cx| {
-            TerminalState::new(
-                Engine::new(source, EngineOptions::default()),
-                config,
-                window,
-                cx,
-            )
-        });
+        // gpui-cn 0.9 can show pictures programs send (the Kitty graphics
+        // protocol); it stays off, as before 0.9, until Juanjose decides.
+        let options = EngineOptions::default().with_image_storage_bytes(0);
+        let state =
+            cx.new(|cx| TerminalState::new(Engine::new(source, options), config, window, cx));
         cx.observe(&state, |view, state, cx| {
             if !std::mem::take(&mut view.drawn) && !view.granting {
                 view.granting = true;

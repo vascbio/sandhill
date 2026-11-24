@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.96"
 name = "gpui-cn"
-version = "0.8.0"
+version = "0.9.0"
 build = false
 autolib = false
 autobins = false
@@ -46,6 +46,7 @@ all-features = true
 default = ["gpui-fast"]
 ghostty = [
     "dep:ghostty-vt",
+    "dep:image",
     "dep:portable-pty",
     "dep:windows-sys",
 ]
@@ -313,18 +314,24 @@ version = "0.1"
 optional = true
 
 [dependencies.ghostty-vt]
-version = "0.8.0"
+version = "0.9.0"
+features = ["png"]
 optional = true
 
 # Sandhill adaptation (2026-11-06, moved to 0.9.1 on 2026-11-13, to 0.10.0
-# on 2026-11-16): use the GPUI Kit release stack.
+# on 2026-11-16, to 0.11.0 on 2026-11-24): use the GPUI Kit release stack.
 [dependencies.gpui-kit]
-version = "=0.10.0"
+version = "=0.11.0"
 features = ["assets"]
 default-features = false
 
 [dependencies.gpui-webview]
-version = "=0.10.0"
+version = "=0.11.0"
+optional = true
+default-features = false
+
+[dependencies.image]
+version = "0.25"
 optional = true
 default-features = false
 
@@ -340,7 +347,7 @@ optional = true
 package = "lb-wry"
 
 [dev-dependencies.gpui-kit]
-version = "=0.10.0"
+version = "=0.11.0"
 features = ["test-support"]
 default-features = false
 

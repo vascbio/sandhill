@@ -21,10 +21,11 @@ sandhill-proto = { path = "../crates/proto" }
 sandhill-link = { path = "../crates/link" }
 # For the output and Quarto chunk rules the daemon and the web UI share.
 sandhill-daemon = { path = "../crates/daemon" }
-# The Terminal: Ghostty's terminal engine (libghostty-vt, built from source
-# with Zig 0.17: set ZIG, or have `zig` on PATH) and gpui-cn's GPUI element for it.
-# Latest gpui-cn release with the terminal, adapted locally to GPUI Kit 0.10.0 (see README).
-gpui-cn = { path = "vendor/gpui-cn", version = "=0.8.0", features = ["ghostty"] }
+# The Terminal: Ghostty's terminal engine (libghostty-vt 1.0.1: Ghostty's
+# prebuilt library on the Mac; on Linux built from source with Zig 0.17: set
+# ZIG, or have `zig` on PATH) and gpui-cn's GPUI element for it.
+# Latest gpui-cn release (0.9.0), adapted locally to GPUI Kit 0.11.0 (see README).
+gpui-cn = { path = "vendor/gpui-cn", version = "=0.9.0", features = ["ghostty"] }
 anyhow = "1"
 libc = "0.2"
 base64 = "0.23"
@@ -33,9 +34,8 @@ base64 = "0.23"
 resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # The HTML export of a conversation.
 markdown = "1"
-# Comparing texts line by line (editor/text_diff.rs); already used by a
-# dependency, so nothing new is built.
-similar = "2.7"
+# Comparing texts line by line (editor/text_diff.rs); the daemon uses it too.
+similar = "3.2"
 # Bounded HTTPS Markdown images, without cookies or non-TLS redirects.
 ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 # Validate the same raster formats as the read-only document previews.
@@ -46,8 +46,8 @@ data-url = "=0.3.2"
 # by the notebook it scrolls in; both crates must have it. JSON's grammar
 # is built in; YAML and TOML colour standalone text files; SQL, diff, HTML,
 # CSS and JavaScript colour code blocks in AI replies.
-gpui-kit = { version = "=0.10.0", features = ["tree-sitter-python", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-yaml", "tree-sitter-toml", "tree-sitter-sql", "tree-sitter-diff", "tree-sitter-html", "tree-sitter-css", "tree-sitter-javascript", "gpui-fast"] }
-gpui-webview = { version = "=0.10.0", features = ["gpui-fast"] }
+gpui-kit = { version = "=0.11.0", features = ["tree-sitter-python", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-yaml", "tree-sitter-toml", "tree-sitter-sql", "tree-sitter-diff", "tree-sitter-html", "tree-sitter-css", "tree-sitter-javascript", "gpui-fast"] }
+gpui-webview = { version = "=0.11.0", features = ["gpui-fast"] }
 # The web engine behind gpui-webview (WebKit on the Mac, WebKitGTK on Linux).
 wry = { package = "lb-wry", version = "0.53.3" }
 # The icons drawn in docs/design/ui/icons, put into the binary.
@@ -81,10 +81,10 @@ core-graphics = "0.24"
 opt-level = 3
 
 [dev-dependencies]
-gpui-kit = { version = "=0.10.0", features = ["test-support"] }
+gpui-kit = { version = "=0.11.0", features = ["test-support"] }
 tempfile = "3"
 
-# GPUI Component 0.10.0 (Apache-2.0), vendored with Sandhill's changes to its
+# GPUI Component 0.11.0 (Apache-2.0), vendored with Sandhill's changes to its
 # caret menus, completion list and hover popups. See
 # vendor/gpui-component/SANDHILL.md; return to the crates.io release once
 # upstream has them.

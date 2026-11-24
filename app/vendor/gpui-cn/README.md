@@ -13,6 +13,10 @@ from that theme.
 - The terminal is retained from gpui-cn 0.8.0 and adapted to Kit 0.10
   (0.10.0, 2026-11-16: `IntoElement` impls guarded by
   `#[cfg(not(feature = "gpui-fast"))]`, as Kit 0.10's own crates do).
+  Moved to gpui-cn 0.9.0 (upstream commit `29fd092d3f25`) on 2026-11-24:
+  its changes (libghostty-vt 1.0.1 through `ghostty-vt` 0.9.0, terminal
+  pictures through the Kitty graphics protocol) merged three ways into
+  this copy, and the Kit/WebView pins raised to 0.11.0.
 - Terminal file references support POSIX absolute and relative paths, optional
   one-based `:line:column` suffixes, and quoted Python traceback filenames.
   `FileLinkHovered` asks the embedding app for asynchronous validation;
@@ -134,12 +138,21 @@ new.
 cargo add gpui-cn --features ghostty
 ```
 
-Building it needs [Zig](https://ziglang.org/download/) 0.17 on `PATH` (or
-in `ZIG`). The first build downloads Ghostty's pinned source, about 4 MB,
-and the Zig packages it fetches, about 30 MB, into Zig's cache. For an
-offline build, set `GHOSTTY_SOURCE_DIR` to a Ghostty checkout or the
-extracted tarball and `GHOSTTY_ZIG_SYSTEM_DIR` to the unpacked Zig
-packages; `ghostty-vt-sys` describes both.
+On macOS, iOS and Windows GNU, the first build downloads the prebuilt
+libghostty-vt of the pinned release, about 16 MB, and needs no Zig. It is
+linked statically, so no DLL ships with an application. Linux and Windows
+MSVC build it from source, which needs [Zig](https://ziglang.org/download/)
+0.17 on `PATH` (or in `ZIG`) and downloads the release source and its Zig
+packages, about 10 MB. For an offline build, set `GHOSTTY_RELEASE_DIR` to a
+directory with the release files, or set `GHOSTTY_RELEASE_URL` to a
+mirror. `GHOSTTY_VT_LIB_DIR` links a library you built yourself;
+`ghostty-vt-sys` describes these. To
+cross-compile for Windows MSVC without Zig, set
+`GHOSTTY_VT_PREBUILT_MSVC=1` and link with lld, for example through
+cargo-xwin.
+
+Programs can show images through the Kitty graphics protocol, as
+`kitten icat`, yazi or chafa do.
 
 Everything else is decided at runtime: a local shell in a pty
 (`TerminalState::local`, on desktop targets), a remote session or any
@@ -164,17 +177,16 @@ is built from gpui-cn components, so it is also the first application that
 uses the library.
 
 ```bash
-git submodule update --init
 cargo run
 ```
 
-The Terminal story runs your shell through Ghostty's terminal engine, so
-building the gallery needs [Zig](https://ziglang.org/download/) 0.17. Run
-`mise install`; the build finds the repository version through mise even
-when another `zig` is first on `PATH`. Without the submodule, the first
-build downloads the pinned Ghostty source instead.
+The Terminal story runs your shell through Ghostty's terminal engine. On
+macOS it links the prebuilt libghostty-vt, so the gallery needs no Zig.
+On Linux it builds the engine with [Zig](https://ziglang.org/download/)
+0.17: run `mise install`, and the build finds the repository version
+through mise even when another `zig` is first on `PATH`.
 `cargo run --no-default-features --features gpui-fast` builds the gallery
-without the story and without Zig. Without `--features gpui-fast`, it also
+without the story. Without `--features gpui-fast`, it also
 runs on gpui-pre.
 
 Pick a story in the sidebar. Each story you pick is a page on the
@@ -240,14 +252,14 @@ cargo deny check licenses
 must follow.
 
 The workspace also holds the terminal engine that gpui-cn's `ghostty`
-feature uses: `ghostty-vt-sys` builds libghostty-vt from Ghostty's source
-with Zig and links it statically, and `ghostty-vt` is its safe API. The
-Ghostty pin is in `GHOSTTY.lock` and the `third_party/ghostty` submodule. To
-move it, which also regenerates the bindings, the terminfo database, and
-the shell integration scripts:
+feature uses: `ghostty-vt-sys` links a libghostty-vt release, prebuilt or
+built from source with Zig, and `ghostty-vt` is its safe API. The pin is in
+`GHOSTTY.lock` and the `third_party/ghostty` submodule. To move it, which
+also regenerates the bindings, the terminfo database, and the shell
+integration scripts:
 
 ```bash
-scripts/sync.sh <ghostty-commit>
+scripts/sync.sh vt-<version>
 ```
 
 The engine has two examples that need no GPUI:

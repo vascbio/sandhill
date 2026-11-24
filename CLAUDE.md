@@ -78,21 +78,23 @@ its date.
   need `xdg-desktop-portal` and a backend such as `xdg-desktop-portal-gtk`.
   On Wayland the app uses `xwayland` because gpui-webview embeds
   WebKitGTK only on X11. See [app/README.md](app/README.md) for packaging.
-  The terminal links Ghostty's libghostty-vt, built from source by
-  `ghostty-vt-sys`: it needs Zig 0.17 (`ZIG=...` or `zig` on PATH) and
-  access to tip.files.ghostty.org, deps.files.ghostty.org and codeberg.org.
-  Where those hosts are blocked, `DOCS_RS=1 cargo clippy` still checks the
-  code (it skips building the library, so nothing links).
-  Current stack: Kit/Base/Component/WebView 0.10.0, Fast 0.1.16, Pre 0.3.12
-  (moved from 0.9.1 on 2026-11-16).
-  `app/vendor/gpui-cn` retains the latest terminal library release (0.8.0),
-  adapted to Kit 0.10; keep its upstream licences and recorded provenance.
-  `app/vendor/gpui-component` is Component 0.10.0 through
+  The terminal links Ghostty's libghostty-vt 1.0.1 through `ghostty-vt-sys`
+  (0.9.0): on the Mac it downloads Ghostty's prebuilt library, checked
+  against the fingerprint pinned in that crate; on Linux it builds it from
+  source with Zig 0.17 (`ZIG=...` or `zig` on PATH). Both need access to
+  release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
+  clippy` still checks the code (it skips the library, so nothing links).
+  Current stack: Kit/Base/Component/WebView 0.11.0, Fast 0.1.19, Pre 0.3.14
+  (moved from 0.10.0 on 2026-11-24).
+  `app/vendor/gpui-cn` is the latest terminal library release (0.9.0),
+  adapted to Kit 0.11; keep its upstream licences and recorded provenance.
+  `app/vendor/gpui-component` is Component 0.11.0 through
   `[patch.crates-io]` with Sandhill's changes to the caret menus, the
   completion list and the hover popup (listed in its `SANDHILL.md`); drop
   it when upstream has them.
   `tree-sitter` stays at 0.26, Kit's own version, until Kit moves (Juanjose,
-  2026-11-13): Cargo allows only one copy of it.
+  2026-11-13): Cargo allows only one copy of it. Kit 0.11 still uses 0.26
+  (checked 2026-11-24), so it and the grammars stay.
 - Rust workspace at the repo root; crates live in `crates/`. The app is not
   part of it (see `app/` above).
 - Keep crates small and focused; prefer adding a module over growing `main.rs`.

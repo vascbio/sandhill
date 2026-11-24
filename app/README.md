@@ -18,14 +18,15 @@ building outputs and finding Quarto chunks (`sandhill-daemon`'s `outputs` and
 dependencies stay out of the main build, its `Cargo.lock` and CI. UI pieces
 come from `gpui-kit` (Apache-2.0); nothing is taken from Zed's GPL editor.
 
-The current stack is GPUI Kit / Component / Base / WebView **0.9.1**,
-GPUI Fast **0.1.15** and GPUI Pre **0.3.12**, locked together in `Cargo.lock`.
-The latest released `gpui-cn` is still **0.8.0** and depends on Kit 0.8.1,
+The current stack is GPUI Kit / Component / Base / WebView **0.11.0**,
+GPUI Fast **0.1.19** and GPUI Pre **0.3.14**, locked together in `Cargo.lock`.
+The latest released `gpui-cn` is **0.9.0** and still depends on Kit 0.8.1,
 so `vendor/gpui-cn` retains that release's source, tests and licenses
-(upstream commit `e49d909b2ceae040714aa53cd38f97faa4f85cd2`). Local changes
-are limited to the Kit/WebView dependency pins, an isolated workspace for
-maintenance checks, and constructing the newly non-exhaustive theme tokens
-through their defaults. `Cargo.toml.orig` preserves the upstream manifest.
+(upstream commit `29fd092d3f25685deb8dc11eec9cc8a5c731a80f`). Local changes
+are the Kit/WebView dependency pins, an isolated workspace for
+maintenance checks, constructing the newly non-exhaustive theme tokens
+through their defaults, and the terminal changes its README lists.
+`Cargo.toml.orig` preserves the upstream manifest.
 Do not patch the machine's Cargo cache.
 When upstream supports the current Kit, compare and replace this local copy.
 
@@ -93,8 +94,10 @@ Notes below from before that date name files by their old places:
   through Ghostty's terminal engine (libghostty-vt) and drawn by gpui-cn's
   terminal element (`terminal.rs`; Juanjose's choice, 2026-11-02): colours,
   full-screen programs like `top`, Ctrl+C, copy and paste, selection,
-  scrollback, links. Building it needs Zig 0.17 (`ZIG`, or `zig` on PATH)
-  and network access to Ghostty's download hosts. It keeps running when the app closes and is picked up again.
+  scrollback, links. On the Mac the build downloads Ghostty's prebuilt
+  libghostty-vt; on Linux it builds it with Zig 0.17 (`ZIG`, or `zig` on
+  PATH). Both need release.files.ghostty.org. Pictures sent by programs
+  (the Kitty graphics protocol, new in gpui-cn 0.9) are turned off. It keeps running when the app closes and is picked up again.
 - The **Machine** box at the top connects to another computer over ssh
   (`--host HOST` on the command line does the same), using the same
   `sandhill-link` code as the Tauri app. The start screen lists recent
@@ -1304,6 +1307,12 @@ preview and R's imports weren't seen.
   `vendor/gpui-component` guard theirs as Kit's crates do. The
   gpui-component copy is 0.10.0's files with Sandhill's five kept (its
   `SANDHILL.md`).
+- **GPUI Kit 0.11** (2026-11-24): Kit/Base/Component/WebView 0.11.0, Fast
+  0.1.19, Pre 0.3.14; tree-sitter stays 0.26 (Kit's). No app code changed
+  for it. The gpui-component copy is 0.11.0's files with Sandhill's changes
+  merged back (its `SANDHILL.md`); `vendor/gpui-cn` is 0.9.0 (libghostty-vt
+  1.0.1, Ghostty's prebuilt library on the Mac) with Sandhill's changes
+  merged back, and `panes/terminal.rs` keeps its new terminal pictures off.
 - **Glass, input heights, ring, hand** (Juanjose, 2026-11-16): `prefs::glass`
   (Welcome → General, `Choice::Glass`) picks `look::window_background` and
   the palette's `wall`/`glass` alphas; `choices::choose` updates every

@@ -1,11 +1,17 @@
-# Sandhill's copy of GPUI Component 0.10.0
+# Sandhill's copy of GPUI Component 0.11.0
 
-Source: the crates.io release `gpui-component` 0.10.0
+Source: the crates.io release `gpui-component` 0.11.0
 (<https://github.com/longbridge/gpui-kit>), Apache-2.0 (`LICENSE-APACHE`),
 used through `[patch.crates-io]` in `app/Cargo.toml` (Juanjose, 2026-11-13;
 rebased from 0.9.1 on 2026-11-16: 0.10.0's files, with the five files below
 kept as Sandhill had them plus 0.10's own small changes to them, the
-`IntoElement` impls guarded by `#[cfg(not(feature = "gpui-fast"))]`).
+`IntoElement` impls guarded by `#[cfg(not(feature = "gpui-fast"))]`;
+rebased from 0.10.0 on 2026-11-24: 0.11.0's files with the changes below
+merged back three ways. Upstream had changed six of them; only the
+highlighter's imports clashed. 0.11 drops the guarded `IntoElement` impls
+in `caret_anchored.rs` and `hover_popover.rs`, and adds a background drop of
+syntax trees beside Sandhill's shared queries. Upstream has none of the
+changes below yet, so all are kept).
 
 ## Sandhill changes
 
