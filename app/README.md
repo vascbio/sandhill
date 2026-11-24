@@ -97,7 +97,7 @@ Notes below from before that date name files by their old places:
   scrollback, links. On the Mac the build downloads Ghostty's prebuilt
   libghostty-vt; on Linux it builds it with Zig 0.17 (`ZIG`, or `zig` on
   PATH). Both need release.files.ghostty.org. Pictures sent by programs
-  (the Kitty graphics protocol, new in gpui-cn 0.9) are turned off. It keeps running when the app closes and is picked up again.
+  (the Kitty graphics protocol, drawn from gpui-cn 0.9) are turned off. It keeps running when the app closes and is picked up again.
 - The **Machine** box at the top connects to another computer over ssh
   (`--host HOST` on the command line does the same), using the same
   `sandhill-link` code as the Tauri app. The start screen lists recent

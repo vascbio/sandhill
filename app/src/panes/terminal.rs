@@ -143,7 +143,8 @@ impl TerminalView {
             .with_colors(colors(&p))
             .with_appearance(appearance());
         // gpui-cn 0.9 can show pictures programs send (the Kitty graphics
-        // protocol); it stays off, as before 0.9, until Juanjose decides.
+        // protocol). Before 0.9 the engine took them but nothing drew them;
+        // now it is off (programs are told it isn't there) until Juanjose decides.
         let options = EngineOptions::default().with_image_storage_bytes(0);
         let state =
             cx.new(|cx| TerminalState::new(Engine::new(source, options), config, window, cx));
