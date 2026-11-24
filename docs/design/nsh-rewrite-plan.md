@@ -1,6 +1,7 @@
 # Sandhill's Mac app on nsh
 
-Juanjose, 2026-11-24. Status: draft, waiting for Juanjose's approval.
+Juanjose, 2026-11-24. Status: approved by Juanjose (2026-11-24) with the recommended
+answers, except no download for macOS 12 and 13 after the switch.
 
 ## Why
 
@@ -30,7 +31,18 @@ The risks, written here so they shape the plan:
   gpui-kit, and its code editor is a port of gpui-kit's. Longbridge is still
   releasing gpui-kit (0.11.0 on 2026-11-23).
 - **The oldest macOS goes up.** nsh needs macOS 14 or later; Sandhill today
-  runs on macOS 12.
+  runs on macOS 12. After the switch, nothing is offered for macOS 12 and 13
+  (Juanjose, 2026-11-24).
+
+## Before phase 1: every dependency upgraded
+
+Juanjose asked (2026-11-24) for every dependency to be upgraded before the
+rewrite starts. Another agent is doing that now, including Kit 0.11, in
+CLAUDE.md, `docs/decisions/licences.md` and the Cargo files. Phase 1 starts
+only after that work has landed, and it starts on the newest nsh release of
+that day (0.6.1 on 2026-11-24). Where this plan quotes versions or lines of
+CLAUDE.md as they were on 2026-11-24 (Kit 0.10, tree-sitter 0.26), phase 1
+uses them as they are after the upgrade.
 
 ## Today
 
@@ -60,7 +72,8 @@ The risks, written here so they shape the plan:
   (`app/src/editor/media/macos.rs`). HTML outputs, the Viewer and rendered
   pages are WebKit views through wry and gpui-webview.
 - Code colouring is Kit's, on tree-sitter, with R added by Sandhill
-  (`tree-sitter-r`). tree-sitter is held at 0.26 only because Kit uses 0.26.
+  (`tree-sitter-r`). tree-sitter is held at Kit's own version (0.26 on
+  2026-11-24) only because of Kit.
 - The Ubuntu version is on hold (Juanjose, 2026-11-18). Its code sits in the app
   behind platform checks.
 
@@ -99,27 +112,38 @@ one place: `app-next/.cargo/config.toml` sets its target folder to
 The rule (CLAUDE.md, Juanjose, 2026-11-21) is that a build Juanjose asks for is put
 together in place as `app/target/release/Sandhill.app`, with no other build
 folders. The new app's program is built in that same folder, so no new
-build folder appears. Its finished app is Question 1:
-- Either a second app, `Sandhill Next.app`, beside `Sandhill.app` in
-  `app/target/release/`, so both can be compared. This is an exception to
-  the rule that Juanjose would be approving.
-- Or, following the rule exactly, one `Sandhill.app`, built from whichever
-  app Juanjose asks for.
+build folder appears. A build of the new app that Juanjose asks for is put
+together beside the old one as `app/target/release/Sandhill Next.app`
+(bundle id `dev.sandhill.ide.next`), so both can be installed and compared:
+an exception to the rule that Juanjose approved (2026-11-24) and that phase 1
+writes into CLAUDE.md. The new app reads and writes the old app's settings
+(servers, projects, General), so devices and projects appear in both, and
+each app warns when the other is open.
+
+While the rewrite runs, the GPUI app gets bug fixes only (Juanjose,
+2026-11-24). Daemon features (`crates/`) go on, and their screens are built
+once, in the new app.
 
 `app/` keeps working, and keeps shipping, until the switch.
 
 **The switch.** When every screen and action on the checklist (see Checks)
-works in the new app, and Juanjose has used it day to day:
+works in the new app, and Juanjose has used it day to day for a week:
 
 - The new app's files move into `app/` in one commit, so paths in the docs
   and CLAUDE.md stay `app/...`.
 - The GPUI code and `app/vendor/gpui-cn` and `app/vendor/gpui-component` are
   deleted. They stay in the git history.
 - The new app becomes `Sandhill.app` with the bundle id `dev.sandhill.ide`.
-- The last GPUI build stays on the releases page.
+- From then on only the new app is offered, and it needs macOS 14 or later.
+  No download is kept for macOS 12 and 13.
+- The notes of the first release after the switch
+  (`docs/releases/<tag>.md`) say that Sandhill is now drawn with the Mac's
+  own views, that it needs macOS 14 (Sonoma) or later, and that macOS 12
+  and 13 are no longer supported.
 
 **nsh's version.** nsh is pinned to exact versions from crates.io, as
-Kit is today (`=0.6.1` for `nsh-core`, `nsh-base` and `nsh-platform-macos`):
+Kit is today: `nsh-core`, `nsh-base` and `nsh-platform-macos` at the newest
+release when phase 1 starts (`=0.6.1` on 2026-11-24):
 
 - Never its nightly builds or its `main` branch.
 - Only the parts Sandhill uses (`default-features = false`):
@@ -128,7 +152,9 @@ Kit is today (`=0.6.1` for `nsh-core`, `nsh-base` and `nsh-platform-macos`):
 - nsh needs Rust 1.97 or later. It suggests a fork of Cargo for builds;
   Sandhill uses the normal Cargo.
 
-Moving to a newer nsh is Question 6. Each move is one commit:
+Sandhill moves to nsh's newest release at the start of each phase (about
+every two or three weeks), and sooner only for a fix Sandhill needs (Juanjose,
+2026-11-24). Each move is one commit:
 
 - Read its "Breaking Changes" notes.
 - Run the app checks.
@@ -143,9 +169,10 @@ to nsh.
 the bundle). Today's glass is the window blur macOS 12 already has; the
 straight port uses the same (`NSVisualEffectView`). Liquid Glass
 (`NSGlassEffectView`, macOS 26 and later) is not used today and is not
-added by the port. What users of macOS 12 and 13 get is Question 4.
+added by the port. After the switch nothing is offered for macOS 12 and 13
+(Juanjose, 2026-11-24).
 
-**Linux.** It stays on hold (Question 5 asks). The new app is written for
+**Linux.** It stays on hold until after the switch (Juanjose, 2026-11-24). The new app is written for
 the Mac, with Linux-only parts left out instead of ported. When Linux comes
 back, it is a plan of its own on nsh's GTK 4 backend (GTK 4.14 or later,
 which Ubuntu 24.04 has, and WebKitGTK 6.0).
@@ -298,6 +325,10 @@ Each phase ends with something Juanjose can open and use. Sizes are given as
 the lines of today's app each phase replaces (a guide, not a promise of
 time).
 
+Phase 1 starts after the dependency upgrade has landed (see above), with
+the CLAUDE.md and decisions changes listed under "What phase 1 changes at
+its start".
+
 1. **One window that runs a cell** (about 15,000 lines: shell, look, the
    window layout, the file tree, a first notebook). Juanjose can open a folder
    on this Mac from File → Open Folder, in a glass window with the three
@@ -342,7 +373,7 @@ time).
    GEO pages, and the guided bulk and single-cell analyses with the Guide
    tab.
 7. **The switch** (small in code). The checklist is finished and Juanjose uses
-   the new app day to day for the time Question 7 sets. Then:
+   the new app day to day for a week. Then:
    - The move into `app/`, and the deletions (see "The switch" above).
    - The CI changes.
    - The decisions and CLAUDE.md changes below.
@@ -363,6 +394,51 @@ time).
   are added to the notices if cargo-about doesn't list them.
 - **libghostty-vt's notices** (`notices/libghostty-vt/`) stay.
 - **tree-sitter grammars** are listed by cargo-about as Rust libraries.
+
+## What phase 1 changes at its start
+
+Another agent is editing CLAUDE.md and `docs/decisions/licences.md` for the
+dependency upgrade now, so these are made by phase 1, after that lands, in
+one commit with the date 2026-11-24 for Juanjose's answers.
+
+CLAUDE.md:
+
+- **The build rule** (under "Who you work for"): after "make no other build
+  folders (Juanjose, 2026-11-21)", add:
+
+  > "During the move to nsh, a build of the new app (`app-next/`) Juanjose asks
+  > for is put together beside it as `app/target/release/Sandhill Next.app`
+  > (Juanjose, 2026-11-24); it goes at the switch."
+- **Conventions**, a new paragraph after the `app/` one:
+
+  > "`app-next/` is the Mac app being rewritten on nsh
+  > (`docs/design/nsh-rewrite-plan.md`): its own Cargo project, built into
+  > `app/target`, with exact nsh versions (no `js` or `shader`), moved to
+  > nsh's newest release at the start of each phase. Check it as `app/` is:
+  > `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
+  > `cargo test` inside `app-next/`. Until the switch, the GPUI app in
+  > `app/` gets bug fixes only; new screens are built in `app-next/`
+  > (Juanjose, 2026-11-24)."
+- **The version rule:** `app-next/Cargo.toml` is a fourth place the version
+  is written; change all four together.
+- **Design docs:** this plan is added to the list.
+
+`docs/decisions/`:
+
+- **`look.md`, "The Mac app"**: a new bullet after the first:
+
+  > "Move to nsh (Juanjose, 2026-11-24; `docs/design/nsh-rewrite-plan.md`):
+  > the Mac app is rewritten on nsh in `app-next/`, as a straight port that
+  > looks as today; real blur comes afterwards as small separate changes.
+  > Until the switch the GPUI app gets bug fixes only. Sandhill Next.app
+  > shares the old app's settings and warns when the other is open. At the
+  > switch, after the checklist and a week of everyday use, the GPUI app is
+  > removed (its code stays in git history) and Sandhill needs macOS 14 or
+  > later, with no download for macOS 12 and 13."
+- **`window.md`, "Linux on hold"**: add at the end:
+
+  > "It stays on hold until the Mac app has moved to nsh; Linux then gets a
+  > plan of its own on nsh's GTK 4 backend (Juanjose, 2026-11-24)."
 
 ## CI and CLAUDE.md
 
@@ -394,7 +470,8 @@ change:
 - Removed: `libwebkit2gtk-4.1-dev`, the xkbcommon packages and Vulkan.
 - The xwayland note goes.
 
-**CLAUDE.md at the switch** (proposed wording):
+**CLAUDE.md at the switch** (proposed wording; lines as they read after
+the dependency upgrade):
 
 - **UI rules.** "Use Kit's Button for labelled actions" becomes "Use
   Sandhill's Button (`look::button`, on nsh's) for labelled actions".
@@ -411,22 +488,21 @@ change:
 - **Ubuntu packages.** They change as in `linux-app.yml` above, and the
   Wayland/xwayland sentence is removed.
 - **Checks.** The `app/` checks stay `cargo fmt`, `cargo clippy
-  --all-targets -- -D warnings` and `cargo test` inside `app/`. During the
-  rewrite, the same also inside `app-next/`.
+  --all-targets -- -D warnings` and `cargo test` inside `app/`. The
+  `app-next/` paragraph and the `Sandhill Next.app` exception added in
+  phase 1 are removed.
 - **The `app/` line.** "pinned `gpui-kit`/`gpui-webview` versions" becomes
   "pinned nsh versions".
-- **The version rule.** While `app-next/` exists, its `Cargo.toml` is a
-  fourth place the version 0.1.0 is written; change all four together.
-- **Design docs.** This plan is added to the list (and moves to
-  `docs/design/done/` after the switch).
+- **The version rule.** Back to three places.
+- **Design docs.** This plan moves to `docs/design/done/`.
 - **The libghostty-vt paragraph** (Zig, hosts, `DOCS_RS=1`) stays.
 
 `app/README.md` (packaging) is rewritten at the switch.
 
-## Settled decisions that would change
+## Settled decisions that change at the switch
 
-None of these is edited until Juanjose approves this plan; then each is
-changed at the switch, with its date.
+Each is changed at the switch, with its date. (The changes made at the
+start of phase 1 are listed above.)
 
 **Must change at the switch:**
 
@@ -439,7 +515,7 @@ changed at the switch, with its date.
   > `docs/design/nsh-rewrite-plan.md`), Sandhill.app with bundle id
   > `dev.sandhill.ide`; its program is `sandhill`. Before it, GPUI
   > (2026-11-02 to <switch date>) and the Tauri 2 app; both are in the git
-  > history. macOS 14 or later."
+  > history. macOS 14 or later; nothing is offered for macOS 12 and 13."
 - **`look.md` line 24.** "Kit's Default Light/Dark themes supply neutral
   surfaces, semantic status, chart and terminal ANSI colours" becomes:
 
@@ -449,12 +525,15 @@ changed at the switch, with its date.
 - **`look.md` line 31.** "Kit widgets and custom UI share the same brand
   palette" becomes "nsh's controls and Sandhill's own share the same brand
   palette".
-- **`licences.md` line 17.** After "...holds the terminal engine's
+- **`licences.md`** (the notices paragraph, as it reads after the upgrade).
+  After "...holds the terminal engine's
   C/C++/Zig libraries' licences", add:
 
   > "nsh (Apache-2.0) and its libraries are listed by cargo-about; syntect's
   > bundled syntaxes keep their own licences in the notices; code reused
   > from gpui-cn keeps its `LICENSE-APACHE` and `LICENSE-MUXY`."
+- **`look.md`, the "Move to nsh" bullet** added in phase 1 is shortened to
+  its outcome (the date of the switch).
 - **`window.md` "Linux on hold" (line 496).** "Its code stays in the app,
   behind platform checks that leave the Mac unchanged" becomes:
 
@@ -515,7 +594,7 @@ reason changes now.
    1. **Recommended:** the new app needs macOS 14. The last GPUI release stays
       on the releases page for macOS 12 and 13, with a line in the release
       notes.
-   2. No download for macOS 12 and 13 after the switch.
+   2. **Chosen by Juanjose:** no download for macOS 12 and 13 after the switch.
 5. Linux:
    1. **Recommended:** stays on hold. It comes back after the switch, in its
       own plan on nsh's GTK 4 backend (Ubuntu 24.04 and later).
@@ -534,6 +613,28 @@ reason changes now.
       have used the new app day to day for a week. The GPUI code stays in
       the git history, and its last build stays on the releases page.
    2. Keep both apps building and shipping for a month after the switch.
+
+## Juanjose's answers (2026-11-24)
+
+1. `app-next/`, built as `Sandhill Next.app` beside `Sandhill.app` in
+   `app/target/release/`, sharing the old app's settings and warning when
+   the other app is open (recommended).
+2. Bug fixes only in the GPUI app; daemon features go on, and their screens
+   are built once, in the new app (recommended).
+3. A straight port that looks as today; real blur comes afterwards as small
+   separate changes (recommended).
+4. Not the recommendation: no download for macOS 12 and 13 after the
+   switch. Only the new app is offered, and it needs macOS 14 or later.
+5. Linux stays on hold until after the switch, with its own plan then
+   (recommended).
+6. Move to the newest nsh release at the start of each phase, sooner only
+   for a needed fix, never nightly builds (recommended).
+7. The GPUI app is removed at the switch, after the checklist is done and a
+   week of everyday use. Its code stays in git history (recommended, without
+   keeping its last build for macOS 12 and 13, per answer 4).
+
+Also: every dependency is upgraded before the rewrite starts (see "Before
+phase 1").
 
 ## How it is built
 
@@ -588,3 +689,4 @@ reason changes now.
   - An ssh server.
   - Every kind of file in `files.md`.
   - The zipped `Sandhill.app` opening on a clean Mac account with macOS 14.
+  - The first release's notes saying it needs macOS 14 or later.
