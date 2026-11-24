@@ -1,0 +1,590 @@
+# Sandhill's Mac app on nsh
+
+Juanjose, 2026-11-24. Status: draft, waiting for Juanjose's approval.
+
+## Why
+
+Juanjose, 2026-11-24: rewrite the Sandhill Mac app on nsh (Native Shell,
+<https://github.com/longbridge/nsh>), with no GPUI and no gpui-kit.
+
+nsh draws with the Mac's own views (AppKit and Core Text), not with a
+graphics engine of its own as GPUI does. The things that bring:
+
+- Real frosted glass where Sandhill wants it, including per pane and per bar.
+  `docs/decisions/look.md` says GPUI can't do this.
+- Text, input methods (Chinese input), menus and accessibility that come
+  from the Mac itself.
+- Web views and PDF views are ordinary views in the window. Today they have
+  to be clipped by hand over GPUI's drawing.
+- On Linux, GTK 4 instead of xwayland and Vulkan, when Linux comes back.
+
+The risks, written here so they shape the plan:
+
+- **nsh is new.** It started on 2026-10-14, is at 0.6.1, has had six releases
+  in five weeks, and its contributing guide keeps a "Breaking Changes" list.
+  Its new window model (several windows from one app) is marked as not yet
+  checked on a real Mac by its own authors.
+- **The rewrite is large.** About 100,000 of the app's 127,000 lines draw
+  screens and must be written again (a rough count).
+- **No known apps use it yet.** It is made by Longbridge, who also make
+  gpui-kit, and its code editor is a port of gpui-kit's. Longbridge is still
+  releasing gpui-kit (0.11.0 on 2026-11-23).
+- **The oldest macOS goes up.** nsh needs macOS 14 or later; Sandhill today
+  runs on macOS 12.
+
+## Today
+
+- `app/` is the GPUI app: 127,000 lines in `app/src/`. By folder:
+  - Welcome: 25,300.
+  - Editor: 22,400.
+  - Panes: 17,700.
+  - Agents: 16,800.
+  - Quick and Guided: 9,700.
+  - View: 9,900.
+  - Workbench: 7,500.
+  - Shell: 5,600.
+  - Git: 4,900.
+  - Look: 2,400.
+  - The rest: settings, storage, daemon link.
+- About 23,000 of those lines draw nothing (talking to the daemon, settings,
+  storage, Git, parsing). They carry over with small changes.
+- `app/vendor/` holds three things:
+  - `gpui-cn` (68,500 lines): the terminal on Ghostty's libghostty-vt.
+  - `gpui-component` (118,000 lines): Kit's components, with Sandhill's
+    changes to the completion list, its docs panel and the hover popup
+    (`app/vendor/gpui-component/SANDHILL.md`).
+  - `pdfjs`: pdf.js, used for PDFs on Linux only.
+- `crates/` (137,000 lines) holds the daemon, the protocol (`proto`), the
+  link to devices (`link`) and the `cli`. None of it uses GPUI.
+- On the Mac, PDFs show in Apple's PDFKit as a native view
+  (`app/src/editor/media/macos.rs`). HTML outputs, the Viewer and rendered
+  pages are WebKit views through wry and gpui-webview.
+- Code colouring is Kit's, on tree-sitter, with R added by Sandhill
+  (`tree-sitter-r`). tree-sitter is held at 0.26 only because Kit uses 0.26.
+- The Ubuntu version is on hold (Juanjose, 2026-11-18). Its code sits in the app
+  behind platform checks.
+
+## What nsh gives, and what Sandhill builds
+
+Read in nsh's code on its `main` branch of 2026-11-24. The parts this plan
+relies on (`register_highlighter`, the terminal's emulator interface, URL
+schemes answered from any thread, `open_window`) are also in the 0.6.1
+release; phase 1 confirms each one works:
+
+| Need | nsh | Sandhill's part |
+|---|---|---|
+| Glass window and panes | Mac blur views (`NSVisualEffectView`), and Liquid Glass (`NSGlassEffectView`) on macOS 26 | Choose the materials to match today's look |
+| Title bar, several windows, menus | Hidden title bar with the traffic lights placed by nsh; `open_window`; the app menu and context menus | Welcome, the main windows, quitting |
+| Three columns, resizable panes, tabs | `resizable`, `split_view`, `dock`, `tabs` | The layout and pane rules in `window.md` |
+| Code editor | `Editor` (several carets, folding, find, diagnostics, completion, hover and go-to-definition hooks) | Colouring, completion docs, hover popup (see below) |
+| Terminal | `Terminal` view; its own emulator on `vte`, or any emulator the app gives it | The Ghostty emulator behind it |
+| Web views | `WebView` on WKWebView: HTML or a URL, the app's own URL schemes answered from any thread, injected scripts, messages from the page | Blocking a page's own navigation, which isn't found yet |
+| PDFs | Native views the app registers (`native(name)`) | Sandhill's PDFKit view, already written |
+| Big tables | `DataTable` (scrolls both ways over any number of rows and columns) | Paging from the daemon |
+| Rendered Markdown | `TextView` (Markdown, code blocks coloured with syntect) | Guide, chat replies, docs |
+| Chat input with mentions | `RichEditor` (supports mentions) | @ and # mentions, slash commands |
+| Notebooks, Console, Plots, Welcome, Guide, quick tools | Nothing like them | All of it, as today |
+
+## What changes
+
+**A straight port first.** The new app looks and behaves as today's does,
+screen for screen, until the old one is removed. Changes to the look
+(such as real blur behind the bars) come after the switch, one by one, at
+Juanjose's choice. Redesigning while rewriting would make the work open-ended.
+
+**Where it lives.** A new folder, `app-next/`, is its own Cargo project
+(its own `[workspace]` and `Cargo.lock`), as `app/` is today. Builds stay in
+one place: `app-next/.cargo/config.toml` sets its target folder to
+`app/target`, so its program is built as `app/target/release/sandhill-next`.
+The rule (CLAUDE.md, Juanjose, 2026-11-21) is that a build Juanjose asks for is put
+together in place as `app/target/release/Sandhill.app`, with no other build
+folders. The new app's program is built in that same folder, so no new
+build folder appears. Its finished app is Question 1:
+- Either a second app, `Sandhill Next.app`, beside `Sandhill.app` in
+  `app/target/release/`, so both can be compared. This is an exception to
+  the rule that Juanjose would be approving.
+- Or, following the rule exactly, one `Sandhill.app`, built from whichever
+  app Juanjose asks for.
+
+`app/` keeps working, and keeps shipping, until the switch.
+
+**The switch.** When every screen and action on the checklist (see Checks)
+works in the new app, and Juanjose has used it day to day:
+
+- The new app's files move into `app/` in one commit, so paths in the docs
+  and CLAUDE.md stay `app/...`.
+- The GPUI code and `app/vendor/gpui-cn` and `app/vendor/gpui-component` are
+  deleted. They stay in the git history.
+- The new app becomes `Sandhill.app` with the bundle id `dev.sandhill.ide`.
+- The last GPUI build stays on the releases page.
+
+**nsh's version.** nsh is pinned to exact versions from crates.io, as
+Kit is today (`=0.6.1` for `nsh-core`, `nsh-base` and `nsh-platform-macos`):
+
+- Never its nightly builds or its `main` branch.
+- Only the parts Sandhill uses (`default-features = false`):
+  - Used: `editor`, `rich-editor`, `term`, `highlight` and `svg`.
+  - Not used: no JavaScript engine (`js`), no `shader`, no `updater`.
+- nsh needs Rust 1.97 or later. It suggests a fork of Cargo for builds;
+  Sandhill uses the normal Cargo.
+
+Moving to a newer nsh is Question 6. Each move is one commit:
+
+- Read its "Breaking Changes" notes.
+- Run the app checks.
+- Note the move in `docs/design.md`.
+
+When nsh needs a fix Sandhill can't wait for, a copy of the affected crate
+goes in `app-next/vendor/` through `[patch.crates-io]`, with a `SANDHILL.md`
+listing the changes (as `gpui-component` has today), and the fix is offered
+to nsh.
+
+**The oldest macOS.** It goes from 12 to 14 (`LSMinimumSystemVersion` in
+the bundle). Today's glass is the window blur macOS 12 already has; the
+straight port uses the same (`NSVisualEffectView`). Liquid Glass
+(`NSGlassEffectView`, macOS 26 and later) is not used today and is not
+added by the port. What users of macOS 12 and 13 get is Question 4.
+
+**Linux.** It stays on hold (Question 5 asks). The new app is written for
+the Mac, with Linux-only parts left out instead of ported. When Linux comes
+back, it is a plan of its own on nsh's GTK 4 backend (GTK 4.14 or later,
+which Ubuntu 24.04 has, and WebKitGTK 6.0).
+
+## The hard parts
+
+**Terminal (Ghostty's libghostty-vt).** nsh's `Terminal` view takes any
+emulator through its `TerminalEmulator` interface:
+
+- The program's output goes in.
+- Lines, the cursor and input modes come out.
+
+Sandhill writes one on libghostty-vt (through `ghostty-vt-sys`, as today),
+so the 2026-11-02 choice of Ghostty stands. nsh draws the lines with Core
+Text. Keys are turned into the bytes programs expect by Ghostty's own key
+encoder, as gpui-cn does now. Where gpui-cn's code is reused, its licences
+(`LICENSE-APACHE`, `LICENSE-MUXY`) stay with that code.
+
+Two things are checked first, and if they fail Juanjose is told before going on:
+
+- Heavy output (a long `ls -R`, a progress bar redrawing) stays smooth.
+- Full-screen programs (`htop`, `vim`) look right.
+
+If nsh's row drawing is too slow, the fallback is a native view that draws
+Ghostty's screen itself, registered as an nsh native component.
+
+**Completion, hover and documentation popups.** The changes listed in
+`app/vendor/gpui-component/SANDHILL.md` are:
+
+- Lettered, coloured badges.
+- A docs panel with one fixed size and a resizable corner, shown 3 s after
+  typing stops, or at once on Tab, and filled by asking the editor after
+  120 ms.
+- Docs rendered as Markdown, in the interface font and code font.
+- Popups that open above the caret when there is no room below, and stay
+  clear of the title and status bars.
+- A resizable hover popup.
+
+In nsh:
+
+- **Hover:** nsh only tells the app where the pointer rests and gives the
+  word's box. Sandhill draws the popup itself, so its hover changes become
+  ordinary Sandhill code with no patch.
+- **Completion list:** nsh keeps the session (filtering, ranking, keys,
+  accepting), and every part of the list can be restyled, so the badges are
+  styling.
+- **Completion docs:** nsh shows docs as plain text only. Sandhill turns
+  nsh's docs panel off and shows its own, in a `TextView` placed beside the
+  list. If nsh doesn't say where the list is, or doesn't keep popups clear
+  of the bars, Sandhill patches `nsh-base` (as above) and offers the change
+  upstream.
+- **The Console's input:** an nsh `Editor` with the same completion.
+
+**Colouring (tree-sitter).** nsh's editor colours with syntect, but it lets
+an app register its own colouring for a language (`register_highlighter`,
+which runs off the main thread and works incrementally, as tree-sitter
+does). Sandhill writes one tree-sitter colourer:
+
+- It is driven by each grammar's highlight queries.
+- It covers today's languages: R, Python, Markdown, Bash, YAML, TOML, SQL,
+  diff, HTML, CSS and JavaScript.
+- Each grammar becomes a direct dependency with its licence.
+- It uses Xcode's Default colours and italics, as today.
+
+tree-sitter stops being tied to Kit: Sandhill moves to the newest version
+all those grammars support, and the "0.26 until Kit moves" line in
+CLAUDE.md goes.
+
+Code blocks in rendered Markdown (chat replies, the Guide, docs) use nsh's
+`TextView`, which only colours with syntect. So syntect stays for those, set
+to the same Xcode colours.
+
+**Web views and PDFs.**
+
+- HTML outputs, the Viewer and rendered pages use nsh's `WebView`:
+  - Content streamed from the daemon becomes an app URL scheme, which nsh
+    lets the app answer from any thread.
+  - Page-to-app messages use `on_message`.
+  - Scripts go in through the injected scripts.
+- Not found in nsh 0.6.1: stopping a page from navigating away (links open
+  in the browser instead), and running a script on demand. If they are
+  still missing in the first phase, Sandhill's existing wry code becomes an
+  nsh native component for those views.
+- PDFs on the Mac stay in PDFKit: Sandhill's existing native view
+  (`editor/media/native.rs`) becomes an nsh native component. pdf.js stays
+  only for Linux, so it goes with the Linux code until Linux comes back.
+
+**Notebooks.** Each cell is an nsh `Editor` with its outputs below:
+
+- Text, tables, images, web views and errors.
+- The outputs come from the daemon's `outputs.rs`, unchanged.
+- Long notebooks use nsh's list, which only makes the rows in view.
+- `.ipynb`, Quarto and R Markdown work as today, with chunks found by the
+  daemon's `qmd.rs`.
+
+**Console.** An output list and the `Editor` input, with history, completion
+and run-selection as today.
+
+**Plots.** Images from the kernels (PNG, and SVG drawn with resvg as now),
+the history strip, zoom and the save window.
+
+**Data explorer.** nsh's `DataTable`, fed page by page from the daemon:
+
+- Fixed columns.
+- Sorting.
+- Column resizing.
+- Selection.
+
+**The Guide.** The first tab of the editor, rendered with `TextView`, with
+Sandhill's figures (`workbench/guide_figures.rs`).
+
+**Welcome.** A settings-style window with a glass sidebar: devices,
+projects, Resources and Storage, Trusted Folders, General, and the GEO and
+quick-tool pages.
+
+**Agents' chat.**
+
+- Replies use `TextView`, streamed as they arrive.
+- The composer is nsh's `RichEditor`, with @ and # mentions and slash
+  commands.
+- Accounts, quota and the model and effort pickers are Sandhill's own
+  screens.
+
+**The glass look.**
+
+- The window is an nsh backdrop over the desktop.
+- The side panes and the Console, Terminal and Jobs are translucent, and the
+  editor is solid.
+- Bars float at 82% opacity, as today (straight port).
+- "Glass off" in General makes everything solid.
+
+**Colours, fonts and sizes.**
+
+- Kit's Default Light and Dark colour values are copied into an nsh theme,
+  so nothing shifts.
+- `look.rs` keeps its named values and size functions (`look::small()`,
+  `look::row()`...).
+- The interface uses the system font, and code uses SF Mono or the chosen
+  font.
+
+**Talking to the daemon.** The daemon link stays on tokio as today. Its
+messages reach the screen through channels that nsh tasks wait on (checked
+in phase 1). All windows share one
+nsh app (one engine), so Welcome, the main windows and quitting share state
+as they do now.
+
+## Phases
+
+Each phase ends with something Juanjose can open and use. Sizes are given as
+the lines of today's app each phase replaces (a guide, not a promise of
+time).
+
+1. **One window that runs a cell** (about 15,000 lines: shell, look, the
+   window layout, the file tree, a first notebook). Juanjose can open a folder
+   on this Mac from File → Open Folder, in a glass window with the three
+   columns and the file tree, open a notebook, run a cell, and see text and
+   a PNG plot.
+
+   This phase also settles the stop points. If any one fails, the work
+   stops and Juanjose decides:
+   - The licence-notice tool (cargo-about) accepts every library nsh
+     brings.
+   - Chinese input works in the editor, the Console input and the chat box.
+   - A web view inside a scrolling notebook clips and scrolls correctly.
+   - The Ghostty terminal stays smooth with heavy output.
+   - Several windows work on the Mac (nsh's newest part).
+   - Daemon messages arriving on tokio's threads reach the screen without
+     delay.
+   - Start-up time and memory, measured against today's app, are no worse
+     than today's (Juanjose judges).
+2. **The middle column** (about 24,000 lines: the editor folder, cells).
+   Juanjose can do everyday editing:
+   - Scripts, notebooks, Quarto and R Markdown.
+   - Colouring, completion with its docs, hover, find, the outline,
+     diffs and history.
+   - HTML outputs, tables, images and PDFs, rendered Markdown, and every
+     kind of file in `files.md`.
+3. **The right side and the bottom** (about 28,000 lines: panes, workbench,
+   Git). Juanjose can run whole analyses:
+   - Console, Terminal and Jobs.
+   - Plots, Variables, the data explorer and Help.
+   - Packages, the Viewer, the Files pane's actions, and Git.
+4. **Agents** (about 17,000 lines). Juanjose can use the chat pane:
+   - Every agent, accounts and quota, the pickers.
+   - @ and # mentions.
+   - Its MCP link to live kernels (which is daemon-side and unchanged).
+5. **Welcome** (about 27,000 lines: Welcome, settings, install
+   confirmation). The new app starts on Welcome:
+   - Devices and servers over ssh, and projects.
+   - Resources and Storage, Trusted Folders, General.
+   - The server folder dialog.
+6. **Guided work** (about 14,000 lines: quick tools, guided analyses, GEO
+   pages, the Guide). Every start-analysis path works: Explore a Table, the
+   GEO pages, and the guided bulk and single-cell analyses with the Guide
+   tab.
+7. **The switch** (small in code). The checklist is finished and Juanjose uses
+   the new app day to day for the time Question 7 sets. Then:
+   - The move into `app/`, and the deletions (see "The switch" above).
+   - The CI changes.
+   - The decisions and CLAUDE.md changes below.
+
+## What happens to `app/vendor/` and the notices
+
+- **`gpui-component`:** deleted at the switch. Sandhill's changes are
+  rewritten in Sandhill's own code (or in an nsh patch, if one is needed).
+- **`gpui-cn`:** deleted at the switch. Any of its code reused in the new
+  terminal keeps its two licence files beside it, and the bundle keeps
+  shipping them.
+- **`pdfjs`:** stays only with the Linux code. If Linux is still on hold at
+  the switch, it goes with the GPUI app and comes back with the Linux plan.
+- **nsh and its libraries** (Apache-2.0, MIT and similar) are listed by
+  `notices/make.sh` (cargo-about), as Kit is today. If one isn't accepted in
+  `notices/about.toml`, that stops phase 1.
+- **syntect's bundled syntaxes** (two-face) carry their own licences. These
+  are added to the notices if cargo-about doesn't list them.
+- **libghostty-vt's notices** (`notices/libghostty-vt/`) stay.
+- **tree-sitter grammars** are listed by cargo-about as Rust libraries.
+
+## CI and CLAUDE.md
+
+"CI" means the automatic checks GitHub runs on each push.
+
+**During the rewrite**, `.github/workflows/mac-app.yml` gets a second job
+for `app-next/`, started only by changes under `app-next/**` (and
+`crates/**`). It runs:
+
+- `cargo fmt --check`.
+- `cargo clippy --all-targets -- -D warnings`.
+- `cargo test`, which includes nsh's headless screen tests.
+
+Building and bundling the new app runs only when started by hand, so the
+45-minute run doesn't grow. The GPUI job is unchanged.
+
+**At the switch**, `mac-app.yml`:
+
+- Builds the new program as `app/target/release/sandhill`.
+- Sets `LSMinimumSystemVersion` to `14.0`.
+- Drops the lines copying gpui-cn's and gpui-component's licences (unless
+  reused gpui-cn code keeps them).
+- Removes the second job.
+
+`linux-app.yml` stays hand-started. When Linux resumes, its packages
+change:
+
+- Added: `libgtk-4-dev` and `libwebkitgtk-6.0-dev`.
+- Removed: `libwebkit2gtk-4.1-dev`, the xkbcommon packages and Vulkan.
+- The xwayland note goes.
+
+**CLAUDE.md at the switch** (proposed wording):
+
+- **UI rules.** "Use Kit's Button for labelled actions" becomes "Use
+  Sandhill's Button (`look::button`, on nsh's) for labelled actions".
+- **Stack line.** "Current stack: Kit/Base/Component/WebView 0.10.0, Fast
+  0.1.16, Pre 0.3.12" becomes "Current stack: nsh 0.x.y (`nsh-core`,
+  `nsh-base`, `nsh-platform-macos`, exact versions, no `js` or `shader`);
+  Rust 1.97 or later".
+- **Vendor lines.** The `app/vendor/gpui-cn` and `app/vendor/gpui-component`
+  lines are removed. If an nsh patch exists, a line names it and its
+  `SANDHILL.md`.
+- **tree-sitter.** "`tree-sitter` stays at 0.26, Kit's own version, until
+  Kit moves" becomes "tree-sitter and its grammars are Sandhill's own
+  dependencies (the editor's colouring); move them together".
+- **Ubuntu packages.** They change as in `linux-app.yml` above, and the
+  Wayland/xwayland sentence is removed.
+- **Checks.** The `app/` checks stay `cargo fmt`, `cargo clippy
+  --all-targets -- -D warnings` and `cargo test` inside `app/`. During the
+  rewrite, the same also inside `app-next/`.
+- **The `app/` line.** "pinned `gpui-kit`/`gpui-webview` versions" becomes
+  "pinned nsh versions".
+- **The version rule.** While `app-next/` exists, its `Cargo.toml` is a
+  fourth place the version 0.1.0 is written; change all four together.
+- **Design docs.** This plan is added to the list (and moves to
+  `docs/design/done/` after the switch).
+- **The libghostty-vt paragraph** (Zig, hosts, `DOCS_RS=1`) stays.
+
+`app/README.md` (packaging) is rewritten at the switch.
+
+## Settled decisions that would change
+
+None of these is edited until Juanjose approves this plan; then each is
+changed at the switch, with its date.
+
+**Must change at the switch:**
+
+- **`look.md` line 7.** "Mac app: GPUI (Rust, in `app/`; `gpui/` until
+  2026-11-15), Sandhill.app with bundle id `dev.sandhill.ide`; its program
+  is `sandhill`. It replaced the Tauri 2 app ..." becomes:
+
+  > "Mac app: nsh (Native Shell; Rust, drawn with the Mac's own views, in
+  > `app/`) since <switch date> (Juanjose, 2026-11-24;
+  > `docs/design/nsh-rewrite-plan.md`), Sandhill.app with bundle id
+  > `dev.sandhill.ide`; its program is `sandhill`. Before it, GPUI
+  > (2026-11-02 to <switch date>) and the Tauri 2 app; both are in the git
+  > history. macOS 14 or later."
+- **`look.md` line 24.** "Kit's Default Light/Dark themes supply neutral
+  surfaces, semantic status, chart and terminal ANSI colours" becomes:
+
+  > "Sandhill's theme supplies neutral surfaces, semantic status, chart and
+  > terminal ANSI colours (the values of Kit's Default Light/Dark, kept
+  > when the app moved to nsh)".
+- **`look.md` line 31.** "Kit widgets and custom UI share the same brand
+  palette" becomes "nsh's controls and Sandhill's own share the same brand
+  palette".
+- **`licences.md` line 17.** After "...holds the terminal engine's
+  C/C++/Zig libraries' licences", add:
+
+  > "nsh (Apache-2.0) and its libraries are listed by cargo-about; syntect's
+  > bundled syntaxes keep their own licences in the notices; code reused
+  > from gpui-cn keeps its `LICENSE-APACHE` and `LICENSE-MUXY`."
+- **`window.md` "Linux on hold" (line 496).** "Its code stays in the app,
+  behind platform checks that leave the Mac unchanged" becomes:
+
+  > "The Ubuntu version was the GPUI app's; the nsh app is Mac-only until
+  > Linux resumes on nsh's GTK 4 backend, in a plan of its own."
+- **`docs/design.md`.** The Mac app row in §1's table and §3 ("Mac app
+  choice") get an update note naming nsh and this plan.
+
+**May change after the switch, at Juanjose's choice.** These rules were set
+because of GPUI's limits. The straight port keeps the behaviour; only the
+reason changes now.
+
+- **`look.md` line 19.** "Pane tab bars and tool rows float over their
+  scrolling content at 82% opacity ...; GPUI has no per-element blur"
+  becomes "... at 82% opacity (kept from the GPUI app; nsh can blur behind
+  each bar, Juanjose's choice)".
+- **`look.md` line 20.** "Terminals, Plots, Viewer and code editors keep
+  stacked headers (Juanjose kept this on 2026-11-13: Kit's Editor resets its
+  own padding every frame, so a floating header would cover the first
+  line)" becomes "... keep stacked headers (Juanjose, 2026-11-13; kept from the
+  GPUI app, where Kit's Editor reset its padding every frame)".
+- **`look.md` line 41.** "(hover cannot change GPUI layout, so hidden
+  buttons reserve no room)" becomes "(hidden buttons reserve no room, as in
+  the GPUI app)".
+
+## Questions for Juanjose
+
+1. Where the new app lives, and what its build is called:
+   1. **Recommended:** the folder `app-next/`, built into
+      `app/target/release/` as `Sandhill Next.app` (bundle id
+      `dev.sandhill.ide.next`) beside `Sandhill.app`, so both can be
+      installed and compared. This is an exception to the build rule
+      (2026-11-21) that Juanjose would approve. It reads and writes the same
+      settings (servers, projects, General), so your devices and projects
+      appear in both, and it warns if the other app is open.
+   2. The same folder, but following the rule exactly: one
+      `app/target/release/Sandhill.app`, built from whichever app you ask
+      for. You can't have both installed at once.
+   3. As 1, but with its own separate settings, so nothing the new app does
+      can touch the old app's.
+   4. No second folder: a long-lived branch that rewrites `app/` in place,
+      built as `Sandhill.app` only when you ask. Simpler folders, but the
+      branch drifts from `main` while features land there.
+2. New features in the old app during the rewrite:
+   1. **Recommended:** the GPUI app gets bug fixes only. New features that
+      are mostly daemon-side (`crates/`) go on, and their screens are built
+      once, in the new app. Features added to the old app now are work done
+      twice.
+   2. New screens keep going into the GPUI app, and the new app ports them
+      later. Each phase grows with them.
+   3. A full pause: no feature work at all until the switch.
+3. The look:
+   1. **Recommended:** a straight port that looks as today. Real blur behind
+      the bars and headers is offered afterwards as separate small changes.
+   2. Real blur from the start: the bars blur what scrolls under them
+      instead of being 82% opaque.
+4. Users on macOS 12 and 13:
+   1. **Recommended:** the new app needs macOS 14. The last GPUI release stays
+      on the releases page for macOS 12 and 13, with a line in the release
+      notes.
+   2. No download for macOS 12 and 13 after the switch.
+5. Linux:
+   1. **Recommended:** stays on hold. It comes back after the switch, in its
+      own plan on nsh's GTK 4 backend (Ubuntu 24.04 and later).
+   2. Plan it now: each phase also checks Ubuntu. Every phase grows, and
+      nsh's Linux window handling is newer still.
+6. Following nsh's updates:
+   1. **Recommended:** move to its newest release at the start of each phase
+      (about every two or three weeks), one commit each, and sooner only for
+      a fix Sandhill needs. Never nightly builds.
+   2. Move to every release as it comes (every few days): less to fix at
+      once, but more often.
+   3. Stay on 0.6.1 until the switch, then move once: calm during the
+      rewrite, but one big move at the end.
+7. When the old app is removed:
+   1. **Recommended:** at the switch, after the checklist is done and you
+      have used the new app day to day for a week. The GPUI code stays in
+      the git history, and its last build stays on the releases page.
+   2. Keep both apps building and shipping for a month after the switch.
+
+## How it is built
+
+- **`app-next/`**: its own Cargo project.
+  - `Cargo.toml` pins nsh exactly. Its `.cargo/config.toml` sets the target
+    folder to `app/target`.
+  - It uses `sandhill-proto`, `sandhill-link` and `sandhill-daemon` from
+    `crates/`, as `app/` does.
+- **`app-next/src/main.rs`**: an AppKit app that opens nsh windows
+  (`nsh-platform-macos`'s `AppView` and `open_window`), the app menu, and
+  the tokio runtime for the daemon link.
+- **Moved from `app/src` with small changes:**
+  - `connection.rs`, `daemon.rs`, `app_storage.rs`, `prefs.rs` (the
+    non-drawing parts).
+  - The Git logic.
+  - Parsing in `editor/` (statements, outline, delimited files, `h5ad`).
+  - The quick tools' logic.
+- **`app-next/src/look.rs`**: the same named values and size functions,
+  plus the nsh theme with Kit's colour values and the glass materials.
+- **`app-next/src/editor/colour.rs`**: the tree-sitter colourer registered
+  with nsh's editor.
+- **`app-next/src/editor/popups.rs`**: the hover popup and the completion
+  docs panel.
+- **`app-next/src/terminal/`**: the Ghostty emulator behind nsh's
+  `Terminal`.
+- **`app-next/src/native/`**:
+  - The PDFKit view as an nsh native component.
+  - The wry web view as a fallback native component, if needed.
+- **The rest:** one module per screen, in the same folders as today
+  (`welcome/`, `panes/`, `agents/`, `workbench/`, `view/`, `quick/`,
+  `shell/`).
+- **Unchanged:** the daemon's `outputs.rs` and `qmd.rs`, and their fixtures.
+- **Docs:** this plan, and at the switch the decisions files, CLAUDE.md,
+  `docs/design.md` and `app/README.md` (listed above).
+
+## Checks
+
+- **Every phase:**
+  - `cargo fmt`, `clippy` and `cargo test` in `app-next/`, with nsh's
+    headless screen tests for the phase's main actions (open, run, type,
+    complete, switch tabs).
+  - The workspace checks when `crates/` changed.
+  - Then on Juanjose's screen: what the phase says Juanjose can do, in light and
+    dark mode, with glass on and off.
+- **Phase 1** adds the stop points above. Start-up time, memory with a
+  large notebook open, typing feel, and Chinese input are measured against
+  today's app, and the numbers are written into this plan.
+- **Before the switch:** a checklist of every screen and action named in
+  `docs/decisions/` (window, editor and kernels, files, agents, devices),
+  ticked in the new app. Also:
+  - A full guided analysis from a GSE number to the report.
+  - An ssh server.
+  - Every kind of file in `files.md`.
+  - The zipped `Sandhill.app` opening on a clean Mac account with macOS 14.
