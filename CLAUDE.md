@@ -79,10 +79,11 @@ its date.
   On Wayland the app uses `xwayland` because gpui-webview embeds
   WebKitGTK only on X11. See [app/README.md](app/README.md) for packaging.
   The terminal links Ghostty's libghostty-vt 1.0.1 through `ghostty-vt-sys`
-  (0.9.0): on the Mac it downloads Ghostty's prebuilt library, checked
-  against the fingerprint pinned in that crate; on Linux it builds it from
-  source with Zig 0.17 (`ZIG=...` or `zig` on PATH). Both need access to
-  release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
+  (0.9.0), built from source with Zig 0.17 (`ZIG=...` or `zig` on PATH).
+  The shipped Mac app is built that way too: `mac-app.yml` sets
+  `GHOSTTY_VT_FROM_SOURCE=1` (Juanjose, 2026-11-24). Without it, a Mac build
+  links Ghostty's prebuilt library instead, checked against the fingerprint
+  pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
   Current stack: Kit/Base/Component/WebView 0.11.0, Fast 0.1.19, Pre 0.3.14
   (moved from 0.10.0 on 2026-11-24).

@@ -25,11 +25,11 @@ jobs:
     # The oldest supported Ubuntu, so the release build also runs on 26.04.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install the app's build libraries
@@ -39,7 +39,7 @@ jobs:
       - name: Install the Python kernel, and zig
         # ghostty-vt-sys runs the program named by ZIG, as on the Mac.
         run: |
-          python -m pip install ipykernel pandas ziglang==0.17.0
+          python -m pip install ipykernel pandas ziglang==0.17.1
           python -m ipykernel install --user
           mkdir -p "$HOME/.local/bin"
           printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"

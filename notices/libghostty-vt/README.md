@@ -1,9 +1,9 @@
 # libghostty-vt's notices
 
 The terminal links Ghostty's libghostty-vt 1.0.1 (tag `vt-1.0.1`, commit
-`108cacb17ed8`, pinned in `ghostty-vt-sys` 0.9.0's `GHOSTTY.lock`). On the
-Mac `ghostty-vt-sys` links Ghostty's prebuilt library for that release; on
-Linux it builds the same release from source. The Rust crates' own
+`108cacb17ed8`, pinned in `ghostty-vt-sys` 0.9.0's `GHOSTTY.lock`), built
+from that release's source with Zig on both the Mac (`mac-app.yml` sets
+`GHOSTTY_VT_FROM_SOURCE=1`) and Linux. The Rust crates' own
 licences are in the generated notices; these are the C, C++ and Zig
 libraries compiled into the app with it, taken unchanged from the sources
 the build fetched (2026-11-14; checked again for 1.0.1 on 2026-11-24, the

@@ -21,9 +21,10 @@ sandhill-proto = { path = "../crates/proto" }
 sandhill-link = { path = "../crates/link" }
 # For the output and Quarto chunk rules the daemon and the web UI share.
 sandhill-daemon = { path = "../crates/daemon" }
-# The Terminal: Ghostty's terminal engine (libghostty-vt 1.0.1: Ghostty's
-# prebuilt library on the Mac; on Linux built from source with Zig 0.17: set
-# ZIG, or have `zig` on PATH) and gpui-cn's GPUI element for it.
+# The Terminal: Ghostty's terminal engine (libghostty-vt 1.0.1, built from
+# source with Zig 0.17: set ZIG, or have `zig` on PATH; on the Mac only with
+# GHOSTTY_VT_FROM_SOURCE=1, as mac-app.yml sets it, else Ghostty's prebuilt
+# library) and gpui-cn's GPUI element for it.
 # Latest gpui-cn release (0.9.0), adapted locally to GPUI Kit 0.11.0 (see README).
 gpui-cn = { path = "vendor/gpui-cn", version = "=0.9.0", features = ["ghostty"] }
 anyhow = "1"

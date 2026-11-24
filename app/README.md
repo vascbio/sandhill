@@ -94,9 +94,10 @@ Notes below from before that date name files by their old places:
   through Ghostty's terminal engine (libghostty-vt) and drawn by gpui-cn's
   terminal element (`terminal.rs`; Juanjose's choice, 2026-11-02): colours,
   full-screen programs like `top`, Ctrl+C, copy and paste, selection,
-  scrollback, links. On the Mac the build downloads Ghostty's prebuilt
-  libghostty-vt; on Linux it builds it with Zig 0.17 (`ZIG`, or `zig` on
-  PATH). Both need release.files.ghostty.org. Pictures sent by programs
+  scrollback, links. The build compiles libghostty-vt with Zig 0.17 (`ZIG`,
+  or `zig` on PATH); on the Mac only with `GHOSTTY_VT_FROM_SOURCE=1`, as
+  `mac-app.yml` sets it, else it links Ghostty's prebuilt library. Both
+  need release.files.ghostty.org. Pictures sent by programs
   (the Kitty graphics protocol, drawn from gpui-cn 0.9) are turned off. It keeps running when the app closes and is picked up again.
 - The **Machine** box at the top connects to another computer over ssh
   (`--host HOST` on the command line does the same), using the same
@@ -1311,7 +1312,7 @@ preview and R's imports weren't seen.
   0.1.19, Pre 0.3.14; tree-sitter stays 0.26 (Kit's). No app code changed
   for it. The gpui-component copy is 0.11.0's files with Sandhill's changes
   merged back (its `SANDHILL.md`); `vendor/gpui-cn` is 0.9.0 (libghostty-vt
-  1.0.1, Ghostty's prebuilt library on the Mac) with Sandhill's changes
+  1.0.1, compiled from source for the shipped Mac app) with Sandhill's changes
   merged back, and `panes/terminal.rs` keeps its new terminal pictures off.
 - **Glass, input heights, ring, hand** (Juanjose, 2026-11-16): `prefs::glass`
   (Welcome → General, `Choice::Glass`) picks `look::window_background` and

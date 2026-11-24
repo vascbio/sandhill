@@ -15,12 +15,12 @@ jobs:
     name: Linux (Python, IRkernel, Ark)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: Install Python and R kernels, pandas for the Data Explorer tests, matplotlib for redrawing plots, DT and Shiny for the Viewer's
@@ -64,10 +64,10 @@ jobs:
     # The app itself is checked and bundled by mac-app.yml.
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install the Python kernel

@@ -25,13 +25,17 @@ permissions:
   contents: write
 env:
   CARGO_TERM_COLOR: always
+  # The shipped app compiles Ghostty's libghostty-vt from source with Zig,
+  # as before ghostty-vt-sys 0.9, rather than linking Ghostty's prebuilt
+  # library (Juanjose, 2026-11-24).
+  GHOSTTY_VT_FROM_SOURCE: "1"
 
 jobs:
   macos:
     name: macOS (Apple silicon, app bundle)
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -41,14 +45,14 @@ jobs:
         with:
           # cargo-about writes the open-source libraries' notices.
           tool: cargo-zigbuild,cargo-about
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install the Python kernel, and zig
         # cargo-zigbuild runs zig as `python3 -m ziglang`; the terminal's
         # Ghostty engine (ghostty-vt-sys) runs the program named by ZIG.
         run: |
-          python -m pip install ipykernel ziglang==0.17.0
+          python -m pip install ipykernel ziglang==0.17.1
           python -m ipykernel install --user
           mkdir -p "$HOME/.local/bin"
           printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
@@ -195,12 +199,12 @@ jobs:
       # Kept a week: every push stores a 50 MB app, and the account's
       # artifact storage filled up with months of them (2026-11-14). Any
       # older build can be made again from its commit.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Sandhill-macos-arm64
           path: Sandhill-macos-arm64.zip
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: start-window-screenshot
