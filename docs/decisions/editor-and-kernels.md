@@ -18,6 +18,8 @@ by sentence); where an older plan differs, this wins.
   by default, code does not (Juanjose, 2026-11-13).
 - Brackets
   and quotes close themselves, brackets are coloured by depth.
+- Chinese isn't guaranteed and isn't tested; no check or test is written for
+  Chinese input (Juanjose, 2026-11-24).
 
 ## Notebook cells and outputs
 - Clicking notebook code or output strengthens both frame borders without

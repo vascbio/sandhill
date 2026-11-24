@@ -13,8 +13,7 @@ graphics engine of its own as GPUI does. The things that bring:
 
 - Real frosted glass where Sandhill wants it, including per pane and per bar.
   `docs/decisions/look.md` says GPUI can't do this.
-- Text, input methods (Chinese input), menus and accessibility that come
-  from the Mac itself.
+- Text, menus and accessibility that come from the Mac itself.
 - Web views and PDF views are ordinary views in the window. Today they have
   to be clipped by hand over GPUI's drawing.
 - On Linux, GTK 4 instead of xwayland and Vulkan, when Linux comes back.
@@ -339,7 +338,6 @@ its start".
    stops and Juanjose decides:
    - The licence-notice tool (cargo-about) accepts every library nsh
      brings.
-   - Chinese input works in the editor, the Console input and the chat box.
    - A web view inside a scrolling notebook clips and scrolls correctly.
    - The Ghostty terminal stays smooth with heavy output.
    - Several windows work on the Mac (nsh's newest part).
@@ -680,8 +678,7 @@ phase 1").
   - Then on Juanjose's screen: what the phase says Juanjose can do, in light and
     dark mode, with glass on and off.
 - **Phase 1** adds the stop points above. Start-up time, memory with a
-  large notebook open, typing feel, and Chinese input are measured against
-  today's app, and the numbers are written into this plan.
+  large notebook open, and typing feel are measured against today's app, and the numbers are written into this plan.
 - **Before the switch:** a checklist of every screen and action named in
   `docs/decisions/` (window, editor and kernels, files, agents, devices),
   ticked in the new app. Also:
