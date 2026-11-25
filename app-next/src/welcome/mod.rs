@@ -929,16 +929,11 @@ pub fn welcome_window() -> impl IntoElement {
     });
 
     let p = wp();
-    let glass = crate::settings::glass().then(|| {
-        let mut b = MacOsBackdrop::default();
-        b.material = MacOsBackdropMaterial::UnderWindowBackground;
-        b.blending = MacOsBackdropBlending::BehindWindow;
-        b.state = MacOsBackdropState::Active;
-        b
-    });
+    // Glass as the project windows have it (`glass.rs`): the Mac's blur,
+    // stripped as today's, with the `wall` colour over it.
+    crate::glass::follow();
     view()
         .size_full()
-        .macos_backdrop(glass)
         .bg(p.wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
@@ -1252,6 +1247,7 @@ impl Welcome {
 // ---- The page column -----------------------------------------------------
 
 fn content(w: &Welcome) -> impl IntoElement {
+    let this = WINDOW.with(|cell| cell.borrow().as_ref().map(|(win, _)| win.clone()));
     let p = wp();
     let page_w = w.clone();
     let problem = w.problem;
@@ -1288,7 +1284,14 @@ fn content(w: &Welcome) -> impl IntoElement {
                         // At least the window's height, so the footnote sits
                         // at its foot.
                         .min_h(move || {
-                            px((window().height.0 - look::TITLE_BAR - 2.0 * CONTENT_PAD).max(0.0))
+                            // Welcome's own window, not the app's first.
+                            let h = this
+                                .as_ref()
+                                .and_then(|w| w.state())
+                                .map(|s| s.content_bounds.size.height.0)
+                                .filter(|h| *h > 0.0)
+                                .unwrap_or_else(|| window().height.0);
+                            px((h - look::TITLE_BAR - 2.0 * CONTENT_PAD).max(0.0))
                         })
                         .child(dynamic(move || page_view(&page_w)))
                         .child(dynamic(move || {
