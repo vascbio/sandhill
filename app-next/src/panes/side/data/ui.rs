@@ -883,16 +883,50 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
                             }
                         }),
                 )
+                // A sparkline of its values (today's summary.rs): the
+                // histogram's bins, else its commonest values' shares.
+                .child(dynamic(move || {
+                    let bars: Vec<f64> = summaries.with(|all| {
+                        let c = all.get(&col)?;
+                        let counts: Vec<f64> = if c.histogram.is_empty() {
+                            c.top.iter().take(8).map(|t| t.count as f64).collect()
+                        } else {
+                            c.histogram.iter().map(|n| *n as f64).collect()
+                        };
+                        (!counts.is_empty()).then_some(counts)
+                    })?;
+                    let most = bars.iter().cloned().fold(0.0_f64, f64::max).max(1.0);
+                    let mut line = view()
+                        .flex_row()
+                        .items_end()
+                        .w(px(44.0))
+                        .h(px(14.0))
+                        .gap(px(1.0))
+                        .test_id(&format!("sparkline-{col}"));
+                    for n in bars.iter().take(16) {
+                        line = line.child(
+                            view()
+                                .flex_1()
+                                .h(px((n / most * 14.0).max(1.0) as f32))
+                                .rounded(px(1.0))
+                                .bg(p.accent_a(0.55)),
+                        );
+                    }
+                    Some(line)
+                }))
                 .child(dynamic(move || {
                     let missing = summaries.with(|all| all.get(&col).map(|v| v.missing))?;
                     let count = shape.get().0.max(1);
-                    Some(
-                        note(
-                            format!("{:.0}%", missing as f64 * 100.0 / count as f64),
-                            p.muted,
-                        )
-                        .tooltip(look::tip(&format!("{missing} missing"))),
-                    )
+                    let share = missing as f64 * 100.0 / count as f64;
+                    // Today's: "<0.1%" for a few missing among many.
+                    let label = if missing > 0 && share < 0.1 {
+                        "<0.1%".to_string()
+                    } else if share < 10.0 && share.fract() != 0.0 {
+                        format!("{share:.1}%")
+                    } else {
+                        format!("{share:.0}%")
+                    };
+                    Some(note(label, p.muted).tooltip(look::tip(&format!("{missing} missing"))))
                 }))
                 .child(dynamic(move || {
                     let shown = state.with(|v| !v.hidden.contains(&col));
@@ -924,7 +958,7 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
                             .items_end()
                             .gap(px(look::GAP_2))
                             .h(move || px(look::row()));
-                        for count in stats.histogram {
+                        for count in stats.histogram.clone() {
                             bars = bars.child(
                                 view()
                                     .flex_1()
@@ -943,10 +977,43 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
                             ));
                         }
                     }
-                    for value in stats.top {
+                    // Numbers show their histogram; other columns each common
+                    // value with its share bar (today's: one or the other).
+                    let rows = shape.get_untracked().0.max(1) as f32;
+                    let top = if stats.histogram.is_empty() {
+                        stats.top
+                    } else {
+                        Vec::new()
+                    };
+                    for value in top {
                         let apply = filter.clone();
-                        let label = format!("{} · {}", value.value, value.count);
-                        body = body.child(action(label).on_press(move || {
+                        let share = (value.count as f32 / rows).clamp(0.0, 1.0);
+                        let row = view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(look::GAP_8))
+                            .child(
+                                note(value.value.clone(), p.text)
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .number_of_lines(1),
+                            )
+                            .child(
+                                view()
+                                    .w(px(60.0))
+                                    .h(px(6.0))
+                                    .rounded(px(3.0))
+                                    .bg(p.ink(8.0))
+                                    .child(
+                                        view()
+                                            .h_full()
+                                            .w(px(60.0 * share))
+                                            .rounded(px(3.0))
+                                            .bg(p.accent_a(0.55)),
+                                    ),
+                            )
+                            .child(note(value.count.to_string(), p.muted));
+                        body = body.child(row.cursor_pointer().on_press(move || {
                             apply.1.change(&apply.0, true, |v| {
                                 v.filters.push(TableFilter {
                                     column: col,
