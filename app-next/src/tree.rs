@@ -567,12 +567,19 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
     let openable = !crate::notebook::is_binary(&r.rel);
     let dirty = wb.dirty;
     let session = wb.session;
-    let rows_now = wb.clone();
+    // Only a `.bed` file's icon depends on what is beside it (PLINK's
+    // `.bim` and `.fam`); every other row's is its name's, made once.
     let rel = r.rel.clone();
-    let file_picture = computed(move || {
-        let rows = visible_rows(&rows_now);
-        file_icon_beside(&rel, |path| rows.iter().any(|r| r.rel == path))
-    });
+    let file_picture: Memo<String> = if rel.to_ascii_lowercase().ends_with(".bed") {
+        let rows_now = wb.clone();
+        computed(move || {
+            let rows = visible_rows(&rows_now);
+            file_icon_beside(&rel, |path| rows.iter().any(|r| r.rel == path))
+        })
+    } else {
+        let icon = file_icon(&rel);
+        computed(move || icon.clone())
+    };
     line.pl(px(indent(r.depth) + look::ICON + look::GAP_4))
         .text_color(if openable { p.text } else { p.muted })
         .bg(move || {

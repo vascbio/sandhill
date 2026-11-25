@@ -579,6 +579,8 @@ pub fn open_menu(wb: &Workbench, rel: String, dir: bool, at: Point<Points>) {
 ///   `files-commit`: Return in it; `files-cancel`: Escape;
 /// - `files-rename REL`, `files-duplicate REL`, `files-delete REL`,
 ///   `files-delete-answer yes|no` (a server's row question);
+///   `files-ask-delete REL`: that row question, as a server's file asks it
+///   (for pictures on this Mac);
 /// - `files-compress REL zip|gzip|bgzip`, `files-extract REL`,
 ///   `files-archive-cancel`;
 /// - `files-sort name|size|modified`, `files-sort-menu`, `files-new-menu`,
@@ -641,6 +643,10 @@ pub(crate) fn checks(
                 remove(wb, arg.to_string());
             }
             "files-delete-answer" => answer_delete(wb, arg == "yes"),
+            "files-ask-delete" => {
+                is_dir(arg)?;
+                wb.files.asking_delete.set(Some(arg.to_string()));
+            }
             "files-compress" => {
                 let (rel, format) = arg.rsplit_once(' ').unwrap_or((arg, "zip"));
                 let format = match format {
@@ -713,6 +719,7 @@ pub(crate) fn checks(
                 | "files-duplicate"
                 | "files-delete"
                 | "files-delete-answer"
+                | "files-ask-delete"
                 | "files-compress"
                 | "files-extract"
                 | "files-archive-cancel"
