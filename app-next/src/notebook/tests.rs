@@ -506,6 +506,7 @@ fn knows_which_files_are_notebooks() {
     assert_eq!(format_of("a/b.ipynb"), Some(Format::Ipynb));
     assert_eq!(format_of("b.Rmd"), Some(Format::Quarto));
     assert_eq!(format_of("b.R"), Some(Format::Script));
+    assert_eq!(format_of("run/nextflow.log"), Some(Format::Text));
     assert_eq!(format_of("Makefile"), None);
 }
 

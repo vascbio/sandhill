@@ -376,7 +376,10 @@ pub fn format_of(path: &str) -> Option<Format> {
             | "broadpeak" | "gappedpeak" | "interval_list" | "wig" | "gff" | "gff3" | "gtf" | "sam"
             | "paf" | "psl" | "blast" | "fai" | "dict" | "counts" | "tpm" | "mtx" | "bim" | "fam"
             | "pvar" | "psam" | "nwk" | "newick" | "tree" | "treefile" | "nex" | "nexus" | "nf"
-            | "wdl" | "bib",
+            | "wdl" | "bib"
+            // Logs (Juanjose, 2026-11-25): text, so a big one shows its first
+            // 5 MB, read-only.
+            | "log",
         ) => Some(Format::Text),
         _ => None,
     }
