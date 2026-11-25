@@ -1,8 +1,11 @@
 //! The Files pane's actions, the Viewer and the CSV question on nsh's
 //! headless driver, with a test-owned sandhilld and a home folder of the
 //! test's own: New File and New Folder (a bad name refused in the pane),
-//! Rename and Duplicate from the right-click menu, Compress to .zip, an
-//! HTML file shown in the Viewer, and a CSV asking how to open it, answered
+//! Rename and Duplicate from the right-click menu, Compress to .zip, the
+//! stack of problems and notices at the bottom right (a broken zip's
+//! problem stays until its ×, the compression's notice goes by itself and
+//! shows below it, the newest at the bottom), an HTML file shown in the
+//! Viewer, and a CSV asking how to open it, answered
 //! View as text. With a Python kernel installed, Variables' Import reads
 //! the CSV through the one import card into a Console session, and the
 //! Kernels tab shuts that session down after asking in its row. Move to
@@ -55,6 +58,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(project.join("data/counts.csv"), "gene,count\nCD3E,12\n").unwrap();
     std::fs::write(project.join("a.txt"), "some words\n").unwrap();
+    std::fs::write(project.join("bad.zip"), "not a zip").unwrap();
     std::fs::write(
         project.join("report.html"),
         "<!doctype html><title>Report</title><h1>A report</h1>",
@@ -162,16 +166,41 @@ fn files_actions_the_viewer_and_the_csv_question() {
         project.join("b copy.txt").exists()
     })
     .unwrap();
+    // A zip that isn't one: its problem shows at the bottom right.
+    app.right_click("id:file-bad.zip").unwrap();
+    app.press("id:tm-extract").unwrap();
+    let problem = "text:/^Could not finish extracting bad\\.zip/";
+    app.wait_for_within(problem, long).unwrap();
+    app.wait_for_gone("id:archive-card", long).unwrap();
     app.right_click("id:file-b.txt").unwrap();
     app.press("id:tm-zip").unwrap();
     app.wait_until("the zip made", long, |_| {
-        std::fs::read_dir(&project)
-            .unwrap()
-            .flatten()
-            .any(|e| e.file_name().to_string_lossy().ends_with(".zip"))
+        std::fs::read_dir(&project).unwrap().flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.ends_with(".zip") && name != "bad.zip"
+        })
     })
     .unwrap();
     assert!(project.join("b.txt").exists(), "the original stays");
+    // Its notice shows under the problem: the newest is at the bottom.
+    app.wait_for_within("text:/^Compressed b\\.txt to /", long)
+        .unwrap();
+    let top = |app: &Headless, selector: &str| {
+        app.screen()
+            .layout(selector)
+            .unwrap()
+            .unwrap()
+            .bounds
+            .origin
+            .y
+    };
+    assert!(top(&app, "id:notice-card") > top(&app, "id:problem-card"));
+    // The notice goes by itself; the problem stays until its ×.
+    app.wait_for_gone("id:notice-card", Duration::from_secs(15))
+        .unwrap();
+    assert!(app.screen().matches(problem).unwrap(), "a problem stays");
+    app.press("id:dismiss-problem").unwrap();
+    app.wait_for_gone("id:problem-card", long).unwrap();
 
     // An HTML file opens in the Viewer.
     app.press("text:report.html").unwrap();
