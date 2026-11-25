@@ -10,7 +10,9 @@
 //! - `complete N`: the completion list in editor N, as a pause asks for it;
 //!   `tab-key N`: Tab there (the list and its documentation at once);
 //! - `hover N LINE COLUMN`: the pointer resting on the name there (the
-//!   explanation box after its pause).
+//!   explanation box after its pause);
+//! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
+//!   titled TITLE pressed.
 
 use crate::workbench::Workbench;
 
@@ -132,6 +134,22 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             super::language::hover::hovered(wb, source, &event);
             Ok(())
         }
+        "outline" => {
+            let open = !wb.outline.open.get_untracked();
+            wb.outline.open.set(open);
+            Ok(())
+        }
+        "outline-pick" => match super::outline::items(wb)
+            .into_iter()
+            .find(|i| i.title == arg)
+        {
+            Some(item) => {
+                wb.outline.open.set(false);
+                super::outline::jump(wb, &item);
+                Ok(())
+            }
+            None => Err(format!("no outline row {arg:?}")),
+        },
         _ => return None,
     })
 }

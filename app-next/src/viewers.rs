@@ -84,6 +84,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         source.set(text.to_string());
         edit_wb.edited(&id, text);
         edit_wb.find.refresh();
+        edit_wb.outline.edits.update(|n| *n += 1);
     });
     let api = editor.api;
     let (source_wb, source_id) = (wb.clone(), cell.id.clone());

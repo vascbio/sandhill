@@ -47,13 +47,20 @@ fn sessions(wb: &Workbench, language: &str) -> (Option<String>, Option<String>) 
 pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
     let project = wb.project_path()?;
     let nb = wb.notebook.get_untracked()?;
-    let language = code_language(nb.language.as_deref().unwrap_or("r"))?.to_string();
+    let index = nb.cells.iter().position(|c| c.id == id)?;
+    let main = nb.language.clone().unwrap_or_else(|| "r".into());
+    let lang_of = |i: usize| nb.cell_language(i).unwrap_or(&main).to_string();
+    // The cells of this cell's language ({python} chunks in an R document
+    // are a document of their own).
+    let language = code_language(&lang_of(index))?.to_string();
     let mut cell = None;
     let cells: Vec<(usize, String)> = nb
         .cells
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.kind == CellKind::Code)
+        .filter(|(i, c)| {
+            c.kind == CellKind::Code && code_language(&lang_of(*i)) == Some(language.as_str())
+        })
         .map(|(i, c)| {
             if c.id == id {
                 cell = Some(i);

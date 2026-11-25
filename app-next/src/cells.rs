@@ -191,6 +191,8 @@ fn action_bar(wb: &Workbench) -> View {
                     }
                 })),
         )
+        // A document's size and the outline button.
+        .child(crate::editor::outline::bar_items(wb))
         .child(crate::window::panel_buttons(
             wb,
             crate::layout::Panel::Editor,
@@ -311,7 +313,7 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
                 let lang = nb.cell_language(i).unwrap_or(&language).to_string();
                 code_cell(wb, i, cell, &lang).into_element()
             }
-            CellKind::Text => text_cell(cell).into_element(),
+            CellKind::Text => text_cell(wb, i, cell).into_element(),
         });
     }
     scroll()
@@ -321,8 +323,9 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         .child(list)
 }
 
-fn text_cell(cell: &notebook::Cell) -> View {
+fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
     view()
+        .element_ref(&wb.outline.text_cell(index))
         .px(px(8.0))
         .py(px(2.0))
         .min_h(px(26.0))

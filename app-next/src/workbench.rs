@@ -211,6 +211,8 @@ pub struct Workbench {
     pub find: crate::editor::find::Find,
     /// Completion and the language servers.
     pub language: crate::editor::language::Language,
+    /// The outline of the open document.
+    pub outline: crate::editor::outline::Outline,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
     /// The window it is in.
@@ -276,6 +278,7 @@ impl Workbench {
             focuses: signal(0),
             find: crate::editor::find::Find::new(),
             language: crate::editor::language::Language::default(),
+            outline: crate::editor::outline::Outline::default(),
             cells_scroll: element_ref(),
             window: Rc::default(),
             inner: Rc::new(Inner {
@@ -524,6 +527,7 @@ impl Workbench {
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
         self.find.clear();
+        self.outline.clear();
         self.inner.sources.borrow_mut().clear();
         self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
