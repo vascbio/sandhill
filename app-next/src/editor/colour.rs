@@ -104,6 +104,11 @@ impl Look {
         Look::ink(ink)
     }
 
+    /// The same, bold.
+    pub const fn bolded(self) -> Look {
+        self.bold()
+    }
+
     const fn bold(mut self) -> Look {
         self.bold = true;
         self

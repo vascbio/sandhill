@@ -373,7 +373,7 @@ fn marks(text: &str, language: &str) -> Vec<Mark> {
 pub fn colours(language: &str) -> bool {
     matches!(
         language,
-        "fasta" | "fastq" | "bio-table" | "tree" | "nextflow" | "wdl" | "bibtex"
+        "fasta" | "fastq" | "bio-table" | "tree" | "nextflow" | "wdl" | "bibtex" | "csv" | "tsv"
     )
 }
 
@@ -385,6 +385,12 @@ pub fn pieces(text: &str, language: &str) -> Vec<Piece> {
         end -= 1;
     }
     let text = &text[..end];
+    if let sep @ ("csv" | "tsv") = language {
+        return colour::pieces(
+            text,
+            &delimited_spans(text, if sep == "csv" { b',' } else { b'\t' }),
+        );
+    }
     let spans: Vec<(Range<usize>, Look)> = marks(text, language)
         .into_iter()
         .map(|mark| {
@@ -401,6 +407,55 @@ pub fn pieces(text: &str, language: &str) -> Vec<Piece> {
         })
         .collect();
     colour::pieces(text, &spans)
+}
+
+/// A CSV or TSV file's fields coloured by column, the header row bold
+/// (today's `app/src/editor/delimited.rs`: quote-aware, a quote opening
+/// only at a field's start, doubled quotes staying in the field).
+fn delimited_spans(text: &str, sep: u8) -> Vec<(Range<usize>, Look)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut field_start = i;
+    let mut column = 0;
+    let mut quoted = false;
+    let mut header = true;
+    let mut push = |range: Range<usize>, column: usize, header: bool| {
+        if range.is_empty() || out.len() >= MAX_MARKS {
+            return;
+        }
+        let look = Look::coloured(colour::Ink::Ansi([4, 2, 5, 6, 3, 1][column % 6]));
+        out.push((range, if header { look.bolded() } else { look }));
+    };
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            if quoted && bytes.get(i + 1) == Some(&b'"') {
+                i += 2;
+                continue;
+            }
+            if quoted || i == field_start {
+                quoted = !quoted;
+            }
+        } else if !quoted && (b == sep || b == b'\r' || b == b'\n') {
+            push(start..i, column, header);
+            if b == sep {
+                column += 1;
+            } else {
+                header = false;
+                column = 0;
+                if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    i += 1;
+                }
+            }
+            start = i + 1;
+            field_start = start;
+        }
+        i += 1;
+    }
+    push(start..text.len(), column, header);
+    out
 }
 
 #[cfg(test)]
@@ -548,5 +603,16 @@ mod tests {
                     .all(|m| cut.get(m.range.clone()).is_some())
             );
         }
+    }
+
+    #[test]
+    fn csv_fields_take_their_columns_colour_and_quotes_hold_commas() {
+        use super::delimited_spans;
+        let spans = delimited_spans("a,b\n\"x,y\",2\n", b',');
+        let ranges: Vec<_> = spans.iter().map(|(r, _)| r.clone()).collect();
+        assert_eq!(ranges, vec![0..1, 2..3, 4..9, 10..11]);
+        assert!(spans[0].1.bold && !spans[2].1.bold);
+        assert_eq!(spans[0].1.ink, spans[2].1.ink);
+        assert_ne!(spans[0].1.ink, spans[1].1.ink);
     }
 }
