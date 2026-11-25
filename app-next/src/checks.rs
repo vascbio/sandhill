@@ -366,10 +366,10 @@ async fn run(dir: &std::path::Path, line: &str) {
                         log(dir, &format!("{line}: {err}"));
                         return;
                     }
-                None => {
-                    log(dir, &format!("unknown command {other:?}"));
-                    return;
-                }
+                    None => {
+                        log(dir, &format!("unknown command {other:?}"));
+                        return;
+                    }
                 },
             }
         }
