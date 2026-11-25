@@ -71,7 +71,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     std::fs::write(
         project.join("second.ipynb"),
         serde_json::json!({
-            "cells": [{"cell_type": "markdown", "id": "t", "metadata": {}, "source": "# Second notebook"}],
+            "cells": [
+                {"cell_type": "markdown", "id": "t", "metadata": {}, "source": "# Second notebook"},
+                // A data frame's saved output, drawn as a grid.
+                {"cell_type": "code", "id": "df", "metadata": {}, "execution_count": 1,
+                 "source": "df", "outputs": [{"output_type": "execute_result", "execution_count": 1,
+                    "metadata": {}, "data": {
+                        "text/plain": "   gene  count\n0  CD3E     12",
+                        "text/html": "<table border=\"1\" class=\"dataframe\"><thead><tr><th></th><th>gene</th><th>count</th></tr></thead><tbody><tr><th>0</th><td>CD3E</td><td>12</td></tr><tr><th>1</th><td>MS4A1</td><td>7</td></tr></tbody></table><p>2 rows × 2 columns</p>"}}]}
+            ],
             "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
             "nbformat": 4, "nbformat_minor": 5
         })
@@ -173,6 +181,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     // Another notebook: the title bar's tab follows it.
     app.press("text:second.ipynb").unwrap();
     app.wait_for_within("text:Second notebook", long).unwrap();
+    app.wait_for_within("id:table", long).unwrap();
+    app.wait_for_within("text:MS4A1", long).unwrap();
     let tabs = app
         .screen()
         .texts()

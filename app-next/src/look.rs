@@ -48,6 +48,10 @@ pub fn control_row() -> f32 {
 pub fn control_card() -> f32 {
     26.0 + shift()
 }
+/// A table's row under a cell.
+pub fn dense_row() -> f32 {
+    22.0 + shift()
+}
 /// A list row (the file tree).
 pub fn row() -> f32 {
     28.0 + shift()
@@ -58,6 +62,8 @@ pub const TITLE_BAR: f32 = 31.0;
 pub const TITLE_BAR_LEFT: f32 = 78.0;
 pub const RADIUS: f32 = 12.0;
 pub const CONTROL_RADIUS: f32 = 6.0;
+/// Small corners inside code and tables.
+pub const CODE_RADIUS: f32 = 4.0;
 pub const TAB_PAD: f32 = 8.0;
 /// Between panes.
 pub const GAP: f32 = 3.0;

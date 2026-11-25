@@ -1013,12 +1013,17 @@ impl Workbench {
                         });
                     });
                 }
-                notebook::Shown::Page(notebook::Page::Blob(hash)) => {
-                    if self.pages.with_untracked(|p| p.contains_key(&hash)) {
+                notebook::Shown::Page(
+                    page @ (notebook::Page::Blob(_)
+                    | notebook::Page::PlotlyBlob(_)
+                    | notebook::Page::File(_)),
+                ) => {
+                    let key = page_key(&page);
+                    if self.pages.with_untracked(|p| p.contains_key(&key)) {
                         continue;
                     }
                     self.pages.update(|p| {
-                        p.insert(hash.clone(), Picture::Loading);
+                        p.insert(key.clone(), Picture::Loading);
                     });
                     let wb = self.clone();
                     let daemon = self.daemon();
@@ -1026,28 +1031,54 @@ impl Workbench {
                         .notebook
                         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
                     self.task(async move {
-                        let got = match daemon {
-                            Some(d) => d
-                                .call::<Blob>(Call::GetBlob {
-                                    hash: hash.clone(),
-                                    near,
-                                })
+                        let Some(d) = daemon else {
+                            return;
+                        };
+                        let blob = |hash: String| {
+                            d.call::<Blob>(Call::GetBlob {
+                                hash,
+                                near: near.clone(),
+                            })
+                        };
+                        let got: anyhow::Result<String> = match page {
+                            // A blob's HTML.
+                            notebook::Page::Blob(hash) => blob(hash).await.map(|b| b.data),
+                            // A plotly figure kept as a blob, drawn by
+                            // plotly.js in a page of its own.
+                            notebook::Page::PlotlyBlob(hash) => blob(hash).await.and_then(|b| {
+                                let figure: Value = serde_json::from_str(&b.data)?;
+                                Ok(notebook::plotly_page(&figure))
+                            }),
+                            // An HTML file (R's viewer), served by the
+                            // daemon with the folder it is in.
+                            notebook::Page::File(path) => d
+                                .call::<sandhill_proto::PageUrl>(Call::ServePage { path })
                                 .await
-                                .map(|b| b.data),
-                            None => Err(anyhow::anyhow!("not connected")),
+                                .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
+                            _ => return,
                         };
                         let page = match got {
-                            Ok(html) => Picture::Ready(html, None),
+                            Ok(v) => Picture::Ready(v, None),
                             Err(err) => Picture::Failed(format!("{err:#}")),
                         };
                         wb.pages.update(|p| {
-                            p.insert(hash, page);
+                            p.insert(key, page);
                         });
                     });
                 }
                 _ => {}
             }
         }
+    }
+}
+
+/// The key a fetched page is kept under in `Workbench::pages`.
+pub fn page_key(page: &notebook::Page) -> String {
+    match page {
+        notebook::Page::Blob(hash) => hash.clone(),
+        notebook::Page::PlotlyBlob(hash) => format!("plotly:{hash}"),
+        notebook::Page::File(path) => format!("file:{path}"),
+        notebook::Page::Html(_) | notebook::Page::Url(_) => String::new(),
     }
 }
 

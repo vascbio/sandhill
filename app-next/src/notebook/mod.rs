@@ -15,10 +15,11 @@ use sandhill_proto::KernelspecInfo;
 use serde_json::{Map, Value};
 
 mod history;
+pub mod html_table;
 mod quarto_cells;
 mod shown;
 
-pub use shown::{Page, Shown, image_key, show, strip_ansi};
+pub use shown::{Page, Shown, image_key, page_title, plotly_page, show, strip_ansi};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {

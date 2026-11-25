@@ -542,26 +542,159 @@ fn render_output(
                 }))
                 .into_element()
         }
+        Shown::Table(table) => output_table(table),
         Shown::Page(page) => {
-            let html = move || match &page {
-                notebook::Page::Html(h) => h.clone(),
-                notebook::Page::Blob(hash) => match pages.with(|p| p.get(hash).cloned()) {
-                    Some(Picture::Ready(h, _)) => h,
-                    _ => String::new(),
-                },
+            let by_address = matches!(page, notebook::Page::File(_) | notebook::Page::Url(_));
+            // Each page's source: its HTML, or what the workbench fetched for
+            // it (a blob's HTML, a plotly figure's page, a served file's
+            // address).
+            let source = move || -> Option<Result<String, String>> {
+                let fetched = |key: &str| match pages.with(|p| p.get(key).cloned()) {
+                    Some(Picture::Ready(v, _)) => Some(Ok(v)),
+                    Some(Picture::Failed(e)) => Some(Err(e)),
+                    _ => None,
+                };
+                match &page {
+                    notebook::Page::Html(h) => Some(Ok(h.clone())),
+                    notebook::Page::Url(u) => Some(Ok(u.clone())),
+                    other => fetched(&crate::workbench::page_key(other)),
+                }
             };
-            view()
+            let frame = view()
                 .h(px(look::PAGE_HEIGHT))
                 .rounded(px(look::RADIUS))
-                .overflow_hidden()
-                .child(
-                    web_view_html(html, None)
-                        .size_full()
-                        .test_id("page")
-                        .on_load(|_: &WebNavigation| tracing::info!("page under a cell loaded"))
-                        .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
-                )
-                .into_element()
+                .overflow_hidden();
+            if by_address {
+                let address = move || match source() {
+                    Some(Ok(url)) => url,
+                    _ => "about:blank".into(),
+                };
+                frame
+                    .child(
+                        web_view(address)
+                            .size_full()
+                            .test_id("page")
+                            .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
+                    )
+                    .into_element()
+            } else {
+                let html = move || match source() {
+                    Some(Ok(html)) => html,
+                    Some(Err(e)) => format!(
+                        "<p style=\"font: 13px -apple-system\">The page could not be shown: {e}</p>"
+                    ),
+                    None => String::new(),
+                };
+                frame
+                    .child(
+                        web_view_html(html, None)
+                            .size_full()
+                            .test_id("page")
+                            .on_load(|_: &WebNavigation| tracing::info!("page under a cell loaded"))
+                            .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
+                    )
+                    .into_element()
+            }
         }
     }
+}
+
+/// The widest and narrowest a table's column is, in characters
+/// (`app/src/editor/output_table.rs`).
+const COLUMN_CHARS: (usize, usize) = (3, 28);
+
+/// A data frame under a cell (`app/src/editor/output_table.rs` and
+/// `cell_view.rs` `render_table`): a grid in the code font, its header on
+/// the chunk colour, every other row faintly shaded, the row index muted,
+/// scrolling sideways when wide; the kernel's note of its size under it.
+fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
+    let p = palette();
+    let size = look::small();
+    let widths: Vec<f32> = (0..table.columns.len())
+        .map(|column| {
+            let chars = table
+                .rows
+                .iter()
+                .filter_map(|row| row.get(column))
+                .chain(std::iter::once(&table.columns[column]))
+                .map(|t| t.chars().count())
+                .max()
+                .unwrap_or(0)
+                .clamp(COLUMN_CHARS.0, COLUMN_CHARS.1);
+            chars as f32 * look::code() * 0.6 + 16.0
+        })
+        .collect();
+    let width: f32 = widths.iter().sum();
+    let cell = |value: String, w: f32, muted: bool| {
+        view()
+            .w(px(w))
+            .h(px(look::dense_row()))
+            .flex_none()
+            .justify_center()
+            .px(px(look::GAP_8))
+            .overflow_hidden()
+            .child(
+                text(value)
+                    .font_family(look::MONO_FONT)
+                    .text_size(px(size))
+                    .text_color(if muted { p.muted } else { p.text })
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail)
+                    .select_text(),
+            )
+    };
+    let mut grid = view().w(px(width)).min_w(relative(1.0));
+    let mut head = view()
+        .flex_row()
+        .flex_none()
+        .bg(p.chunk)
+        .border_b(px(0.5))
+        .border_b_color(p.line);
+    for (column, name) in table.columns.iter().enumerate() {
+        let name = if column == 0 && name.is_empty() {
+            "#".to_string()
+        } else {
+            name.clone()
+        };
+        head = head.child(
+            cell(name, widths[column], false).style_with(|s| s.font_weight(FontWeight::SEMIBOLD)),
+        );
+    }
+    grid = grid.child(head);
+    for (r, row) in table.rows.iter().enumerate() {
+        let mut line = view()
+            .flex_row()
+            .flex_none()
+            .border_b(px(0.5))
+            .border_b_color(p.line);
+        if r % 2 == 1 {
+            line = line.bg(p.ink(3.0));
+        }
+        for (column, w) in widths.iter().enumerate() {
+            let value = row.get(column).cloned().unwrap_or_default();
+            line = line.child(cell(value, *w, column == 0));
+        }
+        grid = grid.child(line);
+    }
+    let caption = table.caption.take();
+    view()
+        .w_full()
+        .gap(px(4.0))
+        .child(
+            view()
+                .w_full()
+                .rounded(px(look::CODE_RADIUS))
+                .border(px(0.5))
+                .border_color(p.line)
+                .overflow_hidden()
+                .test_id("table")
+                .child(scroll().horizontal().child(grid)),
+        )
+        .child(caption.map(|c| {
+            text(c)
+                .text_size(px(look::small()))
+                .text_color(p.faint)
+                .select_text()
+        }))
+        .into_element()
 }
