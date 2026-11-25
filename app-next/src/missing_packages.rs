@@ -291,6 +291,15 @@ pub fn refresh(wb: &Workbench, force: bool) {
         .notebook
         .with_untracked(|n| n.as_ref().map(|n| (n.path.clone(), n.format)))
     else {
+        // The document closed: its bar and its cells' installs go with it,
+        // as with today's tab.
+        if m.bar.with_untracked(|b| b.path.is_some()) {
+            batch(|| {
+                m.bar.set(Bar::default());
+                m.errors
+                    .update(|e| e.retain(|place, _| matches!(place, Place::Run(_))));
+            });
+        }
         return;
     };
     if m.bar.with_untracked(|b| b.path.as_deref() != Some(&path)) {
