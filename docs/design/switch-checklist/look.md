@@ -1,0 +1,134 @@
+# Switch checklist: look.md
+
+Every look named in `docs/decisions/look.md`, ticked in Sandhill Next
+(`app-next/`) before the switch. Checked on 2026-11-25 by Agent K1 against
+`main` with nsh 0.7.0. Marks and the ways of checking (live, code, test)
+are as in [window.md](window.md).
+
+The Mac's screen was locked for most of the run: pictures were drawn by the
+views themselves, without the desktop's blur behind them, so the glass
+itself was checked in code and by the window's views (`views`), not by eye.
+
+## The Mac app
+
+- ✅ **Today's sizes, every font 2px larger than the Tauri app's.** code: the
+  named sizes in `app-next/src/look.rs:18-58` match `app/src/look.rs:53-180`
+  at the default sizes (chrome 15, small 13, tab text 14, tab 20, track 24,
+  control card 26, row 28, title bar 31…). They don't follow the interface
+  size yet: see Fonts.
+- ⚠️ **Sandhill Next shares the old app's settings and warns when the other
+  is open** (2026-11-24). code: it reads and writes `~/.sandhill/app/gpui.json`
+  and `servers.json` with today's keys, keeping keys it doesn't know
+  (`settings.rs:1-99`), test (`welcome.rs`); it checks every 3 seconds for
+  Sandhill.app and shows "Sandhill is open too…" (`other_app.rs`). Today's
+  app doesn't warn when Sandhill Next is open (the old app gets bug fixes
+  only, so left as is). The window list isn't shared (see `window.md`).
+  ⏸ Juanjose: with Sandhill.app open, start Sandhill Next.app: the card should
+  show in Welcome and in the project window.
+
+## Glass, colours and tabs
+
+- ✅ **Frosted glass window, panes floating on it** (2026-11-05). code
+  (`glass.rs`, a port of the blur view), live (`views`: a `SandhillGlass`
+  with a blur layer under each window).
+- ✅ **The editor solid; side panels and Console, Terminal, Jobs see-through.**
+  code (`look.rs:213-236`; `pane()` for the editor, `side_pane()` for the
+  rest).
+- ✅ **Tab bars and tool rows float over their content at 82% opacity**
+  (2026-11-11). code (`BAR_ALPHA` 0.82, the same strips float as today's).
+- ✅ **Terminals, Plots, Viewer and code editors keep stacked headers**
+  (2026-11-13). code, live (picture `light`).
+- ⚠️ **Notebook cells hide line numbers; scripts and Quarto Source view keep
+  them.** code and live: cells hide them, scripts show them ✅. Markdown and
+  plain text also show them in Sandhill Next (today's shows them only for
+  files with a language, `app/src/workbench/tabs.rs:484`), and the Quarto
+  Source/Cells switch isn't in Sandhill Next yet (K2's list).
+- ⚠️ **Kit's Default Light/Dark supply surfaces, status, chart and terminal
+  ANSI colours.** code: the surface and status colours are written out in
+  `look.rs:164-186` (not compared value by value with Kit's); the terminal
+  uses Ghostty's own palette rather than Kit's ANSI colours
+  (`terminal/src/native.rs:458-485`). At the switch this line changes anyway
+  (plan, "Must change at the switch").
+- ✅ **Accents in the crane's navy `#142844`, a lighter blue in dark**
+  (2026-11-08). code (`look.rs:171`), live (pictures `light`, `main3`).
+- ⚠️ **Glass off on Welcome → General: the window solid, the panes opaque**
+  (2026-11-16). live (picture `wel-general`: the switch, on by default),
+  code: off makes the wall and panes opaque ✅, but only from the next start
+  (`look.rs:204` reads it once); today's app changes at once
+  (`app/src/shell/choices.rs:43-53`).
+- ✅ **Sandhill Next's glass stays as it is** (2026-11-24). code: unchanged.
+- ✅ **File and folder icons in Sandhill's palette, others in their own.**
+  code (`icons.rs`, the same generated icons), live (pictures: `qc` with its
+  own icon, `data`, R, Quarto, Markdown).
+- ✅ **Code in Xcode's Default colours and italics.** code
+  (`editor/colour.rs:52-67`, the same values), live (picture `light`).
+- ✅ **Surfaces not tinted blue or cream.** live.
+- ✅ **Tabs and capsules fully round; 20px tabs in a 24px track; 26px
+  title-bar capsules; a faint wash with no edge; only the picked tab raised**
+  (2026-11-14). code (`look.rs:286-320`, `shell.rs:460,673`), live.
+- ⚠️ **The active project's capsule isn't raised; its name in the text
+  colour, others muted, semibold.** code, live ✅; other projects' capsules
+  have no waiting dot, and no right-click to close (today's has both).
+- ⚠️ **Close buttons: a 16px circle with a muted cross; on the picked tab
+  after its label, on others in the icon's place under the pointer; unsaved
+  tabs keep their dot.** code: ✅ in shape and place; under the pointer the
+  cross stays muted (today's turns it to the text colour), and the unsaved
+  dot sits inside the close circle on the picked tab.
+- ✅ **Consistency: one bar backdrop, `TAB_PAD`, bar icons edge to edge,
+  round kernel pickers, 13px labels, row questions in the row** (2026-11-15).
+  code, live.
+
+## Popups and dropdowns
+
+- ✅ **Popups and dropdowns at 13px; the same trigger closes them; outside
+  clicks and Escape dismiss them.** code (`window.rs:380-470`,
+  `general.rs:417-437`: `small()` text, toggling triggers, press outside and
+  Escape). The keys and clicks themselves: ⏸ below.
+
+## Icons, crane and fonts
+
+- ✅ **Gruvbox Material for files and folders, Lucide for controls,
+  Developer Icons for logos, no Atom Material** (2026-11-06). code
+  (`icons.rs:16-21`, the same `docs/design/ui/icons`).
+- ✅ **Gruvbox repainted in Xcode's palette; lighter-theme versions**
+  (2026-11-14). code (`*.light.svg`, `icons.rs:61`), live (picture `light`).
+- ✅ **Each folder its own colour; dark: colour with white emblem; light:
+  dark tint with the emblem in its colour** (2026-11-16). code, live.
+- ✅ **QC, FASTQ, BAM and 10x folders have their own icons.** live (`qc`),
+  code.
+- ✅ **Jupyter, Quarto and R in two colours; R Markdown its own.** code, live.
+- ✅ **Sandhill-drawn formats, one icon per family, `.zarr` as its format,
+  PLINK `.bed` told apart.** code (`tree.rs:655`).
+- ✅ **A project's default icon is the project folder's.** code, live.
+- ⚠️ **Device logos: Tux for Linux, a drawn Mac for macOS, never Apple's**
+  (2026-11-23). code: Apple's logo is never used ✅; Tux never shows (servers
+  get a server icon), and the title bar's Mac and Welcome's laptop differ
+  (`shell.rs:447`, `welcome/mod.rs:667`).
+- ✅ **The crane: navy, teal feather, red crown on `#F5F5F7`** (2026-11-14).
+  code (the same `app/assets/brand/icon.png`), live.
+- ⏸ **The Dock icon follows the theme on macOS 26 and later** (2026-11-14).
+  code: `make-app.sh` copies the same `Assets.car` and `icon.icns` as the
+  release build. Juanjose: with a built Sandhill Next.app in the Dock, switch
+  System Settings → Appearance between Light and Dark: the Dock tile turns
+  from white with a navy crane to navy with a white crane.
+- ❌ **Fonts: the system font for the interface; SF Mono by default; General
+  picks any monospaced font, the code size (10 to 24) and the interface
+  size (12 to 18), both 15; sizes and row heights move together**
+  (2026-11-18). live (picture `wel-general`) and code: the rows are there,
+  but no choice takes effect: `look::shift()` is always 0, the code size is
+  fixed at 15 and the font is fixed (`look.rs:13,32,97`;
+  `welcome/general.rs:5-8` says so). The interface size goes up to 20
+  (`settings.rs:418`), not 18. Making sizes follow everywhere is more than a
+  few hours.
+- ✅ **Maple Mono NF isn't bundled.** code.
+- ✅ **Agent marks without a background** (2026-11-12). code
+  (`icons.rs:47-57`), live (Codex's mark in the AI pane).
+
+## For Juanjose to check
+
+- ⏸ **Glass over a real desktop**: open Sandhill Next.app over a light and a
+  dark wallpaper; the side panes should look as today's app (and about 10%
+  lighter over dark ones, as recorded on 2026-11-24).
+- ⏸ **Dropdowns**: click the Console's kernel picker, click it again (it
+  closes), open it and press Escape (it closes), open it and click outside
+  (it closes).
