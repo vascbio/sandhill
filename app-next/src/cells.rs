@@ -516,6 +516,8 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         let changes = wb.wrap_changes;
         Prop::bind(move || {
             changes.get();
+            // General's wrap choices too, in every open project.
+            let _ = crate::settings::changed();
             kind.is_some_and(crate::settings::editor_soft_wrap)
         })
     })

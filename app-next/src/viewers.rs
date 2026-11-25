@@ -80,6 +80,8 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     let wrap_changes = wb.wrap_changes;
     let wraps = Prop::bind(move || {
         wrap_changes.get();
+        // General's wrap choices too, in every open project.
+        let _ = crate::settings::changed();
         wrap_kind.is_some_and(crate::settings::editor_soft_wrap)
     });
     let source = signal(cell.source.clone());
@@ -339,6 +341,7 @@ pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
     let changes = wb.wrap_changes;
     let on = move || {
         changes.get();
+        let _ = crate::settings::changed();
         crate::settings::editor_soft_wrap(kind)
     };
     Some(
