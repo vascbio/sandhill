@@ -781,8 +781,9 @@ What the editor's port settled, where it differs from the plan above:
 
 ## Moved to nsh 0.7.0 (2026-11-24)
 
-nsh 0.7.0 came out on 2026-11-25, and app-next moved to it under the new
-rule (answer 6), with the same crates and features.
+nsh 0.7.0 came out on 2026-11-25 by its release date (the evening of
+2026-11-24 here), and app-next moved to it at once under the new rule
+(answer 6), with the same crates and features.
 
 - **Sandhill's copies of nsh** (`app-next/vendor/`) were copied again from
   0.7.0 with their changes re-applied. Both are still needed: 0.7.0 has
@@ -795,7 +796,10 @@ rule (answer 6), with the same crates and features.
     way later ones already were, with the glass the root window had, and a
     Dock click brings the main window forward, else Welcome. The check
     aid's reader starts from the root, so closing the last project no
-    longer stops it.
+    longer stops it, and its `front` leaves the hidden root window hidden.
+  - One small look change comes with it: in 0.6.1 only the first window
+    had the glass, and a Welcome or main window opened later did not. Now
+    each opening of either has it, as the first window does.
   - Clipboard writes now answer whether they worked; Sandhill drops the
     answer (the write happens either way).
   - Small Rust changes: a new key modifier field (`alt_graph`) in the
