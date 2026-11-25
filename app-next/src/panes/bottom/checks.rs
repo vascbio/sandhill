@@ -39,6 +39,7 @@ pub(crate) fn run(
             "terminal-new" => terminals.start(wb),
             "terminal-pick" => terminals.pick(arg.parse().map_err(|_| "Expected a tab number.")?),
             "terminal-run" => grid()?.send_keys(format!("{arg}\r")),
+            "terminal-keys" => grid()?.send_keys(arg.replace(r"\e", "\x1b")),
             "terminal-scroll" => {
                 grid()?.scroll_lines(arg.parse().map_err(|_| "Expected a number of lines.")?)
             }

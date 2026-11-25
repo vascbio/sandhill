@@ -341,15 +341,17 @@ impl Terminals {
                     .set(Some(format!("Could not close the terminal: {err:#}")));
                 return;
             }
-            terminals.shells.update(|tabs| {
-                let Some(index) = tabs.iter().position(|tab| tab.grid.id == id) else {
-                    return;
-                };
-                tabs.remove(index);
+            let mut tabs = terminals.shells.get_untracked();
+            let Some(index) = tabs.iter().position(|tab| tab.grid.id == id) else {
+                return;
+            };
+            tabs.remove(index);
+            batch(|| {
                 if terminals.active.get_untracked().as_ref() == Some(&id) {
                     let next = tabs.get(index).or_else(|| tabs.last());
                     terminals.active.set(next.map(|tab| tab.grid.id.clone()));
                 }
+                terminals.shells.set(tabs);
             });
         });
     }

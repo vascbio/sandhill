@@ -1,7 +1,7 @@
 //! The Console's kernel choice, per-session drafts and journaled runs.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap},
     rc::Rc,
 };
@@ -196,6 +196,7 @@ pub struct Console {
     editor: ComponentRef<Editor>,
     password: ElementRef,
     scroll: ElementRef,
+    input_height: Signal<Option<f32>>,
     focused: Signal<bool>,
     walk: Rc<RefCell<Option<(usize, String)>>>,
     notebook_runs: bool,
@@ -216,6 +217,7 @@ impl Console {
             editor: component_ref(),
             password: element_ref(),
             scroll: element_ref(),
+            input_height: signal(crate::settings::console_input_height()),
             focused: signal(false),
             walk: Rc::default(),
             notebook_runs: crate::settings::notebook_console(),
@@ -945,7 +947,12 @@ fn bind_input_keys(wb: &Workbench) {
     effect(move || {
         let console = &wb.bottom.console;
         let focus = console.focused.get();
-        if !focus || wb.bottom.tab.get() != super::Tab::Console {
+        if !focus
+            || wb.bottom.tab.get() != super::Tab::Console
+            || console
+                .active()
+                .is_some_and(|session| session.question.with(Option::is_some))
+        {
             return;
         }
         let options = KeyOptions {
@@ -983,6 +990,68 @@ fn prompt(wb: &Workbench) -> View {
     let questions = wb.clone();
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
+    let input_height = c.input_height;
+    let text_height = computed({
+        let c = c.clone();
+        move || {
+            let line = look::line_height(look::code());
+            let max = (window().height.0 * 0.6).max(line + look::GAP_8);
+            let own = (c.draft().lines().count().clamp(1, 6) as f32 * line) + look::GAP_8;
+            px(input_height.get().unwrap_or(own).max(own).min(max))
+        }
+    });
+    let drag_from = Rc::new(Cell::new(0.0));
+    let last_click = Cell::new(None::<std::time::Instant>);
+    let grip = view()
+        .absolute()
+        .top(px(-look::GAP_2))
+        .left(px(look::GAP_8))
+        .right(px(look::GAP_8))
+        .z_index(1)
+        .child(
+            nsh_base::resize_handle()
+                .axis(nsh_core::geometry::Axis::Vertical)
+                .accessibility_label("Console input height")
+                .on_drag_start({
+                    let drag_from = drag_from.clone();
+                    move || drag_from.set(text_height.get_untracked().0)
+                })
+                .on_drag_move(move |delta: &Points| {
+                    if delta.0.abs() > 1.0 {
+                        let min = look::line_height(look::code()) + look::GAP_8;
+                        input_height.set(Some(
+                            (drag_from.get() - delta.0)
+                                .clamp(min, (window().height.0 * 0.6).max(min)),
+                        ));
+                    }
+                })
+                .on_drag_end(move |delta: &Points| {
+                    if delta.0.abs() > 1.0 {
+                        last_click.set(None);
+                        crate::settings::save_console_input_height(input_height.get_untracked());
+                    } else {
+                        let now = std::time::Instant::now();
+                        if last_click
+                            .replace(Some(now))
+                            .is_some_and(|at| at.elapsed().as_millis() <= 500)
+                        {
+                            last_click.set(None);
+                            input_height.set(None);
+                            crate::settings::save_console_input_height(None);
+                        }
+                    }
+                })
+                .child(
+                    view()
+                        .w(relative(0.35))
+                        .h(px(look::GAP_2))
+                        .rounded_full()
+                        .bg(p.accent)
+                        .opacity(0.0)
+                        .group_hover(|s| s.opacity(0.75))
+                        .group_active(|s| s.opacity(0.75)),
+                ),
+        );
     let size = px(look::code());
     let mut parts = EditorClasses::default();
     parts.content = Some("bg-transparent".into());
@@ -1037,8 +1106,7 @@ fn prompt(wb: &Workbench) -> View {
                     .font_family(Some(SharedString::from(look::MONO_FONT)))
                     .font_size(size)
                     .line_height(px(look::line_height(look::code())))
-                    .min_rows(Some(1))
-                    .max_rows(Some(6))
+                    .h(move || text_height.get())
                     .w_full()
                     .classes(parts.clone())
                     .completion(true)
@@ -1074,6 +1142,7 @@ fn prompt(wb: &Workbench) -> View {
                     .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
             },
         ))
+        .child(grip)
 }
 
 fn popup_shell(open: Signal<bool>, contents: View) -> View {

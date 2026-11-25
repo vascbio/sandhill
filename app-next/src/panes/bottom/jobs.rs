@@ -18,6 +18,15 @@ use crate::{
     workbench::{Workbench, duration, now_ms},
 };
 
+pub fn is_job_script(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    name == "Snakefile"
+        || [".r", ".py", ".sh", ".bash", ".nf", ".smk"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+}
+
 #[derive(Clone)]
 pub struct Jobs {
     list: Signal<Vec<TerminalInfo>>,
@@ -171,6 +180,29 @@ impl Jobs {
                 },
             );
         }
+    }
+
+    pub fn run_open_script(&self, wb: &Workbench) {
+        let Some(path) = wb.notebook.with_untracked(|doc| {
+            doc.as_ref()
+                .filter(|doc| is_job_script(&doc.path))
+                .map(|doc| doc.path.clone())
+        }) else {
+            return;
+        };
+        if wb.dirty.get_untracked() {
+            wb.notice.set(Some(
+                "Save the file first. A job runs the file as saved.".into(),
+            ));
+            return;
+        }
+        self.start(
+            wb,
+            JobSpec {
+                path: Some(path),
+                command: None,
+            },
+        );
     }
 
     /// Called by a document's Run as Job action, with the file as saved.
@@ -550,11 +582,20 @@ fn job_log(wb: &Workbench) -> View {
                     _ => ("Ended".into(), p.muted),
                 }
             };
-            let spec = job.job.as_ref();
-            let command = spec
-                .and_then(|s| s.command.clone())
-                .or_else(|| spec.and_then(|s| s.path.clone()))
-                .unwrap_or(job.title);
+            let command = match job.job.as_ref() {
+                Some(JobSpec {
+                    path: Some(path),
+                    command: Some(args),
+                }) => format!("{path} {args}"),
+                Some(JobSpec {
+                    path: Some(path), ..
+                }) => path.clone(),
+                Some(JobSpec {
+                    command: Some(command),
+                    ..
+                }) => command.clone(),
+                _ => job.title,
+            };
             let place = job.cwd.rsplit('/').next().unwrap_or(&job.cwd);
             let mut header = view()
                 .flex_row()

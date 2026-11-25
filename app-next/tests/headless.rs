@@ -52,6 +52,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("run.sh"), "printf 'from a saved script\n'").unwrap();
     std::fs::write(
         project.join("first.ipynb"),
         serde_json::json!({
@@ -319,6 +320,18 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within(agents, long).unwrap();
     // The bottom tabs keep one Console per kernel and let both shells and
     // background jobs use the same project connection.
+    app.press("text:first.ipynb").unwrap();
+    app.wait_until(
+        "the Console follows the notebook's kernel",
+        long,
+        |screen| {
+            screen
+                .texts()
+                .into_iter()
+                .any(|text| text.starts_with("first.ipynb · "))
+        },
+    )
+    .unwrap();
     app.press("id:tab-console").unwrap();
     app.type_text("id:console-input", "print('bottom console', x + 1)")
         .unwrap();
@@ -326,7 +339,15 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:bottom console 42", long).unwrap();
     app.press_key("up").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for_within("text:> [5]", long).unwrap();
+    app.wait_until("the recalled Console command ran again", long, |screen| {
+        screen
+            .texts()
+            .into_iter()
+            .filter(|text| *text == "bottom console 42")
+            .count()
+            == 2
+    })
+    .unwrap();
 
     app.type_text(
         "id:console-input",
@@ -360,6 +381,17 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("id:job-rerun").unwrap();
     app.wait_for_within("text:Running", long).unwrap();
     app.wait_for_within("text:Finished", long).unwrap();
+
+    app.press("text:run.sh").unwrap();
+    app.wait_for_within("id:run-as-job", long).unwrap();
+    app.press("id:run-as-job").unwrap();
+    app.wait_until("the saved script ran as a job", long, |screen| {
+        screen
+            .texts()
+            .into_iter()
+            .any(|text| text.ends_with("/run.sh"))
+    })
+    .unwrap();
 
     drop(app);
     let _ = serve.kill();

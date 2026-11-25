@@ -160,6 +160,11 @@ pub fn document_bar(wb: &Workbench) -> View {
     let dirty = wb.dirty;
     let save = wb.clone();
     let markdown = nb.with_untracked(|n| n.as_ref().is_some_and(|n| n.format == Format::Markdown));
+    let job = wb.clone();
+    let is_script = nb.with_untracked(|doc| {
+        doc.as_ref()
+            .is_some_and(|doc| crate::panes::bottom::jobs::is_job_script(&doc.path))
+    });
     view()
         .flex_row()
         .items_center()
@@ -177,6 +182,11 @@ pub fn document_bar(wb: &Workbench) -> View {
                 .test_id("markdown-view")
                 .on_press(move || rendered.update(|r| *r = !*r))
             })
+        }))
+        .child(is_script.then(|| {
+            bar_button(Some("run"), "Run as job")
+                .test_id("run-as-job")
+                .on_press(move || job.bottom.jobs.run_open_script(&job))
         }))
         .child(save_button(dirty, move || save.save()))
 }

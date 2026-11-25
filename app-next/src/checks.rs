@@ -39,7 +39,7 @@
 //!   is a `SandhillGlass`), with their layers' filters;
 //! - `bottom console|terminal|jobs`, `console-start KERNEL`, `console-run CODE`,
 //!   `console-history older|newer`, `console-stop`;
-//! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`,
+//! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`, `terminal-keys TEXT`,
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit`.
