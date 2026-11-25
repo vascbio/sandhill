@@ -85,6 +85,7 @@ impl Bottom {
 
     pub fn session_event(&self, wb: &Workbench, event: &Event) {
         self.console.event(wb, event);
+        crate::panes::packages::session_event(wb, event);
     }
 }
 

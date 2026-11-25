@@ -287,6 +287,17 @@ impl Console {
     }
 
     /// An active document with a kernel brings that kernel to the Console.
+    /// The Console's session and its language (tracked): the session the
+    /// Packages pane lists for, as today's `variables_session`.
+    pub fn current_session(&self) -> Option<(String, String)> {
+        let id = self.current.get()?;
+        self.live.with(|live| {
+            live.iter()
+                .find(|s| s.id == id)
+                .map(|s| (s.id.clone(), s.language.clone()))
+        })
+    }
+
     pub fn follow_document(&self, wb: &Workbench, session: String) {
         if self.current.get_untracked().as_ref() != Some(&session) {
             self.select(wb, session);

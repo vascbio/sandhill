@@ -39,6 +39,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(trust_card(wb))
         .child(save_card(wb))
         .child(crate::welcome::project_settings::card(wb))
+        .child(crate::panes::packages::irkernel::card(wb))
         .child(notice(wb))
 }
 

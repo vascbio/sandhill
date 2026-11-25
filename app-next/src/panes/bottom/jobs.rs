@@ -242,6 +242,15 @@ impl Jobs {
         });
     }
 
+    /// Shows a job the daemon started for another part of Sandhill (the
+    /// IRkernel install), following its log, as today's `show_started_job`.
+    pub fn show_started(&self, wb: &Workbench, info: TerminalInfo) {
+        wb.bottom.choose(wb, Tab::Jobs);
+        let id = info.id.clone();
+        self.store(info);
+        self.pick(wb, id);
+    }
+
     fn store(&self, info: TerminalInfo) {
         self.list
             .update(|rows| match rows.iter_mut().find(|t| t.id == info.id) {

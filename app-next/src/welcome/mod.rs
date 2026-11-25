@@ -20,6 +20,7 @@ pub mod folder_dialog;
 mod footprint;
 mod general;
 pub mod install_confirm;
+pub mod install_job;
 /// This Mac's settings, shared with the GPUI app (`settings.rs`).
 pub use crate::settings as prefs;
 pub mod project_settings;

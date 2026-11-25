@@ -6,8 +6,9 @@
 //! a project opens without saved settings this asks once; the title bar's
 //! menu (Project Settings…) brings it back.
 //!
-//! Not here yet: "Set Up This Project's Packages" and the offer to install
-//! IRkernel, which run jobs (they come with the Packages pane, phase 3).
+//! With them, the project's package files ("Set Up This Project's
+//! Packages", `panes/packages/project.rs`) and the offer of IRkernel to R
+//! installations without it (`panes/packages/irkernel.rs`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -93,6 +94,25 @@ fn key(wb: &Workbench) -> usize {
     Rc::as_ptr(&wb.window) as usize
 }
 
+/// The project's settings and kernels read again (after its packages were
+/// set up or saved): the open card shows them.
+pub fn refreshed(
+    wb: &Workbench,
+    setup: Option<ProjectSetup>,
+    kernels: Option<Vec<KernelspecInfo>>,
+) {
+    if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
+        card.edit(|d| {
+            if let Some(setup) = setup {
+                d.setup = setup;
+            }
+            if let Some(kernels) = kernels {
+                d.kernels = kernels;
+            }
+        });
+    }
+}
+
 /// Opens `wb`'s project settings (the title bar menu's Project Settings…).
 pub fn show(wb: &Workbench) {
     if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
@@ -151,6 +171,10 @@ impl Card {
         };
         let r = initial(&setup.settings.r, &setup.r);
         let python = initial(&setup.settings.python, &setup.python);
+        // Its package files and the R without IRkernel, as today's card
+        // reads them on opening.
+        crate::panes::packages::project::read_files(&self.wb, true);
+        crate::panes::packages::irkernel::load(&self.wb);
         batch(|| {
             self.env.set(setup.settings.env_files.join(", "));
             self.menu.set(None);
@@ -169,6 +193,7 @@ impl Card {
     }
 
     fn close(&self) {
+        self.wb.packages.project.card_closed();
         batch(|| {
             self.menu.set(None);
             self.dialog.set(None);
@@ -345,7 +370,21 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         if !chosen.is_empty() && !specs.iter().any(|k| &k.name == chosen) {
             options.push((chosen.clone(), format!("{chosen} (not installed here)")));
         }
-        let mut said: Vec<String> = found.iter().map(|f| found_note(f)).collect();
+        // A package file not yet set up points at its button below.
+        let packages = &card.wb.packages.project;
+        let mut said: Vec<String> = found
+            .iter()
+            .map(|f| {
+                if f.hint.is_some() && packages.needs_setup(&f.file) {
+                    format!(
+                        "Found {}. Use Set Up This Project's Packages below.",
+                        f.file
+                    )
+                } else {
+                    found_note(f)
+                }
+            })
+            .collect();
         if id == "r" && found.iter().any(|f| f.file == "renv.lock") {
             said.push(
                 "Once set up, R starts in the project's folder and uses the project's packages."
@@ -376,7 +415,41 @@ fn card_body(card: &Card, d: &Dialog) -> View {
                     })),
             )
             .child(select(card, menu, options, chosen.clone(), id));
-        kernels.push(row.into_element());
+        let mut cell = view().w_full().child(row);
+        // R installations without IRkernel, each with its install.
+        if id == "r" {
+            use crate::panes::packages::irkernel;
+            for offer in card.wb.packages.irkernel.list.get() {
+                let wb = card.wb.clone();
+                cell = cell.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .w_full()
+                        .gap(px(look::GAP_12))
+                        .px(px(look::PANE_PAD_X))
+                        .pb(px(look::PANE_PAD_Y))
+                        .child(
+                            widgets::small(
+                                format!(
+                                    "{} ({}) has no IRkernel.",
+                                    irkernel::r_name(&offer),
+                                    irkernel::r_place(&offer)
+                                ),
+                                p.muted,
+                            )
+                            .flex_1()
+                            .min_w(px(0.0)),
+                        )
+                        .child(
+                            widgets::button("Install IRkernel…", None, Kind::Plain, Size::Card)
+                                .test_id("settings-install-irkernel")
+                                .on_press(move || irkernel::ask_install(&wb, offer.clone())),
+                        ),
+                );
+            }
+        }
+        kernels.push(cell.into_element());
     }
     let tabs = |labels: [&str; 2], on: usize, set: fn(&mut Dialog, usize)| {
         let c = card.clone();
@@ -486,6 +559,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
     }
     body = body
         .child(widgets::settings_group("Kernels", kernels))
+        .child(crate::panes::packages::project::settings_group(&card.wb))
         .child(widgets::settings_group("Running", running))
         .child(widgets::settings_group("AI", ai));
     if let Some(e) = &d.error {
@@ -517,7 +591,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
             .child(
                 widgets::enabled(
                     widgets::button("Save", None, Kind::Primary, Size::Card),
-                    !d.saving,
+                    !d.saving && !card.wb.packages.project.active(),
                 )
                 .test_id("settings-save")
                 .on_press(move || save.save()),
