@@ -1,0 +1,121 @@
+//! A conversation's command line, also used for the agent's sign-in.
+
+use std::{cell::Cell, rc::Rc};
+
+use nsh_base::TerminalEmulatorEvent;
+use nsh_core::prelude::*;
+use sandhill_next_terminal::{
+    GhosttyTerminal, GhosttyTerminalApi, GhosttyTerminalEvent, TerminalBuffer, ghostty_terminal,
+};
+use sandhill_proto::{Call, TerminalEvent, TerminalInfo};
+use serde_json::Value;
+
+use crate::{daemon::Daemon, look};
+
+#[derive(Clone)]
+pub(crate) struct AgentTerminal {
+    daemon: Rc<Daemon>,
+    id: String,
+    buffer: TerminalBuffer,
+    reference: ComponentRef<GhosttyTerminal>,
+    offset: Rc<Cell<Option<u64>>>,
+    claude: bool,
+}
+
+impl PartialEq for AgentTerminal {
+    fn eq(&self, other: &Self) -> bool {
+        self.buffer == other.buffer
+    }
+}
+
+impl AgentTerminal {
+    pub fn new(info: &TerminalInfo, daemon: Rc<Daemon>) -> anyhow::Result<Self> {
+        Ok(Self {
+            daemon,
+            id: info.id.clone(),
+            buffer: TerminalBuffer::new(10_000)?,
+            reference: component_ref(),
+            offset: Rc::default(),
+            claude: info.kind == "claude",
+        })
+    }
+
+    pub fn offset(&self) -> Option<u64> {
+        self.offset.get()
+    }
+
+    pub fn feed(&self, event: &TerminalEvent) {
+        let Some(mut bytes) = event
+            .data
+            .as_deref()
+            .and_then(|data| sandhill_proto::decode_base64(data).ok())
+        else {
+            return;
+        };
+        if let Some(start) = event.offset {
+            let end = start.saturating_add(bytes.len() as u64);
+            let next = self.offset.get().unwrap_or(start);
+            if end <= next {
+                return;
+            }
+            bytes.drain(..next.saturating_sub(start) as usize);
+            self.offset.set(Some(end));
+        }
+        if let Some(api) = self.reference.api::<GhosttyTerminalApi>() {
+            if event.replay {
+                api.replay(&bytes);
+            } else {
+                api.write(&bytes);
+            }
+        } else {
+            for event_out in self.buffer.feed(&bytes) {
+                if let TerminalEmulatorEvent::Reply(bytes) = event_out
+                    && !event.replay
+                {
+                    self.input(&bytes);
+                }
+            }
+        }
+    }
+
+    pub fn asks_trust(&self) -> bool {
+        self.claude && super::composer::trust_question(&self.buffer.screen_text()).is_some()
+    }
+
+    fn input(&self, bytes: &[u8]) {
+        let _done = self.daemon.call_in_order::<Value>(Call::TerminalInput {
+            terminal: self.id.clone(),
+            data: String::from_utf8_lossy(bytes).into_owned(),
+        });
+    }
+
+    pub fn view(&self, test_id: &str) -> View {
+        let input = self.clone();
+        let resize = self.clone();
+        provide_context(self.buffer.clone());
+        view().size_full().p(px(look::GAP_6)).child(
+            ghostty_terminal()
+                .component_ref(&self.reference)
+                .test_id(test_id)
+                .native_renderer(true)
+                .transparent(true)
+                .font_size(px(look::code()))
+                .line_height(px(look::line_height(look::code())))
+                .on_data(move |bytes: &Vec<u8>| input.input(bytes))
+                .on_resize(move |event: &GhosttyTerminalEvent| {
+                    if let GhosttyTerminalEvent::Resize(cols, rows) = *event {
+                        let _done = resize.daemon.call_in_order::<Value>(Call::ResizeTerminal {
+                            terminal: resize.id.clone(),
+                            cols: cols as u16,
+                            rows: rows as u16,
+                        });
+                    }
+                })
+                .on_open_link(|link: &sandhill_next_terminal::Link| {
+                    if link.target.starts_with("https://") || link.target.starts_with("http://") {
+                        drop(open_url(link.target.clone()));
+                    }
+                }),
+        )
+    }
+}

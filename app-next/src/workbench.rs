@@ -163,6 +163,7 @@ impl Latency {
 pub struct Workbench {
     pub host: String,
     pub bottom: crate::panes::bottom::Bottom,
+    pub agents: crate::agents::Agents,
     pub side: crate::panes::side::Side,
     /// The Files pane's actions, the Viewer, Git and Packages
     /// (`panes/files.rs`, `viewer.rs`, `git.rs`, `packages.rs`).
@@ -272,6 +273,7 @@ impl Workbench {
         Workbench {
             host,
             bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
+            agents: crate::agents::Agents::default(),
             side: crate::panes::side::Side::default(),
             files: crate::panes::files::Files::new(),
             viewer: crate::panes::viewer::Viewer::new(),
@@ -353,6 +355,7 @@ impl Workbench {
 
     /// Connects to the daemon, then opens `folder` if one is given.
     pub fn connect(&self, folder: Option<String>) {
+        crate::agents::watch_focus(self);
         let wb = self.clone();
         let target = match sandhill_link::Target::parse(&self.host) {
             Ok(t) => t,
@@ -386,11 +389,11 @@ impl Workbench {
             let mut terminals = streams.terminals;
             wb.task(async move {
                 while let Some(event) = terminals.recv().await {
+                    terminal_wb.agents.event(&event);
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
                 }
             });
-            // What the daemon asks this project: git's password questions
-            // (`panes/git`). An agent's edits come with the AI pane.
+            // A project connection also carries Git questions and agent edits.
             if let Some(mut requests) = streams.requests {
                 let request_wb = wb.clone();
                 wb.task(async move {
@@ -399,6 +402,8 @@ impl Workbench {
                             && request_wb.project_path().as_deref() == Some(&request.project)
                         {
                             crate::panes::git::credential(&request_wb, request.id, &request.params);
+                        } else {
+                            crate::agents::on_request(&request_wb, request);
                         }
                     }
                 });
@@ -456,6 +461,7 @@ impl Workbench {
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
             });
+            wb.agents.opened(&wb);
             wb.read_folder(String::new());
             wb.read_setup();
             wb.bottom.opened(&wb);
@@ -494,6 +500,7 @@ impl Workbench {
                         });
                     });
                     wb.bottom.opened(&wb);
+                    wb.agents.catalogue(&wb);
                 }
                 Err(err) => wb
                     .trust_error

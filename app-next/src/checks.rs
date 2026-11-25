@@ -48,6 +48,8 @@
 //! - `settings`: Project settings… (the title bar menu's);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
+//! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
+//!   the AI pane in this project window;
 //! - the editor's commands (`crate::editor::checks`): find, replace,
 //!   placing the caret and typing in an editor, completion and hover.
 //!
@@ -156,6 +158,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "ask"
             | "menu"
             | "settings"
+            | "agent"
             | "pane"
             | "column"
             | "drag"
@@ -191,6 +194,14 @@ async fn run(dir: &std::path::Path, line: &str) {
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
         "settings" => crate::welcome::project_settings::show(&wb()),
+        "agent" => match crate::agents::checks::run(&wb(), &arg) {
+            Ok(Some(message)) => log(dir, &message),
+            Ok(None) => {}
+            Err(err) => {
+                log(dir, &format!("agent: {err}"));
+                return;
+            }
+        },
         "rendered" => wb().markdown_rendered.update(|r| *r = !*r),
         "zoom" => wb().preview.zoom.set(arg.parse::<f64>().ok()),
         "page" => wb()

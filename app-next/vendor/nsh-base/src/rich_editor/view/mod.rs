@@ -27,7 +27,7 @@ mod session;
 mod table;
 mod touch;
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -43,6 +43,19 @@ pub use self::{
     },
 };
 use crate::rich_editor::state::EditorState;
+
+/// An app-level shortcut handler for a Rust RichEditor. Install it in the
+/// editor's parent with `provide_context`. Returning true consumes the key
+/// before the editor inserts text or moves its caret.
+#[derive(Clone)]
+pub struct RichEditorShortcuts(Rc<dyn Fn(&crate::rich_editor::state::KeyEvent) -> bool>);
+
+impl RichEditorShortcuts {
+    /// Wraps the app’s shortcut handler.
+    pub fn new(handler: impl Fn(&crate::rich_editor::state::KeyEvent) -> bool + 'static) -> Self {
+        Self(Rc::new(handler))
+    }
+}
 
 /// A rich text editor over a document the schema defines.
 #[derive(Clone, Copy, PartialEq, Props)]

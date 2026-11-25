@@ -21,7 +21,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{
     RichEditorChange, RichEditorEvent, RichEditorFile, RichEditorPastedFiles, RichEditorProps,
-    RichEditorSelection,
+    RichEditorSelection, RichEditorShortcuts,
     geometry::{DOC, Geometry, Hit},
     keys::{self, Move, Unit},
     node_view::{NodeView, NodeViewEvent},
@@ -171,6 +171,7 @@ struct Sink {
 pub(crate) struct Rv {
     pub(crate) session: EditorSession,
     pub(crate) props: RichEditorProps,
+    shortcuts: Option<RichEditorShortcuts>,
     pub(crate) cx: Scope<RichEditorEvent>,
     /// The state rendered last.
     pub(crate) st: Rc<RefCell<EditorState>>,
@@ -261,6 +262,7 @@ impl Rv {
             node_views: Rc::new(RefCell::new(session.node_views())),
             session,
             props,
+            shortcuts: use_context::<RichEditorShortcuts>(),
             cx,
             st: Rc::new(RefCell::new(state.clone())),
             tree: Rc::default(),
@@ -1002,7 +1004,9 @@ impl Rv {
     /// (keymaps), the base keymap, the clipboard keys, then the view's
     /// caret movement.
     pub(crate) fn key(&self, event: &KeyEvent) {
-        if self.sink.borrow().composing {
+        if self.sink.borrow().composing
+            || self.shortcuts.as_ref().is_some_and(|shortcuts| (shortcuts.0)(event))
+        {
             return;
         }
         let state = self.session.state();

@@ -1,0 +1,1741 @@
+use nsh_base::rich_editor::view::{
+    RichEditor, RichEditorApi, RichEditorChange, RichEditorPastedFiles, RichEditorSelection,
+    RichEditorShortcuts, rich_editor,
+};
+use nsh_base::{TextViewCodeAction, TextViewCodeActionEvent, TextViewLinks, text_view};
+use nsh_core::{
+    element::desktop::{MenuItem, popup_menu_at},
+    prelude::*,
+};
+use sandhill_proto::{Call, SessionStatus, TerminalInfo};
+use serde_json::{Value, json};
+
+use super::{
+    Agents, Conversation, KINDS, Menu,
+    chat::{self, Ask, Item},
+    composer, kind_of, mark, turned_off,
+};
+use crate::{
+    icons::icon,
+    look::{self, palette},
+    welcome::{
+        self,
+        widgets::{self, Kind, Size},
+    },
+    workbench::Workbench,
+};
+
+pub fn pane(wb: &Workbench) -> AnyElement {
+    let agents = wb.agents.clone();
+    let body = wb.clone();
+    let box_wb = wb.clone();
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .test_id("agents-pane")
+        .child(header(wb))
+        .child(crate::window::restricted_or(
+            wb,
+            "start a conversation",
+            false,
+            move || {
+                let wb = body.clone();
+                let composer = box_wb.clone();
+                let agents = agents.clone();
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .relative()
+                    .child(dynamic(move || {
+                        if wb.project.with(Option::is_none) {
+                            return crate::panes::empty_note(
+                                "Open a project to start a conversation.",
+                                false,
+                            );
+                        }
+                        transcript(&wb)
+                    }))
+                    .child(when(move || composer.project.with(Option::is_some), {
+                        let wb = box_wb.clone();
+                        move || message_box(&wb)
+                    }))
+                    .child(dynamic(move || {
+                        agents.problem.get().map(|problem| {
+                            view()
+                                .p(px(look::GAP_8))
+                                .child(widgets::small(problem, palette().err))
+                        })
+                    }))
+                    .into_element()
+            },
+        ))
+        .into_element()
+}
+
+fn header(wb: &Workbench) -> AnyElement {
+    let this = wb.agents.clone();
+    let new = this.clone();
+    let history = this.clone();
+    let workbench = wb.clone();
+    dynamic(move || {
+        let c = this.current();
+        let title = c
+            .as_ref()
+            .map_or_else(|| "New conversation".into(), Conversation::name);
+        let running = c.as_ref().is_some_and(Conversation::active);
+        let kind = this.provider();
+        let open = this.menu.get();
+        view()
+            .relative()
+            .flex_none()
+            .child(
+                view()
+                    .h(px(look::strip()))
+                    .flex_row()
+                    .items_center()
+                    .px(px(look::GAP_4))
+                    .gap(px(look::GAP_4))
+                    .child(icon_button("add", "New conversation", "agent-new", {
+                        let new = new.clone();
+                        move || new.select(None)
+                    }))
+                    .child(icon_button("history", "Conversations", "agent-history", {
+                        let history = history.clone();
+                        move || {
+                            history.menu.set(
+                                (history.menu.get_untracked() != Some(Menu::History))
+                                    .then_some(Menu::History),
+                            )
+                        }
+                    }))
+                    .child(icon(&mark(&kind), look::ICON, palette().text))
+                    .child(
+                        widgets::line(title)
+                            .text_size(px(look::small()))
+                            .text_color(palette().text)
+                            .flex_1(),
+                    )
+                    .child(running.then(|| look::dot(palette().busy)))
+                    .child(c.as_ref().map(|_| {
+                        icon_button("more", "Conversation actions", "agent-actions", {
+                            let state = this.clone();
+                            move || {
+                                state.menu.set(
+                                    (state.menu.get_untracked() != Some(Menu::Actions))
+                                        .then_some(Menu::Actions),
+                                )
+                            }
+                        })
+                    })),
+            )
+            .child((open == Some(Menu::History)).then(|| header_popup(history_list(&workbench))))
+            .child((open == Some(Menu::Actions)).then(|| header_popup(chat_actions(&workbench, c))))
+    })
+    .into_element()
+}
+
+fn header_popup(content: AnyElement) -> View {
+    view()
+        .absolute()
+        .top(px(look::strip()))
+        .left(px(look::GAP_6))
+        .right(px(look::GAP_6))
+        .z_index(12)
+        .child(popup().max_h(px(310.0)).child(scroll().child(content)))
+}
+
+fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
+    let Some(c) = c else {
+        return view().into_element();
+    };
+    let a = wb.agents.clone();
+    let mut body = view().gap(px(look::GAP_4));
+    if a.confirm_remove.get() {
+        let label = format!("Remove {}?", c.name());
+        let workbench = wb.clone();
+        let info = c.info.clone();
+        let confirm = a.confirm_remove;
+        return body
+            .child(small(label))
+            .child(
+                row()
+                    .child(button("Cancel", move || confirm.set(false)))
+                    .child(
+                        widgets::button("Remove", None, Kind::Danger, Size::Row)
+                            .on_press(move || change_conversation(&workbench, &info, None, true)),
+                    ),
+            )
+            .into_element();
+    }
+    if let Some(value) = a.rename.get() {
+        let entry = signal(value);
+        let rename = a.rename;
+        let workbench = wb.clone();
+        let info = c.info.clone();
+        return body
+            .child(widgets::field(entry, "Conversation name"))
+            .child(
+                row()
+                    .child(button("Cancel", move || rename.set(None)))
+                    .child(button("Save", move || {
+                        change_conversation(&workbench, &info, Some(entry.get_untracked()), false)
+                    })),
+            )
+            .into_element();
+    }
+    let show_terminal = a.command_line.get();
+    if c.screen.is_some() {
+        let command_line = a.command_line;
+        let menu = a.menu;
+        body = body.child(menu_row(
+            if show_terminal {
+                "Show chat"
+            } else {
+                "Show command line"
+            },
+            move || {
+                command_line.set(!show_terminal);
+                menu.set(None);
+            },
+        ));
+    }
+    let name = c.name();
+    let rename = a.rename;
+    body.child(menu_row("Rename…", move || {
+        rename.set(Some(name.clone()))
+    }))
+    .child(menu_row("Remove…", move || a.confirm_remove.set(true)))
+    .into_element()
+}
+
+fn change_conversation(wb: &Workbench, info: &TerminalInfo, name: Option<String>, remove: bool) {
+    let Some(daemon) = wb.daemon() else { return };
+    let id = info.id.clone();
+    let call = if remove {
+        Call::CloseTerminal {
+            terminal: id.clone(),
+        }
+    } else {
+        Call::RenameTerminal {
+            terminal: id.clone(),
+            name,
+        }
+    };
+    let result = daemon.call_in_order::<Value>(call);
+    let a = wb.agents.clone();
+    let generation = a.generation.get_untracked();
+    wb.task(async move {
+        let result = result.await;
+        if a.generation.get_untracked() != generation {
+            return;
+        }
+        match result {
+            Ok(_) if remove => {
+                a.conversations
+                    .update(|all| all.retain(|c| c.info.id != id));
+                a.drafts.update(|drafts| {
+                    drafts.remove(&Some(id.clone()));
+                });
+                if a.selected.get_untracked().as_deref() == Some(id.as_str()) {
+                    a.select(None);
+                }
+            }
+            Ok(value) => {
+                a.conversations.update(|all| {
+                    if let Some(c) = all.iter_mut().find(|c| c.info.id == id) {
+                        c.info.name = value["name"].as_str().map(str::to_owned);
+                    }
+                });
+                a.rename.set(None);
+                a.menu.set(None);
+            }
+            Err(err) => a.problem.set(Some(format!("{err:#}"))),
+        }
+    });
+}
+
+fn history_list(wb: &Workbench) -> AnyElement {
+    let mut all = wb.agents.conversations.get();
+    all.sort_by_key(|c| {
+        std::cmp::Reverse(
+            chat::last_active(&c.entries.values().cloned().collect::<Vec<_>>())
+                .unwrap_or(c.info.created_ms),
+        )
+    });
+    let mut body = view().w_full().child(heading("Conversations"));
+    if all.is_empty() {
+        body = body.child(small("No conversations yet."));
+    }
+    for c in all {
+        let this = wb.agents.clone();
+        let name = c.name();
+        let id = c.info.id;
+        let active = this.selected.get().as_ref() == Some(&id);
+        body = body.child(
+            menu_row(&name, move || this.select(Some(id.clone())))
+                .test_id("agent-history-item")
+                .style_when(move || active, |s| s.bg(palette().ink(look::ROW_HOVER))),
+        );
+    }
+    body.into_element()
+}
+
+fn transcript(wb: &Workbench) -> AnyElement {
+    let state = wb.agents.clone();
+    let selected = state.selected.get();
+    let terminal = state.command_line.get();
+    if let Some(id) = selected {
+        if terminal {
+            return state.current().and_then(|c| c.screen).map_or_else(
+                || crate::panes::empty_note("No terminal output.", false),
+                |screen| screen.view("agent-terminal").into_element(),
+            );
+        }
+        let data = state.clone();
+        let row_wb = wb.clone();
+        let trust_wb = wb.clone();
+        scroll()
+            .flex_1()
+            .min_h(px(0.0))
+            .element_ref(&state.scroll)
+            .test_id("agent-transcript")
+            .child(
+                view()
+                    .gap(px(look::GAP_8))
+                    .p(px(look::PANE_PAD_X))
+                    .child(each(
+                        move || {
+                            data.conversations.with(|all| {
+                                all.iter()
+                                    .find(|c| c.info.id == id)
+                                    .map(|c| c.chart().items)
+                                    .unwrap_or_default()
+                            })
+                        },
+                        item_key,
+                        move |item, _| {
+                            let wb = row_wb.clone();
+                            dynamic(move || message(&wb, item.get()))
+                        },
+                    ))
+                    .child(dynamic(move || trust_card(&trust_wb))),
+            )
+            .into_element()
+    } else {
+        start(wb)
+    }
+}
+
+fn item_key(item: &Item) -> String {
+    match item {
+        Item::User { key, .. }
+        | Item::Reply { key, .. }
+        | Item::Step { key, .. }
+        | Item::Ask { key, .. }
+        | Item::Footer { key, .. }
+        | Item::Note { key, .. }
+        | Item::Account { key, .. }
+        | Item::Error { key, .. }
+        | Item::Thinking { key } => key.clone(),
+    }
+}
+
+fn trust_card(wb: &Workbench) -> Option<View> {
+    let c = wb.agents.current()?;
+    if !c.info.running
+        || turned_off(&c.info.kind)
+        || !c.screen.as_ref().is_some_and(|s| s.asks_trust())
+    {
+        return None;
+    }
+    let no = wb.clone();
+    let yes = wb.clone();
+    let id = c.info.id;
+    let decline = id.clone();
+    Some(
+        popup()
+            .child(heading("Trust this folder in Claude Code?"))
+            .child(small("Claude Code asks once for each account and folder."))
+            .child(
+                row()
+                    .child(button("Cancel", move || {
+                        no.agents.call(
+                            &no,
+                            Call::TerminalInput {
+                                terminal: decline.clone(),
+                                data: "\x1b".into(),
+                            },
+                        )
+                    }))
+                    .child(button("Trust folder", move || {
+                        yes.agents.call(
+                            &yes,
+                            Call::TerminalInput {
+                                terminal: id.clone(),
+                                data: "\r".into(),
+                            },
+                        )
+                    })),
+            ),
+    )
+}
+
+fn start(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    scroll().flex_1().min_h(px(0.0)).test_id("agent-start")
+        .child(dynamic(move || {
+            let a = &wb.agents;
+            let kind = a.kind.get();
+            let who = kind_of(&kind).expect("known agent");
+            let options = a.options(None);
+            let models = a.available_models(&kind, options.model.as_deref());
+            let model = selected_model(&models, options.model.as_deref());
+            let account = options.account.or_else(|| crate::settings::agent_account(&wb.host, &kind));
+            let account = a.accounts.with(|all| all.iter().find(|cur| cur.id == account.as_deref().unwrap_or(&kind)).map(|cur| cur.name.clone()));
+            let project = wb.project_path();
+            let sessions = a.sessions.with(|all| all.iter().filter(|session| session.project == project && session.status == SessionStatus::Running).cloned().collect::<Vec<_>>());
+            let mut center = view().flex_1().min_h(px(130.0)).items_center().justify_center().gap(px(look::GAP_6))
+                .child(icon(&mark(&kind), 36.0, palette().text))
+                .child(text(who.name).text_color(palette().text).text_size(px(look::title())))
+                .child(small(format!("{} · {}", model.label, account.as_deref().unwrap_or("Default"))));
+            let mut chips = row().flex_wrap().justify_center();
+            for session in sessions { chips = chips.child(look::capsule(look::tab_track()).px(px(look::GAP_6)).child(small(session.language))); }
+            center = center.child(chips);
+            let mut starters = view().gap(px(look::GAP_4));
+            if let Some(file) = wb.open_file.get().filter(|file| !file.starts_with('/')) {
+                let a = a.clone();
+                let label = format!("Explain {}", welcome::base_name(&file));
+                starters = starters.child(heading("Start with")).child(menu_row(&label, move || {
+                    a.add_ref(composer::Mention::file(&file).item);
+                    a.update_draft(|draft| draft.text = "Explain this file.".into());
+                }));
+            }
+            let mut past = a.conversations.get();
+            past.sort_by_key(|c| std::cmp::Reverse(c.info.created_ms));
+            if !past.is_empty() {
+                starters = starters.child(heading("Continue"));
+                for c in past.iter().take(3) {
+                    let a = a.clone();
+                    let id = c.info.id.clone();
+                    starters = starters.child(menu_row(&c.name(), move || a.select(Some(id.clone()))));
+                }
+            }
+            let provider = if kind == "claude" { "Anthropic" } else { "OpenAI" };
+            view().gap(px(look::GAP_8)).p(px(look::PANE_PAD_X))
+                .child(center).child(starters)
+                .child(small(format!("{provider} receives your messages and any parts of attached tables the agent reads.")))
+                .child(small("@ Files and variables   # Notebook cells   Enter Send"))
+        })).into_element()
+}
+
+fn message(wb: &Workbench, item: Item) -> AnyElement {
+    let a = wb.agents.clone();
+    match item {
+        Item::User { text, place, .. } => {
+            let mut body = view()
+                .w_full()
+                .p(px(look::GAP_8))
+                .rounded(px(look::RADIUS))
+                .bg(palette().ink(look::ROW_HOVER))
+                .gap(px(look::GAP_4));
+            if let Some(refs) = place["refs"].as_array() {
+                let mut chips = row().flex_wrap();
+                for reference in refs {
+                    chips = chips.child(chip(composer::ref_name(reference)));
+                }
+                body = body.child(chips);
+            }
+            body.child(message_text(wb, text, false)).into_element()
+        }
+        Item::Reply { text, .. } => message_text(wb, text, true),
+        Item::Step { step, .. } => {
+            let info =
+                chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
+            let expanded = signal(false);
+            view()
+                .w_full()
+                .gap(px(look::GAP_4))
+                .child(menu_row(
+                    &format!("{}  {}", info.name, info.desc),
+                    move || expanded.update(|b| *b = !*b),
+                ))
+                .child(when(move || expanded.get(), {
+                    let workbench = wb.clone();
+                    move || {
+                        let mut detail = popup();
+                        if let Some(text) = info.detail.as_ref().or(info.output.as_ref()) {
+                            detail = detail.child(small(text.clone()).select_text());
+                        }
+                        if let Some(code) = &info.code {
+                            detail = detail.child(message_text(
+                                &workbench,
+                                format!(
+                                    "```{}\n{}\n```",
+                                    info.language.as_deref().unwrap_or_default(),
+                                    code
+                                ),
+                                true,
+                            ));
+                        }
+                        detail
+                    }
+                }))
+                .child(
+                    step.ask
+                        .filter(|ask| ask.answer.is_none())
+                        .map(|ask| ask_card(wb, &ask)),
+                )
+                .into_element()
+        }
+        Item::Ask { ask, .. } if ask.answer.is_none() => ask_card(wb, &ask),
+        Item::Footer { text, next, .. } => {
+            let mut box_ = view().gap(px(look::GAP_4)).child(small(text));
+            for suggestion in next {
+                let a = a.clone();
+                let picked = suggestion.clone();
+                box_ = box_.child(menu_row(&suggestion, move || {
+                    a.update_draft(|draft| draft.text = picked.clone())
+                }));
+            }
+            box_.into_element()
+        }
+        Item::Note { text, .. } => small(text).into_element(),
+        Item::Account { name, .. } => small(format!("Continued with {name}")).into_element(),
+        Item::Error { text, .. } => {
+            let mut contents = view().child(widgets::small(text, palette().err).select_text());
+            if let Some(c) = a.current().filter(|c| chat::latest_usage_limit(&c.chart())) {
+                for account in a.accounts.get().into_iter().filter(|account| {
+                    account.kind == c.info.kind
+                        && account.signed_in == Some(true)
+                        && c.info.options.account.as_deref().unwrap_or(&c.info.kind) != account.id
+                }) {
+                    let label = format!("Continue with {}", account.name);
+                    let wb = wb.clone();
+                    contents = contents.child(button(&label, move || {
+                        wb.agents.switch_account(&wb, account.clone())
+                    }));
+                }
+            }
+            contents.into_element()
+        }
+        Item::Thinking { .. } => small("Thinking…").into_element(),
+        Item::Ask { .. } => view().into_element(),
+    }
+}
+
+fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
+    let a = wb.agents.clone();
+    let selected = signal(String::new());
+    let copy = body.clone();
+    let fill = body.clone();
+    let context = move |event: &ContextMenuEvent| {
+        let selected = selected.get_untracked();
+        let value = if selected.is_empty() {
+            copy.clone()
+        } else {
+            selected
+        };
+        let composer = a.clone();
+        let fill = fill.clone();
+        drop(popup_menu_at(
+            vec![
+                MenuItem::new("Copy").on_select(move || set_clipboard(value.clone())),
+                MenuItem::new("Send to Message Box")
+                    .on_select(move || composer.update_draft(|draft| draft.text = fill.clone())),
+            ],
+            event.page_position,
+        ));
+    };
+    if !markdown {
+        use nsh_base::text_view::{Block, Document, Inline};
+        let doc = Document::new(
+            body.split('\n')
+                .map(|line| Block::paragraph(vec![Inline::text(line)]))
+                .collect(),
+        );
+        return view()
+            .on_context_menu(context)
+            .child(
+                text_view()
+                    .document(Some(doc))
+                    .font_family(look::UI_FONT)
+                    .text_size(px(look::chrome()))
+                    .text_color(palette().text)
+                    .selectable(true)
+                    .on_selection_change(
+                        move |event: &nsh_base::text_view::TextViewSelectionEvent| {
+                            selected.set(event.text.to_string())
+                        },
+                    ),
+            )
+            .into_element();
+    }
+    let workbench = wb.clone();
+    let table_wb = wb.clone();
+    view()
+        .on_context_menu(context)
+        .child(
+            text_view()
+                .markdown(Some(SharedString::from(body)))
+                .font_family(look::UI_FONT)
+                .text_size(px(look::chrome()))
+                .text_color(palette().text)
+                .links(TextViewLinks::Report)
+                .selectable(true)
+                .on_link_press({
+                    let wb = wb.clone();
+                    move |event: &nsh_base::TextViewLinkPressEvent| {
+                        open_reply_link(&wb, event.url.as_ref())
+                    }
+                })
+                .on_selection_change(move |event: &nsh_base::text_view::TextViewSelectionEvent| {
+                    selected.set(event.text.to_string())
+                })
+                .code_block_actions(vec![
+                    TextViewCodeAction::new("copy"),
+                    TextViewCodeAction::new("actions").with_label("Code actions"),
+                ])
+                .render_code_block_action(|_| icon("more", look::ICON, palette().muted))
+                .on_code_block_action(move |event: &TextViewCodeActionEvent| {
+                    if event.id.as_ref() == "actions" {
+                        super::edits::code_menu(
+                            &workbench,
+                            event.code.code.clone(),
+                            event.code.language.as_deref(),
+                        );
+                    }
+                })
+                .render_table_actions(move |table| super::edits::table_actions(&table_wb, table)),
+        )
+        .into_element()
+}
+
+fn open_reply_link(wb: &Workbench, path: &str) {
+    if path.starts_with("https://") || path.starts_with("http://") {
+        drop(open_url(path.to_owned()));
+    } else {
+        let Some(project) = wb.project_path() else {
+            return;
+        };
+        let root = format!("{}/", project.trim_end_matches('/'));
+        let path = path
+            .strip_prefix(&root)
+            .unwrap_or(path)
+            .split('#')
+            .next()
+            .unwrap_or_default();
+        if !path.is_empty()
+            && !path.starts_with(['/', '~'])
+            && !path.split('/').any(|part| part == "..")
+        {
+            wb.open_file(path.to_owned());
+        }
+    }
+}
+
+fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
+    let Some(c) = wb.agents.current() else {
+        return view().into_element();
+    };
+    let caption = chat::ask_view(ask, None, &c.info.kind);
+    let can_answer = c.info.running && !turned_off(&c.info.kind) && wb.trusted();
+    let mut controls = row().flex_wrap();
+    let answers = signal(std::collections::BTreeMap::<String, Vec<String>>::new());
+    let mut contents = popup().child(heading(&caption.title));
+    if let Some(detail) = caption.detail {
+        contents = contents.child(small(detail).select_text());
+    }
+    if let Some(plan) = caption.plan {
+        contents = contents.child(message_text(wb, plan, true));
+    }
+    for question in caption.questions {
+        let key = question.question.clone();
+        contents = contents.child(heading(&question.question));
+        let mut choices = row().flex_wrap();
+        for (name, _) in question.options {
+            let caption = name.clone();
+            let key = key.clone();
+            let multi = question.multi_select;
+            let active = key.clone();
+            let value = name.clone();
+            choices = choices.child(
+                button(&caption, move || {
+                    answers.update(|all| {
+                        let picked = all.entry(key.clone()).or_default();
+                        if let Some(i) = picked.iter().position(|old| old == &name) {
+                            picked.remove(i);
+                        } else {
+                            if !multi {
+                                picked.clear();
+                            }
+                            picked.push(name.clone());
+                        }
+                    })
+                })
+                .style_when(
+                    move || {
+                        answers.with(|map| map.get(&active).is_some_and(|all| all.contains(&value)))
+                    },
+                    |s| s.bg(palette().accent_a(0.2)),
+                ),
+            );
+        }
+        contents = contents.child(choices);
+    }
+    let mut choices = vec![
+        ("Deny".into(), json!({"behavior":"deny"})),
+        (
+            "Allow once".into(),
+            json!({"behavior":"allow","scope":"once"}),
+        ),
+    ];
+    if let Some(scopes) = &ask.scopes {
+        choices.extend(scopes.iter().filter_map(|scope| match scope.as_str() {
+            "chat" => Some((
+                "Allow in this chat".into(),
+                json!({"behavior":"allow","scope":"chat"}),
+            )),
+            "project" => Some((
+                "Allow in this project".into(),
+                json!({"behavior":"allow","scope":"project"}),
+            )),
+            _ => None,
+        }));
+    }
+    if let Some(options) = &ask.options {
+        choices = options
+            .iter()
+            .map(|o| (o.name.clone(), o.answer()))
+            .collect();
+    }
+    for (label, answer) in choices {
+        let wb = wb.clone();
+        let terminal = c.info.id.clone();
+        let id = ask.id.clone();
+        controls = controls.child(widgets::enabled(
+            button(&label, move || {
+                let mut answer = answer.clone();
+                let map = answers.get_untracked();
+                if !map.is_empty() && answer["behavior"] == "allow" {
+                    answer["answers"] = json!(
+                        map.into_iter()
+                            .map(|(k, v)| (k, v.join(", ")))
+                            .collect::<std::collections::BTreeMap<_, _>>()
+                    );
+                }
+                wb.agents.call(
+                    &wb,
+                    Call::AnswerTerminal {
+                        terminal: terminal.clone(),
+                        id: id.clone(),
+                        answer,
+                    },
+                );
+            }),
+            can_answer,
+        ));
+    }
+    contents.child(controls).into_element()
+}
+
+fn message_box(wb: &Workbench) -> AnyElement {
+    let selected = wb.agents.selected;
+    let workbench = wb.clone();
+    // Key the editor by conversation so clicking a different history row
+    // restores that conversation's draft and resets its own undo history.
+    each(
+        move || vec![selected.get()],
+        |id| id.clone(),
+        move |_, _| composer_box(&workbench),
+    )
+    .into_element()
+}
+
+fn composer_box(wb: &Workbench) -> View {
+    let a = wb.agents.clone();
+    let reference = component_ref::<RichEditor>();
+    let anchor = element_ref();
+    let box_frame = signal(Bounds::<Points>::default());
+    let draft = a.draft();
+    let style_wb = wb.clone();
+    let key_wb = wb.clone();
+    let paste_wb = wb.clone();
+    let typed = wb.clone();
+    let moved = wb.clone();
+    let actions_wb = wb.clone();
+    let menu_wb = wb.clone();
+    let chips = a.clone();
+    let sync = a.clone();
+    effect(move || {
+        let text = sync.draft().text;
+        if let Some(api) = reference.api::<RichEditorApi>()
+            && plain(&api.doc_json()) != text
+        {
+            replace_text(&api, &text);
+        }
+    });
+    provide_context(RichEditorShortcuts::new(move |event| {
+        handle_keys(&key_wb, reference, event)
+    }));
+    let hint = a.clone();
+    view()
+        .element_ref(&anchor)
+        .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
+        .relative()
+        .flex_none()
+        .mx(px(look::GAP_6))
+        .mb(px(look::GAP_6))
+        .border_1()
+        .border_color(palette().line)
+        .rounded(px(look::RADIUS))
+        .bg(palette().chunk)
+        .child(dynamic(move || {
+            let refs = chips.draft().refs;
+            if refs.is_empty() {
+                return None;
+            }
+            let mut refs_row = row().flex_wrap().p(px(look::GAP_6));
+            for (index, reference) in refs.into_iter().enumerate() {
+                let a = chips.clone();
+                refs_row = refs_row.child(chip(composer::ref_name(&reference)).child(icon_button(
+                    "close",
+                    "Remove attachment",
+                    "agent-remove-ref",
+                    move || {
+                        a.update_draft(|draft| {
+                            if index < draft.refs.len() {
+                                draft.refs.remove(index);
+                            }
+                        })
+                    },
+                )));
+            }
+            Some(refs_row.test_id("agent-refs"))
+        }))
+        .child(
+            view()
+                .px(px(look::GAP_8))
+                .min_h(px(44.0))
+                .max_h(px(196.0))
+                .child(
+                    rich_editor()
+                        .component_ref(&reference)
+                        .test_id("agent-composer")
+                        .content(Some(document(&draft.text)))
+                        .plugins(Some(vec![
+                            SharedString::from("baseKeymap"),
+                            SharedString::from("history"),
+                        ]))
+                        .placeholder(move || {
+                            kind_of(&hint.provider())
+                                .map(|kind| SharedString::from(kind.placeholder))
+                        })
+                        .accessibility_label(Some(SharedString::from("Message Box")))
+                        .font_family(look::UI_FONT)
+                        .text_size(px(look::chrome()))
+                        .text_color(palette().text)
+                        .editable(move || {
+                            !turned_off(&style_wb.agents.provider())
+                                && !style_wb.agents.command_line.get()
+                        })
+                        .on_change(move |_: &RichEditorChange| composer_changed(&typed, reference))
+                        .on_selection_change(move |_: &RichEditorSelection| {
+                            composer_changed(&moved, reference)
+                        })
+                        .on_paste_files(move |event: &RichEditorPastedFiles| {
+                            for file in &event.files {
+                                paste_wb.agents.paste(&paste_wb, file);
+                            }
+                        }),
+                ),
+        )
+        .child(dynamic(move || composer_actions(&actions_wb, reference)))
+        .child(dynamic(move || {
+            composer_popup(&menu_wb, reference, anchor, box_frame)
+        }))
+}
+
+fn document(text: &str) -> Value {
+    json!({"type":"doc","content": text.split('\n').map(|line| {
+        if line.is_empty() { json!({"type":"paragraph"}) }
+        else { json!({"type":"paragraph","content":[{"type":"text","text":line}]}) }
+    }).collect::<Vec<_>>()})
+}
+
+fn plain(doc: &Value) -> String {
+    fn inline(node: &Value) -> String {
+        if let Some(text) = node["text"].as_str() {
+            text.to_owned()
+        } else if node["type"] == "hardBreak" {
+            "\n".into()
+        } else {
+            node["content"]
+                .as_array()
+                .map(|nodes| nodes.iter().map(inline).collect())
+                .unwrap_or_default()
+        }
+    }
+    doc["content"]
+        .as_array()
+        .map(|nodes| nodes.iter().map(inline).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default()
+}
+
+fn caret(doc: &Value, head: u32) -> usize {
+    let mut pos = 1u32;
+    let mut bytes = 0;
+    let Some(nodes) = doc["content"].as_array() else {
+        return 0;
+    };
+    for node in nodes {
+        let line = plain(&json!({"content":[node]}));
+        let units = line.encode_utf16().count() as u32;
+        if head <= pos + units {
+            let take = head.saturating_sub(pos);
+            let mut consumed = 0;
+            for ch in line.chars() {
+                consumed += ch.len_utf16() as u32;
+                if consumed > take {
+                    break;
+                }
+                bytes += ch.len_utf8();
+            }
+            return bytes;
+        }
+        bytes += line.len() + 1;
+        pos += units + 2;
+    }
+    bytes.saturating_sub(1)
+}
+
+fn replace_text(api: &RichEditorApi, value: &str) {
+    if api.set_doc_json(document(value)).is_ok() {
+        let end =
+            value.encode_utf16().count() + value.bytes().filter(|ch| *ch == b'\n').count() + 1;
+        api.set_selection(end as u32, end as u32);
+    }
+}
+
+fn composer_changed(wb: &Workbench, reference: ComponentRef<RichEditor>) {
+    let Some(api) = reference.api::<RichEditorApi>() else {
+        return;
+    };
+    let a = &wb.agents;
+    let doc = api.doc_json();
+    let text = plain(&doc);
+    if a.draft().text != text {
+        a.update_draft(|draft| draft.text = text.clone());
+    }
+    let selection = api.selection();
+    if selection.empty
+        && let Some((_, query, sign)) = composer::typed_mention(&text, caret(&doc, selection.head))
+    {
+        a.mention(wb, sign, query, true);
+    } else if matches!(
+        a.menu.get_untracked(),
+        Some(Menu::Mention { typed: true, .. })
+    ) {
+        a.menu.set(None);
+    }
+}
+
+fn close_mention(a: &Agents, reference: ComponentRef<RichEditor>, typed: bool) {
+    a.menu.set(None);
+    if typed && let Some(api) = reference.api::<RichEditorApi>() {
+        let doc = api.doc_json();
+        let mut text = plain(&doc);
+        let sel = api.selection();
+        let end = caret(&doc, sel.head);
+        if let Some((start, _, _)) = composer::typed_mention(&text, end) {
+            text.replace_range(start..end, "");
+            a.update_draft(|draft| draft.text = text.clone());
+            replace_text(&api, &text);
+            let before = &text[..start];
+            let pos = (before.encode_utf16().count()
+                + before.bytes().filter(|ch| *ch == b'\n').count()
+                + 1) as u32;
+            api.set_selection(pos, pos);
+        }
+    }
+}
+
+fn handle_keys(
+    wb: &Workbench,
+    reference: ComponentRef<RichEditor>,
+    event: &nsh_base::rich_editor::state::KeyEvent,
+) -> bool {
+    let a = &wb.agents;
+    let menu = a.menu.get_untracked();
+    let key = event.key.as_str();
+    if key == "Escape" {
+        if let Some(Menu::Mention { typed, .. }) = menu {
+            close_mention(a, reference, typed);
+        } else if menu.is_some() {
+            a.menu.set(None);
+        } else if let Some(c) = a.current().filter(Conversation::active) {
+            a.stop(wb, &c);
+        } else {
+            return false;
+        }
+        return true;
+    }
+    if event.shift || event.alt || event.ctrl || event.meta {
+        return false;
+    }
+    if let Some(Menu::Mention {
+        sign,
+        query,
+        typed,
+        active,
+    }) = menu
+    {
+        let items = a.mentions.get_untracked().unwrap_or_default();
+        let all: Vec<_> = Agents::mention_groups(&items, sign, &query)
+            .into_iter()
+            .flat_map(|(_, all)| all)
+            .collect();
+        match key {
+            "ArrowDown" | "ArrowUp" if !all.is_empty() => {
+                let active = if key == "ArrowDown" {
+                    (active + 1) % all.len()
+                } else {
+                    (active + all.len() - 1) % all.len()
+                };
+                a.menu.set(Some(Menu::Mention {
+                    sign,
+                    query,
+                    typed,
+                    active,
+                }));
+            }
+            "Enter" | "Tab" => {
+                if let Some(item) = all.into_iter().nth(active) {
+                    close_mention(a, reference, typed);
+                    a.pick_mention(wb, item, sign);
+                }
+            }
+            _ => return false,
+        }
+        return true;
+    }
+    if key == "Enter" {
+        a.send(wb);
+        return true;
+    }
+    if matches!(key, "ArrowUp" | "ArrowDown")
+        && let Some(api) = reference.api::<RichEditorApi>()
+    {
+        let doc = api.doc_json();
+        let sel = api.selection();
+        let text = plain(&doc);
+        let at = caret(&doc, sel.head).min(text.len());
+        if sel.empty
+            && ((key == "ArrowUp" && !text[..at].contains('\n'))
+                || (key == "ArrowDown" && !text[at..].contains('\n')))
+        {
+            return recall(a, key == "ArrowUp", text);
+        }
+    }
+    false
+}
+
+fn recall(a: &Agents, older: bool, text: String) -> bool {
+    let Some(c) = a.current() else { return false };
+    let mut prompts = c
+        .entries
+        .values()
+        .rev()
+        .filter_map(|e| {
+            (e.event["kind"] == "prompt")
+                .then(|| e.event["text"].as_str().map(str::trim))
+                .flatten()
+        })
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>();
+    prompts.dedup();
+    let last = a.recall.get_untracked();
+    let (next, draft) = match (older, last) {
+        (true, None) => (Some(0), text),
+        (true, Some((i, draft))) if i + 1 < prompts.len() => (Some(i + 1), draft),
+        (false, Some((0, draft))) => (None, draft),
+        (false, Some((i, draft))) => (Some(i - 1), draft),
+        _ => return false,
+    };
+    match next {
+        Some(i) if i < prompts.len() => {
+            a.update_draft(|d| d.text = prompts[i].to_owned());
+            a.recall.set(Some((i, draft)));
+        }
+        None => {
+            a.update_draft(|d| d.text = draft);
+            a.recall.set(None);
+        }
+        _ => return false,
+    }
+    true
+}
+
+fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
+    let a = &wb.agents;
+    let c = a.current();
+    let kind = a.provider();
+    let options = a.options(c.as_ref());
+    let models = a.available_models(&kind, options.model.as_deref());
+    let model = selected_model(&models, options.model.as_deref());
+    let mode = composer::mode(&kind, options.permission.as_deref());
+    let status = c
+        .as_ref()
+        .and_then(|c| c.info.agent.as_ref())
+        .map(|json| &json["status"]);
+    let percent = status.and_then(context_percent);
+    let on = !turned_off(&kind) && !a.command_line.get();
+    let pending = a.pending.get();
+    let active = c.as_ref().is_some_and(Conversation::active);
+    let mut actions = row().flex_wrap().p(px(look::GAP_4));
+    let mention_wb = wb.clone();
+    let add = icon_button("add", "Add context", "agent-add", move || {
+        let a = &mention_wb.agents;
+        if let Some(Menu::Mention { typed, .. }) = a.menu.get_untracked() {
+            close_mention(a, reference, typed);
+        } else {
+            a.mention(&mention_wb, '@', String::new(), false);
+        }
+    });
+    actions = actions.child(widgets::enabled(add, on));
+    if let Some(mode) = mode {
+        actions = actions.child(pill(mode.label, "agent-mode", toggle(a, Menu::Mode)));
+    }
+    let console = options.code.as_deref() == Some("console");
+    let code_wb = wb.clone();
+    actions = actions.child(pill(
+        if console { "Console" } else { "Code File" },
+        "agent-code-target",
+        move || {
+            let a = &code_wb.agents;
+            let code = if console { "file" } else { "console" };
+            a.set_choice(
+                &code_wb,
+                a.current(),
+                |o| o.code = (!console).then(|| code.into()),
+                json!({"code":code}),
+            );
+        },
+    ));
+    actions = actions.child(pill(
+        &percent.map_or_else(|| "◔".into(), |p| format!("◔ {p:.0}%")),
+        "agent-context",
+        toggle(a, Menu::Context),
+    ));
+    let model_wb = wb.clone();
+    let tab = kind.clone();
+    actions = actions.child(
+        look::capsule(look::control_row())
+            .px(px(look::GAP_6))
+            .gap(px(look::GAP_4))
+            .cursor_pointer()
+            .role(AccessibilityRole::Button)
+            .label("Model and effort")
+            .test_id("agent-model")
+            .child(icon(&mark(&kind), look::ICON_SMALL, palette().text))
+            .child(small(composer::short_model(&model.label)))
+            .child(icon("chevron.down", look::ICON_SMALL, palette().muted))
+            .on_press(move || {
+                let a = &model_wb.agents;
+                let opening = a.menu.get_untracked() != Some(Menu::Models);
+                if opening {
+                    a.model_tab.set(tab.clone());
+                    a.load_models(&model_wb, &tab);
+                }
+                a.menu.set(opening.then_some(Menu::Models));
+            }),
+    );
+    let send_wb = wb.clone();
+    let send = icon_button(
+        if active { "stop" } else { "send" },
+        if active { "Stop" } else { "Send" },
+        "agent-send",
+        move || {
+            let a = &send_wb.agents;
+            if let Some(c) = a.current().filter(Conversation::active) {
+                a.stop(&send_wb, &c);
+            } else {
+                a.send(&send_wb);
+            }
+        },
+    );
+    actions = actions.child(widgets::enabled(
+        send,
+        on && !pending
+            && (active || {
+                let draft = a.draft();
+                !draft.text.trim().is_empty() || !draft.refs.is_empty()
+            }),
+    ));
+    let mut body = view().child(actions);
+    if !on {
+        return body.child(small(
+            "This agent is off. Older conversations can still be read.",
+        ));
+    }
+    if let Some(info) = a
+        .installed
+        .with(|all| all.iter().find(|agent| agent.kind == kind).cloned())
+        && info.path.is_none()
+    {
+        body = body.child(
+            view()
+                .px(px(look::GAP_8))
+                .pb(px(look::GAP_4))
+                .child(small(format!(
+                    "{} is not installed on this device.",
+                    info.name
+                )))
+                .child(button("Open Agents", || {
+                    welcome::show_page(welcome::Page::Accounts)
+                })),
+        );
+    }
+    body
+}
+
+fn composer_popup(
+    wb: &Workbench,
+    reference: ComponentRef<RichEditor>,
+    anchor: ElementRef,
+    frame: Signal<Bounds<Points>>,
+) -> Option<Overlay> {
+    let a = &wb.agents;
+    let menu = a.menu.get()?;
+    let width = match menu {
+        Menu::Models => 380.0,
+        Menu::Context => 360.0,
+        _ => frame.get().size.width.0.max(190.0),
+    };
+    let contents = match menu {
+        Menu::Models => model_popup(wb),
+        Menu::Mode => mode_popup(wb),
+        Menu::Context => context_popup(wb),
+        Menu::Account => account_popup(wb),
+        Menu::Mention {
+            sign,
+            query,
+            typed,
+            active,
+        } => mentions_popup(wb, reference, sign, &query, typed, active),
+        Menu::History | Menu::Actions => return None,
+    };
+    let state = a.clone();
+    let border = palette().glass_edge;
+    Some(
+        overlay()
+            .anchor(&anchor)
+            .placement(Placement::Top)
+            .align(Align::End)
+            .on_press_outside(move |at: &Point<Points>| {
+                if !frame.get_untracked().contains(at) {
+                    close_mention(
+                        &state,
+                        reference,
+                        matches!(
+                            state.menu.get_untracked(),
+                            Some(Menu::Mention { typed: true, .. })
+                        ),
+                    );
+                }
+            })
+            .child(
+                popup()
+                    .w(px(width))
+                    .border_color(border)
+                    .shadow([widgets::popup_shadow(false)])
+                    .dark(|s| s.shadow([widgets::popup_shadow(true)]))
+                    .child(contents),
+            ),
+    )
+}
+
+fn mode_popup(wb: &Workbench) -> AnyElement {
+    let kind = wb.agents.provider();
+    let mut contents = view().child(heading("Mode"));
+    for mode in composer::modes(&kind) {
+        let wb = wb.clone();
+        contents = contents.child(
+            widgets::menu_item(mode.icon, mode.label, true, move || {
+                let a = &wb.agents;
+                a.set_choice(
+                    &wb,
+                    a.current(),
+                    |o| o.permission = Some(mode.permission.into()),
+                    json!({"permission":mode.permission}),
+                );
+            })
+            .tooltip(look::tip(mode.detail)),
+        );
+    }
+    contents.into_element()
+}
+
+fn model_popup(wb: &Workbench) -> AnyElement {
+    let a = &wb.agents;
+    let active = a.model_tab.get();
+    let current = a.current();
+    let kind = a.provider();
+    let options = a.options(current.as_ref());
+    let mut rail = view().w(px(32.0)).flex_none().gap(px(look::GAP_4));
+    let w = wb.clone();
+    rail = rail.child(icon_button(
+        "star",
+        "Favourites",
+        "model-favourites",
+        move || w.agents.model_tab.set("favourites".into()),
+    ));
+    for provider in KINDS.iter().filter(|k| !turned_off(k.kind)) {
+        let wb = wb.clone();
+        let picked = active == provider.kind;
+        let state = provider.kind;
+        rail = rail.child(
+            icon_button(
+                &mark(provider.kind),
+                provider.name,
+                &format!("model-{}", provider.kind),
+                move || {
+                    wb.agents.model_tab.set(state.into());
+                    wb.agents.load_models(&wb, state);
+                },
+            )
+            .style_when(move || picked, |s| s.bg(palette().ink(look::ROW_HOVER))),
+        );
+    }
+    let favourites = a.favourites.get();
+    let mut list = view().w_full().gap(px(look::GAP_4));
+    let chosen = if active == "favourites" {
+        kind.clone()
+    } else {
+        active.clone()
+    };
+    let offers = a.available_models(&chosen, options.model.as_deref());
+    let candidates: Vec<_> = if active == "favourites" {
+        favourites
+            .iter()
+            .filter_map(|key| key.split_once(':'))
+            .filter(|(kind, _)| !turned_off(kind))
+            .map(|(kind, id)| {
+                (
+                    kind.to_owned(),
+                    a.available_models(kind, Some(id)).choice(id),
+                )
+            })
+            .collect()
+    } else {
+        offers
+            .models
+            .iter()
+            .cloned()
+            .map(|model| (chosen.clone(), model))
+            .collect()
+    };
+    if candidates.is_empty() {
+        list = list.child(small("No models to show."));
+    }
+    for (provider, model) in candidates {
+        let usable =
+            current.as_ref().is_none_or(|c| c.info.kind == provider) && !turned_off(&provider);
+        let fav_key = model.id.as_ref().map(|id| format!("{provider}:{id}"));
+        let starred = fav_key.as_ref().is_some_and(|key| favourites.contains(key));
+        let title = model.label.clone();
+        let choose = wb.clone();
+        let checked = provider == kind
+            && offers.same_model(
+                model.id.as_deref(),
+                selected_model(&offers, options.model.as_deref())
+                    .id
+                    .as_deref(),
+            );
+        list = list.child(
+            row()
+                .child(widgets::enabled(
+                    menu_row(&title, move || {
+                        choose
+                            .agents
+                            .choose_model(&choose, provider.clone(), model.clone())
+                    })
+                    .flex_1()
+                    .test_id("agent-model-option"),
+                    usable,
+                ))
+                .child(checked.then(|| icon("check", look::ICON, palette().accent)))
+                .child(fav_key.map(|key| {
+                    let favourites = a.favourites;
+                    icon_button(
+                        "star",
+                        if starred {
+                            "Remove from favourites"
+                        } else {
+                            "Add to favourites"
+                        },
+                        "agent-toggle-favourite",
+                        move || {
+                            favourites.update(|list| {
+                                if let Some(index) = list.iter().position(|item| item == &key) {
+                                    list.remove(index);
+                                } else {
+                                    list.push(key.clone());
+                                }
+                                crate::settings::set_agent_favourites(list);
+                            });
+                        },
+                    )
+                    .style_when(move || starred, |s| s.bg(palette().accent_a(0.15)))
+                })),
+        );
+    }
+    let effort =
+        (active == "favourites" || active == kind).then(|| effort_bar(wb, &kind, &offers, current));
+    view()
+        .flex_row()
+        .h(px(346.0))
+        .gap(px(look::GAP_6))
+        .child(rail)
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_6))
+                .child(scroll().flex_1().min_h(px(0.0)).child(list))
+                .child(effort)
+                .child(pill("Accounts…", "agent-account", toggle(a, Menu::Account))),
+        )
+        .into_element()
+}
+
+fn selected_model(models: &composer::Models, id: Option<&str>) -> composer::ModelChoice {
+    id.map_or_else(
+        || {
+            models
+                .models
+                .get(models.start)
+                .cloned()
+                .unwrap_or(composer::ModelChoice {
+                    id: None,
+                    label: "Default".into(),
+                })
+        },
+        |id| models.choice(id),
+    )
+}
+
+fn effort_bar(
+    wb: &Workbench,
+    kind: &str,
+    models: &composer::Models,
+    conversation: Option<Conversation>,
+) -> View {
+    let options = wb.agents.options(conversation.as_ref());
+    let model = selected_model(models, options.model.as_deref());
+    let effort = models
+        .variant_effort(model.id.as_deref())
+        .or(options.effort.as_deref())
+        .unwrap_or(&models.recommended);
+    let selected = models.efforts.iter().position(|level| level == effort);
+    let mut bar = look::capsule(look::control_row())
+        .w_full()
+        .overflow_hidden();
+    for (i, level) in models.efforts.iter().enumerate() {
+        let wb = wb.clone();
+        let level = level.clone();
+        let kind = kind.to_owned();
+        let current = conversation.clone();
+        let variant = models.effort_model(model.id.as_deref(), &level);
+        let fill = selected.is_some_and(|at| i <= at);
+        let picked = selected == Some(i);
+        let warm = picked && i + 1 == models.efforts.len();
+        let label = composer::effort_name(&level);
+        let text_color = if fill {
+            look::primary_text()
+        } else {
+            palette().muted
+        };
+        bar = bar.child(
+            view()
+                .h_full()
+                .flex_1()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .label(label.clone())
+                .role(AccessibilityRole::Button)
+                .tooltip(look::tip(&label))
+                .test_id("agent-effort")
+                .style_when(
+                    move || fill,
+                    move |s| {
+                        s.bg(if warm {
+                            palette().warn
+                        } else {
+                            palette().accent
+                        })
+                    },
+                )
+                .child(if picked {
+                    widgets::small(label, text_color)
+                        .number_of_lines(1)
+                        .into_element()
+                } else if !fill {
+                    look::dot(palette().faint).into_element()
+                } else {
+                    view().into_element()
+                })
+                .on_press(move || {
+                    if turned_off(&kind) {
+                        return;
+                    }
+                    let model = variant.as_ref().and_then(|m| m.id.clone());
+                    let effort = variant.is_none().then(|| level.clone());
+                    let mut command = json!({"effort":effort});
+                    if model.is_some() {
+                        command["model"] = json!(model);
+                    }
+                    wb.agents.set_choice(
+                        &wb,
+                        current.clone(),
+                        |options| {
+                            if model.is_some() {
+                                options.model = model.clone();
+                            }
+                            options.effort = effort.clone();
+                        },
+                        command,
+                    );
+                    wb.agents.menu.set(Some(Menu::Models));
+                }),
+        );
+    }
+    bar.test_id("agent-effort-bar")
+}
+
+fn context_percent(status: &Value) -> Option<f64> {
+    let ctx = &status["context"];
+    ctx.as_f64()
+        .or_else(|| ctx["used_percentage"].as_f64())
+        .or_else(|| {
+            let size = ctx["context_window_size"]
+                .as_f64()
+                .filter(|size| *size > 0.0)?;
+            let total = ctx["used"].as_f64()?;
+            Some(total * 100.0 / size)
+        })
+        .map(|p| p.clamp(0.0, 100.0))
+}
+
+fn context_popup(wb: &Workbench) -> AnyElement {
+    let a = &wb.agents;
+    let current = a.current();
+    let mut body = view()
+        .gap(px(look::GAP_6))
+        .child(heading("Conversation context"));
+    let Some(c) = current else {
+        return body
+            .child(small("Context appears after the first request."))
+            .into_element();
+    };
+    if let Some(status) = c.info.agent.as_ref().map(|json| &json["status"]) {
+        if let Some(used) = context_percent(status) {
+            body = body
+                .child(small(format!(
+                    "{used:.0}% used · {:.0}% left",
+                    100.0 - used
+                )))
+                .child(
+                    view()
+                        .w_full()
+                        .h(px(look::GAP_6))
+                        .rounded(px(look::GAP_4))
+                        .bg(palette().ink(look::ROW_HOVER))
+                        .child(
+                            view()
+                                .w(relative(used as f32 / 100.0))
+                                .h_full()
+                                .rounded(px(look::GAP_4))
+                                .bg(palette().accent),
+                        ),
+                );
+        }
+        for (title, key) in [
+            ("Last request", "last_request"),
+            ("Conversation totals", "usage"),
+        ] {
+            if let Some(values) = status[key].as_object() {
+                body = body.child(heading(title));
+                for (label, value) in values.iter().filter(|(_, value)| value.is_number()) {
+                    body = body.child(small(format!("{}  {}", label.replace('_', " "), value)));
+                }
+            }
+        }
+    }
+    if c.info.running && !turned_off(&c.info.kind) {
+        let wb = wb.clone();
+        body = body.child(button("Compact", move || wb.agents.compact(&wb)));
+    }
+    scroll().max_h(px(320.0)).child(body).into_element()
+}
+
+fn account_popup(wb: &Workbench) -> AnyElement {
+    let a = &wb.agents;
+    let kind = a.provider();
+    let current = a.current();
+    let mut body = view().gap(px(look::GAP_4)).child(heading("Accounts"));
+    let options = a.options(current.as_ref());
+    for account in a
+        .accounts
+        .get()
+        .into_iter()
+        .filter(|account| account.kind == kind && !turned_off(&account.kind))
+    {
+        let selected = options.account.as_deref().unwrap_or(&kind) == account.id;
+        let line = format!("{}{}", account.name, if selected { " ✓" } else { "" });
+        let wb = wb.clone();
+        let is_current = current.is_some();
+        let signed_in = account.signed_in;
+        body = body.child(widgets::enabled(
+            menu_row(&line, move || {
+                let a = &wb.agents;
+                if is_current {
+                    a.switch_account(&wb, account.clone());
+                } else {
+                    a.new_options
+                        .update(|options| options.account = Some(account.id.clone()));
+                    a.menu.set(None);
+                }
+            }),
+            signed_in != Some(false),
+        ));
+    }
+    body.child(button("Manage accounts…", || {
+        welcome::show_page(welcome::Page::Accounts)
+    }))
+    .into_element()
+}
+
+fn mentions_popup(
+    wb: &Workbench,
+    reference: ComponentRef<RichEditor>,
+    sign: char,
+    query: &str,
+    typed: bool,
+    active: usize,
+) -> AnyElement {
+    let a = &wb.agents;
+    let mut body = view().gap(px(look::GAP_4));
+    let Some(items) = a.mentions.get() else {
+        return body.child(small("Looking…")).into_element();
+    };
+    let mut index = 0;
+    for (group, items) in Agents::mention_groups(&items, sign, query) {
+        body = body.child(heading(&group));
+        for item in items {
+            let picked = index == active;
+            index += 1;
+            let label = item.name().to_owned();
+            let tip = item.detail.clone();
+            let wb = wb.clone();
+            let mut button = menu_row(&label, move || {
+                close_mention(&wb.agents, reference, typed);
+                wb.agents.pick_mention(&wb, item.clone(), sign);
+                if let Some(api) = reference.api::<RichEditorApi>() {
+                    api.focus();
+                }
+            })
+            .test_id("agent-mention-item")
+            .style_when(move || picked, |s| s.bg(palette().ink(look::ROW_HOVER)));
+            if let Some(tip) = tip {
+                button = button.tooltip(look::tip(&tip));
+            }
+            body = body.child(button);
+        }
+    }
+    if index == 0 {
+        body = body.child(small(if sign == '#' {
+            "Add a notebook with @, then choose its cells here."
+        } else {
+            "No matches."
+        }));
+    }
+    if sign == '@' {
+        for (title, sign) in [("Notebook cells…", '#'), ("Commands and skills…", '/')] {
+            let wb = wb.clone();
+            body = body.child(menu_row(title, move || {
+                close_mention(&wb.agents, reference, typed);
+                wb.agents.mention(&wb, sign, String::new(), false);
+            }));
+        }
+    }
+    scroll().max_h(px(280.0)).child(body).into_element()
+}
+
+fn toggle(a: &Agents, menu: Menu) -> impl Fn() + 'static {
+    let shown = a.menu;
+    move || shown.set((shown.get_untracked() != Some(menu.clone())).then(|| menu.clone()))
+}
+
+pub(super) fn small(label: impl Into<String>) -> Text {
+    widgets::small(label, palette().muted)
+}
+fn heading(label: &str) -> Text {
+    widgets::small(label, palette().text).style_with(|s| s.font_weight(FontWeight::SEMIBOLD))
+}
+fn popup() -> View {
+    view()
+        .p(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(palette().line)
+        .bg(palette().bg)
+}
+fn row() -> View {
+    view().flex_row().items_center().gap(px(look::GAP_4))
+}
+fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
+    row()
+        .w_full()
+        .min_h(px(look::control_row()))
+        .px(px(look::GAP_6))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(label.to_owned())
+        .on_press(press)
+        .child(
+            widgets::line(label)
+                .text_size(px(look::small()))
+                .text_color(palette().text),
+        )
+}
+fn button(label: &str, press: impl Fn() + 'static) -> View {
+    widgets::button(label, None, Kind::Plain, Size::Row).on_press(press)
+}
+fn icon_button(symbol: &str, label: &str, id: &str, press: impl Fn() + 'static) -> View {
+    look::icon_button(symbol, false, || false)
+        .label(label.to_owned())
+        .test_id(id)
+        .tooltip(look::tip(label))
+        .on_press(press)
+}
+fn pill(label: &str, id: &str, press: impl Fn() + 'static) -> View {
+    look::capsule(look::control_row())
+        .px(px(look::GAP_6))
+        .child(small(label))
+        .test_id(id)
+        .label(label.to_owned())
+        .role(AccessibilityRole::Button)
+        .cursor_pointer()
+        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+        .on_press(press)
+}
+fn chip(label: &str) -> View {
+    look::capsule(look::tab_track())
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .child(small(label))
+}

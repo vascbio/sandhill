@@ -4,6 +4,7 @@
 //! does, so kernels, saved outputs and projects are the same in both.
 //!
 
+pub mod agents;
 pub mod cells;
 pub mod checks;
 pub mod daemon;

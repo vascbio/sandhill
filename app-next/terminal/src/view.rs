@@ -73,6 +73,17 @@ impl TerminalBuffer {
         )?))))
     }
 
+    /// The visible grid, including when no terminal view is mounted.
+    pub fn screen_text(&self) -> String {
+        let emulator = self.0.borrow();
+        let end = emulator.line_count();
+        let start = end.saturating_sub(emulator.screen_height());
+        (start..end)
+            .map(|row| emulator.line(row).text())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     pub fn feed(&self, bytes: &[u8]) -> Vec<TerminalEmulatorEvent> {
         let mut emulator = self.0.borrow_mut();
         emulator.feed(bytes);
@@ -117,13 +128,7 @@ impl GhosttyTerminalApi {
 
     /// The visible grid as plain text.
     pub fn screen_text(&self) -> String {
-        let emulator = self.emulator.borrow();
-        let end = emulator.line_count();
-        let start = end.saturating_sub(emulator.screen_height());
-        (start..end)
-            .map(|row| emulator.line(row).text())
-            .collect::<Vec<_>>()
-            .join("\n")
+        TerminalBuffer(self.emulator.clone()).screen_text()
     }
 
     /// The part of the grid currently in view, including when scrolled.

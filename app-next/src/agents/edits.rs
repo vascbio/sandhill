@@ -1,0 +1,447 @@
+//! The existing daemon tools use this window for edits to its open document.
+
+use nsh_base::text_view::{Inline, Table};
+use nsh_core::{
+    element::desktop::{MenuItem, popup_menu},
+    prelude::*,
+};
+use sandhill_proto::{AppRequest, Call, Focus, RunStarted, Variables};
+use serde_json::{Value, json};
+
+use super::composer;
+use crate::{
+    layout::{ConsoleTab, TopTab},
+    notebook::{CellKind, Format},
+    welcome::widgets::{self, Kind, Size},
+    workbench::Workbench,
+};
+
+pub fn watch_focus(wb: &Workbench) {
+    let wb = wb.clone();
+    effect(move || {
+        let project = wb.project.get();
+        let rel = wb.open_file.get();
+        let cell = wb.focused_cell.get();
+        if let Some(project) = project.filter(|p| p.trusted) {
+            let focus = focus_now(&wb, rel, cell);
+            if wb.agents.focus_report.get_untracked().as_ref() != Some(&focus) {
+                wb.agents.focus_report.set(Some(focus.clone()));
+                if let Some(daemon) = wb.daemon() {
+                    let _done = daemon.call_in_order::<Value>(Call::SetFocus {
+                        project: project.path,
+                        focus,
+                    });
+                }
+            }
+        }
+    });
+}
+
+fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus {
+    let file = rel.and_then(|path| {
+        if path.starts_with('/') {
+            Some(path)
+        } else {
+            wb.join(&path)
+        }
+    });
+    let editor = wb.find.focused_editor();
+    let line = editor
+        .as_ref()
+        .and_then(|a| a.selections().first().map(|s| s.head.line + 1));
+    let selection = editor.map(|a| a.selected_text()).filter(|s| !s.is_empty());
+    Focus {
+        open: file.iter().cloned().collect(),
+        file,
+        cell,
+        line,
+        selection,
+        ..Focus::default()
+    }
+}
+
+pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
+    if wb.project_path().as_deref() != Some(&request.project)
+        || !matches!(
+            request.method.as_str(),
+            "add_cell" | "edit_cell" | "delete_cell"
+        )
+    {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else { return };
+    let result = make_edit(wb, &request.method, &request.params);
+    let id = request.id;
+    match result {
+        Ok((cell_id, language)) => {
+            let wb = wb.clone();
+            let run = request.params["run"] == true;
+            let file = request.params["file"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            wb.clone().save_then(move |saved| {
+                let (result, error) = if saved {
+                    (
+                        Some(json!({"cell_id": cell_id, "language": language})),
+                        None,
+                    )
+                } else {
+                    (None, Some("Sandhill could not save the edit".into()))
+                };
+                daemon.fire(Call::Answer { id, result, error });
+                if saved
+                    && run
+                    && wb
+                        .notebook
+                        .with_untracked(|nb| nb.as_ref().is_some_and(|nb| nb.path == file))
+                {
+                    wb.run_cell(cell_id);
+                }
+            });
+        }
+        Err(err) => daemon.fire(Call::Answer {
+            id,
+            result: None,
+            error: Some(format!("{err:#}")),
+        }),
+    }
+}
+
+fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(String, String)> {
+    use anyhow::{Context as _, ensure};
+    ensure!(wb.trusted(), "Trust this folder before editing it");
+    ensure!(
+        !wb.saving.get_untracked(),
+        "Wait for the open file to finish saving"
+    );
+    let file = params["file"].as_str().context("No file was given")?;
+    let mut nb = wb
+        .notebook
+        .get_untracked()
+        .filter(|nb| nb.path == file)
+        .context("This file is no longer open")?;
+    if let Some(cells) = nb.source_notebook() {
+        // The source editor can hold edits that are not in the parsed chunks.
+        let source = nb.cells.first().and_then(|cell| wb.source_text(&cell.id));
+        if let Some(source) = source {
+            nb = crate::notebook::parse_as(file, &source, cells.format)?;
+        } else {
+            nb = cells.clone();
+        }
+    }
+    let code = params["code"].as_str().unwrap_or_default();
+    let by_id = |nb: &crate::notebook::Notebook, id: &str| nb.cells.iter().position(|c| c.id == id);
+    let language = |nb: &crate::notebook::Notebook, i: usize| {
+        nb.cell_language(i)
+            .or(nb.language.as_deref())
+            .unwrap_or("python")
+            .to_owned()
+    };
+    if matches!(nb.format, Format::Script) {
+        ensure!(
+            method == "add_cell" && nb.language.is_some(),
+            "This document has no editable code cells"
+        );
+        let cell = nb.cells.first().context("This script has no editor")?;
+        let mut text = wb
+            .source_text(&cell.id)
+            .unwrap_or_else(|| cell.source.clone());
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(code.trim_end());
+        text.push('\n');
+        if let Some((api, _)) = wb.find.editor(0) {
+            api.set_value(text.clone());
+        }
+        wb.edited(&cell.id, &text);
+        return Ok((cell.id.clone(), language(&nb, 0)));
+    }
+    let (id, lang) = match method {
+        "add_cell" => {
+            ensure!(
+                nb.can_add_cells(),
+                "This document has no editable code cells"
+            );
+            let at = params["after"]
+                .as_str()
+                .and_then(|id| by_id(&nb, id))
+                .map_or(nb.cells.len(), |i| i + 1);
+            let lang = sandhill_daemon::cells::normalize_language(
+                params["language"]
+                    .as_str()
+                    .unwrap_or(&language(&nb, at.saturating_sub(1))),
+            );
+            let index = if nb.format == Format::Quarto {
+                let sources = nb
+                    .cells
+                    .iter()
+                    .map(|cell| {
+                        wb.source_text(&cell.id)
+                            .unwrap_or_else(|| cell.source.clone())
+                    })
+                    .collect::<Vec<_>>();
+                nb.insert_quarto_cell(at, CellKind::Code, Some(&lang), &sources)?
+                    .0
+            } else {
+                nb.insert_cell(at, CellKind::Code);
+                at
+            };
+            nb.cells[index].source = code.into();
+            (nb.cells[index].id.clone(), lang)
+        }
+        "edit_cell" => {
+            let id = params["cell_id"].as_str().context("No cell was given")?;
+            let at = by_id(&nb, id).context("This document has no cell with that name")?;
+            ensure!(nb.cells[at].kind == CellKind::Code, "This is a text cell");
+            let lang = language(&nb, at);
+            nb.cells[at].source = code.into();
+            (id.into(), lang)
+        }
+        "delete_cell" => {
+            ensure!(
+                nb.can_delete_cells(),
+                "This document does not support deleting cells"
+            );
+            let id = params["cell_id"].as_str().context("No cell was given")?;
+            let at = by_id(&nb, id).context("This document has no cell with that name")?;
+            let lang = language(&nb, at);
+            nb.remove_cell(at);
+            (id.into(), lang)
+        }
+        _ => anyhow::bail!("Unknown editor action"),
+    };
+    // Preserve unsaved edits in all sibling cells when remounting editors.
+    for cell in nb.cells.iter_mut().filter(|cell| cell.id != id) {
+        if let Some(text) = wb.source_text(&cell.id) {
+            cell.source = text;
+        }
+    }
+    wb.edited(&id, code);
+    wb.notebook.set(Some(nb));
+    wb.dirty.set(true);
+    Ok((id, lang))
+}
+
+pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {
+    let insert = wb.clone();
+    let add = wb.clone();
+    let run = wb.clone();
+    let new = wb.clone();
+    let selected = code.clone();
+    let append = code.clone();
+    let to_run = code.clone();
+    let language = language.map(sandhill_daemon::cells::normalize_language);
+    let new_lang = language.clone();
+    drop(popup_menu(vec![
+        MenuItem::new("Insert at Cursor").on_select(move || {
+            let at = insert.focused_cell.get_untracked().and_then(|id| {
+                insert.notebook.with_untracked(|nb| nb.as_ref()?.cells.iter().position(|c| c.id == id))
+            }).unwrap_or(0);
+            if let Some((api, _)) = insert.find.editor(at) {
+                api.insert(selected.clone());
+            } else {
+                insert.notice.set(Some("Open a code document to insert this code.".into()));
+            }
+        }),
+        MenuItem::new("Add Cell Below").on_select(move || {
+            let Some(file) = add.notebook.with_untracked(|nb| nb.as_ref().map(|n| n.path.clone())) else { return };
+            if let Err(err) = make_edit(&add, "add_cell", &json!({"file":file,"after":add.focused_cell.get_untracked(),"code":append,"language":language})) {
+                add.notice.set(Some(format!("{err:#}")));
+            }
+        }),
+        MenuItem::new("Run in Console").on_select(move || {
+            run.bottom.choose(&run, ConsoleTab::Console);
+            run.bottom.console.submit(&run, to_run.clone());
+        }),
+        MenuItem::new("New File").on_select(move || new_file(&new, &code, new_lang.as_deref())),
+    ]));
+}
+
+fn new_file(wb: &Workbench, code: &str, lang: Option<&str>) {
+    if !wb.trusted() {
+        return;
+    }
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let ext = match lang {
+        Some("r") => "R",
+        Some("python") => "py",
+        _ => "txt",
+    };
+    let code = code.to_owned();
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        for i in 0..1000 {
+            let rel = if i == 0 {
+                format!("untitled.{ext}")
+            } else {
+                format!("untitled-{i}.{ext}")
+            };
+            let path = format!("{}/{rel}", project.trim_end_matches('/'));
+            let result = daemon
+                .call_in_project::<Value>(
+                    Some(project.clone()),
+                    Call::WriteFile {
+                        path,
+                        text: code.clone(),
+                        expected_mtime_ms: None,
+                        base64: false,
+                        create: true,
+                    },
+                )
+                .await;
+            match result {
+                Ok(_) => {
+                    if wb.project_path().as_deref() == Some(&project) {
+                        wb.read_folder(String::new());
+                        wb.open_file(rel);
+                    }
+                    return;
+                }
+                Err(err) if format!("{err:#}").contains("already exists") => {}
+                Err(err) => {
+                    wb.notice
+                        .set(Some(format!("Could not create a file: {err:#}")));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
+    let row = |cells: &[nsh_base::text_view::TableCell]| {
+        cells
+            .iter()
+            .map(|cell| {
+                cell.content
+                    .iter()
+                    .map(Inline::plain_text)
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut cells = vec![row(&table.head)];
+    cells.extend(table.rows.iter().map(|r| row(r)));
+    let csv = cells
+        .iter()
+        .map(|r| {
+            r.iter()
+                .map(|cell| format!("\"{}\"", cell.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let tsv = cells
+        .iter()
+        .map(|row| row.join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let save = csv.clone();
+    let explore = wb.clone();
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(crate::look::GAP_4))
+        .child(
+            widgets::button("Copy", None, Kind::Plain, Size::Row)
+                .on_press(move || set_clipboard(tsv.clone())),
+        )
+        .child(
+            widgets::button("Save as CSV…", None, Kind::Plain, Size::Row).on_press(move || {
+                let result = pick_save_path(
+                    nsh_core::file_dialog::SaveDialog::new().file_name("ai-table.csv"),
+                );
+                let csv = save.clone();
+                spawn(async move {
+                    if let Ok(Some(path)) = result.await
+                        && let Err(err) = std::fs::write(path, csv)
+                    {
+                        tracing::warn!("{err}");
+                    }
+                });
+            }),
+        )
+        .child(
+            widgets::button("Open in Data Explorer", None, Kind::Plain, Size::Row)
+                .on_press(move || explore_table(&explore, &csv)),
+        )
+}
+
+fn explore_table(wb: &Workbench, csv: &str) {
+    let (Some(daemon), Some((session, language))) = (wb.daemon(), wb.bottom.console.kernel())
+    else {
+        wb.notice.set(Some(
+            "Choose an R or Python kernel in the Console first.".into(),
+        ));
+        return;
+    };
+    let csv = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, csv);
+    let name = format!("ai_table_{}", chrono::Utc::now().timestamp_micros());
+    let code = if language.eq_ignore_ascii_case("r") {
+        format!(
+            "{name} <- utils::read.csv(text = rawToChar(base64enc::base64decode(\"{csv}\")), check.names = FALSE)"
+        )
+    } else {
+        format!(
+            "import pandas as pd, io, base64\n{name} = pd.read_csv(io.BytesIO(base64.b64decode(\"{csv}\")))"
+        )
+    };
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        let run = daemon
+            .call::<RunStarted>(Call::Execute {
+                session: session.clone(),
+                code,
+                cell: None,
+                quiet: false,
+                by: Some("Sandhill".into()),
+            })
+            .await;
+        let run = match run {
+            Ok(run) => run,
+            Err(err) => {
+                wb.notice
+                    .set(Some(format!("Could not open the table: {err:#}")));
+                return;
+            }
+        };
+        tracing::debug!(run = %run.run, "collecting the imported table");
+        for _ in 0..100 {
+            let vars = daemon
+                .call::<Variables>(Call::ListVariables {
+                    session: session.clone(),
+                    path: Vec::new(),
+                })
+                .await;
+            if vars.is_ok_and(|vars| vars.variables.iter().any(|var| var.name == name)) {
+                wb.layout.top_tab.set(TopTab::Variables);
+                wb.side.data.open(&wb, session, vec![name]);
+                return;
+            }
+            timer(std::time::Duration::from_millis(100)).await;
+        }
+        wb.notice
+            .set(Some("The Console did not create the table.".into()));
+    });
+}
+
+pub fn ask_cell(wb: &Workbench, id: &str) {
+    let Some(rel) = wb.open_file.get_untracked().filter(|r| !r.starts_with('/')) else {
+        return;
+    };
+    let Some(file) = wb.join(&rel) else { return };
+    let Some(cells) = super::mentions::open_cells(wb, &file) else {
+        return;
+    };
+    let items = composer::cell_mentions(&rel, crate::welcome::base_name(&rel), &cells);
+    if let Some(item) = items.into_iter().find(|item| item.item["cell"] == id) {
+        wb.layout.show_agents.set(true);
+        wb.agents.add_ref(item.item);
+    }
+}

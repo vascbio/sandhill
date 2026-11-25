@@ -133,8 +133,8 @@ pub(crate) fn checks(
 }
 
 /// The AI pane.
-pub fn agents_body(_wb: &Workbench) -> AnyElement {
-    empty_note("The AI pane comes in phase 4.", false)
+pub fn agents_body(wb: &Workbench) -> AnyElement {
+    crate::agents::pane(wb)
 }
 
 /// A faint line in the middle of an unbuilt pane.

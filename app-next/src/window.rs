@@ -538,7 +538,7 @@ fn columns(wb: &Workbench) -> View {
                 .child(side_frame(
                     wb,
                     Panel::Agents,
-                    vec![("Claude", "tab-claude", Tab::Agents)],
+                    vec![("AI", "tab-claude", Tab::Agents)],
                     signal(Tab::Agents),
                 )),
         )

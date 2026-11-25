@@ -565,6 +565,58 @@ pub(crate) fn save_side_preference(key: &str, value: Value) {
     }
 }
 
+pub(crate) fn agents_off() -> BTreeSet<String> {
+    serde_json::from_value(read()["agentsOff"].clone())
+        .unwrap_or_else(|_| BTreeSet::from(["antigravity".into()]))
+}
+
+pub(crate) fn set_agent_off(kind: &str, off: bool) -> Result<(), String> {
+    let mut kinds = agents_off();
+    if off {
+        kinds.insert(kind.to_owned());
+    } else {
+        kinds.remove(kind);
+    }
+    write_setting("agentsOff", json!(kinds))
+}
+
+pub(crate) fn agent_account(host: &str, kind: &str) -> Option<String> {
+    read()["agentAccounts"][host][kind]
+        .as_str()
+        .map(str::to_owned)
+}
+
+pub(crate) fn set_agent_account(
+    host: &str,
+    kind: &str,
+    account: Option<&str>,
+) -> Result<(), String> {
+    let read = read();
+    let mut devices = read["agentAccounts"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    let saved = devices.entry(host.to_owned()).or_insert_with(|| json!({}));
+    if !saved.is_object() {
+        *saved = json!({});
+    }
+    if let Some(account) = account {
+        saved[kind] = json!(account);
+    } else if let Some(saved) = saved.as_object_mut() {
+        saved.remove(kind);
+    }
+    write_setting("agentAccounts", json!(devices))
+}
+
+pub(crate) fn agent_favourites() -> Vec<String> {
+    serde_json::from_value(read()["favouriteModels"].clone())
+        .unwrap_or_else(|_| vec!["claude:claude-opus-5-5".into()])
+}
+
+pub(crate) fn set_agent_favourites(favourites: &[String]) {
+    write("favouriteModels", json!(favourites));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

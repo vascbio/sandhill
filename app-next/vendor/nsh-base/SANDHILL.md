@@ -23,3 +23,7 @@ release's, unchanged, except the two below.
 
 The change is to be offered to nsh. Return to the crates.io release, and
 remove the patch, once nsh offers the same.
+
+- RichEditor accepts a Rust shortcut handler through its parent context.
+  Sandhill's conversation composer uses it to send on Enter, navigate
+  mentions and recall prompts before the editor changes the document.
