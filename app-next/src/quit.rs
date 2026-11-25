@@ -320,6 +320,8 @@ fn card_view(s: &State) -> View {
     let p = palette();
     on_key("escape", |_| answer(Answer::Cancel));
     on_key("enter", |_| answer(Answer::Keep));
+    // Space answers Keep too (`key_answer`), as in today's app.
+    on_key("space", |_| answer(Answer::Keep));
     let phase = s.phase;
     let (targets, error, details, show_details) = (s.targets, s.error, s.details, s.show_details);
     let wide = |label: &str, kind: welcome::widgets::Kind, on: bool, act: Answer| {
