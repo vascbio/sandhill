@@ -976,6 +976,10 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                 .project
                 .with_untracked(|p| p.as_ref().map(|p| (p.name.clone(), p.path.clone())))
                 .unwrap_or_default();
+            // The device's one name and the project's chosen icon, as
+            // today's card has (`host_label`, Juanjose, 2026-11-15).
+            let device = crate::welcome::host_label(&wb.host);
+            let project_icon = crate::welcome::project_icon(&wb.host, &path);
             on_key("escape", move |_| {
                 if !saving.get_untracked() {
                     asking.set(false)
@@ -1011,7 +1015,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                                 .flex_row()
                                 .items_center()
                                 .gap(px(look::GAP_12))
-                                .child(picture("folders/project", look::ICON_LARGE))
+                                .child(picture(&project_icon, look::ICON_LARGE))
                                 .child(
                                     view()
                                         .flex_1()
@@ -1023,7 +1027,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                                                 .font_weight(FontWeight::SEMIBOLD),
                                         )
                                         .child(
-                                            text(format!("This Mac · in {}", place(&path)))
+                                            text(format!("{device} · in {}", place(&path)))
                                                 .text_size(px(look::small()))
                                                 .text_color(p.muted),
                                         ),
