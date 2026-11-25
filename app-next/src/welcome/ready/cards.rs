@@ -1082,7 +1082,8 @@ impl Welcome {
             let use_r = matches!(
                 pkg.explore.map(|pkg| &pkg.source),
                 Some(QuickPackageSource::Github { .. })
-            ) || needs_r_for_gsva && pkg.name == "GSVA";
+            ) || needs_r_for_gsva && pkg.name == "GSVA"
+                || conda && sandhill_proto::NOT_ON_CONDA.contains(&pkg.name);
             let list = if use_r { &mut with_r } else { &mut regular };
             list.push(pkg.install_name.to_owned());
         }

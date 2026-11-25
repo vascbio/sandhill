@@ -781,6 +781,13 @@ fn conda_r_package(
     {
         bail!("Conda doesn't have GSVA for this Mac. Use R's own installer instead.");
     }
+    if action == PackageAction::Install
+        && sandhill_proto::NOT_ON_CONDA
+            .iter()
+            .any(|n| name.eq_ignore_ascii_case(n))
+    {
+        bail!("Conda doesn't have {name}. Use R's own installer instead.");
+    }
     let lower = name.to_ascii_lowercase();
     let r = format!("r-{lower}");
     let bioc = format!("bioconductor-{lower}");
@@ -1556,6 +1563,24 @@ mod tests {
                 &Sources::default()
             )
             .ends_with(&quote([path]))
+        );
+    }
+
+    #[test]
+    fn packages_conda_lacks_go_to_r_s_own_installer() {
+        // enrichit is on CRAN only: planning it for conda used to stop the
+        // single-cell kit's install at "r-enrichit does not exist".
+        let refused = conda_r_package(
+            Path::new("/mamba"),
+            "enrichit",
+            Install,
+            &Default::default(),
+            &Sources::default(),
+        )
+        .unwrap_err();
+        assert!(
+            refused.to_string().contains("R's own installer"),
+            "{refused}"
         );
     }
 

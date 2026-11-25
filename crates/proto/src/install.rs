@@ -259,6 +259,11 @@ pub struct RuntimePlan {
     pub refused_fix: Option<FailureFix>,
 }
 
+/// CRAN packages Sandhill installs that conda-forge has no build of
+/// (checked 2026-11-25): R's own installer puts them in, even in a conda
+/// environment.
+pub const NOT_ON_CONDA: &[&str] = &["enrichit"];
+
 /// The folder Sandhill's own R and Python go in, under the home folder,
 /// unless the user picks another.
 pub const OWN_FOLDER: &str = ".sandhill/environment";
