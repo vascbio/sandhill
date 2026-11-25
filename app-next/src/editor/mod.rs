@@ -8,6 +8,7 @@ pub mod colour;
 pub mod diff;
 pub mod doc_text;
 pub mod find;
+pub mod keys;
 pub mod language;
 pub mod outline;
 pub mod popups;
@@ -171,6 +172,16 @@ fn style(look: Look) -> StyleRefinement {
     s
 }
 
+/// Today's folds of `text` as nsh's editor takes them: the start line stays,
+/// the lines after it up to the one before where the fold stops hide.
+fn folds_of(text: &str, language: &str) -> Vec<nsh_base::EditorFoldRange> {
+    outline::fold_ranges(text, language)
+        .into_iter()
+        .filter(|(start, end)| end.saturating_sub(1) > *start)
+        .map(|(start, end)| nsh_base::EditorFoldRange::new(start as u32, (end - 1) as u32))
+        .collect()
+}
+
 /// A code editor as [`code_editor`] makes it.
 pub struct CodeEditor {
     pub element: nsh_base::EditorElement,
@@ -187,6 +198,14 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
     let colouring = Colouring::new(language, text);
     let decorations = colouring.decorations;
     let edits = colouring.clone();
+    // Today's fold rules for R, Python and Markdown; others fold by indent.
+    let fold_language = match language.to_ascii_lowercase().as_str() {
+        "r" => Some("r"),
+        "python" | "py" => Some("python"),
+        "markdown" | "md" => Some("markdown"),
+        _ => None,
+    };
+    let folds = signal(fold_language.map(|l| folds_of(text, l)));
     let api = component_ref::<nsh_base::Editor>();
     let element = nsh_base::editor()
         .component_ref(&api)
@@ -197,8 +216,14 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         .font_family(Some(SharedString::from(look::MONO_FONT)))
         .font_size(px(look::code()))
         .line_height(px(look::line_height(look::code())))
+        .fold_ranges(move || folds.get())
         .on_change(move |text: &SharedString| {
             edits.edited(text);
+            if let Some(l) = fold_language
+                && text.len() <= SYNC_BYTES
+            {
+                folds.set(Some(folds_of(text, l)));
+            }
             changed(text);
         });
     CodeEditor {

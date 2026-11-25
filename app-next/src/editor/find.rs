@@ -111,6 +111,9 @@ pub struct Find {
     /// The editor that last took the keyboard (its order).
     focused: Rc<std::cell::Cell<Option<usize>>>,
     has_focus: Rc<std::cell::Cell<bool>>,
+    /// Counts editors taking and giving up the keyboard (after they bind
+    /// their own keys), so the editor keys follow.
+    pub focus_ticks: Signal<u64>,
     query_input: ElementRef,
 }
 
@@ -135,6 +138,7 @@ impl Find {
             targets: Rc::default(),
             focused: Rc::default(),
             has_focus: Rc::default(),
+            focus_ticks: signal(0),
             query_input: element_ref(),
         }
     }
@@ -186,13 +190,28 @@ impl Find {
     pub fn focused(&self, order: usize) {
         self.focused.set(Some(order));
         self.has_focus.set(true);
+        self.tick();
+    }
+
+    fn tick(&self) {
+        let ticks = self.focus_ticks;
+        spawn(async move {
+            timer(std::time::Duration::ZERO).await;
+            ticks.update(|n| *n += 1);
+        });
     }
 
     /// The `order`th editor gave the keyboard up.
     pub fn blurred(&self, order: usize) {
         if self.focused.get() == Some(order) {
             self.has_focus.set(false);
+            self.tick();
         }
+    }
+
+    /// The place of the editor that has the keyboard now, if one does.
+    pub fn focused_order(&self) -> Option<usize> {
+        self.has_focus.get().then(|| self.focused.get()).flatten()
     }
 
     /// The editor that has the keyboard now, if one does.

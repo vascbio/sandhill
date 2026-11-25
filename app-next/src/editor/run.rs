@@ -56,9 +56,12 @@ pub fn run_statement(wb: &Workbench, api: &EditorApi, language: &str) {
 pub fn bind_keys(wb: &Workbench, language: String) {
     use nsh_core::prelude::*;
     let wb = wb.clone();
-    let focuses = wb.focuses;
+    let ticks = wb.find.focus_ticks;
     effect(move || {
-        focuses.get();
+        ticks.get();
+        if wb.find.focused_order().is_none() {
+            return;
+        }
         for key in ["mod+enter", "shift+enter"] {
             let (wb, language) = (wb.clone(), language.clone());
             let options = KeyOptions {

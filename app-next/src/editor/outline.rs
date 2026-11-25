@@ -142,6 +142,65 @@ pub fn entries(text: &str, language: &str) -> Vec<Entry> {
     result
 }
 
+/// Where today's editor folds: headings and sections to the next of the
+/// same or a higher level, R's `{…}` over more than two lines, Python's
+/// indented blocks. (start, end): the end is the line where the fold stops.
+pub fn fold_ranges(text: &str, language: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut ranges = Vec::new();
+    let headings: Vec<_> = entries(text, language)
+        .into_iter()
+        .filter(|entry| {
+            (language == "markdown" && lines[entry.line].trim_start().starts_with('#'))
+                || (language != "markdown" && section(lines[entry.line]).is_some())
+        })
+        .collect();
+    for (ix, entry) in headings.iter().enumerate() {
+        let end = headings[ix + 1..]
+            .iter()
+            .find(|next| next.level <= entry.level)
+            .map_or(lines.len(), |next| next.line);
+        if end > entry.line + 1 {
+            ranges.push((entry.line, end));
+        }
+    }
+    if language == "r" {
+        let mut parser = tree_sitter::Parser::new();
+        if parser.set_language(&tree_sitter_r::LANGUAGE.into()).is_ok()
+            && let Some(tree) = parser.parse(text, None)
+        {
+            fn visit(node: tree_sitter::Node<'_>, ranges: &mut Vec<(usize, usize)>) {
+                let mut cursor = node.walk();
+                let mut start = None;
+                for child in node.children(&mut cursor) {
+                    if child.kind() == "{" {
+                        start = Some(child.start_position().row);
+                    }
+                    if child.kind() == "}"
+                        && let Some(from) = start
+                    {
+                        let to = child.start_position().row;
+                        if to > from + 1 {
+                            ranges.push((from, to));
+                        }
+                    }
+                    if child.is_named() {
+                        visit(child, ranges);
+                    }
+                }
+            }
+            visit(tree.root_node(), &mut ranges);
+        }
+    } else if language == "python" {
+        // Reuse the statement scanner, which excludes comments and tracks
+        // multiline strings, so example code in docstrings cannot create folds.
+        ranges.extend(super::statements::python_folds(text));
+    }
+    ranges.sort_by_key(|range| (range.0, std::cmp::Reverse(range.1)));
+    ranges.dedup_by_key(|range| range.0);
+    ranges
+}
+
 #[cfg(test)]
 mod tests {
     use super::entries;
@@ -484,4 +543,29 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
         },
     )
     .into_element()
+}
+
+#[cfg(test)]
+mod fold_tests {
+    use super::fold_ranges;
+
+    #[test]
+    fn r_sections_and_braces_fold() {
+        let text = "# Setup ----\nf <- function(x) {\n  print('}')\n  x\n}\n# Next ====\nx <- 1";
+        assert_eq!(fold_ranges(text, "r"), vec![(0, 5), (1, 4), (5, 7)]);
+    }
+
+    #[test]
+    fn python_nested_blocks_fold() {
+        let text = "def f():\n    if True:\n        print(':')\n        pass\n    return 1\n\nclass C:\n    pass\n    pass";
+        assert_eq!(fold_ranges(text, "python"), vec![(0, 5), (1, 4), (6, 9)]);
+        let docstring = "\"\"\"\ndef fake():\n    pass\n\"\"\"\nasync def real(\n    value,\n):\n    return value";
+        assert_eq!(fold_ranges(docstring, "python"), vec![(4, 8)]);
+    }
+
+    #[test]
+    fn headings_fold_until_the_next_peer_and_through_eof() {
+        let text = "# A\none\n## B\ntwo\n# C\nthree";
+        assert_eq!(fold_ranges(text, "markdown"), vec![(0, 4), (2, 4), (4, 6)]);
+    }
 }

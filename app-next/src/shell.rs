@@ -382,7 +382,7 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
     wb.side.bind(&wb);
     // The editor: Tab's completion, and the completion list's badges and
     // documentation panel for this project's editors.
-    crate::editor::language::completion::bind_tab(&wb);
+    crate::editor::keys::bind(&wb);
     provide_context(crate::editor::popups::completion_look(&wb));
     wb.connect(entry.folder.clone());
     crate::checks::start(&wb);

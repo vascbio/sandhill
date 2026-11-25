@@ -649,32 +649,6 @@ pub fn tab(lang: &Language, api: &EditorApi) {
     }
 }
 
-/// Binds Tab for the window's R and Python editors, again each time one
-/// takes the keyboard (after the editor binds its own Tab, so this one
-/// wins; the list's own Tab, bound while it shows, wins over this).
-pub fn bind_tab(wb: &crate::workbench::Workbench) {
-    let wb = wb.clone();
-    let focuses = wb.focuses;
-    effect(move || {
-        focuses.get();
-        let wb = wb.clone();
-        let options = KeyOptions {
-            when: nsh_core::keymap::When::Always,
-            ..Default::default()
-        };
-        on_key_with("tab", options, move |_| {
-            let Some(api) = wb.find.focused_editor() else {
-                return;
-            };
-            if super::open_is_code(&wb) {
-                tab(&wb.language, &api);
-            } else {
-                api.run(EditorCommand::Indent);
-            }
-        });
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

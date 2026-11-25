@@ -140,9 +140,29 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.press("id:outline-cpm").unwrap();
     app.wait_for_gone("id:outline-filter", long).unwrap();
 
+    // R's typing helpers in the script: ⌥- types `<- `, ⇧⌘M `|> `, and
+    // Return inside an open call lines up under its first argument.
+    // (The script is still open from the outline's check, the caret at the
+    // start of `cpm`'s line.)
+    app.wait_for_within("id:document", long).unwrap();
+    app.type_text("id:document", "y").unwrap();
+    app.press_key("alt+-").unwrap();
+    app.wait_for_within("text:y <- cpm <- function(x) {", long)
+        .unwrap();
+    app.type_text("id:document", "c(1,").unwrap();
+    app.press_key("enter").unwrap();
+    app.type_text("id:document", "2) ").unwrap();
+    app.press_key("shift+mod+m").unwrap();
+    app.wait_for_within("text:y <- c(1,", long).unwrap();
+    app.wait_for_within("text:       2) |> cpm <- function(x) {", long)
+        .unwrap();
+
     // Completion from Python's language server, when it answers here: Tab
     // after `os.pa` lists `path`, with its badge.
     app.press("text:cells.ipynb").unwrap();
+    // The script's edits aren't kept.
+    app.wait_for_within("text:Don't Save", long).unwrap();
+    app.press("text:Don't Save").unwrap();
     app.wait_for_within("id:cell-2", long).unwrap();
     // Typed text goes in at the cell's start: a line of its own, then the
     // caret back at its end.
