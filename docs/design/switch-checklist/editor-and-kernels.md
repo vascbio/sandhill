@@ -26,10 +26,12 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   selected", and a file ending in a new line counts one line too many.
   Needs the editor's selection hook and today's column helpers (about half
   a day).
-- ✅ **Opening never changes the pointer; a thin progress bar instead
-  (2026-11-11).** Fixed: a thin accent bar moves under the action row
-  while "Opening…" shows. Opening was too quick to picture, even for a
-  17 MB CSV.
+- ⏸ **Opening never changes the pointer; a thin progress bar instead
+  (2026-11-11).** The pointer never changes. Fixed in code: a thin accent
+  bar moves under the action row while "Opening…" shows; opening was too
+  quick to picture, even for a 17 MB CSV. Juanjose: open a large notebook
+  from a server project (or a large CSV as text): a thin blue bar moves
+  along the top of the editor until it shows.
 - ✅ **A Wrap toggle in the action row, remembered per file type on this
   Mac; Markdown and plain text wrap by default (2026-11-13).** Fixed (it was
   missing): scripts, text files and notebook code cells read the saved
@@ -149,22 +151,24 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   resizing by a corner jump at the end of the drag (nsh 0.7.0 reports only
   the drag's end there); the corners show no resize pointer; it isn't
   pulled back in when the window shrinks.
-- ⚠️ **The Plots pane's tab bar (seen while checking).** At the default
-  left column width the toolbar's "Fit" runs over the "Viewer" tab: the
-  tabs and the toolbar don't fit (picture `cell-selected-plots-fit`).
-  Needs a decision on what gives way (hide "Fit"'s word, or the tabs
-  scroll).
+- ✅ **The Plots pane's tab bar (seen while checking).** At the default
+  left column width the toolbar's "Fit" ran over the "Viewer" tab (picture
+  `cell-selected-plots-fit`). Fixed as today's app does it: crowded tabs
+  shrink and scroll sideways, the tools keep their size (picture
+  `plots-tabs-fixed`).
 
 ## Completion, documentation and Help
 
 - ⏸ **Completion timing (2026-11-13).** Fixed in code: the third letter
   opens the list at once, and the 3-second pause after two letters shows
-  it only if nothing was typed since (no empty list after `x <- `). The
-  list is drawn outside the window's own views, so it isn't in the app's
-  pictures, and the headless test's Python language server didn't answer
-  here. Juanjose: in an R script type `su`, wait: the list comes after about 3
-  seconds; type `sum` quickly: it comes at once; type `x <- ` and wait:
-  nothing appears.
+  it only if nothing was typed since (no empty list after `x <- `). It
+  couldn't be seen here: in the check aid the editor never asked for
+  completions at all (not even on Tab, whose request the app logs), and
+  the headless test's language server didn't answer, so whether the list
+  works in this setup is unknown. Juanjose: in an R or Python script type
+  `su` and wait: the list comes after about 3 seconds; type `sor`
+  quickly: it comes at once; type `x <- ` (or `x = `) and wait: nothing
+  appears.
 - ✅ **Accepted functions get `()` with the caret inside; Ark's snippets
   become plain text.** As today.
 - ⚠️ **The signature hint sits above the caret line, never under the title
@@ -184,9 +188,11 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   right and bottom edges, and not taller than 320 points.
 - ✅ **Every suggestion shows documentation, looked up once selected; no
   "Live kernel" label.**
-- ✅ **Documentation waits 3 seconds without typing; Tab shows it at once
+- ⏸ **Documentation waits 3 seconds without typing; Tab shows it at once
   (2026-11-15).** Fixed in code: every letter restarts the wait, also
-  when it only narrows the list. Same check as completion timing above.
+  when it only narrows the list. Juanjose, with the list open: keep typing
+  letters of the name: the documentation beside it appears only once you
+  stop for 3 seconds; Tab shows it at once.
 - ✅ **F1 opens Help from the file's own kernel (the Console moves), else
   the Console's.**
 - ⏸ **The hover box shows after 3 seconds on a name's own letters and
@@ -194,8 +200,10 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   stayed open over a space, a bracket or the next word. Juanjose: rest the
   pointer on a function's name in an R script for 3 seconds; the box
   opens; move onto the space after the name: it closes.
-- ✅ **Variables-pane names and names assigned in the document come first
-  (2026-11-16).** Fixed: the Variables pane's names were left out.
+- ⏸ **Variables-pane names and names assigned in the document come first
+  (2026-11-16).** Fixed in code: the Variables pane's names were left out.
+  Juanjose: run `my_counts <- 1:3` in the Console, then in a script type
+  `my` and press Tab: `my_counts` is at the top of the list.
 - ✅ **Python's hover shows its signature coloured as code (2026-11-16).**
 - ✅ **Files and folders only when Tab asks.**
 - ✅ **R's `...` never offered; `c(` shows no hint.**
@@ -246,6 +254,8 @@ All in `app-next/`, each its own commit on this branch:
 - A clicked cell keeps both frames strong (`src/cells.rs`,
   `src/workbench.rs`).
 - The thin bar while opening (`src/cells.rs`).
+- Crowded pane tabs scroll instead of running under the Plots tools
+  (`src/window.rs`, `src/panes/side/plots/ui.rs`).
 - Variables-pane names first (`src/editor/language/completion.rs`,
   `src/panes/side/variables.rs`).
 - `Int64` columns badge "int" (`src/panes/side/data/ui.rs`).

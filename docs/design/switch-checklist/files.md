@@ -74,8 +74,10 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   icons.** Fixed for servers: the question opened the server's path on this
   Mac; it now downloads a copy first and says so.
 - ✅ **Unknown files under 5 MB that look like text open as plain text;
-  text over 5 MB opens its first 5 MB read-only.** As today: an unknown
-  kind over 5 MB is offered to the default app.
+  text over 5 MB opens its first 5 MB read-only.** Known text kinds over
+  5 MB show their first 5 MB (the 17 MB CSV). As in today's app, an
+  unknown kind over 5 MB is offered to the default app: an 8 MB `.log`
+  (not in the icon catalog) went there.
 
 ## The Files pane's menu, compressing and extracting
 
@@ -90,10 +92,8 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ✅ **While one runs: its name, a progress bar, the percentage and Cancel
   (2026-11-15).** A card at the bottom right, as today. Picture
   `compressing`.
-- ⏸ **Cancel stops it and leaves nothing half made.** The check aid's
-  compressions finished too fast to cancel. Juanjose: compress a folder of a
-  few GB with Compress to .zip, press the card's × at once: no
-  `.zip` is left beside it.
+- ✅ **Cancel stops it and leaves nothing half made.** A 2 GB folder's
+  Compress to .zip, cancelled at 0%, left no `.zip` beside it.
 
 ## Rendered Markdown
 
@@ -124,13 +124,6 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ✅ **History stays with the daemon, keyed by project and path, with its
   limits; uninstall removes it only when asked.** The daemon's, unchanged
   by the new app.
-
-## Seen while checking
-
-- ⚠️ A document opened while another has unsaved changes asks "Save
-  changes to …?"; after Save from the menu the question stayed on screen
-  over the next document (seen once in File History's picture). Not yet
-  reproduced on purpose.
 
 ## Fixed while checking
 
