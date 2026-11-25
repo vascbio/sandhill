@@ -733,3 +733,28 @@ apps opened the same small project folder; the GPUI app was not rebuilt.
   file tree filled in. Memory is the app's own process: an nsh window's layers are drawn by the
   window server, which this leaves out. Today's app could not be made to
   open the large notebook without a click. Typing feel was not measured.
+
+## Phase 2: the code editor (2026-11-24)
+
+What the editor's port settled, where it differs from the plan above:
+
+- **Colouring is not `register_highlighter`.** nsh's highlighters give a
+  few fixed kinds of token, each in nsh's own palette, so Xcode's colours,
+  bold keywords and the italic variants (Python's import words, R's
+  `library`, argument names) can't be given that way. Sandhill's
+  tree-sitter colourer (`app-next/src/editor/colour.rs`) gives the editor
+  decorations instead: one per coloured piece of a line, with light and
+  dark classes. Brackets take colours by depth the same way.
+- **syntect is out.** nsh's `highlight` feature is off, so syntect and its
+  bundled syntaxes (two-face, with Sublime's licence and the WTFPL) leave
+  the app and its notices. Code blocks in rendered Markdown use the same
+  tree-sitter colours through nsh's `CodeHighlighter`.
+- **tree-sitter stays at 0.26** with app/'s grammar versions, as CLAUDE.md
+  says, until the switch.
+- **nsh-base is patched** (`app-next/vendor/nsh-base`, its `SANDHILL.md`):
+  nsh's completion list shows fixed kind words and plain-text
+  documentation, and says nothing of where the list is, so one hook lets
+  Sandhill draw the lettered badges and its own documentation panel
+  beside the list. To be offered to nsh.
+- **Hover** is Sandhill's own box (nsh only reports the word under the
+  pointer), as planned.
