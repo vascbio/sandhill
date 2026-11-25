@@ -320,10 +320,11 @@ async fn run(dir: &std::path::Path, line: &str) {
             log(
                 dir,
                 &format!(
-                    "file-tabs: {} · asking={:?} · session={:?}",
+                    "file-tabs: {} · asking={:?} · session={:?} · console={:?}",
                     tabs.join(" | "),
                     wb.asking_save.get_untracked(),
-                    wb.session.get_untracked()
+                    wb.session.get_untracked(),
+                    wb.bottom.console.kernel().map(|(id, _)| id)
                 ),
             );
         }

@@ -564,6 +564,12 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
     let open_file = wb.open_file;
     let rel = r.rel.clone();
     let is_open = computed(move || open_file.with(|f| f.as_deref() == Some(rel.as_str())));
+    // Open in a tab, shown or not (today's `tabs.contains`).
+    let (tabs, parked_dirty) = (wb.tabs, wb.parked_dirty);
+    let tab_rel = r.rel.clone();
+    let in_tab = computed(move || tabs.with(|t| t.contains(&tab_rel)));
+    let dirty_rel = r.rel.clone();
+    let parked_unsaved = computed(move || parked_dirty.with(|d| d.contains(&dirty_rel)));
     let openable = !crate::notebook::is_binary(&r.rel);
     let dirty = wb.dirty;
     let session = wb.session;
@@ -615,7 +621,7 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
                 )
                 // Unsaved changes: a small dot after the name.
                 .child(when(
-                    move || is_open.get() && dirty.get(),
+                    move || (is_open.get() && dirty.get()) || parked_unsaved.get(),
                     move || view().size(px(4.0)).rounded_full().bg(p.muted),
                 )),
         )
@@ -626,20 +632,27 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
                 .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
-        // Open: a hollow ring, or the kernel's dot (green once it runs).
+        // Open in a tab: a hollow ring, or the shown one's kernel dot
+        // (green once it runs).
         .child(when(
-            move || is_open.get(),
+            move || in_tab.get(),
             move || {
-                dynamic(move || match session.get() {
-                    Session::None => view()
-                        .size(px(7.0))
-                        .flex_none()
-                        .rounded_full()
-                        .border_1()
-                        .border_color(p.faint),
-                    Session::Starting => look::dot(p.busy).flex_none(),
-                    Session::Ready(_) => look::dot(p.ok).flex_none(),
-                    Session::Failed(_) => look::dot(p.err).flex_none(),
+                dynamic(move || {
+                    match if is_open.get() {
+                        session.get()
+                    } else {
+                        Session::None
+                    } {
+                        Session::None => view()
+                            .size(px(7.0))
+                            .flex_none()
+                            .rounded_full()
+                            .border_1()
+                            .border_color(p.faint),
+                        Session::Starting => look::dot(p.busy).flex_none(),
+                        Session::Ready(_) => look::dot(p.ok).flex_none(),
+                        Session::Failed(_) => look::dot(p.err).flex_none(),
+                    }
                 })
             },
         ))

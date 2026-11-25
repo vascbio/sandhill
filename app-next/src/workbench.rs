@@ -314,6 +314,8 @@ struct Inner {
     /// `NotebookHistoryEdits`): what each restore replaced.
     restore_undo: RefCell<Vec<Shape>>,
     restore_redo: RefCell<Vec<Shape>>,
+    /// What the close card's ticks stop, once the file has closed.
+    on_closed: RefCell<Option<Box<dyn FnOnce()>>>,
 }
 
 /// A notebook as it was around a restore: its cells (with their text), its
@@ -421,6 +423,7 @@ impl Workbench {
                 parked: RefCell::default(),
                 restore_undo: RefCell::default(),
                 restore_redo: RefCell::default(),
+                on_closed: RefCell::default(),
             }),
         }
     }
@@ -881,7 +884,12 @@ impl Workbench {
             self.markdown_rendered.set(parked.markdown_rendered);
             self.notebook.set(Some(nb.clone()));
         });
-        // Its kernel's events went on gathering while it was parked.
+        // Its kernel's events went on gathering while it was parked; the
+        // Console moves to it, as when a document is activated (today's
+        // `follow_console_session` when a tab shows).
+        if let Session::Ready(id) = session {
+            self.bottom.console.follow_document(self, id);
+        }
         self.fetch_pictures_for_notebook();
     }
 
@@ -971,15 +979,23 @@ impl Workbench {
     /// Saves every open document with unsaved changes, one tab after
     /// another (each shown to be saved); `done(true)` once all are written.
     pub fn save_all_then(&self, done: impl FnOnce(bool) + 'static) {
-        let Some(next) = self.unsaved_tabs().into_iter().next() else {
-            done(true);
+        self.save_each(HashSet::new(), Box::new(done));
+    }
+
+    /// [`Self::save_all_then`]'s steps: each file tried once, so a file
+    /// that stays unsaved ends it rather than going round again.
+    fn save_each(&self, mut tried: HashSet<String>, done: Box<dyn FnOnce(bool)>) {
+        let unsaved = self.unsaved_tabs();
+        let Some(next) = unsaved.iter().find(|r| !tried.contains(*r)).cloned() else {
+            done(unsaved.is_empty());
             return;
         };
+        tried.insert(next.clone());
         self.show_tab(next);
         let wb = self.clone();
         self.save_then(move |written| {
             if written {
-                wb.save_all_then(done);
+                wb.save_each(tried, done);
             } else {
                 done(false);
             }
@@ -1143,12 +1159,22 @@ impl Workbench {
             .collect()
     }
 
+    /// The close card's ticked stops, run once the file has closed (not
+    /// when the save fails or the card is cancelled).
+    pub(crate) fn after_close(&self, stop: impl FnOnce() + 'static) {
+        *self.inner.on_closed.borrow_mut() = Some(Box::new(stop));
+    }
+
     /// The shown document's tab closed (its kernel keeps running), and the
     /// tab beside it shown, as browsers do.
     pub(crate) fn close_shown(&self) {
         let Some(rel) = self.open_file.get_untracked() else {
             return;
         };
+        let stop = self.inner.on_closed.borrow_mut().take();
+        if let Some(stop) = stop {
+            stop();
+        }
         let mut next = None;
         self.tabs.update(|tabs| {
             if let Some(ix) = tabs.iter().position(|t| *t == rel) {
@@ -1261,7 +1287,10 @@ impl Workbench {
             return;
         };
         match answer {
-            SaveAnswer::Cancel => self.asking_save.set(None),
+            SaveAnswer::Cancel => {
+                self.inner.on_closed.borrow_mut().take();
+                self.asking_save.set(None)
+            }
             SaveAnswer::Discard => {
                 self.asking_save.set(None);
                 self.dirty.set(false);
@@ -1273,6 +1302,9 @@ impl Workbench {
                     wb.asking_save.set(None);
                     if saved {
                         wb.go_on(next);
+                    } else {
+                        // Not written: the file stays open, nothing stops.
+                        wb.inner.on_closed.borrow_mut().take();
                     }
                 });
             }

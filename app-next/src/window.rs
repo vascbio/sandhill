@@ -464,6 +464,12 @@ fn save_card(wb: &Workbench) -> AnyElement {
                     }
                 }
             };
+            // Run once the file has closed, not before (a failed save keeps
+            // it open, and nothing stops).
+            let stop = {
+                let wb = wb.clone();
+                move || wb.after_close(stop.clone())
+            };
             let (stop_save, stop_discard) = (stop.clone(), stop);
             let title = if closing {
                 format!("Close {name}?")
