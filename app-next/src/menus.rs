@@ -41,6 +41,7 @@ fn set_menus(wb: &Workbench) {
     let save = wb.clone();
     let history = wb.clone();
     let close = wb.clone();
+    let (guided, full) = (wb.clone(), wb.clone());
     let l = wb.layout;
     desktop::set_application_menu(vec![
         MenuItem::submenu(
@@ -140,6 +141,12 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Console")
                     .shortcut("mod+j")
                     .on_select(move || crate::window::toggle_console(l)),
+                // A guided project's two layouts (Juanjose, 2026-11-23), as
+                // today's View menu has them; an ordinary project ignores
+                // them.
+                MenuItem::separator(),
+                MenuItem::new("Guided Layout").on_select(move || guided.use_guided_layout(true)),
+                MenuItem::new("Full Layout").on_select(move || full.use_guided_layout(false)),
             ],
         ),
         MenuItem::submenu(
