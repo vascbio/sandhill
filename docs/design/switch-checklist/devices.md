@@ -6,7 +6,7 @@ Sandhill Next (`app-next/`) before the switch, and the plan's other
 2026-11-25 by Agent K1 against `main` with nsh 0.7.0, the second round on nsh 0.7.1. Marks and the ways of
 checking (live, code, test, daemon) are as in [window.md](window.md).
 
-**Count** (after the second round of fixes): 12 ✅, 4 ⚠️, 1 ❌, 4 ⏸ (and 2 more ⏸ checks with real keys at the end).
+**Count** (after the third round of fixes, 2026-11-25): 14 ✅, 3 ⚠️, 0 ❌, 4 ⏸ (and 2 more ⏸ checks with real keys at the end). For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d`.
 
 ## The daemon
 
@@ -40,16 +40,15 @@ checking (live, code, test, daemon) are as in [window.md](window.md).
 - ✅ **Disconnect and Reconnect keep processes; closing a project alone
   returns to Welcome.** live (closing the last project brought Welcome
   back), code (`welcome/devices.rs:110,344`).
-- ❌ **Closing a file whose kernel or AI conversations still run shows "Close
+- ✅ **Closing a file whose kernel or AI conversations still run shows "Close
   x?" with a box to shut the kernel down and one per conversation, all
-  unticked; unsaved edits fold in** (2026-11-15). code: there is no such card;
-  `close_file` asks only about unsaved edits (`workbench.rs:664`). Today's
-  app: `app/src/shell/close_file.rs:183-360`. Needs a port (about half a
-  day), and Sandhill Next holds one file per project (see `window.md`).
-- ⚠️ **Files with nothing running ask only about unsaved edits, as before.**
-  code, test (`headless.rs`): ✅ asks; the card reads "Save changes to x?"
-  with Cancel, Don't Save, Save in a row, where today's says "Running code
-  keeps running either way." with Save, Don't save, Cancel.
+  unticked; unsaved edits fold in** (2026-11-15). Sandhill Next had no such
+  card; K2 ported today's close card with several open files (`4c02bbfb`,
+  `b8957f06`, merged in `b2345184`), checked in K2's list and tests.
+- ✅ **Files with nothing running ask only about unsaved edits, as before.**
+  code, test (`headless.rs`): the same card in today's close-card style asks
+  only "Close x?" / "Save changes to x?" with Cancel, Don't Save and Save
+  and Close (K2's `4c02bbfb`).
 
 ## Device management
 

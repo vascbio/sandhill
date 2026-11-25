@@ -4,7 +4,7 @@ Every screen and action named in `docs/decisions/window.md`, ticked in
 Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
 "Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0; the second round of fixes on nsh 0.7.1.
 
-**Count** (after the second round of fixes): 85 ✅, 5 ⚠️, 1 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
+**Count** (after the third round of fixes, 2026-11-25): 90 ✅, 1 ⚠️, 0 ❌, 2 ⏸ (and 4 more ⏸ checks with real keys and clicks at the end), 3 ➖. For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d`.
 
 Marks: ✅ works as the decision says. ⚠️ works but differs (how is said).
 ❌ missing or broken. ⏸ only Juanjose can check (steps given). ➖ not for the
@@ -41,7 +41,7 @@ How each was checked:
   sorted into problem or notice as today's sorts it); test (`files.rs`: a
   problem and a notice, newest at the bottom, the notice goes by itself, ×
   dismisses the problem, the stack only as tall as its cards).
-- ⚠️ **The device menu starts with resource rings (CPU and memory first);
+- ✅ **The device menu starts with resource rings (CPU and memory first);
   selecting a ring opens its details; then the device and connection, its
   running kernels and the files using them, and the connection actions;
   usage measured only while open** (2026-11-23). Sandhill Next's menu had
@@ -52,14 +52,15 @@ How each was checked:
   ssh, sandhilld version, uptime, state); KERNELS with the files using
   them; Restart sandhilld (this Mac), Connect, or Reconnect and Disconnect
   (servers); Manage resources and storage…; the sandhilld log; usage polled
-  every 5 s only while the menu or details are open. test
-  (`device_menu.rs`: rings, header, kernels, details, log, Disconnect and
-  Connect, Restart sandhilld, all against its own test daemon); live
-  (pictures `k1-device-menu`, `k1-device-cpu`). Differs, as today's app
-  does: the rings come after the device rows, not first. Also: Disconnect
-  leaves the project showing (today's empties the window), and kernels
-  list only the open document and the Console as users, since a project
-  holds one document.
+  every 5 s only while the menu or details are open. The rings come first,
+  as decided (`6d320387`; today's app put them after the devices, and the
+  decision wins), and Disconnect empties the window as today's, Connect
+  bringing the project and its documents back (`a332d29c`, K2's
+  `2e83d624` for every open tab). test (`device_menu.rs`: the rings above
+  the devices, header, kernels, details, log, Disconnect emptying and
+  Connect restoring, Restart sandhilld, all against its own test daemon);
+  live (pictures `k1-device-menu`, `k1-device-cpu`, before the order
+  change).
 - ✅ **The AI pane and the right side pane show by default.** live.
 - ✅ **Each pane's tab bar ends with a maximize button; the pane fills the
   space below the title bar until clicked again or Escape** (2026-11-13).
@@ -87,16 +88,13 @@ How each was checked:
 
 ## Title bar
 
-- ❌ **One capsule per project; the active one shows the name, a divider and
+- ✅ **One capsule per project; the active one shows the name, a divider and
   the open file tabs; inactive ones the name and file icons; labels not
-  repeated in the editor pane** (2026-11-06). live and code: Sandhill Next
-  holds one open document per project (`workbench.open_file`), so the active
-  capsule shows one file tab and opening another file replaces it; inactive
-  capsules show one icon. Today's app keeps every opened file as a tab
-  (`app/src/workbench.rs:368`, `app/src/view/top_bar.rs:236-326`). One
-  capsule per project and no repeated labels: ✅. Several open files per
-  project is a bigger port (the editor's, shared with K2's list); more than
-  a few hours.
+  repeated in the editor pane** (2026-11-06). Sandhill Next held one open
+  document per project; K2 ported several open files with title-bar tabs
+  (`4c02bbfb`, merged into `main` in `b2345184`), checked in K2's list
+  (`editor-and-kernels.md`, `files.md`) and its headless tests, which pass
+  on the combined `main`.
 - ✅ **Order: the traffic lights, the device capsule, Restricted when shown,
   the project capsules; at the right the theme switch, Home, left panes,
   middle column, AI pane, search and menu, without an enclosing capsule**
@@ -213,10 +211,17 @@ How each was checked:
   below.
 - ✅ **Servers use Sandhill's own chooser** (2026-11-14). code
   (`welcome/folder_dialog.rs`, a port), check aid commands `chooser-*`.
-- ⚠️ **Variables' Import picks its file in the system's window on this Mac,
-  in Sandhill's chooser (file mode) on servers** (2026-11-18). code: this Mac
-  ✅; on servers the card takes a typed path, as Sandhill's chooser picks
-  folders only so far (`panes/import/mod.rs:401-445`).
+- ✅ **Variables' Import picks its file in the system's window on this Mac,
+  in Sandhill's chooser (file mode) on servers** (2026-11-18). On servers
+  the card took a typed path, as the chooser picked folders only. Since
+  `09df9361` the chooser has today's file mode (the files the import reads
+  can be picked, the rest faded; a 10x folder still allowed where the
+  import reads one; no New Folder) and Import and the import card's
+  Choose Another… use it on servers. The same mode serves Locate… for a
+  single file and R and Python's file choices on a server, as today's.
+  live: the chooser in file mode for `.md` against the test daemon (a `.R`
+  couldn't be picked, `notes.md` could, Open handed back its path; picture
+  `k1-chooser-file-mode`). Not checked on a real server (⏸ below).
 
 ## Settings
 
@@ -268,22 +273,25 @@ How each was checked:
   on the right when an agent is signed in, 1:2:1** (2026-11-23). test, code
   (`guide/layout.rs:71`).
 - ✅ **An explored table's Guide is a tab there too.** code.
-- ⚠️ **Your samples: a summary line, rows that scroll on their own after
+- ✅ **Your samples: a summary line, rows that scroll on their own after
   about 8, Open as Table in the Data Explorer and Variables (`samples`).**
-  code: summary and Open as Table ✅; the rows never scroll on their own
-  (the box is always taller than its rows, `quick/samples_view.rs:476-480`);
-  today's app shows at least 3 and scrolls in a short window
-  (`app/src/view/quick/differential.rs:526-545`).
+  code: summary and Open as Table ✅. The rows never scrolled (the box was
+  always taller than its rows); since `2ea2734b` at least 3 and at most 8
+  rows show and the rest scroll. Today's app instead lets the table fill
+  the step; the decision's "about 8" is followed.
 - ✅ **The Guide uses the editor's width: header with facts and inputs, the
   steps column with marks and results, the open step with its bottom bar
   (state, Change…, Continue)** (2026-11-22). test (`guided.rs`), code.
 - ✅ **Your samples: a column per factor with its menu (Rename, Levels…,
   Remove), cards for the sample sheet, gene symbols and Open as Table.**
   test (`geo.rs`, with R), code.
-- ⚠️ **A finished step shows number tiles, thumbnails of its plots (a click
-  opens the plot's zoom window, 2026-11-23) and its tables.** code: tiles and
-  tables ✅; a thumbnail click opens the picture in the editor, not the zoom
-  window (`guide/figures.rs:206-213`; today's: `app/src/workbench/guide_figures.rs:181-195`).
+- ✅ **A finished step shows number tiles, thumbnails of its plots (a click
+  opens the plot's zoom window, 2026-11-23) and its tables.** A thumbnail
+  opened the picture in the editor; since `92ba7501`/`e0d0f79e` it opens in
+  the plot's zoom window, as today's `open_saved_plot_png`: named after the
+  figure, "Saved as drawn. this figure is a saved PNG". live: a copy of the
+  GSE159851 analysis, Quality check's first figure (picture
+  `k1-thumbnail-zoom`).
 - ✅ **"+ Factor": sheet columns, then Combine Factors…, then New Factor…**
   (2026-11-23). test (`geo.rs`), code.
 - ✅ **Levels…: reference button, ↑ ↓, Add Level, Remove for unused levels**
@@ -409,6 +417,11 @@ How each was checked:
 - ➖ **Linux on hold** (2026-11-18, 2026-11-24).
 
 ## For Juanjose to check (real clicks and keys)
+
+- ⏸ **Choosing a file on a server**: connect to a server, open a project
+  there, Variables → Import → a CSV reader: Sandhill's chooser opens on the
+  session's folder, CSV files can be picked and others are faded; Open
+  fills the import card.
 
 The screen was locked during this run, so these need a person (Sandhill
 Next.app on the U28H75x, any project):

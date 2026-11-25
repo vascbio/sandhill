@@ -5,7 +5,7 @@ Every look named in `docs/decisions/look.md`, ticked in Sandhill Next
 `main` with nsh 0.7.0, the second round of fixes on nsh 0.7.1. Marks and the ways of checking (live, code, test)
 are as in [window.md](window.md).
 
-**Count** (after the second round of fixes): 26 ✅, 5 ⚠️, 0 ❌, 1 ⏸ (and 3 more ⏸ checks at the end).
+**Count** (after the third round of fixes, 2026-11-25): 26 ✅, 5 ⚠️, 0 ❌, 1 ⏸ (and 3 more ⏸ checks at the end). For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d`.
 
 The Mac's screen was locked for most of the run: pictures were drawn by the
 views themselves, without the desktop's blur behind them, so the glass
