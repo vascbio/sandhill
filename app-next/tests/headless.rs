@@ -221,7 +221,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
 
     // Back to the first: its kernel is still its own, with `x`, and its
     // last cell is as saved.
-    app.press("text:first.ipynb").unwrap();
+    app.press("id:file-tab-first.ipynb").unwrap();
     app.wait_for_within("id:run-2", long).unwrap();
     app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
     // The kernel's next run number: one past the highest shown.
@@ -243,14 +243,22 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
     app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
 
-    // Unsaved changes ask before another document opens; Don't Save opens
-    // it and leaves the file as it was.
+    // Unsaved changes stay in their tab while another document opens;
+    // closing the tab asks (its kernel runs, so the close card), and Don't
+    // Save leaves the file as it was.
     app.type_text("id:cell-1", "y = 1\n").unwrap();
     app.press("text:report.qmd").unwrap();
-    app.wait_for_within("id:save-discard", long).unwrap();
-    app.press("id:save-discard").unwrap();
     app.wait_for_within("text:A Quarto report", long).unwrap();
+    app.press("id:file-tab-first.ipynb").unwrap();
+    app.wait_for_within("text:y = 1", long).unwrap();
+    app.press("id:close-first.ipynb").unwrap();
+    app.wait_for_within("text:Close first.ipynb?", long)
+        .unwrap();
+    app.press("id:save-discard").unwrap();
+    app.wait_for_gone("id:file-tab-first.ipynb", long).unwrap();
     assert!(!std::fs::read_to_string(&first).unwrap().contains("y = 1"));
+    app.press("id:file-tab-report.qmd").unwrap();
+    app.wait_for_within("text:A Quarto report", long).unwrap();
 
     // A Quarto document: prose and chunks, a chunk run, an edit saved with
     // the prose and the chunk's options kept.
@@ -513,7 +521,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:Finished", long).unwrap();
 
     app.press("id:tab-files").unwrap();
-    app.press("text:run.sh").unwrap();
+    app.press("id:file-run.sh").unwrap();
     app.wait_for_within("id:run-as-job", long).unwrap();
     app.press("id:run-as-job").unwrap();
     app.wait_until("the saved script ran as a job", long, |_| {

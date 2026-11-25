@@ -422,19 +422,19 @@ impl Resources {
             .projects_open()
             .into_iter()
             .map(|(wb, ..)| wb)
-            .filter(|wb| wb.dirty.get_untracked())
+            .filter(|wb| wb.any_unsaved())
             .collect();
         spawn(async move {
             // Edited documents are saved first; if any stays unsaved,
             // nothing is sent (as today's).
             for wb in &dirty {
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                wb.save_then(move |saved| {
+                wb.save_all_then(move |saved| {
                     let _ = tx.send(saved);
                 });
                 let _ = rx.await;
             }
-            if dirty.iter().any(|wb| wb.dirty.get_untracked()) {
+            if dirty.iter().any(|wb| wb.any_unsaved()) {
                 batch(|| {
                     r.message.set(Some(
                         "Could not save every edited document. No maintenance request was sent."

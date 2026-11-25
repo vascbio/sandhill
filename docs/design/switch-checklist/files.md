@@ -35,13 +35,16 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   subfolder, as today), size and kind; one primary button named for the
   choice ("Open Text"); above 5 MB with a live session, Import is picked.
   Picture `csv-dialog`.
-- ⚠️ **Under Import: the sessions, then Copy Code and Insert into Document
-  as links.** "Insert into Document" is always dimmed (today's app inserts
-  the code into the open document; a few hours).
-- ⚠️ **CSV and TSV as text: coloured columns and a pinned header row.**
-  Fixed: columns are coloured, the header row bold (picture
-  `csv-columns`). The header row doesn't stay pinned while scrolling
-  (today's app keeps a second, synced header editor; about half a day).
+- ✅ **Under Import: the sessions, then Copy Code and Insert into Document
+  as links.** Fixed (second run): Insert into Document puts the import
+  code on lines of its own at the caret of the shown script or the
+  notebook's current code cell, in the CSV question and the import card,
+  dimmed where there is none (checked into `script.R`).
+- ✅ **CSV and TSV as text: coloured columns and a pinned header row.**
+  Columns coloured, the header bold; fixed (second run): once the text
+  scrolls down the header row stays over it, following the sideways
+  scroll and clipped to the text's side of the line numbers. Pictures
+  `csv-pinned-header`, `csv-pinned-sideways`.
 - ✅ **A colouring menu beside Wrap (Automatic, Plain text, comma and
   tab-separated, JSON, YAML, TOML, Shell, Python, R, FASTA, FASTQ, genomics
   table, tree, Nextflow, WDL, BibTeX), remembered per file on this Mac;
@@ -75,9 +78,9 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   Mac; it now downloads a copy first and says so.
 - ✅ **Unknown files under 5 MB that look like text open as plain text;
   text over 5 MB opens its first 5 MB read-only.** Known text kinds over
-  5 MB show their first 5 MB (the 17 MB CSV). As in today's app, an
-  unknown kind over 5 MB is offered to the default app: an 8 MB `.log`
-  (not in the icon catalog) went there.
+  5 MB show their first 5 MB (the 17 MB CSV). An unknown kind over 5 MB
+  is offered to the default app, as today. `.log` is now a known text
+  kind (Juanjose, 2026-11-25): the 8 MB log shows its first 5 MB.
 
 ## The Files pane's menu, compressing and extracting
 
@@ -117,13 +120,30 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   list).
 - ✅ **Jupyter versions show numbered cell headings and their code, not the
   JSON; restoring clears outputs of cells whose code changes.**
-- ⚠️ **Restore is one undoable editor edit, not a save.** For scripts and
-  text it is. For a notebook it replaces the notebook and marks it unsaved,
-  but ⌘Z doesn't take it back (today's app keeps an undo step; a few
-  hours).
+- ✅ **Restore is one undoable editor edit, not a save.** Scripts and text
+  take it as one editor edit. Fixed for notebooks (second run): ⌘Z takes
+  a restored version back (outputs and unsaved state as they were) while
+  nothing was typed since, ⇧⌘Z does it again. Picture
+  `restore-undo-redo`.
 - ✅ **History stays with the daemon, keyed by project and path, with its
   limits; uninstall removes it only when asked.** The daemon's, unchanged
   by the new app.
+
+## Several open files (second run)
+
+- ✅ **Several open files per project, as today's app (the coordinator's
+  ask, 2026-11-25; window.md's subject).** Each open file has a title bar
+  tab (the shown one's close after its name, others' over their icon;
+  one icon per kind in the other projects), and its Files pane row an
+  open ring (the shown one's kernel dot) and unsaved dot. Switching keeps
+  a file's unsaved edits, kernel and outputs, and the Console moves to
+  the shown tab's kernel (checked with two notebooks); a parked
+  notebook's running cell goes on showing its output. Closing a file whose kernel or AI
+  conversations run shows today's close card ("Close x?", a tick to shut
+  the kernel down and one per conversation, Cancel, Don't Save, Save and
+  Close or Close; what was ticked stops only once the file has closed).
+  Closing a project, quitting and maintenance save every open file. Checked in the app and in the screen tests. Pictures
+  `file-tabs`, `close-card`, `tab-background-run`.
 
 ## Fixed while checking
 

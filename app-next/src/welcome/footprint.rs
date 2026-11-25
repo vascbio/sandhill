@@ -299,18 +299,18 @@ impl FootprintPage {
             .projects_open()
             .into_iter()
             .map(|(wb, ..)| wb)
-            .filter(|wb| wb.dirty.get_untracked())
+            .filter(|wb| wb.any_unsaved())
             .collect();
         let (page, w) = (self.clone(), w.clone());
         spawn(async move {
             for wb in &dirty {
                 let (tx, rx) = tokio::sync::oneshot::channel();
-                wb.save_then(move |saved| {
+                wb.save_all_then(move |saved| {
                     let _ = tx.send(saved);
                 });
                 let _ = rx.await;
             }
-            if dirty.iter().any(|wb| wb.dirty.get_untracked()) {
+            if dirty.iter().any(|wb| wb.any_unsaved()) {
                 batch(|| {
                     page.phase.set(Phase::Review(reviewed));
                     page.message.set(Some("Some edited files couldn't be saved. Nothing was removed. Save the files and try again.".into()));

@@ -165,11 +165,11 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
 
     // Completion from Python's language server, when it answers here: Tab
     // after `os.pa` lists `path`, with its badge.
-    app.press("text:cells.ipynb").unwrap();
-    // The script's edits aren't kept.
-    app.wait_for_within("text:Don't Save", long).unwrap();
-    app.press("text:Don't Save").unwrap();
+    // The notebook's title bar tab: the script stays open in its own tab,
+    // its edits kept (no save question, as today's tabs).
+    app.press("id:file-tab-cells.ipynb").unwrap();
     app.wait_for_within("id:cell-2", long).unwrap();
+    app.wait_for_within("id:file-tab-analysis.R", long).unwrap();
     // Typed text goes in at the cell's start: a line of its own, then the
     // caret back at its end.
     app.type_text("id:cell-2", "os.pa\n").unwrap();

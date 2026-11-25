@@ -3,8 +3,9 @@
 mod links;
 
 use crate::editor::doc_text::{self, signature_lines};
+pub(crate) use links::HelpRequest;
 pub(crate) use links::console_help;
-use links::{HelpLink, HelpRequest, example_code, help_link, name_at};
+use links::{HelpLink, example_code, help_link, name_at};
 
 use std::time::Duration;
 
@@ -592,7 +593,10 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
             contents = contents.child(match part {
                 doc_text::HelpPart::Html(html) => text_view()
                     .html(Some(SharedString::from(html)))
-                    .text_size(move || px(look::chrome()))
+                    // Prose at the interface's size, code a point smaller
+                    // (Juanjose, 2026-11-15: 15/14), following General as it changes.
+                    .body_size(move || Some(look::chrome()))
+                    .code_size(move || Some(look::chrome() - 1.0))
                     .text_color(p.text)
                     .links(TextViewLinks::Report)
                     .on_link_press(move |e: &TextViewLinkPressEvent| {
@@ -642,7 +646,10 @@ fn markdown(text: String) -> nsh_base::TextViewElement {
     text_view()
         .markdown(Some(SharedString::from(text)))
         .font_family(look::UI_FONT)
-        .text_size(move || px(look::chrome()))
+        // Prose at the interface's size, code a point smaller
+        // (Juanjose, 2026-11-15: 15/14), following General as it changes.
+        .body_size(move || Some(look::chrome()))
+        .code_size(move || Some(look::chrome() - 1.0))
         .text_color(look::palette().text)
         .links(TextViewLinks::Open)
 }

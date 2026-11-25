@@ -635,6 +635,12 @@ impl EditorApi {
         self.ed.scroll_offset()
     }
 
+    /// [`Self::scroll_offset`], read so a reactive closure runs again as it
+    /// scrolls (Sandhill: the CSV's pinned header row follows it).
+    pub fn scroll_offset_tracked(&self) -> Point<Points> {
+        Point::new(self.ed.scroll_x.get(), self.ed.scroll_y.get())
+    }
+
     /// Scrolls the text to `offset` (the horizontal one is ignored while
     /// lines wrap).
     pub fn set_scroll_offset(&self, offset: Point<Points>) {

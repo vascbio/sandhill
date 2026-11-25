@@ -28,6 +28,15 @@ pub(crate) fn run(
             "data-pin" => side
                 .data
                 .check_pin(wb, value.parse().map_err(|_| "Expected a column number.")?),
+            // A Help page, as F1 or a search result opens it.
+            "help-topic" => side.help.ask(
+                wb,
+                super::help::HelpRequest {
+                    topic: value.to_string(),
+                    package: None,
+                    search: false,
+                },
+            ),
             "data-close" => {
                 side.data.close_active();
             }

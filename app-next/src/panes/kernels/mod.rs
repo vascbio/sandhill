@@ -46,6 +46,7 @@ pub struct Kernels {
     /// The document's kernel list is open.
     pub menu: Signal<bool>,
     watching: Signal<bool>,
+    memory_watching: Signal<bool>,
 }
 
 impl Kernels {
@@ -56,6 +57,7 @@ impl Kernels {
             failed: signal(HashMap::new()),
             menu: signal(false),
             watching: signal(false),
+            memory_watching: signal(false),
         }
     }
 }
@@ -177,6 +179,92 @@ fn watch(wb: &Workbench) {
                 refresh(&wb2);
             }
             timer(POLL).await;
+        }
+    });
+}
+
+/// Today's warning (`app/src/panes/machine.rs`, editor-and-kernels.md).
+pub const MEMORY_WARNING: &str = "Kernels are using more than 80% of this device's memory. Shut down kernels you no longer need.";
+
+thread_local! {
+    /// Per device, whether kernels were over 80% at the last look: the
+    /// warning comes once per crossing, for every window together.
+    static MEMORY_HIGH: std::cell::RefCell<HashMap<String, bool>> = Default::default();
+}
+
+/// Whether running kernels use more than 80% of the device's memory;
+/// `None` when the daemon doesn't know the device's memory.
+pub fn kernel_memory_high(
+    stats: &sandhill_proto::SystemStats,
+    sessions: &[SessionInfo],
+) -> Option<bool> {
+    let total = stats.memory.as_ref()?.total;
+    if total == 0 {
+        return None;
+    }
+    let used: u128 = stats
+        .sessions
+        .iter()
+        .filter(|memory| {
+            sessions.iter().any(|session| {
+                session.id == memory.session && session.status == SessionStatus::Running
+            })
+        })
+        .map(|memory| u128::from(memory.rss))
+        .sum();
+    Some(over_four_fifths(used, u128::from(total)))
+}
+
+fn over_four_fifths(used: u128, total: u128) -> bool {
+    used * 5 > total * 4
+}
+
+/// Whether `high` on `host` is a new crossing above 80%.
+fn crossed(host: &str, high: bool) -> bool {
+    MEMORY_HIGH.with(|m| {
+        let previous = m
+            .borrow_mut()
+            .insert(host.to_string(), high)
+            .unwrap_or(false);
+        high && !previous
+    })
+}
+
+/// Looks at the device's memory every few seconds while the window is
+/// open, warning once each time kernels go over 80% of it.
+pub fn watch_memory(wb: &Workbench) {
+    if wb.kernels_pane.memory_watching.get_untracked() {
+        return;
+    }
+    wb.kernels_pane.memory_watching.set(true);
+    let wb2 = wb.clone();
+    wb.task(async move {
+        loop {
+            timer(POLL).await;
+            let Some(daemon) = wb2.daemon() else {
+                continue;
+            };
+            let Ok(sessions) = daemon.call::<Vec<SessionInfo>>(Call::ListSessions).await else {
+                continue;
+            };
+            // The device's sessions, fresh for the Console's list too.
+            wb2.kernels_pane.sessions.set(sessions.clone());
+            // The device's memory only while kernels run.
+            if !sessions.iter().any(|s| s.status == SessionStatus::Running) {
+                crossed(&wb2.host, false);
+                continue;
+            }
+            let Ok(stats) = daemon
+                .call::<sandhill_proto::SystemStats>(Call::SystemStats { path: None })
+                .await
+            else {
+                continue;
+            };
+            if let Some(high) = kernel_memory_high(&stats, &sessions)
+                && crossed(&wb2.host, high)
+            {
+                wb2.notice.notice(MEMORY_WARNING);
+            }
         }
     });
 }
@@ -816,5 +904,20 @@ mod tests {
             recommendation_reason("a", false, None, None, false, None),
             None
         );
+    }
+}
+
+#[cfg(test)]
+mod memory_tests {
+    use super::{crossed, over_four_fifths};
+
+    #[test]
+    fn kernels_over_four_fifths_warn_once_per_crossing() {
+        assert!(over_four_fifths(81, 100));
+        assert!(!over_four_fifths(80, 100));
+        assert!(crossed("t", true));
+        assert!(!crossed("t", true));
+        assert!(!crossed("t", false));
+        assert!(crossed("t", true));
     }
 }

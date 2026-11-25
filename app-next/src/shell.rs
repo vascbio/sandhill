@@ -226,16 +226,20 @@ impl Shell {
         if !answered
             && let Some(wb) = self.workbench(id)
             && let kernels = wb.project_kernels()
-            && (wb.dirty.get_untracked() || !kernels.is_empty())
+            && (wb.any_unsaved() || !kernels.is_empty())
         {
             self.show(id);
             self.ask_close(id, &wb, kernels, all);
             return false;
         }
         if let Some(wb) = self.workbench(id)
-            && wb.dirty.get_untracked()
+            && wb.any_unsaved()
         {
             self.show(id);
+            // The first file with unsaved changes asks about them.
+            if let Some(rel) = wb.unsaved_tabs().into_iter().next() {
+                wb.show_tab(rel);
+            }
             wb.close_file();
             return false;
         }
@@ -292,9 +296,14 @@ impl Shell {
             .project_path()
             .map(|p| crate::panes::files::names::base_name(&p).to_string())
             .unwrap_or_else(|| "project".into());
-        let unsaved = wb.dirty.get_untracked();
+        let unsaved_files = wb.unsaved_tabs().len();
+        let unsaved = unsaved_files > 0;
         let detail = [
-            unsaved.then(|| "1 unsaved file will be saved.".to_string()),
+            match unsaved_files {
+                0 => None,
+                1 => Some("1 unsaved file will be saved.".to_string()),
+                n => Some(format!("{n} unsaved files will be saved.")),
+            },
             match kernels.len() {
                 0 => None,
                 1 => Some("1 kernel is running.".to_string()),
@@ -347,11 +356,11 @@ impl Shell {
                     shell.close_all();
                 }
             };
-            if wb.dirty.get_untracked() {
+            if wb.any_unsaved() {
                 let (s, w) = (shell.clone(), wb.clone());
                 // Written: close; not written: the project stays, with
                 // what the save said.
-                wb.save_then(move |written| {
+                wb.save_all_then(move |written| {
                     if written {
                         go_on(s, w);
                     }

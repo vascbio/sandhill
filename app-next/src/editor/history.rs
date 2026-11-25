@@ -331,6 +331,8 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         .snapshot
         .clone()
         .unwrap_or_else(|| comparison.text.clone());
+    // What the restore replaces, for ⌘Z (today's undo of a restore).
+    let before = wb.before_restore();
     let (restored, kept) = match nb.history_edit(&sources, &version) {
         Ok(r) => r,
         Err(err) => {
@@ -350,6 +352,12 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         wb.edited(&cell.id, &cell.source);
     }
     wb.dirty.set(true);
+    if let Some(before) = before {
+        wb.restored(
+            before,
+            restored.cells.iter().map(|c| c.source.clone()).collect(),
+        );
+    }
     wb.history.close();
     // The cells are made again from the restored notebook.
     let target = wb.notebook;

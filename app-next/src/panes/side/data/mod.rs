@@ -311,6 +311,7 @@ impl Table {
         if let Some(col) = s.expanded.get_untracked() {
             self.summary(wb, col);
         }
+        self.summaries_from(wb, 0);
     }
 
     fn load(&self, wb: &Workbench, headers: bool) {
@@ -402,6 +403,7 @@ impl Table {
                     s.view.set(restored);
                 }
                 s.columns.set(page.columns.clone());
+                table.summaries_from(&wb, 0);
             }
             let offset = page.offset.min(u64::from(u32::MAX)) as u32;
             let cols = if headers {
@@ -460,6 +462,40 @@ impl Table {
                 view_state::Saved::from_live(&s.view.get_untracked(), &s.columns.get_untracked());
             view_state::write(project, &s.key, saved);
         }
+    }
+
+    /// Every column's summary, 40 at a time and at most 200 columns, for
+    /// the column panel's sparklines and missing shares (today's batches).
+    pub(crate) fn summaries_from(&self, wb: &Workbench, start: u32) {
+        const BATCH: u32 = 40;
+        const MOST: u32 = 200;
+        let s = &self.0;
+        let count = s.columns.with_untracked(Vec::len) as u32;
+        if s.ended.get_untracked() || start >= count.min(MOST) {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        let state = self.clone();
+        let generation = s.request.get_untracked();
+        let request = daemon.call_in_order::<TableSummary>(Call::TableSummary {
+            session: s.session.clone(),
+            path: s.path.clone(),
+            filters: s.view.with_untracked(|v| v.filters.clone()),
+            search: s.search.get_untracked(),
+            column_offset: start,
+            column_limit: Some(BATCH),
+        });
+        let wb2 = wb.clone();
+        wb.task(async move {
+            if let Ok(reply) = request.await
+                && generation == state.0.request.get_untracked()
+            {
+                state.0.summaries.update(|all| {
+                    all.extend(reply.columns.into_iter().map(|c| (c.column, c)));
+                });
+                state.summaries_from(&wb2, start + BATCH);
+            }
+        });
     }
 
     fn summary(&self, wb: &Workbench, col: u32) {

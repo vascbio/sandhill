@@ -81,20 +81,23 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 
 - ✅ **Kernel status is a dot inside the picker, after the name
   (2026-11-13).**
-- ⚠️ **The Console's picker shows its bound file and kernel, and lists the
-  bound file's kernel, the device's other sessions and new kernels.** The
-  label reads "analysis.ipynb · R 4.5.3 (sandhill-r) · IRkernel". The list
-  shows only this project's sessions, without their files, and not the
-  bound file's first (today's `app/src/panes/kernel_menu.rs`; a few hours).
+- ✅ **The Console's picker shows its bound file and kernel, and lists the
+  bound file's kernel, the device's other sessions and new kernels.**
+  Fixed (2026-11-25, second run): "Live sessions" lists every running
+  session on the device, the bound file's first, each as "file · kernel"
+  (else "Console · kernel"), busy ones with the busy dot. Picture
+  `console-live-sessions`.
 - ✅ **Activating or running a document, or clicking a Kernels row, moves
   the Console (2026-11-13).** Fixed: running a cell of a document whose
   kernel already ran didn't move it. Variables, Help and Packages follow
   the Console.
 - ✅ **A Kernels row is one line: icon, name and version, the open files.**
   Picture `kernels-pane`.
-- ❌ **Above 80% of device memory used by kernels, warn once per
-  crossing.** Not built (today's `app/src/panes/machine.rs`; needs a
-  memory poll, a few hours).
+- ✅ **Above 80% of device memory used by kernels, warn once per
+  crossing.** Built (second run): every 5 seconds the device's memory and
+  each running kernel's are read; going over 80% shows today's notice
+  once per crossing, per device. Unit-tested; not seen live (it would
+  need 80% of the Mac's memory filled by kernels).
 - ✅ **The Files pane has no toolbar row: sort, new and refresh in its tab
   bar.**
 - ✅ **The Console keeps an unsent draft per session; its picker sits
@@ -132,12 +135,9 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ❌ **Missing packages: a bar (Install…, Not Now) when a file opens; an
   Install button beside Fix and Explain on "no package" errors; failed
   installs in plain words with their fix (2026-11-20).** Not built in
-  Sandhill Next when K2 checked (today's
-  `app/src/workbench/missing_packages.rs`, about 870 lines). Since then,
-  `main` has a port (`app-next/src/missing_packages.rs`, the commits from
-  9b6bf34), not yet ticked here. Fix and Explain under a cell's error are
-  built (Agent K3, 2026-11-25, `app-next/src/agents/cell_ai.rs`); under a
-  cell they show in a row below that port's Install button.
+  Sandhill Next (today's `app/src/workbench/missing_packages.rs`, about 870
+  lines; the daemon call exists). Agent K1's, as the coordinator decided
+  (2026-11-25).
 
 ## Plots
 
@@ -149,12 +149,15 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   Picture `plot-zoom-save`.
 - ✅ **"Save recipe beside it" starts off and is remembered
   (2026-11-18)**; one confirmation covers the figure and its recipe.
-- ⚠️ **The zoom window moves by its title, resizes by any edge or corner,
+- ⏸ **The zoom window moves by its title, resizes by any edge or corner,
   resize pointers only at the border, stays inside the window
-  (2026-11-23).** Edges resize while dragging. Moving by the title and
-  resizing by a corner jump at the end of the drag (nsh 0.7.0 reports only
-  the drag's end there); the corners show no resize pointer; it isn't
-  pulled back in when the window shrinks.
+  (2026-11-23).** Fixed in code (second run): the title and corners follow
+  the pointer while dragging (nsh's touch responder, as its resize
+  handles), the corners show diagonal resize pointers, and the window
+  shrinking pulls the card back inside it (checked: picture
+  `plot-card-shrunk`). Juanjose: open a plot's zoom window, drag its title:
+  it follows the pointer smoothly, with the arrow; drag a corner: the
+  pointer is a diagonal arrow and both sides follow.
 - ✅ **The Plots pane's tab bar (seen while checking).** At the default
   left column width the toolbar's "Fit" ran over the "Viewer" tab (picture
   `cell-selected-plots-fit`). Fixed as today's app does it: crowded tabs
@@ -183,11 +186,11 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   beside it, resized by its corner.** They're placed together, so the
   panel coming and going can move the list; the panel resizes by its right
   and bottom edges. Needs another change to Sandhill's copy of nsh.
-- ⚠️ **Documentation and Help: code one pixel smaller than prose (popups
-  13/12, Help 15/14, 2026-11-15).** Prose and code fonts and the
-  conversions are right, but nsh's text view fixes 15/13 for both. Needs a
-  change to Sandhill's copy of nsh, left until K1's move to nsh 0.7.1 is
-  in.
+- ✅ **Documentation and Help: code one pixel smaller than prose (popups
+  13/12, Help 15/14, 2026-11-15).** Fixed (second run): Sandhill's copy of
+  nsh's text view takes the two sizes (its `SANDHILL.md`); Help shows 15
+  and 14 (picture `help-sizes`) and follows General; the popups are set
+  to 13 and 12 (they can't be pictured here).
 - ⚠️ **The hover box resizes by its corner away from the text.** By its
   right and bottom edges, and not taller than 320 points.
 - ✅ **Every suggestion shows documentation, looked up once selected; no
@@ -217,30 +220,39 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 
 ## Data explorer
 
-- ⚠️ **Column edges drag; no type line; each header's ⋮ menu; pinned
+- ⏸ **Column edges drag; no type line; each header's ⋮ menu; pinned
   columns stay left (2026-11-14).** Resizing, the menu and pinning work.
-  ⇧ doesn't add a sort key (separate "Add … Sort" items instead: nsh's
-  menus don't report ⇧), and Copy copies the column's name, not its values.
+  Fixed in code (second run): ⇧ held while choosing Sort Ascending or
+  Descending adds the column to the sort (AppKit says which keys are
+  down; the separate "Add … Sort" items are gone), and Copy Column copies
+  the column's loaded values under its name. Menus are the Mac's own and
+  aren't in the app's pictures. Juanjose: in a table's ⋮ on one column choose
+  Sort Ascending, then on another hold ⇧ and choose Sort Descending: two
+  sort chips show.
 - ✅ **The project keeps pins, widths, sorting, filters and hidden columns
   by column name; Reset View forgets them.**
 - ⚠️ **The action row (2026-11-14).** Order and names are right ("Filter ·
-  2", Copy Filters as Code dimmed). Menus open at the pointer, not under
-  their buttons; the name's code-on-hover is empty; the amber dot means
-  "reading rows", not "running code"; Copy as Code leaves out filters and
-  sorting; the gear's item is worded differently.
+  2", Copy Filters as Code dimmed). Fixed (second run): Filter, Export, the
+  gear and the column panel's ⋯ open their menus under the button, and
+  the gear reads "Show Column Panel by Default", ticked. Still: the
+  name's code-on-hover is empty; the amber dot means "reading rows", not
+  "running code"; Copy as Code leaves out filters and sorting.
 - ✅ **Filter and sort chips that wrap, with Clear all.**
-- ⚠️ **The column panel.** COLUMNS, "12 of 12", the ⋯ menu, Find column,
-  32px lines with fold, badge, name and checkbox are there; `Int64` now
-  reads "int" (fixed). No sparkline; the missing share is blank until a
-  column is unfolded. Picture `data-explorer`.
-- ⚠️ **Unfolded statistics.** Histogram, mean and median, "N distinct · N
-  missing" and click-to-filter are there; common values have no share bar.
+- ✅ **The column panel.** COLUMNS, "12 of 12", the ⋯ menu, Find column,
+  32px lines with fold, badge, name, sparkline, missing share ("<0.1%"
+  for a few) and checkbox. Fixed (second run): every column's summary is
+  read in batches when the table loads, so sparklines and missing shares
+  show without unfolding. Picture `data-sparklines`.
+- ✅ **Unfolded statistics.** Numbers: histogram, range, mean and median;
+  other columns: each common value with its share bar, clicked to filter;
+  then "N distinct · N missing". Fixed (second run): the share bars, and
+  one or the other, as today.
 - ⚠️ **Clicking a column scrolls to it; columns start as wide as their
   first rows (at most 320px); a whole-column selection uses the lighter
-  tint.** Scrolling works. Row names were cut ("Mazda…"), and selections
-  have no tint: the table's colour names are nsh's theme's, whose
-  "primary" is grey here, so it needs Sandhill's colours in that theme
-  first.
+  tint.** Scrolling works. Fixed in code (second run): selected cells and
+  rows take the accent and a whole column a lighter tint (not pictured).
+  Still: row names were cut ("Mazda…"), as widths are measured before the
+  first rows arrive.
 
 ## Fixed while checking
 
@@ -263,3 +275,17 @@ All in `app-next/`, each its own commit on this branch:
 - Variables-pane names first (`src/editor/language/completion.rs`,
   `src/panes/side/variables.rs`).
 - `Int64` columns badge "int" (`src/panes/side/data/ui.rs`).
+
+Second run (2026-11-25), each its own commit:
+
+- Several open files per project, with title bar tabs and today's close
+  card (`src/workbench.rs`, `src/window.rs`, `src/agents/mod.rs`): a
+  window.md subject, built here as the coordinator asked. Pictures
+  `file-tabs`, `close-card`, `tab-background-run`.
+- The memory warning (`src/panes/kernels/mod.rs`).
+- The Console's live sessions (`src/panes/bottom/console.rs`).
+- Popup and Help text sizes (`vendor/nsh-base`, `src/editor/popups.rs`,
+  `src/panes/side/help/mod.rs`).
+- The plot zoom window's drag (`src/panes/side/plots/ui.rs`).
+- The data explorer's menus, ⇧ sort, Copy Column, tints, sparklines and
+  share bars (`src/panes/side/data/`).

@@ -14,8 +14,9 @@
 //!   any other run, so it shows in the Console. Variables' Import button
 //!   opens the same card ([`open_import`]).
 //!
-//! Insert into Document needs the code editor's insertion, which Sandhill
-//! Next doesn't have yet: the links show, disabled.
+//! Insert into Document puts the code at the caret of the shown script or
+//! the notebook's current code cell, as today's (dimmed when there is
+//! none).
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -845,6 +846,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
             );
         }
         let code = question_code(q);
+        let insert_code = code.clone();
         import = import.child(scroll().max_h(px(180.0)).child(list)).child(
             view()
                 .flex_row()
@@ -865,7 +867,21 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                             }
                         }),
                 )
-                .child(link("Insert into Document", false)),
+                .child({
+                    let insertable = import_ok && wb.insertion_editor().is_some();
+                    let (wb, code) = (wb.clone(), insert_code);
+                    link("Insert into Document", insertable)
+                        .test_id("csv-insert")
+                        .style_when(move || insertable, |s| s.cursor_pointer())
+                        .on_press(move || {
+                            if insertable
+                                && let Some(code) = code.clone()
+                                && wb.insert_into_document(&code)
+                            {
+                                wb.imports.question.set(None);
+                            }
+                        })
+                }),
         );
     }
     body = body.child(import);
@@ -1079,6 +1095,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
     let running = c.running;
     let no_session = c.session.is_none();
     let copy_wb = wb.clone();
+    let insert_wb = wb.clone();
     let run_wb = wb.clone();
     let card = wb.imports.card;
     let disabled = move |b: View, off: bool| if off { b.opacity(0.5) } else { b };
@@ -1111,10 +1128,23 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                     .flex_row()
                     .gap(px(look::GAP_8))
                     .child(copy_button)
-                    .child(disabled(
-                        button("Insert into Document", None, Kind::Plain, Size::Row),
-                        true,
-                    ))
+                    .child({
+                        let insert_wb = insert_wb.clone();
+                        let off = blocked || insert_wb.insertion_editor().is_none();
+                        let mut insert = disabled(
+                            button("Insert into Document", None, Kind::Plain, Size::Row),
+                            off,
+                        )
+                        .test_id("import-insert");
+                        if !off {
+                            insert = insert.on_press(move || {
+                                if insert_wb.insert_into_document(&code.get_untracked().0) {
+                                    insert_wb.imports.card.set(None);
+                                }
+                            });
+                        }
+                        insert
+                    })
                     .child(
                         button("Cancel", None, Kind::Plain, Size::Row)
                             .test_id("import-cancel")
@@ -1160,6 +1190,16 @@ pub(crate) fn checks(
             }
             "csv-open" => answer(wb),
             "csv-cancel" => question.set(None),
+            // The Import choice's Insert into Document link.
+            "csv-insert" => {
+                let code = question
+                    .with_untracked(|q| q.as_ref().and_then(question_code))
+                    .ok_or("no import code")?;
+                if !wb.insert_into_document(&code) {
+                    return Err("nowhere to insert".into());
+                }
+                question.set(None);
+            }
             "csv-state" => {
                 let said = question.get_untracked().map(|q| {
                     format!(

@@ -17,6 +17,8 @@
 //! - `wrap N`: the Wrap button for editor N's file type;
 //!   `colouring KEY|auto`: the colouring menu's choice;
 //! - `h5ad-load`: an `.h5ad` summary's Load into Python…;
+//! - `editor-scroll N X Y`: editor N scrolled to X, Y points;
+//! - `restore-undo`, `restore-redo`: ⌘Z and ⇧⌘Z after a notebook restore;
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -191,6 +193,29 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
                     Ok(())
                 }
                 None => Err("this document doesn't wrap".into()),
+            }
+        }
+        "editor-scroll" => {
+            let n: Vec<f32> = arg
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            match find.editor(n.first().copied().unwrap_or(0.0) as usize) {
+                Some((api, _)) => {
+                    api.set_scroll_offset(nsh_core::geometry::point(
+                        nsh_core::geometry::px(n.get(1).copied().unwrap_or(0.0)),
+                        nsh_core::geometry::px(n.get(2).copied().unwrap_or(0.0)),
+                    ));
+                    Ok(())
+                }
+                None => Err(format!("no editor {arg}")),
+            }
+        }
+        "restore-undo" | "restore-redo" => {
+            if wb.undo_restore(cmd == "restore-redo") {
+                Ok(())
+            } else {
+                Err("nothing to take back (or typed since)".into())
             }
         }
         "h5ad-load" => {

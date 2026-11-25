@@ -87,7 +87,7 @@ impl Welcome {
             after();
             return true;
         };
-        let dirty = wb.dirty.get_untracked();
+        let dirty = wb.any_unsaved();
         let closed = crate::shell::close_project_then(&wb, after);
         if !closed {
             // The main window asks (unsaved files or running kernels).
@@ -850,10 +850,8 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
     let can_delete = exists && can_forget && !w.holds_home(&host, &path);
     let hp = || (w.clone(), host.clone(), path.clone());
     let (stop, close, icon_c, forget, delete) = (hp(), hp(), hp(), hp(), hp());
-    // A project window holds one document, so Save All saves it.
-    let unsaved = w
-        .open_window_of(&host, &path)
-        .filter(|wb| wb.dirty.get_untracked());
+    // Save All saves every open document with unsaved changes.
+    let unsaved = w.open_window_of(&host, &path).filter(|wb| wb.any_unsaved());
     let save_menu = w.clone();
     let mut items = vec![
         widgets::menu_item(
@@ -863,7 +861,7 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
             move || {
                 save_menu.menu.set(None);
                 if let Some(wb) = &unsaved {
-                    wb.save();
+                    wb.save_all_then(|_| {});
                 }
             },
         ),

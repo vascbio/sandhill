@@ -412,7 +412,7 @@ pub fn pieces(text: &str, language: &str) -> Vec<Piece> {
 /// A CSV or TSV file's fields coloured by column, the header row bold
 /// (today's `app/src/editor/delimited.rs`: quote-aware, a quote opening
 /// only at a field's start, doubled quotes staying in the field).
-fn delimited_spans(text: &str, sep: u8) -> Vec<(Range<usize>, Look)> {
+pub(crate) fn delimited_spans(text: &str, sep: u8) -> Vec<(Range<usize>, Look)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut start = 0;

@@ -244,13 +244,13 @@ pub fn answer(answer: Answer) {
         .unwrap_or_default()
         .into_iter()
         .map(|(wb, ..)| wb)
-        .filter(|wb| wb.dirty.get_untracked())
+        .filter(|wb| wb.any_unsaved())
         .collect();
     spawn(async move {
         // Edited documents first; a failure keeps the app open.
         for wb in &dirty {
             let (tx, rx) = tokio::sync::oneshot::channel();
-            wb.save_then(move |saved| {
+            wb.save_all_then(move |saved| {
                 let _ = tx.send(saved);
             });
             let _ = rx.await;
@@ -258,7 +258,7 @@ pub fn answer(answer: Answer) {
         if s.phase.get_untracked() != Phase::Saving {
             return;
         }
-        if dirty.iter().any(|wb| wb.dirty.get_untracked()) {
+        if dirty.iter().any(|wb| wb.any_unsaved()) {
             batch(|| {
                 s.phase.set(Phase::Asking);
                 s.error.set(Some(
