@@ -4,7 +4,7 @@ Every screen and action named in `docs/decisions/window.md`, ticked in
 Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
 "Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0; the second round of fixes on nsh 0.7.1.
 
-**Count** (after the third round of fixes, 2026-11-25): 90 ✅, 1 ⚠️, 0 ❌, 2 ⏸ (and 4 more ⏸ checks with real keys and clicks at the end), 3 ➖. For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d`.
+**Count** (after the fourth round of fixes, 2026-11-25): 91 ✅, 0 ⚠️, 0 ❌, 2 ⏸ (and 4 more ⏸ checks with real keys and clicks at the end), 3 ➖. For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d` (before the Suggest switch's live link, `55938961`).
 
 Marks: ✅ works as the decision says. ⚠️ works but differs (how is said).
 ❌ missing or broken. ⏸ only Juanjose can check (steps given). ➖ not for the
@@ -225,16 +225,19 @@ How each was checked:
 
 ## Settings
 
-- ⚠️ **General: theme, notebooks' runs in the Console and plots in Plots,
+- ✅ **General: theme, notebooks' runs in the Console and plots in Plots,
   suggesting the next cell, following the AI's edits, wrapping per kind of
   file, Files sort, the plot windows' settings column, the Data Explorer's
   column panel** (2026-11-15). live (picture `wel-general`): every choice is
   listed. Runs in the Console, wrapping and the sizes and font now take
   effect (`9d62126`, `28de1cf`, `6b544a2`), and "Follow the AI's edits"
-  scrolls to and lights up a cell an agent changed (`9d62126`). Still
-  missing: "Suggest the next cell after each run" does nothing, as
-  Sandhill Next has no notebook Suggest yet (today's `app/src/agents/ghost.rs`,
-  with the AI features).
+  scrolls to and lights up a cell an agent changed (`9d62126`). "Suggest
+  the next cell after each run" and the notebook bar's Suggest switch (K3's
+  port of today's next-cell suggestions, `agents/cell_ai.rs`) are one live
+  choice since `55938961`, as today's `choices.rs`: a change on General
+  shows in every open notebook's switch at once, and turning it off takes
+  a shown suggestion away. live: `welcome flag ghostCells off`, then `on`,
+  with a notebook open (the switch followed each time).
 - ✅ **⌘, and Sandhill → Settings… open General; no settings window.** code
   (`menus.rs:176-182`). The key itself: ⏸ below.
 - ✅ **Each choice also beside what it changes; changing it anywhere applies
@@ -259,7 +262,9 @@ How each was checked:
 
 - ✅ **Explore a Table takes tables, R and Python checks R, its kernel and
   packages and installs what's missing; Recent lists the tables explored**
-  (2026-11-19). code (`quick/welcome.rs`, a port), daemon.
+  (2026-11-19). code (`quick/welcome.rs`, a port), daemon. On this Mac only,
+  as in today's app (`quick_open` there uses this Mac's daemon too); the R
+  and Python page itself works for servers.
 - ✅ **Make Plots, Find Changed Genes, Find Enriched Pathways from the Guide,
   with Sandhill's R templates, no AI account needed, an AI suggestion takes
   a click** (2026-11-21). code, daemon.
@@ -315,13 +320,21 @@ How each was checked:
   ordinary projects have no Guide tab.** code, unit test, test.
 - ✅ **Start an Analysis asks "What do you have?" with the four choices; bulk
   from a count table, single-cell from Cell Ranger** (2026-11-21). live
-  (picture `wel-analysis`), test.
+  (picture `wel-analysis`), test. Own data and a table are made on this
+  Mac, and a study in GEO on any device (its device picker), as in today's
+  app.
 
 ## GEO
 
 - ✅ **Looked up by GSE number; GEO's ready counts, else the authors' files;
   Use the Authors' File Instead** (2026-11-22, 2026-11-23). test (`geo.rs`,
-  ready counts), daemon, code.
+  ready counts), daemon, code. On a server too: live against a stand-in
+  server ("lab", a fake `ssh` running commands in its own home in the test
+  folder, as `crates/link/tests/ssh.rs` does): Connect installed sandhilld
+  there; GSE159851 was looked up, its 13 samples read, the place started in
+  lab's home, Create downloaded the counts there and opened the analysis on
+  lab in the main window, the Guide saying "Set up R first." as lab has no
+  R (picture `k1-geo-on-server`).
 - ✅ **Names and sizes before downloading; the preview describes the counts;
   FPKM, TPM, CPM and log values refused with the reason.** daemon
   (`crates/daemon/src/quick/geo/counts.rs`).
