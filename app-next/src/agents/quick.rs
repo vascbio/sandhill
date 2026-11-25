@@ -31,7 +31,7 @@ pub fn on_quick_request(wb: &Workbench, tool: QuickAgentTool, request: AppReques
             .with_quick_untracked(Quick::clone)
             .context("Open this session in Explore a Table first.")?;
         match tool {
-            QuickAgentTool::State => Ok(state(&quick)),
+            QuickAgentTool::State => Ok(with_clusters(state(&quick), &quick, wb)),
             QuickAgentTool::Suggest => {
                 anyhow::ensure!(
                     quick.card_read,
@@ -48,16 +48,37 @@ pub fn on_quick_request(wb: &Workbench, tool: QuickAgentTool, request: AppReques
                     input.table.is_none() || table.is_some(),
                     "No loaded table has that name. Use a table name from quick_state."
                 );
-                // Single-cell cluster names (T2's `quick.sc`) are skipped
-                // until guided single-cell analyses take them.
                 let names = input.cluster_names.take();
                 let mut reply = Suggested::default();
                 wb.update_quick(|q| reply = suggest(&mut q.card, table.as_ref(), input));
-                for name in names.unwrap_or_default() {
-                    reply.skipped.push(json!({
-                        "fact": "cluster_names", "cluster": name.cluster,
-                        "reason": "This session has no clusters to name.",
-                    }));
+                // A single-cell analysis's cluster names wait in the Guide
+                // for Use.
+                if let Some(names) = names {
+                    let kind = quick.analysis.as_ref().map(|a| a.kind);
+                    let clusters = crate::quick::single_cell::analysis(&quick)
+                        .map(crate::quick::single_cell::clusters)
+                        .unwrap_or_default();
+                    let mut accepted = Vec::new();
+                    for mut name in names {
+                        match crate::quick::single_cell::validate_suggestion(kind, &clusters, &name)
+                        {
+                            Ok(()) => {
+                                name.name = name.name.trim().to_owned();
+                                accepted.push(name);
+                            }
+                            Err(reason) => reply.skipped.push(json!({
+                                "fact": "cluster_names", "cluster": name.cluster, "reason": reason,
+                            })),
+                        }
+                    }
+                    if !accepted.is_empty() {
+                        wb.guide.sc.update(|sc| {
+                            for name in accepted {
+                                sc.suggestions.insert(name.cluster.clone(), name);
+                            }
+                        });
+                        reply.set.push("cluster_names");
+                    }
                 }
                 Ok(reply.into_json())
             }
@@ -149,7 +170,27 @@ fn state(quick: &Quick) -> Value {
         "ready": quick.card_read && quick.loaded_in.is_some() && quick.busy.is_none(),
         "error": quick.error,
     });
-    // Single-cell clusters (T2) join the state here.
+    state
+}
+
+/// A single-cell analysis's clusters join the state: their cells, top
+/// markers and the name typed so far.
+fn with_clusters(mut state: Value, quick: &Quick, wb: &Workbench) -> Value {
+    if let Some(analysis) = crate::quick::single_cell::analysis(quick) {
+        let names = wb.guide.sc.with_untracked(|sc| sc.names.clone());
+        state["clusters"] = Value::Array(
+            crate::quick::single_cell::clusters(analysis)
+                .into_iter()
+                .map(|cluster| {
+                    let label = names
+                        .get(&cluster.cluster)
+                        .map(|field| field.label())
+                        .filter(|label| !label.is_empty());
+                    json!({"cluster": cluster.cluster, "cells": cluster.cells, "top_markers": cluster.genes, "name": label})
+                })
+                .collect(),
+        );
+    }
     state
 }
 
