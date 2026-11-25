@@ -116,6 +116,7 @@ impl Daemon {
                     launch.env =
                         blocking(move || Ok(crate::preview::env(Path::new(&root)))).await?;
                 }
+                launch.env.extend(crate::preview::conda_env(&quarto));
                 (self.terminals.start(launch).await?.id, port)
             }
         };

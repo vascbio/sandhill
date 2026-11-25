@@ -479,6 +479,7 @@ pub async fn render(
         .arg(file)
         .current_dir(project)
         .envs(env)
+        .envs(crate::preview::conda_env(quarto))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -76,6 +76,48 @@ pub fn find_quarto(search: &Search) -> Option<PathBuf> {
     candidates.into_iter().find(|p| search.is_file(p))
 }
 
+/// What conda's activation (`etc/conda/activate.d/quarto.sh`) would set
+/// for a conda environment's Quarto, which Sandhill runs without
+/// activating: its launcher otherwise looks for deno in `bin/tools/` and
+/// stops. Empty for any other Quarto.
+pub fn conda_env(quarto: &Path) -> Vec<(String, String)> {
+    let Some(prefix) = quarto.parent().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    if !prefix.join("conda-meta").is_dir() || !prefix.join("share/quarto").is_dir() {
+        return Vec::new();
+    }
+    let dom = [
+        "lib/deno_dom.dylib",
+        "lib/libdeno_dom.so",
+        "lib/deno_dom.so",
+    ]
+    .into_iter()
+    .find(|file| prefix.join(file).is_file());
+    [
+        ("QUARTO_DENO", Some("bin/deno")),
+        ("QUARTO_PANDOC", Some("bin/pandoc")),
+        ("QUARTO_ESBUILD", Some("bin/esbuild")),
+        ("QUARTO_TYPST", Some("bin/typst")),
+        ("QUARTO_DART_SASS", Some("bin/sass")),
+        ("QUARTO_SHARE_PATH", Some("share/quarto")),
+        ("QUARTO_DENO_DOM", dom),
+        ("DENO_DOM_PLUGIN", dom),
+        ("QUARTO_CONDA_PREFIX", Some("")),
+    ]
+    .into_iter()
+    .filter_map(|(key, file)| {
+        let path = prefix.join(file?);
+        path.exists().then(|| {
+            (
+                key.to_string(),
+                path.to_string_lossy().trim_end_matches('/').to_string(),
+            )
+        })
+    })
+    .collect()
+}
+
 /// The terminal to run `quarto preview` of `file` in, serving it at `port`.
 pub fn launch(quarto: &Path, file: &Path, port: u16, project: Option<String>) -> Launch {
     let name = file
@@ -206,6 +248,33 @@ pub fn env(project: &Path) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conda_quarto_gets_its_environment_s_tools() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("envs/r");
+        for folder in ["conda-meta", "share/quarto", "bin", "lib"] {
+            std::fs::create_dir_all(prefix.join(folder)).unwrap();
+        }
+        for file in ["bin/quarto", "bin/deno", "bin/pandoc", "lib/deno_dom.dylib"] {
+            std::fs::write(prefix.join(file), "").unwrap();
+        }
+        let env = conda_env(&prefix.join("bin/quarto"));
+        let get = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone());
+        let at = |file: &str| prefix.join(file).to_string_lossy().into_owned();
+        assert_eq!(get("QUARTO_DENO"), Some(at("bin/deno")));
+        assert_eq!(get("QUARTO_PANDOC"), Some(at("bin/pandoc")));
+        assert_eq!(get("QUARTO_SHARE_PATH"), Some(at("share/quarto")));
+        assert_eq!(get("DENO_DOM_PLUGIN"), Some(at("lib/deno_dom.dylib")));
+        assert_eq!(
+            get("QUARTO_CONDA_PREFIX"),
+            Some(prefix.to_string_lossy().into_owned())
+        );
+        // Tools the environment hasn't got are left to Quarto.
+        assert_eq!(get("QUARTO_TYPST"), None);
+        // Quarto from its own installer needs none of this.
+        assert!(conda_env(Path::new("/Applications/quarto/bin/quarto")).is_empty());
+    }
 
     #[test]
     fn quarto_documents_are_previewed() {

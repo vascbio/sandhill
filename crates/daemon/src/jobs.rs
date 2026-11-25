@@ -108,7 +108,13 @@ pub(crate) fn launch_scoped(
                     let Some(quarto) = crate::preview::find_quarto(&search) else {
                         bail!("{}", crate::preview::install_advice());
                     };
-                    vec![shell_quote(&quarto.to_string_lossy()), "render".into()]
+                    let mut words: Vec<String> = crate::preview::conda_env(&quarto)
+                        .into_iter()
+                        // Assignments before the command: the name unquoted.
+                        .map(|(key, value)| format!("{key}={}", shell_quote(&value)))
+                        .collect();
+                    words.extend([shell_quote(&quarto.to_string_lossy()), "render".into()]);
+                    words
                 }
                 (Kind::Snakemake, _) => vec!["snakemake".into(), "--snakefile".into()],
                 (Kind::Program, _) => {
