@@ -221,7 +221,13 @@ impl Welcome {
 
 /// A round 20 px button in a row, shown while the pointer is over the row
 /// (always, when `shown`).
-fn row_button(name: &str, color: AdaptiveColor, shown: bool, tip: &str, round: bool) -> View {
+pub(crate) fn row_button(
+    name: &str,
+    color: AdaptiveColor,
+    shown: bool,
+    tip: &str,
+    round: bool,
+) -> View {
     let p = wp();
     let b = view()
         .size(px(look::control_row()))
@@ -586,15 +592,17 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 summary.join(" · ")
             },
         ));
-    // Explored tables are listed here first once phase 6 brings Explore a
-    // Table (`quick_recent`).
+    // Explored tables are listed first (`quick_recent`).
+    let tables = crate::quick::welcome::recent(w);
+    let no_tables = tables.is_none();
+    column = column.child(tables);
     let groups = [
         ("Pinned", pinned),
         ("Open", open_rows),
         ("Running", running),
         ("Opened before", recently),
     ];
-    let empty = groups.iter().all(|(_, rows)| rows.is_empty());
+    let empty = no_tables && groups.iter().all(|(_, rows)| rows.is_empty());
     for (title, rows) in groups {
         if rows.is_empty() {
             continue;

@@ -24,6 +24,7 @@ pub mod pathways;
 pub mod samples;
 mod session;
 pub mod view;
+pub mod welcome;
 
 use archive::ArchivePicker;
 

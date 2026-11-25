@@ -23,7 +23,7 @@ pub mod install_job;
 /// This Mac's settings, shared with the GPUI app (`settings.rs`).
 pub use crate::settings as prefs;
 pub mod project_settings;
-mod projects;
+pub(crate) mod projects;
 mod resources;
 mod trusted;
 pub mod widgets;
@@ -211,6 +211,8 @@ pub struct Welcome {
     pub footprint: footprint::FootprintPage,
     pub general: general::GeneralState,
     pub(crate) agent_login: Signal<Option<agent_pages::Login>>,
+    /// Start an Analysis → Explore a Table (`crate::quick::welcome`).
+    pub explore: crate::quick::welcome::ExploreState,
     pub content_scroll: ElementRef,
     inner: Rc<Inner>,
 }
@@ -259,6 +261,7 @@ impl Welcome {
             footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
             agent_login: signal(None),
+            explore: crate::quick::welcome::ExploreState::new(),
             content_scroll: element_ref(),
             inner: Rc::new(Inner::default()),
         }
@@ -1314,17 +1317,18 @@ fn content(w: &Welcome) -> impl IntoElement {
         .h_full()
         .bg(p.bg)
         .element_ref(&w.content_scroll)
-        // Folders dragged from Finder open as projects on this Mac (Juanjose,
-        // 2026-11-19); tables go to Explore a Table in phase 6.
+        // Folders dragged from Finder open as projects on this Mac, and
+        // tables in Explore a Table (Juanjose, 2026-11-19).
         .on_file_drop(move |e: &FileDropEvent| {
-            let folders: Vec<String> = e
+            let (folders, files): (Vec<String>, Vec<String>) = e
                 .uris
                 .iter()
                 .filter_map(|uri| file_url_path(uri))
-                .filter(|path| std::path::Path::new(path).is_dir())
-                .collect();
+                .partition(|path| std::path::Path::new(path).is_dir());
             if !folders.is_empty() {
                 drop_w.open_projects_at(sandhill_link::LOCAL.to_string(), folders);
+            } else if !files.is_empty() {
+                crate::quick::welcome::quick_open(&drop_w, files);
             }
         })
         .child(
@@ -1383,11 +1387,7 @@ fn page_view(w: &Welcome) -> AnyElement {
             "What you have, then a guided analysis's kind, files, name and place.",
             "Start an Analysis comes to Sandhill Next with the guided analyses (phase 6).",
         ),
-        Page::Explore => later(
-            "Explore a Table",
-            "Open a table to see what it holds, make plots, and find changed genes.",
-            "Explore a Table comes to Sandhill Next in phase 6.",
-        ),
+        Page::Explore => crate::quick::welcome::page(w),
         Page::Ready => later(
             "R and Python",
             "R and Python on each device, and what Sandhill can install.",
@@ -1466,7 +1466,7 @@ fn dialogs(w: &Welcome) -> AnyElement {
 }
 
 /// The path of a `file:` URL, its %-escapes decoded.
-fn file_url_path(uri: &str) -> Option<String> {
+pub(crate) fn file_url_path(uri: &str) -> Option<String> {
     let rest = uri.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     let bytes = rest.as_bytes();

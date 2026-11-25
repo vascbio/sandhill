@@ -293,6 +293,10 @@ impl Workbench {
                 return;
             }
             wb.quick_set_record(record);
+            // An archive's counts to combine, chosen in Welcome.
+            if let Some(counts) = crate::quick::welcome::take_pending_counts(&project) {
+                wb.update_quick(|q| q.pending_counts = Some(counts));
+            }
             if record.is_some() && wb.trusted() {
                 wb.quick_start();
             }
