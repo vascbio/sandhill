@@ -3,11 +3,10 @@
 Every screen and action named in `docs/decisions/devices.md`, ticked in
 Sandhill Next (`app-next/`) before the switch, and the plan's other
 "Before the switch" checks that belong to no decisions file. Checked on
-2026-11-25 by Agent K1 against `main` with nsh 0.7.0. Marks and the ways of
+2026-11-25 by Agent K1 against `main` with nsh 0.7.0, the second round on nsh 0.7.1. Marks and the ways of
 checking (live, code, test, daemon) are as in [window.md](window.md).
 
-
-**Count** (after this run's fixes): 12 ✅, 4 ⚠️, 1 ❌, 4 ⏸ (and 2 more ⏸ checks with real keys at the end).
+**Count** (after the second round of fixes): 12 ✅, 4 ⚠️, 1 ❌, 4 ⏸ (and 2 more ⏸ checks with real keys at the end).
 
 ## The daemon
 

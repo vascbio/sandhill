@@ -2,10 +2,9 @@
 
 Every screen and action named in `docs/decisions/window.md`, ticked in
 Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
-"Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0.
+"Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0; the second round of fixes on nsh 0.7.1.
 
-
-**Count** (after this run's fixes): 78 ✅, 8 ⚠️, 5 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
+**Count** (after the second round of fixes): 85 ✅, 6 ⚠️, 1 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
 
 Marks: ✅ works as the decision says. ⚠️ works but differs (how is said).
 ❌ missing or broken. ⏸ only Juanjose can check (steps given). ➖ not for the
@@ -42,14 +41,25 @@ How each was checked:
   sorted into problem or notice as today's sorts it); test (`files.rs`: a
   problem and a notice, newest at the bottom, the notice goes by itself, ×
   dismisses the problem, the stack only as tall as its cards).
-- ❌ **The device menu starts with resource rings (CPU and memory first);
+- ⚠️ **The device menu starts with resource rings (CPU and memory first);
   selecting a ring opens its details; then the device and connection, its
   running kernels and the files using them, and the connection actions;
-  usage measured only while open** (2026-11-23). code and live: Sandhill
-  Next's menu (`app-next/src/shell.rs:504-587`) has the devices, Open on
-  Another Device…, a connection line and Resources and Storage… only: no
-  rings, no kernels, no Reconnect/Disconnect/log. Today's app has them
-  (`app/src/connection.rs:291-660`). Needs a port (most of a day).
+  usage measured only while open** (2026-11-23). Sandhill Next's menu had
+  none of these; ported from `app/src/connection.rs` and
+  `app/src/panes/machine.rs` in `dd35769c`..`b994f227`
+  (`app-next/src/device_menu.rs`): USAGE rings (CPU, Memory, GPU, Disk),
+  each opening its details; the device header (system, user@address over
+  ssh, sandhilld version, uptime, state); KERNELS with the files using
+  them; Restart sandhilld (this Mac), Connect, or Reconnect and Disconnect
+  (servers); Manage resources and storage…; the sandhilld log; usage polled
+  every 5 s only while the menu or details are open. test
+  (`device_menu.rs`: rings, header, kernels, details, log, Disconnect and
+  Connect, Restart sandhilld, all against its own test daemon); live
+  (pictures `k1-device-menu`, `k1-device-cpu`). Differs, as today's app
+  does: the rings come after the device rows, not first. Also: Disconnect
+  leaves the project showing (today's empties the window), and kernels
+  list only the open document and the Console as users, since a project
+  holds one document.
 - ✅ **The AI pane and the right side pane show by default.** live.
 - ✅ **Each pane's tab bar ends with a maximize button; the pane fills the
   space below the title bar until clicked again or Escape** (2026-11-13).
@@ -98,21 +108,20 @@ How each was checked:
   show, after the device capsule, each with its chosen icon or a folder**
   (2026-11-23). code (`shell.rs:606-653`), test (`welcome.rs`, second
   capsule).
-- ⚠️ **The device capsule: the system's logo (Tux for Linux, a drawn Mac),
+- ✅ **The device capsule: the system's logo (Tux for Linux, a drawn Mac),
   name, connection dot, and a dot when a project on another device needs
   attention** (2026-11-23). live: name and dot ✅ (picture `trust2`). The
-  logo was fixed to a Mac or a server; it now follows the system the daemon
-  reports, a drawn Mac or Tux (fixed in `68c7939`, as today's
-  `DeviceSystem::icon`, unit test). Welcome draws devices as a laptop or a
-  server, as today's Welcome does. Still missing: the attention dot
-  (today's: `app/src/connection.rs:156`).
-- ⚠️ **The device menu lists the devices with open projects (how many, a dot
+  logo follows the system the daemon reports, a drawn Mac or Tux
+  (`68c7939`, unit test). The attention dot was missing; added in
+  `f72af0b6`/`dd35769c` (a problem showing or an agent waiting, as
+  today's), unit test. Welcome draws devices as a laptop or a server, as
+  today's Welcome does.
+- ✅ **The device menu lists the devices with open projects (how many, a dot
   for attention); choosing one brings back its project used last; then Open
   on Another Device… (Welcome's Devices); then the connection** (2026-11-23).
-  code: the devices with counts and choosing one ✅. Open on Another Device…
-  opened Welcome's Recent; it now opens the device's page under Devices, as
-  today's (fixed in `68c7939`). Still missing: the attention dot, and the
-  connection is one line with no actions (see the device menu above).
+  code and test: the devices with counts, a tick and the attention dot;
+  choosing one; Open on Another Device… opens the device's page (`68c7939`);
+  the connection's header and actions (`dd35769c`, see above).
 - ✅ **Each daemon reports its system** (2026-11-23). code: the daemon does;
   Sandhill Next didn't read it, and now keeps it from the daemon's Ping
   for the capsule's logo (fixed in `68c7939`).

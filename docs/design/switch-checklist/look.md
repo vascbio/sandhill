@@ -2,11 +2,10 @@
 
 Every look named in `docs/decisions/look.md`, ticked in Sandhill Next
 (`app-next/`) before the switch. Checked on 2026-11-25 by Agent K1 against
-`main` with nsh 0.7.0. Marks and the ways of checking (live, code, test)
+`main` with nsh 0.7.0, the second round of fixes on nsh 0.7.1. Marks and the ways of checking (live, code, test)
 are as in [window.md](window.md).
 
-
-**Count** (after this run's fixes): 25 ✅, 5 ⚠️, 1 ❌, 1 ⏸ (and 3 more ⏸ checks at the end).
+**Count** (after the second round of fixes): 26 ✅, 5 ⚠️, 0 ❌, 1 ⏸ (and 3 more ⏸ checks at the end).
 
 The Mac's screen was locked for most of the run: pictures were drawn by the
 views themselves, without the desktop's blur behind them, so the glass
