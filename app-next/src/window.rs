@@ -525,6 +525,16 @@ fn columns(wb: &Workbench) -> View {
         .pt(px(look::GAP))
         .px(px(look::EDGE))
         .pb(px(look::EDGE))
+        // Escape gives a maximized pane back (today's `view.rs`), bound
+        // only while one is: the newest binding wins in nsh, so a menu,
+        // card or popup opened over it still takes Escape first.
+        .child(when(
+            move || l.maximized.get().is_some(),
+            move || {
+                on_key("escape", move |_| l.maximized.set(None));
+                view().absolute()
+            },
+        ))
         .child(left_column(wb, widths))
         .child(splitter(l, Split::Files, move || {
             l.maximized.get().is_none()

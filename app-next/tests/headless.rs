@@ -332,6 +332,16 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone("text:Variables", long).unwrap();
     app.press("id:maximize-editor").unwrap();
     app.wait_for_within("text:Variables", long).unwrap();
+    // Escape gives a maximized pane back too.
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_gone("text:Variables", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_within("text:Variables", long).unwrap();
+    // Opening a document shows the hidden middle column again.
+    app.press("id:toggle-editor").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:file-run.sh").unwrap();
+    app.wait_for_within(console, long).unwrap();
     let agents = "id:agent-model";
     app.wait_for_within(agents, long).unwrap();
     app.press("id:toggle-agents").unwrap();

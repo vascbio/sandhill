@@ -317,6 +317,20 @@ impl Layout {
 
     /// The title bar's column buttons: a column is hidden only while another
     /// stays, and shown again whenever.
+    /// Shows the middle column again, as opening or running a document
+    /// does (today's `reveal_middle`); a maximized pane other than the
+    /// editor gives way to it.
+    pub fn reveal_middle(&self) {
+        self.show_middle.set(true);
+        if self
+            .maximized
+            .get_untracked()
+            .is_some_and(|panel| panel != Panel::Editor)
+        {
+            self.maximized.set(None);
+        }
+    }
+
     pub fn toggle_column(&self, panel: Panel) {
         let window_width = self.window.get_untracked().0;
         let (files, middle, agents) = (

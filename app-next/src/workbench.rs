@@ -628,6 +628,7 @@ impl Workbench {
     /// Opens a document from the tree. With unsaved changes in the open one,
     /// asks first (`asking_save`), as today's close card does.
     pub fn open_file(&self, rel: String) {
+        self.layout.reveal_middle();
         self.side.data.document();
         let current = self.open_file.get_untracked();
         if current.as_deref() == Some(rel.as_str()) {
@@ -1256,6 +1257,7 @@ impl Workbench {
 
     /// Runs a code cell, starting the notebook's kernel first if need be.
     pub fn run_cell(&self, cell: String) {
+        self.layout.reveal_middle();
         if !self.trusted() {
             // In Restricted Mode nothing starts: it says so (today's
             // `held_back`); the title bar's chip asks again.
