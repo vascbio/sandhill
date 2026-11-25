@@ -9,6 +9,7 @@
 pub mod bottom;
 pub mod files;
 pub mod git;
+pub mod import;
 pub mod packages;
 pub mod side;
 pub mod viewer;
@@ -126,6 +127,7 @@ pub(crate) fn checks(
         .or_else(|| viewer::checks(wb, command, arg))
         .or_else(|| git::checks(wb, command, arg))
         .or_else(|| packages::checks(wb, command, arg))
+        .or_else(|| import::checks(wb, command, arg))
 }
 
 /// The AI pane.

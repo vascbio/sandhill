@@ -170,6 +170,8 @@ pub struct Workbench {
     pub viewer: crate::panes::viewer::Viewer,
     pub git: crate::panes::git::Git,
     pub packages: crate::panes::packages::Packages,
+    /// The CSV question and the import card (`panes/import`).
+    pub imports: crate::panes::import::Imports,
     pub link: Signal<Link>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
@@ -266,6 +268,7 @@ impl Workbench {
             viewer: crate::panes::viewer::Viewer::new(),
             git: crate::panes::git::Git::new(),
             packages: crate::panes::packages::Packages::new(),
+            imports: crate::panes::import::Imports::new(),
             link: signal(Link::Connecting),
             project: signal(None),
             kernels: signal(Vec::new()),
@@ -708,6 +711,13 @@ impl Workbench {
         // Pictures and PDFs open as previews.
         if crate::media::is_media(&rel) {
             self.open_media(rel, path);
+            return;
+        }
+        // A CSV or TSV first asks how to open it: as text, or imported
+        // into a live session.
+        if notebook::format_of(&rel) == Some(notebook::Format::Delimited)
+            && !crate::panes::import::opens_as_text(self, &rel)
+        {
             return;
         }
         // HTML files show in the Viewer.
