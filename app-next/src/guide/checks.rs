@@ -6,7 +6,8 @@
 //! - `layout guided|full`: the ☰ menu's Guided layout, on or off;
 //! - `step N`: a step's line in the rail (from 1);
 //! - `run`, `continue`, `change`: the open step's footer buttons (Run,
-//!   Continue, and Change… where it shows or hides the choices);
+//!   Continue, and Change… where it shows or hides the choices); `render`:
+//!   the report made into HTML with Quarto;
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem.
@@ -54,6 +55,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 (GuidedStepId::Report, _) => wb.guided_report(false),
             }
         }
+        "render" => wb.guided_report(true),
         "continue" => {
             let id = open()?;
             let single_cell = wb
