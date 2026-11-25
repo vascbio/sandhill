@@ -40,16 +40,18 @@ pub fn tools(wb: &Workbench) -> View {
         })
     });
     view()
-        .flex_1()
-        .min_w(px(0.0))
+        // Takes the room left, but never less than its buttons: the tabs
+        // give way instead.
+        .flex_grow(1.0)
+        .flex_shrink(0.0)
         .flex_row()
         .items_center()
         .justify_end()
         .child(dynamic(move || {
             let wb = sizes.clone();
-            action(sizing.get().label())
-                .h(px(look::control_row()))
-                .px(px(look::GAP_4))
+            // A drawn bar button: a native one put its label above itself
+            // in this strip.
+            crate::viewers::bar_button(None, &sizing.get().label())
                 .test_id("plot-size")
                 .on_press(move || size_menu(&wb))
         }))
