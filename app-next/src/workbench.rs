@@ -122,6 +122,10 @@ pub struct Workbench {
     /// A trust question for the open folder.
     pub asking_trust: Signal<bool>,
     pub notice: Signal<Option<String>>,
+    /// The cell whose editor last took the keyboard focus.
+    pub focused_cell: Signal<Option<String>>,
+    /// Counts the times a cell's editor took the focus.
+    pub focuses: Signal<u64>,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
     /// The window it is in.
@@ -159,6 +163,8 @@ impl Workbench {
             pages: signal(HashMap::new()),
             asking_trust: signal(false),
             notice: signal(None),
+            focused_cell: signal(None),
+            focuses: signal(0),
             cells_scroll: element_ref(),
             window: Rc::default(),
             inner: Rc::new(Inner::default()),
@@ -348,6 +354,7 @@ impl Workbench {
         self.session.set(Session::None);
         self.cell_runs.set(HashMap::new());
         self.waiting.set(Vec::new());
+        self.focused_cell.set(None);
         self.inner.sources.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
     }
@@ -407,6 +414,20 @@ impl Workbench {
             wb.notebook.set(Some(nb.clone()));
             // Saved outputs: each cell's latest run.
             if let Ok(saved) = outputs.await {
+                // The kernel the notebook last ran in, if it still runs: it is
+                // the notebook's again, with its variables, as today's app
+                // adopts it (`show_saved_outputs`).
+                let latest = saved
+                    .cells
+                    .iter()
+                    .filter(|c| !c.session.is_empty())
+                    .max_by_key(|c| c.started_ms)
+                    .map(|c| c.session.clone());
+                if let Some(latest) = latest
+                    && wb.trusted()
+                {
+                    wb.adopt(&daemon, latest, saved.seq).await;
+                }
                 let mut views = HashMap::new();
                 for c in saved.cells.into_iter().filter(|c| ids.contains(&c.cell_id)) {
                     views.insert(
@@ -425,6 +446,31 @@ impl Workbench {
             }
             wb.fetch_pictures_for_notebook();
         });
+    }
+
+    /// Makes `session` the notebook's kernel when it is still running,
+    /// subscribed from `since` so no output after the saved ones is missed.
+    async fn adopt(&self, daemon: &Daemon, session: String, since: i64) {
+        let running = daemon
+            .call::<Vec<SessionInfo>>(Call::ListSessions)
+            .await
+            .map(|all| {
+                all.iter()
+                    .any(|s| s.id == session && s.status == sandhill_proto::SessionStatus::Running)
+            })
+            .unwrap_or(false);
+        if !running || !matches!(self.session.get_untracked(), Session::None) {
+            return;
+        }
+        let subscribed = daemon
+            .call::<Subscribed>(Call::Subscribe {
+                session: session.clone(),
+                since_seq: Some(since),
+            })
+            .await;
+        if subscribed.is_ok() {
+            self.session.set(Session::Ready(session));
+        }
     }
 
     /// A cell's editor changed its text.

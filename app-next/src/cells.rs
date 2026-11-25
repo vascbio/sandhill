@@ -175,7 +175,30 @@ fn kernel_capsule(
         .child(icon("chevron.down", look::ICON_SMALL, p.faint))
 }
 
+/// Shift+Return in a cell's editor runs that cell, as in Jupyter and today's
+/// app: one binding for the notebook, firing inside the editors too (nsh
+/// leaves keys that edit text to a focused editor unless told otherwise).
+fn bind_run_key(wb: &Workbench) {
+    let wb = wb.clone();
+    let focuses = wb.focuses;
+    // The newest binding of a key takes it, and an editor binds its own keys
+    // (Shift+Return: a new line) as it takes the focus: bound again each
+    // time a cell's editor takes it, this one comes after.
+    effect(move || {
+        focuses.get();
+        let wb = wb.clone();
+        let mut options = KeyOptions::default();
+        options.when = nsh_core::keymap::When::Always;
+        on_key_with("shift+enter", options, move |_| {
+            if let Some(cell) = wb.focused_cell.get_untracked() {
+                wb.run_cell(cell);
+            }
+        });
+    });
+}
+
 fn cell_list(wb: &Workbench) -> impl IntoElement {
+    bind_run_key(wb);
     let nb = wb.notebook.get_untracked().expect("a notebook is open");
     let language = nb.language.clone().unwrap_or_else(|| "r".into());
     let mut list = view()
@@ -234,14 +257,17 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         .line_height(px(look::line_height(look::code())))
         .test_id(&format!("cell-{index}"))
         .on_change(move |text: &SharedString| edit_wb.edited(&edit_id, text))
-        .on_focus(move || focused.set(true))
+        .on_focus(move || {
+            focused.set(true);
+            key_wb.focused_cell.set(Some(key_id.clone()));
+            // After the editor binds its own keys for the focus.
+            let focuses = key_wb.focuses;
+            spawn(async move {
+                timer(std::time::Duration::ZERO).await;
+                focuses.update(|n| *n += 1);
+            });
+        })
         .on_blur(move || focused.set(false));
-    // Shift+Return runs the cell, as in Jupyter.
-    on_key("shift+enter", move |_| {
-        if focused.get_untracked() {
-            key_wb.run_cell(key_id.clone());
-        }
-    });
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();

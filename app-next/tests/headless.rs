@@ -58,9 +58,21 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             "cells": [
                 {"cell_type": "markdown", "id": "intro", "metadata": {}, "source": "# A check"},
                 {"cell_type": "code", "id": "hello", "metadata": {}, "outputs": [],
-                 "execution_count": null, "source": "print('hello from nsh')\n6 * 7"}
+                 "execution_count": null, "source": "x = 41\nprint('hello from nsh')\n6 * 7"},
+                {"cell_type": "code", "id": "again", "metadata": {}, "outputs": [],
+                 "execution_count": null, "source": "print('x is', x + 1)"}
             ],
             "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("second.ipynb"),
+        serde_json::json!({
+            "cells": [{"cell_type": "markdown", "id": "t", "metadata": {}, "source": "# Second notebook"}],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
             "nbformat": 4, "nbformat_minor": 5
         })
         .to_string(),
@@ -121,6 +133,30 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:42", long).unwrap();
     // The run line counts the run once it has finished.
     app.wait_for_within("text:Output [1]", long).unwrap();
+
+    // A line typed at the top of the next cell, then Shift+Return there: the
+    // cell as edited runs, in the same kernel.
+    app.type_text("id:cell-2", "print('typed', x + 1)\n")
+        .unwrap();
+    app.press_key("shift+enter").unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+
+    // Another notebook: the title bar's tab follows it.
+    app.press("text:second.ipynb").unwrap();
+    app.wait_for_within("text:Second notebook", long).unwrap();
+    let tabs = app
+        .screen()
+        .texts()
+        .iter()
+        .filter(|t| **t == "second.ipynb")
+        .count();
+    assert_eq!(tabs, 2, "the tree's row and the title bar's tab");
+
+    // Back to the first: its kernel is still its own, with `x`.
+    app.press("text:first.ipynb").unwrap();
+    app.wait_for_within("id:run-2", long).unwrap();
+    app.press("id:run-2").unwrap();
+    app.wait_for_within("text:x is 42", long).unwrap();
 
     drop(app);
     let _ = serve.kill();
