@@ -559,7 +559,7 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
         .into_element()
 }
 
-fn render_output(
+pub(crate) fn render_output(
     shown: Shown,
     pictures: Signal<std::collections::HashMap<String, Picture>>,
     pages: Signal<std::collections::HashMap<String, Picture>>,

@@ -37,7 +37,12 @@
 //!   (without taking the keyboard), or behind them again;
 //! - `views`: log the views under each window's content view (the glass
 //!   is a `SandhillGlass`), with their layers' filters;
-//! - `quit`.
+//! - `bottom console|terminal|jobs`, `console-start KERNEL`, `console-run CODE`,
+//!   `console-history older|newer`, `console-stop`;
+//! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`,
+//!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
+//!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
+//! - `job-start COMMAND`, `job-latest`, `quit`.
 //!
 //! It exists because the Macs these checks run on may not let a terminal
 //! record the screen or send clicks; the app can always picture its own
@@ -269,10 +274,15 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
             return;
         }
         "quit" => nsh_core::element::desktop::quit(),
-        other => {
-            log(dir, &format!("unknown command {other:?}"));
-            return;
-        }
+        other => match crate::panes::bottom::checks::run(wb, other, &arg) {
+            Some(Ok(Some(message))) => log(dir, &message),
+            Some(Ok(None)) => {}
+            Some(Err(err)) => log(dir, &format!("{other}: {err}")),
+            None => {
+                log(dir, &format!("unknown command {other:?}"));
+                return;
+            }
+        },
     }
     log(dir, &format!("did: {line}"));
 }

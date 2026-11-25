@@ -14,7 +14,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use sandhill_link::{Options, Target};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, Event};
+use sandhill_proto::{Call, Event, TerminalEvent};
 use serde::de::DeserializeOwned;
 use tokio::process::Child;
 use tokio::runtime::Runtime;
@@ -44,6 +44,11 @@ pub fn runtime() -> Arc<Runtime> {
 pub struct Arrived {
     pub event: Event,
     pub at: Instant,
+}
+
+pub struct Streams {
+    pub sessions: UnboundedReceiver<Arrived>,
+    pub terminals: UnboundedReceiver<TerminalEvent>,
 }
 
 /// A call waiting its turn, and where its reply goes.
@@ -85,9 +90,7 @@ fn link_options() -> Options {
 impl Daemon {
     /// Connects to the daemon on `target`, starting it if needed. Also
     /// returns the stream of session events, stamped as they arrive.
-    pub fn connect(
-        target: Target,
-    ) -> impl Future<Output = Result<(Daemon, UnboundedReceiver<Arrived>)>> {
+    pub fn connect(target: Target) -> impl Future<Output = Result<(Daemon, Streams)>> {
         let rt = runtime();
         let task = rt.spawn(async move {
             let progress = |message: &str| tracing::info!("{message}");
@@ -109,7 +112,17 @@ impl Daemon {
                     }
                 }
             });
-            anyhow::Ok((conn, rx))
+            let terminals = conn
+                .client
+                .take_terminal_events()
+                .context("no terminal stream")?;
+            anyhow::Ok((
+                conn,
+                Streams {
+                    sessions: rx,
+                    terminals,
+                },
+            ))
         });
         async move {
             let (conn, events) = task.await??;

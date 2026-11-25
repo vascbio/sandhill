@@ -1,0 +1,1284 @@
+//! The Console's kernel choice, per-session drafts and journaled runs.
+
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
+
+use nsh_base::{
+    Editor, EditorApi, EditorClasses, EditorPosition, EditorRange, EditorSelection, editor,
+    editor::{EditorCompletionItem, EditorCompletionRequest, EditorContextMenuEvent},
+};
+use nsh_core::{element::input, prelude::*};
+use sandhill_proto::{
+    Call, CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED,
+    EVENT_RUN_STARTED, EVENT_SESSION_ENDED, Event, HistoryPage, RunStarted, SessionInfo,
+    SessionRun, SessionRuns, SessionStatus, Subscribed,
+};
+use serde_json::Value;
+
+use super::{icon_button, in_window, note, require_trust};
+use crate::{
+    icons::icon,
+    look, notebook,
+    workbench::{Session, Workbench},
+};
+
+const RUNS: usize = 100;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Question {
+    prompt: String,
+    password: bool,
+}
+
+#[derive(Clone, PartialEq)]
+struct Run {
+    id: String,
+    code: String,
+    cell: Option<CellRef>,
+    by: Option<String>,
+    outputs: Vec<Value>,
+    pending: bool,
+    count: Option<u64>,
+}
+
+impl From<SessionRun> for Run {
+    fn from(run: SessionRun) -> Self {
+        Self {
+            id: run.run,
+            code: run.code,
+            cell: run.cell,
+            by: run.by,
+            outputs: run.outputs,
+            pending: run.finished_ms.is_none(),
+            count: run.execution_count,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Transcript {
+    runs: Signal<Vec<Run>>,
+    question: Signal<Option<Question>>,
+    cleared: Signal<Vec<String>>,
+    events: Rc<RefCell<RunEvents>>,
+}
+
+#[derive(Default)]
+struct RunEvents {
+    loading: bool,
+    waiting: BTreeMap<i64, Event>,
+    collected: HashMap<String, BTreeMap<i64, (String, Value)>>,
+}
+
+impl Transcript {
+    fn new() -> Self {
+        Self {
+            runs: signal(Vec::new()),
+            question: signal(None),
+            cleared: signal(Vec::new()),
+            events: Rc::new(RefCell::new(RunEvents {
+                loading: true,
+                ..RunEvents::default()
+            })),
+        }
+    }
+
+    fn event(&self, wb: &Workbench, event: &Event) {
+        let mut state = self.events.borrow_mut();
+        if state.loading {
+            state.waiting.insert(event.seq, event.clone());
+            return;
+        }
+        let Some(id) = &event.run else { return };
+        if event.msg_type == EVENT_RUN_STARTED && event.content["quiet"].as_bool() != Some(true) {
+            let code = event.content["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            let cell = serde_json::from_value(event.content["cell"].clone()).ok();
+            let by = event.content["by"].as_str().map(str::to_owned);
+            self.runs.update(|runs| {
+                if runs.iter().all(|run| &run.id != id) {
+                    let extra = (runs.len() + 1).saturating_sub(RUNS);
+                    runs.drain(..extra);
+                    runs.push(Run {
+                        id: id.clone(),
+                        code,
+                        cell,
+                        by,
+                        outputs: Vec::new(),
+                        pending: true,
+                        count: None,
+                    });
+                }
+            });
+            return;
+        }
+        if !self
+            .runs
+            .with_untracked(|runs| runs.iter().any(|run| &run.id == id && run.pending))
+        {
+            return;
+        }
+        match event.msg_type.as_str() {
+            EVENT_INPUT_REQUEST => {
+                self.question.set(Some(question(event)));
+            }
+            EVENT_INPUT_REPLY => {
+                self.question.set(None);
+            }
+            EVENT_RUN_FINISHED => {
+                state.collected.remove(id);
+                self.question.set(None);
+                self.runs.update(|runs| {
+                    if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
+                        run.pending = false;
+                        run.count = event.content["execution_count"].as_u64();
+                    }
+                });
+            }
+            typ if is_output(typ) => {
+                let collected = state.collected.entry(id.clone()).or_default();
+                collected.insert(event.seq, (typ.into(), event.content.clone()));
+                let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+                for (typ, value) in collected.values() {
+                    builder.push(typ, value);
+                }
+                let outputs = builder.finish();
+                wb.fetch_pictures(&outputs);
+                self.runs.update(|runs| {
+                    if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
+                        run.outputs = outputs;
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn is_output(typ: &str) -> bool {
+    matches!(
+        typ,
+        "stream"
+            | "error"
+            | "display_data"
+            | "execute_result"
+            | "update_display_data"
+            | "clear_output"
+    )
+}
+
+fn question(event: &Event) -> Question {
+    Question {
+        prompt: event.content["prompt"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        password: event.content["password"].as_bool().unwrap_or(false),
+    }
+}
+
+#[derive(Clone)]
+pub struct Console {
+    live: Signal<Vec<SessionInfo>>,
+    current: Signal<Option<String>>,
+    starting: Signal<Option<String>>,
+    popup: Signal<bool>,
+    history_menu: Signal<bool>,
+    error: Signal<Option<String>>,
+    refreshed: Signal<bool>,
+    drafts: Signal<HashMap<String, String>>,
+    sessions: Rc<RefCell<HashMap<String, Transcript>>>,
+    editor: ComponentRef<Editor>,
+    password: ElementRef,
+    scroll: ElementRef,
+    focused: Signal<bool>,
+    walk: Rc<RefCell<Option<(usize, String)>>>,
+    notebook_runs: bool,
+}
+
+impl Console {
+    pub(super) fn new() -> Self {
+        Self {
+            live: signal(Vec::new()),
+            current: signal(None),
+            starting: signal(None),
+            popup: signal(false),
+            history_menu: signal(false),
+            error: signal(None),
+            refreshed: signal(false),
+            drafts: signal(HashMap::new()),
+            sessions: Rc::default(),
+            editor: component_ref(),
+            password: element_ref(),
+            scroll: element_ref(),
+            focused: signal(false),
+            walk: Rc::default(),
+            notebook_runs: crate::settings::notebook_console(),
+        }
+    }
+
+    pub(super) fn reset(&self, wb: &Workbench) {
+        let sessions = std::mem::take(&mut *self.sessions.borrow_mut());
+        if let Some(daemon) = wb.daemon() {
+            for session in sessions.into_keys() {
+                let done = daemon.call_in_order::<Value>(Call::Unsubscribe { session });
+                in_window(wb.bottom.owner, async move {
+                    let _ = done.await;
+                });
+            }
+        }
+        self.live.set(Vec::new());
+        self.current.set(None);
+        self.starting.set(None);
+        self.drafts.set(HashMap::new());
+        self.popup.set(false);
+        self.history_menu.set(false);
+        self.refreshed.set(false);
+        self.error.set(None);
+        self.walk.borrow_mut().take();
+    }
+
+    /// An active document with a kernel brings that kernel to the Console.
+    pub fn follow_document(&self, wb: &Workbench, session: String) {
+        if self.current.get_untracked().as_ref() != Some(&session) {
+            self.select(wb, session);
+        }
+        self.refresh_sessions(wb);
+    }
+
+    pub(super) fn refresh_sessions(&self, wb: &Workbench) {
+        if !wb.trusted() {
+            return;
+        }
+        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+            return;
+        };
+        let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
+        let listed = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
+        in_window(wb.bottom.owner, async move {
+            let result = listed.await;
+            if wb.bottom.epoch() != epoch {
+                return;
+            }
+            match result {
+                Ok(list) => {
+                    let matching: Vec<_> = list
+                        .into_iter()
+                        .filter(|s| {
+                            s.status == SessionStatus::Running
+                                && s.project.as_ref() == Some(&project)
+                        })
+                        .collect();
+                    console.live.set(matching.clone());
+                    if !console.refreshed.get_untracked()
+                        && console.starting.get_untracked().is_none()
+                        && console.current.get_untracked().is_none()
+                        && let Some(id) = matching.last().map(|s| s.id.clone())
+                    {
+                        console.select(&wb, id);
+                    }
+                    console.refreshed.set(true);
+                }
+                Err(err) => console
+                    .error
+                    .set(Some(format!("Could not list the kernels: {err:#}"))),
+            }
+        });
+    }
+
+    pub fn start(&self, wb: &Workbench, kernel: String) {
+        if !require_trust(wb, "start a kernel") || self.starting.get_untracked().is_some() {
+            return;
+        }
+        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+            return;
+        };
+        self.popup.set(false);
+        self.error.set(None);
+        self.starting.set(Some(kernel.clone()));
+        let started = daemon.call::<SessionInfo>(Call::StartSession {
+            kernel,
+            cwd: Some(project.clone()),
+            project: Some(project),
+        });
+        let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
+        in_window(wb.bottom.owner, async move {
+            let result = started.await;
+            if wb.bottom.epoch() != epoch {
+                return;
+            }
+            console.starting.set(None);
+            match result {
+                Ok(info) => {
+                    let session = info.id.clone();
+                    console.live.update(|live| {
+                        if live.iter().all(|s| s.id != session) {
+                            live.push(info);
+                        }
+                    });
+                    console.select(&wb, session);
+                    request_animation_frame(move |_| {
+                        if let Some(api) = console.editor.api::<EditorApi>() {
+                            api.focus();
+                        }
+                    });
+                }
+                Err(err) => console
+                    .error
+                    .set(Some(format!("Could not start the kernel: {err:#}"))),
+            }
+        });
+    }
+
+    fn select(&self, wb: &Workbench, session: String) {
+        self.popup.set(false);
+        self.history_menu.set(false);
+        self.error.set(None);
+        self.walk.borrow_mut().take();
+        if self.sessions.borrow().contains_key(&session) {
+            self.current.set(Some(session));
+            self.scroll_to_end();
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        let transcript = wb.bottom.owner.run(Transcript::new);
+        self.sessions
+            .borrow_mut()
+            .insert(session.clone(), transcript.clone());
+        self.current.set(Some(session.clone()));
+        let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
+        let snapshot = daemon.call::<SessionRuns>(Call::SessionRuns {
+            session: session.clone(),
+            limit: Some(RUNS as u32),
+        });
+        in_window(wb.bottom.owner, async move {
+            let snapshot = snapshot.await;
+            if wb.bottom.epoch() != epoch {
+                return;
+            }
+            let since = match snapshot {
+                Ok(snapshot) => {
+                    let since = snapshot.seq;
+                    let runs: Vec<_> = snapshot.runs.into_iter().map(Run::from).collect();
+                    let has_pending = runs.iter().any(|run| run.pending);
+                    if has_pending {
+                        read_pending_prefix(&daemon, &transcript, &session, since, &runs).await;
+                    }
+                    if wb.bottom.epoch() != epoch {
+                        return;
+                    }
+                    for run in &runs {
+                        wb.fetch_pictures(&run.outputs);
+                    }
+                    transcript.runs.set(runs);
+                    since
+                }
+                Err(err) => {
+                    console
+                        .error
+                        .set(Some(format!("Could not read the kernel history: {err:#}")));
+                    0
+                }
+            };
+            let buffered = {
+                let mut events = transcript.events.borrow_mut();
+                events.loading = false;
+                std::mem::take(&mut events.waiting)
+            };
+            for (_, event) in buffered.range((since + 1)..) {
+                transcript.event(&wb, event);
+            }
+            let subscription = daemon.call_in_order::<Subscribed>(Call::Subscribe {
+                session: session.clone(),
+                since_seq: Some(since),
+            });
+            if let Err(err) = subscription.await
+                && wb.bottom.epoch() == epoch
+            {
+                console
+                    .error
+                    .set(Some(format!("Could not follow the kernel: {err:#}")));
+                console.sessions.borrow_mut().remove(&session);
+            }
+            if wb.bottom.epoch() == epoch {
+                console.scroll_to_end();
+            }
+        });
+    }
+
+    pub(super) fn event(&self, wb: &Workbench, event: &Event) {
+        let transcript = self.sessions.borrow().get(&event.session).cloned();
+        let Some(transcript) = transcript else { return };
+        let active = self.current.get_untracked().as_ref() == Some(&event.session);
+        if event.msg_type == EVENT_SESSION_ENDED {
+            transcript.question.set(None);
+            self.live
+                .update(|rows| rows.retain(|s| s.id != event.session));
+            if active {
+                self.error.set(Some("The kernel stopped.".into()));
+            }
+            return;
+        }
+        transcript.event(wb, event);
+        if active && (is_output(&event.msg_type) || event.msg_type == EVENT_RUN_STARTED) {
+            self.scroll_to_end();
+        }
+        if active && event.msg_type == EVENT_INPUT_REQUEST {
+            let (password, editor) = (self.password, self.editor);
+            let secret = event.content["password"].as_bool() == Some(true);
+            wb.bottom.choose(wb, super::Tab::Console);
+            request_animation_frame(move |_| {
+                if secret {
+                    password.focus();
+                } else if let Some(api) = editor.api::<EditorApi>() {
+                    api.focus();
+                }
+            });
+        }
+    }
+
+    fn active(&self) -> Option<Transcript> {
+        let id = self.current.get()?;
+        self.sessions.borrow().get(&id).cloned()
+    }
+
+    fn active_id(&self) -> Option<String> {
+        let id = self.current.get_untracked()?;
+        self.live
+            .with_untracked(|live| live.iter().any(|s| s.id == id))
+            .then_some(id)
+    }
+
+    fn draft(&self) -> String {
+        let id = self.current.get().unwrap_or_default();
+        self.drafts
+            .with(|drafts| drafts.get(&id).cloned().unwrap_or_default())
+    }
+
+    fn write_draft(&self, code: String) {
+        let id = self.current.get_untracked().unwrap_or_default();
+        self.drafts.update(|drafts| {
+            if code.is_empty() {
+                drafts.remove(&id);
+            } else {
+                drafts.insert(id, code);
+            }
+        });
+    }
+
+    fn scroll_to_end(&self) {
+        let scroll = self.scroll;
+        request_animation_frame(move |_| scroll.scroll_to_end(false));
+    }
+
+    /// Submits typed code or the response to a kernel's outstanding question.
+    pub fn submit(&self, wb: &Workbench, value: String) {
+        if !require_trust(wb, "run R or Python") {
+            return;
+        }
+        let (Some(daemon), Some(session)) = (wb.daemon(), self.active_id()) else {
+            self.error
+                .set(Some("Choose a kernel to run code in the Console.".into()));
+            return;
+        };
+        let asking = self
+            .active()
+            .and_then(|t| t.question.get_untracked())
+            .is_some();
+        if !asking && value.trim().is_empty() {
+            return;
+        }
+        self.error.set(None);
+        self.history_menu.set(false);
+        self.walk.borrow_mut().take();
+        self.write_draft(String::new());
+        let error = self.error;
+        let state = wb.bottom.clone();
+        let epoch = state.epoch();
+        in_window(state.owner, async move {
+            let result = if asking {
+                daemon
+                    .call_in_order::<Value>(Call::Input { session, value })
+                    .await
+                    .map(|_| ())
+            } else {
+                daemon
+                    .call_in_order::<RunStarted>(Call::Execute {
+                        session,
+                        code: value,
+                        cell: None,
+                        quiet: false,
+                        by: None,
+                    })
+                    .await
+                    .map(|_| ())
+            };
+            if let Err(err) = result
+                && state.epoch() == epoch
+            {
+                error.set(Some(format!("{err:#}")));
+            }
+        });
+    }
+
+    pub(super) fn stop(&self, wb: &Workbench, restart: bool) {
+        let (Some(daemon), Some(session)) = (wb.daemon(), self.active_id()) else {
+            return;
+        };
+        let kernel = self.live.with_untracked(|live| {
+            live.iter()
+                .find(|s| s.id == session)
+                .map(|s| s.kernel.clone())
+        });
+        let done = daemon.call_in_order::<Value>(Call::Shutdown {
+            session: session.clone(),
+        });
+        let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
+        in_window(wb.bottom.owner, async move {
+            let stopped = done.await;
+            if wb.bottom.epoch() != epoch {
+                return;
+            }
+            if let Err(err) = stopped {
+                console
+                    .error
+                    .set(Some(format!("Could not shut down the kernel: {err:#}")));
+                return;
+            }
+            console.live.update(|rows| rows.retain(|s| s.id != session));
+            if restart && let Some(kernel) = kernel {
+                console.start(&wb, kernel);
+            }
+        });
+    }
+
+    fn history(&self) -> Vec<String> {
+        let Some(t) = self.active() else {
+            return Vec::new();
+        };
+        let mut history: Vec<_> = t.runs.with(|runs| {
+            runs.iter()
+                .rev()
+                .filter(|r| r.cell.is_none() && r.by.is_none())
+                .map(|r| r.code.clone())
+                .collect()
+        });
+        history.dedup();
+        history
+    }
+
+    pub fn recall(&self, older: bool) {
+        let codes = self.history();
+        let current = self.draft();
+        let mut walk = self.walk.borrow_mut();
+        let next = match (older, &*walk) {
+            (true, None) if !codes.is_empty() => Some((0, current.clone())),
+            (true, Some((i, draft))) => {
+                Some(((i + 1).min(codes.len().saturating_sub(1)), draft.clone()))
+            }
+            (false, Some((i, draft))) if *i > 0 => Some((i - 1, draft.clone())),
+            _ => None,
+        };
+        let wanted = next
+            .as_ref()
+            .and_then(|(i, _)| codes.get(*i).cloned())
+            .or_else(|| walk.as_ref().map(|(_, draft)| draft.clone()));
+        *walk = next;
+        drop(walk);
+        if let Some(code) = wanted {
+            self.set_input(code);
+        }
+    }
+
+    fn set_input(&self, code: String) {
+        self.write_draft(code.clone());
+        if let Some(api) = self.editor.api::<EditorApi>() {
+            let position = editor_position(&code, code.chars().count());
+            api.set_value(code);
+            api.set_selections(vec![EditorSelection::new(position, position)]);
+        }
+    }
+}
+
+async fn read_pending_prefix(
+    daemon: &crate::daemon::Daemon,
+    transcript: &Transcript,
+    session: &str,
+    since: i64,
+    runs: &[Run],
+) {
+    let pending: Vec<_> = runs
+        .iter()
+        .filter(|run| run.pending)
+        .map(|run| &run.id)
+        .collect();
+    let mut from = 0;
+    while from < since {
+        let Ok(page) = daemon
+            .call::<HistoryPage>(Call::History {
+                session: session.into(),
+                since_seq: from,
+                limit: Some(1000),
+            })
+            .await
+        else {
+            break;
+        };
+        if page.next_seq <= from {
+            break;
+        }
+        for event in page
+            .events
+            .into_iter()
+            .take_while(|event| event.seq <= since)
+        {
+            let Some(id) = event.run.as_ref().filter(|id| pending.contains(id)) else {
+                continue;
+            };
+            match event.msg_type.as_str() {
+                EVENT_INPUT_REQUEST => {
+                    transcript.question.set(Some(question(&event)));
+                }
+                EVENT_INPUT_REPLY => {
+                    transcript.question.set(None);
+                }
+                typ if is_output(typ) => {
+                    transcript
+                        .events
+                        .borrow_mut()
+                        .collected
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(event.seq, (event.msg_type, event.content));
+                }
+                _ => {}
+            }
+        }
+        from = page.next_seq;
+    }
+}
+
+fn editor_position(code: &str, offset: usize) -> EditorPosition {
+    let (mut line, mut column) = (0, 0);
+    for c in code.chars().take(offset) {
+        if c == '\n' {
+            line += 1;
+            column = 0;
+        } else {
+            column += c.len_utf16() as u32;
+        }
+    }
+    EditorPosition::new(line, column)
+}
+
+fn complete(wb: &Workbench, console: &Console, request: &EditorCompletionRequest) {
+    let (Some(daemon), Some(session), Some(api)) = (
+        wb.daemon(),
+        console.active_id(),
+        console.editor.api::<EditorApi>(),
+    ) else {
+        return;
+    };
+    let code = api.value();
+    let mut utf16 = 0;
+    let offset = code
+        .chars()
+        .take_while(|c| {
+            utf16 += c.len_utf16() as u32;
+            utf16 <= request.offset
+        })
+        .count();
+    let reply = daemon.call::<CompletionReply>(Call::Complete {
+        session,
+        code: code.clone(),
+        cursor_pos: offset,
+    });
+    let request_id = request.id;
+    let editor = console.editor;
+    in_window(wb.bottom.owner, async move {
+        if let Ok(reply) = reply.await
+            && let Some(api) = editor.api::<EditorApi>()
+            && api.value() == code
+        {
+            let range = EditorRange::new(
+                editor_position(&code, reply.cursor_start),
+                editor_position(&code, reply.cursor_end),
+            );
+            let items = reply
+                .matches
+                .into_iter()
+                .map(|label| {
+                    let mut item = EditorCompletionItem::new(label);
+                    item.range = Some(range);
+                    item
+                })
+                .collect();
+            api.present_completions(request_id, items, None);
+        }
+    });
+}
+
+pub(super) fn tools(wb: &Workbench) -> View {
+    let p = look::palette();
+    let console = wb.bottom.console.clone();
+    let picker = console.clone();
+    let selection = console.clone();
+    let kernels = wb.kernels;
+    let file = wb.open_file;
+    let document = wb.session;
+    let project = wb.project;
+    let wb = wb.clone();
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .child(when(
+            move || project.with(Option::is_some),
+            move || {
+                let popup = picker.popup;
+                let active = picker.current;
+                let live = picker.live;
+                let starting = picker.starting;
+                look::capsule(look::tab_track())
+                    .px(px(look::TAB_PAD))
+                    .gap(px(look::GAP_4))
+                    .cursor_pointer()
+                    .test_id("console-kernel")
+                    .on_press(move || popup.set(!popup.get_untracked()))
+                    .child(
+                        text(move || {
+                            if let Some(starting) = starting.get() {
+                                return kernels
+                                    .with(|k| {
+                                        k.iter()
+                                            .find(|k| k.name == starting)
+                                            .map(|k| k.display_name.clone())
+                                    })
+                                    .unwrap_or(starting);
+                            }
+                            let Some(id) = active.get() else {
+                                return "Choose Kernel".into();
+                            };
+                            let Some(info) = live.with(|s| s.iter().find(|s| s.id == id).cloned())
+                            else {
+                                return "Kernel stopped".into();
+                            };
+                            let label = kernel_name(&info, &kernels.get());
+                            if document.get() == Session::Ready(id)
+                                && let Some(file) = file.get()
+                            {
+                                let name = file.rsplit('/').next().unwrap_or(&file);
+                                return format!("{name} · {label}");
+                            }
+                            label
+                        })
+                        .number_of_lines(1)
+                        .text_size(px(look::small())),
+                    )
+                    .child(
+                        view()
+                            .size(px(look::GAP_6))
+                            .rounded_full()
+                            .flex_shrink_0()
+                            .bg(move || {
+                                if starting.with(Option::is_some) {
+                                    p.busy
+                                } else if active.with(|a| {
+                                    live.with(|s| s.iter().any(|s| a.as_ref() == Some(&s.id)))
+                                }) {
+                                    p.ok
+                                } else {
+                                    p.faint
+                                }
+                            }),
+                    )
+                    .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+            },
+        ))
+        .child(dynamic(move || {
+            let active = selection.current.get();
+            if !selection
+                .live
+                .with(|live| live.iter().any(|s| Some(&s.id) == active.as_ref()))
+            {
+                return view();
+            }
+            let restart = wb.clone();
+            let stop = wb.clone();
+            let interrupt = wb.clone();
+            let history = selection.history_menu;
+            let clear = selection.clone();
+            view()
+                .flex_row()
+                .items_center()
+                .flex_shrink_0()
+                .child(
+                    icon_button("refresh", "Restart kernel")
+                        .on_press(move || restart.bottom.console.stop(&restart, true)),
+                )
+                .child(
+                    icon_button("power", "Shut down kernel")
+                        .on_press(move || stop.bottom.console.stop(&stop, false)),
+                )
+                .child(
+                    icon_button("interrupt", "Interrupt running code").on_press(move || {
+                        if let (Some(daemon), Some(session)) =
+                            (interrupt.daemon(), interrupt.bottom.console.active_id())
+                        {
+                            daemon.fire(Call::Interrupt { session });
+                        }
+                    }),
+                )
+                .child(
+                    icon_button("history", "Console history")
+                        .on_press(move || history.set(!history.get_untracked())),
+                )
+                .child(icon_button("delete", "Clear Console").on_press(move || {
+                    if let Some(t) = clear.active() {
+                        t.cleared
+                            .set(t.runs.with_untracked(|runs| {
+                                runs.iter().map(|r| r.id.clone()).collect()
+                            }));
+                    }
+                }))
+        }))
+}
+
+fn kernel_name(info: &SessionInfo, kernels: &[sandhill_proto::KernelspecInfo]) -> String {
+    let spec = kernels.iter().find(|k| k.name == info.kernel);
+    sandhill_proto::kernel_label(
+        &info.language,
+        info.language_version
+            .as_deref()
+            .or_else(|| spec.and_then(|k| k.version.as_deref())),
+        spec.and_then(|k| k.env.as_deref()),
+        spec.and_then(|k| k.engine.as_deref()),
+    )
+}
+
+pub(super) fn pane(wb: &Workbench) -> View {
+    let p = look::palette();
+    let c = wb.bottom.console.clone();
+    let transcript = c.clone();
+    let error = c.error;
+    let scroll_ref = c.scroll;
+    let rows = wb.clone();
+    let popup = c.popup;
+    let history = c.history_menu;
+    let dismiss = KeyOptions {
+        when: nsh_core::keymap::When::Always,
+        ..Default::default()
+    };
+    effect(move || {
+        if popup.get() || history.get() {
+            on_key_with("escape", dismiss, move |_| {
+                popup.set(false);
+                history.set(false);
+            });
+        }
+    });
+    bind_input_keys(wb);
+    view()
+        .size_full()
+        .relative()
+        .child(
+            scroll().flex_1().element_ref(&scroll_ref).child(
+                view()
+                    .pt(px(look::strip() + look::PANE_PAD_Y))
+                    .px(px(look::PANE_PAD_X))
+                    .pb(px(look::GAP_6))
+                    .gap(px(look::GAP_8))
+                    .child(dynamic(move || error.get().map(|e| note(e, p.err))))
+                    .child(each(
+                        move || {
+                            transcript
+                                .active()
+                                .map(|t| {
+                                    let cleared = t.cleared.get();
+                                    t.runs.with(|runs| {
+                                        runs.iter()
+                                            .filter(|r| {
+                                                !cleared.contains(&r.id)
+                                                    && (transcript.notebook_runs
+                                                        || r.cell.as_ref().is_none_or(|c| {
+                                                            !notebook_path(&c.file)
+                                                        }))
+                                            })
+                                            .cloned()
+                                            .collect::<Vec<_>>()
+                                    })
+                                })
+                                .unwrap_or_default()
+                        },
+                        |run| run.id.clone(),
+                        move |run, _| run_row(&rows, run),
+                    )),
+            ),
+        )
+        .child(prompt(wb))
+        .child(when(move || popup.get(), {
+            let wb = wb.clone();
+            move || kernel_popup(&wb)
+        }))
+        .child(when(move || history.get(), {
+            let c = c.clone();
+            move || history_popup(&c)
+        }))
+}
+
+fn notebook_path(path: &str) -> bool {
+    let path = path.to_ascii_lowercase();
+    [".ipynb", ".qmd", ".rmd"]
+        .iter()
+        .any(|extension| path.ends_with(extension))
+}
+
+fn bind_input_keys(wb: &Workbench) {
+    let wb = wb.clone();
+    effect(move || {
+        let console = &wb.bottom.console;
+        let focus = console.focused.get();
+        if !focus || wb.bottom.tab.get() != super::Tab::Console {
+            return;
+        }
+        let options = KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        };
+        let send = wb.clone();
+        on_key_with("enter", options, move |_| {
+            let c = &send.bottom.console;
+            if let Some(api) = c.editor.api::<EditorApi>() {
+                c.submit(&send, api.value());
+            }
+        });
+        // Up/Down walk history on one line, leaving multi-line caret
+        // navigation alone until a history walk has already begun.
+        if !console.draft().contains('\n') || console.walk.borrow().is_some() {
+            for (key, older) in [("up", true), ("down", false)] {
+                let c = console.clone();
+                on_key_with(key, options, move |_| c.recall(older));
+            }
+        }
+    });
+}
+
+fn prompt(wb: &Workbench) -> View {
+    let p = look::palette();
+    let c = wb.bottom.console.clone();
+    let event = wb.clone();
+    let changed = c.clone();
+    let draft = c.clone();
+    let ask = c.clone();
+    let current = c.current;
+    let live = c.live;
+    let focused = c.focused;
+    let questions = wb.clone();
+    let question = computed(move || ask.active().and_then(|session| session.question.get()));
+    let placeholder = wb.project;
+    let size = px(look::code());
+    let mut parts = EditorClasses::default();
+    parts.content = Some("bg-transparent".into());
+    view()
+        .flex_shrink_0()
+        .relative()
+        .m(px(look::GAP_6))
+        .px(px(look::GAP_4))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(move || {
+            if focused.get() {
+                p.accent_a(0.6)
+            } else {
+                p.ink(24.0)
+            }
+        })
+        .child(dynamic(move || {
+            question.get().map(|q| note(q.prompt, p.text))
+        }))
+        .child(when(
+            move || question.get().is_none(),
+            move || {
+                let changed = changed.clone();
+                let draft = draft.clone();
+                let event = event.clone();
+                editor()
+                    .component_ref(&draft.editor)
+                    .test_id("console-input")
+                    .value(move || Some(SharedString::from(draft.draft())))
+                    .language(move || {
+                        let id = current.get()?;
+                        live.with(|s| {
+                            s.iter()
+                                .find(|s| s.id == id)
+                                .map(|s| SharedString::from(s.language.clone()))
+                        })
+                    })
+                    .placeholder(move || {
+                        Some(SharedString::from(if placeholder.with(Option::is_none) {
+                            "Open a project to use the Console."
+                        } else if current.with(Option::is_none) {
+                            "Choose a kernel to run R or Python."
+                        } else {
+                            ""
+                        }))
+                    })
+                    .line_numbers(false)
+                    .folding(false)
+                    .active_line(false)
+                    .indent_guides(false)
+                    .font_family(Some(SharedString::from(look::MONO_FONT)))
+                    .font_size(size)
+                    .line_height(px(look::line_height(look::code())))
+                    .min_rows(Some(1))
+                    .max_rows(Some(6))
+                    .w_full()
+                    .classes(parts.clone())
+                    .completion(true)
+                    .completion_trigger_characters(vec![
+                        SharedString::from("."),
+                        SharedString::from("::"),
+                    ])
+                    .on_focus(move || focused.set(true))
+                    .on_blur(move || focused.set(false))
+                    .on_change(move |value: &SharedString| {
+                        if changed.draft() != value.as_str() {
+                            changed.walk.borrow_mut().take();
+                            changed.write_draft(value.to_string());
+                        }
+                    })
+                    .on_completion_request(move |e: &EditorCompletionRequest| {
+                        complete(&event, &event.bottom.console, e)
+                    })
+            },
+        ))
+        .child(when(
+            move || question.get().is_some(),
+            move || {
+                let wb = questions.clone();
+                input()
+                    .element_ref(&wb.bottom.console.password)
+                    .test_id("console-answer")
+                    .masked(move || question.get().is_some_and(|q| q.password))
+                    .font_family(look::MONO_FONT)
+                    .text_size(size)
+                    .h(px(look::line_height(look::code()) + look::GAP_8))
+                    .px(px(look::GAP_4))
+                    .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
+            },
+        ))
+}
+
+fn popup_shell(open: Signal<bool>, contents: View) -> View {
+    view()
+        .absolute()
+        .inset_0()
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .on_press(move || open.set(false)),
+        )
+        .child(
+            look::pane()
+                .absolute()
+                .top(px(look::strip()))
+                .right(px(look::GAP_4))
+                .bottom(px(look::GAP_6))
+                .w(px(320.0))
+                .max_w(relative(0.95))
+                .child(scroll().flex_1().child(contents)),
+        )
+}
+
+fn popup_row(label: String) -> View {
+    let p = look::palette();
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(look::row()))
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .child(text(label).number_of_lines(1).text_size(px(look::small())))
+}
+
+fn kernel_popup(wb: &Workbench) -> View {
+    let p = look::palette();
+    let console = &wb.bottom.console;
+    let live = console.live;
+    let current = console.current;
+    let open = console.popup;
+    let kernels = wb.kernels;
+    let wb = wb.clone();
+    popup_shell(
+        open,
+        view().p(px(look::GAP_4)).child(dynamic(move || {
+            let mut content = view();
+            let kernels = kernels.get();
+            let active = current.get();
+            let sessions = live.get();
+            if !sessions.is_empty() {
+                content = content.child(note("Running sessions", p.faint));
+            }
+            for s in sessions {
+                let selected = Some(&s.id) == active.as_ref();
+                let wb = wb.clone();
+                let id = s.id.clone();
+                content = content.child(
+                    popup_row(kernel_name(&s, &kernels))
+                        .child(look::dot(if selected { p.accent } else { p.ok }))
+                        .on_press(move || wb.bottom.console.select(&wb, id.clone())),
+                );
+            }
+            content = content.child(note("New kernel", p.faint));
+            if kernels.is_empty() {
+                content = content.child(note("No R or Python kernel is installed.", p.muted));
+            }
+            for k in kernels {
+                let wb = wb.clone();
+                content = content.child(
+                    popup_row(k.display_name)
+                        .test_id(&format!("kernel-{}", k.name))
+                        .on_press(move || wb.bottom.console.start(&wb, k.name.clone())),
+                );
+            }
+            content
+        })),
+    )
+}
+
+fn history_popup(console: &Console) -> View {
+    let c = console.clone();
+    popup_shell(
+        c.history_menu,
+        view().p(px(look::GAP_4)).child(dynamic(move || {
+            let mut rows = view();
+            let history = c.history();
+            if history.is_empty() {
+                rows = rows.child(note("No commands yet.", look::palette().muted));
+            }
+            for code in history {
+                let c = c.clone();
+                rows = rows.child(popup_row(code.clone()).on_press(move || {
+                    c.history_menu.set(false);
+                    c.set_input(code.clone());
+                    if let Some(api) = c.editor.api::<EditorApi>() {
+                        api.focus();
+                    }
+                }));
+            }
+            rows
+        })),
+    )
+}
+
+fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
+    let run = row.get_untracked();
+    let p = look::palette();
+    let c = wb.bottom.console.clone();
+    let pictures = wb.pictures;
+    let pages = wb.pages;
+    let copy = run.code.clone();
+    let editor_ref = component_ref::<Editor>();
+    let prefix = row;
+    view()
+        .gap(px(look::GAP_2))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(
+                    text(move || {
+                        prefix.with(|r| {
+                            let count = r.count.map(|n| format!("[{n}]")).unwrap_or_default();
+                            let from = r.by.clone().or_else(|| {
+                                r.cell
+                                    .as_ref()
+                                    .and_then(|c| c.file.rsplit('/').next().map(str::to_owned))
+                            });
+                            match from {
+                                Some(from) => format!("> {from} {count}"),
+                                None => format!("> {count}"),
+                            }
+                        })
+                    })
+                    .text_color(p.muted)
+                    .text_size(px(look::small())),
+                )
+                .child(when(
+                    move || row.with(|r| r.pending),
+                    move || look::dot(p.busy),
+                )),
+        )
+        .child(
+            editor()
+                .component_ref(&editor_ref)
+                .default_value(Some(SharedString::from(run.code.clone())))
+                .language(move || {
+                    let id = c.current.get()?;
+                    c.live.with(|s| {
+                        s.iter()
+                            .find(|s| s.id == id)
+                            .map(|s| SharedString::from(s.language.clone()))
+                    })
+                })
+                .read_only(true)
+                .line_numbers(false)
+                .folding(false)
+                .active_line(false)
+                .indent_guides(false)
+                .min_rows(Some(1))
+                .max_rows(Some(run.code.lines().count().max(1) as u32))
+                .font_family(Some(SharedString::from(look::MONO_FONT)))
+                .font_size(px(look::code()))
+                .line_height(px(look::line_height(look::code())))
+                .on_context_menu(move |_: &EditorContextMenuEvent| {
+                    let selected = editor_ref.api::<EditorApi>().and_then(|api| {
+                        let selection = api.selections().pop()?;
+                        let a = byte_at(&copy, selection.anchor);
+                        let b = byte_at(&copy, selection.head);
+                        (a != b).then(|| copy[a.min(b)..a.max(b)].to_string())
+                    });
+                    set_clipboard(selected.unwrap_or_else(|| copy.clone()));
+                }),
+        )
+        .child(each(
+            move || row.with(|r| r.outputs.iter().cloned().enumerate().collect::<Vec<_>>()),
+            |(index, _)| *index,
+            move |output, _| {
+                dynamic(move || {
+                    crate::cells::render_output(notebook::show(&output.get().1), pictures, pages)
+                })
+            },
+        ))
+}
+
+fn byte_at(code: &str, pos: EditorPosition) -> usize {
+    let mut offset = 0;
+    for (line, source) in code.split_inclusive('\n').enumerate() {
+        if line == pos.line as usize {
+            let mut column = 0;
+            for c in source.chars() {
+                column += c.len_utf16() as u32;
+                if column > pos.column || c == '\n' {
+                    return offset;
+                }
+                offset += c.len_utf8();
+            }
+            return offset;
+        }
+        offset += source.len();
+    }
+    offset
+}

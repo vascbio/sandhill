@@ -160,6 +160,7 @@ impl Latency {
 #[derive(Clone)]
 pub struct Workbench {
     pub host: String,
+    pub bottom: crate::panes::bottom::Bottom,
     pub link: Signal<Link>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
@@ -236,8 +237,10 @@ struct Inner {
 
 impl Workbench {
     pub fn new(host: String) -> Self {
+        let layout = crate::layout::Layout::new();
         Workbench {
             host,
+            bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
             link: signal(Link::Connecting),
             project: signal(None),
             kernels: signal(Vec::new()),
@@ -260,7 +263,7 @@ impl Workbench {
             asking_trust: signal(false),
             trust_saving: signal(false),
             trust_error: signal(None),
-            layout: crate::layout::Layout::new(),
+            layout,
             main_menu: signal(false),
             other_app: signal(false),
             other_app_dismissed: signal(false),
@@ -315,7 +318,7 @@ impl Workbench {
         };
         self.task(async move {
             wb.link.set(Link::Connecting);
-            let (daemon, mut events) = match Daemon::connect(target).await {
+            let (daemon, streams) = match Daemon::connect(target).await {
                 Ok(c) => c,
                 Err(err) => {
                     wb.link.set(Link::Failed(format!("{err:#}")));
@@ -334,6 +337,14 @@ impl Workbench {
             if let Ok(k) = kernels.await {
                 wb.kernels.set(k);
             }
+            let terminal_wb = wb.clone();
+            let mut terminals = streams.terminals;
+            wb.task(async move {
+                while let Some(event) = terminals.recv().await {
+                    terminal_wb.bottom.terminal_event(&terminal_wb, event);
+                }
+            });
+            let mut events = streams.sessions;
             // The session events, as they come.
             while let Some(Arrived { event, at }) = events.recv().await {
                 wb.on_event(event);
@@ -376,12 +387,14 @@ impl Workbench {
             batch(|| {
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
+                wb.bottom.reset(&wb);
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
             });
             wb.read_folder(String::new());
+            wb.bottom.opened(&wb);
         });
     }
 
@@ -407,14 +420,17 @@ impl Workbench {
                 return;
             }
             match trusted {
-                Ok(_) => batch(|| {
-                    wb.asking_trust.set(false);
-                    wb.project.update(|p| {
-                        if let Some(p) = p {
-                            p.trusted = true;
-                        }
+                Ok(_) => {
+                    batch(|| {
+                        wb.asking_trust.set(false);
+                        wb.project.update(|p| {
+                            if let Some(p) = p {
+                                p.trusted = true;
+                            }
+                        });
                     });
-                }),
+                    wb.bottom.opened(&wb);
+                }
                 Err(err) => wb
                     .trust_error
                     .set(Some(format!("Could not trust the folder: {err:#}"))),
@@ -808,7 +824,8 @@ impl Workbench {
             })
             .await;
         if subscribed.is_ok() {
-            self.session.set(Session::Ready(session));
+            self.session.set(Session::Ready(session.clone()));
+            self.bottom.console.follow_document(self, session);
         }
     }
 
@@ -1002,6 +1019,7 @@ impl Workbench {
                 return;
             }
             wb.session.set(Session::Ready(info.id.clone()));
+            wb.bottom.console.follow_document(&wb, info.id.clone());
             let waiting = wb.waiting.get_untracked();
             wb.waiting.set(Vec::new());
             for cell in waiting {
@@ -1067,6 +1085,7 @@ impl Workbench {
     /// A session event: rebuilds the outputs of the run it belongs to with
     /// the daemon's own output rules (`OutputBuilder`).
     fn on_event(&self, event: sandhill_proto::Event) {
+        self.bottom.session_event(self, &event);
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {
@@ -1155,7 +1174,7 @@ impl Workbench {
 
     /// Makes `data:` URLs of the outputs' images and fetches pages kept as
     /// blobs (`GetBlob`, near the open notebook).
-    fn fetch_pictures(&self, outputs: &[Value]) {
+    pub(crate) fn fetch_pictures(&self, outputs: &[Value]) {
         for output in outputs {
             match notebook::show(output) {
                 notebook::Shown::Plot { mime, value } => {

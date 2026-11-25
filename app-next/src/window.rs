@@ -42,6 +42,7 @@ pub fn project_window(start: Start) -> impl IntoElement {
     this_window.set(attributes);
     *wb.window.borrow_mut() = Some(this_window);
 
+    wb.bottom.bind(&wb);
     wb.connect(start.folder);
     crate::menus::bind_window_keys(&wb);
     crate::checks::start(&wb);
@@ -731,7 +732,18 @@ fn side_frame(
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
         .child(track)
-        .child(view().flex_1())
+        .child(if panel == Panel::Console {
+            let wb = wb.clone();
+            dynamic(move || match picked.get() {
+                Tab::Console(ConsoleTab::Console) if !collapsed.get() => {
+                    panes::bottom::console_tools(&wb)
+                }
+                _ => view().flex_1(),
+            })
+            .into_element()
+        } else {
+            view().flex_1().into_element()
+        })
         .child(panel_buttons(wb, panel));
     let mut body = view()
         .flex_1()

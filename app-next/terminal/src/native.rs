@@ -28,10 +28,11 @@ use nsh_platform_macos::{
     },
 };
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSColor, NSEvent, NSEventModifierFlags, NSFont,
-    NSFontAttributeName, NSFontManager, NSFontTraitMask, NSFontWeightBold, NSFontWeightRegular,
-    NSForegroundColorAttributeName, NSRectFill, NSResponder, NSStrikethroughStyleAttributeName,
-    NSStringDrawing, NSTrackingArea, NSTrackingAreaOptions, NSUnderlineStyleAttributeName, NSView,
+    NSAttributedStringNSStringDrawing, NSColor, NSCompositingOperation, NSEvent,
+    NSEventModifierFlags, NSFont, NSFontAttributeName, NSFontManager, NSFontTraitMask,
+    NSFontWeightBold, NSFontWeightRegular, NSForegroundColorAttributeName, NSRectFill,
+    NSRectFillUsingOperation, NSResponder, NSStrikethroughStyleAttributeName, NSStringDrawing,
+    NSTrackingArea, NSTrackingAreaOptions, NSUnderlineStyleAttributeName, NSView,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -232,10 +233,10 @@ define_class!(
                     draw_line(&line.line, &font, y);
                     if let Some((left, right)) = line.selection {
                         NSColor::selectedTextBackgroundColor().colorWithAlphaComponent(0.52).setFill();
-                        NSRectFill(NSRect::new(
+                        NSRectFillUsingOperation(NSRect::new(
                             NSPoint::new(f64::from(left) * font.width, y),
                             NSSize::new(f64::from(right - left + 1) * font.width, font.height),
-                        ));
+                        ), NSCompositingOperation::SourceOver);
                     }
                 }
             }

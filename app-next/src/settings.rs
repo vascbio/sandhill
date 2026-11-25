@@ -78,3 +78,8 @@ pub fn save_appearance(theme: Option<&str>) {
     }
     let _ = write("appearance", theme.map_or(Value::Null, |t| json!(t)));
 }
+
+/// Whether notebook and Quarto runs also appear in their kernel's Console.
+pub(crate) fn notebook_console() -> bool {
+    read()["notebookConsole"].as_bool().unwrap_or(false)
+}

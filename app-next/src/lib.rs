@@ -89,5 +89,6 @@ pub fn run() -> std::process::ExitCode {
     };
     // The PDF and picture previews (PDFKit), a view of Sandhill's own.
     media::native::register(&options.components);
+    sandhill_next_terminal::register_native_terminal(&options.components);
     run_app(AppSource::Rust(Root::of::<App>()), options)
 }

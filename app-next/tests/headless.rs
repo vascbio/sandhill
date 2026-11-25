@@ -302,7 +302,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         (gap_x(s) - before - 80.0).abs() < 2.0
     })
     .unwrap();
-    let console = "text:The Console comes in phase 3.";
+    let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
     app.press("id:panel-console-false").unwrap();
     app.wait_for_gone(console, long).unwrap();
@@ -317,6 +317,49 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone(agents, long).unwrap();
     app.press("id:toggle-agents").unwrap();
     app.wait_for_within(agents, long).unwrap();
+    // The bottom tabs keep one Console per kernel and let both shells and
+    // background jobs use the same project connection.
+    app.press("id:tab-console").unwrap();
+    app.type_text("id:console-input", "print('bottom console', x + 1)")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:bottom console 42", long).unwrap();
+    app.press_key("up").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:> [5]", long).unwrap();
+
+    app.type_text(
+        "id:console-input",
+        "print('answer:', input('What is the answer?'))",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:What is the answer?", long)
+        .unwrap();
+    app.type_text("id:console-answer", "forty-two").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:answer: forty-two", long).unwrap();
+
+    app.press("id:tab-terminal").unwrap();
+    app.wait_for_within("id:terminal-grid", long).unwrap();
+    app.press("id:terminal-new").unwrap();
+    app.wait_for_within("id:terminal-2", long).unwrap();
+    app.press("id:terminal-1").unwrap();
+    app.press("id:terminal-close").unwrap();
+    app.wait_for_gone("id:terminal-1", long).unwrap();
+    app.press("id:terminal-close").unwrap();
+    app.wait_for_gone("id:terminal-2", long).unwrap();
+
+    app.press("id:tab-jobs").unwrap();
+    app.press("id:job-new").unwrap();
+    app.type_text("id:job-command", "printf 'job done\\n'; sleep 1")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:Finished", long).unwrap();
+    app.wait_for_within("id:job-log", long).unwrap();
+    app.press("id:job-rerun").unwrap();
+    app.wait_for_within("text:Running", long).unwrap();
+    app.wait_for_within("text:Finished", long).unwrap();
 
     drop(app);
     let _ = serve.kill();

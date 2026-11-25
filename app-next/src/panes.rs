@@ -6,6 +6,8 @@
 //! Each body fills its pane. Whether a tab's strip floats over its body
 //! (so the body starts `strip()` lower) is [`floats`].
 
+pub mod bottom;
+
 use nsh_core::prelude::*;
 
 use crate::layout::{BottomTab, ConsoleTab, TopTab};
@@ -68,10 +70,24 @@ pub fn console_body(wb: &Workbench, tab: ConsoleTab) -> AnyElement {
         ConsoleTab::Terminal => ("use the Terminal", false),
         ConsoleTab::Jobs => ("run jobs", true),
     };
-    crate::window::restricted_or(wb, what, floating, move || match tab {
-        ConsoleTab::Console => empty_note("The Console comes in phase 3.", true),
-        ConsoleTab::Terminal => empty_note("The Terminal comes in phase 3.", false),
-        ConsoleTab::Jobs => empty_note("Jobs come in phase 3.", true),
+    let contents = wb.clone();
+    crate::window::restricted_or(wb, what, floating, move || {
+        if tab == ConsoleTab::Console {
+            return bottom::pane(&contents, tab).into_element();
+        }
+        // Native views have their own AppKit surface and must leave it
+        // when the tab disappears. Their buffers live in the workbench.
+        let layout = contents.layout;
+        let contents = contents.clone();
+        when(
+            move || {
+                layout.console_tab.get() == tab
+                    && layout.visible(crate::layout::Panel::Console)
+                    && !layout.collapsed(crate::layout::Panel::Console)
+            },
+            move || bottom::pane(&contents, tab),
+        )
+        .into_element()
     })
 }
 
