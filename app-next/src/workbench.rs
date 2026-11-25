@@ -240,6 +240,10 @@ pub struct Workbench {
     pub cells_scroll: ElementRef,
     /// The window it is in.
     pub window: Rc<RefCell<Option<nsh_core::element::desktop::WindowRef>>>,
+    /// The project's Explore a Table session or guided analysis, when it
+    /// has a Guide (`crate::quick`). Every write notifies: the session is
+    /// large and changes as a whole.
+    pub quick: Signal<Option<crate::quick::Quick>>,
     inner: Rc<Inner>,
 }
 
@@ -318,6 +322,7 @@ impl Workbench {
             history: crate::editor::history::History::default(),
             cells_scroll: element_ref(),
             window: Rc::default(),
+            quick: signal_with(None, SignalEquals::Never),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
                 daemon: RefCell::default(),
@@ -338,6 +343,12 @@ impl Workbench {
         self.inner.owner.run(|| {
             spawn(future);
         });
+    }
+
+    /// `f` under the window's owner: signals made in it live as long as
+    /// the window, not as long as the button that asked.
+    pub fn in_window<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.inner.owner.run(f)
     }
 
     pub fn daemon(&self) -> Option<Rc<Daemon>> {

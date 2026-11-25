@@ -65,6 +65,9 @@ const ANALYSIS_BUILT: bool = false;
 pub enum Page {
     /// Start an Analysis (phase 6).
     Analysis,
+    /// Explore a Table: Start an Analysis → A table someone gave me
+    /// (`crate::quick::welcome`), shown with Start an Analysis selected.
+    Explore,
     /// R and Python (phase 6).
     Ready,
     /// Recent: pinned, open, running and recently opened projects on every
@@ -90,6 +93,7 @@ impl Page {
         Some(match name {
             "recent" | "projects" => Page::Projects,
             "analysis" => Page::Analysis,
+            "explore" => Page::Explore,
             "ready" => Page::Ready,
             "device" => Page::Device,
             "resources" => Page::Resources,
@@ -1092,7 +1096,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             Page::Analysis,
             "plan",
             "Start an Analysis",
-            &[],
+            &[Page::Explore],
         ))
         .child(page_row(w, Page::Ready, "step.done", "R and Python", &[]))
         .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
@@ -1378,6 +1382,11 @@ fn page_view(w: &Welcome) -> AnyElement {
             "Start an Analysis",
             "What you have, then a guided analysis's kind, files, name and place.",
             "Start an Analysis comes to Sandhill Next with the guided analyses (phase 6).",
+        ),
+        Page::Explore => later(
+            "Explore a Table",
+            "Open a table to see what it holds, make plots, and find changed genes.",
+            "Explore a Table comes to Sandhill Next in phase 6.",
         ),
         Page::Ready => later(
             "R and Python",

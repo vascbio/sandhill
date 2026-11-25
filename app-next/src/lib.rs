@@ -27,6 +27,7 @@ pub mod menus;
 pub mod notebook;
 pub mod other_app;
 pub mod panes;
+pub mod quick;
 pub mod quit;
 pub mod settings;
 pub mod shell;
