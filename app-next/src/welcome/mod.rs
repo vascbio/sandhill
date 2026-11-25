@@ -875,12 +875,14 @@ pub fn show() {
 pub fn window_spec() -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(prefs::glass());
-    desktop::window()
-        .id("welcome")
-        .title("Welcome to Sandhill")
-        .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
-        .attributes(attributes)
-        .content(welcome_window)
+    crate::screens::place(
+        desktop::window()
+            .id("welcome")
+            .title("Welcome to Sandhill")
+            .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
+            .attributes(attributes)
+            .content(welcome_window),
+    )
 }
 
 /// Brings Welcome up on a page (⌘, opens General).
@@ -925,9 +927,8 @@ pub fn close_pressed() {
 
 /// Half the display's height, at least 600.
 pub fn welcome_height() -> f32 {
-    desktop::displays()
-        .first()
-        .map(|d| (d.bounds.size.height.0 / 2.0).max(600.0))
+    crate::screens::height()
+        .map(|h| (h / 2.0).max(600.0))
         .unwrap_or(800.0)
 }
 
@@ -937,6 +938,7 @@ pub fn welcome_window() -> impl IntoElement {
     let w = Welcome::new();
     provide_context(w.clone());
     let this_window = desktop::current_window();
+    crate::screens::follow(&this_window);
     WINDOW.with(|cell| *cell.borrow_mut() = Some((this_window.clone(), w.clone())));
     if let Some(page) = OPEN_PAGE.take() {
         w.show_page(page);

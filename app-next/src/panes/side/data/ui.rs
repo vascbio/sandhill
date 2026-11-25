@@ -416,7 +416,7 @@ fn pop_out(wb: &Workbench, table: &Table) {
     let id = IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let host = table.clone();
     let owner = wb.side.data.owner;
-    let window = desktop::window()
+    let window = crate::screens::place(desktop::window())
         .id(format!("data-explorer-{id}"))
         .title(title)
         .default_size(size(px(1040.0), px(680.0)))
@@ -426,6 +426,7 @@ fn pop_out(wb: &Workbench, table: &Table) {
             }
         })
         .content(move || {
+            crate::screens::follow(&desktop::current_window());
             view()
                 .size_full()
                 .bg(p.bg)

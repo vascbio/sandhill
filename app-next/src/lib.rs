@@ -32,6 +32,7 @@ pub mod other_app;
 pub mod panes;
 pub mod quick;
 pub mod quit;
+pub mod screens;
 pub mod settings;
 pub mod shell;
 pub mod tree;

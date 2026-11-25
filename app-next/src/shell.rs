@@ -401,12 +401,14 @@ pub fn open_project(host: &str, folder: &str) {
 pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
     attributes.transparent = Some(crate::settings::glass());
-    desktop::window()
-        .id("main")
-        .title("Sandhill Next")
-        .default_size(size(px(1200.0), px(800.0)))
-        .attributes(attributes)
-        .content(move || main_window(first.clone()))
+    crate::screens::place(
+        desktop::window()
+            .id("main")
+            .title("Sandhill Next")
+            .default_size(size(px(1200.0), px(800.0)))
+            .attributes(attributes)
+            .content(move || main_window(first.clone())),
+    )
 }
 
 /// The main window at launch with the projects open at the last quit
@@ -576,6 +578,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     // ones), then Welcome comes back.
     attributes.close_on_press = Some(false);
     let this_window = desktop::current_window();
+    crate::screens::follow(&this_window);
     this_window.set(attributes);
     // Maximized, as today's main window opens, once AppKit shows it (a
     // request made while it is built is ignored). Headless checks, which
