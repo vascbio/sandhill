@@ -191,9 +191,8 @@ impl Jobs {
             return;
         };
         if wb.dirty.get_untracked() {
-            wb.notice.set(Some(
-                "Save the file first. A job runs the file as saved.".into(),
-            ));
+            wb.notice
+                .problem("Save the file first. A job runs the file as saved.");
             return;
         }
         self.start(

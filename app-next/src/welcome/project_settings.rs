@@ -159,9 +159,10 @@ impl Card {
                         card.open(setup, kernels, false);
                     }
                 }
-                Err(err) if !ask => card.wb.notice.set(Some(format!(
-                    "Could not read the project's settings: {err:#}"
-                ))),
+                Err(err) if !ask => card
+                    .wb
+                    .notice
+                    .problem(format!("Could not read the project's settings: {err:#}")),
                 Err(_) => {}
             }
         });
@@ -256,14 +257,11 @@ impl Card {
                     // Documents opened from now on start in its kernels.
                     card.wb.setup.set(Some(setup));
                     card.close();
-                    card.wb.notice.set(Some(
-                        if running {
-                            "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted."
-                        } else {
-                            "Saved in .sandhill/project.toml."
-                        }
-                        .into(),
-                    ));
+                    card.wb.notice.notice(if running {
+                        "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted."
+                    } else {
+                        "Saved in .sandhill/project.toml."
+                    });
                 }
                 Err(err) => card.edit(|d| {
                     d.saving = false;

@@ -696,8 +696,7 @@ fn apply_filter(wb: &Workbench, table: &Table) {
         _ => vec![edit.value],
     };
     if edit.op == "between" && values.len() != 2 {
-        wb.notice
-            .set(Some("Enter two limits separated by a comma.".into()));
+        wb.notice.problem("Enter two limits separated by a comma.");
         return;
     }
     table.0.editing.set(None);
@@ -1063,8 +1062,8 @@ fn export_csv(wb: &Workbench, table: &Table) {
             })
             .await
         {
-            Ok(_) => notice.set(Some(format!("Saved {}", file.display()))),
-            Err(e) => notice.set(Some(format!("Could not save the CSV: {e:#}"))),
+            Ok(_) => notice.notice(format!("Saved {}", file.display())),
+            Err(e) => notice.problem(format!("Could not save the CSV: {e:#}")),
         }
     });
 }

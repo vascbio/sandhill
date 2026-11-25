@@ -34,14 +34,13 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(main_menu(wb))
         .child(crate::editor::popups::hover_box(wb))
         .child(crate::editor::language::signature::hint_box(wb))
-        .child(crate::panes::files::archive::cards(wb))
         .child(crate::panes::import::cards(wb))
         .child(crate::quick::view::cards(wb))
         .child(trust_card(wb))
         .child(save_card(wb))
         .child(crate::welcome::project_settings::card(wb))
         .child(crate::panes::packages::irkernel::card(wb))
-        .child(notice(wb))
+        .child(crate::notices::stack(wb))
 }
 
 // ---- Title bar ---------------------------------------------------------
@@ -116,9 +115,9 @@ fn title_bar(wb: &Workbench) -> View {
                         .test_id("palette")
                         .tooltip(look::tip("Go to a file or run a command ⌘K"))
                         .on_press(move || {
-                            search.notice.set(Some(
-                                "Go to File or Command comes with the editor's phase.".into(),
-                            ))
+                            search
+                                .notice
+                                .notice("Go to File or Command comes with the editor's phase.")
                         }),
                 )
                 .child(
@@ -1115,40 +1114,6 @@ pub fn button(label: &str, primary: bool) -> View {
             .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
             .child(text(label.to_string()).text_size(move || px(look::small())))
     }
-}
-
-fn notice(wb: &Workbench) -> AnyElement {
-    let p = palette();
-    let note = wb.notice;
-    when(
-        move || note.with(Option::is_some),
-        move || {
-            view()
-                .absolute()
-                .bottom(px(16.0))
-                .left(px(0.0))
-                .right(px(0.0))
-                .items_center()
-                .child(
-                    look::pane()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .child(
-                            text(move || note.get().unwrap_or_default())
-                                .text_size(move || px(look::small())),
-                        )
-                        .child(view().on_press(move || note.set(None)).child(icon(
-                            "close",
-                            look::ICON_SMALL,
-                            p.muted,
-                        ))),
-                )
-        },
-    )
-    .into_element()
 }
 
 #[cfg(test)]

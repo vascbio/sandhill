@@ -233,7 +233,8 @@ pub struct Workbench {
     /// Today's Sandhill.app is open too, and its warning was closed.
     pub other_app: Signal<bool>,
     pub other_app_dismissed: Signal<bool>,
-    pub notice: Signal<Option<String>>,
+    /// Problems, notices and compress or extract progress (`notices.rs`).
+    pub notice: crate::notices::Notices,
     /// The cell whose editor last took the keyboard focus.
     pub focused_cell: Signal<Option<String>>,
     /// The cell last clicked (its code or its output): both its frames
@@ -333,7 +334,7 @@ impl Workbench {
             main_menu: signal(false),
             other_app: signal(false),
             other_app_dismissed: signal(false),
-            notice: signal(None),
+            notice: crate::notices::Notices::new(),
             focused_cell: signal(None),
             selected_cell: signal(None),
             focuses: signal(0),
@@ -473,7 +474,7 @@ impl Workbench {
                 Ok(info) => info,
                 Err(err) => {
                     wb.notice
-                        .set(Some(format!("Could not open the folder: {err:#}")));
+                        .problem(format!("Could not open the folder: {err:#}"));
                     return;
                 }
             };
@@ -775,9 +776,8 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             if let Err(err) = open_path(std::path::PathBuf::from(&path)).await {
-                wb.notice.set(Some(format!(
-                    "Could not open it with its default app: {err}"
-                )));
+                wb.notice
+                    .problem(format!("Could not open it with its default app: {err}"));
             }
         });
     }
@@ -1144,7 +1144,7 @@ impl Workbench {
             return;
         }
         if let Some(reason) = self.kernel_unavailable(&name) {
-            self.notice.set(Some(reason));
+            self.notice.problem(reason);
             return;
         }
         let before = untracked(|| self.document_kernel());
@@ -1229,7 +1229,7 @@ impl Workbench {
         let text = match nb.render(&sources) {
             Ok(text) => text,
             Err(err) => {
-                self.notice.set(Some(format!("Saving failed: {err:#}")));
+                self.notice.problem(format!("Saving failed: {err:#}"));
                 return done(false);
             }
         };
@@ -1277,10 +1277,9 @@ impl Workbench {
                         // moves as the code above it grows: the notebook as
                         // read still renders the right text, so it stays.
                         Ok(_) if nb.can_add_cells() => {}
-                        _ => wb.notice.set(Some(
-                            "Saved. The cells changed shape; reopen the file to edit further."
-                                .into(),
-                        )),
+                        _ => wb.notice.problem(
+                            "Saved. The cells changed shape; reopen the file to edit further.",
+                        ),
                     }
                     let dirty = wb.current_sources() != *wb.inner.saved.borrow();
                     wb.dirty.set(dirty);
@@ -1288,13 +1287,13 @@ impl Workbench {
                 }
                 Ok(_) => done(true),
                 Err(err) if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) => {
-                    wb.notice.set(Some(
-                        "Not saved: the file changed on disk. Reopen it to see the change.".into(),
-                    ));
+                    wb.notice.problem(
+                        "Not saved: the file changed on disk. Reopen it to see the change.",
+                    );
                     done(false);
                 }
                 Err(err) => {
-                    wb.notice.set(Some(format!("Saving failed: {err:#}")));
+                    wb.notice.problem(format!("Saving failed: {err:#}"));
                     done(false);
                 }
             }
@@ -1334,7 +1333,7 @@ impl Workbench {
             // In Restricted Mode nothing starts: it says so (today's
             // `held_back`); the title bar's chip asks again.
             self.notice
-                .set(Some(crate::window::restricted_text("run code")));
+                .notice(crate::window::restricted_text("run code"));
             return;
         }
         match self.session.get_untracked() {

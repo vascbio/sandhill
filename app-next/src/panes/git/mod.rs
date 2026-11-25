@@ -590,7 +590,7 @@ pub(crate) fn open_repo_file(wb: &Workbench, file: &str) {
         }
         None => wb
             .notice
-            .set(Some(format!("{file} is outside the project folder."))),
+            .problem(format!("{file} is outside the project folder.")),
     }
 }
 

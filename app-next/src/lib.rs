@@ -28,6 +28,7 @@ pub mod menus;
     reason = "today's notebook model, carried over whole and used as screens are ported"
 )]
 pub mod notebook;
+pub mod notices;
 pub mod other_app;
 pub mod panes;
 pub mod quick;

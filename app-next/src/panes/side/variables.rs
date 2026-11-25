@@ -112,7 +112,7 @@ impl VariablesPane {
                     state.expanded.update(|all| {
                         all.remove(&path);
                     });
-                    notice.set(Some(format!("Could not list its parts: {error:#}")));
+                    notice.problem(format!("Could not list its parts: {error:#}"));
                 }
             }
         });

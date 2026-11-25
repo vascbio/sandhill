@@ -370,7 +370,7 @@ pub(super) fn code_action(wb: &Workbench, action: &str, code: &str, language: Op
                 api.insert(code.to_owned());
             } else {
                 wb.notice
-                    .set(Some("Open a code document to insert this code.".into()));
+                    .problem("Open a code document to insert this code.");
             }
         }
         "Add Cell Below" => {
@@ -385,7 +385,7 @@ pub(super) fn code_action(wb: &Workbench, action: &str, code: &str, language: Op
                 "add_cell",
                 &json!({"file":file,"after":wb.focused_cell.get_untracked(),"code":code,"language":language}),
             ) {
-                wb.notice.set(Some(format!("{err:#}")));
+                wb.notice.problem(format!("{err:#}"));
             }
         }
         "Run in Console" => {
@@ -438,7 +438,7 @@ fn new_file(wb: &Workbench, code: &str, lang: Option<&str>) {
                 Err(err) if format!("{err:#}").contains("already exists") => {}
                 Err(err) => {
                     wb.notice
-                        .set(Some(format!("Could not create a file: {err:#}")));
+                        .problem(format!("Could not create a file: {err:#}"));
                     return;
                 }
             }
@@ -547,9 +547,8 @@ fn extension_for(language: Option<&str>) -> &'static str {
 pub(super) fn explore_table(wb: &Workbench, csv: &str) {
     let (Some(daemon), Some((session, language))) = (wb.daemon(), wb.bottom.console.kernel())
     else {
-        wb.notice.set(Some(
-            "Choose an R or Python kernel in the Console first.".into(),
-        ));
+        wb.notice
+            .problem("Choose an R or Python kernel in the Console first.");
         return;
     };
     let python = language.eq_ignore_ascii_case("python");
@@ -585,7 +584,7 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
             Ok(run) => run,
             Err(err) => {
                 wb.notice
-                    .set(Some(format!("Could not open the table: {err:#}")));
+                    .problem(format!("Could not open the table: {err:#}"));
                 return;
             }
         };
@@ -604,9 +603,9 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
             }
             timer(std::time::Duration::from_millis(100)).await;
         }
-        wb.notice.set(Some(format!(
+        wb.notice.problem(format!(
             "Could not make {name}: the Console shows why."
-        )));
+        ));
     });
 }
 

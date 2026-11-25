@@ -235,7 +235,7 @@ impl Workbench {
                     {
                         let seconds = started.elapsed().as_secs_f64().round().max(1.);
                         wb.notice
-                            .set(Some(format!("{} finished in {seconds:.0} s", id.label())));
+                            .notice(format!("{} finished in {seconds:.0} s", id.label()));
                     }
                 }
             }

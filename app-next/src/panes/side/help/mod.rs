@@ -319,7 +319,7 @@ impl Help {
                 let notice = wb.notice;
                 wb.task(async move {
                     if let Err(e) = result.await {
-                        notice.set(Some(format!("Could not run the example: {e:#}")));
+                        notice.problem(format!("Could not run the example: {e:#}"));
                     }
                 });
             }
@@ -346,7 +346,7 @@ impl Help {
                     Ok(file) => crate::panes::viewer::show_text(&shown, key, title, &file.text),
                     Err(err) => shown
                         .notice
-                        .set(Some(format!("Could not read the vignette's code: {err:#}"))),
+                        .problem(format!("Could not read the vignette's code: {err:#}")),
                 }
             });
         } else {
@@ -684,9 +684,9 @@ pub(crate) fn at_caret(
         .kernel()
         .is_none_or(|(_, lang)| !lang.eq_ignore_ascii_case(language))
     {
-        wb.notice.set(Some(format!(
+        wb.notice.problem(format!(
             "Choose a {language} kernel in the Console to read Help."
-        )));
+        ));
         return;
     }
     wb.side.help.ask(wb, request);

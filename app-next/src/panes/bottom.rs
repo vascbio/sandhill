@@ -122,9 +122,8 @@ fn require_trust(wb: &Workbench, action: &str) -> bool {
     if wb.trusted() {
         return true;
     }
-    wb.notice.set(Some(format!(
-        "Restricted Mode: trust this folder to {action}."
-    )));
+    wb.notice
+        .notice(format!("Restricted Mode: trust this folder to {action}."));
     wb.asking_trust.set(true);
     false
 }

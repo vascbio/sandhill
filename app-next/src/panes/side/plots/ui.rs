@@ -342,7 +342,7 @@ fn copy_plot(wb: &Workbench, item: Item) {
         .await;
         match result {
             Ok(url) => set_clipboard_image(url),
-            Err(e) => notice.set(Some(format!("Could not copy the plot: {e:#}"))),
+            Err(e) => notice.problem(format!("Could not copy the plot: {e:#}")),
         }
     });
 }

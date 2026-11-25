@@ -218,7 +218,7 @@ impl Plots {
                 Err(e) => {
                     if matches!(purpose, Read::Send { .. } | Read::Zoom { .. }) {
                         wb.notice
-                            .set(Some(format!("Could not read the plots: {e:#}")));
+                            .problem(format!("Could not read the plots: {e:#}"));
                     }
                     return;
                 }
@@ -279,9 +279,8 @@ impl Plots {
                     state.fetch(&wb, &found);
                     state.open(&wb, item);
                 } else {
-                    wb.notice.set(Some(
-                        "The plot is no longer in the kernel's history.".into(),
-                    ));
+                    wb.notice
+                        .problem("The plot is no longer in the kernel's history.");
                 }
                 return;
             }

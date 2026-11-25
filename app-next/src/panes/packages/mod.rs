@@ -363,7 +363,7 @@ pub fn open_help(wb: &Workbench, topic: HelpTopic) {
         _ => topic.topic.clone(),
     };
     wb.notice
-        .set(Some(format!("Help for {what} comes with the Help pane.")));
+        .notice(format!("Help for {what} comes with the Help pane."));
 }
 
 /// Updates for what's installed now, by name: one updated since drops out.

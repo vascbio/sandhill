@@ -139,7 +139,7 @@ pub fn preview_document(wb: &Workbench, path: String) {
     };
     if !wb.trusted() {
         wb.notice
-            .set(Some(crate::window::restricted_text("render documents")));
+            .notice(crate::window::restricted_text("render documents"));
         wb.asking_trust.set(true);
         return;
     }
@@ -362,13 +362,12 @@ pub fn open_in_browser(wb: &Workbench) {
         match address(&wb2, page).await {
             Ok(url) => {
                 if !open_url(url).await {
-                    wb2.notice
-                        .set(Some("Could not open the page in a browser".into()));
+                    wb2.notice.problem("Could not open the page in a browser");
                 }
             }
             Err(err) => wb2
                 .notice
-                .set(Some(format!("Could not open the page: {err:#}"))),
+                .problem(format!("Could not open the page: {err:#}")),
         }
     });
 }

@@ -1,27 +1,24 @@
 //! Compressing and extracting from the Files menu, with their progress in
-//! a card at the window's bottom right (today's `shell/archive_tasks.rs`
-//! and its card in `view/notices.rs`). The daemon does the work and says
-//! how many input bytes it has read; the app asks four times a second
-//! while it runs.
+//! a card in the window's stack of notices (`crate::notices`; today's
+//! `shell/archive_tasks.rs` and its card in `view/notices.rs`). The daemon
+//! does the work and says how many input bytes it has read; the app asks
+//! four times a second while it runs.
 
-use std::cell::Cell;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{ArchiveFormat, ArchiveProgress, CANCELLED_ERROR, Call, FileWritten};
 
 use super::names::{base_name, join_path};
-use crate::icons::icon;
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
 /// How often a running task is asked how far it is.
 const POLL: Duration = Duration::from_millis(250);
 
-/// One compression or extraction under way.
-#[derive(Clone, Debug, PartialEq)]
+/// One compression or extraction under way; its card's id is its own.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ArchiveTask {
-    pub id: u64,
     /// The name the daemon knows it by.
     pub wire_id: String,
     /// "Compressing counts.csv".
@@ -29,10 +26,6 @@ pub struct ArchiveTask {
     pub done: u64,
     pub total: u64,
     pub cancelling: bool,
-}
-
-thread_local! {
-    static NEXT: Cell<u64> = const { Cell::new(1) };
 }
 
 /// What the work is called, by what it does: (doing, done, verb).
@@ -67,22 +60,13 @@ pub fn archive(wb: &Workbench, rel: String, format: Option<ArchiveFormat>) {
     // surely a file; a zip's contents may be a folder.
     let file_out = format.is_some() || single_gzip(&name);
     let (doing, done, verb) = words(&name, format);
-    let id = NEXT.with(|n| {
-        let id = n.get();
-        n.set(id + 1);
-        id
+    let notices = wb.notice;
+    let id = notices.start_archive(ArchiveTask {
+        label: format!("{doing} {name}"),
+        ..ArchiveTask::default()
     });
     let wire_id = format!("archive-{}-{id}", std::process::id());
-    wb.files.archives.update(|a| {
-        a.push(ArchiveTask {
-            id,
-            wire_id: wire_id.clone(),
-            label: format!("{doing} {name}"),
-            done: 0,
-            total: 0,
-            cancelling: false,
-        })
-    });
+    notices.update_archive(id, |t| t.wire_id = wire_id.clone());
     let task = Some(wire_id.clone());
     let call = match format {
         Some(format) => Call::CompressPath { path, format, task },
@@ -93,32 +77,31 @@ pub fn archive(wb: &Workbench, rel: String, format: Option<ArchiveFormat>) {
     wb.task(async move {
         let answer = answer.await;
         let wb = ended;
-        wb.files.archives.update(|a| a.retain(|t| t.id != id));
+        wb.notice.remove(id);
         match answer {
             Ok(written) => {
                 let made = base_name(&written.path).to_string();
-                wb.notice.set(Some(format!("{done} {name} to {made}")));
+                wb.notice.notice(format!("{done} {name} to {made}"));
                 if file_out && let Some(rel) = written.path.strip_prefix(&format!("{project}/")) {
                     wb.files.selected.set(Some((rel.to_string(), false)));
                 }
                 super::refresh(&wb);
             }
             Err(err) if format!("{err:#}").contains(CANCELLED_ERROR) => {
-                wb.notice.set(Some(format!("Stopped {verb} {name}")));
+                wb.notice.notice(format!("Stopped {verb} {name}"));
             }
             Err(err) => {
                 wb.notice
-                    .set(Some(format!("Could not finish {verb} {name}: {err:#}")));
+                    .problem(format!("Could not finish {verb} {name}: {err:#}"));
             }
         }
     });
     // Asks how far it is until it has finished; an older daemon that can't
     // say leaves the bar empty.
-    let archives = wb.files.archives;
     wb.task(async move {
         loop {
             timer(POLL).await;
-            if !archives.with_untracked(|a| a.iter().any(|t| t.id == id)) {
+            if notices.archive(id).is_none() {
                 break;
             }
             let Ok(Some(progress)) = daemon
@@ -129,11 +112,9 @@ pub fn archive(wb: &Workbench, rel: String, format: Option<ArchiveFormat>) {
             else {
                 continue;
             };
-            archives.update(|a| {
-                if let Some(t) = a.iter_mut().find(|t| t.id == id) {
-                    t.done = progress.done;
-                    t.total = progress.total;
-                }
+            notices.update_archive(id, |t| {
+                t.done = progress.done;
+                t.total = progress.total;
             });
         }
     });
@@ -144,66 +125,32 @@ pub fn cancel(wb: &Workbench, id: u64) {
     let Some(daemon) = wb.daemon() else {
         return;
     };
-    let mut wire = None;
-    wb.files.archives.update(|a| {
-        if let Some(t) = a.iter_mut().find(|t| t.id == id) {
-            t.cancelling = true;
-            wire = Some(t.wire_id.clone());
-        }
-    });
-    let Some(task) = wire else {
+    let Some(task) = wb.notice.archive(id).map(|t| t.wire_id) else {
         return;
     };
+    wb.notice.update_archive(id, |t| t.cancelling = true);
     let cancelled = daemon.call::<bool>(Call::CancelArchive { task });
     wb.task(async move {
         let _ = cancelled.await;
     });
 }
 
-/// The cards of the work under way, at the window's bottom right: its name,
+/// A task's card in the stack (`surface`, the stack's card): its name,
 /// the percentage, Cancel, and a bar of the input read.
-pub fn cards(wb: &Workbench) -> AnyElement {
-    let archives = wb.files.archives;
-    let wb = wb.clone();
-    when(
-        move || archives.with(|a| !a.is_empty()),
-        move || {
-            let wb = wb.clone();
-            view()
-                .absolute()
-                .bottom(px(look::GAP_12))
-                .right(px(look::GAP_12))
-                .w(px(360.0))
-                .max_w(relative(0.8))
-                .gap(px(look::GAP_6))
-                .z_index(20)
-                .child(each(
-                    move || archives.get(),
-                    |t: &ArchiveTask| t.id,
-                    move |task, _| card(&wb, task),
-                ))
-        },
-    )
-    .into_element()
-}
-
-fn card(wb: &Workbench, task: ReadSignal<ArchiveTask>) -> View {
+pub fn card(
+    wb: &Workbench,
+    surface: View,
+    id: u64,
+    task: impl Fn() -> ArchiveTask + Copy + 'static,
+) -> View {
     let p = palette();
-    let id = task.get_untracked().id;
     let share = move || {
-        task.with(|t| (t.total > 0).then(|| (t.done as f32 / t.total as f32).clamp(0.0, 1.0)))
+        let t = task();
+        (t.total > 0).then(|| (t.done as f32 / t.total as f32).clamp(0.0, 1.0))
     };
     let wb = wb.clone();
-    view()
-        .flex_none()
-        .w_full()
-        .p(px(look::GAP_8))
+    surface
         .gap(px(look::GAP_4))
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.glass_edge)
-        .bg(p.bg)
-        .text_size(move || px(look::small()))
         .test_id("archive-card")
         .child(
             view()
@@ -211,13 +158,13 @@ fn card(wb: &Workbench, task: ReadSignal<ArchiveTask>) -> View {
                 .items_center()
                 .gap(px(look::GAP_6))
                 .child(
-                    text(move || format!("{}…", task.with(|t| t.label.clone())))
+                    text(move || format!("{}…", task().label))
                         .flex_1()
                         .min_w(px(0.0))
                         .number_of_lines(1),
                 )
                 .child(when(
-                    move || task.with(|t| t.cancelling),
+                    move || task().cancelling,
                     move || text("Stopping…").text_color(p.muted),
                 ))
                 .child(dynamic(move || {
@@ -226,21 +173,11 @@ fn card(wb: &Workbench, task: ReadSignal<ArchiveTask>) -> View {
                     })
                 }))
                 .child(when(
-                    move || !task.with(|t| t.cancelling),
+                    move || !task().cancelling,
                     move || {
                         let wb = wb.clone();
-                        view()
-                            .size(px(16.0))
-                            .flex_none()
-                            .items_center()
-                            .justify_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-                            .tooltip(look::tip("Cancel"))
-                            .test_id("cancel-archive")
+                        crate::notices::close("cancel-archive", "Cancel")
                             .on_press(move || cancel(&wb, id))
-                            .child(icon("close", look::ICON_SMALL, p.muted))
                     },
                 )),
         )

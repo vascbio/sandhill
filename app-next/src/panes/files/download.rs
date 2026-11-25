@@ -68,11 +68,11 @@ pub fn download(wb: &Workbench, path: String, open: bool) {
         Ok(dir) => free_name(&dir, &name),
         Err(err) => {
             wb.notice
-                .set(Some(format!("Could not download {name}: {err}")));
+                .problem(format!("Could not download {name}: {err}"));
             return;
         }
     };
-    wb.notice.set(Some(format!("Downloading {name}…")));
+    wb.notice.notice(format!("Downloading {name}…"));
     let partial_name = format!(
         "{}.download",
         target.file_name().unwrap_or_default().to_string_lossy()
@@ -118,20 +118,19 @@ pub fn download(wb: &Workbench, path: String, open: bool) {
             Ok(target) => {
                 let folder = target.parent().map(Path::to_path_buf).unwrap_or_default();
                 wb2.notice
-                    .set(Some(format!("Downloaded {name} to {}", folder.display())));
+                    .notice(format!("Downloaded {name} to {}", folder.display()));
                 let shown = if open {
                     open_path(target).await
                 } else {
                     reveal_path(target).await
                 };
                 if let Err(err) = shown {
-                    wb2.notice
-                        .set(Some(format!("Could not open {name}: {err}")));
+                    wb2.notice.problem(format!("Could not open {name}: {err}"));
                 }
             }
             Err(err) => wb2
                 .notice
-                .set(Some(format!("Could not download {name}: {err}"))),
+                .problem(format!("Could not download {name}: {err}")),
         }
     });
 }

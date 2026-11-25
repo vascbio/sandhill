@@ -240,12 +240,12 @@ fn end_kernel(wb: &Workbench, id: String, force: bool) {
     let wb2 = wb.clone();
     wb.task(async move {
         if let Err(err) = ended.await {
-            wb2.notice.set(Some(if force {
+            wb2.notice.problem(if force {
                 format!("Force stop failed: {err:#}")
             } else {
                 "A kernel didn't stop when asked. It is still in Kernels: Try again, or Force stop."
                     .to_string()
-            }));
+            });
             k.failed.update(|f| {
                 f.insert(id, format!("{err:#}"));
             });

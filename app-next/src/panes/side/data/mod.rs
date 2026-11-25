@@ -548,9 +548,8 @@ pub fn open_from_code(wb: &Workbench, session: &str, language: &str, title: &str
     if let Some(path) = path::variable_path(title, language) {
         wb.side.data.open(wb, session.to_string(), path);
     } else {
-        wb.notice.set(Some(
-            "To view an expression, assign it to a variable first.".into(),
-        ));
+        wb.notice
+            .problem("To view an expression, assign it to a variable first.");
     }
 }
 

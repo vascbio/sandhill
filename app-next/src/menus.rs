@@ -276,7 +276,7 @@ pub fn open_folder(wb: &Workbench) {
             Ok(None) => {}
             Err(err) => wb
                 .notice
-                .set(Some(format!("Could not show the folder dialog: {err}"))),
+                .problem(format!("Could not show the folder dialog: {err}")),
         }
     });
 }

@@ -285,9 +285,8 @@ pub fn restore(wb: &Workbench) {
                     return;
                 }
             }
-            wb.notice.set(Some(
-                "Could not open this history's file in the current project.".into(),
-            ));
+            wb.notice
+                .problem("Could not open this history's file in the current project.");
         });
         return;
     }
@@ -299,9 +298,8 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         return;
     };
     if nb.truncated {
-        wb.notice.set(Some(
-            "Could not restore this version: only a preview of this file is open.".into(),
-        ));
+        wb.notice
+            .problem("Could not restore this version: only a preview of this file is open.");
         return;
     }
     if nb.single_editor() {
@@ -319,9 +317,8 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
                     return;
                 }
             }
-            wb.notice.set(Some(
-                "Could not restore this version: the editor did not open.".into(),
-            ));
+            wb.notice
+                .problem("Could not restore this version: the editor did not open.");
         });
         return;
     }
@@ -338,7 +335,7 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
         Ok(r) => r,
         Err(err) => {
             wb.notice
-                .set(Some(format!("Could not restore this version: {err:#}")));
+                .problem(format!("Could not restore this version: {err:#}"));
             return;
         }
     };

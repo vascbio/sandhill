@@ -62,8 +62,6 @@ pub struct Files {
     pub sort: Signal<SortBy>,
     /// A server's file or folder whose deletion is being asked in its row.
     pub asking_delete: Signal<Option<String>>,
-    /// Compressions and extractions under way, with their progress.
-    pub archives: Signal<Vec<archive::ArchiveTask>>,
     /// The strip's sort and + buttons, which their menus open under.
     pub sort_button: ElementRef,
     pub new_button: ElementRef,
@@ -82,7 +80,6 @@ impl Files {
             sort_menu: signal(false),
             sort: signal(SortBy::from_key(&crate::settings::general().tree_sort)),
             asking_delete: signal(None),
-            archives: signal(Vec::new()),
             sort_button: element_ref(),
             new_button: element_ref(),
         }
@@ -459,10 +456,9 @@ pub fn duplicate(wb: &Workbench, rel: String, dir: bool) {
                 wb.files.selected.set(Some((rel, dir)));
                 refresh(&wb);
             }
-            Err(err) => wb.notice.set(Some(format!(
-                "Could not duplicate {}: {err:#}",
-                base_name(&from)
-            ))),
+            Err(err) => wb
+                .notice
+                .problem(format!("Could not duplicate {}: {err:#}", base_name(&from))),
         }
     });
 }
@@ -497,7 +493,7 @@ fn delete_path(wb: &Workbench, rel: String, remote: bool) {
     let closed = match release(wb, &path) {
         Ok(closed) => closed,
         Err(why) => {
-            wb.notice.set(Some(why));
+            wb.notice.problem(why);
             return;
         }
     };
@@ -526,10 +522,8 @@ fn delete_path(wb: &Workbench, rel: String, remote: bool) {
                 } else {
                     "move to the Trash"
                 };
-                wb.notice.set(Some(format!(
-                    "Could not {verb} {}: {err:#}",
-                    base_name(&path)
-                )));
+                wb.notice
+                    .problem(format!("Could not {verb} {}: {err:#}", base_name(&path)));
             }
         }
     });
@@ -541,7 +535,7 @@ pub fn reveal(wb: &Workbench, path: String) {
     wb.task(async move {
         if let Err(err) = reveal_path(std::path::PathBuf::from(&path)).await {
             wb2.notice
-                .set(Some(format!("Could not show it in Finder: {err}")));
+                .problem(format!("Could not show it in Finder: {err}"));
         }
     });
 }
@@ -657,16 +651,10 @@ pub(crate) fn checks(
                 archive::archive(wb, rel.to_string(), Some(format));
             }
             "files-extract" => archive::archive(wb, arg.to_string(), None),
-            "files-archive-cancel" => {
-                let first = wb
-                    .files
-                    .archives
-                    .with_untracked(|a| a.first().map(|t| t.id));
-                match first {
-                    Some(id) => archive::cancel(wb, id),
-                    None => return Err("nothing is being compressed or extracted".into()),
-                }
-            }
+            "files-archive-cancel" => match wb.notice.first_archive() {
+                Some(id) => archive::cancel(wb, id),
+                None => return Err("nothing is being compressed or extracted".into()),
+            },
             "files-sort" => set_sort(wb, SortBy::from_key(arg)),
             "files-sort-menu" => {
                 wb.files.new_menu.set(false);

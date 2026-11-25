@@ -351,9 +351,8 @@ pub fn open_import(wb: &Workbench, path: String, session: Option<SessionInfo>) {
         .is_some_and(|s| s.status != SessionStatus::Running)
         || imports_for(&language).is_empty()
     {
-        wb.notice.set(Some(
-            "Import requires an existing live R or Python session".into(),
-        ));
+        wb.notice
+            .problem("Import requires an existing live R or Python session");
         return;
     }
     let Some(kind) = imports_for(&language)
@@ -479,7 +478,7 @@ pub fn import_code(card: &Card, file: &str, typed: &str) -> (String, bool) {
 pub fn run_import(wb: &Workbench) {
     if !wb.trusted() {
         wb.notice
-            .set(Some(crate::window::restricted_text("import data")));
+            .notice(crate::window::restricted_text("import data"));
         wb.asking_trust.set(true);
         return;
     }
@@ -804,7 +803,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                             move || {
                                 if let Some(code) = code.clone() {
                                     drop(set_clipboard(code));
-                                    wb.notice.set(Some("Copied import code.".into()));
+                                    wb.notice.notice("Copied import code.");
                                 }
                             }
                         }),
@@ -1040,7 +1039,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                 if !blocked {
                     copy_button = copy_button.on_press(move || {
                         drop(set_clipboard(code.get_untracked().0));
-                        copy.notice.set(Some("Copied import code.".into()));
+                        copy.notice.notice("Copied import code.");
                     });
                 }
                 let off = blocked || restricted || no_session;

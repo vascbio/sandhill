@@ -261,9 +261,9 @@ fn write_file(wb: &Workbench, id: u64) {
 
 fn run_setup(wb: &Workbench, id: u64) {
     if !wb.trusted() {
-        wb.notice.set(Some(crate::window::restricted_text(
+        wb.notice.notice(crate::window::restricted_text(
             "set up this project's packages",
-        )));
+        ));
         wb.asking_trust.set(true);
         return;
     }
