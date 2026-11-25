@@ -78,6 +78,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .to_string(),
     )
     .unwrap();
+    std::fs::write(
+        project.join("report.qmd"),
+        "---\ntitle: A Quarto report\n---\n\n# A Quarto report\n\nSome words.\n\n```{python}\nprint('quarto', 3 + 4)\n```\n\nSome closing words.\n",
+    )
+    .unwrap();
     // A daemon of the test's own, in its own state folder.
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
@@ -150,6 +155,21 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press_key("shift+enter").unwrap();
     app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
 
+    // ⌘S writes the edited cell into the notebook on disk.
+    app.press_key("mod+s").unwrap();
+    let first = project.join("first.ipynb");
+    app.wait_until("the notebook saved", long, |_| {
+        std::fs::read_to_string(&first).is_ok_and(|t| t.contains("print('typed', x + 1)"))
+    })
+    .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&first).unwrap()).unwrap();
+    assert_eq!(saved["cells"][2]["id"], "again", "cell ids are kept");
+    assert_eq!(
+        saved["cells"][0]["source"],
+        serde_json::json!(["# A check"])
+    );
+
     // Another notebook: the title bar's tab follows it.
     app.press("text:second.ipynb").unwrap();
     app.wait_for_within("text:Second notebook", long).unwrap();
@@ -161,11 +181,57 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .count();
     assert_eq!(tabs, 2, "the tree's row and the title bar's tab");
 
-    // Back to the first: its kernel is still its own, with `x`.
+    // Back to the first: its kernel is still its own, with `x`, and its
+    // last cell is as saved.
     app.press("text:first.ipynb").unwrap();
     app.wait_for_within("id:run-2", long).unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+    // The kernel's next run number: one past the highest shown.
+    let next = app
+        .screen()
+        .texts()
+        .iter()
+        .filter_map(|t| {
+            t.strip_prefix("Output [")?
+                .strip_suffix(']')?
+                .parse::<u64>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0)
+        + 1;
     app.press("id:run-2").unwrap();
-    app.wait_for_within("text:x is 42", long).unwrap();
+    app.wait_for_within(&format!("text:Output [{next}]"), long)
+        .unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+
+    // Unsaved changes ask before another document opens; Don't Save opens
+    // it and leaves the file as it was.
+    app.type_text("id:cell-1", "y = 1\n").unwrap();
+    app.press("text:report.qmd").unwrap();
+    app.wait_for_within("id:save-discard", long).unwrap();
+    app.press("id:save-discard").unwrap();
+    app.wait_for_within("text:A Quarto report", long).unwrap();
+    assert!(!std::fs::read_to_string(&first).unwrap().contains("y = 1"));
+
+    // A Quarto document: prose and chunks, a chunk run, an edit saved with
+    // the prose and the chunk's options kept.
+    app.wait_for_within("id:run-1", long).unwrap();
+    app.press("id:run-1").unwrap();
+    app.wait_for_within("text:quarto 7", long).unwrap();
+    app.type_text("id:cell-1", "z = 3\n").unwrap();
+    app.press_key("mod+s").unwrap();
+    let report = project.join("report.qmd");
+    app.wait_until("the Quarto document saved", long, |_| {
+        std::fs::read_to_string(&report).is_ok_and(|t| t.contains("z = 3"))
+    })
+    .unwrap();
+    let text = std::fs::read_to_string(&report).unwrap();
+    assert!(text.starts_with("---\ntitle: A Quarto report\n---\n"));
+    assert!(text.contains("```{python}\nz = 3\nprint('quarto', 3 + 4)\n```"));
+    // The chunks kept their ids: later saves go on from the file as saved.
+    assert!(!app.shows("Saved. The cells changed shape; reopen the file to edit further."));
+    assert!(text.ends_with("Some closing words.\n"));
 
     // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
     // each brought back.

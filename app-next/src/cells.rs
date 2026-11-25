@@ -225,7 +225,11 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
         list = list.child(match cell.kind {
-            CellKind::Code => code_cell(wb, i, cell, &language).into_element(),
+            CellKind::Code => {
+                // A Quarto chunk's own language ({python} in an R document).
+                let lang = nb.cell_language(i).unwrap_or(&language).to_string();
+                code_cell(wb, i, cell, &lang).into_element()
+            }
             CellKind::Text => text_cell(cell).into_element(),
         });
     }

@@ -16,6 +16,10 @@ pub mod layout;
 )]
 pub mod look;
 pub mod menus;
+#[allow(
+    dead_code,
+    reason = "today's notebook model, carried over whole and used as screens are ported"
+)]
 pub mod notebook;
 pub mod other_app;
 pub mod panes;

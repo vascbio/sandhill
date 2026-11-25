@@ -1,99 +1,10 @@
-//! A `.ipynb` read into cells, and what each output shows as. Ported from
-//! `app/src/editor/notebook.rs` (`parse_ipynb`) and `app/src/editor/shown.rs`
+//! What each output shows as: a port of `app/src/editor/shown.rs`
 //! (`show`), without the GPUI parts.
-//!
-//! Phase 1 opens `.ipynb` only; Quarto and R Markdown (chunks found by the
-//! daemon's `qmd.rs`) come in phase 2, as do HTML tables drawn as a grid.
 
-use anyhow::{Context, Result};
 use sandhill_proto::BLOB_KEY;
+
+use super::multiline;
 use serde_json::Value;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CellKind {
-    Code,
-    /// Markdown and raw cells.
-    Text,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Cell {
-    pub id: String,
-    pub kind: CellKind,
-    pub source: String,
-    /// The outputs saved in the file (with blob references).
-    pub outputs: Vec<Value>,
-    pub execution_count: Option<u64>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct Notebook {
-    /// Its absolute path on the daemon's machine.
-    pub path: String,
-    pub cells: Vec<Cell>,
-    /// `metadata.kernelspec.language`, else `language_info.name`, lowercased.
-    pub language: Option<String>,
-    /// `metadata.kernelspec.name`.
-    pub kernel: Option<String>,
-    pub mtime_ms: i64,
-}
-
-impl Notebook {
-    /// The folder the notebook is in.
-    pub fn folder(&self) -> String {
-        match self.path.rsplit_once('/') {
-            Some(("", _)) => "/".into(),
-            Some((dir, _)) => dir.into(),
-            None => ".".into(),
-        }
-    }
-}
-
-pub fn parse_ipynb(path: &str, text: &str, mtime_ms: i64) -> Result<Notebook> {
-    let json: Value = serde_json::from_str(text).context("the notebook is not valid JSON")?;
-    let meta = &json["metadata"];
-    let kernel = meta["kernelspec"]["name"].as_str().map(str::to_string);
-    let language = meta["kernelspec"]["language"]
-        .as_str()
-        .or(meta["language_info"]["name"].as_str())
-        .map(str::to_ascii_lowercase);
-    let mut cells = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for (i, cell) in json["cells"].as_array().into_iter().flatten().enumerate() {
-        let id = match cell["id"].as_str() {
-            Some(id) if !id.is_empty() && !seen.contains(id) => id.to_string(),
-            _ => sandhill_proto::notebook_cell_id(i, &seen),
-        };
-        seen.insert(id.clone());
-        let kind = if cell["cell_type"] == "code" {
-            CellKind::Code
-        } else {
-            CellKind::Text
-        };
-        cells.push(Cell {
-            id,
-            kind,
-            source: multiline(&cell["source"]),
-            outputs: cell["outputs"].as_array().cloned().unwrap_or_default(),
-            execution_count: cell["execution_count"].as_u64(),
-        });
-    }
-    Ok(Notebook {
-        path: path.to_string(),
-        cells,
-        language,
-        kernel,
-        mtime_ms,
-    })
-}
-
-pub fn multiline(value: &Value) -> String {
-    match value {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts.iter().filter_map(Value::as_str).collect(),
-        _ => String::new(),
-    }
-}
 
 /// What an output shows as.
 #[derive(Debug, Clone, PartialEq)]
@@ -216,35 +127,17 @@ pub fn image_key(value: &Value) -> String {
     format!("inline-{:016x}", hasher.finish())
 }
 
-/// The kernel for a notebook: the one it names if installed, else the first
-/// with its language, else the first (`app/src/editor/notebook.rs`
-/// `pick_kernel`).
-pub fn pick_kernel(nb: &Notebook, kernels: &[sandhill_proto::KernelspecInfo]) -> Option<String> {
-    if let Some(name) = &nb.kernel
-        && kernels.iter().any(|k| &k.name == name)
-    {
-        return Some(name.clone());
-    }
-    if let Some(lang) = &nb.language
-        && let Some(k) = kernels
-            .iter()
-            .find(|k| k.language.eq_ignore_ascii_case(lang))
-    {
-        return Some(k.name.clone());
-    }
-    kernels.first().map(|k| k.name.clone())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_notebook_reads_into_cells_with_ids_and_outputs() {
+        use crate::notebook::{CellKind, parse};
         let text = r##"{"metadata":{"kernelspec":{"name":"ir","language":"R"}},
             "cells":[{"cell_type":"code","source":["x <- 1\n","x"],"outputs":[{"output_type":"stream","name":"stdout","text":"1\n"}],"execution_count":3},
                      {"cell_type":"markdown","id":"intro","source":"# Hi"}]}"##;
-        let nb = parse_ipynb("/p/a.ipynb", text, 0).unwrap();
+        let nb = parse("/p/a.ipynb", text).unwrap();
         assert_eq!(nb.kernel.as_deref(), Some("ir"));
         assert_eq!(nb.language.as_deref(), Some("r"));
         assert_eq!(nb.cells.len(), 2);

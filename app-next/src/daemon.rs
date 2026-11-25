@@ -148,6 +148,23 @@ impl Daemon {
         async move { Ok(task.await??) }
     }
 
+    /// Sends one request for the open project (`project`), so the daemon
+    /// keeps the file's history under it, as today's app does.
+    pub fn call_in_project<T>(
+        &self,
+        project: Option<String>,
+        call: Call,
+    ) -> impl Future<Output = Result<T>> + 'static
+    where
+        T: DeserializeOwned + Send + 'static,
+    {
+        let client = self.client.clone();
+        let task = self
+            .rt
+            .spawn(async move { client.call_in_project::<T>(project, call).await });
+        async move { Ok(task.await??) }
+    }
+
     /// Sends a request after every earlier one sent this way, so Run All runs
     /// the cells in order.
     pub fn call_in_order<T>(&self, call: Call) -> impl Future<Output = Result<T>> + 'static

@@ -27,6 +27,8 @@ pub fn bind_window_keys(wb: &Workbench) {
 fn set_menus(wb: &Workbench) {
     let open = wb.clone();
     let run_all = wb.clone();
+    let save = wb.clone();
+    let close = wb.clone();
     let l = wb.layout;
     desktop::set_application_menu(vec![
         MenuItem::submenu(
@@ -48,6 +50,13 @@ fn set_menus(wb: &Workbench) {
                     .shortcut("mod+o")
                     .on_select(move || open_folder(&open)),
                 MenuItem::separator(),
+                MenuItem::new("Save")
+                    .shortcut("mod+s")
+                    .on_select(move || save.save()),
+                MenuItem::separator(),
+                MenuItem::new("Close Tab")
+                    .shortcut("mod+w")
+                    .on_select(move || close.close_file()),
                 MenuItem::role(MenuRole::Close)
                     .label("Close Window")
                     .shortcut("shift+mod+w"),

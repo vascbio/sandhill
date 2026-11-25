@@ -16,7 +16,7 @@ use crate::icons::{icon, picture};
 use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
 use crate::look::{self, palette};
 use crate::panes::{self, Tab};
-use crate::workbench::{Link, Workbench};
+use crate::workbench::{Link, SaveAnswer, Workbench};
 
 /// What the window was opened with: a folder to open as its project.
 #[derive(Clone, Default)]
@@ -63,6 +63,7 @@ pub fn project_window(start: Start) -> impl IntoElement {
         .child(crate::other_app::warning(&wb))
         .child(main_menu(&wb))
         .child(trust_card(&wb))
+        .child(save_card(&wb))
         .child(notice(&wb))
 }
 
@@ -266,25 +267,148 @@ fn project_capsule(wb: &Workbench) -> AnyElement {
                     .max_w(px(180.0))
                     .number_of_lines(1),
                 )
-                // The open document's tab, led by its icon; it follows the
-                // document that is open.
+                // The open document's tab, led by its icon, its close
+                // button after the label (unsaved, a dot that turns into
+                // the cross under the pointer); it follows the document
+                // that is open.
                 .child(dynamic(move || {
+                    let close_wb = wb.clone();
+                    let dirty = wb.dirty;
                     open.get().map(|file| {
                         let label = file.rsplit('/').next().unwrap_or(&file).to_string();
                         view()
                             .flex_row()
                             .items_center()
                             .child(look::capsule_divider())
-                            .child(look::tab_with_icon(
-                                &label,
-                                true,
-                                Some(
-                                    picture(&crate::icons::file_icon(&file), look::ICON_LARGE)
-                                        .into_element(),
-                                ),
-                            ))
+                            .child(
+                                look::tab_with_icon(
+                                    &label,
+                                    true,
+                                    Some(
+                                        picture(&crate::icons::file_icon(&file), look::ICON_LARGE)
+                                            .into_element(),
+                                    ),
+                                )
+                                .pr(px(3.0))
+                                .child(tab_close(dirty).on_press(move || close_wb.close_file())),
+                            )
                     })
                 }))
+        },
+    )
+    .into_element()
+}
+
+/// A tab's close button (`app/src/look.rs` `close_circle`): a 16 px
+/// circle with a muted cross; with unsaved changes, a dot that turns into
+/// the cross under the pointer.
+fn tab_close(dirty: Signal<bool>) -> View {
+    let p = palette();
+    view()
+        .relative()
+        .group()
+        .size(px(16.0))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .test_id("close-tab")
+        .child(
+            look::dot(p.muted)
+                .absolute()
+                .size(px(6.0))
+                .style_when(move || !dirty.get(), |s| s.hidden())
+                .group_hover(|s| s.opacity(0.0)),
+        )
+        .child(
+            view()
+                .opacity(0.0)
+                .style_when(move || !dirty.get(), |s| s.opacity(1.0))
+                .group_hover(|s| s.opacity(1.0))
+                .child(icon("close", look::ICON_SMALL, p.muted)),
+        )
+}
+
+/// "Save changes to x?" before a document with unsaved changes closes, in
+/// the style of today's close card: Cancel first, then Don't Save and the
+/// primary Save. Escape cancels.
+fn save_card(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let asking = wb.asking_save;
+    let wb = wb.clone();
+    when(
+        move || asking.with(Option::is_some),
+        move || {
+            let (save, discard, cancel) = (wb.clone(), wb.clone(), wb.clone());
+            let esc = wb.clone();
+            let cancel_button = wb.clone();
+            let saving = wb.saving;
+            on_key("escape", move |_| esc.answer_save(SaveAnswer::Cancel));
+            let name = wb
+                .open_file
+                .get_untracked()
+                .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
+                .unwrap_or_default();
+            let file = wb.open_file.get_untracked().unwrap_or_default();
+            view()
+                .absolute()
+                .inset_0()
+                .items_center()
+                .justify_center()
+                .bg(p.shadow.opacity(0.35))
+                .on_press(move || cancel.answer_save(SaveAnswer::Cancel))
+                .child(
+                    view()
+                        .w(px(380.0))
+                        .max_w(relative(0.95))
+                        .p(px(20.0))
+                        .gap(px(look::GAP_12))
+                        .rounded(px(look::RADIUS))
+                        .bg(p.panel)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .shadow_lg()
+                        .on_press(|| {})
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(look::GAP_12))
+                                .child(picture(&crate::icons::file_icon(&file), look::ICON_LARGE))
+                                .child(
+                                    text(format!("Save changes to {name}?"))
+                                        .flex_1()
+                                        .text_size(px(look::title()))
+                                        .font_weight(FontWeight::SEMIBOLD),
+                                ),
+                        )
+                        .child(
+                            text("Your changes are lost if you don't save them.")
+                                .text_color(p.muted),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .justify_end()
+                                .gap(px(look::GAP_8))
+                                .child(button("Cancel", false).test_id("save-cancel").on_press(
+                                    move || cancel_button.answer_save(SaveAnswer::Cancel),
+                                ))
+                                .child(
+                                    button("Don't Save", false)
+                                        .test_id("save-discard")
+                                        .on_press(move || discard.answer_save(SaveAnswer::Discard)),
+                                )
+                                .child(dynamic(move || {
+                                    let s = save.clone();
+                                    button(if saving.get() { "Saving…" } else { "Save" }, true)
+                                        .test_id("save-save")
+                                        .on_press(move || s.answer_save(SaveAnswer::Save))
+                                })),
+                        ),
+                )
         },
     )
     .into_element()

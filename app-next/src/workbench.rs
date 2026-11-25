@@ -45,6 +45,14 @@ pub enum Session {
     Failed(String),
 }
 
+/// The answers to "Save changes to …?".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveAnswer {
+    Save,
+    Discard,
+    Cancel,
+}
+
 /// What a cell's latest run shows.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct RunView {
@@ -110,6 +118,13 @@ pub struct Workbench {
     pub open_folders: Signal<HashSet<String>>,
     /// The open notebook's path relative to the project (the tree's key).
     pub open_file: Signal<Option<String>>,
+    /// The open document has changes not yet saved.
+    pub dirty: Signal<bool>,
+    /// A document to open once the save question about the open one is
+    /// answered.
+    pub asking_save: Signal<Option<String>>,
+    /// A save is under way.
+    pub saving: Signal<bool>,
     pub notebook: Signal<Option<Notebook>>,
     pub doc_error: Signal<Option<String>>,
     pub session: Signal<Session>,
@@ -153,6 +168,11 @@ struct Inner {
     pending_folder: RefCell<Option<String>>,
     /// Each cell's current text, as its editor last reported it.
     sources: RefCell<HashMap<String, String>>,
+    /// The cells' text as last read or saved, in order.
+    saved: RefCell<Vec<String>>,
+    /// The file's modification time as last read or saved: a save fails if
+    /// it changed on disk since.
+    mtime_ms: std::cell::Cell<i64>,
     runs: RefCell<HashMap<String, RunEvents>>,
     latency: RefCell<Latency>,
 }
@@ -167,6 +187,9 @@ impl Workbench {
             folders: signal(HashMap::new()),
             open_folders: signal(HashSet::new()),
             open_file: signal(None),
+            dirty: signal(false),
+            asking_save: signal(None),
+            saving: signal(false),
             notebook: signal(None),
             doc_error: signal(None),
             session: signal(Session::None),
@@ -191,6 +214,8 @@ impl Workbench {
                 daemon: RefCell::default(),
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
+                saved: RefCell::default(),
+                mtime_ms: std::cell::Cell::new(0),
                 runs: RefCell::default(),
                 latency: RefCell::default(),
             }),
@@ -410,19 +435,87 @@ impl Workbench {
         self.cell_runs.set(HashMap::new());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
+        self.dirty.set(false);
         self.inner.sources.borrow_mut().clear();
+        self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
+    }
+
+    /// Opens a document from the tree. With unsaved changes in the open one,
+    /// asks first (`asking_save`), as today's close card does.
+    pub fn open_file(&self, rel: String) {
+        let current = self.open_file.get_untracked();
+        if current.as_deref() == Some(rel.as_str()) {
+            return;
+        }
+        if self.dirty.get_untracked() {
+            self.asking_save.set(Some(rel));
+            return;
+        }
+        self.open_file_now(rel);
+    }
+
+    /// File → Close Tab (⌘W), or the title bar tab's close button: closes
+    /// the open document, asking first about unsaved changes.
+    pub fn close_file(&self) {
+        if self.open_file.with_untracked(Option::is_none) {
+            return;
+        }
+        if self.dirty.get_untracked() {
+            // No document to open next: only close.
+            self.asking_save.set(Some(String::new()));
+            return;
+        }
+        self.close_notebook();
+    }
+
+    /// Opens `next` after the save question, or only closes for `""`.
+    fn go_on(&self, next: String) {
+        if next.is_empty() {
+            self.close_notebook();
+        } else {
+            self.open_file_now(next);
+        }
+    }
+
+    /// The save question's answers: save then go on, go on without saving,
+    /// or stay.
+    pub fn answer_save(&self, answer: SaveAnswer) {
+        let Some(next) = self.asking_save.get_untracked() else {
+            return;
+        };
+        match answer {
+            SaveAnswer::Cancel => self.asking_save.set(None),
+            SaveAnswer::Discard => {
+                self.asking_save.set(None);
+                self.dirty.set(false);
+                self.go_on(next);
+            }
+            SaveAnswer::Save => {
+                let wb = self.clone();
+                self.save_then(move |saved| {
+                    wb.asking_save.set(None);
+                    if saved {
+                        wb.go_on(next);
+                    }
+                });
+            }
+        }
     }
 
     /// Opens a notebook: its text (`ReadDocument`, falling back to
     /// `ReadNotebook`) and its cells' latest runs (`FileOutputs`) together.
-    pub fn open_file(&self, rel: String) {
+    fn open_file_now(&self, rel: String) {
         let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
             return;
         };
-        if !rel.ends_with(".ipynb") {
+        let format = notebook::format_of(&rel);
+        if !matches!(
+            format,
+            Some(notebook::Format::Ipynb | notebook::Format::Quarto)
+        ) {
             self.notice.set(Some(format!(
-                "{rel}: Sandhill Next opens notebooks (.ipynb) in this first phase."
+                "{rel}: Sandhill Next opens notebooks, Quarto and R Markdown so far."
             )));
             return;
         }
@@ -439,13 +532,19 @@ impl Workbench {
             let outputs = daemon.call::<FileOutputs>(Call::FileOutputs { file: path.clone() });
             let text = match text.await {
                 Ok(t) => Ok(t),
-                Err(_) => {
+                Err(_) if format == Some(notebook::Format::Ipynb) => {
                     daemon
                         .call::<FileText>(Call::ReadNotebook { path: path.clone() })
                         .await
                 }
+                Err(_) => {
+                    daemon
+                        .call::<FileText>(Call::ReadFile { path: path.clone() })
+                        .await
+                }
             };
-            let nb = text.and_then(|t| notebook::parse_ipynb(&path, &t.text, t.mtime_ms));
+            let mtime = text.as_ref().map(|t| t.mtime_ms).unwrap_or(0);
+            let nb = text.and_then(|t| notebook::parse(&path, &t.text));
             let nb = match nb {
                 Ok(nb) => nb,
                 Err(err) => {
@@ -464,6 +563,8 @@ impl Workbench {
                 for cell in &nb.cells {
                     sources.insert(cell.id.clone(), cell.source.clone());
                 }
+                *wb.inner.saved.borrow_mut() = nb.cells.iter().map(|c| c.source.clone()).collect();
+                wb.inner.mtime_ms.set(mtime);
             }
             let ids: HashSet<String> = nb.cells.iter().map(|c| c.id.clone()).collect();
             wb.notebook.set(Some(nb.clone()));
@@ -534,6 +635,120 @@ impl Workbench {
             .sources
             .borrow_mut()
             .insert(cell.to_string(), text.to_string());
+        let dirty = self.current_sources() != *self.inner.saved.borrow();
+        if dirty != self.dirty.get_untracked() {
+            self.dirty.set(dirty);
+        }
+    }
+
+    /// Each cell's text now, in the notebook's order.
+    fn current_sources(&self) -> Vec<String> {
+        let sources = self.inner.sources.borrow();
+        self.notebook.with_untracked(|nb| {
+            nb.as_ref()
+                .map(|nb| {
+                    nb.cells
+                        .iter()
+                        .map(|c| {
+                            sources
+                                .get(&c.id)
+                                .cloned()
+                                .unwrap_or_else(|| c.source.clone())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+
+    /// File → Save (⌘S): the open document written with its cells' text
+    /// (`app/src/workbench/tabs.rs` `save_file`).
+    pub fn save(&self) {
+        self.save_then(|_| {});
+    }
+
+    /// Saves, then calls `done` with whether it was written.
+    pub fn save_then(&self, done: impl FnOnce(bool) + 'static) {
+        let (Some(daemon), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
+            return done(false);
+        };
+        if self.saving.get_untracked() {
+            return done(false);
+        }
+        let sources = self.current_sources();
+        let text = match nb.render(&sources) {
+            Ok(text) => text,
+            Err(err) => {
+                self.notice.set(Some(format!("Saving failed: {err:#}")));
+                return done(false);
+            }
+        };
+        let path = nb.path.clone();
+        let expected_mtime_ms = Some(self.inner.mtime_ms.get());
+        let write = match nb.format {
+            notebook::Format::Ipynb => Call::WriteNotebook {
+                path: path.clone(),
+                text: text.clone(),
+                expected_mtime_ms,
+            },
+            _ => Call::WriteFile {
+                path: path.clone(),
+                text: text.clone(),
+                expected_mtime_ms,
+                base64: false,
+                create: false,
+            },
+        };
+        self.saving.set(true);
+        let written =
+            daemon.call_in_project::<sandhill_proto::FileWritten>(self.project_path(), write);
+        let wb = self.clone();
+        self.task(async move {
+            let written = written.await;
+            wb.saving.set(false);
+            let still_open = wb
+                .notebook
+                .with_untracked(|n| n.as_ref().is_some_and(|n| n.path == path));
+            match written {
+                Ok(written) if still_open => {
+                    wb.inner.mtime_ms.set(written.mtime_ms);
+                    *wb.inner.saved.borrow_mut() = sources;
+                    // Later saves start from what is on disk now (a Quarto
+                    // document's chunks moved with the text around them).
+                    let ids = |n: &notebook::Notebook| {
+                        n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
+                    };
+                    match notebook::parse_as(&path, &text, nb.format) {
+                        Ok(mut again) if ids(&again) == ids(&nb) => {
+                            again.language = nb.language.clone();
+                            wb.notebook.set(Some(again));
+                        }
+                        // Quarto prose is named by where it starts, which
+                        // moves as the code above it grows: the notebook as
+                        // read still renders the right text, so it stays.
+                        Ok(_) if nb.can_add_cells() => {}
+                        _ => wb.notice.set(Some(
+                            "Saved. The cells changed shape; reopen the file to edit further."
+                                .into(),
+                        )),
+                    }
+                    let dirty = wb.current_sources() != *wb.inner.saved.borrow();
+                    wb.dirty.set(dirty);
+                    done(true);
+                }
+                Ok(_) => done(true),
+                Err(err) if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) => {
+                    wb.notice.set(Some(
+                        "Not saved: the file changed on disk. Reopen it to see the change.".into(),
+                    ));
+                    done(false);
+                }
+                Err(err) => {
+                    wb.notice.set(Some(format!("Saving failed: {err:#}")));
+                    done(false);
+                }
+            }
+        });
     }
 
     /// Runs a code cell, starting the notebook's kernel first if need be.
@@ -580,7 +795,7 @@ impl Workbench {
             let started = daemon
                 .call::<SessionInfo>(Call::StartSession {
                     kernel,
-                    cwd: Some(nb.folder()),
+                    cwd: Some(nb.folder().to_string()),
                     project: Some(project),
                 })
                 .await;
