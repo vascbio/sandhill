@@ -725,19 +725,31 @@ impl Workbench {
     /// the Mac's default app for it.
     pub fn offer_external(&self, path: String) {
         let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        // A server's file is downloaded first and the copy opened, as the
+        // Files menu does; nothing runs on the server.
+        let remote = self.host != sandhill_link::LOCAL;
+        let (detail, action) = if remote {
+            (
+                "This file is on the server. Download a copy to this Mac and open that copy with its default app? No application will run on the server.",
+                "Download to This Mac and Open",
+            )
+        } else {
+            (
+                "This file is not supported by the editor. Open it with this Mac's default application?",
+                "Open with Default App",
+            )
+        };
         let wb = self.clone();
         self.task(async move {
             let answer = nsh_base::alert_dialog()
                 .title(format!("Open “{name}” with its default app?"))
-                .description(
-                    "This file is not supported by the editor. Open it with this Mac's default application?",
-                )
-                .action("open", "Open with Default App")
+                .description(detail)
+                .action("open", action)
                 .cancel("cancel", "Cancel")
                 .show()
                 .await;
             if answer.ok().and_then(|a| a.action).as_deref() == Some("open") {
-                wb.open_external(path);
+                crate::panes::files::open_external(&wb, path);
             }
         });
     }
@@ -1299,7 +1311,12 @@ impl Workbench {
             return;
         }
         match self.session.get_untracked() {
-            Session::Ready(session) => self.execute(session, cell),
+            Session::Ready(session) => {
+                // Running a document moves the Console to its kernel, as
+                // starting one does (today's `bind_console_document`).
+                self.bottom.console.follow_document(self, session.clone());
+                self.execute(session, cell)
+            }
             Session::Starting => self.waiting.update(|w| w.push(cell)),
             Session::None | Session::Failed(_) => {
                 self.waiting.update(|w| w.push(cell));

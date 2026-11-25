@@ -252,6 +252,9 @@ fn kernel_capsule(
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("kernel-picker")
+                // The full status, and why a kernel didn't start, in the
+                // tooltip (today's `session_text`).
+                .tooltip(dynamic(move || look::tip(&session_text(&session.get()))))
                 .on_press(move || crate::panes::kernels::toggle(&press_wb))
                 .child(dynamic(move || {
                     let language = kernel.get().and_then(|k| {
@@ -291,6 +294,16 @@ fn kernel_capsule(
                 .child(icon("chevron.down", look::ICON_SMALL, p.faint)),
         )
         .child(crate::panes::kernels::picker(wb, anchor))
+}
+
+/// The document kernel's state in words, for the picker's tooltip.
+pub(crate) fn session_text(session: &Session) -> String {
+    match session {
+        Session::None => "Kernel not started".into(),
+        Session::Starting => "Starting kernel…".into(),
+        Session::Ready(_) => "Kernel ready".into(),
+        Session::Failed(err) => format!("Kernel: {err}"),
+    }
 }
 
 /// Shift+Return in a cell's editor runs that cell, as in Jupyter and today's
