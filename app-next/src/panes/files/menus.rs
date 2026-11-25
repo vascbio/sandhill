@@ -261,8 +261,15 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
                 "",
                 move |wb| wb.open_file(r.clone()),
             ));
-            // File History… opens a tab of the code editor's, which is not
-            // in Sandhill Next yet.
+            let history = rel.clone();
+            body = body.child(item(
+                wb,
+                "tm-history",
+                Some("history"),
+                "File History…",
+                "",
+                move |wb| crate::editor::history::open(wb, &history),
+            ));
         }
         let external = path.clone();
         body = body.child(item(
