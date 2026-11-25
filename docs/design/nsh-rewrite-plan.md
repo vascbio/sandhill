@@ -710,9 +710,11 @@ apps opened the same small project folder; the GPUI app was not rebuilt.
   view drawing Ghostty's screen (`app-next/terminal/`, built separately and
   not yet in the window): 60 frames a second, about 5.5 ms a frame, with
   heavy output. nsh's own row drawing managed 26–31 frames a second.
-- **Several windows:** three project windows opened, one closed, the others
-  went on running cells, and Quit ended the app cleanly. Typing in two
-  windows was not checked (no keyboard access on the test Mac).
+- **Several windows:** a second window ran an R notebook while the first ran
+  Python; after the second closed, the first went on running cells; a third
+  opened, and Quit ended the app cleanly. Not checked (no keyboard or mouse
+  access on the test Mac): typing in two windows, and the menus acting on
+  the window in front.
 - **Daemon messages to the screen:** from an event reaching a tokio thread
   to the screen's state changing, 30 events: median 0.30 ms, 95% 1.0 ms,
   worst 4 ms, including a cell printing once a second while its window sat
@@ -727,6 +729,7 @@ apps opened the same small project folder; the GPUI app was not rebuilt.
   | Memory, 300-cell notebook with 15 plots open | not measured | 215 MB |
   | Program size | 88 MB | 34 MB |
 
-  Memory is the app's own process: an nsh window's layers are drawn by the
+  Start-up runs from launch to a full-size window on screen, not to the
+  file tree filled in. Memory is the app's own process: an nsh window's layers are drawn by the
   window server, which this leaves out. Today's app could not be made to
   open the large notebook without a click. Typing feel was not measured.
