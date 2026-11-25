@@ -14,7 +14,7 @@ use nsh_platform_macos::{
     objc2::{AnyThread, MainThreadMarker},
     objc2_app_kit::{
         NSApplication, NSBitmapImageFileType, NSBitmapImageRep, NSEvent, NSEventModifierFlags,
-        NSEventType,
+        NSEventType, NSScreen,
     },
     objc2_foundation::{NSDictionary, NSPoint, NSRect, NSSize, NSString},
 };
@@ -133,7 +133,7 @@ async fn run(
     })
     .await?;
     picture(dir, "07-vim").await?;
-    if let Err(error) = fullscreen(dir, "07-vim-fullscreen") {
+    if let Err(error) = fullscreen(dir, "07-vim-fullscreen").await {
         tracing::warn!(target: "terminal_check", "{error:#}");
     }
     keys(&[
@@ -237,9 +237,31 @@ fn capture(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn fullscreen(dir: &Path, name: &str) -> Result<()> {
+async fn fullscreen(dir: &Path, name: &str) -> Result<()> {
+    let display = run_on_main_thread(|| -> Result<usize> {
+        let marker = MainThreadMarker::new().context("not on AppKit's thread")?;
+        let app = NSApplication::sharedApplication(marker);
+        let window = app
+            .windows()
+            .iter()
+            .find(|w| w.isVisible())
+            .context("the terminal window is not visible")?;
+        app.activate();
+        window.makeKeyAndOrderFront(None);
+        window.orderFrontRegardless();
+        let screen = window.screen().context("the window has no screen")?;
+        let index = NSScreen::screens(marker)
+            .iter()
+            .position(|s| s == screen)
+            .context("the window's display is unavailable")?;
+        Ok(index + 1)
+    })
+    .await
+    .map_err(|error| anyhow!("could not select the terminal's display: {error:?}"))??;
+    timer(Duration::from_millis(250)).await;
     let status = std::process::Command::new("/usr/sbin/screencapture")
         .arg("-x")
+        .arg(format!("-D{display}"))
         .arg(dir.join(format!("{name}.png")))
         .status()?;
     ensure!(
