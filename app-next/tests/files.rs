@@ -195,6 +195,18 @@ fn files_actions_the_viewer_and_the_csv_question() {
             .y
     };
     assert!(top(&app, "id:notice-card") > top(&app, "id:problem-card"));
+    // The stack is as tall as its cards: the pane under it still takes
+    // the pointer above them.
+    let bounds =
+        |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+    let (stack, problem_card, notice_card) = (
+        bounds(&app, "id:notices-scroll"),
+        bounds(&app, "id:problem-card"),
+        bounds(&app, "id:notice-card"),
+    );
+    assert!((stack.origin.y.0 - problem_card.origin.y.0).abs() <= 2.0);
+    let bottom = notice_card.origin.y.0 + notice_card.size.height.0;
+    assert!((stack.origin.y.0 + stack.size.height.0 - bottom).abs() <= 2.0);
     // The notice goes by itself; the problem stays until its ×.
     app.wait_for_gone("id:notice-card", Duration::from_secs(15))
         .unwrap();

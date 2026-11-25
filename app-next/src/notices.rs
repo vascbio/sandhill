@@ -209,13 +209,17 @@ pub fn stack(wb: &Workbench) -> AnyElement {
                 .z_index(20)
                 .pointer_events(nsh_core::PointerEvents::BoxNone)
                 .test_id("notices")
-                .child(scroll().element_ref(&scroller).max_h(relative(0.55)).child(
-                    view().w_full().gap(px(look::GAP_6)).child(each(
-                        move || items.get(),
-                        |i: &Item| i.id,
-                        move |item, _| card(&wb, item),
-                    )),
-                ))
+                .child(
+                    scroll()
+                        .element_ref(&scroller)
+                        .max_h(relative(0.55))
+                        .test_id("notices-scroll")
+                        .child(view().w_full().gap(px(look::GAP_6)).child(each(
+                            move || items.get(),
+                            |i: &Item| i.id,
+                            move |item, _| card(&wb, item),
+                        ))),
+                )
         },
     )
     .into_element()
