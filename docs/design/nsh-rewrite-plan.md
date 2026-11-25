@@ -687,3 +687,43 @@ phase 1").
   - Every kind of file in `files.md`.
   - The zipped `Sandhill.app` opening on a clean Mac account with macOS 14.
   - The first release's notes saying it needs macOS 14 or later.
+
+## Phase 1 results (2026-11-24)
+
+Measured on Juanjose's Mac Studio (macOS 27.2.1) with nsh 0.6.1, against today's
+`app/target/release/Sandhill.app` (built 2026-11-23 from `206b091`). Both
+apps opened the same small project folder; the GPUI app was not rebuilt.
+
+**Stop points**
+
+- **Licences:** cargo-about (`--fail`, `notices/about.toml`) accepts every
+  library nsh 0.6.1 brings. `nsh-engine` links `nsh-updater` even with the
+  `updater` feature off. syntect's bundled syntaxes (two-face) are not
+  listed by cargo-about; `app-next/make-app.sh` adds their own list, which
+  includes Sublime's licence and the WTFPL.
+- **A web view in a scrolling notebook:** an HTML page under a cell clips
+  at the editor pane's top and bottom edges, under the 82% bar, as today's.
+  While the window is fully covered by other windows, WebKit does not paint
+  the part scrolled into view until the window shows again (macOS's own
+  behaviour, seen in pictures taken while covered).
+- **The Ghostty terminal:** built and checked separately (another agent).
+- **Several windows:** three project windows opened, one closed, the others
+  went on running cells, and Quit ended the app cleanly. Typing in two
+  windows was not checked (no keyboard access on the test Mac).
+- **Daemon messages to the screen:** from an event reaching a tokio thread
+  to the screen's state changing, 30 events: median 0.30 ms, 95% 1.0 ms,
+  worst 4 ms, including a cell printing once a second while its window sat
+  in the background untouched.
+- **Start-up and memory** (Juanjose judges):
+
+  | | Today's app (GPUI) | Sandhill Next (nsh) |
+  |---|---|---|
+  | First launch to a full-size window | 1.16 s | 0.66 s |
+  | Later launches (median of 5) | 0.46 s | 0.23 s |
+  | Memory, project open (physical footprint) | 283–298 MB | 27–29 MB |
+  | Memory, 300-cell notebook with 15 plots open | not measured | 215 MB |
+  | Program size | 88 MB | 34 MB |
+
+  Memory is the app's own process: an nsh window's layers are drawn by the
+  window server, which this leaves out. Today's app could not be made to
+  open the large notebook without a click. Typing feel was not measured.
