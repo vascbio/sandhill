@@ -14,7 +14,7 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use sandhill_link::{Options, Target};
 use sandhill_proto::client::Client;
-use sandhill_proto::{Call, Event, TerminalEvent};
+use sandhill_proto::{AppRequest, Call, Event, TerminalEvent};
 use serde::de::DeserializeOwned;
 use tokio::process::Child;
 use tokio::runtime::Runtime;
@@ -49,6 +49,9 @@ pub struct Arrived {
 pub struct Streams {
     pub sessions: UnboundedReceiver<Arrived>,
     pub terminals: UnboundedReceiver<TerminalEvent>,
+    /// What the daemon asks this app (git's password questions, an
+    /// agent's edits), when the connection carries them.
+    pub requests: Option<UnboundedReceiver<AppRequest>>,
 }
 
 /// A call waiting its turn, and where its reply goes.
@@ -118,11 +121,13 @@ impl Daemon {
                 .client
                 .take_terminal_events()
                 .context("no terminal stream")?;
+            let requests = conn.client.take_requests();
             anyhow::Ok((
                 conn,
                 Streams {
                     sessions: rx,
                     terminals,
+                    requests,
                 },
             ))
         });

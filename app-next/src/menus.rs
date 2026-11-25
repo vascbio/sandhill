@@ -96,7 +96,11 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")
                     .on_select(move || {
-                        if !close.side.data.close_active() {
+                        // A Git diff in front closes first, as its tab's ×;
+                        // then the data explorer, then the document.
+                        if close.git.diff_shown.get_untracked() {
+                            crate::panes::git::diff::close(&close);
+                        } else if !close.side.data.close_active() {
                             close.close_file();
                         }
                     }),

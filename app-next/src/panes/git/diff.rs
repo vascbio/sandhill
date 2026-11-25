@@ -1,0 +1,694 @@
+//! A file's diff in the editor area (`app/src/git/diff.rs`, as the Tauri
+//! app's `DiffView.tsx` has it): old and new line numbers, removed lines
+//! red and added ones green. A working tree diff is read again while it
+//! shows, so it follows edits, and can be staged or unstaged from its bar:
+//! the whole file, a hunk from its header, or the lines picked by their
+//! numbers (click, Shift-click), as `git add -p` would.
+//!
+//! It takes the open document's place in the middle column, with a tab of
+//! its own beside the document's in the project's capsule.
+
+use std::collections::BTreeSet;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, GitAction, GitDiff};
+
+use super::logic::{DiffKind, DiffLine, diff_lines, hunk_label, split_path};
+use super::{act, small_button};
+use crate::icons::{file_icon, icon, picture};
+use crate::layout::Panel;
+use crate::look::{self, palette};
+use crate::welcome::widgets::Kind;
+use crate::workbench::Workbench;
+
+/// Lines drawn before "Show all".
+const SHOWN_LINES: usize = 4000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct DiffTab {
+    pub repo: String,
+    pub file: String,
+    pub staged: bool,
+    pub sha: Option<String>,
+    diff: Option<GitDiff>,
+    lines: Vec<DiffLine>,
+    error: Option<String>,
+    /// Changed lines picked, by their places in the diff's text.
+    picked: BTreeSet<usize>,
+    anchor: Option<usize>,
+    all: bool,
+    /// Throw away the picked lines, once more to do it.
+    confirm: bool,
+    generation: u64,
+}
+
+impl DiffTab {
+    pub fn title(&self) -> String {
+        let name = split_path(&self.file).0;
+        match (&self.sha, self.staged) {
+            (Some(sha), _) => format!("{name} @ {}", &sha[..7.min(sha.len())]),
+            (None, true) => format!("{name} (staged)"),
+            (None, false) => format!("{name} (changes)"),
+        }
+    }
+
+    fn pickable(&self) -> bool {
+        self.sha.is_none() && self.diff.as_ref().is_some_and(|d| d.lines)
+    }
+
+    /// The changed lines of the hunk whose header is at `at`.
+    fn hunk_lines(&self, at: usize) -> Vec<usize> {
+        let start = self.lines.iter().position(|l| l.at == at).unwrap_or(0);
+        self.lines[start + 1..]
+            .iter()
+            .take_while(|l| l.kind != DiffKind::Hunk)
+            .filter(|l| changed(l))
+            .map(|l| l.at)
+            .collect()
+    }
+}
+
+fn changed(line: &DiffLine) -> bool {
+    matches!(line.kind, DiffKind::Add | DiffKind::Del)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinesOp {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// Opens a file's diff in the editor area, in place of the one open.
+pub fn open(wb: &Workbench, file: String, staged: bool, sha: Option<String>) {
+    let git = &wb.git;
+    let repo = git.repo();
+    let same = git.diff.with_untracked(|d| {
+        d.as_ref()
+            .is_some_and(|d| d.file == file && d.staged == staged && d.sha == sha && d.repo == repo)
+    });
+    if !same {
+        git.diff.set(Some(DiffTab {
+            repo,
+            file,
+            staged,
+            sha,
+            diff: None,
+            lines: Vec::new(),
+            error: None,
+            picked: BTreeSet::new(),
+            anchor: None,
+            all: false,
+            confirm: false,
+            generation: 0,
+        }));
+    }
+    git.diff_shown.set(true);
+    wb.layout.reveal(Panel::Editor);
+    read(wb);
+}
+
+pub fn close(wb: &Workbench) {
+    batch(|| {
+        wb.git.diff.set(None);
+        wb.git.diff_shown.set(false);
+    });
+}
+
+/// Whether a working tree diff shows, which is read again now and then.
+pub(super) fn wants_reading(wb: &Workbench) -> bool {
+    wb.git.diff_shown.get_untracked()
+        && wb
+            .git
+            .diff
+            .with_untracked(|d| d.as_ref().is_some_and(|d| d.sha.is_none()))
+}
+
+pub(super) fn read(wb: &Workbench) {
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    let diff = wb.git.diff;
+    let Some(tab) = diff.get_untracked() else {
+        return;
+    };
+    // A commit's diff never changes.
+    if tab.sha.is_some() && tab.diff.is_some() {
+        return;
+    }
+    let mine = tab.generation + 1;
+    diff.update(|d| {
+        if let Some(d) = d {
+            d.generation = mine;
+        }
+    });
+    let read = daemon.call::<GitDiff>(Call::GitDiff {
+        path: tab.repo.clone(),
+        file: tab.file.clone(),
+        staged: tab.staged,
+        sha: tab.sha.clone(),
+    });
+    wb.task(async move {
+        let read = read.await;
+        let Some(tab) = diff.get_untracked().filter(|t| t.generation == mine) else {
+            return;
+        };
+        match read {
+            Ok(next) => {
+                if tab.diff.as_ref() != Some(&next) || tab.error.is_some() {
+                    diff.update(|d| {
+                        if let Some(d) = d {
+                            if d.diff.as_ref() != Some(&next) {
+                                // Picks name places in the old text.
+                                d.picked.clear();
+                                d.confirm = false;
+                                d.lines = diff_lines(&next.text);
+                                d.diff = Some(next);
+                            }
+                            d.error = None;
+                        }
+                    });
+                }
+            }
+            Err(err) => diff.update(|d| {
+                if let Some(d) = d {
+                    d.error = Some(format!("{err:#}"));
+                }
+            }),
+        }
+    });
+}
+
+fn toggle_file(wb: &Workbench) {
+    let Some(tab) = wb.git.diff.get_untracked() else {
+        return;
+    };
+    let files = vec![tab.file.clone()];
+    let staged = tab.staged;
+    let action = if staged {
+        GitAction::Unstage { files }
+    } else {
+        GitAction::Stage { files }
+    };
+    let failed = format!(
+        "Could not {} {}",
+        if staged { "unstage" } else { "stage" },
+        tab.file
+    );
+    act(
+        wb,
+        action,
+        if staged { "unstage" } else { "stage" },
+        failed,
+        None,
+    );
+}
+
+fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
+    let diff = wb.git.diff;
+    let Some(tab) = diff.get_untracked() else {
+        return;
+    };
+    let Some(text) = tab.diff.as_ref().map(|d| d.text.clone()) else {
+        return;
+    };
+    if ats.is_empty() {
+        return;
+    }
+    if op == LinesOp::Discard && !tab.confirm {
+        diff.update(|d| {
+            if let Some(d) = d {
+                d.confirm = true;
+            }
+        });
+        return;
+    }
+    diff.update(|d| {
+        if let Some(d) = d {
+            d.confirm = false;
+            d.picked.clear();
+        }
+    });
+    let file = tab.file.clone();
+    let mut lines = ats;
+    lines.sort_unstable();
+    let (action, verb, name) = match op {
+        LinesOp::Stage => (
+            GitAction::StageLines {
+                file: file.clone(),
+                diff: text,
+                lines,
+            },
+            "stage",
+            "stage_lines",
+        ),
+        LinesOp::Unstage => (
+            GitAction::UnstageLines {
+                file: file.clone(),
+                diff: text,
+                lines,
+            },
+            "unstage",
+            "unstage_lines",
+        ),
+        LinesOp::Discard => (
+            GitAction::DiscardLines {
+                file: file.clone(),
+                diff: text,
+                lines,
+            },
+            "throw away",
+            "discard_lines",
+        ),
+    };
+    act(
+        wb,
+        action,
+        name,
+        format!("Could not {verb} the lines of {file}"),
+        None,
+    );
+}
+
+/// A click on a changed line's number picks or unpicks it; Shift-click
+/// picks the range from the last one clicked.
+fn pick(wb: &Workbench, at: usize, shift: bool) {
+    wb.git.diff.update(|d| {
+        let Some(tab) = d else {
+            return;
+        };
+        tab.confirm = false;
+        match (shift, tab.anchor) {
+            (true, Some(anchor)) => {
+                let (low, high) = if anchor < at {
+                    (anchor, at)
+                } else {
+                    (at, anchor)
+                };
+                let range: Vec<usize> = tab
+                    .lines
+                    .iter()
+                    .filter(|l| changed(l) && l.at >= low && l.at <= high)
+                    .map(|l| l.at)
+                    .collect();
+                tab.picked.extend(range);
+            }
+            _ => {
+                tab.anchor = Some(at);
+                if !tab.picked.remove(&at) {
+                    tab.picked.insert(at);
+                }
+            }
+        }
+    });
+}
+
+/// A button of the diff's bar (`look::bar_button`): an icon and words, a
+/// row high, muted until pointed at.
+fn bar_button(id: &str, label: &str, icon_name: &str) -> View {
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .h(px(look::control_row()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .test_id(id)
+        .label(if label.is_empty() {
+            "Clear".to_string()
+        } else {
+            label.to_string()
+        })
+        .child(icon(icon_name, look::ICON, p.muted))
+        .child((!label.is_empty()).then(|| {
+            text(label.to_string())
+                .text_size(px(look::small()))
+                .text_color(p.muted)
+        }))
+}
+
+/// The diff in the middle column, while it shows there.
+pub fn view_in_editor(wb: &Workbench) -> View {
+    let wb = wb.clone();
+    let shown = wb.git.diff_shown;
+    let diff = wb.git.diff;
+    look::pane()
+        .flex_1()
+        .min_h(px(look::strip()))
+        .style_when(move || !shown.get(), |s| s.hidden())
+        .child(dynamic(move || {
+            if !shown.get() {
+                return view();
+            }
+            diff.with(|d| d.as_ref().map(|t| contents(&wb, t)))
+                .unwrap_or_else(view)
+        }))
+}
+
+fn contents(wb: &Workbench, tab: &DiffTab) -> View {
+    let p = palette();
+    let pickable = tab.pickable();
+    let picked = tab.picked.len();
+    let (added, removed) = tab.lines.iter().fold((0, 0), |(a, r), l| match l.kind {
+        DiffKind::Add => (a + 1, r),
+        DiffKind::Del => (a, r + 1),
+        _ => (a, r),
+    });
+    let where_ = match (&tab.sha, tab.staged) {
+        (Some(sha), _) => format!("in commit {}", &sha[..7.min(sha.len())]),
+        (None, true) => "staged".into(),
+        (None, false) => "not staged".into(),
+    };
+    let words = format!("{picked} line{}", if picked == 1 { "" } else { "s" });
+    let staged = tab.staged;
+    let mut bar = view()
+        .flex_row()
+        .items_center()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
+        .child(picture(&file_icon(&tab.file), look::ICON))
+        .child(
+            text(tab.file.clone())
+                .min_w(px(40.0))
+                .flex_shrink(1.0)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Head)
+                .font_family(look::MONO_FONT)
+                .text_size(px(look::small())),
+        )
+        .child(
+            text(where_)
+                .flex_none()
+                .text_size(px(look::small()))
+                .text_color(p.faint),
+        );
+    if added > 0 {
+        bar = bar.child(
+            text(format!("+{added}"))
+                .text_size(px(look::small()))
+                .text_color(p.ok),
+        );
+    }
+    if removed > 0 {
+        bar = bar.child(
+            text(format!("−{removed}"))
+                .text_size(px(look::small()))
+                .text_color(p.err),
+        );
+    }
+    if pickable && picked == 0 {
+        bar = bar.child(
+            text("Click line numbers to pick lines")
+                .min_w(px(0.0))
+                .flex_shrink(1.0)
+                .number_of_lines(1)
+                .text_size(px(look::small()))
+                .text_color(p.faint),
+        );
+    }
+    bar = bar.child(view().flex_1());
+    if pickable && picked > 0 {
+        let ats: Vec<usize> = tab.picked.iter().copied().collect();
+        if staged {
+            let (w, ats) = (wb.clone(), ats.clone());
+            bar = bar.child(
+                bar_button("diff-unstage-lines", &format!("Unstage {words}"), "close")
+                    .on_press(move || apply_lines(&w, LinesOp::Unstage, ats.clone())),
+            );
+        } else {
+            let (w1, stage) = (wb.clone(), ats.clone());
+            let (w2, discard) = (wb.clone(), ats.clone());
+            let mut throw = bar_button(
+                "diff-discard-lines",
+                if tab.confirm {
+                    "Throw away? Click again"
+                } else {
+                    "Throw away"
+                },
+                "delete",
+            );
+            if tab.confirm {
+                throw = throw.text_color(p.err);
+            }
+            bar = bar
+                .child(
+                    bar_button("diff-stage-lines", &format!("Stage {words}"), "add")
+                        .on_press(move || apply_lines(&w1, LinesOp::Stage, stage.clone())),
+                )
+                .child(throw.on_press(move || apply_lines(&w2, LinesOp::Discard, discard.clone())));
+        }
+        let clear = wb.git.diff;
+        bar = bar.child(bar_button("diff-clear", "", "close").on_press(move || {
+            clear.update(|d| {
+                if let Some(d) = d {
+                    d.picked.clear();
+                    d.confirm = false;
+                }
+            })
+        }));
+    }
+    if tab.sha.is_none() {
+        let w = wb.clone();
+        bar = bar.child(
+            bar_button(
+                "diff-toggle",
+                if staged { "Unstage" } else { "Stage" },
+                if staged { "close" } else { "add" },
+            )
+            .on_press(move || toggle_file(&w)),
+        );
+    }
+    let (w, file) = (wb.clone(), tab.file.clone());
+    bar = bar.child(
+        bar_button("diff-open", "Open", "files").on_press(move || super::open_repo_file(&w, &file)),
+    );
+
+    let mut body = view().min_w(percentage(1.0)).test_id("diff-body");
+    let note = |s: String, color: AdaptiveColor| text(s).px(px(14.0)).py(px(8.0)).text_color(color);
+    if let Some(err) = &tab.error {
+        body = body.child(note(err.clone(), p.err));
+    }
+    if tab.diff.as_ref().is_some_and(|d| d.binary) {
+        body = body.child(note(
+            "A binary file: there are no lines to compare.".into(),
+            p.muted,
+        ));
+    } else if tab.diff.is_some() && tab.lines.is_empty() {
+        body = body.child(note(
+            if staged {
+                "Nothing of this file is staged now.".into()
+            } else {
+                "No changes left in this file.".into()
+            },
+            p.muted,
+        ));
+    }
+    let shown = if tab.all {
+        tab.lines.len()
+    } else {
+        SHOWN_LINES.min(tab.lines.len())
+    };
+    let add_bg = p.ok.opacity(0.12);
+    let del_bg = p.err.opacity(0.12);
+    let pick_bg = p.accent.opacity(0.28);
+    let code_h = 19.0;
+    for line in &tab.lines[..shown] {
+        if line.kind == DiffKind::Hunk {
+            let (lines, context) = hunk_label(&line.text);
+            let at = line.at;
+            let hunk = tab.hunk_lines(at);
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .h(px(24.0))
+                .px(px(10.0))
+                .gap(px(8.0))
+                .bg(p.chunk)
+                .child(
+                    text(lines)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(px(look::small()))
+                        .text_color(p.muted),
+                )
+                .child(
+                    text(context)
+                        .font_family(look::MONO_FONT)
+                        .text_size(px(look::small()))
+                        .text_color(p.faint)
+                        .number_of_lines(1),
+                );
+            if pickable {
+                if staged {
+                    let (w, h) = (wb.clone(), hunk.clone());
+                    row = row.child(
+                        small_button("Unstage", Kind::Plain)
+                            .test_id(&format!("hunk-unstage-{at}"))
+                            .on_press(move || apply_lines(&w, LinesOp::Unstage, h.clone())),
+                    );
+                } else {
+                    let (w1, s) = (wb.clone(), hunk.clone());
+                    let (w2, d) = (wb.clone(), hunk.clone());
+                    row = row
+                        .child(
+                            small_button("Stage", Kind::Plain)
+                                .test_id(&format!("hunk-stage-{at}"))
+                                .on_press(move || apply_lines(&w1, LinesOp::Stage, s.clone())),
+                        )
+                        .child(
+                            small_button("Throw away", Kind::Danger)
+                                .test_id(&format!("hunk-discard-{at}"))
+                                .on_press(move || apply_lines(&w2, LinesOp::Discard, d.clone())),
+                        );
+                }
+            }
+            body = body.child(row);
+            continue;
+        }
+        let at = line.at;
+        let can_pick = pickable && changed(line);
+        let is_picked = tab.picked.contains(&at);
+        let (bg, mark) = match line.kind {
+            DiffKind::Add => (Some(add_bg), "+"),
+            DiffKind::Del => (Some(del_bg), "−"),
+            _ => (None, ""),
+        };
+        let number = |n: Option<u32>| {
+            text(n.map(|n| n.to_string()).unwrap_or_default())
+                .w(px(44.0))
+                .flex_none()
+                .pr(px(6.0))
+                .text_right()
+                .text_color(p.faint)
+        };
+        let mut numbers = view()
+            .flex_row()
+            .flex_none()
+            .h_full()
+            .child(number(line.old))
+            .child(number(line.new));
+        if is_picked {
+            numbers = numbers.bg(pick_bg);
+        }
+        if can_pick {
+            let w = wb.clone();
+            numbers = numbers
+                .cursor_pointer()
+                .test_id(&format!("diff-n-{at}"))
+                .hover(move |s| s.bg(p.accent.opacity(0.18)))
+                .on_press(move |e: &PressEvent| pick(&w, at, e.modifiers.shift));
+        }
+        let mut row = view()
+            .flex_row()
+            .min_h(px(code_h))
+            .font_family(look::MONO_FONT)
+            .text_size(px(look::code()))
+            .child(numbers)
+            .child(text(mark).w(px(16.0)).flex_none().text_color(p.faint))
+            .child(
+                text(line.text.replace('\t', "    "))
+                    .flex_1()
+                    .number_of_lines(1)
+                    .text_color(if line.kind == DiffKind::Note {
+                        p.faint
+                    } else {
+                        p.text
+                    }),
+            );
+        if let Some(bg) = bg {
+            row = row.bg(bg);
+        }
+        body = body.child(row);
+    }
+    if !tab.all && tab.lines.len() > SHOWN_LINES {
+        let all = wb.git.diff;
+        body = body.child(
+            text(format!("Show all {} lines", tab.lines.len()))
+                .px(px(14.0))
+                .py(px(6.0))
+                .text_color(p.accent)
+                .cursor_pointer()
+                .test_id("diff-all")
+                .on_press(move || {
+                    all.update(|d| {
+                        if let Some(d) = d {
+                            d.all = true;
+                        }
+                    })
+                }),
+        );
+    }
+    if tab.diff.as_ref().is_some_and(|d| d.truncated) {
+        body = body.child(note("The diff is cut short at 2 MB.".into(), p.muted));
+    }
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(
+            crate::window::strip_row(true)
+                .child(bar)
+                .child(crate::window::panel_buttons(wb, Panel::Editor)),
+        )
+        .child(scroll().flex_1().child(scroll().horizontal().child(body)))
+}
+
+/// The diff's tab in its project's capsule, after the document's: a Git
+/// icon, the file and where its changes are, and its close button.
+pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
+    let wb = wb.clone();
+    let diff = wb.git.diff;
+    let shown = wb.git.diff_shown;
+    dynamic(move || {
+        let title = diff.with(|d| d.as_ref().map(DiffTab::title))?;
+        let p = palette();
+        let lead = icon("git", look::ICON, p.muted).into_element();
+        let on = shown.get();
+        let (show, close) = (wb.clone(), wb.clone());
+        let t = if picked {
+            look::tab_with_icon(&title, on, Some(lead))
+                .pr(px(3.0))
+                .child(
+                    view()
+                        .size(px(16.0))
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                        .test_id("diff-close")
+                        .on_press(move || close_from(&close))
+                        .child(icon("close", look::ICON_SMALL, p.muted)),
+                )
+        } else {
+            view().flex_row().items_center().px(px(5.0)).child(lead)
+        };
+        Some(
+            view()
+                .flex_row()
+                .items_center()
+                .child(look::capsule_divider())
+                .child(
+                    t.test_id("diff-tab")
+                        .cursor_pointer()
+                        .tooltip(look::tip("Git diff"))
+                        .on_press(move || {
+                            show.git.diff_shown.set(true);
+                            read(&show);
+                        }),
+                ),
+        )
+    })
+    .into_element()
+}
+
+fn close_from(wb: &Workbench) {
+    close(wb);
+}

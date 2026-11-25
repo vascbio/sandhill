@@ -187,8 +187,19 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
 /// the label (unsaved, a dot that turns into the cross under the pointer);
 /// for the others, the document's icon alone.
 pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
+    view()
+        .flex_row()
+        .items_center()
+        .child(document_tab(wb, picked))
+        // A Git diff's tab, after the document's (`panes/git/diff.rs`).
+        .child(crate::panes::git::diff::tab(wb, picked))
+        .into_element()
+}
+
+fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let wb = wb.clone();
     let open = wb.open_file;
+    let diff_shown = wb.git.diff_shown;
     dynamic(move || {
         let close_wb = wb.clone();
         let dirty = wb.dirty;
@@ -196,7 +207,8 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
             let label = file.rsplit('/').next().unwrap_or(&file).to_string();
             let lead = picture(&crate::icons::file_icon(&file), look::ICON_LARGE);
             let tab = if picked {
-                look::tab_with_icon(&label, true, Some(lead.into_element()))
+                look::tab_with_icon(&label, !diff_shown.get(), Some(lead.into_element()))
+                    .on_press(move || diff_shown.set(false))
                     .pr(px(3.0))
                     .child(tab_close(dirty).on_press(move || close_wb.close_file()))
             } else {
@@ -609,6 +621,7 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
 
 fn middle_column(wb: &Workbench) -> View {
     let l = wb.layout;
+    let diff_shown = wb.git.diff_shown;
     let console = signal(Tab::Console(ConsoleTab::default()));
     effect(move || {
         if let Tab::Console(t) = console.get() {
@@ -628,8 +641,16 @@ fn middle_column(wb: &Workbench) -> View {
             look::pane()
                 .flex_1()
                 .min_h(px(look::strip()))
-                .style_when(move || !l.visible(Panel::Editor), |s| s.hidden())
+                .style_when(
+                    move || !l.visible(Panel::Editor) || diff_shown.get(),
+                    |s| s.hidden(),
+                )
                 .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
+        )
+        // A Git diff takes the document's place while its tab is picked.
+        .child(
+            crate::panes::git::diff::view_in_editor(wb)
+                .style_when(move || !l.visible(Panel::Editor), |s| s.hidden()),
         )
         .child(splitter(l, Split::Console, move || {
             l.maximized.get().is_none() && l.show_console.get()

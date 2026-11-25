@@ -377,6 +377,20 @@ impl Workbench {
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
                 }
             });
+            // What the daemon asks this project: git's password questions
+            // (`panes/git`). An agent's edits come with the AI pane.
+            if let Some(mut requests) = streams.requests {
+                let request_wb = wb.clone();
+                wb.task(async move {
+                    while let Some(request) = requests.recv().await {
+                        if request.method == "git_credential"
+                            && request_wb.project_path().as_deref() == Some(&request.project)
+                        {
+                            crate::panes::git::credential(&request_wb, request.id, &request.params);
+                        }
+                    }
+                });
+            }
             let mut events = streams.sessions;
             // The session events, as they come.
             while let Some(Arrived { event, at }) = events.recv().await {
