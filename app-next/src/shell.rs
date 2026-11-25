@@ -395,6 +395,22 @@ pub fn close_project(wb: &Workbench) -> bool {
     }
 }
 
+/// Closes `wb`'s project without the close question, as today's
+/// `close_tab` (an explored table that has just asked whether to keep its
+/// work); unsaved files still ask.
+pub fn close_project_unasked(wb: &Workbench) -> bool {
+    match Shell::current_shell() {
+        Some(shell) => match shell.id_of(wb) {
+            Some(id) => {
+                shell.close_answered.borrow_mut().insert(id);
+                shell.close(id)
+            }
+            None => true,
+        },
+        None => true,
+    }
+}
+
 /// The main window's root. `first` is the project it opens with (the
 /// folder on the command line); without one, an empty project, so File →
 /// Open Folder… has somewhere to open (as phase 1's window had).
@@ -770,7 +786,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         });
     let mut picture_el = picture(&project_icon, look::ICON_LARGE);
     if !picked {
-        picture_el = picture_el.group_hover(|s| s.opacity(0.0));
+        picture_el = picture_el.group_hover_named("capsule", |s| s.opacity(0.0));
     }
     let lead = view()
         .relative()
@@ -779,8 +795,10 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .items_center()
         .justify_center()
         .child(picture_el);
+    // Named, so the close circle (a group of its own, for its cross)
+    // still shows under the pointer anywhere on the capsule.
     let mut pill = look::capsule(look::control_card())
-        .group()
+        .group_named("capsule")
         .flex_none()
         .gap(px(look::GAP_2))
         .pl(px(look::EDGE))
@@ -799,7 +817,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
                     .clone()
                     .absolute()
                     .opacity(0.0)
-                    .group_hover(|s| s.opacity(1.0)),
+                    .group_hover_named("capsule", |s| s.opacity(1.0)),
             ),
         );
     }

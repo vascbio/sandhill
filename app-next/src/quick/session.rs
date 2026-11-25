@@ -1748,7 +1748,7 @@ impl Workbench {
     /// Ends the session and closes its project in the main window.
     fn quick_finish_close(&self) {
         self.quick_end_session();
-        crate::shell::close_project(self);
+        crate::shell::close_project_unasked(self);
     }
 }
 

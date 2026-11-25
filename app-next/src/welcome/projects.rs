@@ -80,15 +80,18 @@ impl Welcome {
             return true;
         };
         let dirty = wb.dirty.get_untracked();
-        if dirty && let Some(window) = wb.window.borrow().clone() {
-            window.focus();
-        }
         let closed = crate::shell::close_project(&wb);
         if !closed {
-            self.problem.set(Some(format!(
-                "{} has unsaved changes. Save or discard them in the main window first.",
-                base_name(path)
-            )));
+            // The main window asks (unsaved files or running kernels).
+            if let Some(window) = wb.window.borrow().clone() {
+                window.focus();
+            }
+            if dirty {
+                self.problem.set(Some(format!(
+                    "{} has unsaved changes. Save or discard them in the main window first.",
+                    base_name(path)
+                )));
+            }
         }
         closed
     }
