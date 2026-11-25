@@ -56,7 +56,7 @@ fn panel_card(title: &str, done: View) -> View {
             row_of()
                 .child(
                     text(title.to_string())
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(done),
@@ -76,7 +76,7 @@ fn sample_card(title: &str) -> View {
         .bg(p.ink(look::ROW_HOVER))
         .child(
             text(title.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
 }
@@ -91,7 +91,7 @@ fn cell(width: f32) -> View {
 }
 
 fn cell_text(s: impl Into<String>) -> Text {
-    widgets::line(s).text_size(px(look::small()))
+    widgets::line(s).text_size(move || px(look::small()))
 }
 
 /// A small button with a caret that opens a menu.
@@ -356,7 +356,7 @@ fn sample_table(
         view()
             .flex_row()
             .items_center()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .flex_shrink_0()
             .px(px(inset))
             .border_b_1()
@@ -667,7 +667,7 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                         .child(reference)
                         .child(
                             widgets::line(level.clone())
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .flex_1(),
                         )
                         .child((index == 0).then(|| {
@@ -775,7 +775,8 @@ fn combine_panel(
     let groups = combined.map(|factor| {
         let counts = level_counts(&factor, kept.iter().copied());
         let mut list = view().gap(px(look::GAP_4)).child(
-            text(format!("Makes {} groups:", factor.levels.len())).text_size(px(look::small())),
+            text(format!("Makes {} groups:", factor.levels.len()))
+                .text_size(move || px(look::small())),
         );
         for level in &factor.levels {
             let count = counts.get(level.as_str()).copied().unwrap_or(0);

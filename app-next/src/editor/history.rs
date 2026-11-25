@@ -379,7 +379,7 @@ fn button(label: &str, enabled: impl Fn() -> bool + 'static) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
@@ -388,7 +388,7 @@ fn button(label: &str, enabled: impl Fn() -> bool + 'static) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .child(
             text(label.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.text),
         )
 }
@@ -421,7 +421,7 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
                         .unwrap_or_default()
                 })
             })
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .number_of_lines(1)
             .flex_1(),
         )
@@ -444,7 +444,7 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
         .child(
             view()
                 .w(px(22.0))
-                .h(px(look::control_row()))
+                .h(move || px(look::control_row()))
                 .items_center()
                 .justify_center()
                 .rounded(px(look::CONTROL_RADIUS))
@@ -509,7 +509,10 @@ fn version_list(wb: &Workbench) -> View {
                                     .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                                     .test_id(&format!("version-{id}"))
                                     .on_press(move || select(&wb, id))
-                                    .child(text(when(version.time_ms)).text_size(px(look::small())))
+                                    .child(
+                                        text(when(version.time_ms))
+                                            .text_size(move || px(look::small())),
+                                    )
                                     .child(
                                         view()
                                             .flex_row()
@@ -519,17 +522,17 @@ fn version_list(wb: &Workbench) -> View {
                                                     FileVersionReason::Saved => "Saved",
                                                     FileVersionReason::Opened => "Opened",
                                                 })
-                                                .text_size(px(look::small()))
+                                                .text_size(move || px(look::small()))
                                                 .text_color(p.muted),
                                             )
                                             .child(
                                                 text(format!("+{}", version.added))
-                                                    .text_size(px(look::small()))
+                                                    .text_size(move || px(look::small()))
                                                     .text_color(p.ok),
                                             )
                                             .child(
                                                 text(format!("-{}", version.removed))
-                                                    .text_size(px(look::small()))
+                                                    .text_size(move || px(look::small()))
                                                     .text_color(p.err),
                                             ),
                                     ),
@@ -546,7 +549,7 @@ fn note(s: &str, color: AdaptiveColor) -> AnyElement {
         .p(px(look::PANE_PAD_X))
         .child(
             text(s.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(color),
         )
         .into_element()
@@ -599,8 +602,8 @@ fn comparison_view(wb: &Workbench) -> View {
                 let (mut old, mut new) = (1usize, 1usize);
                 let shown = if all.get() { usize::MAX } else { FIRST_ROWS };
                 let mut rows = view()
-                    .font_family(look::MONO_FONT)
-                    .text_size(px(look::code()));
+                    .font_family(look::mono_family)
+                    .text_size(move || px(look::code()));
                 for line in lines.iter().take(shown) {
                     let (o, n, mark, body, bg) = match line {
                         DiffLine::Same(t) => {
@@ -624,7 +627,7 @@ fn comparison_view(wb: &Workbench) -> View {
                             new += k;
                             rows = rows.child(
                                 view()
-                                    .h(px(look::row()))
+                                    .h(move || px(look::row()))
                                     .px(px(look::PANE_PAD_X))
                                     .justify_center()
                                     .bg(p.chunk)
@@ -635,7 +638,7 @@ fn comparison_view(wb: &Workbench) -> View {
                                             format!("{k} unchanged lines")
                                         })
                                         .font_family(look::UI_FONT)
-                                        .text_size(px(look::small()))
+                                        .text_size(move || px(look::small()))
                                         .text_color(p.muted),
                                     ),
                             );
@@ -675,7 +678,7 @@ fn comparison_view(wb: &Workbench) -> View {
                     let mut row = view()
                         .flex_row()
                         .items_center()
-                        .min_h(px(look::row()))
+                        .min_h(move || px(look::row()))
                         .gap(px(look::GAP_6))
                         .px(px(4.0))
                         .bg(move || {

@@ -173,10 +173,59 @@ pub fn install() {
     }
 }
 
+/// Glass on or off in every nsh window at once (General's Glass, as
+/// today's app applies it without a restart): the blur shown or hidden,
+/// the window see-through or opaque. The colours over it follow by
+/// themselves (`look::wall`, `look::glass_surface`).
+pub fn apply(on: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    if on {
+        install();
+    }
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        let Some(content) = window.contentView() else {
+            continue;
+        };
+        let mut nsh = false;
+        for view in content.subviews().iter() {
+            let name = view.class().name().to_str().unwrap_or("");
+            if name == "SandhillGlass" {
+                view.setHidden(!on);
+            }
+            nsh |= name == "NshView";
+        }
+        if !nsh {
+            continue;
+        }
+        window.setOpaque(!on);
+        if on {
+            window.setBackgroundColor(Some(&NSColor::clearColor()));
+        } else {
+            window.setBackgroundColor(Some(&NSColor::windowBackgroundColor()));
+        }
+    }
+}
+
+/// Follows General's Glass in every window: run once from the app's root.
+pub fn follow_setting() {
+    use nsh_core::prelude::*;
+    let last = std::rc::Rc::new(std::cell::Cell::new(crate::look::glass_on()));
+    effect(move || {
+        let on = crate::look::glass_on();
+        if on != last.replace(on) {
+            spawn(async move {
+                let _ = run_on_main_thread(move || apply(on)).await;
+            });
+        }
+    });
+}
+
 /// Installs the glass on the windows open now and on one about to open:
 /// tried a few times, as an nsh window is made a moment after its root.
 pub fn follow() {
-    if !crate::settings::glass() {
+    if !crate::look::glass_on() {
         return;
     }
     nsh_core::prelude::spawn(async {
@@ -200,7 +249,11 @@ pub fn describe() -> String {
         };
         for view in content.subviews().iter() {
             let name = view.class().name().to_str().unwrap_or("?").to_string();
-            out.push(name.clone());
+            out.push(if view.isHidden() {
+                format!("{name} (hidden)")
+            } else {
+                name.clone()
+            });
             if name == "SandhillGlass" {
                 // SAFETY: the view's layer, on the main thread.
                 let layer: *mut AnyObject = unsafe { msg_send![&*view, layer] };

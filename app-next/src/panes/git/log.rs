@@ -255,7 +255,7 @@ fn badge(s: String, color: AdaptiveColor) -> Text {
         .rounded(px(look::CONTROL_RADIUS))
         .bg(color.opacity(0.14))
         .text_color(color)
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
 }
 
 /// The history: a row for the working tree, then the commits, under the
@@ -275,7 +275,7 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
         .child(
             scroll().flex_1().child(
                 view()
-                    .pt(px(top + look::dense_row()))
+                    .pt(move || px(top + look::dense_row()))
                     .test_id("git-log")
                     .child(notices)
                     .child(dynamic(move || rows(&rows_wb)))
@@ -288,7 +288,7 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
                                 .items_center()
                                 .mx(px(look::GAP_4))
                                 .px(px(look::GAP_8))
-                                .h(px(look::row()))
+                                .h(move || px(look::row()))
                                 .rounded(px(look::CONTROL_RADIUS))
                                 .cursor_pointer()
                                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
@@ -299,7 +299,7 @@ pub(super) fn history(wb: &Workbench, notices: View) -> View {
                                 })
                                 .child(
                                     text("Older commits")
-                                        .text_size(px(look::small()))
+                                        .text_size(move || px(look::small()))
                                         .text_color(p.accent),
                                 )
                         },
@@ -346,23 +346,23 @@ fn columns(wb: &Workbench) -> View {
         .items_center()
         .flex_none()
         .px(px(look::PANE_PAD_X))
-        .h(px(look::dense_row()))
+        .h(move || px(look::dense_row()))
         .child(
             text("Branch / Tag")
                 .w(px(REFS_WIDTH))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
         .child(dynamic(move || {
             text("Graph")
                 .w(px(graph_width(&wb)))
                 .flex_none()
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint)
         }))
         .child(
             text("Message")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
 }
@@ -437,7 +437,7 @@ fn rows(wb: &Workbench) -> View {
                                 .number_of_lines(1)
                                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                                 .text_color(color)
-                                .text_size(px(look::small())),
+                                .text_size(move || px(look::small())),
                         )
                         .child(b.remote.then(|| icon("globe", look::ICON_SMALL, color))),
                 );
@@ -445,7 +445,7 @@ fn rows(wb: &Workbench) -> View {
             if extra > 0 {
                 refs_col = refs_col.child(
                     text(format!("+{extra}"))
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.faint),
                 );
             }
@@ -530,7 +530,7 @@ fn rows(wb: &Workbench) -> View {
                 .child(
                     text(time_ago(c.time_ms, now))
                         .flex_none()
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.faint),
                 ),
         };
@@ -629,7 +629,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         .items_center()
                         .mx(px(look::GAP_4))
                         .px(px(look::GAP_8))
-                        .h(px(look::row()))
+                        .h(move || px(look::row()))
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .cursor_pointer()
@@ -642,7 +642,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         .child(
                             text(letter)
                                 .w(px(look::ICON_SMALL))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(super::stage::mark_color(kind)),
                         )
@@ -654,12 +654,12 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                                 .min_w(px(0.0))
                                 .number_of_lines(1)
                                 .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.faint),
                         )
                         .child(
                             text(line_counts(change.lines.as_ref()))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.faint),
                         ),
                 );
@@ -683,13 +683,13 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                                     .gap(px(look::GAP_4))
                                     .child(
                                         text("Changed")
-                                            .text_size(px(look::small()))
+                                            .text_size(move || px(look::small()))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.muted),
                                     )
                                     .child(
                                         text(info.files.len().to_string())
-                                            .text_size(px(look::small()))
+                                            .text_size(move || px(look::small()))
                                             .text_color(p.faint),
                                     ),
                             )
@@ -710,18 +710,18 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         .px(px(look::PANE_PAD_X))
                         .child(
                             text(info.sha[..7.min(info.sha.len())].to_string())
-                                .font_family(look::MONO_FONT)
-                                .text_size(px(look::small()))
+                                .font_family(look::mono_family)
+                                .text_size(move || px(look::small()))
                                 .text_color(p.accent),
                         )
                         .child(
                             text(face.who)
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .number_of_lines(1),
                         )
                         .child(
                             text(logic::when(info.time_ms))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.faint),
                         )
                         .child(view().flex_1())

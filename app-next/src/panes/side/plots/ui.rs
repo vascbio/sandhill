@@ -403,7 +403,7 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
                         .map_or("Plot".into(), |i| format!("Plot · {}", i.origin()))
                 })
             })
-            .text_size(px(look::chrome()))
+            .text_size(move || px(look::chrome()))
             .flex_1()
             .number_of_lines(1),
         )
@@ -881,7 +881,7 @@ fn check(
         .flex_row()
         .items_center()
         .gap(px(look::GAP_4))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .cursor_pointer()
         .on_press(toggle)
         .label(label)

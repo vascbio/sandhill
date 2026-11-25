@@ -66,6 +66,7 @@ pub fn App() -> impl IntoElement {
     // The check aid's reader lives with the root, so it outlasts the
     // windows (inert without SANDHILL_NEXT_CHECKS).
     checks::start_reader();
+    glass::follow_setting();
     match RESTORE.get().cloned().flatten() {
         Some(places) if folder.is_none() => {
             desktop::open_window(shell::restore_spec(places));
@@ -86,6 +87,7 @@ pub fn App() -> impl IntoElement {
 #[component]
 pub fn WelcomeApp() -> impl IntoElement {
     checks::start_reader();
+    glass::follow_setting();
     desktop::open_window(welcome::window_spec());
     desktop::on_reopen(reopen);
     view()

@@ -285,7 +285,7 @@ fn fact(
     let row = view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_4))
         .py(px(look::GAP_2))
         .gap(px(look::GAP_4))

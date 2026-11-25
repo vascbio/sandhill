@@ -1491,7 +1491,7 @@ fn lock_rows(w: &Welcome, lock: &LockStatus) -> Vec<AnyElement> {
             .pb(px(look::PANE_PAD_Y))
             .gap(px(look::GAP_2));
         for folder in &lock.locked {
-            list = list.child(detail(folder.clone()).font_family(look::MONO_FONT));
+            list = list.child(detail(folder.clone()).font_family(look::mono_family));
         }
         rows.push(list.into_element());
     }

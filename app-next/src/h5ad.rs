@@ -81,7 +81,7 @@ pub fn toolbar(wb: &Workbench) -> View {
         .px(px(look::GAP_8))
         .child(
             text("AnnData · Read only")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted),
         )
         .child(
@@ -208,7 +208,7 @@ fn summary_view(summary: H5adSummary) -> View {
 fn section(label: &str) -> View {
     view().gap(px(6.0)).child(
         text(label.to_string())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette().muted),
     )
@@ -225,15 +225,15 @@ fn detail(name: String, description: String) -> View {
         .gap(px(look::GAP_8))
         .child(
             text(name)
-                .font_family(look::MONO_FONT)
-                .text_size(px(look::small()))
+                .font_family(look::mono_family)
+                .text_size(move || px(look::small()))
                 .text_color(p.text)
                 .flex_none()
                 .select_text(),
         )
         .child(
             text(description)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted)
                 .flex_1()
                 .min_w(px(0.0))
@@ -245,7 +245,7 @@ fn details(entries: Vec<(String, String)>) -> View {
     if entries.is_empty() {
         return view().child(
             text("None")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(palette().muted),
         );
     }

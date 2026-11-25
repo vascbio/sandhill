@@ -313,7 +313,7 @@ fn file_text(file: &GeoAuthorFile) -> View {
         .flex_1()
         .min_w(px(0.0))
         .child(widgets::line(file.name.clone()))
-        .child(widgets::line(detail).text_size(px(look::small())))
+        .child(widgets::line(detail).text_size(move || px(look::small())))
 }
 
 fn files_by_sample(files: &[GeoAuthorFile]) -> BTreeMap<&str, Vec<&GeoAuthorFile>> {
@@ -799,7 +799,7 @@ fn match_table(w: &Welcome, preview: &AuthorPreview, samples: &[GeoSample]) -> V
         .border_1()
         .border_color(p.line)
         .overflow_hidden()
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .test_id("geo-match-table")
         .child(header)
         .child(

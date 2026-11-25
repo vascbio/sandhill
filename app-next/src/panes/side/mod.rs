@@ -133,14 +133,14 @@ impl Side {
 fn note(message: impl Into<String>, color: AdaptiveColor) -> Text {
     text(message.into())
         .text_color(color)
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
 }
 
 fn field() -> Input {
     let p = look::palette();
     input()
-        .text_size(px(look::small()))
-        .h(px(look::control_card()))
+        .text_size(move || px(look::small()))
+        .h(move || px(look::control_card()))
         .px(px(look::GAP_6))
         .border_1()
         .border_color(p.line)
@@ -149,10 +149,10 @@ fn field() -> Input {
 
 fn action(label: impl Into<String>) -> ButtonElement {
     button()
-        .h(px(look::control_card()))
+        .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .hover(|s| s.bg(look::palette().ink(look::BUTTON_HOVER)))
         .child(text(label.into()))
 }

@@ -235,9 +235,9 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         .language(Some(SharedString::from(language.to_string())))
         .highlighting(false)
         .decorations(move || decorations.get())
-        .font_family(Some(SharedString::from(look::MONO_FONT)))
-        .font_size(px(look::code()))
-        .line_height(px(look::line_height(look::code())))
+        .font_family(|| Some(look::mono_family()))
+        .font_size(move || px(look::code()))
+        .line_height(move || px(look::line_height(look::code())))
         .fold_ranges(move || folds.get())
         .on_change(move |text: &SharedString| {
             edits.edited(text);

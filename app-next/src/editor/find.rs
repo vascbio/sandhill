@@ -480,7 +480,7 @@ fn field(placeholder: &str) -> nsh_core::element::Input {
         .border_1()
         .border_color(p.line)
         .bg(p.bg)
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
 }
 
 /// A text button of the bar ("Aa", "Word", "Replace"), filled while `on`.
@@ -489,14 +489,14 @@ fn toggle(label: &str, on: impl Fn() -> bool + 'static) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(move || if on() { p.ink(10.0) } else { p.ink(0.0) })
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .child(
             text(label.to_string())
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(p.muted),
         )
 }
@@ -506,7 +506,7 @@ fn icon_button(name: &str, label: &str) -> View {
     let p = palette();
     view()
         .w(px(22.0))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .items_center()
         .justify_center()
         .rounded(px(look::CONTROL_RADIUS))
@@ -557,7 +557,7 @@ pub fn find_bar(find: &Find) -> AnyElement {
                 format!("{at} of {n}")
             })
             .test_id("find-count")
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.muted);
             let (c, w) = (f.case, f.word);
             let (fc, fw, prev, next, close) =

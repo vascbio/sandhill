@@ -874,7 +874,7 @@ pub fn show() {
 /// the glass the app's options gave it before.
 pub fn window_spec() -> desktop::Window {
     let mut attributes = WindowAttributes::default();
-    attributes.transparent = Some(prefs::glass());
+    attributes.transparent = Some(crate::look::glass_on());
     crate::screens::place(
         desktop::window()
             .id("welcome")
@@ -990,10 +990,10 @@ pub fn welcome_window() -> impl IntoElement {
     crate::glass::follow();
     view()
         .size_full()
-        .bg(p.wall)
+        .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(px(look::chrome()))
+        .text_size(move || px(look::chrome()))
         .child(
             view()
                 .flex_row()
@@ -1026,7 +1026,7 @@ pub fn welcome_window() -> impl IntoElement {
 fn sidebar_heading(label: &str) -> View {
     view().px(px(look::GAP_8)).py(px(look::GAP_6)).child(
         text(label.to_string())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(wp().muted),
     )
@@ -1043,7 +1043,7 @@ fn sidebar_row(name: &str, label: &str, selected: bool) -> View {
     let row = view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -1081,7 +1081,7 @@ fn sidebar(w: &Welcome) -> View {
     let p = wp();
     let rows = w.clone();
     view()
-        .bg(p.glass)
+        .bg(look::glass_surface)
         .border_r(px(1.0))
         .border_r_color(p.line)
         .w(px(SIDEBAR_WIDTH))
@@ -1152,7 +1152,7 @@ fn sidebar_rows(w: &Welcome) -> View {
         let mut row = view()
             .flex_row()
             .items_center()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .flex_shrink_0()
             .px(px(look::GAP_8))
             .gap(px(look::GAP_4))

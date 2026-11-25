@@ -27,7 +27,7 @@ fn body() -> View {
         .gap(px(look::GAP_6))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
 }
 
 fn small_button(label: &str, kind: Kind, act: Rc<dyn Fn()>) -> View {

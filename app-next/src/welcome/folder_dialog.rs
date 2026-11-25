@@ -496,7 +496,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 }
                 trail = trail.child(
                     view()
-                        .min_h(px(look::control_row()))
+                        .min_h(move || px(look::control_row()))
                         .px(px(look::GAP_4))
                         .justify_center()
                         .flex_shrink_0()
@@ -552,7 +552,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             let mut row = view()
                 .flex_row()
                 .items_center()
-                .h(px(look::row()))
+                .h(move || px(look::row()))
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
@@ -602,7 +602,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 view()
                     .flex_row()
                     .items_center()
-                    .h(px(look::row()))
+                    .h(move || px(look::row()))
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .child(picture(&folder_icon(""), look::ICON))
@@ -648,7 +648,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                     let mut row = view()
                         .flex_row()
                         .items_center()
-                        .h(px(look::row()))
+                        .h(move || px(look::row()))
                         .px(px(look::GAP_8))
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
@@ -711,7 +711,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             shown = shown.child(picture(&folder_icon(name), look::ICON)).child(
                 widgets::line(tilde(target, home.as_deref()))
                     .text_color(p.muted)
-                    .font_family(look::MONO_FONT)
+                    .font_family(look::mono_family)
                     .min_w(px(0.0)),
             );
         }

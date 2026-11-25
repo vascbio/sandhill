@@ -147,9 +147,9 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                 })
                             })
                             .data_start(move || page.with(|v| v.as_ref().map_or(0, |p| p.offset)))
-                            .row_height(px(look::dense_row()))
-                            .font_family(Some(SharedString::from(look::MONO_FONT)))
-                            .font_size(px(look::small()))
+                            .row_height(move || px(look::dense_row()))
+                            .font_family(|| Some(look::mono_family()))
+                            .font_size(move || px(look::small()))
                             .cell_selectable(true)
                             .selection(move || selection.get())
                             .on_selection_change(move |current: &Option<DataTableSelection>| {
@@ -751,7 +751,7 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
                             all.saturating_sub(style.with(|v| v.hidden.len()))
                         )
                     })
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.muted),
                 )
                 .child(
@@ -880,7 +880,7 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
                             .flex_row()
                             .items_end()
                             .gap(px(look::GAP_2))
-                            .h(px(look::row()));
+                            .h(move || px(look::row()));
                         for count in stats.histogram {
                             bars = bars.child(
                                 view()

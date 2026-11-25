@@ -431,7 +431,7 @@ pub fn recent(w: &Welcome) -> Option<View> {
             .items_center()
             .group()
             .w_full()
-            .min_h(px(look::row()))
+            .min_h(move || px(look::row()))
             .px(px(look::PANE_PAD_X))
             .py(px(look::GAP_6))
             .gap(px(look::GAP_8))

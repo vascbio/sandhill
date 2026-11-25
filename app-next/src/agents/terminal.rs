@@ -126,8 +126,8 @@ impl AgentTerminal {
                 .test_id(test_id)
                 .native_renderer(true)
                 .transparent(true)
-                .font_size(px(look::code()))
-                .line_height(px(look::line_height(look::code())))
+                .font_size(move || px(look::code()))
+                .line_height(move || px(look::line_height(look::code())))
                 .on_data(move |bytes: &Vec<u8>| input.input(bytes))
                 .on_resize(move |event: &GhosttyTerminalEvent| {
                     if let GhosttyTerminalEvent::Resize(cols, rows) = *event {

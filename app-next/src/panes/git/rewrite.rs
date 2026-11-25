@@ -275,7 +275,7 @@ fn down_button(i: usize) -> View {
         .justify_center()
         .flex_none()
         .w(px(22.0))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
@@ -326,7 +326,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
             .flex_row()
             .items_center()
             .flex_none()
-            .h(px(look::control_row()))
+            .h(move || px(look::control_row()))
             .gap(px(look::GAP_4))
             .px(px(look::GAP_4))
             .rounded(px(look::CONTROL_RADIUS))
@@ -355,7 +355,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
             view()
                 .flex_row()
                 .items_center()
-                .h(px(look::row()))
+                .h(move || px(look::row()))
                 .gap(px(look::GAP_8))
                 .child(text("⋮⋮").flex_none().text_color(p.faint))
                 .child(
@@ -368,8 +368,8 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                 .child(
                     text(sha.chars().take(7).collect::<String>())
                         .flex_none()
-                        .font_family(look::MONO_FONT)
-                        .text_size(px(look::small()))
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small()))
                         .text_color(p.faint),
                 )
                 .child(
@@ -417,16 +417,16 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                                 }
                             })
                         })
-                        .min_h(px(3.0 * look::line_height(look::small())))
-                        .max_h(px(10.0 * look::line_height(look::small())))
+                        .min_h(move || px(3.0 * look::line_height(look::small())))
+                        .max_h(move || px(10.0 * look::line_height(look::small())))
                         .px(px(look::GAP_8))
                         .py(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .border_1()
                         .border_color(p.line)
                         .bg(p.bg)
-                        .font_family(look::MONO_FONT)
-                        .text_size(px(look::small()))
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small()))
                         .test_id(&format!("rw-message-{i}")),
                 ),
             );
@@ -445,7 +445,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
         .child(
             text("Squash and reorder commits")
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(px(look::chrome())),
+                .text_size(move || px(look::chrome())),
         )
         .child(text(format!(
             "Your commits that aren't pushed yet, newest at the top. Move one up or down, or squash it into the commit below. Changes not committed are put aside and brought back.{note}"

@@ -913,7 +913,7 @@ pub(super) fn tools(wb: &Workbench) -> View {
                             label
                         })
                         .number_of_lines(1)
-                        .text_size(px(look::small())),
+                        .text_size(move || px(look::small())),
                     )
                     .child(
                         view()
@@ -1280,9 +1280,9 @@ fn prompt(wb: &Workbench) -> View {
                     .folding(false)
                     .active_line(false)
                     .indent_guides(false)
-                    .font_family(Some(SharedString::from(look::MONO_FONT)))
+                    .font_family(|| Some(look::mono_family()))
                     .font_size(size)
-                    .line_height(px(look::line_height(look::code())))
+                    .line_height(move || px(look::line_height(look::code())))
                     .h(move || text_height.get())
                     .w_full()
                     .classes(parts.clone())
@@ -1312,7 +1312,7 @@ fn prompt(wb: &Workbench) -> View {
                     .element_ref(&wb.bottom.console.password)
                     .test_id("console-answer")
                     .masked(move || question.get().is_some_and(|q| q.password))
-                    .font_family(look::MONO_FONT)
+                    .font_family(look::mono_family)
                     .text_size(size)
                     .h(px(look::line_height(look::code()) + look::GAP_8))
                     .px(px(look::GAP_4))
@@ -1335,7 +1335,7 @@ fn popup_shell(open: Signal<bool>, contents: View) -> View {
         .child(
             look::pane()
                 .absolute()
-                .top(px(look::strip()))
+                .top(move || px(look::strip()))
                 .right(px(look::GAP_4))
                 .bottom(px(look::GAP_6))
                 .w(px(320.0))
@@ -1349,13 +1349,17 @@ fn popup_row(label: String) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-        .child(text(label).number_of_lines(1).text_size(px(look::small())))
+        .child(
+            text(label)
+                .number_of_lines(1)
+                .text_size(move || px(look::small())),
+        )
 }
 
 fn kernel_popup(wb: &Workbench) -> View {
@@ -1463,7 +1467,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                         })
                     })
                     .text_color(p.muted)
-                    .text_size(px(look::small())),
+                    .text_size(move || px(look::small())),
                 )
                 .child(when(
                     move || row.with(|r| r.pending),
@@ -1502,9 +1506,9 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 .indent_guides(false)
                 .min_rows(Some(1))
                 .max_rows(Some(run.code.lines().count().max(1) as u32))
-                .font_family(Some(SharedString::from(look::MONO_FONT)))
-                .font_size(px(look::code()))
-                .line_height(px(look::line_height(look::code())))
+                .font_family(|| Some(look::mono_family()))
+                .font_size(move || px(look::code()))
+                .line_height(move || px(look::line_height(look::code())))
                 .on_context_menu(move |_: &EditorContextMenuEvent| {
                     let selected = editor_ref.api::<EditorApi>().and_then(|api| {
                         let selection = api.selections().pop()?;

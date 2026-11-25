@@ -1041,7 +1041,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                         .unwrap_or_default()
                 })
             })
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.faint)
         });
     let (i_pk, i_wb) = (pk.clone(), wb.clone());
@@ -1078,7 +1078,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
         .child(
             filter_bar
                 .absolute()
-                .top(px(look::strip()))
+                .top(move || px(look::strip()))
                 .left(px(0.0))
                 .right(px(0.0))
                 .bg(look::bar_bg(false)),
@@ -1146,7 +1146,7 @@ fn install_box(wb: &Workbench, pk: &Packages) -> View {
         )
         .child(
             text(move || if invalid.get() { bad } else { how })
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(move || if invalid.get() { p.err } else { p.faint }),
         )
 }
@@ -1174,10 +1174,10 @@ fn review_card(wb: &Workbench) -> Option<View> {
 fn job_line(wb: &Workbench, pk: &Packages) -> Option<View> {
     let p = palette();
     if pk.starting.get() {
-        return Some(note_line("Starting…", p.muted).text_size(px(look::small())));
+        return Some(note_line("Starting…", p.muted).text_size(move || px(look::small())));
     }
     if let Some(err) = pk.job_error.get() {
-        return Some(note_line(err, p.err).text_size(px(look::small())));
+        return Some(note_line(err, p.err).text_size(move || px(look::small())));
     }
     let running = pk.job.get()?;
     let job = pk.job;
@@ -1269,7 +1269,7 @@ fn updates_bar(wb: &Workbench, pk: &Packages) -> Option<View> {
         .py(px(look::PANE_PAD_Y))
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .child(
             text(said)
                 .flex_1()
@@ -1347,7 +1347,7 @@ fn list(wb: &Workbench, pk: &Packages) -> View {
                 .px(px(look::PANE_PAD_X))
                 .pt(px(look::PANE_PAD_Y))
                 .pb(px(look::GAP_2))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.faint),
         );
@@ -1383,7 +1383,7 @@ fn package_row(
         .mx(px(look::GAP_4))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .rounded(px(look::CONTROL_RADIUS))
         .overflow_hidden()
         .cursor_pointer()
@@ -1421,7 +1421,7 @@ fn package_row(
                     .flex_row()
                     .items_center()
                     .flex_shrink_0()
-                    .h(px(look::control_row()))
+                    .h(move || px(look::control_row()))
                     .px(px(look::GAP_6))
                     .rounded(px(look::CONTROL_RADIUS))
                     .cursor_pointer()
@@ -1430,7 +1430,7 @@ fn package_row(
                     .on_press(move || update_packages(&w, vec![name.clone()], Some(name.clone())))
                     .child(
                         text(format!("update {}", u.available))
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.accent),
                     ),
             )
@@ -1438,7 +1438,7 @@ fn package_row(
         None => row.child(
             text(status)
                 .flex_shrink_0()
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         ),
     };

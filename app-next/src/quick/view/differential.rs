@@ -481,7 +481,7 @@ fn menu_row(label: &str, act: impl Fn() + 'static) -> View {
     view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()

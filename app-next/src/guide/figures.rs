@@ -243,12 +243,12 @@ pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> V
         }
         Some(Thumbnail::Loading) | None => frame.child(
             text("Loading…")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted),
         ),
         Some(Thumbnail::Unavailable) => frame.child(
             text(title.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted)
                 .px(px(look::GAP_8)),
         ),

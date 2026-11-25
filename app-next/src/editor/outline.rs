@@ -409,7 +409,7 @@ pub fn bar_items(wb: &Workbench) -> View {
         .child(
             text(move || size().unwrap_or_default())
                 .test_id("document-lines")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
         .child(when(
@@ -419,7 +419,7 @@ pub fn bar_items(wb: &Workbench) -> View {
                 view()
                     .element_ref(&button)
                     .w(px(22.0))
-                    .h(px(look::control_row()))
+                    .h(move || px(look::control_row()))
                     .items_center()
                     .justify_center()
                     .rounded(px(look::CONTROL_RADIUS))
@@ -466,7 +466,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                         .py(px(6.0))
                         .child(
                             text("Nothing to show")
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.faint),
                         )
                         .into_element();
@@ -478,7 +478,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                         view()
                             .flex_row()
                             .items_center()
-                            .min_h(px(look::row()))
+                            .min_h(move || px(look::row()))
                             .pl(px(8.0 + 12.0 * item.level as f32))
                             .pr(px(8.0))
                             .rounded(px(look::CONTROL_RADIUS))
@@ -491,7 +491,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                             .child(
                                 text(item.title.clone())
                                     .number_of_lines(1)
-                                    .text_size(px(look::small())),
+                                    .text_size(move || px(look::small())),
                             ),
                     );
                 }
@@ -513,7 +513,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                         .border_color(p.glass_edge)
                         .rounded(px(look::RADIUS))
                         .shadow_md()
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.text)
                         .child(
                             nsh_core::element::input()
@@ -526,7 +526,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                                 .rounded(px(look::CONTROL_RADIUS))
                                 .border_1()
                                 .border_color(p.line)
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .test_id("outline-filter")
                                 .on_change(move |t: &str| filter.set(t.to_string()))
                                 .on_key_down({

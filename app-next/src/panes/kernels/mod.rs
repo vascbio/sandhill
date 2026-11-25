@@ -267,7 +267,7 @@ fn ask_row(
     view()
         .flex_row()
         .items_center()
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -283,7 +283,7 @@ fn ask_row(
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)
-                .text_size(px(look::small())),
+                .text_size(move || px(look::small())),
         )
         .child(
             button(labels.0, None, Kind::Plain, Size::Row)
@@ -307,11 +307,11 @@ pub fn pane(wb: &Workbench) -> View {
         view()
             .flex_row()
             .items_center()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .px(px(look::GAP_8))
             .child(
                 text(s.to_string())
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.faint),
             )
     };
@@ -368,7 +368,7 @@ pub fn pane(wb: &Workbench) -> View {
                                 view()
                                     .flex_row()
                                     .items_center()
-                                    .h(px(look::row()))
+                                    .h(move || px(look::row()))
                                     .px(px(look::GAP_8))
                                     .gap(px(look::GAP_4))
                                     .rounded(px(look::CONTROL_RADIUS))
@@ -383,7 +383,7 @@ pub fn pane(wb: &Workbench) -> View {
                                         } else {
                                             format!("Shut down {n} unused sessions")
                                         })
-                                        .text_size(px(look::small()))
+                                        .text_size(move || px(look::small()))
                                         .text_color(p.muted),
                                     ),
                             );
@@ -436,7 +436,7 @@ fn kernel_row(
     view()
         .flex_row()
         .items_center()
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -466,7 +466,7 @@ fn kernel_row(
                 .child(
                     text(label)
                         .flex_none()
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(if used.is_empty() { p.muted } else { p.text }),
                 )
                 .child(busy.then(|| look::dot(p.busy).size(px(6.0))))
@@ -479,7 +479,7 @@ fn kernel_row(
                     .flex_1()
                     .min_w(px(0.0))
                     .number_of_lines(1)
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.faint),
                 ),
         )
@@ -562,7 +562,11 @@ fn list(wb: &Workbench) -> View {
                     .px(px(look::GAP_8))
                     .pt(px(if any { look::GAP_8 } else { look::GAP_2 }))
                     .pb(px(look::GAP_2))
-                    .child(text(title).text_size(px(look::small())).text_color(p.faint)),
+                    .child(
+                        text(title)
+                            .text_size(move || px(look::small()))
+                            .text_color(p.faint),
+                    ),
             );
             any = true;
             for spec in group {
@@ -602,7 +606,7 @@ fn list(wb: &Workbench) -> View {
                     view()
                         .flex_row()
                         .items_center()
-                        .min_h(px(look::row()))
+                        .min_h(move || px(look::row()))
                         .px(px(look::GAP_8))
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
@@ -661,7 +665,7 @@ fn list(wb: &Workbench) -> View {
                     view()
                         .flex_row()
                         .items_center()
-                        .h(px(look::row()))
+                        .h(move || px(look::row()))
                         .px(px(look::GAP_8))
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
@@ -709,7 +713,7 @@ fn list(wb: &Workbench) -> View {
         .border_color(p.glass_edge)
         .rounded(px(look::RADIUS))
         .shadow_lg()
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(p.text)
         .test_id("kernel-menu")
         .on_press(|| {})

@@ -246,7 +246,7 @@ pub(crate) fn row_button(
 ) -> View {
     let p = wp();
     let b = view()
-        .size(px(look::control_row()))
+        .size(move || px(look::control_row()))
         .flex_shrink_0()
         .items_center()
         .justify_center()
@@ -366,9 +366,9 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
     }
     under = under.child(
         widgets::line(e.path.clone())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.muted)
-            .font_family(look::MONO_FONT)
+            .font_family(look::mono_family)
             .min_w(px(0.0)),
     );
     let (pin_w, more_w, forget_w, menu_w, open_w) =
@@ -407,7 +407,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         .group()
         .relative()
         .w_full()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
         .gap(px(look::GAP_8))
@@ -714,7 +714,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
     let mut column = view().w_full().gap(px(look::GAP_12)).child(
         view().gap(px(look::GAP_6)).child(title).child(
             text(subtitle)
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(if failed { p.err } else { p.muted }),
         ),
     );
@@ -728,7 +728,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .w_full()
-                .min_h(px(look::row()))
+                .min_h(move || px(look::row()))
                 .gap(px(look::GAP_12))
                 .child(text("Connect automatically"))
                 .child(

@@ -97,7 +97,7 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
     }
     b.child(
         text(label.to_string())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(fg)
             .number_of_lines(1),
     )
@@ -115,7 +115,7 @@ pub fn icon_button(name: &str, round: bool) -> View {
     let p = wp();
     view()
         .w(px(if round { 28.0 } else { 22.0 }))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .flex_shrink_0()
         .items_center()
         .justify_center()
@@ -223,7 +223,7 @@ pub fn line(s: impl Into<String>) -> Text {
 
 pub fn small(s: impl Into<String>, color: AdaptiveColor) -> Text {
     text(s.into())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(color)
 }
 
@@ -239,7 +239,7 @@ pub fn page_head(title: &str, detail: impl Into<String>) -> View {
         )
         .child(
             text(detail.into())
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(p.muted),
         )
 }
@@ -268,7 +268,7 @@ pub fn list_box() -> View {
 /// A small heading over a group (`Pinned`, `Open`...).
 pub fn group_title(s: &str) -> Text {
     text(s.to_string())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(wp().muted)
 }
@@ -306,7 +306,7 @@ pub fn settings_row(label: &str, detail: Option<&str>) -> View {
         .flex_row()
         .items_center()
         .w_full()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .gap(px(look::GAP_12))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
@@ -318,7 +318,7 @@ pub fn settings_row(label: &str, detail: Option<&str>) -> View {
                 .child(text(label.to_string()))
                 .child(detail.map(|d| {
                     text(d.to_string())
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.muted)
                 })),
         )
@@ -359,7 +359,7 @@ pub fn stepper(
             text(format!("{value}"))
                 .min_w(px(28.0))
                 .text_center()
-                .text_size(px(look::small())),
+                .text_size(move || px(look::small())),
         )
         .child(
             enabled(
@@ -382,13 +382,13 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .placeholder_color(move || if dark() { p.muted.dark } else { p.muted.light })
         .auto_correct(false)
         .auto_capitalize(AutoCapitalize::None)
-        .h(px(look::control_card()))
+        .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .border_1()
         .border_color(p.line)
         .bg(clear())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(p.text)
 }
 
@@ -448,7 +448,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                             inset: false,
                         }])
                         .text_color(p.text)
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         // A press on the card stays on the card.
                         .on_press(|| {}),
                 ),
@@ -459,7 +459,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
 /// A dialog's title.
 pub fn dialog_title(s: impl Into<String>) -> Text {
     text(s.into())
-        .text_size(px(look::title()))
+        .text_size(move || px(look::title()))
         .font_weight(FontWeight::SEMIBOLD)
 }
 
@@ -479,7 +479,7 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
     let row = view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -523,7 +523,7 @@ pub fn popup_menu(
         .border_1()
         .border_color(p.glass_edge)
         .rounded(px(look::RADIUS))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(p.text)
         .shadow([popup_shadow(false)])
         .dark(|s| s.shadow([popup_shadow(true)]));

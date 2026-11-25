@@ -23,10 +23,10 @@ use crate::workbench::{SaveAnswer, Workbench};
 pub fn project_view(wb: &Workbench) -> View {
     let p = palette();
     view()
-        .bg(p.wall)
+        .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(px(look::chrome()))
+        .text_size(move || px(look::chrome()))
         .child(title_bar(wb))
         .child(columns(wb))
         .child(panes::side::plots::zoom(wb))
@@ -160,7 +160,7 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .flex_none()
-                .h(px(look::control_row()))
+                .h(move || px(look::control_row()))
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
                 .rounded_full()
@@ -175,7 +175,7 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
                 .child(icon("lock", look::ICON_SMALL, p.warn))
                 .child(
                     text("Restricted")
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.text),
                 )
         },
@@ -325,7 +325,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                 .child(
                                     text(format!("Save changes to {name}?"))
                                         .flex_1()
-                                        .text_size(px(look::title()))
+                                        .text_size(move || px(look::title()))
                                         .font_weight(FontWeight::SEMIBOLD),
                                 ),
                         )
@@ -393,11 +393,11 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                     .child(
                         text(label.to_string())
                             .flex_1()
-                            .text_size(px(look::small())),
+                            .text_size(move || px(look::small())),
                     )
                     .child(
                         text(keys.to_string())
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.faint),
                     )
             };
@@ -621,7 +621,7 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
             look::side_pane()
                 .relative()
                 .flex_1()
-                .min_h(px(look::strip()))
+                .min_h(move || px(look::strip()))
                 .style_when(move || !l.visible(Panel::LeftBottom), |s| s.hidden())
                 .child(side_frame(
                     wb,
@@ -660,7 +660,7 @@ fn middle_column(wb: &Workbench) -> View {
         .child(
             look::pane()
                 .flex_1()
-                .min_h(px(look::strip()))
+                .min_h(move || px(look::strip()))
                 .style_when(
                     move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
                     |s| s.hidden(),
@@ -798,7 +798,7 @@ pub fn strip_row(solid: bool) -> View {
         .flex_row()
         .items_center()
         .flex_none()
-        .h(px(look::strip()))
+        .h(move || px(look::strip()))
         .px(px(look::GAP_4))
         .gap(px(look::GAP_4))
         .overflow_hidden()
@@ -943,7 +943,7 @@ pub fn restricted_or(
             .gap(px(look::GAP_8))
             .child(
                 text(restricted_text(what))
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.muted),
             )
             .child(
@@ -1031,12 +1031,12 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                                         .gap(px(look::GAP_2))
                                         .child(
                                             text(format!("Trust {name}?"))
-                                                .text_size(px(look::title()))
+                                                .text_size(move || px(look::title()))
                                                 .font_weight(FontWeight::SEMIBOLD),
                                         )
                                         .child(
                                             text(format!("{device} · in {}", place(&path)))
-                                                .text_size(px(look::small()))
+                                                .text_size(move || px(look::small()))
                                                 .text_color(p.muted),
                                         ),
                                 ),
@@ -1099,21 +1099,21 @@ pub fn button(label: &str, primary: bool) -> View {
     let b = view()
         .flex_row()
         .items_center()
-        .h(px(look::control_card()))
+        .h(move || px(look::control_card()))
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer();
     if primary {
         b.bg(p.accent).child(
             text(label.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(look::primary_text()),
         )
     } else {
         b.border_1()
             .border_color(p.line)
             .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-            .child(text(label.to_string()).text_size(px(look::small())))
+            .child(text(label.to_string()).text_size(move || px(look::small())))
     }
 }
 
@@ -1138,7 +1138,7 @@ fn notice(wb: &Workbench) -> AnyElement {
                         .py(px(8.0))
                         .child(
                             text(move || note.get().unwrap_or_default())
-                                .text_size(px(look::small())),
+                                .text_size(move || px(look::small())),
                         )
                         .child(view().on_press(move || note.set(None)).child(icon(
                             "close",

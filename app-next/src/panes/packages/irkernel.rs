@@ -223,8 +223,8 @@ fn dialog(wb: &Workbench, offer: &RWithoutIrkernel) -> AnyElement {
                         .flex_1()
                         .min_w(px(0.0))
                         .number_of_lines(1)
-                        .font_family(look::MONO_FONT)
-                        .text_size(px(look::small()))
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small()))
                         .text_color(p.muted),
                 ),
         )
@@ -320,8 +320,8 @@ fn library_choice(
                         .flex_1()
                         .min_w(px(0.0))
                         .number_of_lines(1)
-                        .text_size(px(look::small()))
-                        .font_family(look::MONO_FONT),
+                        .text_size(move || px(look::small()))
+                        .font_family(look::mono_family),
                 )
                 .child(widgets::small(
                     format!("{} packages", lib.packages),

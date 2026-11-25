@@ -31,7 +31,7 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .flex_row()
         .items_center()
         .flex_none()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -40,7 +40,7 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .child(symbol.map(|s| icon(s, look::ICON, p.muted)))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(p.muted)
         }))
 }
@@ -213,7 +213,7 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
         .bg(p.chrome)
         .child(
             text("Read-only: showing the first 5 MB of this file.")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted),
         )
         .child(
@@ -225,7 +225,7 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
                 },
                 false,
             )
-            .h(px(look::control_row()))
+            .h(move || px(look::control_row()))
             .test_id("truncated-open-external")
             .on_press(move || crate::panes::files::open_external(&wb, path.clone())),
         )
@@ -347,7 +347,7 @@ pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
             .items_center()
             .justify_center()
             .flex_none()
-            .size(px(look::control_row()))
+            .size(move || px(look::control_row()))
             .rounded(px(look::CONTROL_RADIUS))
             .cursor_pointer()
             .bg(move || {
@@ -575,7 +575,7 @@ pub fn media_bar(wb: &Workbench) -> View {
                     )
                     .child(
                         text(format!("{} / {}", shown.page + 1, shown.pages))
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.muted),
                     )
                     .child(
@@ -592,7 +592,7 @@ pub fn media_bar(wb: &Workbench) -> View {
                     .into_element()
             } else {
                 text("Preview")
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.muted)
                     .into_element()
             }
@@ -619,7 +619,7 @@ pub fn media_bar(wb: &Workbench) -> View {
                     .child(dynamic(move || {
                         preview.zoom.get().map(|z| {
                             text(format!("{:.0}%", z * 100.))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.muted)
                         })
                     }))

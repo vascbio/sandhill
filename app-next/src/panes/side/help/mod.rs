@@ -441,7 +441,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .absolute()
                     .left(px(0.0))
                     .right(px(0.0))
-                    .top(px(look::strip()))
+                    .top(move || px(look::strip()))
                     .bg(look::bar_bg(false))
                     .child(
                         icon_action("previous", "Back")
@@ -567,7 +567,7 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
                 page.title.clone()
             })
             .text_color(p.text)
-            .text_size(px(look::chrome()))
+            .text_size(move || px(look::chrome()))
             .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
@@ -592,7 +592,7 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
             contents = contents.child(match part {
                 doc_text::HelpPart::Html(html) => text_view()
                     .html(Some(SharedString::from(html)))
-                    .text_size(px(look::chrome()))
+                    .text_size(move || px(look::chrome()))
                     .text_color(p.text)
                     .links(TextViewLinks::Report)
                     .on_link_press(move |e: &TextViewLinkPressEvent| {
@@ -642,7 +642,7 @@ fn markdown(text: String) -> nsh_base::TextViewElement {
     text_view()
         .markdown(Some(SharedString::from(text)))
         .font_family(look::UI_FONT)
-        .text_size(px(look::chrome()))
+        .text_size(move || px(look::chrome()))
         .text_color(look::palette().text)
         .links(TextViewLinks::Open)
 }

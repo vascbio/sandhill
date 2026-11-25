@@ -1535,8 +1535,8 @@ fn environment_card(
     let (w2, id2) = (w.clone(), card.id.clone());
     head = head.child(
         view()
-            .w(px(look::control_card()))
-            .h(px(look::control_card()))
+            .w(move || px(look::control_card()))
+            .h(move || px(look::control_card()))
             .items_center()
             .justify_center()
             .rounded(px(look::CONTROL_RADIUS))
@@ -1631,7 +1631,7 @@ fn ready_for(
             .flex_row()
             .items_center()
             .w_full()
-            .min_h(px(look::row()))
+            .min_h(move || px(look::row()))
             .gap(px(look::GAP_6))
             .cursor_pointer()
             .test_id(&format!("ready-for-{id}"))
@@ -1795,7 +1795,7 @@ fn menu_word(name: &str, act: impl Fn() + 'static) -> View {
     view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .role(AccessibilityRole::Menuitem)

@@ -407,7 +407,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                     text(
                         "Web pages shown from the Console (plotly, DT, leaflet, Shiny…), Quarto previews and HTML files appear here.",
                     )
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.muted),
                 )
                 .into_element();
@@ -434,7 +434,7 @@ fn row(wb: &Workbench) -> View {
         .flex_row()
         .items_center()
         .flex_none()
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .px(px(look::PANE_PAD_X))
         .gap(px(look::GAP_4))
         .border_b(px(0.5))
@@ -470,7 +470,7 @@ fn row(wb: &Workbench) -> View {
                 )
                 .child(
                     text(format!("{} of {count}", ix + 1))
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.muted),
                 )
                 .child(
@@ -526,7 +526,11 @@ fn body(wb: &Workbench, item: Option<Item>) -> AnyElement {
         view()
             .px(px(look::PANE_PAD_X))
             .py(px(look::PANE_PAD_Y))
-            .child(text(note).text_size(px(look::small())).text_color(p.muted))
+            .child(
+                text(note)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.muted),
+            )
             .into_element()
     };
     let Some(item) = item else {

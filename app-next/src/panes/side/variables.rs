@@ -182,7 +182,7 @@ pub fn pane(wb: &Workbench) -> View {
                 let importer = wb.clone();
                 tool_row()
                     .absolute()
-                    .top(px(look::strip()))
+                    .top(move || px(look::strip()))
                     .left(px(0.0))
                     .right(px(0.0))
                     .bg(look::bar_bg(false))
@@ -280,7 +280,7 @@ fn row(
     let mut row = view()
         .flex_row()
         .items_center()
-        .h(px(look::dense_row()))
+        .h(move || px(look::dense_row()))
         .mx(px(look::GAP_4))
         .pl(px(look::GAP_8 + (path.len() - 1) as f32 * look::ICON))
         .pr(px(look::GAP_8))

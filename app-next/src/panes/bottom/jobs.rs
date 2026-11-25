@@ -389,7 +389,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
     let new_job = wb.clone();
     view()
         .size_full()
-        .pt(px(look::strip()))
+        .pt(move || px(look::strip()))
         .flex_row()
         .child(
             view().w(relative(0.4)).min_w(px(180.0)).max_w(px(320.0)).flex_shrink_0()
@@ -410,8 +410,8 @@ pub(super) fn pane(wb: &Workbench) -> View {
                             let wb = wb.clone();
                             view().px(px(look::PANE_PAD_X)).pb(px(look::PANE_PAD_Y))
                                 .child(input().element_ref(&cmd).test_id("job-command")
-                                    .text_size(px(look::small()))
-                                    .h(px(look::control_card())).w_full()
+                                    .text_size(move || px(look::small()))
+                                    .h(move || px(look::control_card())).w_full()
                                     .border_1().border_color(p.line)
                                     .rounded(px(look::CONTROL_RADIUS))
                                     .px(px(look::GAP_6))
@@ -462,7 +462,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
         let mut line = view()
             .flex_row()
             .items_center()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .mx(px(look::GAP_4))
             .px(px(look::GAP_8))
             .gap(px(look::GAP_4))
@@ -493,7 +493,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                     text(format!("{verb} {name}?"))
                         .flex_1()
                         .number_of_lines(1)
-                        .text_size(px(look::small())),
+                        .text_size(move || px(look::small())),
                 )
                 .child(button("Cancel", false).on_press(move || cancel.set(None)))
                 .child(
@@ -517,7 +517,11 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                 .cursor_pointer()
                 .test_id("job-row")
                 .on_press(move || row_wb.bottom.jobs.pick(&row_wb, row_id.clone()))
-                .child(text(name).number_of_lines(1).text_size(px(look::small())))
+                .child(
+                    text(name)
+                        .number_of_lines(1)
+                        .text_size(move || px(look::small())),
+                )
                 .child(
                     text(move || {
                         let mut detail = duration(ended.unwrap_or_else(|| clock.get()) - start);
@@ -540,7 +544,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                         detail
                     })
                     .number_of_lines(1)
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.faint),
                 ),
         );
@@ -610,22 +614,26 @@ fn job_log(wb: &Workbench) -> View {
                 .flex_row()
                 .items_center()
                 .flex_shrink_0()
-                .h(px(look::row()))
+                .h(move || px(look::row()))
                 .px(px(look::PANE_PAD_X))
                 .gap(px(look::GAP_8))
                 .border_b(px(0.5))
                 .border_b_color(p.glass_edge)
-                .child(text(state).text_size(px(look::small())).text_color(color))
+                .child(
+                    text(state)
+                        .text_size(move || px(look::small()))
+                        .text_color(color),
+                )
                 .child(
                     text(command)
                         .number_of_lines(1)
-                        .font_family(look::MONO_FONT)
-                        .text_size(px(look::small())),
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small())),
                 )
                 .child(
                     text(format!("in {place}"))
                         .number_of_lines(1)
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.faint),
                 );
             for path in job.output_paths {

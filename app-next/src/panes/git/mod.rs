@@ -678,7 +678,11 @@ pub(crate) fn tip_lines(s: String) -> AnyElement {
         .border_color(p.line)
         .shadow_md()
         .max_w(px(420.0))
-        .child(text(s).text_size(px(look::small())).text_color(p.text))
+        .child(
+            text(s)
+                .text_size(move || px(look::small()))
+                .text_color(p.text),
+        )
         .into_element()
 }
 
@@ -738,7 +742,7 @@ pub fn tools(wb: &Workbench) -> View {
                     .flex_row()
                     .items_center()
                     .flex_none()
-                    .h(px(look::control_row()))
+                    .h(move || px(look::control_row()))
                     .px(px(look::GAP_4))
                     .gap(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))
@@ -746,14 +750,18 @@ pub fn tools(wb: &Workbench) -> View {
                     .label(tip.clone())
                     .tooltip(look::tip(&tip));
                 t = if busy_now == Some(op) {
-                    t.child(text("…").text_color(p.busy).text_size(px(look::small())))
+                    t.child(
+                        text("…")
+                            .text_color(p.busy)
+                            .text_size(move || px(look::small())),
+                    )
                 } else {
                     t.child(icon(name, look::ICON, p.muted))
                 };
                 if count > 0 {
                     t = t.child(
                         text(count.to_string())
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.muted),
                     );
                 }
@@ -897,17 +905,17 @@ pub fn pane(wb: &Workbench) -> AnyElement {
     dynamic(move || match shows.get() {
         Shows::Reading => view()
             .flex_1()
-            .pt(px(look::strip()))
+            .pt(move || px(look::strip()))
             .child(note("Reading Git…".into(), p.muted))
             .into_element(),
         Shows::NoProject => view()
             .flex_1()
-            .pt(px(look::strip()))
+            .pt(move || px(look::strip()))
             .child(note("Open a project to see its Git state.".into(), p.muted))
             .into_element(),
         Shows::Error(e) => view()
             .flex_1()
-            .pt(px(look::strip()))
+            .pt(move || px(look::strip()))
             .child(note(e, p.err))
             .into_element(),
         Shows::NoRepo => {
@@ -965,7 +973,7 @@ fn repo_body(wb: &Workbench) -> View {
         .child(
             head(wb)
                 .absolute()
-                .top(px(look::strip()))
+                .top(move || px(look::strip()))
                 .left(px(0.0))
                 .right(px(0.0))
                 .bg(look::bar_bg(false))
@@ -998,7 +1006,7 @@ fn notices(wb: &Workbench) -> View {
                         text(said)
                             .flex_1()
                             .min_w(px(0.0))
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(if failed { p.err } else { p.muted }),
                     )
                     .child(
@@ -1056,7 +1064,7 @@ fn head(wb: &Workbench) -> View {
                         .items_center()
                         .element_ref(&anchor)
                         .test_id("git-branch")
-                        .h(px(look::control_row()))
+                        .h(move || px(look::control_row()))
                         .px(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .cursor_pointer()
@@ -1071,7 +1079,7 @@ fn head(wb: &Workbench) -> View {
                 )
                 .child((!counts.is_empty()).then(|| {
                     text(counts)
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.accent)
                 }))
         }))

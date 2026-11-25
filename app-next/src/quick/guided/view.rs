@@ -178,7 +178,7 @@ fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
 
 /// Text at the Guide's size.
 pub fn t(s: impl Into<String>) -> Text {
-    text(s.into()).text_size(px(look::small()))
+    text(s.into()).text_size(move || px(look::small()))
 }
 
 /// A muted explanation, no wider than prose reads.
@@ -330,7 +330,7 @@ pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> Vie
         .bg(p.chrome)
         .child(
             text(count(value))
-                .text_size(px(look::title()))
+                .text_size(move || px(look::title()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color),
         )
@@ -642,7 +642,7 @@ fn frame(s: &Shown) -> View {
         .flex_1()
         .min_h(px(0.0))
         .min_w(px(0.0))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .child(nav)
         .child(body)
 }
@@ -693,7 +693,7 @@ fn step_row(
         .items_start()
         .gap(px(look::GAP_8))
         .p(px(look::GAP_6))
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
@@ -766,7 +766,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let id = step.id;
     let mut body = column().child(
         text(id.label())
-            .text_size(px(look::title()))
+            .text_size(move || px(look::title()))
             .font_weight(FontWeight::SEMIBOLD),
     );
     if !ran
@@ -1500,7 +1500,7 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
     let report = id == GuidedStepId::Report;
     let mut v = view().gap(px(look::GAP_8)).pt(px(look::GAP_6)).child(
         text("What this step makes")
-            .text_size(px(look::tab_text()))
+            .text_size(move || px(look::tab_text()))
             .font_weight(FontWeight::SEMIBOLD),
     );
     if !plots.is_empty() {
@@ -1614,7 +1614,7 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         .flex_row()
         .items_center()
         .flex_none()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .gap(px(look::GAP_8))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))

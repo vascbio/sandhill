@@ -145,8 +145,8 @@ impl Grid {
                 .native_renderer(true)
                 .transparent(true)
                 .read_only(self.read_only)
-                .font_size(px(look::code()))
-                .line_height(px(look::line_height(look::code())))
+                .font_size(move || px(look::code()))
+                .line_height(move || px(look::line_height(look::code())))
                 .on_data({
                     let wb = wb.clone();
                     let grid = grid.clone();
@@ -405,7 +405,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                 .flex_row()
                 .items_center()
                 .flex_shrink_0()
-                .h(px(look::strip()))
+                .h(move || px(look::strip()))
                 .px(px(look::GAP_4))
                 .bg(look::bar_bg(false))
                 .border_b(px(0.5))

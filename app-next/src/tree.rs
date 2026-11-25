@@ -305,7 +305,7 @@ pub fn files_pane(wb: &Workbench) -> View {
                             .child(
                                 text(move || error.get().unwrap_or_default())
                                     .text_color(p.err)
-                                    .text_size(px(look::small())),
+                                    .text_size(move || px(look::small())),
                             )
                     },
                 ))
@@ -334,7 +334,7 @@ pub fn files_pane(wb: &Workbench) -> View {
                     message.map(|m| {
                         text(m)
                             .px(px(look::GAP_8))
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.faint)
                     })
                 })),
@@ -365,7 +365,7 @@ fn line_box(depth: usize) -> View {
             .relative()
             .flex_row()
             .items_center()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .pl(px(indent(depth)))
             .pr(px(look::GAP_8))
             .gap(px(look::GAP_4))
@@ -448,13 +448,13 @@ fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
                 .auto_capitalize(nsh_core::AutoCapitalize::None)
                 .flex_1()
                 .min_w(px(0.0))
-                .h(px(look::control_row()))
+                .h(move || px(look::control_row()))
                 .px(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
                 .border_1()
                 .border_color(p.accent)
                 .bg(p.bg)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.text),
         )
 }
@@ -474,7 +474,7 @@ fn delete_ask(wb: &Workbench, r: &Row) -> View {
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)
-                .text_size(px(look::small())),
+                .text_size(move || px(look::small())),
         )
         .child(
             button("Cancel", None, Kind::Plain, Size::Row)
@@ -623,7 +623,7 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
         .child(
             text(move || format_bytes(row.with(|r| r.size)))
                 .flex_none()
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
         // Open: a hollow ring, or the kernel's dot (green once it runs).
@@ -648,7 +648,7 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
 fn size_text(bytes: u64) -> Text {
     text(format_bytes(bytes))
         .flex_none()
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(palette().faint)
 }
 

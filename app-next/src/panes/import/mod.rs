@@ -582,7 +582,7 @@ fn backdrop<T: Clone + 'static>(open: Signal<Option<T>>, card: View) -> View {
                 .border_color(p.glass_edge)
                 .shadow_lg()
                 .text_color(p.text)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 // A press inside stays inside.
                 .on_press(|| {}),
         )
@@ -592,7 +592,7 @@ fn link(label: &str, enabled: bool) -> View {
     let p = palette();
     view().child(
         text(label.to_string())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(if enabled { p.accent } else { p.faint }),
     )
 }
@@ -705,7 +705,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                         .min_w(px(0.0))
                         .child(
                             text(name)
-                                .text_size(px(look::title()))
+                                .text_size(move || px(look::title()))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .number_of_lines(1),
                         )
@@ -761,7 +761,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                     .items_center()
                     .w_full()
                     .min_w(px(0.0))
-                    .h(px(look::row()))
+                    .h(move || px(look::row()))
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))
@@ -906,7 +906,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                         text(shown)
                             .flex_1()
                             .min_w(px(0.0))
-                            .font_family(look::MONO_FONT)
+                            .font_family(look::mono_family)
                             .text_color(p.muted)
                             .number_of_lines(1)
                             .text_overflow(nsh_core::EllipsizeMode::Middle),
@@ -952,7 +952,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                 kind.label.trim_end_matches('…'),
                 language_name(&c.language)
             ))
-            .text_size(px(look::title()))
+            .text_size(move || px(look::title()))
             .font_weight(FontWeight::SEMIBOLD),
         )
         .child(file_row)
@@ -1002,8 +1002,8 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
             .bg(p.chunk)
             .child(
                 text(move || code.get().0)
-                    .font_family(look::MONO_FONT)
-                    .text_size(px(look::code()))
+                    .font_family(look::mono_family)
+                    .text_size(move || px(look::code()))
                     .select_text(),
             ),
     );

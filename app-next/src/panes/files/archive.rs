@@ -203,7 +203,7 @@ fn card(wb: &Workbench, task: ReadSignal<ArchiveTask>) -> View {
         .border_1()
         .border_color(p.glass_edge)
         .bg(p.bg)
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .test_id("archive-card")
         .child(
             view()

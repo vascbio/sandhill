@@ -220,7 +220,7 @@ fn body() -> View {
         .gap(px(look::GAP_6))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
 }
 
 /// A job's progress line, Show Details, the failure explained with its fix,
@@ -307,8 +307,8 @@ pub fn job_view(job: &Job, toggle_details: Rc<dyn Fn()>, fix: Option<View>) -> V
                     .bg(p.ink(look::ROW_HOVER))
                     .child(
                         text(job.output.clone())
-                            .font_family(look::MONO_FONT)
-                            .text_size(px(look::small())),
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::small())),
                     ),
             ),
         );
@@ -428,8 +428,8 @@ pub fn project_file(review: &Review<ProjectFilePlan>, expanded: bool, a: &Projec
                         .bg(p.ink(look::ROW_HOVER))
                         .child(
                             line(plan.contents.clone(), p.text)
-                                .font_family(look::MONO_FONT)
-                                .text_size(px(look::small())),
+                                .font_family(look::mono_family)
+                                .text_size(move || px(look::small())),
                         ),
                 ),
             );

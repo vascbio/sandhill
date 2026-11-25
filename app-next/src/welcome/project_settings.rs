@@ -410,7 +410,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
             .flex_row()
             .items_center()
             .w_full()
-            .min_h(px(look::row()))
+            .min_h(move || px(look::row()))
             .gap(px(look::GAP_12))
             .px(px(look::PANE_PAD_X))
             .py(px(look::PANE_PAD_Y))
@@ -559,7 +559,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
                         }))
                         .child(
                             widgets::line(format!("{name} · {}", host_label(&host)))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.muted),
                         ),
                 ),
@@ -633,7 +633,7 @@ fn select(
         .flex_row()
         .items_center()
         .max_w(px(240.0))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .gap(px(look::GAP_4))
         .pl(px(look::GAP_6))
         .pr(px(look::GAP_8))
@@ -643,7 +643,7 @@ fn select(
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id(&format!("settings-{language}"))
         .child(picture(lead, look::ICON))
-        .child(widgets::line(shown).text_size(px(look::tab_text())))
+        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
         .child(icon("chevron.down", look::ICON_SMALL, p.faint))
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);
@@ -662,7 +662,7 @@ fn select(
             .rounded(px(look::RADIUS))
             .shadow([widgets::popup_shadow(false)])
             .dark(|s| s.shadow([widgets::popup_shadow(true)]))
-            .text_size(px(look::small()));
+            .text_size(move || px(look::small()));
         for (value, label) in options {
             let on = value == chosen;
             let c = card.clone();
@@ -670,7 +670,7 @@ fn select(
                 view()
                     .flex_row()
                     .items_center()
-                    .h(px(look::row()))
+                    .h(move || px(look::row()))
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
                     .rounded(px(look::CONTROL_RADIUS))

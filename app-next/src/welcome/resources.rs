@@ -842,8 +842,8 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .child(
                     view().p(px(look::GAP_8)).child(
                         text(error.clone())
-                            .font_family(look::MONO_FONT)
-                            .text_size(px(look::small()))
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::small()))
                             .text_color(p.muted),
                     ),
                 )
@@ -894,8 +894,8 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                 .child(widgets::line(text_of(resource, "label")))
                                 .child(resource["project"].as_str().map(|path| {
                                     widgets::line(path.to_string())
-                                        .text_size(px(look::small()))
-                                        .font_family(look::MONO_FONT)
+                                        .text_size(move || px(look::small()))
+                                        .font_family(look::mono_family)
                                         .text_color(p.muted)
                                 })),
                         )
@@ -979,9 +979,9 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                     .child(
                         widgets::line(text_of(location, "path"))
                             .flex_1()
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.muted)
-                            .font_family(look::MONO_FONT),
+                            .font_family(look::mono_family),
                     ),
             );
         }
@@ -1017,7 +1017,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             let (tick_r, tick_c) = (r.clone(), category.clone());
             let open_r = r.clone();
             let mut tick = view()
-                .w(px(look::control_row()))
+                .w(move || px(look::control_row()))
                 .flex_shrink_0()
                 .pt(px(look::GAP_2));
             if is_removable {
@@ -1045,7 +1045,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                         .flex_row()
                         .items_start()
                         .w_full()
-                        .min_h(px(look::row()))
+                        .min_h(move || px(look::row()))
                         .gap(px(look::GAP_8))
                         .child(tick)
                         .child(
@@ -1073,10 +1073,10 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                         ))
                                         .child({
                                             let s = widgets::line(summary)
-                                                .text_size(px(look::small()))
+                                                .text_size(move || px(look::small()))
                                                 .text_color(p.muted);
                                             if items.len() == 1 {
-                                                s.font_family(look::MONO_FONT)
+                                                s.font_family(look::mono_family)
                                             } else {
                                                 s
                                             }
@@ -1108,8 +1108,8 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                         widgets::line(text_of(item, "path"))
                                             .flex_1()
                                             .min_w(px(0.0))
-                                            .font_family(look::MONO_FONT)
-                                            .text_size(px(look::small()))
+                                            .font_family(look::mono_family)
+                                            .text_size(move || px(look::small()))
                                             .text_color(p.muted),
                                     )
                                     .child(widgets::small(
@@ -1147,7 +1147,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             view()
                 .flex_row()
                 .items_center()
-                .min_h(px(look::row()))
+                .min_h(move || px(look::row()))
                 .gap(px(look::GAP_4))
                 .rounded(px(look::CONTROL_RADIUS))
                 .cursor_pointer()
@@ -1182,7 +1182,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 block = block.child(
                     widgets::small(path.clone(), p.muted)
                         .pl(px(look::ICON + look::GAP_4))
-                        .font_family(look::MONO_FONT),
+                        .font_family(look::mono_family),
                 );
             }
         }

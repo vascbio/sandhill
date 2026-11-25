@@ -87,6 +87,42 @@ fn write_file(name: &str, bytes: &[u8]) -> io::Result<()> {
     std::fs::rename(&part, &target)
 }
 
+#[cfg(not(test))]
+thread_local! {
+    /// Bumped whenever this app writes its settings, so what shows a
+    /// choice follows it at once in every window (today's `choices.rs`).
+    static CHANGED: nsh_core::prelude::Signal<u64> =
+        nsh_core::prelude::Owner::detached().run(|| nsh_core::prelude::signal(0));
+}
+
+/// The settings' version: reading it inside a view's closure or an effect
+/// makes it run again when a choice changes.
+#[cfg(not(test))]
+pub fn changed() -> u64 {
+    CHANGED.with(|s| s.get())
+}
+
+#[cfg(not(test))]
+fn bump() {
+    CHANGED.with(|s| s.update(|n| *n += 1));
+}
+
+// Unit tests run without nsh's reactive runtime: a plain count.
+#[cfg(test)]
+thread_local! {
+    static CHANGED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub fn changed() -> u64 {
+    CHANGED.get()
+}
+
+#[cfg(test)]
+fn bump() {
+    CHANGED.set(CHANGED.get() + 1);
+}
+
 fn write_setting(key: &str, value: Value) -> Result<(), String> {
     let mut all = read();
     let map = all
@@ -94,7 +130,9 @@ fn write_setting(key: &str, value: Value) -> Result<(), String> {
         .ok_or("Cannot read Sandhill's settings")?;
     map.insert(key.to_string(), value);
     write_file("gpui.json", all.to_string().as_bytes())
-        .map_err(|err| format!("Cannot save Sandhill's settings: {err}"))
+        .map_err(|err| format!("Cannot save Sandhill's settings: {err}"))?;
+    bump();
+    Ok(())
 }
 
 fn write(key: &str, value: Value) {

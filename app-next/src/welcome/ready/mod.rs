@@ -406,7 +406,7 @@ pub fn open(w: &Welcome) {
 /// The grey line under a settings row's name (`look::settings_detail`).
 pub(crate) fn detail(s: impl Into<String>) -> Text {
     text(s.into())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(wp().muted)
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn row(name: impl Into<String>, under: Option<AnyElement>) -> View {
         .flex_row()
         .items_center()
         .w_full()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .gap(px(look::GAP_12))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
@@ -471,7 +471,7 @@ fn ghost(name: &str) -> View {
         .items_center()
         .justify_center()
         .flex_shrink_0()
-        .h(px(look::control_card()))
+        .h(move || px(look::control_card()))
         .px(px(look::GAP_8))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
@@ -481,7 +481,7 @@ fn ghost(name: &str) -> View {
         .active(|s| s.opacity(0.8))
         .child(
             text(name.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .number_of_lines(1),
         )
 }
@@ -490,7 +490,7 @@ fn ghost(name: &str) -> View {
 pub(crate) fn section_title(title: impl Into<String>) -> Text {
     text(title.into())
         .flex_1()
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(wp().muted)
 }
@@ -1612,7 +1612,7 @@ fn python_rows(w: &Welcome, found: &QuickReadiness, busy: bool) -> Vec<AnyElemen
         let (name_ok, _) = python_plan(&w_err);
         (!name_ok).then(|| {
             text("Use letters, digits, - and _ only.")
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(wp().err)
         })
     });

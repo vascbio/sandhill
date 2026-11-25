@@ -119,7 +119,7 @@ fn header(wb: &Workbench) -> AnyElement {
             })
             .child(
                 widgets::line(title)
-                    .text_size(px(look::tab_text()))
+                    .text_size(move || px(look::tab_text()))
                     .text_color(palette().text)
                     .flex_1(),
             )
@@ -184,7 +184,7 @@ fn header(wb: &Workbench) -> AnyElement {
 fn header_popup(content: AnyElement) -> View {
     view()
         .absolute()
-        .top(px(look::strip()))
+        .top(move || px(look::strip()))
         .left(px(look::GAP_6))
         .right(px(look::GAP_6))
         .z_index(12)
@@ -454,7 +454,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 .child(
                     text(who.name)
                         .text_color(palette().text)
-                        .text_size(px(look::title())),
+                        .text_size(move || px(look::title())),
                 )
                 .child(small(format!(
                     "{} · {}",
@@ -695,7 +695,7 @@ fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
                 text_view()
                     .document(Some(doc))
                     .font_family(look::UI_FONT)
-                    .text_size(px(look::chrome()))
+                    .text_size(move || px(look::chrome()))
                     .text_color(palette().text)
                     .selectable(true)
                     .on_selection_change(
@@ -769,7 +769,7 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
                     ..Default::default()
                 })
                 .font_family(look::UI_FONT)
-                .text_size(px(look::chrome()))
+                .text_size(move || px(look::chrome()))
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
                 .selectable(true)
@@ -1083,7 +1083,7 @@ fn composer_box(wb: &Workbench) -> View {
                         })
                         .accessibility_label(Some(SharedString::from("Message Box")))
                         .font_family(look::UI_FONT)
-                        .text_size(px(look::chrome()))
+                        .text_size(move || px(look::chrome()))
                         .text_color(palette().text)
                         .editable(move || {
                             !turned_off(&style_wb.agents.provider())
@@ -1546,7 +1546,7 @@ fn model_popup(wb: &Workbench) -> AnyElement {
         let state = provider.kind;
         rail = rail.child(
             view()
-                .size(px(look::control_row()))
+                .size(move || px(look::control_row()))
                 .items_center()
                 .justify_center()
                 .rounded(px(look::CONTROL_RADIUS))
@@ -2096,7 +2096,7 @@ fn row() -> View {
 fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
     row()
         .w_full()
-        .min_h(px(look::control_row()))
+        .min_h(move || px(look::control_row()))
         .px(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
@@ -2106,7 +2106,7 @@ fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
         .on_press(press)
         .child(
             widgets::line(label)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(palette().text),
         )
 }

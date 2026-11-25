@@ -111,7 +111,7 @@ fn note(message: impl Into<String>, color: AdaptiveColor) -> Text {
     text(message.into())
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(color)
 }
 

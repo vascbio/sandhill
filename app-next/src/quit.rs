@@ -392,7 +392,7 @@ fn card_view(s: &State) -> View {
                         .child(image(welcome::brand_icon()).size(px(40.0)).flex_none())
                         .child(
                             text(status)
-                                .text_size(px(look::title()))
+                                .text_size(move || px(look::title()))
                                 .font_weight(FontWeight::SEMIBOLD),
                         ),
                 )
@@ -407,14 +407,17 @@ fn card_view(s: &State) -> View {
                         } else {
                             "Show details"
                         })
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.accent)
                         .test_id("quit-details")
                         .on_press(move || show_details.update(|v| *v = !*v)),
                     );
                     if shown {
-                        block =
-                            block.child(text(d).text_size(px(look::small())).text_color(p.muted));
+                        block = block.child(
+                            text(d)
+                                .text_size(move || px(look::small()))
+                                .text_color(p.muted),
+                        );
                     }
                 }
                 card = card.child(block);

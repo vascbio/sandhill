@@ -311,7 +311,7 @@ fn bar_button(id: &str, label: &str, icon_name: &str) -> View {
         .flex_row()
         .items_center()
         .flex_none()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -326,7 +326,7 @@ fn bar_button(id: &str, label: &str, icon_name: &str) -> View {
         .child(icon(icon_name, look::ICON, p.muted))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted)
         }))
 }
@@ -338,7 +338,7 @@ pub fn view_in_editor(wb: &Workbench) -> View {
     let diff = wb.git.diff;
     look::pane()
         .flex_1()
-        .min_h(px(look::strip()))
+        .min_h(move || px(look::strip()))
         .style_when(move || !shown.get(), |s| s.hidden())
         .child(dynamic(move || {
             if !shown.get() {
@@ -381,26 +381,26 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .flex_shrink(1.0)
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Head)
-                .font_family(look::MONO_FONT)
-                .text_size(px(look::small())),
+                .font_family(look::mono_family)
+                .text_size(move || px(look::small())),
         )
         .child(
             text(where_)
                 .flex_none()
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         );
     if added > 0 {
         bar = bar.child(
             text(format!("+{added}"))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.ok),
         );
     }
     if removed > 0 {
         bar = bar.child(
             text(format!("−{removed}"))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.err),
         );
     }
@@ -410,7 +410,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .min_w(px(0.0))
                 .flex_shrink(1.0)
                 .number_of_lines(1)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         );
     }
@@ -515,13 +515,13 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 .child(
                     text(lines)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.muted),
                 )
                 .child(
                     text(context)
-                        .font_family(look::MONO_FONT)
-                        .text_size(px(look::small()))
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small()))
                         .text_color(p.faint)
                         .number_of_lines(1),
                 );
@@ -588,8 +588,8 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         let mut row = view()
             .flex_row()
             .min_h(px(code_h))
-            .font_family(look::MONO_FONT)
-            .text_size(px(look::code()))
+            .font_family(look::mono_family)
+            .text_size(move || px(look::code()))
             .child(numbers)
             .child(text(mark).w(px(16.0)).flex_none().text_color(p.faint))
             .child(

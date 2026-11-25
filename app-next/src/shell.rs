@@ -400,7 +400,7 @@ pub fn open_project(host: &str, folder: &str) {
 /// app's options gave it before.
 pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     let mut attributes = WindowAttributes::default();
-    attributes.transparent = Some(crate::settings::glass());
+    attributes.transparent = Some(crate::look::glass_on());
     crate::screens::place(
         desktop::window()
             .id("main")
@@ -610,10 +610,10 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     let body_shell = shell.clone();
     view()
         .size_full()
-        .bg(p.wall)
+        .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(px(look::chrome()))
+        .text_size(move || px(look::chrome()))
         .child(each(
             move || body_shell.entries.get(),
             |e: &Entry| e.id,
@@ -694,7 +694,11 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                 .tooltip(look::tip(&format!("{name}: {host}")))
                 .on_press(move || toggle.device_menu.update(|o| *o = !*o))
                 .child(dynamic(move || icon(mark(), look::ICON_SMALL, p.text)))
-                .child(text(name).text_size(px(look::small())).number_of_lines(1))
+                .child(
+                    text(name)
+                        .text_size(move || px(look::small()))
+                        .number_of_lines(1),
+                )
                 .child(
                     view()
                         .size(px(7.0))
@@ -766,11 +770,11 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
                 text(label)
                     .flex_1()
                     .number_of_lines(1)
-                    .text_size(px(look::small())),
+                    .text_size(move || px(look::small())),
             )
             .child(
                 text(detail)
-                    .text_size(px(look::small()))
+                    .text_size(move || px(look::small()))
                     .text_color(p.faint),
             )
     };
@@ -817,10 +821,11 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
             Link::Connecting => "Connecting…".to_string(),
             Link::Failed(e) => format!("Connection failed: {e}"),
         };
-        view()
-            .px(px(look::GAP_8))
-            .py(px(look::GAP_4))
-            .child(text(state).text_size(px(look::small())).text_color(p.muted))
+        view().px(px(look::GAP_8)).py(px(look::GAP_4)).child(
+            text(state)
+                .text_size(move || px(look::small()))
+                .text_color(p.muted),
+        )
     }));
     let resources = shell.clone();
     menu.child(
@@ -943,7 +948,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     }
     pill = pill.child(
         text(name)
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if picked { p.text } else { p.muted })
             .pl(px(look::GAP_4))

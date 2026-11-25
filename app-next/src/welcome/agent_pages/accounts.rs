@@ -357,7 +357,7 @@ fn group(state: &Accounts, info: &AgentInfo, accounts: &[AgentAccount]) -> View 
             block
                 .child(
                     muted(info.install.clone())
-                        .font_family(look::MONO_FONT)
+                        .font_family(look::mono_family)
                         .select_text(),
                 )
                 .child(

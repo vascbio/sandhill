@@ -284,11 +284,11 @@ fn card(title: String, detail: Option<String>, row: View) -> View {
         .rounded(px(look::RADIUS))
         .bg(accent_soft())
         .child(text(title).font_weight(FontWeight::MEDIUM))
-        .child(
-            detail
-                .filter(|d| !d.is_empty())
-                .map(|d| text(d).text_size(px(look::small())).text_color(p.muted)),
-        )
+        .child(detail.filter(|d| !d.is_empty()).map(|d| {
+            text(d)
+                .text_size(move || px(look::small()))
+                .text_color(p.muted)
+        }))
         .child(row)
 }
 

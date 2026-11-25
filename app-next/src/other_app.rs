@@ -98,7 +98,7 @@ pub fn warning_for(other: Signal<bool>, dismissed: Signal<bool>) -> AnyElement {
                                  projects and kernels, so a change in one shows in the other.",
                             )
                             .flex_1()
-                            .text_size(px(look::small())),
+                            .text_size(move || px(look::small())),
                         )
                         .child(
                             view()

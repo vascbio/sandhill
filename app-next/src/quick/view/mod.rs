@@ -58,7 +58,7 @@ pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + '
 pub(crate) fn heading(label: &str) -> Text {
     let p = gp();
     text(label.to_string())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.faint)
         .pt(px(look::GAP_8))
@@ -67,13 +67,13 @@ pub(crate) fn heading(label: &str) -> Text {
 /// Small text in a colour.
 pub(crate) fn line(s: impl Into<String>, color: AdaptiveColor) -> Text {
     text(s.into())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(color)
 }
 
 /// A field of the card's forms, at the small size.
 pub(crate) fn field(value: Signal<String>, placeholder: &str) -> Input {
-    widgets::field(value, placeholder).h(px(look::control_row()))
+    widgets::field(value, placeholder).h(move || px(look::control_row()))
 }
 
 /// A picked-or-not pill (`Workbench::tab`, Kit's small tab).
@@ -364,7 +364,7 @@ fn over_window(card: View) -> AnyElement {
 
 fn card_title(s: impl Into<String>) -> Text {
     text(s.into())
-        .text_size(px(look::title()))
+        .text_size(move || px(look::title()))
         .font_weight(FontWeight::SEMIBOLD)
 }
 

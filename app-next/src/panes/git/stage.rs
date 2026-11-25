@@ -110,7 +110,7 @@ fn merge_banner(wb: &Workbench, status: &GitStatus) -> Option<View> {
             ))
             .flex_1()
             .min_w(px(0.0))
-            .text_size(px(look::small())),
+            .text_size(move || px(look::small())),
         );
     if !merging {
         banner = banner.child(
@@ -159,7 +159,7 @@ fn needs_user(wb: &Workbench) -> AnyElement {
                 .border_t_color(p.glass_edge)
                 .child(
                     text("Commits need your name and email:")
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(p.muted),
                 )
                 .child(
@@ -328,13 +328,13 @@ fn file_group(
         .child(look::dot(color))
         .child(
             text(title)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.muted),
         )
         .child(
             text(files.len().to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
         .child(view().flex_1())
@@ -394,7 +394,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
         .items_center()
         .mx(px(look::GAP_4))
         .px(px(look::GAP_8))
-        .h(px(look::row()))
+        .h(move || px(look::row()))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .overflow_hidden()
@@ -407,7 +407,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
             text(letter)
                 .w(px(look::ICON_SMALL))
                 .flex_none()
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .font_weight(FontWeight::BOLD)
                 .text_color(mark_color(kind)),
         )
@@ -419,20 +419,20 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
                 .min_w(px(0.0))
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         );
     if big {
         row = row.child(
             text(file_size(file.size.unwrap_or(0)))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.err),
         );
     }
     row = row.child(
         text(line_counts(lines))
             .flex_none()
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.faint),
     );
     if !file.path.ends_with('/') && letter != "D" {

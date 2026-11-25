@@ -291,7 +291,7 @@ pub fn view_in_editor(wb: &Workbench) -> View {
     let body_wb = wb.clone();
     look::pane()
         .flex_1()
-        .min_h(px(look::strip()))
+        .min_h(move || px(look::strip()))
         .test_id("guide")
         .style_when(
             move || !active.get() || !l.visible(Panel::Editor),
@@ -331,7 +331,7 @@ fn body(wb: &Workbench) -> AnyElement {
                 .py(px(look::PANE_PAD_Y))
                 .child(
                     text(error.unwrap_or_else(|| "Reading the analysis…".into()))
-                        .text_size(px(look::small()))
+                        .text_size(move || px(look::small()))
                         .text_color(if failed { p.err } else { p.muted }),
                 )
                 .into_element()
@@ -382,12 +382,16 @@ fn header(wb: &Workbench) -> View {
                 .items_center()
                 .flex_none()
                 .gap(px(look::GAP_4))
-                .h(px(look::tab_h()))
+                .h(move || px(look::tab_h()))
                 .px(px(look::GAP_6))
                 .rounded(px(look::CONTROL_RADIUS))
                 .bg(p.ink(look::ROW_HOVER))
                 .child(icon("table", look::ICON_SMALL, p.muted))
-                .child(text(file).text_size(px(look::small())).number_of_lines(1)),
+                .child(
+                    text(file)
+                        .text_size(move || px(look::small()))
+                        .number_of_lines(1),
+                ),
         );
     }
     crate::window::strip_row(true)
@@ -395,7 +399,7 @@ fn header(wb: &Workbench) -> View {
         .test_id("guide-header")
         .child(
             text(facts)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .number_of_lines(1)
                 .text_overflow(nsh_core::EllipsizeMode::Tail)
                 .flex_shrink(0.0)

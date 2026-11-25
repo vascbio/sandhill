@@ -603,8 +603,8 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                         .test_id("signature-hint")
                         .child(
                             text("")
-                                .font_family(look::MONO_FONT)
-                                .text_size(px(look::small()))
+                                .font_family(look::mono_family)
+                                .text_size(move || px(look::small()))
                                 .text_color(p.text)
                                 .child(dynamic(spans)),
                         ),

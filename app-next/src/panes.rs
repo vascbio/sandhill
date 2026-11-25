@@ -146,7 +146,7 @@ pub fn empty_note(note: &str, floating: bool) -> AnyElement {
         .pt(px(if floating { look::strip() } else { 0.0 }))
         .child(
             text(note.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(palette().faint),
         )
         .into_element()

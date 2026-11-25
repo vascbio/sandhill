@@ -124,7 +124,7 @@ fn opening(wb: &Workbench) -> View {
         .child(
             view()
                 // Under the action row, which floats over this pane.
-                .mt(px(look::strip()))
+                .mt(move || px(look::strip()))
                 .h(px(2.0))
                 .w_full()
                 .relative()
@@ -146,7 +146,7 @@ fn opening(wb: &Workbench) -> View {
 fn empty(note: &str, color: AdaptiveColor) -> View {
     view().flex_1().items_center().justify_center().child(
         text(note.to_string())
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(color),
     )
 }
@@ -168,7 +168,7 @@ fn welcome_note(wb: &Workbench) -> View {
                     "File → Open Folder… (⌘O) to open a project.".to_string()
                 }
             })
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.faint),
         )
 }
@@ -206,7 +206,7 @@ fn action_bar(wb: &Workbench) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::strip()))
+        .h(move || px(look::strip()))
         .px(px(4.0))
         .gap(px(4.0))
         .border_b(px(0.5))
@@ -278,7 +278,7 @@ fn bar_button(symbol: &str, label: &str) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -286,7 +286,7 @@ fn bar_button(symbol: &str, label: &str) -> View {
         .child(icon(symbol, look::ICON, p.muted))
         .child(
             text(label.to_string())
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(p.muted),
         )
 }
@@ -310,7 +310,7 @@ fn kernel_capsule(
                 .element_ref(&anchor)
                 .flex_row()
                 .items_center()
-                .h(px(look::control_row()))
+                .h(move || px(look::control_row()))
                 .pl(px(6.0))
                 .pr(px(8.0))
                 .gap(px(look::GAP_4))
@@ -345,7 +345,7 @@ fn kernel_capsule(
                         });
                         display.or(name).unwrap_or_else(|| "Choose a kernel".into())
                     })
-                    .text_size(px(look::tab_text())),
+                    .text_size(move || px(look::tab_text())),
                 )
                 .child(
                     view()
@@ -645,8 +645,8 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
         .gap(px(10.0))
         .child(
             text(format!("#{}", index + 1))
-                .font_family(look::MONO_FONT)
-                .text_size(px(look::small()))
+                .font_family(look::mono_family)
+                .text_size(move || px(look::small()))
                 .text_color(p.faint),
         )
         .child(
@@ -659,14 +659,14 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
                     None => "Output".into(),
                 }
             })
-            .font_family(look::MONO_FONT)
-            .text_size(px(look::small()))
+            .font_family(look::mono_family)
+            .text_size(move || px(look::small()))
             .text_color(p.faint),
         )
         .child(
             text(move || status().0)
-                .font_family(look::MONO_FONT)
-                .text_size(px(look::small()))
+                .font_family(look::mono_family)
+                .text_size(move || px(look::small()))
                 .text_color(move || {
                     let run = runs.with(|r| r.get(&id3).cloned());
                     match status_text(run.as_ref()).1 {
@@ -792,9 +792,9 @@ pub(crate) fn render_output(
     let p = palette();
     let mono = |s: String, color: AdaptiveColor| {
         text(s.trim_end_matches('\n').to_string())
-            .font_family(look::MONO_FONT)
-            .text_size(px(look::code()))
-            .line_height(px(look::line_height(look::code())))
+            .font_family(look::mono_family)
+            .text_size(move || px(look::code()))
+            .line_height(move || px(look::line_height(look::code())))
             .text_color(color)
             .select_text()
             .into_element()
@@ -804,7 +804,7 @@ pub(crate) fn render_output(
         Shown::Warning(s) => mono(s, p.warn),
         Shown::Error(s) => mono(s, p.err),
         Shown::Note(s) => text(s)
-            .text_size(px(look::small()))
+            .text_size(move || px(look::small()))
             .text_color(p.faint)
             .into_element(),
         Shown::Plot { value, .. } => {
@@ -827,12 +827,12 @@ pub(crate) fn render_output(
                         }
                         Some(Picture::Failed(e)) => {
                             text(format!("The plot could not be shown: {e}"))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.err)
                                 .into_element()
                         }
                         _ => text("Loading the plot…")
-                            .text_size(px(look::small()))
+                            .text_size(move || px(look::small()))
                             .text_color(p.faint)
                             .into_element(),
                     }
@@ -925,14 +925,14 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
     let cell = |value: String, w: f32, muted: bool| {
         view()
             .w(px(w))
-            .h(px(look::dense_row()))
+            .h(move || px(look::dense_row()))
             .flex_none()
             .justify_center()
             .px(px(look::GAP_8))
             .overflow_hidden()
             .child(
                 text(value)
-                    .font_family(look::MONO_FONT)
+                    .font_family(look::mono_family)
                     .text_size(px(size))
                     .text_color(if muted { p.muted } else { p.text })
                     .number_of_lines(1)
@@ -989,7 +989,7 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
         )
         .child(caption.map(|c| {
             text(c)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.faint)
                 .select_text()
         }))

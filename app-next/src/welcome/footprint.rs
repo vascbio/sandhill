@@ -595,7 +595,7 @@ fn detail(s: impl Into<String>) -> Text {
 }
 
 fn path_line(s: impl Into<String>) -> Text {
-    detail(s).font_family(look::MONO_FONT)
+    detail(s).font_family(look::mono_family)
 }
 
 /// A settings row: name, path and note under it, size, and Show in Finder
@@ -612,7 +612,7 @@ fn path_row(name: &str, path: &str, size: Option<String>, note: &str, local: boo
         .flex_row()
         .items_center()
         .w_full()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .gap(px(look::GAP_12))
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))

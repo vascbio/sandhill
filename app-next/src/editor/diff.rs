@@ -181,7 +181,7 @@ pub fn edited_label(
                         .on_press(move || open.update(|o| *o = !*o))
                         .child(
                             text("· edited since run")
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.warn),
                         ),
                 )
@@ -216,20 +216,20 @@ pub fn edited_label(
                                             .px(px(look::GAP_8))
                                             .child(
                                                 text("- Code that ran")
-                                                    .text_size(px(look::small()))
+                                                    .text_size(move || px(look::small()))
                                                     .text_color(p.muted),
                                             )
                                             .child(
                                                 text("+ Current code")
-                                                    .text_size(px(look::small()))
+                                                    .text_size(move || px(look::small()))
                                                     .text_color(p.muted),
                                             ),
                                     )
                                     .child(
                                         scroll().max_h(px(240.0)).child(
                                             rows(&lines)
-                                                .font_family(look::MONO_FONT)
-                                                .text_size(px(look::small())),
+                                                .font_family(look::mono_family)
+                                                .text_size(move || px(look::small())),
                                         ),
                                     ),
                             )

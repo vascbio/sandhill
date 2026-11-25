@@ -3,15 +3,59 @@
 //! neutral) so nothing shifts in the straight port.
 //!
 //! Sizes are functions because General can change the interface and code
-//! sizes; phase 1 keeps the defaults (15 and 15).
+//! sizes and the code font (Juanjose, 2026-11-18). Each reads the settings'
+//! version, so a size given as a closure (`move || px(look::small())`)
+//! changes at once in every window when General changes it.
+
+use std::cell::RefCell;
 
 use nsh_core::prelude::*;
 
 // ---- Sizes -------------------------------------------------------------
 
+/// This Mac's typography and glass, read again when the settings change.
+#[derive(Clone)]
+struct Live {
+    version: u64,
+    typography: crate::settings::Typography,
+    glass: bool,
+}
+
+fn live() -> Live {
+    thread_local! {
+        static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+    }
+    let version = crate::settings::changed();
+    LIVE.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        if cell.as_ref().is_none_or(|l| l.version != version) {
+            *cell = Some(Live {
+                version,
+                typography: crate::settings::typography(),
+                glass: crate::settings::glass(),
+            });
+        }
+        cell.clone().expect("just made")
+    })
+}
+
 /// The interface size minus 15, added to every text and row size.
 fn shift() -> f32 {
-    0.0
+    live().typography.ui_size - crate::settings::DEFAULT_SIZE
+}
+
+/// Whether the window has glass now (General's Glass, live).
+pub fn glass_on() -> bool {
+    live().glass
+}
+
+/// The code font: the one picked on General, else SF Mono (live).
+pub fn mono_family() -> SharedString {
+    live()
+        .typography
+        .code_font
+        .map(SharedString::from)
+        .unwrap_or_else(|| MONO_FONT.into())
 }
 
 /// A comfortable line for text of size `s`.
@@ -30,7 +74,7 @@ pub fn tab_text() -> f32 {
 }
 /// The code size (General's code size, 10 to 24).
 pub fn code() -> f32 {
-    15.0
+    live().typography.code_size
 }
 pub fn tab_h() -> f32 {
     20.0 + shift()
@@ -200,7 +244,18 @@ impl Palette {
     }
 }
 
-/// The palette for this run of the app (glass is read once at start-up).
+/// The window's own colour over the blur (opaque with Glass off), live.
+pub fn wall() -> AdaptiveColor {
+    Palette::new(glass_on()).wall
+}
+
+/// A translucent pane's surface (opaque with Glass off), live.
+pub fn glass_surface() -> AdaptiveColor {
+    Palette::new(glass_on()).glass
+}
+
+/// The palette (its `wall` and `glass` as at start-up: what follows Glass
+/// uses [`wall`] and [`glass_surface`]).
 pub fn palette() -> Palette {
     static GLASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     Palette::new(*GLASS.get_or_init(crate::settings::glass))
@@ -226,7 +281,7 @@ pub fn pane() -> View {
 pub fn side_pane() -> View {
     let p = palette();
     view()
-        .bg(p.glass)
+        .bg(glass_surface)
         .border_1()
         .border_color(p.glass_edge)
         .rounded(px(RADIUS))

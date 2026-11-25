@@ -105,7 +105,7 @@ pub(super) fn choice_item(label: &str, checked: bool, act: impl Fn() + 'static) 
     view()
         .flex_row()
         .items_center()
-        .min_h(px(look::row()))
+        .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
         .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
@@ -148,7 +148,7 @@ pub(super) fn popup(w: &Welcome, at: Point<Points>, items: Vec<View>) -> AnyElem
                 .border_1()
                 .border_color(p.glass_edge)
                 .rounded(px(look::RADIUS))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.text)
                 .shadow([widgets::popup_shadow(false)])
                 .dark(|s| s.shadow([widgets::popup_shadow(true)]))
@@ -569,7 +569,7 @@ fn sample_cell(width: f32) -> View {
 }
 
 fn cell_text(s: impl Into<String>) -> Text {
-    widgets::line(s).text_size(px(look::small()))
+    widgets::line(s).text_size(move || px(look::small()))
 }
 
 /// Keep, Title, GSM, [Download], [Group], then every label; the rows
@@ -593,7 +593,7 @@ fn sample_table(w: &Welcome, d: &GeoData, study: &GeoStudy, names: &HashMap<&str
         view()
             .flex_row()
             .flex_none()
-            .h(px(look::row()))
+            .h(move || px(look::row()))
             .border_b_1()
             .border_b_color(p.line)
     };

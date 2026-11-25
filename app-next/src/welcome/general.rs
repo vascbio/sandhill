@@ -2,11 +2,9 @@
 //! 2026-11-15; `app/src/welcome/start_screen/general.rs`). Each choice is
 //! saved where the GPUI app keeps it, so both apps share it.
 //!
-//! What Sandhill Next can't apply yet: the interface and code sizes and the
-//! code font (its `look.rs` keeps today's defaults until a later phase
-//! reads them), Glass (its palette is read once at start-up, so a change
-//! shows in windows of the next start), and the choices for panes it
-//! doesn't have yet (the Console, Plots, the Data Explorer).
+//! Every save bumps the settings' version (`settings::changed`), so what
+//! shows a choice follows it at once in every window: the interface and
+//! code sizes and the code font (`look.rs`), and Glass (`glass.rs`).
 
 use nsh_core::prelude::*;
 
@@ -402,7 +400,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
         .items_center()
         .min_w(px(0.0))
         .max_w(px(240.0))
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .gap(px(look::GAP_4))
         .px(px(look::GAP_8))
         .rounded_full()
@@ -411,7 +409,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .element_ref(&w.general.font_trigger)
         .test_id("general-code-font")
-        .child(widgets::line(shown).text_size(px(look::tab_text())))
+        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
         .child(icon("chevron.down", look::ICON_SMALL, p.faint))
         .on_press(move || {
             let opening = !toggle.general.font_menu.get_untracked();
@@ -458,7 +456,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                         .rounded(px(look::RADIUS))
                         .shadow([widgets::popup_shadow(false)])
                         .dark(|s| s.shadow([widgets::popup_shadow(true)]))
-                        .text_size(px(look::small()));
+                        .text_size(move || px(look::small()));
                     let mut items = view();
                     for (font, label) in options {
                         let on = font == current.code_font;
@@ -467,7 +465,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                             view()
                                 .flex_row()
                                 .items_center()
-                                .h(px(look::row()))
+                                .h(move || px(look::row()))
                                 .px(px(look::GAP_8))
                                 .gap(px(look::GAP_4))
                                 .rounded(px(look::CONTROL_RADIUS))
@@ -492,7 +490,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                     if finding {
                         list = list.child(
                             view()
-                                .h(px(look::row()))
+                                .h(move || px(look::row()))
                                 .px(px(look::GAP_8))
                                 .justify_center()
                                 .child(text("Finding fonts…").text_color(p.muted)),
