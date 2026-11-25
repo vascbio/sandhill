@@ -36,7 +36,8 @@
 //!   these paths instead of showing the Mac's open panel;
 //! - `latency`: log the daemon-to-screen times measured so far;
 //! - `size W H`: make the app's windows W × H points (pictures for
-//!   reports are at least 1650 × 962);
+//!   reports are at least 1650 × 962); `frames`: log each visible window's
+//!   title, frame and content size in points, as AppKit has them;
 //! - `place-main W H`: put the visible check windows on the U28H75x;
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
@@ -462,6 +463,11 @@ async fn run(dir: &std::path::Path, line: &str) {
             let front = cmd == "front";
             let _ = run_on_main_thread(move || order(front)).await;
         }
+        "frames" => {
+            let listed = run_on_main_thread(frames).await;
+            log(dir, &format!("frames: {}", listed.unwrap_or_default()));
+            return;
+        }
         "views" => {
             let listed = run_on_main_thread(crate::glass::describe).await;
             log(dir, &format!("views: {}", listed.unwrap_or_default()));
@@ -523,6 +529,35 @@ fn resize(w: f64, h: f64) {
             window.setFrame_display(frame, true);
         }
     }
+}
+
+/// Each visible window's title, frame (origin and size) and content size.
+fn frames() -> String {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return "not on the main thread".into();
+    };
+    NSApplication::sharedApplication(mtm)
+        .windows()
+        .iter()
+        .filter(|w| w.isVisible())
+        .map(|w| {
+            let f = w.frame();
+            let c = w.contentLayoutRect();
+            format!(
+                "{:?} at {},{} frame {}x{} content {}x{}",
+                w.title().to_string(),
+                f.origin.x,
+                f.origin.y,
+                f.size.width,
+                f.size.height,
+                c.size.width,
+                c.size.height
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 /// Places only this check process’s visible windows on the first display.
