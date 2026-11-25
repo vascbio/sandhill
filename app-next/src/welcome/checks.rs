@@ -41,6 +41,7 @@
 //!   `ready-setup-mode own|existing`, `ready-setup-continue` (never past
 //!   the review), `ready-setup-back`, `ready-later`. None presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
+//! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`);
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
 
@@ -94,6 +95,7 @@ pub async fn run(line: &str) -> Result<String, String> {
         // On This Computer's Review… (it only plans; nothing is removed).
         "footprint-review" => w.footprint_review(),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
+        cmd if cmd.starts_with("analysis-") => super::start_analysis::check(&w, cmd, arg)?,
         "server" => {
             w.ask_server();
             timer(std::time::Duration::from_millis(300)).await;

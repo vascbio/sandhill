@@ -10,7 +10,7 @@
 //! with no project open quits.
 //!
 //! The guided-work pages (Start an Analysis, Explore a Table, R and Python)
-//! come in phase 6.
+//! are phase 6's; Start an Analysis is `start_analysis`.
 
 mod agent_pages;
 pub mod checks;
@@ -26,6 +26,7 @@ pub mod project_settings;
 pub(crate) mod projects;
 pub mod ready;
 mod resources;
+pub mod start_analysis;
 mod trusted;
 pub mod widgets;
 
@@ -55,11 +56,6 @@ pub const CONTENT_PAD: f32 = 28.0;
 /// Welcome's opening width: the sidebar and the widest page, no wider, so
 /// lists don't end in empty space (Juanjose, 2026-11-13).
 pub const WELCOME_WIDTH: f32 = SIDEBAR_WIDTH + CONTENT_WIDTH + 2.0 * CONTENT_PAD;
-
-/// Whether Welcome opens on Start an Analysis when nothing is recent, as
-/// today's does (Juanjose, 2026-11-21). Off until phase 6 builds that page, so
-/// Welcome doesn't open on a page that isn't there yet.
-const ANALYSIS_BUILT: bool = false;
 
 /// What Welcome's right side shows; the sidebar selects it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,9 +437,8 @@ impl Welcome {
                 }
             });
             // With nothing recent on this Mac, Welcome opens on Start an
-            // Analysis (Juanjose, 2026-11-21), once phase 6 has built it.
+            // Analysis (Juanjose, 2026-11-21).
             if current
-                && ANALYSIS_BUILT
                 && nothing_recent
                 && !w.inner.page_chosen.get()
                 && w.page.get_untracked() == Page::Projects
@@ -1395,28 +1390,13 @@ fn page_view(w: &Welcome) -> AnyElement {
         Page::General => general::page(w),
         Page::Resources => resources::page(w),
         Page::Footprint => footprint::page(w),
-        Page::Analysis => later(
-            "Start an Analysis",
-            "What you have, then a guided analysis's kind, files, name and place.",
-            "Start an Analysis comes to Sandhill Next with the guided analyses (phase 6).",
-        ),
+        Page::Analysis => start_analysis::page(w),
         Page::Explore => crate::quick::welcome::page(w),
         Page::Ready => ready::page(w),
         page @ (Page::Accounts | Page::Skills | Page::Connectors | Page::Usage) => {
             agent_pages::page(w, page)
         }
     }
-}
-
-/// A page another phase builds: its title, what it is for, and when it
-/// comes.
-fn later(title: &str, detail: &str, when: &str) -> AnyElement {
-    view()
-        .w_full()
-        .gap(px(look::GAP_12))
-        .child(widgets::page_head(title, detail))
-        .child(widgets::list_box().child(widgets::note(when)))
-        .into_element()
 }
 
 // ---- Overlays ------------------------------------------------------------
