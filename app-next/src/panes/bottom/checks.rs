@@ -36,6 +36,8 @@ pub(crate) fn run(
             "console-run" => console.submit(wb, arg.to_string()),
             "console-history" => console.recall(arg != "newer"),
             "console-stop" => console.stop(wb, false),
+            // The kernel picker's list, opened or closed.
+            "console-picker" => console.popup.update(|o| *o = !*o),
             "terminal-new" => terminals.start(wb),
             "terminal-pick" => terminals.pick(arg.parse().map_err(|_| "Expected a tab number.")?),
             "terminal-run" => grid()?.send_keys(format!("{arg}\r")),

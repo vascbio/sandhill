@@ -250,6 +250,8 @@ pub fn watch_memory(wb: &Workbench) {
             let (Ok(stats), Ok(sessions)) = (stats.await, listed.await) else {
                 continue;
             };
+            // The device's sessions, fresh for the Console's list too.
+            wb2.kernels_pane.sessions.set(sessions.clone());
             if let Some(high) = kernel_memory_high(&stats, &sessions)
                 && crossed(&wb2.host, high)
             {

@@ -968,6 +968,19 @@ impl Workbench {
         });
     }
 
+    /// The open document (shown or parked) whose kernel is `session`.
+    pub fn session_file(&self, session: &str) -> Option<String> {
+        if matches!(self.session.get_untracked(), Session::Ready(ref s) if s == session) {
+            return self.open_file.get_untracked();
+        }
+        self.inner
+            .parked
+            .borrow()
+            .iter()
+            .find(|(_, p)| matches!(&p.session, Session::Ready(s) if s == session))
+            .map(|(rel, _)| rel.clone())
+    }
+
     /// The kernels of the open documents that are parked.
     pub(crate) fn parked_sessions(&self) -> Vec<String> {
         self.inner

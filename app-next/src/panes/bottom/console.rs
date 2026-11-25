@@ -204,7 +204,7 @@ pub struct Console {
     live: Signal<Vec<SessionInfo>>,
     current: Signal<Option<String>>,
     starting: Signal<Option<String>>,
-    popup: Signal<bool>,
+    pub(super) popup: Signal<bool>,
     history_menu: Signal<bool>,
     error: Signal<Option<String>>,
     refreshed: Signal<bool>,
@@ -1370,6 +1370,7 @@ fn kernel_popup(wb: &Workbench) -> View {
     let current = console.current;
     let open = console.popup;
     let kernels = wb.kernels;
+    let device = wb.kernels_pane.sessions;
     let wb = wb.clone();
     popup_shell(
         open,
@@ -1377,18 +1378,42 @@ fn kernel_popup(wb: &Workbench) -> View {
             let mut content = view();
             let kernels = kernels.get();
             let active = current.get();
-            let sessions = live.get();
+            // Every running session on the device (today's kernel_menu.rs):
+            // the project's and the others the daemon lists, the bound
+            // file's first, each named by its open file, else "Console".
+            let mut sessions = live.get();
+            sessions.extend(device.get());
+            sessions.retain(|s| s.status == SessionStatus::Running);
+            let mut seen = std::collections::HashSet::new();
+            sessions.retain(|s| seen.insert(s.id.clone()));
+            let bound = wb.open_file.get();
+            sessions.sort_by_key(|s| {
+                let file = wb.session_file(&s.id);
+                (file.is_none() || file != bound, s.created_ms)
+            });
             if !sessions.is_empty() {
-                content = content.child(note("Running sessions", p.faint));
+                content = content.child(note("Live sessions", p.faint));
             }
             for s in sessions {
                 let selected = Some(&s.id) == active.as_ref();
-                let wb = wb.clone();
+                let wb2 = wb.clone();
                 let id = s.id.clone();
+                let file = wb
+                    .session_file(&s.id)
+                    .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
+                    .unwrap_or_else(|| "Console".into());
+                let dot = if selected {
+                    p.accent
+                } else if s.pending_runs > 0 {
+                    p.busy
+                } else {
+                    p.ok
+                };
                 content = content.child(
-                    popup_row(kernel_name(&s, &kernels))
-                        .child(look::dot(if selected { p.accent } else { p.ok }))
-                        .on_press(move || wb.bottom.console.select(&wb, id.clone())),
+                    popup_row(format!("{file} · {}", kernel_name(&s, &kernels)))
+                        .test_id(&format!("live-session-{}", s.id))
+                        .child(look::dot(dot))
+                        .on_press(move || wb2.bottom.console.select(&wb2, id.clone())),
                 );
             }
             content = content.child(note("New kernel", p.faint));
