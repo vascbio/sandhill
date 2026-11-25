@@ -214,7 +214,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                 widgets::switch_row(
                     "Glass",
                     "The window shows a blur of what is behind it. Off, it is solid.",
-                    prefs::glass(),
+                    prefs::glass_saved(),
                     move |on| {
                         prefs::save_glass(on);
                         glass_w.bump();
