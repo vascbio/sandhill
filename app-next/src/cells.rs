@@ -54,14 +54,22 @@ pub fn editor_pane(wb: &Workbench) -> View {
             None => Shows::Nothing,
         }
     });
+    // The missing-packages bar, under the strip, over a notebook or script.
+    let bar_wb = wb.clone();
+    let barred = computed(move || {
+        matches!(shows.get(), Shows::Cells(_, _) | Shows::Document(_))
+            && crate::missing_packages::bar_shown(&bar_wb)
+    });
     // Notebooks' strip floats over their cells at 82%, as today's does;
-    // code editors and previews keep a stacked one (look.md).
+    // code editors and previews keep a stacked one (look.md), and so does a
+    // notebook while the bar shows, as today's.
     let floating = computed(move || {
         matches!(
             shows.get(),
             Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
-        )
+        ) && !barred.get()
     });
+    let bar_wb = wb.clone();
     view()
         .flex_1()
         .relative()
@@ -75,7 +83,11 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
                 )
                 .child(action_bar(wb))
-                .child(crate::editor::find::find_bar(&wb.find)),
+                .child(crate::editor::find::find_bar(&wb.find))
+                .child(when(
+                    move || barred.get(),
+                    move || crate::missing_packages::bar(&bar_wb),
+                )),
         )
         .child(
             view()
@@ -402,10 +414,19 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     let nb = wb.notebook.get_untracked().expect("a notebook is open");
     let language = nb.language.clone().unwrap_or_else(|| "r".into());
     let find = wb.find.clone();
+    let bar_wb = wb.clone();
     let mut list = view()
         .pl(px(6.0))
         .pr(px(24.0))
-        .pt(move || px(look::strip() + 10.0 + find.height()))
+        // Under the floating strip; with the missing-packages bar the strip
+        // stacks above the cells instead.
+        .pt(move || {
+            if crate::missing_packages::bar_shown(&bar_wb) {
+                px(10.0)
+            } else {
+                px(look::strip() + 10.0 + find.height())
+            }
+        })
         .pb(px(200.0))
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
@@ -578,7 +599,8 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .rounded_br(px(look::RADIUS))
                 .on_mouse_up(move |_: &MouseEvent| selected_cell.set(Some(select_id.clone())))
                 .child(run_line(wb, index, &saved, current))
-                .child(outputs(wb, &saved)),
+                .child(outputs(wb, &saved))
+                .child(crate::missing_packages::cell_error(wb, &saved.id)),
         )
         .child(
             // The cell's toolbar, over its top right corner on hover.

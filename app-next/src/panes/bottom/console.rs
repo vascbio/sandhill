@@ -1576,6 +1576,13 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 })
             },
         ))
+        // Install for a missing package, or the lock's note.
+        .child(crate::missing_packages::console_error(
+            wb,
+            &run.id,
+            wb.bottom.console.shown_session(),
+            move || row.with(|r| (!r.pending, r.outputs.clone())),
+        ))
 }
 
 /// Whether a run's web pages go to the Viewer: the Console's own runs and
