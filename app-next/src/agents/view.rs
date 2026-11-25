@@ -1584,31 +1584,119 @@ fn effort_bar(
         .variant_effort(model.id.as_deref())
         .or(options.effort.as_deref())
         .unwrap_or(&models.recommended);
-    let selected = models.efforts.iter().position(|level| level == effort);
-    let mut bar = look::capsule(look::control_row())
+    let levels = models.efforts.len();
+    let selected = models
+        .efforts
+        .iter()
+        .position(|level| level == effort)
+        .unwrap_or(0);
+    let fraction = (selected + 1) as f32 / levels.max(1) as f32;
+    let mut bar = look::capsule(look::control_card())
         .w_full()
-        .overflow_hidden();
+        .relative()
+        .group()
+        .test_id("agent-effort-bar");
+    let Some(level) = models.efforts.get(selected) else {
+        return bar.child(small("Set by the agent"));
+    };
+    let warm = levels > 1 && selected + 1 == levels;
+    let p = palette();
+    let color = if warm { p.warn } else { p.accent };
+    let glow = BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(0.0),
+        blur: px(12.0),
+        spread: px(0.0),
+        color: color.light.alpha(0.45).into(),
+        inset: false,
+    };
+    let dark_glow = BoxShadow {
+        color: color.dark.alpha(0.45).into(),
+        ..glow
+    };
+    let mut fill = view()
+        .absolute()
+        .inset_0()
+        .pointer_events(nsh_core::PointerEvents::None)
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(color)
+        .transform_origin(
+            nsh_core::TransformOrigin::parse("left center").expect("fixed bar origin"),
+        )
+        .group_hover(|s| s.shadow([glow]))
+        .group_active(|s| s.shadow([glow]))
+        .dark(|s| {
+            s.group_hover(|s| s.shadow([dark_glow]))
+                .group_active(|s| s.shadow([dark_glow]))
+        })
+        .child(
+            view()
+                .absolute()
+                .top(px(look::GAP_6))
+                .bottom(px(look::GAP_6))
+                .right(px(look::GAP_4))
+                .w(px(2.0))
+                .rounded_full()
+                .bg(look::primary_text()),
+        );
+    if wb.agents.effort_target.get() == fraction {
+        fill = fill.bind_transform(nsh_core::TransformKind::ScaleX, &wb.agents.effort_fill);
+    } else {
+        fill = fill.scale_x(fraction);
+    }
+    for i in selected + 1..levels {
+        bar = bar.child(
+            view()
+                .absolute()
+                .left(relative(i as f32 / levels as f32))
+                .top(px(look::GAP_6))
+                .bottom(px(look::GAP_6))
+                .w(px(1.0))
+                .bg(p.faint)
+                .pointer_events(nsh_core::PointerEvents::None),
+        );
+    }
+    bar = bar.child(fill).child(
+        view()
+            .absolute()
+            .inset_0()
+            .justify_center()
+            .pl(px(look::GAP_8))
+            .pointer_events(nsh_core::PointerEvents::None)
+            .child(
+                widgets::small(composer::effort_name(level), look::primary_text())
+                    .number_of_lines(1),
+            ),
+    );
     for (i, level) in models.efforts.iter().enumerate() {
         let wb = wb.clone();
         let level = level.clone();
         let kind = kind.to_owned();
         let current = conversation.clone();
         let variant = models.effort_model(model.id.as_deref(), &level);
-        let fill = selected.is_some_and(|at| i <= at);
-        let picked = selected == Some(i);
-        let warm = picked
-            && i + 1 == models.efforts.len()
-            && matches!(level.as_str(), "high" | "xhigh" | "max" | "ultra");
         let label = composer::effort_name(&level);
-        let text_color = if fill {
-            look::primary_text()
-        } else {
-            palette().muted
-        };
         let select = move || {
-            if picked || turned_off(&kind) {
+            if selected == i || turned_off(&kind) {
                 return;
             }
+            let target = (i + 1) as f32 / levels as f32;
+            let fill = wb.agents.effort_fill;
+            if reduce_motion() {
+                fill.set(target);
+            } else {
+                if wb.agents.effort_target.get_untracked() != fraction {
+                    fill.set(fraction);
+                }
+                drop(fill.spring(
+                    target,
+                    Spring {
+                        stiffness: 420.0,
+                        damping: 37.0,
+                        ..Spring::default()
+                    },
+                ));
+            }
+            wb.agents.effort_target.set(target);
             let model = variant.as_ref().and_then(|m| m.id.clone());
             let effort = variant.is_none().then(|| level.clone());
             let mut command = json!({"effort":effort});
@@ -1640,25 +1728,6 @@ fn effort_bar(
                 .role(AccessibilityRole::Button)
                 .tooltip(look::tip(&label))
                 .test_id("agent-effort")
-                .style_when(
-                    move || fill,
-                    move |s| {
-                        s.bg(if warm {
-                            palette().warn
-                        } else {
-                            palette().accent
-                        })
-                    },
-                )
-                .child(if picked {
-                    widgets::small(label, text_color)
-                        .number_of_lines(1)
-                        .into_element()
-                } else if !fill {
-                    look::dot(palette().faint).into_element()
-                } else {
-                    view().into_element()
-                })
                 .on_mouse_move(move |event: &nsh_core::MouseEvent| {
                     if event.pressed_button == Some(nsh_core::MouseButton::Left) {
                         drag();
@@ -1667,7 +1736,7 @@ fn effort_bar(
                 .on_press(select),
         );
     }
-    bar.test_id("agent-effort-bar")
+    bar
 }
 
 fn context_percent(status: &Value) -> Option<f64> {

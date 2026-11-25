@@ -159,6 +159,10 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:agent-model-option", wait).unwrap();
     app.wait_for_within("id:agent-effort-bar", wait).unwrap();
+    app.press("label:Low").unwrap();
+    app.wait_for_within("text:Low", wait).unwrap();
+    app.press("label:Medium").unwrap();
+    app.wait_for_within("text:Medium", wait).unwrap();
     app.press("id:agent-model").unwrap();
 
     app.type_text("id:agent-composer", "@sam").unwrap();
