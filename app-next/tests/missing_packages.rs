@@ -90,6 +90,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());

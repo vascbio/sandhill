@@ -92,6 +92,7 @@ fn a_project_package_file_is_offered_in_the_bar() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());

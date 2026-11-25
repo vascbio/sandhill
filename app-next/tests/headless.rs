@@ -135,6 +135,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());

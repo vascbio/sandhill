@@ -86,6 +86,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());
     config.environment.os = Os::MacOs;

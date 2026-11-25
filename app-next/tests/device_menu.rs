@@ -99,6 +99,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());

@@ -140,6 +140,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
     let mut app = Headless::start(config::<sandhill_next::App>()).unwrap();
