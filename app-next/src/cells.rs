@@ -18,6 +18,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let err = wb.doc_error;
     let open = wb.open_file;
     let media = wb.media;
+    let h5ad = wb.h5ad;
     let l = wb.layout;
     let agent_edits = wb.agents.editor_changes;
     // What the pane shows: rebuilt only when another document opens.
@@ -26,6 +27,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
         History(String),
         Error(String),
         Preview(String),
+        H5ad(String),
         Cells(String, u64),
         Document(String),
         Opening,
@@ -41,6 +43,9 @@ pub fn editor_pane(wb: &Workbench) -> View {
         }
         if let Some(m) = media.with(|m| m.as_ref().map(|m| m.rel.clone())) {
             return Shows::Preview(m);
+        }
+        if let Some(h) = h5ad.with(|h| h.as_ref().map(|h| h.rel.clone())) {
+            return Shows::H5ad(h);
         }
         match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
             Some((path, true)) => Shows::Document(path),
@@ -86,12 +91,56 @@ pub fn editor_pane(wb: &Workbench) -> View {
                         empty(&format!("The file could not be read: {e}"), p.err).into_element()
                     }
                     Shows::Preview(_) => crate::viewers::media_view(&wb2),
+                    Shows::H5ad(_) => crate::h5ad::summary(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
                     Shows::Cells(_, _) => cell_list(&wb2).into_element(),
-                    Shows::Opening => empty("Opening…", p.faint).into_element(),
+                    Shows::Opening => opening(&wb2).into_element(),
                     Shows::Nothing => welcome_note(&wb3).into_element(),
                 })),
         )
+}
+
+/// While a document opens: a thin bar moving along the pane's top and
+/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11).
+fn opening(wb: &Workbench) -> View {
+    let p = palette();
+    let at = signal(0.0_f32);
+    let (nb, open, err) = (wb.notebook, wb.open_file, wb.doc_error);
+    spawn(async move {
+        // At most a minute; it stops once the document shows or fails.
+        for step in 0..1200_u32 {
+            timer(std::time::Duration::from_millis(50)).await;
+            if nb.with_untracked(Option::is_some)
+                || open.with_untracked(Option::is_none)
+                || err.with_untracked(Option::is_some)
+            {
+                break;
+            }
+            at.set((step % 40) as f32 / 40.0);
+        }
+    });
+    view()
+        .flex_1()
+        .child(
+            view()
+                // Under the action row, which floats over this pane.
+                .mt(px(look::strip()))
+                .h(px(2.0))
+                .w_full()
+                .relative()
+                .overflow_hidden()
+                .test_id("opening-bar")
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .h(px(2.0))
+                        .w(relative(0.3))
+                        .left(move || relative(at.get() * 1.3 - 0.3))
+                        .bg(p.accent),
+                ),
+        )
+        .child(empty("Opening…", p.faint))
 }
 
 fn empty(note: &str, color: AdaptiveColor) -> View {
@@ -136,12 +185,17 @@ fn action_bar(wb: &Workbench) -> View {
     enum Bar {
         None,
         Preview,
+        H5ad,
         Document,
         Notebook,
     }
+    let h5ad = wb.h5ad;
     let bar = computed(move || {
         if media.with(Option::is_some) {
             return Bar::Preview;
+        }
+        if h5ad.with(Option::is_some) {
+            return Bar::H5ad;
         }
         match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
             Some(true) => Bar::Document,
@@ -167,6 +221,7 @@ fn action_bar(wb: &Workbench) -> View {
                     match bar.get() {
                         Bar::None => None,
                         Bar::Preview => Some(crate::viewers::media_bar(&wb).into_element()),
+                        Bar::H5ad => Some(crate::h5ad::toolbar(&wb).into_element()),
                         Bar::Document => Some(crate::viewers::document_bar(&wb).into_element()),
                         Bar::Notebook => {
                             let run_all = wb.clone();
@@ -188,6 +243,18 @@ fn action_bar(wb: &Workbench) -> View {
                                     }))
                                     .child(kernel_capsule(&wb, nb, session))
                                     .child(view().flex_1())
+                                    // Wrap for the notebook's code cells.
+                                    .child({
+                                        let first_code = nb.with_untracked(|n| {
+                                            n.as_ref().and_then(|n| {
+                                                n.cells
+                                                    .iter()
+                                                    .position(|c| c.kind == CellKind::Code)
+                                            })
+                                        });
+                                        first_code
+                                            .and_then(|ix| crate::viewers::wrap_button(&wb, ix))
+                                    })
                                     .child(crate::viewers::save_button(wb.dirty, move || {
                                         save.save()
                                     }))
@@ -252,6 +319,9 @@ fn kernel_capsule(
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("kernel-picker")
+                // The full status, and why a kernel didn't start, in the
+                // tooltip (today's `session_text`).
+                .tooltip(dynamic(move || look::tip(&session_text(&session.get()))))
                 .on_press(move || crate::panes::kernels::toggle(&press_wb))
                 .child(dynamic(move || {
                     let language = kernel.get().and_then(|k| {
@@ -291,6 +361,16 @@ fn kernel_capsule(
                 .child(icon("chevron.down", look::ICON_SMALL, p.faint)),
         )
         .child(crate::panes::kernels::picker(wb, anchor))
+}
+
+/// The document kernel's state in words, for the picker's tooltip.
+pub(crate) fn session_text(session: &Session) -> String {
+    match session {
+        Session::None => "Kernel not started".into(),
+        Session::Starting => "Starting kernel…".into(),
+        Session::Ready(_) => "Kernel ready".into(),
+        Session::Failed(err) => format!("Kernel: {err}"),
+    }
 }
 
 /// Shift+Return in a cell's editor runs that cell, as in Jupyter and today's
@@ -354,7 +434,24 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
         .pl(px(18.0))
         .child(
             nsh_base::text_view()
-                .markdown(Some(SharedString::from(cell.source.clone())))
+                .markdown({
+                    // Its pictures: the project's, `https://` ones and the
+                    // cell's attachments.
+                    let (wb, source, attachments) =
+                        (wb.clone(), cell.source.clone(), cell.attachments().clone());
+                    let folder = wb
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.folder().to_string()))
+                        .unwrap_or_default();
+                    move || {
+                        Some(SharedString::from(wb.md_images.rewrite(
+                            &wb,
+                            &source,
+                            &folder,
+                            Some(&attachments),
+                        )))
+                    }
+                })
                 .selectable(true),
         )
 }
@@ -389,6 +486,18 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         crate::editor::language::cell_source(&source_wb, &source_id)
     })
     .line_numbers(false)
+    .soft_wrap({
+        // Code cells wrap as their language's saved choice says (the Wrap
+        // button), as today's notebook editors do.
+        let kind = wb
+            .notebook
+            .with_untracked(|n| n.as_ref().and_then(|n| crate::viewers::wrap_kind(n, index)));
+        let changes = wb.wrap_changes;
+        Prop::bind(move || {
+            changes.get();
+            kind.is_some_and(crate::settings::editor_soft_wrap)
+        })
+    })
     .folding(false)
     .indent_guides(false)
     .active_line(false)
@@ -398,6 +507,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         focused.set(true);
         key_wb.find.focused(index);
         key_wb.focused_cell.set(Some(key_id.clone()));
+        key_wb.selected_cell.set(Some(key_id.clone()));
         // After the editor binds its own keys for the focus.
         let focuses = key_wb.focuses;
         spawn(async move {
@@ -420,10 +530,17 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();
+    // Clicked (code or output): both frames stronger, same width, no
+    // stripe (Juanjose, 2026-11-16); it stays until another cell is clicked.
+    let selected_cell = wb.selected_cell;
+    let selected_id = id.clone();
+    let selected =
+        computed(move || selected_cell.with(|s| s.as_deref() == Some(selected_id.as_str())));
+    let select_id = id.clone();
     let frame_color = move || {
         let run = runs.with(|r| r.get(&run_for_frame).cloned());
         match run {
-            _ if focused.get() => p.accent,
+            _ if selected.get() || focused.get() => p.accent,
             Some(r) if !r.finished => p.busy,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
             _ => p.line,
@@ -437,7 +554,13 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
             view()
                 .bg(p.chunk)
                 .border_1()
-                .border_color(move || if focused.get() { p.accent } else { p.line })
+                .border_color(move || {
+                    if selected.get() || focused.get() {
+                        p.accent
+                    } else {
+                        p.line
+                    }
+                })
                 .rounded(px(look::RADIUS))
                 .py(px(10.0))
                 .px(px(8.0))
@@ -453,6 +576,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .border_color(frame_color)
                 .rounded_bl(px(look::RADIUS))
                 .rounded_br(px(look::RADIUS))
+                .on_mouse_up(move |_: &MouseEvent| selected_cell.set(Some(select_id.clone())))
                 .child(run_line(wb, index, &saved, current))
                 .child(outputs(wb, &saved)),
         )
@@ -780,7 +904,7 @@ const COLUMN_CHARS: (usize, usize) = (3, 28);
 /// `cell_view.rs` `render_table`): a grid in the code font, its header on
 /// the chunk colour, every other row faintly shaded, the row index muted,
 /// scrolling sideways when wide; the kernel's note of its size under it.
-fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
+pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
     let p = palette();
     let size = look::small();
     let widths: Vec<f32> = (0..table.columns.len())

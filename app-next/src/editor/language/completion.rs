@@ -431,6 +431,8 @@ async fn fetch(
     if !library {
         let mut names: HashSet<String> = items::assigned_names(&document.text, r);
         names.extend(items::assigned_names(&text, r));
+        // And the Variables pane's (today's `providers.rs`).
+        names.extend(wb.side.variables.names());
         items::variables_first(&mut ranked, &names);
     }
     ranked.retain(|item| {
@@ -579,11 +581,22 @@ fn request_completions(
             }
             if request.trigger == EditorCompletionTrigger::Typing && items::pauses(before, &last) {
                 // The first two letters: the list after a pause in typing.
+                // The request is left unanswered, so nsh's session for it is
+                // ended: the next letter asks again (a third letter opens
+                // the list at once), and the pause shows the list only if
+                // nothing was typed since (not after `x <- `).
                 let lang = lang.clone();
                 spawn(async move {
+                    timer(Duration::ZERO).await;
+                    if let Some(api) = api.api::<EditorApi>()
+                        && lang.inner.borrow().typed == typed
+                    {
+                        api.hide_completions();
+                    }
                     timer(TYPING_PAUSE).await;
                     if lang.inner.borrow().typed == typed
                         && let Some(api) = api.api::<EditorApi>()
+                        && api.value() == text
                     {
                         api.show_completions();
                     }

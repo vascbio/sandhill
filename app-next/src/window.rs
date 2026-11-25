@@ -740,7 +740,15 @@ fn side_frame(
             move || floating.get(),
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
-        .child(track)
+        // Crowded, the tabs give way and scroll sideways; the tools keep
+        // their size (today's pane_sizes.rs).
+        .child(
+            scroll()
+                .horizontal()
+                .flex_shrink(1.0)
+                .min_w(px(0.0))
+                .child(track),
+        )
         .child({
             let wb = wb.clone();
             dynamic(move || {

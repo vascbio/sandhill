@@ -88,6 +88,27 @@ impl Docs {
         });
     }
 
+    /// A letter typed (the list may only narrow, with no new items): the
+    /// documentation waits for 3 seconds without typing again (Juanjose,
+    /// 2026-11-15). Tab's "at once" stays until its list arrives.
+    pub fn typing(&self) {
+        if self.now.get() {
+            return;
+        }
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        if self.ready.get_untracked() {
+            self.ready.set(false);
+        }
+        let this = self.clone();
+        spawn(async move {
+            timer(DOCS_DELAY).await;
+            if this.generation.get() == generation {
+                this.ready.set(true);
+            }
+        });
+    }
+
     /// `item` is selected in the list: its documentation, from what the
     /// list was given, else asked for after a moment.
     fn select(&self, wb: &Workbench, item: &EditorCompletionItem) {

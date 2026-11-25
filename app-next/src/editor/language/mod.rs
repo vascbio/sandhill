@@ -86,6 +86,7 @@ pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
 /// Cell (or script) `id`'s text changed: its document goes to the
 /// language server once typing stops.
 pub fn edited(wb: &Workbench, id: &str) {
+    wb.language.docs.typing();
     if let Some(source) = cell_source(wb, id) {
         wb.language.diagnostics.edited(wb, source, false);
     }

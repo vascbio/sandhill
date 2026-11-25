@@ -203,8 +203,15 @@ pub struct Workbench {
     pub media: Signal<Option<MediaDoc>>,
     /// The preview's toolbar: what was asked, and what the view reports.
     pub preview: Preview,
+    /// Pictures in rendered Markdown, fetched through the daemon.
+    pub md_images: crate::md_images::MdImages,
+    /// The open `.h5ad` file's summary.
+    pub h5ad: Signal<Option<crate::h5ad::H5adDoc>>,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
+    /// Bumped when the Wrap button changes a file type's choice, so open
+    /// editors read it again.
+    pub wrap_changes: Signal<u64>,
     pub notebook: Signal<Option<Notebook>>,
     pub doc_error: Signal<Option<String>>,
     pub session: Signal<Session>,
@@ -229,6 +236,9 @@ pub struct Workbench {
     pub notice: Signal<Option<String>>,
     /// The cell whose editor last took the keyboard focus.
     pub focused_cell: Signal<Option<String>>,
+    /// The cell last clicked (its code or its output): both its frames
+    /// are drawn stronger (Juanjose, 2026-11-16).
+    pub selected_cell: Signal<Option<String>>,
     /// Counts the times a cell's editor took the focus.
     pub focuses: Signal<u64>,
     /// Find and replace in the open document.
@@ -305,7 +315,10 @@ impl Workbench {
             saving: signal(false),
             media: signal(None),
             preview: Preview::default(),
+            md_images: Default::default(),
+            h5ad: signal(None),
             markdown_rendered: signal(false),
+            wrap_changes: signal(0),
             notebook: signal(None),
             doc_error: signal(None),
             session: signal(Session::None),
@@ -322,6 +335,7 @@ impl Workbench {
             other_app_dismissed: signal(false),
             notice: signal(None),
             focused_cell: signal(None),
+            selected_cell: signal(None),
             focuses: signal(0),
             find: crate::editor::find::Find::new(),
             language: crate::editor::language::Language::default(),
@@ -608,7 +622,7 @@ impl Workbench {
         }
     }
 
-    fn close_notebook(&self) {
+    pub(crate) fn close_notebook(&self) {
         self.open_file.set(None);
         self.notebook.set(None);
         self.doc_error.set(None);
@@ -617,8 +631,10 @@ impl Workbench {
         self.cell_runs.set(HashMap::new());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
+        self.selected_cell.set(None);
         self.dirty.set(false);
         self.media.set(None);
+        self.h5ad.set(None);
         self.markdown_rendered.set(false);
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
@@ -725,19 +741,31 @@ impl Workbench {
     /// the Mac's default app for it.
     pub fn offer_external(&self, path: String) {
         let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        // A server's file is downloaded first and the copy opened, as the
+        // Files menu does; nothing runs on the server.
+        let remote = self.host != sandhill_link::LOCAL;
+        let (detail, action) = if remote {
+            (
+                "This file is on the server. Download a copy to this Mac and open that copy with its default app? No application will run on the server.",
+                "Download to This Mac and Open",
+            )
+        } else {
+            (
+                "This file is not supported by the editor. Open it with this Mac's default application?",
+                "Open with Default App",
+            )
+        };
         let wb = self.clone();
         self.task(async move {
             let answer = nsh_base::alert_dialog()
                 .title(format!("Open “{name}” with its default app?"))
-                .description(
-                    "This file is not supported by the editor. Open it with this Mac's default application?",
-                )
-                .action("open", "Open with Default App")
+                .description(detail)
+                .action("open", action)
                 .cancel("cancel", "Cancel")
                 .show()
                 .await;
             if answer.ok().and_then(|a| a.action).as_deref() == Some("open") {
-                wb.open_external(path);
+                crate::panes::files::open_external(&wb, path);
             }
         });
     }
@@ -809,6 +837,11 @@ impl Workbench {
         // HTML files show in the Viewer.
         if crate::panes::viewer::is_html(&rel) {
             crate::panes::viewer::open_html(self, path, rel);
+            return;
+        }
+        // AnnData: a read-only summary from the daemon (no kernel).
+        if crate::h5ad::is_h5ad(&rel) {
+            crate::h5ad::open(self, rel, path);
             return;
         }
         // Binary kinds without a preview (Office files among them) go to
@@ -890,6 +923,12 @@ impl Workbench {
                 }
             };
             nb.truncated = truncated;
+            // A colouring chosen for this file on this Mac wins over its
+            // type's (today's `show_notebook`).
+            let nb = match crate::settings::text_colouring(&wb.host, &nb.path) {
+                Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
+                _ => nb,
+            };
             if wb
                 .open_file
                 .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
@@ -1299,7 +1338,12 @@ impl Workbench {
             return;
         }
         match self.session.get_untracked() {
-            Session::Ready(session) => self.execute(session, cell),
+            Session::Ready(session) => {
+                // Running a document moves the Console to its kernel, as
+                // starting one does (today's `bind_console_document`).
+                self.bottom.console.follow_document(self, session.clone());
+                self.execute(session, cell)
+            }
             Session::Starting => self.waiting.update(|w| w.push(cell)),
             Session::None | Session::Failed(_) => {
                 self.waiting.update(|w| w.push(cell));

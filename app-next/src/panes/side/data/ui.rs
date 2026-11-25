@@ -799,7 +799,8 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
     let value_filter = (wb.clone(), table.clone());
     let name = spec.name;
     let badge = match spec.kind.as_str() {
-        "number" if spec.kind_detail.starts_with("int") => "int",
+        // `integer`, `int64`, `Int64`, `uint8`… (today's `contains("int")`).
+        "number" if spec.kind_detail.to_lowercase().contains("int") => "int",
         "number" => "num",
         "text" => "str",
         "category" => "cat",

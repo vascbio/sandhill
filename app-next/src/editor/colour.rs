@@ -44,6 +44,8 @@ pub enum Ink {
     Bracket(u8),
     /// A closing bracket that closes nothing open.
     Unmatched,
+    /// A terminal colour (`bio_text`).
+    Ansi(u8),
 }
 
 impl Ink {
@@ -65,6 +67,16 @@ impl Ink {
             Ink::Bracket(1) => (0x9333ea, 0xc084fc),
             Ink::Bracket(_) => (0x2563eb, 0x60a5fa),
             Ink::Unmatched => (0xef4444, 0xf87171),
+            // The terminal's colours, Kit's Default Light/Dark ANSI hues
+            // (bioinformatics text, `bio_text`): 1 red, 2 green, 3 yellow,
+            // 4 blue, 5 magenta, 6 cyan, 8 muted.
+            Ink::Ansi(1) => (0xdc2626, 0xf87171),
+            Ink::Ansi(2) => (0x16a34a, 0x4ade80),
+            Ink::Ansi(3) => (0xca8a04, 0xfacc15),
+            Ink::Ansi(4) => (0x2563eb, 0x60a5fa),
+            Ink::Ansi(5) => (0x9333ea, 0xc084fc),
+            Ink::Ansi(6) => (0x0891b2, 0x22d3ee),
+            Ink::Ansi(_) => (0x737373, 0xa3a3a3),
         }
     }
 }
@@ -85,6 +97,16 @@ impl Look {
             bold: false,
             italic: false,
         }
+    }
+
+    /// Only a colour.
+    pub const fn coloured(ink: Ink) -> Look {
+        Look::ink(ink)
+    }
+
+    /// The same, bold.
+    pub const fn bolded(self) -> Look {
+        self.bold()
     }
 
     const fn bold(mut self) -> Look {
