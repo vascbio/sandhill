@@ -463,9 +463,17 @@ impl Workbench {
         });
         // An analysis keeps its inputs in `data/` on either device.
         let guided = quick.analysis.is_some();
-        // A GEO study's counts (T3) are read with their annotation here
-        // (`guided::load_geo_counts_request`); `geo` stays empty until then.
-        let geo: Option<(String, Option<String>, Option<String>)> = None;
+        // A GEO study's counts are read with their annotation, so its
+        // symbols label the genes (`guided::load_geo_counts_request`).
+        let geo: Option<(String, Option<String>, Option<String>)> =
+            quick.analysis.as_ref().and_then(|analysis| {
+                let (counts, _) = analysis.downloaded_counts()?;
+                Some((
+                    counts.file.clone(),
+                    super::guided::geo_annotation(analysis).map(str::to_owned),
+                    analysis.geo_symbol_package.clone(),
+                ))
+            });
         let geo_sources = quick
             .analysis
             .iter()
@@ -594,11 +602,20 @@ impl Workbench {
             for (file, sheet, name) in wanted {
                 let previous = known.iter().find(|t| t.file == file && t.sheet == sheet);
                 let geo = geo.as_ref().filter(|(counts, ..)| *counts == file);
+                // An existing card entry without a label keeps using IDs.
                 let first_geo_load = geo.is_some() && previous.is_none();
-                let request = QuickRequest::Load {
-                    file: file.clone(),
-                    sheet,
-                    name,
+                let request = match geo {
+                    Some((_, annotation, _)) => super::guided::load_geo_counts_request(
+                        file.clone(),
+                        name,
+                        annotation.as_deref(),
+                        organism.as_deref().filter(|_| first_geo_load),
+                    ),
+                    None => QuickRequest::Load {
+                        file: file.clone(),
+                        sheet,
+                        name,
+                    },
                 };
                 match run(request).await {
                     Ok(QuickResult {
