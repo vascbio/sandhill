@@ -297,17 +297,9 @@ fn body(wb: &Workbench) -> AnyElement {
     }
 }
 
-/// The explored table's Guide: Explore a Table's port draws it.
-fn explored(_wb: &Workbench) -> AnyElement {
-    view()
-        .px(px(look::PANE_PAD_X))
-        .py(px(look::PANE_PAD_Y))
-        .child(
-            text("Explore a Table comes to Sandhill Next with its own port.")
-                .text_size(px(look::small()))
-                .text_color(palette().muted),
-        )
-        .into_element()
+/// The explored table's Guide, as Explore a Table draws it.
+fn explored(wb: &Workbench) -> AnyElement {
+    crate::quick::view::explored_guide(wb)
 }
 
 /// The Guide's header: what the analysis is, then its input files as
