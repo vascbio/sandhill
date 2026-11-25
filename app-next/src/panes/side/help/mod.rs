@@ -11,12 +11,12 @@ use std::time::Duration;
 use nsh_base::{TextViewLinkPressEvent, TextViewLinks, text_view};
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, FileText, HelpPage, HelpSource, HelpTopic, HelpTopics, HelpVignette, PageUrl, RunStarted,
+    Call, FileText, HelpPage, HelpSource, HelpTopic, HelpTopics, HelpVignette, RunStarted,
 };
 
 use super::{action, field, icon_action, note, tool_row};
 use crate::{
-    layout::{BottomTab, Panel, TopTab},
+    layout::{Panel, TopTab},
     look,
     workbench::Workbench,
 };
@@ -39,7 +39,6 @@ pub struct Help {
     page_revision: Signal<u64>,
     source: Signal<Option<Result<String, String>>>,
     showing_source: Signal<bool>,
-    vignette: Signal<Option<(String, String)>>,
 }
 
 impl Default for Help {
@@ -61,7 +60,6 @@ impl Default for Help {
             page_revision: signal(Default::default()),
             source: signal(Default::default()),
             showing_source: signal(Default::default()),
-            vignette: signal(Default::default()),
         }
     }
 }
@@ -81,7 +79,6 @@ impl Help {
                 self.at.set(0);
                 self.source.set(None);
                 self.showing_source.set(false);
-                self.vignette.set(None);
                 self.loading.set(false);
             });
         }
@@ -350,58 +347,15 @@ impl Help {
                 });
             });
         } else {
-            let read = d.call::<PageUrl>(Call::ServePage {
-                path: vignette.file.clone(),
-            });
-            let title = vignette.title.clone();
-            let layout = wb.layout;
-            wb.task(async move {
-                match read.await {
-                    Ok(p) => {
-                        let link = format!("http://127.0.0.1:{}{}", p.port, p.path);
-                        state.vignette.set(Some((title, link)));
-                        layout.bottom_tab.set(BottomTab::Viewer);
-                        layout.reveal(Panel::LeftBottom);
-                    }
-                    Err(e) => state
-                        .page_error
-                        .set(Some(format!("Could not open the vignette: {e:#}"))),
-                }
-            });
+            // The vignette's page shows in the Viewer, as today's
+            // (`panes::viewer::open_html`).
+            crate::panes::viewer::open_html(
+                wb,
+                vignette.file.clone(),
+                format!("{} · vignette", vignette.title),
+            );
         }
     }
-}
-
-pub(crate) fn vignette_view(wb: &Workbench) -> View {
-    let item = wb.side.help.vignette;
-    let layout = wb.layout;
-    let p = look::palette();
-    view().flex_1().min_h(px(0.0)).child(when(
-        move || {
-            layout.bottom_tab.get() == BottomTab::Viewer
-                && !layout.collapsed(Panel::LeftBottom)
-                && layout.visible(Panel::LeftBottom)
-        },
-        move || {
-            dynamic(move || match item.get() {
-                None => note("Web pages and R vignettes appear here.", p.muted)
-                    .mx(px(look::PANE_PAD_X))
-                    .my(px(look::PANE_PAD_Y))
-                    .into_element(),
-                Some((title, url)) => view()
-                    .flex_1()
-                    .min_h(px(0.0))
-                    .child(tool_row().child(note(title, p.text).number_of_lines(1)))
-                    .child(
-                        web_view(url)
-                            .flex_1()
-                            .min_h(px(0.0))
-                            .test_id("help-vignette"),
-                    )
-                    .into_element(),
-            })
-        },
-    ))
 }
 
 pub fn pane(wb: &Workbench) -> View {

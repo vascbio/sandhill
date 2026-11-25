@@ -149,6 +149,23 @@ impl Transcript {
                 }
                 let outputs = builder.finish();
                 wb.fetch_pictures(&outputs);
+                // A web page from the Console or a script brings the
+                // Viewer forward.
+                let cell = self.runs.with_untracked(|runs| {
+                    runs.iter()
+                        .find(|run| &run.id == id)
+                        .map(|run| run.cell.clone())
+                });
+                if (typ == "display_data"
+                    || typ == "execute_result"
+                    || typ == "update_display_data")
+                    && cell.is_some_and(|c| for_viewer(c.as_ref()))
+                    && outputs
+                        .iter()
+                        .any(|o| matches!(notebook::show(o), notebook::Shown::Page(_)))
+                {
+                    crate::panes::viewer::page_shown(wb, &event.session);
+                }
                 self.runs.update(|runs| {
                     if let Some(run) = runs.iter_mut().find(|run| &run.id == id) {
                         run.outputs = outputs;
@@ -222,6 +239,30 @@ impl Console {
             walk: Rc::default(),
             notebook_runs: crate::settings::notebook_console(),
         }
+    }
+
+    /// The session the Console shows.
+    pub fn current_session(&self) -> Option<String> {
+        self.current.get_untracked()
+    }
+
+    /// The outputs of the shown session's runs that go to the Viewer (the
+    /// Console's own and scripts', not a notebook cell's), oldest first
+    /// (tracked).
+    pub fn viewer_outputs(&self) -> Vec<Value> {
+        let _ = self.live.get();
+        let Some(id) = self.current.get() else {
+            return Vec::new();
+        };
+        let Some(transcript) = self.sessions.borrow().get(&id).cloned() else {
+            return Vec::new();
+        };
+        transcript.runs.with(|runs| {
+            runs.iter()
+                .filter(|run| for_viewer(run.cell.as_ref()))
+                .flat_map(|run| run.outputs.iter().cloned())
+                .collect()
+        })
     }
 
     pub(super) fn reset(&self, wb: &Workbench) {
@@ -1326,6 +1367,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
     let pictures = wb.pictures;
     let pages = wb.pages;
     let copy = run.code.clone();
+    let cell = run.cell.clone();
     let editor_ref = component_ref::<Editor>();
     let prefix = row;
     let output_wb = wb.clone();
@@ -1398,8 +1440,18 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
             move |output, _| {
                 let wb = output_wb.clone();
                 let run = run_id.clone();
+                let cell = cell.clone();
                 dynamic(move || {
-                    let shown = notebook::show(&output.get().1);
+                    // Web pages show in the Viewer, or under their cell.
+                    let shown = match notebook::show(&output.get().1) {
+                        notebook::Shown::Page(_) if for_viewer(cell.as_ref()) => {
+                            notebook::Shown::Note("A web page: see the Viewer.".into())
+                        }
+                        notebook::Shown::Page(_) => {
+                            notebook::Shown::Note("A web page: shown under its cell.".into())
+                        }
+                        shown => shown,
+                    };
                     if let notebook::Shown::Plot { value, .. } = &shown
                         && let Some((session, _)) = wb.bottom.console.kernel()
                     {
@@ -1439,6 +1491,12 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 })
             },
         ))
+}
+
+/// Whether a run's web pages go to the Viewer: the Console's own runs and
+/// scripts', not a notebook cell's.
+fn for_viewer(cell: Option<&CellRef>) -> bool {
+    cell.is_none_or(|c| crate::panes::viewer::is_script(&c.file))
 }
 
 fn byte_at(code: &str, pos: EditorPosition) -> usize {

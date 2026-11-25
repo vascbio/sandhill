@@ -420,6 +420,7 @@ impl Workbench {
                 wb.bottom.reset(&wb);
                 wb.side.reset();
                 wb.files.reset();
+                wb.viewer.reset();
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
@@ -707,6 +708,11 @@ impl Workbench {
         // Pictures and PDFs open as previews.
         if crate::media::is_media(&rel) {
             self.open_media(rel, path);
+            return;
+        }
+        // HTML files show in the Viewer.
+        if crate::panes::viewer::is_html(&rel) {
+            crate::panes::viewer::open_html(self, path, rel);
             return;
         }
         // Binary kinds without a preview (Office files among them) go to
