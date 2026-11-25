@@ -650,11 +650,36 @@ fn job_log(wb: &Workbench) -> View {
             Some(header)
         })
     };
+    // A job the lock stopped from writing gets the plain reason.
+    let locked = {
+        let jobs = jobs.clone();
+        let wb = wb.clone();
+        dynamic(move || {
+            let id = jobs.selected.get()?;
+            let failed = jobs.list.with(|jobs| {
+                jobs.iter().find(|job| job.id == id).is_some_and(|job| {
+                    !job.running
+                        && !job
+                            .exit
+                            .as_ref()
+                            .is_some_and(|e| e.signal.is_some() || e.code == Some(0))
+                })
+            });
+            if !failed || !wb.missing.own_mode.get() {
+                return None;
+            }
+            let text = jobs
+                .logs
+                .with(|logs| logs.get(&id).map(|g| g.screen_text()))?;
+            crate::locked::says_locked(&text).then(|| crate::locked::note(&wb))
+        })
+    };
     view()
         .flex_1()
         .min_w(px(0.0))
         .h_full()
         .child(info)
+        .child(locked)
         .child(view().flex_1().min_h(px(0.0)).child(dynamic(move || {
             let id = jobs.selected.get()?;
             let grid = jobs.logs.with(|logs| logs.get(&id).cloned())?;

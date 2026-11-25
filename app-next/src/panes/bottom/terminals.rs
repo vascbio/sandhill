@@ -52,6 +52,11 @@ impl Grid {
         self.component.api::<GhosttyTerminalApi>()
     }
 
+    /// The visible grid as plain text, shown or not (a job's lock note).
+    pub(super) fn screen_text(&self) -> String {
+        self.buffer.screen_text()
+    }
+
     pub(super) fn subscribe(&self, wb: &Workbench, error: Signal<Option<String>>) {
         let Some(daemon) = wb.daemon() else { return };
         let epoch = wb.bottom.epoch();
