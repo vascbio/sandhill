@@ -1477,12 +1477,13 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
 }
 
 fn preview(s: &Shown, id: GuidedStepId) -> View {
-    let p = gp();
     let (plots, tables) = outputs(s, id);
     if plots.is_empty() && tables.is_empty() {
         return view();
     }
-    let group = |title: &str, mark: &str, rows: Outputs| {
+    // Today's app names icons (file.image, file.quarto) its registry
+    // doesn't have, so each row leads with an empty icon's room.
+    let group = |title: &str, rows: Outputs| {
         let mut g = view().gap(px(look::GAP_4)).child(bold(title));
         for &(name, detail) in rows {
             g = g.child(
@@ -1490,7 +1491,7 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
                     .flex_row()
                     .items_start()
                     .gap(px(look::GAP_6))
-                    .child(icon(mark, look::ICON_SMALL, p.muted))
+                    .child(view().size(px(look::ICON_SMALL)).flex_none())
                     .child(view().min_w(px(0.0)).child(bold(name)).child(prose(detail))),
             );
         }
@@ -1503,14 +1504,10 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
             .font_weight(FontWeight::SEMIBOLD),
     );
     if !plots.is_empty() {
-        v = v.child(group("Plots", "outputs.clear", plots));
+        v = v.child(group("Plots", plots));
     }
     if !tables.is_empty() {
-        v = v.child(group(
-            if report { "Files" } else { "Tables" },
-            if report { "doc.save" } else { "table" },
-            tables,
-        ));
+        v = v.child(group(if report { "Files" } else { "Tables" }, tables));
     }
     v
 }
@@ -1705,31 +1702,44 @@ pub fn samples_table(s: &Shown) -> View {
     list
 }
 
-/// What stops the first step: its failed checks, or a sheet still reading.
+/// What stops the first step (`guided_samples_problem`): files being
+/// looked for or missing, R, a sheet still reading, or a failed check.
 fn samples_problem(s: &Shown) -> Option<String> {
-    if s.single_cell() {
-        if s.sc.sheet_loading {
-            return Some("Reading the sample sheet.".into());
-        }
-        let checks = s.wb.sc_sample_checks();
-        if checks.is_empty() {
-            return Some("Read the samples first.".into());
-        }
-        return checks
-            .iter()
-            .find(|c| c.outcome == GuidedOutcome::Fail)
-            .map(|c| c.text.clone());
+    let q = &s.q;
+    if s.links.locating.is_some() {
+        return Some("Looking for the input files...".into());
     }
-    let checks =
-        s.wb.with_quick_untracked(super::quick_sample_checks)
-            .unwrap_or_default();
+    if s.links.has_missing() {
+        return Some("Find the missing input files first.".into());
+    }
+    if q.not_ready {
+        return Some("Set up R first.".into());
+    }
+    if let Some(busy) = &q.busy {
+        return Some(busy.clone());
+    }
+    if s.sc.sheet_loading {
+        return Some("Reading the sample sheet...".into());
+    }
+    if q.loaded_in.is_none() {
+        return Some("Waiting for R...".into());
+    }
+    let checks = if s.single_cell() {
+        s.wb.sc_sample_checks()
+    } else {
+        s.wb.guided_sample_checks()
+    };
     if checks.is_empty() {
-        return Some("Reading the count table.".into());
+        return Some(if s.single_cell() {
+            "Read the Cell Ranger samples first.".into()
+        } else {
+            "Waiting for the count table...".into()
+        });
     }
     checks
-        .iter()
-        .find(|c| c.outcome == GuidedOutcome::Fail)
-        .map(|c| c.text.clone())
+        .into_iter()
+        .find(|check| check.outcome == GuidedOutcome::Fail)
+        .map(|check| check.text)
 }
 
 fn bulk_pathways_problem(s: &Shown) -> Option<&'static str> {

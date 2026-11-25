@@ -354,6 +354,17 @@ async fn run(dir: &std::path::Path, line: &str) {
             }
             return;
         }
+        "shot-views" => {
+            let out = dir.to_path_buf();
+            let name = arg.clone();
+            let saved = run_on_main_thread(move || shoot_views(&out, &name)).await;
+            match saved {
+                Ok(Ok(files)) => log(dir, &format!("shot: {}", files.join(", "))),
+                Ok(Err(err)) => log(dir, &format!("shot-views {arg}: {err}")),
+                Err(err) => log(dir, &format!("shot-views {arg}: {err:?}")),
+            }
+            return;
+        }
         "place-main" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1650.0), wh.next().unwrap_or(962.0));
@@ -503,6 +514,43 @@ fn order(front: bool) {
 
 /// Pictures each of the app's windows, as the window server composites them
 /// (glass included), into `<dir>/<name>-<n>.png`.
+/// Pictures of each visible window's views as they draw themselves, for
+/// when the window server has no picture (the screen locked): without the
+/// glass behind them.
+fn shoot_views(dir: &std::path::Path, name: &str) -> Result<Vec<String>, String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSBitmapImageFileType};
+    use nsh_platform_macos::objc2_foundation::NSDictionary;
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let mut files = Vec::new();
+    for (n, window) in app.windows().iter().enumerate() {
+        if !window.isVisible() {
+            continue;
+        }
+        let Some(view) = window.contentView() else {
+            continue;
+        };
+        let bounds = view.bounds();
+        let Some(rep) = view.bitmapImageRepForCachingDisplayInRect(bounds) else {
+            continue;
+        };
+        view.cacheDisplayInRect_toBitmapImageRep(bounds, &rep);
+        // SAFETY: an empty properties dictionary.
+        let png = unsafe {
+            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+        }
+        .ok_or("could not make a PNG")?;
+        let path = dir.join(format!("{name}-{}.png", n + 1));
+        std::fs::write(&path, png.to_vec()).map_err(|e| e.to_string())?;
+        files.push(path.display().to_string());
+    }
+    if files.is_empty() {
+        return Err("no window drew itself".into());
+    }
+    Ok(files)
+}
+
 fn shoot(dir: &std::path::Path, name: &str) -> Result<Vec<String>, String> {
     use nsh_platform_macos::objc2::AnyThread;
     use nsh_platform_macos::objc2::MainThreadMarker;
