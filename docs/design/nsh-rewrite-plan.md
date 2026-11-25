@@ -764,8 +764,12 @@ What the editor's port settled, where it differs from the plan above:
 - **File history** shows in the editor pane in place of the document,
   opened from File → File History… and a file's right-click in the Files
   pane, until the command list and the Files pane's full menu are ported.
-- **An nsh crash seen while checking:** now and then, in the first seconds
-  after start-up, nsh's display-link tick re-enters its own view mounting
-  ("RefCell already borrowed", `nsh-platform-macos` `surface.rs:779`) and
-  the app aborts. Nothing of Sandhill's is on that path; to be reported to
-  nsh.
+- **nsh's start-up crash, fixed in a copy (2026-11-25):** in about one
+  launch in three, nsh aborted with "RefCell already borrowed"
+  (`nsh-platform-macos` `surface.rs:779`). Maximizing the main window at
+  start calls AppKit's `zoom:` while a batch holds nsh's mounter; AppKit
+  animates the zoom in a nested run loop, the display link ticks inside it,
+  and that tick applied the next batch. `app-next/vendor/nsh-platform-macos`
+  (its `SANDHILL.md`) makes such a frame wait for the next one: 30 launches
+  in a row started cleanly. nsh 0.7.0 and its `main` still have it; an issue
+  for nsh is drafted, for Juanjose to send or not.

@@ -97,8 +97,12 @@ tempfile = "3"
 [profile.dev.package."*"]
 opt-level = 3
 
-# Sandhill's copy of nsh-base 0.6.1 with a hook for the completion list's
-# kind badges and documentation panel (vendor/nsh-base/SANDHILL.md); drop it
-# when nsh offers the same.
+# Sandhill's copies of nsh crates, each with its changes listed in its
+# SANDHILL.md; drop each when nsh offers the same:
+# - nsh-base 0.6.1: a hook for the completion list's kind badges and
+#   documentation panel;
+# - nsh-platform-macos 0.6.1: a display-link frame that arrives while a batch
+#   is being applied waits (the start-up crash, "RefCell already borrowed").
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
+nsh-platform-macos = { path = "vendor/nsh-platform-macos" }
