@@ -222,6 +222,9 @@ fn panel(docs: &Docs) -> AnyElement {
                 view().px(px(8.0)).py(px(4.0)).child(dynamic(move || {
                     nsh_base::text_view()
                         .markdown(text_sig.get().map(SharedString::from))
+                        // Prose 13, code a point smaller (Juanjose, 2026-11-15).
+                        .body_size(Some(DOC_TEXT))
+                        .code_size(Some(DOC_TEXT - 1.0))
                         .selectable(true)
                 })),
             ))
@@ -318,6 +321,8 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                         .child(view().p(px(4.0)).child(dynamic(move || {
                             nsh_base::text_view()
                                 .markdown(shown.get().map(|(t, _)| SharedString::from(t)))
+                                .body_size(Some(DOC_TEXT))
+                                .code_size(Some(DOC_TEXT - 1.0))
                                 .selectable(true)
                         }))),
                 )

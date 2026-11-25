@@ -9,7 +9,7 @@ when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
 and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25,
 its four changed files carried over unchanged, as 0.7.1 left them as
 they were). Every file is the release's,
-unchanged, except the four below.
+unchanged, except the files below.
 
 ## Sandhill changes
 
@@ -26,6 +26,10 @@ unchanged, except the four below.
   `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
   so the CSV's pinned header row follows the text's scrolling (added
   2026-11-25; nsh's `scroll_offset` reads it untracked).
+- `src/text_view/view.rs`: `TextView`'s `body_size` and `code_size`, the
+  prose's and the code's sizes in place of the fixed 15 and 13, for
+  Sandhill's documentation popups (13/12) and Help (15/14) (Juanjose,
+  2026-11-15; added 2026-11-25). Without them the sizes are nsh's.
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor
