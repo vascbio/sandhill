@@ -831,8 +831,9 @@ fn tab_close_circle() -> View {
         .justify_center()
         .rounded_full()
         .cursor_pointer()
+        .group()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon("close", look::ICON_SMALL, p.muted))
+        .child(look::close_cross())
 }
 
 #[cfg(test)]

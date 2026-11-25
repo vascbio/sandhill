@@ -272,7 +272,7 @@ fn tab_close(dirty: Signal<bool>) -> View {
                 .opacity(0.0)
                 .style_when(move || !dirty.get(), |s| s.opacity(1.0))
                 .group_hover(|s| s.opacity(1.0))
-                .child(icon("close", look::ICON_SMALL, p.muted)),
+                .child(look::close_cross()),
         )
 }
 

@@ -396,3 +396,28 @@ pub fn tip(label: &str) -> AnyElement {
         )
         .into_element()
 }
+
+/// A close button's cross: muted, turning to the text colour under the
+/// pointer (today's `close_circle`, Juanjose, 2026-11-14). Its button is the
+/// nearest `group()` around it.
+pub fn close_cross() -> View {
+    let p = palette();
+    view()
+        .relative()
+        .size(px(ICON_SMALL))
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .group_hover(|s| s.opacity(0.0))
+                .child(crate::icons::icon("close", ICON_SMALL, p.muted)),
+        )
+        .child(
+            view()
+                .absolute()
+                .inset_0()
+                .opacity(0.0)
+                .group_hover(|s| s.opacity(1.0))
+                .child(crate::icons::icon("close", ICON_SMALL, p.text)),
+        )
+}
