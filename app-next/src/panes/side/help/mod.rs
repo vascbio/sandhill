@@ -2,9 +2,9 @@
 
 mod links;
 
+use crate::editor::doc_text::{self, signature_lines};
 pub(crate) use links::console_help;
 use links::{HelpLink, HelpRequest, example_code, help_link, name_at};
-use crate::editor::doc_text::{self, signature_lines};
 
 use std::time::Duration;
 

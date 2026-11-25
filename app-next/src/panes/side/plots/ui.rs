@@ -48,6 +48,8 @@ pub fn tools(wb: &Workbench) -> View {
         .child(dynamic(move || {
             let wb = sizes.clone();
             action(sizing.get().label())
+                .h(px(look::control_row()))
+                .px(px(look::GAP_4))
                 .test_id("plot-size")
                 .on_press(move || size_menu(&wb))
         }))

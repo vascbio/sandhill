@@ -92,12 +92,18 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     let target = wb.side.editor_link;
     let rel = wb.open_file.get_untracked();
     effect(move || {
-        let Some((path, line, column)) = target.get() else { return; };
-        if rel.as_deref() != Some(&path) { return; }
+        let Some((path, line, column)) = target.get() else {
+            return;
+        };
+        if rel.as_deref() != Some(&path) {
+            return;
+        }
         request_animation_frame(move |_| {
             if let Some(api) = api.api::<nsh_base::EditorApi>() {
                 let source = api.value();
-                let row = line.saturating_sub(1).min(source.lines().count().saturating_sub(1) as u32);
+                let row = line
+                    .saturating_sub(1)
+                    .min(source.lines().count().saturating_sub(1) as u32);
                 let pos = nsh_base::EditorPosition::new(row, column.saturating_sub(1));
                 api.focus();
                 api.set_selections(vec![nsh_base::EditorSelection::caret(pos)]);

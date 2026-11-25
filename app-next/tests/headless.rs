@@ -51,7 +51,12 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
-    std::fs::create_dir_all(&project).unwrap();
+    std::fs::create_dir_all(project.join(".sandhill")).unwrap();
+    std::fs::write(
+        project.join(".sandhill/project.toml"),
+        "[kernels]\nr = \"detect\"\npython = \"detect\"\n",
+    )
+    .unwrap();
     std::fs::write(
         project.join("run.sh"),
         "printf 'from a saved script\n' > job-result.txt",
@@ -441,6 +446,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("id:console-send-plot", long).unwrap();
     app.press("id:console-send-plot").unwrap();
     app.wait_for_within("id:plot-stage", long).unwrap();
+    app.press("id:plot-size").unwrap();
+    app.choose_menu_item("7 × 5 in").unwrap();
+    app.wait_for_within("text:7×5", long).unwrap();
     app.press("id:plot-zoom").unwrap();
     app.wait_for_within("id:plot-zoom-card", long).unwrap();
     app.wait_until("plot capabilities loaded", long, |screen| {
