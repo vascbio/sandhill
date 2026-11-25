@@ -258,7 +258,11 @@ differs, this wins.
   every single-cell step where scop has a function runs it (`RunCellQC`,
   `RunStandardWorkflow` or `RunIntegration`, `RunDEtest`,
   `RunProportionTest`, `RunEnrichment`), with scop's figures in D3
-  colours; scop is pinned to a commit and moved on purpose. The Quality
+  colours; scop is pinned to a commit and moved on purpose. Harmony is
+  pinned too (Juanjose, 2026-11-25): GitHub commit 7e21bd6 (version 2.1.0),
+  installed together with scop, so scop can't swap it during an analysis
+  (scop replaced conda's harmony mid-run and Correct for Sample
+  Differences failed; `crates/daemon/src/quick/setup.rs`). The Quality
   check uses scop's outlier rule in each sample (2.5 median absolute
   deviations below or 5 above the median log10 counts and genes), more
   than 20% mitochondrial, and removes doublets found with scDblFinder; all
