@@ -3,6 +3,7 @@
 //! documentation, hover, find, the outline, diffs and history. A port of
 //! `app/src/editor/`.
 
+pub mod bio_text;
 pub mod checks;
 pub mod colour;
 pub mod diff;
@@ -44,6 +45,8 @@ pub struct Colouring {
 #[derive(Default)]
 struct Work {
     colourer: Option<Arc<Mutex<Colourer>>>,
+    /// Bioinformatics and workflow text, coloured by `bio_text` instead.
+    bio: Option<String>,
     /// A pass runs off the engine thread.
     busy: bool,
     /// The text to colour once the running pass ends.
@@ -58,6 +61,7 @@ impl Colouring {
             decorations: signal(Vec::new()),
             inner: Rc::new(RefCell::new(Work {
                 colourer: Colourer::new(language).map(|c| Arc::new(Mutex::new(c))),
+                bio: bio_text::colours(language).then(|| language.to_string()),
                 ..Work::default()
             })),
         };
@@ -68,6 +72,13 @@ impl Colouring {
     /// The text is now `text`: colour it again.
     pub fn edited(&self, text: &str) {
         let mut work = self.inner.borrow_mut();
+        if let Some(language) = work.bio.clone() {
+            // Bounded (the first 256 KB), so at once.
+            drop(work);
+            self.decorations
+                .set(decorations(&bio_text::pieces(text, &language)));
+            return;
+        }
         let Some(colourer) = work.colourer.clone() else {
             return;
         };
