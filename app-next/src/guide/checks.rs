@@ -20,13 +20,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
     let open = || {
-        wb.with_quick_untracked(|q| {
-            q.analysis
-                .as_ref()
-                .and_then(|a| open_step(a, q.step_open))
-        })
-        .flatten()
-        .ok_or("no guided analysis is open")
+        wb.with_quick_untracked(|q| q.analysis.as_ref().and_then(|a| open_step(a, q.step_open)))
+            .flatten()
+            .ok_or("no guided analysis is open")
     };
     match cmd {
         "tab" => wb.select_guide(),
