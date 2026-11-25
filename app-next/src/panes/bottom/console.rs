@@ -510,6 +510,12 @@ impl Console {
         })
     }
 
+    /// A live session's details, by its id.
+    pub fn session_info(&self, id: &str) -> Option<SessionInfo> {
+        self.live
+            .with_untracked(|live| live.iter().find(|s| s.id == id).cloned())
+    }
+
     pub fn language_of(&self, id: &str) -> Option<String> {
         self.live
             .with_untracked(|live| live.iter().find(|s| s.id == id).map(|s| s.language.clone()))
@@ -542,22 +548,6 @@ impl Console {
     fn scroll_to_end(&self) {
         let scroll = self.scroll;
         request_animation_frame(move |_| scroll.scroll_to_end(false));
-    }
-
-    pub(crate) fn import(&self, wb: &Workbench, session: &str, code: String) -> bool {
-        if self.active_id().as_deref() != Some(session)
-            || self
-                .active()
-                .is_some_and(|c| c.question.with_untracked(Option::is_some))
-        {
-            wb.notice.set(Some(
-                "Finish the Console’s current input before importing.".into(),
-            ));
-            return false;
-        }
-        wb.bottom.choose(wb, crate::layout::ConsoleTab::Console);
-        self.submit(wb, code);
-        true
     }
 
     /// Submits typed code or the response to a kernel's outstanding question.

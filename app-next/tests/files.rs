@@ -3,7 +3,9 @@
 //! test's own: New File and New Folder (a bad name refused in the pane),
 //! Rename and Duplicate from the right-click menu, Compress to .zip, an
 //! HTML file shown in the Viewer, and a CSV asking how to open it, answered
-//! View as text. Move to Trash is left out: it would use this Mac's Trash.
+//! View as text. With a Python kernel installed, Variables' Import reads
+//! the CSV through the one import card into a Console session. Move to
+//! Trash is left out: it would use this Mac's Trash.
 //!
 //! Skips (with a message) when sandhilld isn't built.
 
@@ -28,6 +30,13 @@ fn sandhilld() -> Option<PathBuf> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
     path.exists().then_some(path)
+}
+
+fn has_python_kernel() -> bool {
+    std::process::Command::new("jupyter")
+        .args(["kernelspec", "list"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
 }
 
 #[test]
@@ -197,6 +206,36 @@ fn files_actions_the_viewer_and_the_csv_question() {
             >= 2
     })
     .unwrap();
+
+    // Variables' Import: a way to read, the file from the Open window, then
+    // the import card, whose Import runs in the Console's session.
+    if has_python_kernel() {
+        app.press("id:tab-console").unwrap();
+        app.press("id:console-kernel").unwrap();
+        app.wait_for_within("id:kernel-python3", long).unwrap();
+        app.press("id:kernel-python3").unwrap();
+        app.press("id:tab-variables").unwrap();
+        app.wait_for_within("text:No variables yet.", Duration::from_secs(120))
+            .unwrap();
+        app.wait_for_within("id:variables-import", Duration::from_secs(120))
+            .unwrap();
+        app.on_pick_paths(vec![project.join("data/counts.csv")])
+            .unwrap();
+        app.press("id:variables-import").unwrap();
+        app.choose_menu_item("From text (pandas)… · pd.read_csv()")
+            .unwrap();
+        app.wait_for_within("id:import-card", long).unwrap();
+        app.wait_for_within("text:From text (pandas) into Python", long)
+            .unwrap();
+        app.wait_for_within("id:import-run", long).unwrap();
+        app.press("id:import-run").unwrap();
+        app.wait_for_gone("id:import-card", long).unwrap();
+        app.wait_for_within("text:counts", Duration::from_secs(120))
+            .unwrap();
+        app.wait_for_within("text:DataFrame", long).unwrap();
+    } else {
+        eprintln!("skipping the import: no Python kernel (python3) is installed");
+    }
 
     drop(app);
     let _ = serve.kill();

@@ -1,4 +1,3 @@
-mod import;
 pub(crate) mod import_code;
 
 use std::collections::{BTreeSet, HashMap};
@@ -20,7 +19,6 @@ pub struct VariablesPane {
     request: Signal<u64>,
     loading: Signal<bool>,
     error: Signal<Option<String>>,
-    import: Signal<Option<import::Draft>>,
 }
 
 impl Default for VariablesPane {
@@ -33,7 +31,6 @@ impl Default for VariablesPane {
             request: signal(Default::default()),
             loading: signal(Default::default()),
             error: signal(Default::default()),
-            import: signal(None),
         }
     }
 }
@@ -46,7 +43,6 @@ impl VariablesPane {
                 self.rows.update(HashMap::clear);
                 self.expanded.update(BTreeSet::clear);
                 self.error.set(None);
-                self.import.set(None);
                 self.loading.set(false);
                 self.request.update(|n| *n += 1);
             });
@@ -117,7 +113,6 @@ pub fn pane(wb: &Workbench) -> View {
     let session = vars.session;
     let filter = vars.filter;
     let tools = wb.clone();
-    let import = wb.clone();
     let body = wb.clone();
     let contents = scroll().flex_1().min_h(px(0.0)).child(
         view()
@@ -191,7 +186,7 @@ pub fn pane(wb: &Workbench) -> View {
                     .child(
                         icon_action("data.import", "Import a dataset")
                             .test_id("variables-import")
-                            .on_press(move || import::menu(&importer)),
+                            .on_press(move || import_menu(&importer)),
                     )
                     .child(
                         icon_action("refresh", "Refresh variables")
@@ -200,7 +195,35 @@ pub fn pane(wb: &Workbench) -> View {
                     )
             },
         ))
-        .child(import::card(&import))
+}
+
+/// Import's menu: the session's ways to read a dataset, each then asking
+/// for the file and showing the import card (`panes::import`), which the
+/// CSV question's Import… shows too.
+fn import_menu(wb: &Workbench) {
+    use crate::panes::side::variables::import_code::imports_for;
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let Some(session) = wb
+        .bottom
+        .console
+        .kernel()
+        .and_then(|(id, _)| wb.bottom.console.session_info(&id))
+    else {
+        return;
+    };
+    let language = session.language.to_ascii_lowercase();
+    let mut items = Vec::new();
+    for (i, kind) in imports_for(&language).iter().enumerate() {
+        if kind.group {
+            items.push(MenuItem::separator());
+        }
+        let (wb, session) = (wb.clone(), session.clone());
+        items.push(
+            MenuItem::new(format!("{} · {}", kind.label, kind.function))
+                .on_select(move || crate::panes::import::choose_file(&wb, session.clone(), i)),
+        );
+    }
+    drop(popup_menu(items));
 }
 
 fn status(s: impl Into<String>) -> Text {

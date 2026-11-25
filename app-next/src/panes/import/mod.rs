@@ -85,6 +85,8 @@ pub struct Imports {
     pub card: Signal<Option<Card>>,
     /// The card's variable name.
     pub name: Signal<String>,
+    /// The card's file (or 10x folder): chosen, or typed on a server.
+    pub file: Signal<String>,
     /// A CSV to open as text without asking (the question's answer).
     as_text: Rc<RefCell<Option<String>>>,
 }
@@ -95,6 +97,7 @@ impl Imports {
             question: signal(None),
             card: signal(None),
             name: signal(String::new()),
+            file: signal(String::new()),
             as_text: Rc::default(),
         }
     }
@@ -360,9 +363,9 @@ pub fn open_import(wb: &Workbench, path: String, session: Option<SessionInfo>) {
         return;
     };
     let (session, cwd) = session.map_or((None, None), |s| (Some(s.id), Some(s.cwd)));
-    batch(|| {
-        wb.imports.name.set(variable_name(&path));
-        wb.imports.card.set(Some(Card {
+    show_card(
+        wb,
+        Card {
             kind,
             language,
             session,
@@ -370,15 +373,96 @@ pub fn open_import(wb: &Workbench, path: String, session: Option<SessionInfo>) {
             file: path,
             running: false,
             error: None,
-        }));
+        },
+    );
+}
+
+/// Shows the card for a chosen file, its variable named after it.
+fn show_card(wb: &Workbench, card: Card) {
+    batch(|| {
+        wb.imports.name.set(variable_name(&card.file));
+        wb.imports.file.set(card.file.clone());
+        wb.imports.card.set(Some(card));
     });
 }
 
-/// What the card would run now, and whether the name is a bad one.
-pub fn import_code(card: &Card, typed: &str) -> (String, bool) {
+/// Whether the way to read takes this file (or, for 10x output, folder).
+fn fits(
+    kind: &crate::panes::side::variables::import_code::ImportKind,
+    file: &str,
+    local: bool,
+) -> bool {
+    importable(kind, file) || (kind.folder && (!local || std::path::Path::new(file).is_dir()))
+}
+
+/// Variables' Import: one of the session's ways to read a dataset, then
+/// the file asked for as Open Folder asks for a folder (the system's window
+/// on this Mac), then the card. On a server the card takes the file's path,
+/// typed: Sandhill's own chooser picks folders only so far.
+pub fn choose_file(wb: &Workbench, session: SessionInfo, kind: usize) {
+    let language = session.language.to_ascii_lowercase();
+    if imports_for(&language).get(kind).is_none() {
+        return;
+    }
+    let card = Card {
+        kind,
+        language,
+        session: Some(session.id.clone()),
+        cwd: Some(session.cwd.clone()),
+        file: String::new(),
+        running: false,
+        error: None,
+    };
+    choose_path(wb, card);
+}
+
+/// Asks for the card's file (again, for Choose Another…).
+fn choose_path(wb: &Workbench, card: Card) {
+    if wb.host != sandhill_link::LOCAL {
+        show_card(wb, card);
+        return;
+    }
+    let reads = &imports_for(&card.language)[card.kind];
+    let dialog = if reads.folder {
+        nsh_core::file_dialog::OpenDialog::files_and_folders()
+    } else {
+        nsh_core::file_dialog::OpenDialog::files()
+    };
+    let dialog = dialog
+        .directory(
+            card.cwd
+                .clone()
+                .or_else(|| wb.project_path())
+                .unwrap_or_default(),
+        )
+        .filter(nsh_core::file_dialog::FileFilter::new(
+            reads.label,
+            reads.exts.iter().copied(),
+        ));
+    let answer = pick_paths(dialog);
+    let wb2 = wb.clone();
+    wb.task(async move {
+        if let Ok(Some(paths)) = answer.await
+            && let Some(file) = paths.first()
+        {
+            show_card(
+                &wb2,
+                Card {
+                    file: file.to_string_lossy().into_owned(),
+                    error: None,
+                    ..card
+                },
+            );
+        }
+    });
+}
+
+/// What the card would run now for `file`, and whether the name is a bad
+/// one.
+pub fn import_code(card: &Card, file: &str, typed: &str) -> (String, bool) {
     let kind = &imports_for(&card.language)[card.kind];
     let typed = typed.trim().to_string();
-    let named = kind.named(&card.file);
+    let named = kind.named(file);
     let bad = named && !typed.is_empty() && !valid_variable(&typed, &card.language);
     let name = if typed.is_empty() {
         "data".to_string()
@@ -386,7 +470,7 @@ pub fn import_code(card: &Card, typed: &str) -> (String, bool) {
         typed
     };
     (
-        generated_import_code(&card.language, kind, &card.file, card.cwd.as_deref(), &name),
+        generated_import_code(&card.language, kind, file, card.cwd.as_deref(), &name),
         bad,
     )
 }
@@ -402,7 +486,12 @@ pub fn run_import(wb: &Workbench) {
     let (Some(daemon), Some(card)) = (wb.daemon(), wb.imports.card.get_untracked()) else {
         return;
     };
-    let (code, bad) = import_code(&card, &wb.imports.name.get_untracked());
+    let file = wb.imports.file.get_untracked();
+    let local = wb.host == sandhill_link::LOCAL;
+    if file.trim().is_empty() || !fits(&imports_for(&card.language)[card.kind], &file, local) {
+        return;
+    }
+    let (code, bad) = import_code(&card, file.trim(), &wb.imports.name.get_untracked());
     if bad || card.running {
         return;
     }
@@ -775,23 +864,86 @@ fn import_card(wb: &Workbench) -> View {
 fn card_body(wb: &Workbench, c: &Card) -> View {
     let p = palette();
     let kind = &imports_for(&c.language)[c.kind];
-    let named = kind.named(&c.file);
     let name = wb.imports.name;
-    let file_name = c
-        .file
-        .trim_end_matches('/')
-        .rsplit('/')
-        .next()
-        .unwrap_or("")
-        .to_string();
-    let mark = if !importable(kind, &c.file) {
-        folder_icon(&file_name)
-    } else {
-        file_icon(&file_name)
-    };
+    let file = wb.imports.file;
+    let local = wb.host == sandhill_link::LOCAL;
     let restricted = !wb.trusted();
     let card_now = c.clone();
-    let code = computed(move || import_code(&card_now, &name.get()));
+    let code = computed(move || import_code(&card_now, file.get().trim(), &name.get()));
+    let reads = kind;
+    let fitting = computed(move || {
+        let f = file.get();
+        !f.trim().is_empty() && fits(reads, f.trim(), local)
+    });
+    let named = kind.named(&c.file) || c.file.is_empty();
+    let again = (wb.clone(), c.clone());
+    let file_row = if local {
+        let shown = c.file.clone();
+        let file_name = shown
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let mark = if !importable(kind, &shown) {
+            folder_icon(&file_name)
+        } else {
+            file_icon(&file_name)
+        };
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(look::GAP_4))
+                    .child(picture(&mark, look::ICON))
+                    .child(
+                        text(shown)
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .font_family(look::MONO_FONT)
+                            .text_color(p.muted)
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Middle),
+                    ),
+            )
+            .child(
+                button("Choose Another…", None, Kind::Plain, Size::Row)
+                    .test_id("import-change")
+                    .on_press(move || {
+                        let (wb, card) = (again.0.clone(), again.1.clone());
+                        wb.imports.card.set(None);
+                        choose_path(&wb, card);
+                    }),
+            )
+    } else {
+        view().flex_row().items_center().gap(px(look::GAP_8)).child(
+            crate::welcome::widgets::field(file, "File or folder on the server")
+                .flex_1()
+                .test_id("import-path"),
+        )
+    };
+    let exts = kind
+        .exts
+        .iter()
+        .filter(|ext| **ext != "gz")
+        .map(|ext| format!(".{ext}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let wrong = format!(
+        "{} doesn't read this. Choose a {exts} file{}.",
+        kind.function,
+        if kind.folder {
+            ", or a folder of 10x output"
+        } else {
+            ""
+        },
+    );
     let mut body = view()
         .gap(px(look::GAP_12))
         .child(
@@ -803,22 +955,11 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
             .text_size(px(look::title()))
             .font_weight(FontWeight::SEMIBOLD),
         )
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(look::GAP_4))
-                .child(picture(&mark, look::ICON))
-                .child(
-                    text(c.file.clone())
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .font_family(look::MONO_FONT)
-                        .text_color(p.muted)
-                        .number_of_lines(1)
-                        .text_overflow(nsh_core::EllipsizeMode::Middle),
-                ),
-        );
+        .child(file_row)
+        .child(when(
+            move || !fitting.get() && !file.get().trim().is_empty(),
+            move || text(wrong.clone()).text_color(p.err),
+        ));
     if named {
         let language = c.language.clone();
         body = body
@@ -891,7 +1032,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
             .justify_end()
             .gap(px(look::GAP_8))
             .child(dynamic(move || {
-                let blocked = code.get().1 || running;
+                let blocked = code.get().1 || running || !fitting.get();
                 let copy = copy_wb.clone();
                 let mut copy_button =
                     disabled(button("Copy Code", None, Kind::Plain, Size::Row), blocked)
@@ -932,7 +1073,10 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
 ///
 /// - `csv-choose text|import`, `csv-session N` (from 1), `csv-open` (the
 ///   primary button), `csv-cancel`, `csv-state` (log the question);
-/// - `import-name NAME`, `import-run`, `import-cancel`, `import-state`.
+/// - `import-name NAME`, `import-file PATH` (a server's typed path),
+///   `import-run`, `import-cancel`, `import-state`;
+/// - `import-start N`: Variables' Import menu's way N (from 1), for the
+///   Console's session.
 pub(crate) fn checks(
     wb: &Workbench,
     command: &str,
@@ -978,14 +1122,29 @@ pub(crate) fn checks(
                 )));
             }
             "import-name" => wb.imports.name.set(arg.to_string()),
+            "import-file" => wb.imports.file.set(arg.to_string()),
+            "import-start" => {
+                let n: usize = arg.parse().unwrap_or(1);
+                let session = wb
+                    .bottom
+                    .console
+                    .kernel()
+                    .and_then(|(id, _)| wb.bottom.console.session_info(&id))
+                    .ok_or("no Console session")?;
+                choose_file(wb, session, n.saturating_sub(1));
+            }
             "import-run" => run_import(wb),
             "import-cancel" => wb.imports.card.set(None),
             "import-state" => {
                 let said = wb.imports.card.get_untracked().map(|c| {
-                    let (code, bad) = import_code(&c, &wb.imports.name.get_untracked());
+                    let (code, bad) = import_code(
+                        &c,
+                        &wb.imports.file.get_untracked(),
+                        &wb.imports.name.get_untracked(),
+                    );
                     format!(
                         "{} running={} bad={bad}{} code={}",
-                        c.file,
+                        wb.imports.file.get_untracked(),
                         c.running,
                         c.error.map(|e| format!(" error={e}")).unwrap_or_default(),
                         code.replace('\n', "⏎")
