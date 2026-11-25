@@ -472,8 +472,10 @@ fn order(front: bool) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    // Only the windows on show: nsh 0.7's root window is hidden, and
+    // ordering it front would show it.
     for window in NSApplication::sharedApplication(mtm).windows().iter() {
-        if window.isVisible() || front {
+        if window.isVisible() {
             if front {
                 window.orderFrontRegardless();
             } else {
