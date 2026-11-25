@@ -187,8 +187,10 @@ fn bind_run_key(wb: &Workbench) {
     effect(move || {
         focuses.get();
         let wb = wb.clone();
-        let mut options = KeyOptions::default();
-        options.when = nsh_core::keymap::When::Always;
+        let options = KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        };
         on_key_with("shift+enter", options, move |_| {
             if let Some(cell) = wb.focused_cell.get_untracked() {
                 wb.run_cell(cell);
