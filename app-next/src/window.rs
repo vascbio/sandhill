@@ -445,30 +445,29 @@ fn save_card(wb: &Workbench) -> AnyElement {
             };
             let kernel_ticked = signal(false);
             let stop_ticked = signal(std::collections::HashSet::<String>::new());
-            // What was ticked stops as the file closes.
+            // What was ticked stops once the file has closed, not before (a
+            // failed save keeps it open, and nothing stops). The ticks are
+            // read as the button is pressed: the card is gone by then.
             let stop = {
                 let wb = wb.clone();
                 let kernel = kernel.as_ref().map(|k| k.0.clone());
                 move || {
-                    let Some(daemon) = wb.daemon() else {
-                        return;
-                    };
-                    if kernel_ticked.get_untracked()
-                        && let Some(session) = kernel.clone()
-                    {
-                        daemon.fire(sandhill_proto::Call::Shutdown { session });
-                    }
-                    for terminal in stop_ticked.get_untracked() {
-                        // Stopped, not forgotten: it stays in the AI pane.
-                        daemon.fire(sandhill_proto::Call::StopTerminal { terminal });
-                    }
+                    let session = kernel.clone().filter(|_| kernel_ticked.get_untracked());
+                    let terminals = stop_ticked.get_untracked();
+                    let daemon = wb.daemon();
+                    wb.after_close(move || {
+                        let Some(daemon) = daemon else {
+                            return;
+                        };
+                        if let Some(session) = session {
+                            daemon.fire(sandhill_proto::Call::Shutdown { session });
+                        }
+                        for terminal in terminals {
+                            // Stopped, not forgotten: it stays in the AI pane.
+                            daemon.fire(sandhill_proto::Call::StopTerminal { terminal });
+                        }
+                    });
                 }
-            };
-            // Run once the file has closed, not before (a failed save keeps
-            // it open, and nothing stops).
-            let stop = {
-                let wb = wb.clone();
-                move || wb.after_close(stop.clone())
             };
             let (stop_save, stop_discard) = (stop.clone(), stop);
             let title = if closing {
