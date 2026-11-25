@@ -329,8 +329,16 @@ pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {
         CODE_ACTIONS
             .iter()
             .map(|&label| {
+                // Greyed out when it can't be done now, as today's app.
+                let unusable = match label {
+                    "Add Cell Below" => wb.notebook.with_untracked(Option::is_none),
+                    "Run in Console" => wb.bottom.console.kernel().is_none(),
+                    "New File" => wb.project_path().is_none(),
+                    _ => false,
+                };
                 let (wb, code, language) = (wb.clone(), code.clone(), language.clone());
                 MenuItem::new(label)
+                    .disabled(unusable)
                     .on_select(move || code_action(&wb, label, &code, language.as_deref()))
             })
             .collect(),
@@ -396,11 +404,7 @@ fn new_file(wb: &Workbench, code: &str, lang: Option<&str>) {
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
-    let ext = match lang {
-        Some("r") => "R",
-        Some("python") => "py",
-        _ => "txt",
-    };
+    let ext = extension_for(lang);
     let code = code.to_owned();
     let wb = wb.clone();
     wb.clone().task(async move {
@@ -522,6 +526,24 @@ fn table_code(name: &str, csv: &str, python: bool) -> String {
 /// Puts a reply's table into the Console's session as the first free
 /// `ai_table_N`, in a run shown as "run by Sandhill", and opens it in the
 /// Data Explorer (docs/decisions/agents.md, Juanjose, 2026-11-16).
+/// A new file's extension for a code block's language, as today's app
+/// (`app/src/agents/code_actions.rs`).
+fn extension_for(language: Option<&str>) -> &'static str {
+    match language.map(str::to_lowercase).as_deref() {
+        Some("r") => "R",
+        Some("python" | "py" | "python3") => "py",
+        Some("bash" | "sh" | "shell" | "zsh" | "console") => "sh",
+        Some("sql") => "sql",
+        Some("markdown" | "md") => "md",
+        Some("quarto" | "qmd") => "qmd",
+        Some("yaml" | "yml") => "yaml",
+        Some("json") => "json",
+        Some("nextflow" | "nf") => "nf",
+        Some("julia" | "jl") => "jl",
+        _ => "txt",
+    }
+}
+
 pub(super) fn explore_table(wb: &Workbench, csv: &str) {
     let (Some(daemon), Some((session, language))) = (wb.daemon(), wb.bottom.console.kernel())
     else {
@@ -605,7 +627,15 @@ pub fn ask_cell(wb: &Workbench, id: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::table_code;
+    use super::{extension_for, table_code};
+
+    #[test]
+    fn new_files_take_their_languages_extension() {
+        assert_eq!(extension_for(Some("r")), "R");
+        assert_eq!(extension_for(Some("bash")), "sh");
+        assert_eq!(extension_for(Some("YAML")), "yaml");
+        assert_eq!(extension_for(None), "txt");
+    }
 
     #[test]
     fn tables_go_in_with_one_assignment_and_no_extra_package() {
