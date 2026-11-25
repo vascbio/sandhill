@@ -6,6 +6,7 @@ pub mod checks;
 pub mod composer;
 mod edits;
 mod mentions;
+pub mod quick;
 mod terminal;
 mod view;
 

@@ -231,6 +231,8 @@ pub struct Quick {
     pub keeping: Option<Keeping>,
     /// The project is closing after the question was answered.
     pub closing: bool,
+    /// The session follows the Console's R (set up once per window).
+    pub watching: bool,
     /// The next table loaded was imported as a sample sheet.
     pub sheet_wanted: bool,
     /// A signed-in AI helper is ready for this session.

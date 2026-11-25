@@ -268,6 +268,22 @@ pub fn quick_sessions() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// An explored table's kept folder joins Recent's tables, newest first.
+pub fn remember_quick_session(path: &str) {
+    let mut sessions = quick_sessions();
+    sessions.retain(|p| p != path);
+    sessions.insert(0, path.to_string());
+    sessions.truncate(50);
+    write("quickSessions", json!(sessions));
+}
+
+/// Recent's Remove on an explored table.
+pub fn forget_quick_session(path: &str) {
+    let mut sessions = quick_sessions();
+    sessions.retain(|p| p != path);
+    write("quickSessions", json!(sessions));
+}
+
 /// Whether a project's settings were asked about on opening (once each).
 pub fn settings_asked(project: &str) -> bool {
     read()["settingsAsked"]

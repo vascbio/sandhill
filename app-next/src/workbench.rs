@@ -478,6 +478,8 @@ impl Workbench {
             wb.read_folder(String::new());
             wb.read_setup();
             wb.bottom.opened(&wb);
+            // An explored table or a guided analysis has a Guide.
+            wb.quick_opened();
         });
     }
 
@@ -514,6 +516,9 @@ impl Workbench {
                     });
                     wb.bottom.opened(&wb);
                     wb.agents.catalogue(&wb);
+                    if wb.has_quick() {
+                        wb.quick_start();
+                    }
                 }
                 Err(err) => wb
                     .trust_error

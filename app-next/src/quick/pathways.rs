@@ -10,7 +10,7 @@ use sandhill_proto::{
     QuickTable,
 };
 
-use super::{comparison, usable, variable_name};
+use super::{comparison, plot_label, usable, variable_name};
 
 pub const METHODS: [QuickEnrichMethod; 3] = [
     QuickEnrichMethod::ClusterProfiler,
@@ -333,6 +333,175 @@ pub fn run_label(settings: &QuickEnrichSettings) -> String {
         QuickEnrichMethod::Fgsea => "GSEA",
     };
     format!("{sets}, {method}")
+}
+
+use crate::workbench::Workbench;
+
+impl Workbench {
+    /// The choices on the card with the numbers as typed.
+    pub fn quick_typed_enrichment(&self) -> Result<QuickEnrichChoices, &'static str> {
+        let kept = self
+            .with_quick_untracked(|q| q.card.enrichment.clone())
+            .unwrap_or_default();
+        typed_choices(
+            &kept,
+            &self.quick_input(|i| i.term_padj),
+            &self.quick_input(|i| i.min_size),
+            &self.quick_input(|i| i.max_size),
+        )
+    }
+
+    /// The request for a results `table` with the choices as typed.
+    pub fn quick_enrich_request(
+        &self,
+        table: &QuickCardTable,
+        taken: &[String],
+    ) -> Result<QuickRequest, &'static str> {
+        let choices = self.quick_typed_enrichment()?;
+        self.with_quick_untracked(|quick| {
+            let loaded = quick.tables.iter().find(|t| t.name == table.name);
+            enrich_request(&quick.card, table, loaded, &choices, taken)
+        })
+        .unwrap_or(Err("R isn't ready yet."))
+    }
+
+    /// The names a new result can't take: the session's tables and the
+    /// results made before.
+    pub fn quick_enrich_taken(&self) -> Vec<String> {
+        self.with_quick_untracked(|quick| {
+            let recorded = quick
+                .analysis
+                .iter()
+                .flat_map(|a| a.steps.iter().flat_map(|s| enrich_runs(&s.requests)));
+            let objects = enrich_runs(&quick.enriched)
+                .chain(recorded)
+                .map(|(_, settings)| settings.object.clone());
+            quick
+                .card
+                .tables
+                .iter()
+                .map(|t| t.name.clone())
+                .chain(quick.outputs.iter().map(|(name, _)| name.clone()))
+                .chain(objects)
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Changes the choices on the card, and keeps them.
+    pub fn quick_set_enrichment(&self, change: impl FnOnce(&mut QuickEnrichChoices)) {
+        if !self.has_quick() {
+            return;
+        }
+        self.update_quick(|quick| change(&mut quick.card.enrichment));
+        self.quick_save_card();
+    }
+
+    /// The numbers as typed are kept on the card when they read as numbers.
+    pub fn quick_keep_typed_enrichment(&self) {
+        if let Ok(choices) = self.quick_typed_enrichment()
+            && self
+                .with_quick_untracked(|q| q.card.enrichment != choices)
+                .unwrap_or(false)
+        {
+            self.quick_set_enrichment(|kept| *kept = choices);
+        }
+    }
+
+    /// Fills the number fields with the card's choices.
+    pub fn quick_show_enrichment_numbers(&self) {
+        let Some(Some((inputs, kept))) =
+            self.with_quick_untracked(|q| q.inputs.map(|i| (i, q.card.enrichment.clone())))
+        else {
+            return;
+        };
+        inputs.term_padj.set(kept.term_padj.to_string());
+        inputs.min_size.set(kept.min_size.to_string());
+        inputs.max_size.set(kept.max_size.to_string());
+    }
+
+    /// My own GMT file…: the gene sets of a file the user chooses; the
+    /// daemon copies one from outside the folder into `data/` when it runs.
+    pub fn quick_choose_gmt(&self) {
+        self.quick_set_enrichment(|choices| choices.sets = QuickGeneSets::Gmt);
+        let wb = self.clone();
+        self.task(async move {
+            let dialog = nsh_core::file_dialog::OpenDialog::files().button_label("Choose");
+            let Ok(Some(paths)) = nsh_core::prelude::pick_paths(dialog).await else {
+                return;
+            };
+            let Some(path) = paths.into_iter().next() else {
+                return;
+            };
+            let gmt = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("gmt"));
+            if !gmt {
+                return wb.quick_fail("Choose a GMT file of gene symbols: its name ends in .gmt.");
+            }
+            let gmt = path.to_string_lossy().into_owned();
+            wb.update_quick(|quick| quick.error = None);
+            wb.quick_set_enrichment(|choices| choices.gmt = Some(gmt));
+        });
+    }
+
+    /// After a run, the GMT file is the folder's copy, which later runs and
+    /// the record use.
+    pub fn quick_keep_gmt(&self, result: &QuickResult) {
+        if let Some(gmt) = result.facts["gmt"].as_str() {
+            let gmt = gmt.to_string();
+            self.update_quick(|quick| quick.card.enrichment.gmt = Some(gmt));
+        }
+    }
+
+    /// Explore's Find Enriched Pathways, from the results table shown; the
+    /// card stays on it, with the result's plots.
+    pub fn quick_enrich(&self) {
+        let Some(table) = self.quick_table() else {
+            return;
+        };
+        let request = match self.quick_enrich_request(&table, &self.quick_enrich_taken()) {
+            Ok(request) => request,
+            Err(message) => return self.quick_fail(message),
+        };
+        self.quick_run(
+            "Finding enriched pathways…",
+            vec![request],
+            |wb, requests, mut results| {
+                let result = results.pop().unwrap_or_default();
+                wb.quick_keep_gmt(&result);
+                let has_terms = found_any(&result);
+                let made = wb.quick_add_tables(result.tables);
+                let settings = enrich_runs(&requests).next().map(|(_, s)| s.clone());
+                let sentence = result.sentence;
+                wb.update_quick(|quick| {
+                    quick.sentence = sentence;
+                    quick.enriched.extend(requests);
+                });
+                if let Some(first) = made.first() {
+                    wb.quick_view_output(first.clone());
+                }
+                if let Some(settings) = settings.filter(|_| has_terms) {
+                    let plot = result_plots(settings.choices.method)[0];
+                    wb.quick_draw_enrichment(plot, &settings);
+                }
+            },
+        );
+    }
+
+    /// Draws one plot of a result, keeping what was said before (these
+    /// plots say nothing of their own).
+    pub fn quick_draw_enrichment(&self, plot: QuickPlot, settings: &QuickEnrichSettings) {
+        let said = self.with_quick_untracked(|q| q.sentence.clone()).flatten();
+        self.quick_run(
+            &format!("Making the {}…", plot_label(plot).to_lowercase()),
+            vec![plot_request(plot, settings)],
+            move |wb, _, results| {
+                let sentence = results.last().and_then(|r| r.sentence.clone()).or(said);
+                wb.update_quick(|quick| quick.sentence = sentence);
+            },
+        );
+    }
 }
 
 #[cfg(test)]

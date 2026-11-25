@@ -298,6 +298,11 @@ impl Console {
         })
     }
 
+    /// The Console's session and its language, untracked: for actions.
+    pub fn current_session_untracked(&self) -> Option<(String, String)> {
+        untracked(|| self.current_session())
+    }
+
     pub fn follow_document(&self, wb: &Workbench, session: String) {
         if self.current.get_untracked().as_ref() != Some(&session) {
             self.select(wb, session);
@@ -341,6 +346,46 @@ impl Console {
                 Err(err) => console
                     .error
                     .set(Some(format!("Could not list the kernels: {err:#}"))),
+            }
+        });
+    }
+
+    /// Why the Console's last kernel didn't start, or the sessions
+    /// couldn't be listed (tracked): an explored table's "R didn't start".
+    pub fn start_error(&self) -> Option<String> {
+        self.error.get()
+    }
+
+    /// The project's running session of `kernel` in the Console, else a
+    /// new one (today's `choose_console_kernel`): an explored table's R.
+    pub fn use_kernel(&self, wb: &Workbench, kernel: String) {
+        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+            return;
+        };
+        let (wb, console, epoch) = (wb.clone(), self.clone(), wb.bottom.epoch());
+        let listed = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
+        in_window(wb.bottom.owner, async move {
+            let result = listed.await;
+            if wb.bottom.epoch() != epoch {
+                return;
+            }
+            let running: Vec<SessionInfo> = result
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|s| {
+                    s.status == SessionStatus::Running && s.project.as_ref() == Some(&project)
+                })
+                .collect();
+            let found = running
+                .iter()
+                .filter(|s| s.kernel == kernel)
+                .max_by_key(|s| s.created_ms)
+                .map(|s| s.id.clone());
+            console.live.set(running);
+            console.refreshed.set(true);
+            match found {
+                Some(id) => console.select(&wb, id),
+                None => console.start(&wb, kernel),
             }
         });
     }

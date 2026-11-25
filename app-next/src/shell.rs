@@ -180,6 +180,13 @@ impl Shell {
             wb.close_file();
             return false;
         }
+        // An explored table with something made asks whether to keep it.
+        if let Some(wb) = self.workbench(id)
+            && wb.quick_close_requested()
+        {
+            self.show(id);
+            return false;
+        }
         if let Some(wb) = self.workbench(id) {
             wb.side.data.close_all();
         }
