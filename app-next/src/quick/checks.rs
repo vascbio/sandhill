@@ -13,15 +13,25 @@
 //! - `quick archive`: the archive checklist with made-up members;
 //! - `quick suggest`: an AI suggestion on the card;
 //! - `quick de [off]`: Find Changed Genes' Set Up a Comparison…;
-//! - `quick state`: what the session says now.
+//! - `quick state`: what the session says now; `quick tables`: its
+//!   tables, factors, comparison and outputs.
+//!
+//! On a real session (Explore a Table opened on a real table), each doing
+//! what its button does: `quick make PLOT` (`volcano`, `pca`…), `quick
+//! group FACTOR SAMPLE LEVEL|-`, `quick comparison HIGHER LOWER`, `quick
+//! organism human|mouse`, `quick de-method deseq2|edger|limma`, `quick
+//! de-first FACTOR`, `quick analyze` (Find Changed Genes), `quick
+//! enrich-method M`, `quick enrich-sets S`, `quick enrich` (Find Enriched
+//! Pathways) and `quick keep-now` (the Keep card's Keep).
 
 use sandhill_proto::{
     GeneIds, Known, QuickArchiveMember, QuickCard, QuickColumn, QuickColumnKind, QuickComparison,
-    QuickFactor, QuickFrom, QuickRecognition, QuickTable, QuickTableKind, QuickValues,
+    QuickDeMethod, QuickEnrichMethod, QuickFactor, QuickFrom, QuickGeneSets, QuickPlot,
+    QuickRecognition, QuickTable, QuickTableKind, QuickValues,
 };
 
 use super::archive::{Archive, ArchivePicker};
-use super::{GuideRecord, Item, KeepReason, Quick, merge};
+use super::{Edit, GuideRecord, Item, KeepReason, Quick, merge};
 use crate::workbench::Workbench;
 
 fn column(name: &str, kind: QuickColumnKind, examples: &[&str]) -> QuickColumn {
@@ -263,17 +273,121 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         "state" => wb
             .with_quick_untracked(|q| {
                 format!(
-                    " shown={:?} open={:?} busy={:?} error={:?} keeping={} archive={} tables={}",
+                    " shown={:?} open={:?} busy={:?} error={:?} keeping={} archive={} tables={} loaded={:?} made={} sentence={:?}",
                     q.shown,
                     q.open,
                     q.busy,
                     q.error,
                     q.keeping.is_some(),
                     q.archive_picker.is_some(),
-                    q.card.tables.len()
+                    q.card.tables.len(),
+                    q.loaded_in,
+                    q.made,
+                    q.sentence
                 )
             })
             .ok_or_else(|| "no session".to_string()),
+        // The real session's buttons, by the method each calls.
+        "tables" => wb
+            .with_quick_untracked(|q| {
+                let tables: Vec<String> = q
+                    .card
+                    .tables
+                    .iter()
+                    .map(|t| {
+                        format!(
+                            "{} ({:?}, gene {:?}, ids {:?}, {} samples)",
+                            t.name,
+                            t.kind.value,
+                            t.gene.as_ref().map(|g| g.value.clone()),
+                            t.gene_ids.as_ref().map(|g| g.value),
+                            t.samples.as_ref().map_or(0, |s| s.value.len())
+                        )
+                    })
+                    .collect();
+                let factors: Vec<String> = super::factors(&q.card)
+                    .iter()
+                    .map(|f| format!("{}: {:?}", f.name, f.levels))
+                    .collect();
+                format!(
+                    " {} | factors [{}] | comparison {:?} | organism {:?} | outputs {:?}",
+                    tables.join(" | "),
+                    factors.join("; "),
+                    q.card.comparison.as_ref().map(|c| &c.value),
+                    q.card.organism.as_ref().map(|o| &o.value),
+                    q.outputs
+                )
+            })
+            .ok_or_else(|| "no session".to_string()),
+        "make" => {
+            let plot: QuickPlot = serde_json::from_value(serde_json::Value::String(rest.into()))
+                .map_err(|_| format!("no plot {rest:?}"))?;
+            wb.quick_make(plot);
+            Ok(String::new())
+        }
+        "group" => {
+            // `group FACTOR SAMPLE LEVEL|-`
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            let [factor, sample, level] = parts[..] else {
+                return Err("expected FACTOR SAMPLE LEVEL".into());
+            };
+            let level = (level != "-").then(|| level.to_string());
+            wb.quick_edit(Edit::Group(factor.into(), sample.into(), level));
+            Ok(String::new())
+        }
+        "comparison" => {
+            let (higher, lower) = rest.split_once(' ').ok_or("expected HIGHER LOWER")?;
+            wb.quick_edit(Edit::Comparison(higher.into(), lower.trim().into()));
+            Ok(String::new())
+        }
+        "organism" => {
+            wb.quick_edit(Edit::Organism((!rest.is_empty()).then(|| rest.to_string())));
+            Ok(String::new())
+        }
+        "de-method" => {
+            let method = match rest {
+                "deseq2" => QuickDeMethod::Deseq2,
+                "edger" => QuickDeMethod::Edger,
+                "limma" => QuickDeMethod::Limma,
+                other => return Err(format!("no method {other:?}")),
+            };
+            wb.update_quick(|q| q.de.method = method);
+            Ok(String::new())
+        }
+        "de-first" => {
+            let name = rest.to_string();
+            wb.update_quick(|q| {
+                q.de.first = Some(name);
+                q.de.reset_pairs();
+                q.de.effect = None;
+            });
+            Ok(String::new())
+        }
+        "analyze" => {
+            wb.quick_analyze();
+            Ok(String::new())
+        }
+        "enrich-method" | "enrich-sets" => {
+            let value = serde_json::Value::String(rest.into());
+            if cmd == "enrich-method" {
+                let method: QuickEnrichMethod =
+                    serde_json::from_value(value).map_err(|_| format!("no method {rest:?}"))?;
+                wb.quick_set_enrichment(|c| c.method = method);
+            } else {
+                let sets: QuickGeneSets =
+                    serde_json::from_value(value).map_err(|_| format!("no gene sets {rest:?}"))?;
+                wb.quick_set_enrichment(|c| c.sets = sets);
+            }
+            Ok(String::new())
+        }
+        "enrich" => {
+            wb.quick_enrich();
+            Ok(String::new())
+        }
+        "keep-now" => {
+            wb.quick_keep();
+            Ok(String::new())
+        }
         other => Err(format!("no quick command {other}")),
     }
 }

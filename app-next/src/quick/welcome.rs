@@ -185,7 +185,9 @@ fn futures_start(daemon: &crate::daemon::Daemon, tables: Vec<String>) -> Started
     Box::pin(async move { started.await.map(|folder| (folder, None)) })
 }
 
-fn choose_tables(w: &Welcome) {
+/// Explore a Table's Choose Tables… (also the check aid's
+/// `welcome explore-choose`, after a `pick`).
+pub fn choose_tables(w: &Welcome) {
     let e = w.explore;
     let w = w.clone();
     e.task(async move {

@@ -45,6 +45,7 @@
 //!   at the review, but only in a test home (`checks::may_install`).
 //!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
+//! - `explore-choose`: Explore a Table's Choose Tables… (after `pick`);
 //! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`);
 //! - `geo-…`: its GEO stages (`start_analysis::geo::checks`);
 //! - `close`: closes the dialog or menu over Welcome;
@@ -186,6 +187,10 @@ pub async fn run(line: &str) -> Result<String, String> {
         "resources-select" => w.resources.toggle_category(arg),
         "resources-ask" => w.resources.ask(&w, arg)?,
         "resources-cancel" => w.resources.cancel_question(),
+        "explore-choose" => {
+            w.show_page(Page::from_name("explore").ok_or("no Explore a Table page")?);
+            crate::quick::welcome::choose_tables(&w);
+        }
         "ready-state" => return Ok(super::ready::state_line(&w)),
         cmd if cmd.starts_with("ready-") => super::ready::command(&w, cmd, arg)?,
         "close" => {
