@@ -52,7 +52,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    std::fs::write(project.join("run.sh"), "printf 'from a saved script\n'").unwrap();
+    std::fs::write(
+        project.join("run.sh"),
+        "printf 'from a saved script\n' > job-result.txt",
+    )
+    .unwrap();
     std::fs::write(
         project.join("first.ipynb"),
         serde_json::json!({
@@ -359,7 +363,13 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
     app.type_text("id:console-answer", "forty-two").unwrap();
     app.press_key("enter").unwrap();
-    app.wait_for_within("text:answer: forty-two", long).unwrap();
+    app.wait_until("the Console returned the kernel's answer", long, |screen| {
+        screen
+            .texts()
+            .into_iter()
+            .any(|text| text.contains("answer: forty-two"))
+    })
+    .unwrap();
 
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();
@@ -385,11 +395,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("text:run.sh").unwrap();
     app.wait_for_within("id:run-as-job", long).unwrap();
     app.press("id:run-as-job").unwrap();
-    app.wait_until("the saved script ran as a job", long, |screen| {
-        screen
-            .texts()
-            .into_iter()
-            .any(|text| text.ends_with("/run.sh"))
+    app.wait_until("the saved script ran as a job", long, |_| {
+        std::fs::read_to_string(project.join("job-result.txt"))
+            .is_ok_and(|text| text.trim() == "from a saved script")
     })
     .unwrap();
 
