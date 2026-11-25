@@ -288,12 +288,12 @@ fn ask_row(
         .child(
             button(labels.0, None, Kind::Plain, Size::Row)
                 .test_id(ids.0)
-                .on_press(move || no()),
+                .on_press(no),
         )
         .child(
             button(labels.1, None, Kind::Danger, Size::Row)
                 .test_id(ids.1)
-                .on_press(move || yes()),
+                .on_press(yes),
         )
 }
 
