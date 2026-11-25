@@ -509,8 +509,12 @@ pub fn find_bar(find: &Find) -> AnyElement {
                     .element_ref(&f.query_input)
                     .test_id("find-query")
                     .on_change(move |q: &str| {
-                        on_change.query.set(q.to_string());
-                        on_change.requery();
+                        // Only a new query starts over (a field reports
+                        // its text again as it loses the keyboard).
+                        if on_change.query.with_untracked(|old| old != q) {
+                            on_change.query.set(q.to_string());
+                            on_change.requery();
+                        }
                     })
                     .on_key_down(move |k: &nsh_core::KeyEvent| match k.key.as_ref() {
                         "Enter" => on_key.step(!k.modifiers.shift),
