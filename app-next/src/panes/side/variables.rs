@@ -1,0 +1,298 @@
+use std::collections::{BTreeSet, HashMap};
+
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, Variable, Variables};
+
+use super::{field, icon_action, note, tool_row};
+use crate::{layout::TopTab, look, workbench::Workbench};
+
+type Path = Vec<String>;
+
+#[derive(Clone)]
+pub struct VariablesPane {
+    session: Signal<Option<String>>,
+    filter: Signal<String>,
+    rows: Signal<HashMap<Path, Variables>>,
+    expanded: Signal<BTreeSet<Path>>,
+    request: Signal<u64>,
+    loading: Signal<bool>,
+    error: Signal<Option<String>>,
+}
+
+impl Default for VariablesPane {
+    fn default() -> Self {
+        Self {
+            session: signal(Default::default()),
+            filter: signal(Default::default()),
+            rows: signal(Default::default()),
+            expanded: signal(Default::default()),
+            request: signal(Default::default()),
+            loading: signal(Default::default()),
+            error: signal(Default::default()),
+        }
+    }
+}
+
+impl VariablesPane {
+    pub fn follow(&self, session: Option<&String>) {
+        if self.session.get_untracked().as_ref() != session {
+            batch(|| {
+                self.session.set(session.cloned());
+                self.rows.update(HashMap::clear);
+                self.expanded.update(BTreeSet::clear);
+                self.error.set(None);
+                self.loading.set(false);
+                self.request.update(|n| *n += 1);
+            });
+        }
+    }
+
+    pub fn finished(&self, wb: &Workbench, session: &str) {
+        if self
+            .session
+            .with_untracked(|s| s.as_deref() == Some(session))
+            && wb.layout.top_tab.get_untracked() == TopTab::Variables
+        {
+            self.refresh(wb);
+        }
+    }
+
+    pub fn refresh(&self, wb: &Workbench) {
+        self.request.update(|n| *n += 1);
+        self.load(wb, Vec::new());
+        for path in self.expanded.get_untracked() {
+            self.load(wb, path);
+        }
+    }
+
+    fn load(&self, wb: &Workbench, path: Path) {
+        let (Some(daemon), Some(session)) = (wb.daemon(), self.session.get_untracked()) else {
+            return;
+        };
+        if path.is_empty() {
+            self.loading.set(true);
+            self.error.set(None);
+        }
+        let request = self.request.get_untracked();
+        let reply = daemon.call::<Variables>(Call::ListVariables {
+            session,
+            path: path.clone(),
+        });
+        let state = self.clone();
+        let notice = wb.notice;
+        wb.task(async move {
+            let result = reply.await;
+            if request != state.request.get_untracked() {
+                return;
+            }
+            if path.is_empty() {
+                state.loading.set(false);
+            }
+            match result {
+                Ok(rows) => state.rows.update(|all| {
+                    all.insert(path, rows);
+                }),
+                Err(error) if format!("{error:#}").contains("busy") => {}
+                Err(error) if path.is_empty() => state.error.set(Some(format!("{error:#}"))),
+                Err(error) => {
+                    state.expanded.update(|all| {
+                        all.remove(&path);
+                    });
+                    notice.set(Some(format!("Could not list its parts: {error:#}")));
+                }
+            }
+        });
+    }
+}
+
+pub fn pane(wb: &Workbench) -> View {
+    let p = look::palette();
+    let vars = wb.side.variables.clone();
+    let session = vars.session;
+    let filter = vars.filter;
+    let tools = wb.clone();
+    let body = wb.clone();
+    let contents = scroll().flex_1().min_h(px(0.0)).child(
+        view()
+            .pt(px(look::strip() + look::GAP_4))
+            .style_when(
+                move || session.with(Option::is_some),
+                |style| style.pt(px(look::strip() + look::control_card() + 3.0 * look::GAP_4)),
+            )
+            .child(dynamic(move || {
+                let vars = &body.side.variables;
+                let mut list = view().pb(px(look::PANE_PAD_Y));
+                let Some(id) = session.get() else {
+                    return list.child(status("No kernel running."));
+                };
+                let filter = filter.get().trim().to_lowercase();
+                let rows = vars.rows.get();
+                let expanded = vars.expanded.get();
+                if let Some(error) = vars.error.get() {
+                    list = list.child(note(error, p.err).mx(px(look::PANE_PAD_X)));
+                }
+                let Some(root) = rows.get(&Vec::new()) else {
+                    return if vars.loading.get() {
+                        list.child(status("Reading variables…"))
+                    } else {
+                        list
+                    };
+                };
+                let displayed = flatten(root, &rows, &expanded, &filter);
+                if displayed.is_empty() {
+                    return list.child(status(if filter.is_empty() {
+                        "No variables yet.".into()
+                    } else {
+                        format!("No variables match “{filter}”.")
+                    }));
+                }
+                for (path, variable) in displayed {
+                    list = list.child(row(&body, &id, path, variable, &expanded));
+                }
+                if root.more > 0 {
+                    list = list.child(status(format!("{} more variables", root.more)));
+                }
+                list
+            })),
+    );
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .relative()
+        .test_id("variables-pane")
+        .child(contents)
+        .child(when(
+            move || session.with(Option::is_some),
+            move || {
+                let wb = tools.clone();
+                tool_row()
+                    .absolute()
+                    .top(px(look::strip()))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .bg(look::bar_bg(false))
+                    .child(
+                        field()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .test_id("variables-search")
+                            .placeholder("Filter variables")
+                            .value(move || filter.get())
+                            .on_change(move |s: &str| filter.set(s.to_string())),
+                    )
+                    .child(
+                        icon_action("refresh", "Refresh variables")
+                            .test_id("variables-refresh")
+                            .on_press(move || wb.side.variables.refresh(&wb)),
+                    )
+            },
+        ))
+}
+
+fn status(s: impl Into<String>) -> Text {
+    note(s, look::palette().muted).mx(px(look::PANE_PAD_X))
+}
+
+fn flatten<'a>(
+    group: &'a Variables,
+    rows: &'a HashMap<Path, Variables>,
+    expanded: &BTreeSet<Path>,
+    filter: &str,
+) -> Vec<(Path, &'a Variable)> {
+    let mut result = Vec::new();
+    for v in &group.variables {
+        if group.path.is_empty() && !v.name.to_lowercase().contains(filter) {
+            continue;
+        }
+        let mut path = group.path.clone();
+        path.push(v.name.clone());
+        let children = expanded.contains(&path).then(|| rows.get(&path)).flatten();
+        result.push((path, v));
+        if v.children
+            && let Some(children) = children
+        {
+            result.extend(flatten(children, rows, expanded, filter));
+        }
+    }
+    result
+}
+
+fn row(
+    wb: &Workbench,
+    session: &str,
+    path: Path,
+    variable: &Variable,
+    expanded: &BTreeSet<Path>,
+) -> View {
+    let p = look::palette();
+    let open = expanded.contains(&path);
+    let wb_toggle = wb.clone();
+    let toggle_path = path.clone();
+    let mut row = view()
+        .flex_row()
+        .items_center()
+        .h(px(look::dense_row()))
+        .mx(px(look::GAP_4))
+        .pl(px(look::GAP_8 + (path.len() - 1) as f32 * look::ICON))
+        .pr(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .test_id(&format!("var-{}", path.join(".")));
+    row = if variable.children {
+        row.child(
+            icon_action(
+                if open {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                },
+                if open { "Fold" } else { "Show parts" },
+            )
+            .on_press(move || {
+                let vars = &wb_toggle.side.variables;
+                if open {
+                    vars.expanded.update(|all| {
+                        all.remove(&toggle_path);
+                    });
+                } else {
+                    vars.expanded.update(|all| {
+                        all.insert(toggle_path.clone());
+                    });
+                    vars.load(&wb_toggle, toggle_path.clone());
+                }
+            }),
+        )
+    } else {
+        row.child(view().w(px(look::ICON_SMALL)).flex_none())
+    };
+    row = row
+        .child(
+            note(variable.name.clone(), p.text)
+                .font_weight(FontWeight::MEDIUM)
+                .number_of_lines(1),
+        )
+        .child(note(variable.class.clone(), p.faint).number_of_lines(1))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .child(note(variable.summary.clone(), p.muted).number_of_lines(1)),
+        );
+    if variable.table {
+        let wb = wb.clone();
+        let session = session.to_string();
+        let name = path.join(".");
+        row = row.child(
+            icon_action("table", "Open in Data Explorer")
+                .test_id(&format!("view-{name}"))
+                .on_press(move || wb.side.data.open(&wb, session.clone(), path.clone())),
+        );
+    }
+    if let Some(code) = variable.accessor.clone().filter(|s| !s.is_empty()) {
+        row = row.child(
+            icon_action("edit.copy", "Copy as code").on_press(move || set_clipboard(code.clone())),
+        );
+    }
+    row
+}

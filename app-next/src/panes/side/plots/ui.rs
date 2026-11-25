@@ -1,0 +1,760 @@
+use base64::Engine as _;
+use nsh_core::{
+    element::desktop::{MenuItem, popup_menu},
+    prelude::*,
+};
+
+use super::{
+    Item, Plots, original,
+    save::{Options, Save, Unit},
+};
+use crate::{
+    look, notebook,
+    panes::side::{action, field, icon_action, note, tool_row},
+    settings,
+    workbench::{Picture, Workbench},
+};
+
+pub fn tools(wb: &Workbench) -> View {
+    let plots = &wb.side.plots;
+    let selected = plots.selected;
+    let items = plots.items;
+    let clear = plots.confirm_clear;
+    let back = wb.clone();
+    let next = wb.clone();
+    let zoom = wb.clone();
+    let save = wb.clone();
+    let copy = wb.clone();
+    let confirm = wb.clone();
+    let at = computed(move || {
+        let key = selected.get();
+        items.with(|items| {
+            let idx = key
+                .and_then(|key| items.iter().position(|i| i.key() == key))
+                .or_else(|| items.len().checked_sub(1));
+            (idx, items.len())
+        })
+    });
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .child(
+            icon_action("previous", "Previous plot")
+                .test_id("plot-back")
+                .style_when(move || at.get().0.unwrap_or(0) == 0, |s| s.opacity(0.35))
+                .on_press(move || back.side.plots.step(-1, false, &back)),
+        )
+        .child(
+            icon_action("next", "Next plot")
+                .test_id("plot-next")
+                .style_when(
+                    move || at.get().0.is_none_or(|i| i + 1 >= at.get().1),
+                    |s| s.opacity(0.35),
+                )
+                .on_press(move || next.side.plots.step(1, false, &next)),
+        )
+        .child(
+            icon_action("zoom", "Zoom plot")
+                .test_id("plot-zoom")
+                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .on_press(move || {
+                    if let Some(item) = zoom.side.plots.current(false) {
+                        zoom.side.plots.open(&zoom, &item);
+                    }
+                }),
+        )
+        .child(
+            icon_action("edit.copy", "Copy plot")
+                .test_id("plot-copy")
+                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .on_press(move || {
+                    if let Some(item) = copy.side.plots.current(false) {
+                        copy_plot(&copy, item);
+                    }
+                }),
+        )
+        .child(
+            icon_action("doc.save", "Save plot")
+                .test_id("plot-save")
+                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .on_press(move || {
+                    if let Some(item) = save.side.plots.current(false) {
+                        save.side.plots.open(&save, &item);
+                    }
+                }),
+        )
+        .child(
+            icon_action("delete", "Clear plots")
+                .test_id("plot-clear")
+                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .on_press(move || {
+                    if confirm.side.plots.current(false).is_some() {
+                        clear.set(true);
+                    }
+                }),
+        )
+}
+
+pub fn pane(wb: &Workbench) -> View {
+    let p = look::palette();
+    let state = wb.side.plots.clone();
+    let history = state.items;
+    let selected = state.selected;
+    let current = state.clone();
+    let confirm = state.confirm_clear;
+    let pictures = wb.pictures;
+    let open = wb.clone();
+    let clear = state.clone();
+    view().flex_1().min_h(px(0.0)).test_id("plots-pane")
+        .child(dynamic(move || {
+            let Some(item) = current.current(true) else {
+                return note("Plots that R and Python draw show here when sent from the Console, or drawn in a script or by an agent.", p.muted)
+                    .mx(px(look::PANE_PAD_X)).my(px(look::PANE_PAD_Y)).into_element();
+            };
+            let zoom = open.clone();
+            let source = item.origin();
+            let ts = item.plot.ts_ms;
+            let key = notebook::image_key(&item.image);
+            view().flex_1().min_h(px(0.0))
+                .child(view().flex_1().min_h(px(0.0)).m(px(look::GAP_8)).overflow_hidden()
+                    .test_id("plot-stage")
+                    .on_press(move |event: &PressEvent| { if event.clicks == 2 { zoom.side.plots.open(&zoom, &item); } })
+                    .child(dynamic(move || image_of(pictures.with(|all| all.get(&key).cloned()), None))))
+                .child(tool_row().child(note(source, p.muted)).child(view().flex_1()).child(note(age(ts), p.faint)))
+                .into_element()
+        }))
+        .child(when(move || history.with(|items| items.len() > 1), move || {
+            scroll().horizontal().h(px(62.0)).flex_none().test_id("plot-history").child(
+                view().flex_row().gap(px(look::GAP_8)).px(px(look::PANE_PAD_X)).py(px(look::GAP_6))
+                    .child(each(move || history.get(), Item::key, move |item, i| {
+                        let item = item.get_untracked();
+                        let key = item.key();
+                        let pic = notebook::image_key(&item.image);
+                        let chosen = key.clone();
+                        view().w(px(64.0)).h(px(48.0)).flex_none().p(px(look::GAP_2))
+                            .rounded(px(look::CONTROL_RADIUS)).border_1()
+                            .border_color(move || {
+                                let picked = selected.get().or_else(|| history.with(|all| all.last().map(Item::key)));
+                                if picked.as_ref() == Some(&key) { p.accent } else { p.line }
+                            })
+                            .bg(p.bg).cursor_pointer()
+                            .test_id(&format!("plot-thumb-{}", i.get_untracked()))
+                            .child(dynamic(move || image_of(pictures.with(|all| all.get(&pic).cloned()), None)))
+                            .on_press(move || selected.set(Some(chosen.clone())))
+                    }))
+            )
+        }))
+        .child(when(move || confirm.get(), move || {
+            let clear = clear.clone();
+            tool_row().bg(p.panel)
+                .child(note("Clear plot history?", p.text).flex_1())
+                .child(action("Cancel").on_press(move || confirm.set(false)))
+                .child(action("Clear").text_color(p.err).on_press(move || {
+                    clear.cleared.set(Some(crate::workbench::now_ms()));
+                    clear.items.update(Vec::clear);
+                    clear.selected.set(None);
+                    confirm.set(false);
+                }))
+        }))
+}
+
+fn image_of(picture: Option<Picture>, alternate: Option<String>) -> AnyElement {
+    let p = look::palette();
+    if let Some(url) = alternate {
+        return image(url)
+            .size_full()
+            .object_fit(ResizeMode::Contain)
+            .into_element();
+    }
+    match picture {
+        Some(Picture::Ready(url, _)) => image(url)
+            .size_full()
+            .object_fit(ResizeMode::Contain)
+            .into_element(),
+        Some(Picture::Failed(err)) => {
+            note(format!("Could not show the plot: {err}"), p.err).into_element()
+        }
+        _ => note("Loading the plot…", p.muted).into_element(),
+    }
+}
+
+fn age(ts: i64) -> String {
+    let seconds = crate::workbench::now_ms().saturating_sub(ts).max(0) / 1000;
+    match seconds {
+        0..=59 => "Just now".into(),
+        60..=3599 => format!("{} min ago", seconds / 60),
+        3600..=86399 => format!("{} hr ago", seconds / 3600),
+        _ => format!("{} days ago", seconds / 86400),
+    }
+}
+
+fn copy_plot(wb: &Workbench, item: Item) {
+    let Some(d) = wb.daemon() else {
+        return;
+    };
+    let notice = wb.notice;
+    wb.task(async move {
+        let result = async {
+            let data = original(&d, &item).await?;
+            if item.mime == "image/svg+xml" {
+                let png = crate::media::rasterize_svg_bytes(data.as_bytes())?;
+                Ok(crate::workbench::data_url(
+                    "image/png",
+                    &base64::engine::general_purpose::STANDARD.encode(png),
+                ))
+            } else {
+                Ok::<_, anyhow::Error>(crate::workbench::data_url(&item.mime, &data))
+            }
+        }
+        .await;
+        match result {
+            Ok(url) => set_clipboard_image(url),
+            Err(e) => notice.set(Some(format!("Could not copy the plot: {e:#}"))),
+        }
+    });
+}
+
+pub fn zoom(wb: &Workbench) -> impl IntoElement {
+    let plots = wb.side.plots.clone();
+    let open = plots.zoomed;
+    let wb = wb.clone();
+    when(
+        move || open.with(Option::is_some),
+        move || zoom_card(&wb, &plots),
+    )
+}
+
+fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
+    let p = look::palette();
+    let s = &plots.zoom_save;
+    let bounds = s.position;
+    let drag = s.drag_origin;
+    let layout = wb.layout;
+    let settings = s.settings;
+    let item = s.item;
+    let for_preview = (wb.clone(), s.clone());
+    let close = (plots.zoomed, s.clone());
+    let back = wb.clone();
+    let next = wb.clone();
+    let pictures = wb.pictures;
+    let preview = s.preview;
+    let status = s.note;
+    let can = s.can;
+    let narrow = computed(move || bounds.get().2 < 720.0);
+    let strip = tool_row()
+        .bg(look::bar_bg(true))
+        .on_pan_start(move |_: &PanEvent| drag.set(bounds.get_untracked()))
+        .on_pan_end(move |e: &PanEvent| {
+            if !e.cancelled {
+                let (x, y, w, h) = drag.get_untracked();
+                let (width, height) = layout.window.get_untracked();
+                bounds.set((
+                    (x + e.translation.x.0).clamp(0.0, (width - w).max(0.0)),
+                    (y + e.translation.y.0).clamp(0.0, (height - h).max(0.0)),
+                    w,
+                    h,
+                ));
+            }
+        })
+        .child(
+            icon_action("previous", "Previous plot")
+                .on_press(move || back.side.plots.step(-1, true, &back)),
+        )
+        .child(
+            icon_action("next", "Next plot").on_press(move || next.side.plots.step(1, true, &next)),
+        )
+        .child(
+            text(move || {
+                item.with(|i| {
+                    i.as_ref()
+                        .map_or("Plot".into(), |i| format!("Plot · {}", i.origin()))
+                })
+            })
+            .text_size(px(look::chrome()))
+            .flex_1()
+            .number_of_lines(1),
+        )
+        .child(
+            icon_action("settings", "Show or hide save settings")
+                .test_id("plot-settings")
+                .on_press(move || {
+                    settings.update(|s| *s = !*s);
+                    crate::settings::save_side_preference(
+                        "plotSettingsShown",
+                        settings.get_untracked().into(),
+                    );
+                }),
+        )
+        .child(
+            icon_action("close", "Close plot")
+                .test_id("plot-zoom-close")
+                .on_press(move || {
+                    close.1.close();
+                    close.0.set(None);
+                }),
+        );
+    let overlay = view().absolute().inset(px(0.0)).z_index(9).child(
+        view()
+            .absolute()
+            .inset(px(0.0))
+            .bg(p.ink(7.0))
+            .on_press(|| {}),
+    );
+    let card = view()
+        .absolute()
+        .z_index(1)
+        .left(move || px(bounds.get().0))
+        .top(move || px(bounds.get().1))
+        .w(move || px(bounds.get().2))
+        .h(move || px(bounds.get().3))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .shadow_lg()
+        .bg(p.bg)
+        .overflow_hidden()
+        .test_id("plot-zoom-card")
+        .child(strip)
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex_row()
+                .style_when(move || narrow.get(), |v| v.flex_col())
+                .child(
+                    view()
+                        .flex_1()
+                        .min_h(px(0.0))
+                        .min_w(px(0.0))
+                        .p(px(look::GAP_8))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_h(px(0.0))
+                                .on_layout(move |frame: &Bounds<Points>| {
+                                    let (w, h) = (frame.size.width.0, frame.size.height.0);
+                                    if w > 1.0
+                                        && h > 1.0
+                                        && for_preview.1.room.get_untracked() != (w, h)
+                                    {
+                                        for_preview.1.room.set((w, h));
+                                        for_preview.1.preview(&for_preview.0);
+                                    }
+                                })
+                                .child(dynamic(move || {
+                                    let picture = item.get().and_then(|i| {
+                                        let key = notebook::image_key(&i.image);
+                                        pictures.with(|all| all.get(&key).cloned())
+                                    });
+                                    image_of(picture, preview.get())
+                                })),
+                        )
+                        .child(dynamic(move || {
+                            let msg = status
+                                .get()
+                                .or_else(|| {
+                                    can.get().and_then(|v| {
+                                        (!v.can).then(|| {
+                                            format!(
+                                                "Saved as drawn. {}",
+                                                v.reason.unwrap_or_default()
+                                            )
+                                        })
+                                    })
+                                })
+                                .unwrap_or_else(|| {
+                                    "Drag the title to move. Drag an edge to resize.".into()
+                                });
+                            note(msg, p.muted).test_id("plot-save-status")
+                        })),
+                )
+                .child(when(move || settings.get(), {
+                    let context = (wb.clone(), s.clone());
+                    move || export_settings(&context.0, &context.1, narrow)
+                })),
+        );
+    let mut card = card;
+    for (horizontal, vertical) in [
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (-1, 1),
+        (1, -1),
+        (1, 1),
+    ] {
+        card = card.child(edge(s, layout, horizontal, vertical));
+    }
+    overlay.child(card)
+}
+
+fn edge(save: &Save, layout: crate::layout::Layout, hor: i8, ver: i8) -> View {
+    use nsh_core::geometry::Axis;
+    let bounds = save.position;
+    let drag = save.drag_origin;
+    let grip = 5.0;
+    let holder = view().absolute().z_index(2);
+    let holder = match hor {
+        -1 => holder.left(px(0.0)).w(px(grip)),
+        1 => holder.right(px(0.0)).w(px(grip)),
+        _ => holder.left(px(grip)).right(px(grip)),
+    };
+    let holder = match ver {
+        -1 => holder.top(px(0.0)).h(px(grip)),
+        1 => holder.bottom(px(0.0)).h(px(grip)),
+        _ => holder.top(px(grip)).bottom(px(grip)),
+    };
+    if hor != 0 && ver != 0 {
+        holder
+            .on_pan_start(move |_: &PanEvent| drag.set(bounds.get_untracked()))
+            .on_pan_end(move |e: &PanEvent| {
+                if !e.cancelled {
+                    let page = layout.window.get_untracked();
+                    bounds.set(resized(
+                        drag.get_untracked(),
+                        page,
+                        hor,
+                        ver,
+                        e.translation.x.0,
+                        e.translation.y.0,
+                    ));
+                }
+            })
+    } else {
+        holder.child(
+            nsh_base::resize_handle()
+                .size_full()
+                .axis(if hor == 0 {
+                    Axis::Vertical
+                } else {
+                    Axis::Horizontal
+                })
+                .on_drag_start(move || drag.set(bounds.get_untracked()))
+                .on_drag_move(move |delta: &Points| {
+                    let page = layout.window.get_untracked();
+                    bounds.set(resized(
+                        drag.get_untracked(),
+                        page,
+                        hor,
+                        ver,
+                        delta.0,
+                        delta.0,
+                    ));
+                }),
+        )
+    }
+}
+
+fn resized(
+    frame: (f32, f32, f32, f32),
+    page: (f32, f32),
+    hor: i8,
+    ver: i8,
+    dx: f32,
+    dy: f32,
+) -> (f32, f32, f32, f32) {
+    let change = |start: f32, span: f32, page: f32, dir: i8, delta: f32, min: f32| {
+        let end = (start + span).min(page);
+        if dir < 0 {
+            let next = (start + delta).clamp(0.0, (end - min).max(0.0));
+            (next, end - next)
+        } else {
+            let left = (page - start).max(1.0);
+            let next = if dir == 0 { span } else { span + delta };
+            (start, next.clamp(min.min(left), left))
+        }
+    };
+    let (x, w) = change(frame.0, frame.2, page.0, hor, dx, 420.0);
+    let (y, h) = change(frame.1, frame.3, page.1, ver, dy, 350.0);
+    (x, y, w, h)
+}
+
+fn export_settings(wb: &Workbench, save: &Save, narrow: Memo<bool>) -> View {
+    let p = look::palette();
+    let choosable = save.can;
+    let options = save.options;
+    let status = save.replace;
+    let busy = save.working;
+    let ask_format = (wb.clone(), save.clone());
+    let toggle_follow = (wb.clone(), save.clone());
+    let toggle_raster = (wb.clone(), save.clone());
+    let toggle_redraw = (wb.clone(), save.clone());
+    let toggle_recipe = (wb.clone(), save.clone());
+    let choose = (wb.clone(), save.clone());
+    let save_it = (wb.clone(), save.clone());
+    let unit = (wb.clone(), save.clone());
+    let room = save.room;
+    let formats = view()
+        .flex_row()
+        .gap(px(look::GAP_2))
+        .child(dynamic(move || {
+            let mut group = look::capsule(look::tab_track());
+            let format = options.with(|o| o.format.clone());
+            let redraw = choosable.with(|c| c.as_ref().is_some_and(|c| c.can));
+            let names: Vec<&str> = if redraw {
+                vec!["png", "svg", "pdf"]
+            } else {
+                vec![&format]
+            };
+            for &name in &names {
+                let selected = name == format;
+                let name = name.to_string();
+                let label = name.to_ascii_uppercase();
+                let ctx = ask_format.clone();
+                group = group.child(
+                    view()
+                        .on_press(move || ctx.1.update(&ctx.0, |o| o.format = name.clone(), false))
+                        .child(look::tab(&label, selected)),
+                );
+            }
+            group
+        }));
+    let sizing = view()
+        .gap(px(look::GAP_4))
+        .child(note("Size", p.text).font_weight(FontWeight::MEDIUM))
+        .child(
+            view()
+                .flex_row()
+                .gap(px(look::GAP_4))
+                .child(input_option(
+                    wb,
+                    save,
+                    "Width",
+                    "plot-width",
+                    |o| &o.width,
+                    |o, s| o.width = s,
+                    true,
+                ))
+                .child(input_option(
+                    wb,
+                    save,
+                    "Height",
+                    "plot-height",
+                    |o| &o.height,
+                    |o, s| o.height = s,
+                    true,
+                ))
+                .child(dynamic(move || {
+                    let context = unit.clone();
+                    action(options.with(|o| o.unit.label()))
+                        .test_id("plot-unit")
+                        .on_press(move || {
+                            drop(popup_menu(
+                                [Unit::Pixels, Unit::Inches, Unit::Centimetres]
+                                    .into_iter()
+                                    .map(|u| {
+                                        let context = context.clone();
+                                        MenuItem::new(u.label()).on_select(move || {
+                                            context.1.update(&context.0, |o| o.change_unit(u), true)
+                                        })
+                                    })
+                                    .collect(),
+                            ));
+                        })
+                })),
+        )
+        .child(input_option(
+            wb,
+            save,
+            "Resolution (dpi)",
+            "plot-dpi",
+            |o| &o.dpi,
+            |o, s| o.dpi = s,
+            true,
+        ))
+        .child(check(
+            "Size follows window",
+            move || options.with(|o| o.follow),
+            move || {
+                toggle_follow.1.update(
+                    &toggle_follow.0,
+                    |o| {
+                        if o.follow {
+                            (o.width, o.height) = o.room_fields(room.get_untracked());
+                        }
+                        o.follow = !o.follow;
+                    },
+                    true,
+                );
+            },
+        ))
+        .child(when(
+            move || options.with(|o| o.format == "pdf"),
+            move || {
+                let context = toggle_raster.clone();
+                check(
+                    "Rasterize",
+                    move || options.with(|o| o.rasterize),
+                    move || {
+                        context
+                            .1
+                            .update(&context.0, |o| o.rasterize = !o.rasterize, false);
+                    },
+                )
+                .tooltip(look::tip("Draw the plot as pixels at the resolution above"))
+            },
+        ))
+        .child(note("Preview", p.text).font_weight(FontWeight::MEDIUM))
+        .child(check(
+            "Redraw preview",
+            move || options.with(|o| o.redraw),
+            move || {
+                toggle_redraw
+                    .1
+                    .update(&toggle_redraw.0, |o| o.redraw = !o.redraw, true);
+            },
+        ));
+    let files = view()
+        .gap(px(look::GAP_4))
+        .child(note("Save to", p.text).font_weight(FontWeight::MEDIUM))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(input_option(
+                    wb,
+                    save,
+                    "Folder",
+                    "plot-folder",
+                    |o| &o.folder,
+                    |o, s| o.folder = s,
+                    false,
+                ))
+                .child(action("Choose…").on_press(move || choose.1.choose_folder(&choose.0))),
+        )
+        .child(input_option(
+            wb,
+            save,
+            "File name",
+            "plot-name",
+            |o| &o.name,
+            |o, s| o.name = s,
+            false,
+        ))
+        .child(check(
+            "Save recipe beside it",
+            move || options.with(|o| o.recipe),
+            move || {
+                toggle_recipe
+                    .1
+                    .update(&toggle_recipe.0, |o| o.recipe = !o.recipe, false);
+                settings::save_side_preference(
+                    "plotRecipe",
+                    options.with_untracked(|o| o.recipe).into(),
+                );
+            },
+        ));
+    view()
+        .flex_none()
+        .w(px(260.0))
+        .min_h(px(0.0))
+        .bg(p.panel)
+        .style_when(move || narrow.get(), |s| s.w_full().h(px(175.0)))
+        .child(
+            scroll().flex_1().min_h(px(0.0)).child(
+                view()
+                    .p(px(look::PANE_PAD_X))
+                    .gap(px(look::GAP_8))
+                    .style_when(move || narrow.get(), |s| s.flex_row())
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .gap(px(look::GAP_4))
+                            .child(note("Format", p.text).font_weight(FontWeight::MEDIUM))
+                            .child(formats)
+                            .child(sizing.style_when(
+                                move || choosable.with(|v| v.as_ref().is_none_or(|v| !v.can)),
+                                |s| s.hidden(),
+                            )),
+                    )
+                    .child(
+                        files
+                            .min_w(px(0.0))
+                            .style_when(move || narrow.get(), |s| s.flex_1()),
+                    ),
+            ),
+        )
+        .child(dynamic(move || {
+            let label = if busy.get() {
+                "Saving…"
+            } else if status.with(Option::is_some) {
+                "Replace"
+            } else {
+                "Save"
+            };
+            let (wb, save) = save_it.clone();
+            action(label)
+                .mx(px(look::PANE_PAD_X))
+                .mb(px(look::PANE_PAD_Y))
+                .bg(p.accent_a(0.16))
+                .disabled(busy.get())
+                .test_id("plot-save-file")
+                .on_press(move || save.save(&wb))
+        }))
+}
+
+fn input_option(
+    wb: &Workbench,
+    save: &Save,
+    label: &str,
+    id: &'static str,
+    get: fn(&Options) -> &String,
+    set: fn(&mut Options, String),
+    preview: bool,
+) -> View {
+    let p = look::palette();
+    let options = save.options;
+    let room = save.room;
+    let (wb, save) = (wb.clone(), save.clone());
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .gap(px(look::GAP_2))
+        .child(note(label, p.muted))
+        .child(
+            field()
+                .w_full()
+                .test_id(id)
+                .label(label.to_string())
+                .value(move || {
+                    options.with(|o| {
+                        if o.follow && matches!(id, "plot-width" | "plot-height") {
+                            let (w, h) = o.room_fields(room.get());
+                            if id == "plot-width" { w } else { h }
+                        } else {
+                            get(o).clone()
+                        }
+                    })
+                })
+                .disabled(move || {
+                    matches!(id, "plot-width" | "plot-height") && options.with(|o| o.follow)
+                })
+                .on_change(move |value: &str| {
+                    save.update(&wb, |o| set(o, value.to_string()), preview)
+                }),
+        )
+}
+
+fn check(
+    label: &'static str,
+    value: impl Fn() -> bool + 'static,
+    toggle: impl Fn() + 'static,
+) -> View {
+    let p = look::palette();
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_4))
+        .h(px(look::control_row()))
+        .cursor_pointer()
+        .on_press(toggle)
+        .label(label)
+        .child(text(move || if value() { "☑" } else { "☐" }).text_color(p.accent))
+        .child(note(label, p.text))
+}

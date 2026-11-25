@@ -1,0 +1,39 @@
+//! Scripted project-pane actions for SANDHILL_NEXT_CHECKS.
+
+use crate::workbench::Workbench;
+
+pub(crate) fn run(
+    wb: &Workbench,
+    command: &str,
+    value: &str,
+) -> Option<Result<Option<String>, String>> {
+    Some((|| {
+        let side = &wb.side;
+        match command {
+            "plot-send" => {
+                let (session, _) = wb.bottom.console.kernel().ok_or("No active kernel.")?;
+                side.plots.send(wb, &session, None, None);
+            }
+            "plot-card" => side.plots.check_open(wb).ok_or("No plot to open.")?,
+            "plot-write" => side.plots.check_save(wb),
+            "plot-step" => side.plots.check_step(wb, value == "next"),
+            "plot-close" => side.plots.check_close(),
+            "data-open" => {
+                let (session, language) = wb.bottom.console.kernel().ok_or("No active kernel.")?;
+                super::data::open_from_code(wb, &session, &language, value);
+            }
+            "data-row" => side
+                .data
+                .check_row(value.parse().map_err(|_| "Expected a row number.")?),
+            "data-pin" => side
+                .data
+                .check_pin(wb, value.parse().map_err(|_| "Expected a column number.")?),
+            "data-close" => {
+                side.data.close_active();
+            }
+            _ => return Err(String::new()),
+        }
+        Ok(None)
+    })())
+    .filter(|result| !matches!(result, Err(err) if err.is_empty()))
+}

@@ -68,7 +68,9 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::separator(),
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")
-                    .on_select(move || close.close_file()),
+                    .on_select(move || {
+                        if !close.side.data.close_active() { close.close_file(); }
+                    }),
                 // An item of Sandhill's own, not AppKit's Close: nsh takes
                 // the first menu with a window action for macOS's Window
                 // menu, so a Close role here put the window list in File.

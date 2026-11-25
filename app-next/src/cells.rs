@@ -358,6 +358,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         edit_wb.find.refresh();
     });
     let api = editor.api;
+    crate::panes::side::help::bind_editor(wb, api, focused, language.to_string());
     let (source_wb, source_id) = (wb.clone(), id.clone());
     let code = crate::editor::language::completion::complete(wb, editor.element, api, move || {
         crate::editor::language::cell_source(&source_wb, &source_id)
@@ -572,6 +573,8 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
             .enumerate()
             .collect::<Vec<_>>()
     });
+    let workbench = wb.clone();
+    let cell_id = cell.id.clone();
     // Past 480 points the outputs scroll on their own, as today's.
     scroll()
         .max_h(px(look::OUTPUT_MAX_HEIGHT))
@@ -590,7 +593,36 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                     },
                     move |item, _| {
                         let shown = computed(move || notebook::show(&item.get().1));
-                        dynamic(move || render_output(shown.get(), pictures, pages))
+                        let wb = workbench.clone();
+                        let cell = cell_id.clone();
+                        dynamic(move || {
+                            let output = shown.get();
+                            if matches!(output, Shown::Table(_))
+                                && let Session::Ready(session) = wb.session.get()
+                                && let Some(name) = wb
+                                    .cell_source(&cell)
+                                    .as_deref()
+                                    .and_then(notebook::html_table::shown_name)
+                            {
+                                let open = wb.clone();
+                                let label = format!("Open {name} in the Data Explorer");
+                                return view()
+                                    .child(render_output(output, pictures, pages))
+                                    .child(
+                                        crate::viewers::bar_button(Some("table"), &label)
+                                            .test_id("cell-open-data")
+                                            .on_press(move || {
+                                                open.side.data.open(
+                                                    &open,
+                                                    session.clone(),
+                                                    vec![name.clone()],
+                                                );
+                                            }),
+                                    )
+                                    .into_element();
+                            }
+                            render_output(output, pictures, pages)
+                        })
                     },
                 )),
         )

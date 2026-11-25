@@ -163,6 +163,7 @@ impl Latency {
 pub struct Workbench {
     pub host: String,
     pub bottom: crate::panes::bottom::Bottom,
+    pub side: crate::panes::side::Side,
     pub link: Signal<Link>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
@@ -249,6 +250,7 @@ impl Workbench {
         Workbench {
             host,
             bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
+            side: crate::panes::side::Side::default(),
             link: signal(Link::Connecting),
             project: signal(None),
             kernels: signal(Vec::new()),
@@ -399,6 +401,7 @@ impl Workbench {
                 wb.asking_trust.set(!info.trusted);
                 wb.trust_error.set(None);
                 wb.bottom.reset(&wb);
+                wb.side.reset();
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
@@ -461,7 +464,7 @@ impl Workbench {
             .with_untracked(|p| p.as_ref().is_some_and(|p| p.trusted))
     }
 
-    fn join(&self, rel: &str) -> Option<String> {
+    pub(crate) fn join(&self, rel: &str) -> Option<String> {
         let root = self.project_path()?;
         Some(if rel.is_empty() {
             root
@@ -539,6 +542,7 @@ impl Workbench {
     /// Opens a document from the tree. With unsaved changes in the open one,
     /// asks first (`asking_save`), as today's close card does.
     pub fn open_file(&self, rel: String) {
+        self.side.data.document();
         let current = self.open_file.get_untracked();
         if current.as_deref() == Some(rel.as_str()) {
             return;
@@ -861,6 +865,11 @@ impl Workbench {
         }
     }
 
+    /// The current text of one cell.
+    pub(crate) fn cell_source(&self, id: &str) -> Option<String> {
+        self.inner.sources.borrow().get(id).cloned()
+    }
+
     /// Each cell's text now, in the notebook's order.
     fn current_sources(&self) -> Vec<String> {
         let sources = self.inner.sources.borrow();
@@ -1114,6 +1123,7 @@ impl Workbench {
     /// the daemon's own output rules (`OutputBuilder`).
     fn on_event(&self, event: sandhill_proto::Event) {
         self.bottom.session_event(self, &event);
+        self.side.event(self, &event);
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {

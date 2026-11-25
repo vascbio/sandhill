@@ -87,6 +87,25 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         edit_wb.outline.edits.update(|n| *n += 1);
     });
     let api = editor.api;
+    let focused = signal(false);
+    crate::panes::side::help::bind_editor(wb, api, focused, language);
+    let target = wb.side.editor_link;
+    let rel = wb.open_file.get_untracked();
+    effect(move || {
+        let Some((path, line, column)) = target.get() else { return; };
+        if rel.as_deref() != Some(&path) { return; }
+        request_animation_frame(move |_| {
+            if let Some(api) = api.api::<nsh_base::EditorApi>() {
+                let source = api.value();
+                let row = line.saturating_sub(1).min(source.lines().count().saturating_sub(1) as u32);
+                let pos = nsh_base::EditorPosition::new(row, column.saturating_sub(1));
+                api.focus();
+                api.set_selections(vec![nsh_base::EditorSelection::caret(pos)]);
+                api.reveal_position(pos, true);
+                target.set(None);
+            }
+        });
+    });
     let (source_wb, source_id) = (wb.clone(), cell.id.clone());
     let (focus, blur) = (wb.clone(), wb.find.clone());
     let code = crate::editor::language::completion::complete(wb, editor.element, api, move || {
@@ -99,6 +118,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     .flex_1()
     .min_h(px(0.0))
     .on_focus(move || {
+        focused.set(true);
         focus.find.focused(0);
         // After the editor binds its own keys for the focus (Tab).
         let focuses = focus.focuses;
@@ -107,7 +127,10 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
             focuses.update(|n| *n += 1);
         });
     })
-    .on_blur(move || blur.blurred(0));
+    .on_blur(move || {
+        focused.set(false);
+        blur.blurred(0);
+    });
     let code = wb.find.attach(code, api, 0);
     let rendered = wb.markdown_rendered;
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));

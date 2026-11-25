@@ -1,0 +1,621 @@
+//! Data Explorer. The kernel sorts and filters; nsh draws only the visible
+//! rows and columns. Requests fetch a bounded rectangle around the viewport.
+
+mod path;
+mod ui;
+mod view_state;
+
+use std::{cell::RefCell, ops::Range, rc::Rc};
+
+use nsh_base::{DataTableColumn, DataTableRange, DataTableRows};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, ColumnSummary, TableColumn, TableFilter, TableRows, TableSort, TableSummary,
+};
+use serde_json::Value;
+
+use crate::{layout::Panel, look, workbench::Workbench};
+use view_state::ViewState;
+
+const PAGE: u32 = 160;
+const COLUMN_BUFFER: usize = 12;
+
+#[derive(Clone)]
+pub struct Explorer {
+    tabs: Signal<Vec<Table>>,
+    active: Signal<Option<u64>>,
+    next: Signal<u64>,
+    owner: Option<Owner>,
+}
+
+impl Default for Explorer {
+    fn default() -> Self {
+        Self {
+            tabs: signal(Default::default()),
+            active: signal(Default::default()),
+            next: signal(Default::default()),
+            owner: Default::default(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Table(Rc<State>);
+
+impl PartialEq for Table {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+struct State {
+    id: u64,
+    session: String,
+    path: Vec<String>,
+    project: Option<String>,
+    key: String,
+    columns: Signal<Vec<TableColumn>>,
+    shape: Signal<(u64, u64)>,
+    code: Signal<String>,
+    page: Signal<Option<Buffered>>,
+    view: Signal<ViewState>,
+    search: Signal<String>,
+    failure: Signal<Option<String>>,
+    loading: Signal<bool>,
+    ended: Signal<bool>,
+    request: Signal<u64>,
+    in_flight: RefCell<Option<Request>>,
+    rows: Signal<(u32, u32)>,
+    across: Signal<(u32, u32)>,
+    column_panel: Signal<bool>,
+    column_query: Signal<String>,
+    summaries: Signal<std::collections::HashMap<u32, ColumnSummary>>,
+    expanded: Signal<Option<u32>>,
+    editing: Signal<Option<FilterEdit>>,
+    selected: Signal<Option<nsh_base::DataTableSelection>>,
+    grid: ComponentRef<nsh_base::DataTable>,
+    detached: Signal<bool>,
+    window: RefCell<Option<nsh_core::element::desktop::WindowRef>>,
+}
+
+#[derive(Clone, PartialEq)]
+struct FilterEdit {
+    column: u32,
+    replace: Option<usize>,
+    op: String,
+    value: String,
+}
+
+#[derive(Clone, PartialEq)]
+struct Request {
+    offset: u32,
+    limit: u32,
+    columns: Vec<u32>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Buffered {
+    offset: u32,
+    columns: Vec<u32>,
+    labels: Vec<String>,
+    values: Vec<Vec<Value>>,
+    data: DataTableRows,
+}
+
+impl Explorer {
+    pub fn new() -> Self {
+        Self {
+            owner: Some(Owner::current()),
+            ..Self::default()
+        }
+    }
+
+    pub fn open(&self, wb: &Workbench, session: String, path: Vec<String>) {
+        if !wb.trusted() || path.is_empty() {
+            return;
+        }
+        if let Some(table) = self.tabs.with_untracked(|tabs| {
+            tabs.iter()
+                .find(|t| t.0.session == session && t.0.path == path)
+                .cloned()
+        }) {
+            self.active.set(Some(table.0.id));
+            wb.layout.reveal(Panel::Editor);
+            return;
+        }
+        self.next.update(|id| *id += 1);
+        let id = self.next.get_untracked();
+        let language = wb.bottom.console.language_of(&session).unwrap_or_default();
+        let key = format!("{}:{}", language.to_lowercase(), path.join("\u{1f}"));
+        let make = || {
+            Table(Rc::new(State {
+                id,
+                session,
+                path,
+                project: wb.project_path(),
+                key,
+                columns: signal(Vec::new()),
+                shape: signal((0, 0)),
+                code: signal(String::new()),
+                page: signal(None),
+                view: signal(ViewState::default()),
+                search: signal(String::new()),
+                failure: signal(None),
+                loading: signal(false),
+                ended: signal(false),
+                request: signal(0),
+                in_flight: RefCell::default(),
+                rows: signal((0, 1)),
+                across: signal((0, 1)),
+                column_panel: signal(
+                    crate::settings::side_preference("deColumnStats")
+                        .as_bool()
+                        .unwrap_or(true),
+                ),
+                column_query: signal(String::new()),
+                summaries: signal(Default::default()),
+                expanded: signal(None),
+                editing: signal(None),
+                selected: signal(None),
+                grid: component_ref(),
+                detached: signal(false),
+                window: RefCell::default(),
+            }))
+        };
+        let table = self.owner.as_ref().expect("the window owner").run(make);
+        batch(|| {
+            self.tabs.update(|tabs| tabs.push(table.clone()));
+            self.active.set(Some(id));
+            wb.layout.reveal(Panel::Editor);
+        });
+        table.load(wb, true);
+    }
+
+    pub(crate) fn check_row(&self, row: u32) {
+        if let Some(table) = self.active_table()
+            && let Some(api) = table.0.grid.api::<nsh_base::DataTableApi>()
+        {
+            api.scroll_to_row(row, Some(false));
+        }
+    }
+
+    pub(crate) fn check_pin(&self, wb: &Workbench, column: u32) {
+        if let Some(table) = self.active_table() {
+            table.change(wb, false, |v| {
+                if !v.pinned.contains(&column) {
+                    v.pinned.push(column);
+                }
+            });
+        }
+    }
+
+    fn active_table(&self) -> Option<Table> {
+        let id = self.active.get_untracked()?;
+        self.tabs
+            .with_untracked(|tabs| tabs.iter().find(|t| t.0.id == id).cloned())
+    }
+
+    pub fn close_active(&self) -> bool {
+        let Some(id) = self.active.get_untracked() else {
+            return false;
+        };
+        self.close(id);
+        true
+    }
+
+    fn close(&self, id: u64) {
+        batch(|| {
+            self.tabs.update(|tabs| {
+                if let Some(index) = tabs.iter().position(|t| t.0.id == id) {
+                    let table = tabs.remove(index);
+                    table.0.request.update(|request| *request += 1);
+                    table.0.ended.set(true);
+                    table.show_here();
+                    if self.active.get_untracked() == Some(id) {
+                        self.active
+                            .set(tabs.get(index.saturating_sub(1)).map(|t| t.0.id));
+                    }
+                }
+            });
+        });
+    }
+
+    pub fn close_all(&self) {
+        for t in self.tabs.get_untracked() {
+            t.0.request.update(|request| *request += 1);
+            t.0.ended.set(true);
+            t.show_here();
+        }
+        self.tabs.set(Vec::new());
+        self.active.set(None);
+    }
+
+    pub fn document(&self) {
+        self.active.set(None);
+    }
+
+    pub fn shown(&self) -> bool {
+        self.active.with(Option::is_some)
+    }
+
+    pub fn finished(&self, wb: &Workbench, session: &str) {
+        for tab in self
+            .tabs
+            .get_untracked()
+            .into_iter()
+            .filter(|t| t.0.session == session)
+        {
+            tab.refresh(wb, false, true);
+        }
+    }
+
+    pub fn ended(&self, session: &str) {
+        for tab in self
+            .tabs
+            .get_untracked()
+            .into_iter()
+            .filter(|t| t.0.session == session)
+        {
+            tab.0.ended.set(true);
+            tab.0.request.update(|n| *n += 1);
+            tab.0.loading.set(false);
+        }
+    }
+}
+
+impl Table {
+    fn show_here(&self) {
+        if let Some(window) = self.0.window.borrow_mut().take() {
+            window.close();
+        }
+        self.0.detached.set(false);
+    }
+
+    fn name(&self) -> String {
+        self.0.path.join(".")
+    }
+
+    fn shown_columns(&self, tracked: bool) -> Vec<u32> {
+        let state = &self.0;
+        let order = |view: &ViewState| {
+            let range = |cols: &[TableColumn]| view.order(cols.len());
+            if tracked {
+                state.columns.with(|cols| range(cols))
+            } else {
+                state.columns.with_untracked(|cols| range(cols))
+            }
+        };
+        if tracked {
+            state.view.with(order)
+        } else {
+            state.view.with_untracked(order)
+        }
+    }
+
+    fn refresh(&self, wb: &Workbench, reset_scroll: bool, headers: bool) {
+        let s = &self.0;
+        s.request.update(|n| *n += 1);
+        s.in_flight.borrow_mut().take();
+        batch(|| {
+            s.page.set(None);
+            s.summaries.update(|all| all.clear());
+            if reset_scroll {
+                s.rows.set((0, 1));
+                s.selected.set(None);
+                if let Some(api) = s.grid.api::<nsh_base::DataTableApi>() {
+                    api.scroll_to_row(0, Some(false));
+                }
+            }
+        });
+        self.load(wb, headers);
+        if let Some(col) = s.expanded.get_untracked() {
+            self.summary(wb, col);
+        }
+    }
+
+    fn load(&self, wb: &Workbench, headers: bool) {
+        let s = &self.0;
+        if s.ended.get_untracked() || s.in_flight.borrow().is_some() {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        let (first, last) = s.rows.get_untracked();
+        let (left, right) = s.across.get_untracked();
+        let ordered = self.shown_columns(false);
+        let view = s.view.get_untracked();
+        let visible = displayed(&ordered, &view, left..right, 0);
+        if !headers
+            && s.page.with_untracked(|page| {
+                page.as_ref().is_some_and(|p| {
+                    let count = s.shape.get_untracked().0.min(u64::from(u32::MAX)) as u32;
+                    first >= p.offset
+                        && last.min(count) <= p.offset.saturating_add(p.values.len() as u32)
+                        && visible.iter().all(|col| p.columns.contains(col))
+                })
+            })
+        {
+            return;
+        }
+        let request = Request {
+            offset: first.saturating_sub(PAGE / 3),
+            limit: PAGE
+                .max(last.saturating_sub(first).saturating_add(PAGE / 2))
+                .min(2_000),
+            columns: if headers {
+                (0..ordered.len().clamp(1, 50) as u32).collect()
+            } else {
+                displayed(&ordered, &view, left..right, COLUMN_BUFFER)
+            },
+        };
+        // Contiguous mode returns all column headings in one reply.
+        let call = Call::TableRows {
+            session: s.session.clone(),
+            path: s.path.clone(),
+            offset: request.offset.into(),
+            limit: Some(request.limit),
+            sort: view.sort,
+            filters: view.filters,
+            search: s.search.get_untracked(),
+            columns: (!headers).then(|| request.columns.clone()),
+            column_offset: 0,
+            column_limit: Some(request.columns.len() as u32),
+            cells_only: !headers,
+        };
+        *s.in_flight.borrow_mut() = Some(request.clone());
+        s.loading.set(true);
+        s.failure.set(None);
+        let table = self.clone();
+        let wb = wb.clone();
+        let generation = s.request.get_untracked();
+        let reply = daemon.call_in_order::<TableRows>(call);
+        wb.clone().task(async move {
+            let answer = reply.await;
+            let s = &table.0;
+            if generation != s.request.get_untracked() {
+                return;
+            }
+            s.in_flight.borrow_mut().take();
+            s.loading.set(false);
+            let page = match answer {
+                Ok(page) => page,
+                Err(error) => {
+                    s.failure.set(Some(format!("{error:#}")));
+                    return;
+                }
+            };
+            let row_count = page.rows;
+            let total = page.total;
+            // The object may have been replaced since the previous run.
+            let mut restore = false;
+            if headers {
+                let old = s.columns.get_untracked();
+                let saved = if old.is_empty() {
+                    s.project.as_ref().and_then(|p| view_state::read(p, &s.key))
+                } else {
+                    Some(view_state::Saved::from_live(&s.view.get_untracked(), &old))
+                };
+                if let Some(saved) = saved {
+                    let restored = saved.to_live(&page.columns);
+                    restore = restored.sort != s.view.get_untracked().sort
+                        || restored.filters != s.view.get_untracked().filters;
+                    s.view.set(restored);
+                }
+                s.columns.set(page.columns.clone());
+            }
+            let offset = page.offset.min(u64::from(u32::MAX)) as u32;
+            let cols = if headers {
+                (0..request.columns.len().min(page.width as usize) as u32).collect()
+            } else {
+                page.column_indices.clone().unwrap_or(request.columns)
+            };
+            batch(|| {
+                s.shape.set((row_count, total));
+                s.code.set(page.code);
+                s.page
+                    .set(Some(buffered(offset, cols, page.labels, page.values)));
+            });
+            if restore {
+                table.refresh(&wb, false, false);
+            } else if u64::from(s.rows.get_untracked().0) >= row_count && row_count > 0 {
+                // A run or filter can shrink the table under the old viewport.
+                let row = (row_count - 1).min(u64::from(u32::MAX)) as u32;
+                s.rows.set((row, row.saturating_add(1)));
+                if let Some(api) = s.grid.api::<nsh_base::DataTableApi>() {
+                    api.scroll_to_row(row, Some(false));
+                }
+                table.load(&wb, false);
+            } else if row_count > 0 {
+                table.load(&wb, false);
+            }
+        });
+    }
+
+    fn viewport(&self, wb: &Workbench, range: &DataTableRange, rows: bool) {
+        if rows {
+            self.0.rows.set((range.start, range.end));
+        } else {
+            // The first fixed column is for the row names.
+            self.0
+                .across
+                .set((range.start.saturating_sub(1), range.end.saturating_sub(1)));
+        }
+        self.load(wb, false);
+    }
+
+    fn change(&self, wb: &Workbench, reread: bool, f: impl FnOnce(&mut ViewState)) {
+        self.0.view.update(f);
+        self.persist();
+        if reread {
+            self.refresh(wb, true, false);
+        } else {
+            self.load(wb, false);
+        }
+    }
+
+    fn persist(&self) {
+        let s = &self.0;
+        if let Some(project) = &s.project {
+            let saved =
+                view_state::Saved::from_live(&s.view.get_untracked(), &s.columns.get_untracked());
+            view_state::write(project, &s.key, saved);
+        }
+    }
+
+    fn summary(&self, wb: &Workbench, col: u32) {
+        let s = &self.0;
+        if s.ended.get_untracked() || s.summaries.with_untracked(|all| all.contains_key(&col)) {
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        let state = self.clone();
+        let generation = s.request.get_untracked();
+        let request = daemon.call_in_order::<TableSummary>(Call::TableSummary {
+            session: s.session.clone(),
+            path: s.path.clone(),
+            filters: s.view.with_untracked(|v| v.filters.clone()),
+            search: s.search.get_untracked(),
+            column_offset: col,
+            column_limit: Some(1),
+        });
+        wb.task(async move {
+            if let Ok(reply) = request.await
+                && generation == state.0.request.get_untracked()
+            {
+                state.0.summaries.update(|all| {
+                    all.extend(reply.columns.into_iter().map(|c| (c.column, c)));
+                });
+            }
+        });
+    }
+
+    fn make_columns(&self) -> Vec<DataTableColumn> {
+        use nsh_base::DataTableAlign;
+        let s = &self.0;
+        let mut index = DataTableColumn::default();
+        index.key = "_index".into();
+        index.title = Some("#".into());
+        index.width = Some(px(52.0));
+        index.resizable = Some(false);
+        index.selectable = Some(false);
+        index.fixed = true.into();
+        index.align = DataTableAlign::End;
+        let mut result = vec![index];
+        let ordered = self.shown_columns(true);
+        s.columns.with(|cols| {
+            s.view.with(|view| {
+                for col in ordered {
+                    let source = &cols[col as usize];
+                    let mut spec = DataTableColumn::default();
+                    spec.key = col.to_string().into();
+                    spec.title = Some(source.name.clone().into());
+                    spec.fixed = view.pinned.contains(&col).into();
+                    spec.width = Some(px(view.widths.get(&col).copied().unwrap_or_else(|| {
+                        // Measure only the first buffered sample, never the whole table.
+                        let chars = s.page.with_untracked(|page| {
+                            let Some(p) = page else {
+                                return source.name.chars().count();
+                            };
+                            let Some(at) = p.columns.iter().position(|i| *i == col) else {
+                                return source.name.chars().count();
+                            };
+                            p.values
+                                .iter()
+                                .take(24)
+                                .filter_map(|r| r.get(at))
+                                .map(|v| cell_text(v).chars().count())
+                                .chain(std::iter::once(source.name.chars().count()))
+                                .max()
+                                .unwrap_or_default()
+                        });
+                        (chars as f32 * look::small() * 0.62 + 34.0).clamp(64.0, 320.0)
+                    })));
+                    spec.align = if source.kind == "number" {
+                        DataTableAlign::End
+                    } else {
+                        DataTableAlign::Start
+                    };
+                    result.push(spec);
+                }
+            })
+        });
+        result
+    }
+}
+
+pub fn open_from_code(wb: &Workbench, session: &str, language: &str, title: &str) {
+    if let Some(path) = path::variable_path(title, language) {
+        wb.side.data.open(wb, session.to_string(), path);
+    } else {
+        wb.notice.set(Some(
+            "To view an expression, assign it to a variable first.".into(),
+        ));
+    }
+}
+
+fn displayed(order: &[u32], view: &ViewState, visible: Range<u32>, extra: usize) -> Vec<u32> {
+    let first = (visible.start as usize)
+        .saturating_sub(extra)
+        .min(order.len());
+    let last = (visible.end as usize)
+        .max(first + 1)
+        .saturating_add(extra)
+        .min(order.len());
+    order
+        .iter()
+        .enumerate()
+        .filter(|(i, col)| (first..last).contains(i) || view.pinned.contains(col))
+        .map(|(_, &col)| col)
+        .take(1000)
+        .collect()
+}
+
+fn buffered(
+    offset: u32,
+    columns: Vec<u32>,
+    labels: Vec<String>,
+    values: Vec<Vec<Value>>,
+) -> Buffered {
+    let mut data = DataTableRows::new(values.len()).texts("_index", &labels);
+    for (i, col) in columns.iter().enumerate() {
+        data = data.texts(
+            &col.to_string(),
+            values
+                .iter()
+                .map(|r| r.get(i).map(cell_text).unwrap_or_default()),
+        );
+    }
+    Buffered {
+        offset,
+        columns,
+        labels,
+        values,
+        data,
+    }
+}
+
+fn cell_text(value: &Value) -> String {
+    match value {
+        Value::Null => "NA".into(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+pub use ui::editor;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_far_horizontal_view_still_fetches_the_pinned_columns() {
+        let mut view = ViewState::default();
+        view.pinned.extend([9, 5]);
+        let columns = view.order(20_000);
+        let projection = displayed(&columns, &view, 15_000..15_004, COLUMN_BUFFER);
+        assert_eq!(&projection[..2], &[9, 5]);
+        assert_eq!(projection.len(), 30);
+        assert!(projection.contains(&columns[15_001]));
+        assert!(!projection.contains(&800));
+    }
+}

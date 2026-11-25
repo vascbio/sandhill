@@ -7,6 +7,7 @@
 //! (so the body starts `strip()` lower) is [`floats`].
 
 pub mod bottom;
+pub mod side;
 
 use nsh_core::prelude::*;
 
@@ -43,10 +44,11 @@ pub fn top_body(wb: &Workbench, tab: TopTab) -> AnyElement {
         TopTab::Help => "read help",
         TopTab::Packages => "see packages",
     };
+    let body = wb.clone();
     crate::window::restricted_or(wb, what, true, move || match tab {
-        TopTab::Variables => empty_note("Variables come in phase 3.", true),
+        TopTab::Variables => side::variables::pane(&body).into_element(),
         TopTab::Kernels => empty_note("Kernels come in phase 3.", true),
-        TopTab::Help => empty_note("Help comes in phase 3.", true),
+        TopTab::Help => side::help::pane(&body).into_element(),
         TopTab::Packages => empty_note("Packages come in phase 3.", true),
     })
 }
@@ -58,7 +60,7 @@ pub fn bottom_body(wb: &Workbench, tab: BottomTab) -> AnyElement {
         BottomTab::Git => crate::window::restricted_or(wb, "use Git", true, || {
             empty_note("Git comes in phase 3.", true)
         }),
-        BottomTab::Plots => empty_note("Plots come in phase 3.", false),
+        BottomTab::Plots => side::plots::pane(wb).into_element(),
         BottomTab::Viewer => empty_note("The Viewer comes in phase 3.", false),
     }
 }

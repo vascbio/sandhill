@@ -681,3 +681,13 @@ mod tests {
         });
     }
 }
+
+pub(crate) fn side_preference(key: &str) -> Value {
+    read()[key].clone()
+}
+
+pub(crate) fn save_side_preference(key: &str, value: Value) {
+    if crate::checks::folder().is_none() && std::env::var_os("SANDHILL_APPEARANCE").is_none() {
+        write(key, value);
+    }
+}

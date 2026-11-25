@@ -29,6 +29,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .text_size(px(look::chrome()))
         .child(title_bar(wb))
         .child(columns(wb))
+        .child(panes::side::plots::zoom(wb))
         .child(crate::other_app::warning(wb))
         .child(main_menu(wb))
         .child(crate::editor::popups::hover_box(wb))
@@ -624,7 +625,7 @@ fn middle_column(wb: &Workbench) -> View {
                 .flex_1()
                 .min_h(px(look::strip()))
                 .style_when(move || !l.visible(Panel::Editor), |s| s.hidden())
-                .child(crate::cells::editor_pane(wb)),
+                .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
         )
         .child(splitter(l, Split::Console, move || {
             l.maximized.get().is_none() && l.show_console.get()
@@ -693,12 +694,13 @@ fn side_frame(
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
         .child(track)
-        .child(if panel == Panel::Console {
+        .child(if matches!(panel, Panel::Console | Panel::LeftBottom) {
             let wb = wb.clone();
             dynamic(move || match picked.get() {
                 Tab::Console(ConsoleTab::Console) if !collapsed.get() => {
                     panes::bottom::console_tools(&wb)
                 }
+                Tab::Bottom(BottomTab::Plots) if !collapsed.get() => panes::side::plots::tools(&wb),
                 _ => view().flex_1(),
             })
             .into_element()

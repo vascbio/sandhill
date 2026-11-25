@@ -449,6 +449,20 @@ impl Console {
         self.sessions.borrow().get(&id).cloned()
     }
 
+    pub fn kernel(&self) -> Option<(String, String)> {
+        let id = self.current.get()?;
+        self.live.with(|live| {
+            live.iter()
+                .find(|s| s.id == id)
+                .map(|s| (id, s.language.clone()))
+        })
+    }
+
+    pub fn language_of(&self, id: &str) -> Option<String> {
+        self.live
+            .with_untracked(|live| live.iter().find(|s| s.id == id).map(|s| s.language.clone()))
+    }
+
     fn active_id(&self) -> Option<String> {
         let id = self.current.get_untracked()?;
         self.live
@@ -493,6 +507,14 @@ impl Console {
             .and_then(|t| t.question.get_untracked())
             .is_some();
         if !asking && value.trim().is_empty() {
+            return;
+        }
+        if !asking
+            && let Some(language) = self.language_of(&session)
+            && let Some(request) = crate::panes::side::help::console_help(&value, &language)
+        {
+            self.write_draft(String::new());
+            wb.side.help.ask(wb, request);
             return;
         }
         self.error.set(None);
@@ -817,6 +839,10 @@ pub(super) fn tools(wb: &Workbench) -> View {
             let interrupt = wb.clone();
             let history = selection.history_menu;
             let clear = selection.clone();
+            let plots = wb.clone();
+            let all_plots = plots.clone();
+            let auto = plots.clone();
+            let session = active.unwrap_or_default();
             view()
                 .flex_row()
                 .items_center()
@@ -837,6 +863,24 @@ pub(super) fn tools(wb: &Workbench) -> View {
                             daemon.fire(Call::Interrupt { session });
                         }
                     }),
+                )
+                .child(
+                    icon_button("more", "Console plot options")
+                        .test_id("console-plot-options")
+                        .on_press(move || {
+                            use nsh_core::element::desktop::{MenuItem, popup_menu};
+                            let send = all_plots.clone();
+                            let toggle = auto.clone();
+                            let session = session.clone();
+                            drop(popup_menu(vec![
+                                MenuItem::new("Send all plots to Plots").on_select(move || {
+                                    send.side.plots.send(&send, &session, None, None)
+                                }),
+                                MenuItem::new("Automatically send Console plots")
+                                    .checked(plots.side.plots.auto())
+                                    .on_select(move || toggle.side.plots.toggle_auto(&toggle)),
+                            ]));
+                        }),
                 )
                 .child(
                     icon_button("history", "Console history")
@@ -959,6 +1003,14 @@ fn bind_input_keys(wb: &Workbench) {
             when: nsh_core::keymap::When::Always,
             ..Default::default()
         };
+        let help = wb.clone();
+        on_key_with("f1", options, move |_| {
+            if let Some((_, language)) = help.bottom.console.kernel()
+                && let Some(api) = help.bottom.console.editor.api::<EditorApi>()
+            {
+                crate::panes::side::help::at_caret(&help, &api, &language, false);
+            }
+        });
         let send = wb.clone();
         on_key_with("enter", options, move |_| {
             let c = &send.bottom.console;
@@ -1260,6 +1312,8 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
     let copy = run.code.clone();
     let editor_ref = component_ref::<Editor>();
     let prefix = row;
+    let output_wb = wb.clone();
+    let run_id = run.id.clone();
     view()
         .gap(px(look::GAP_2))
         .child(
@@ -1326,8 +1380,46 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
             move || row.with(|r| r.outputs.iter().cloned().enumerate().collect::<Vec<_>>()),
             |(index, _)| *index,
             move |output, _| {
+                let wb = output_wb.clone();
+                let run = run_id.clone();
                 dynamic(move || {
-                    crate::cells::render_output(notebook::show(&output.get().1), pictures, pages)
+                    let shown = notebook::show(&output.get().1);
+                    if let notebook::Shown::Plot { value, .. } = &shown
+                        && let Some((session, _)) = wb.bottom.console.kernel()
+                    {
+                        let key = notebook::image_key(value);
+                        let send = (wb.clone(), session.clone(), run.clone(), key.clone());
+                        let zoom = (wb.clone(), session, run.clone(), key);
+                        return view()
+                            .child(crate::cells::render_output(shown, pictures, pages))
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap(px(look::GAP_4))
+                                    .child(icon_button("zoom", "Zoom plot").on_press(move || {
+                                        zoom.0.side.plots.zoom_output(
+                                            &zoom.0,
+                                            &zoom.1,
+                                            zoom.2.clone(),
+                                            zoom.3.clone(),
+                                        );
+                                    }))
+                                    .child(
+                                        icon_button("export", "Send plot to Plots")
+                                            .test_id("console-send-plot")
+                                            .on_press(move || {
+                                                send.0.side.plots.send(
+                                                    &send.0,
+                                                    &send.1,
+                                                    Some(send.2.clone()),
+                                                    Some(send.3.clone()),
+                                                )
+                                            }),
+                                    ),
+                            )
+                            .into_element();
+                    }
+                    crate::cells::render_output(shown, pictures, pages)
                 })
             },
         ))

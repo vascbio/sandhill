@@ -1,0 +1,1050 @@
+use std::time::Duration;
+
+use nsh_base::{
+    DataTableApi, DataTableContextMenu, DataTableHeaderCell, DataTableRange, DataTableSelection,
+    data_table,
+};
+use nsh_core::element::desktop::{self, MenuItem, popup_menu, popup_menu_at};
+
+use super::*;
+use crate::{
+    panes::side::{action, field, icon_action, note, tool_row},
+    settings,
+};
+
+pub fn editor(wb: &Workbench, document: View) -> View {
+    let explorer = wb.side.data.clone();
+    let tabs = explorer.tabs;
+    let active = explorer.active;
+    let file = wb.open_file;
+    let bar = explorer.clone();
+    let wb = wb.clone();
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(when(
+            move || tabs.with(|tabs| !tabs.is_empty()),
+            move || {
+                let explorer = bar.clone();
+                let p = look::palette();
+                tool_row()
+                    .test_id("data-tabs")
+                    .child(action("Document").on_press({
+                        let explorer = explorer.clone();
+                        move || explorer.document()
+                    }))
+                    .child(each(
+                        move || tabs.get(),
+                        |t| t.0.id,
+                        move |item, _| {
+                            let table = item.get_untracked();
+                            let id = table.0.id;
+                            let closes = explorer.clone();
+                            look::capsule(look::tab_track())
+                                .child(view().on_press(move || active.set(Some(id))).child(
+                                    dynamic(move || {
+                                        look::tab(&table.name(), active.get() == Some(id))
+                                    }),
+                                ))
+                                .child(
+                                    icon_action("close", "Close table")
+                                        .test_id(&format!("close-data-{id}"))
+                                        .on_press(move || closes.close(id)),
+                                )
+                        },
+                    ))
+                    .style_when(
+                        move || file.with(Option::is_none) && active.with(Option::is_none),
+                        |s| s.bg(p.panel),
+                    )
+            },
+        ))
+        .child(document.style_when(move || active.with(Option::is_some), |s| s.hidden()))
+        .child(dynamic(move || {
+            let id = active.get()?;
+            let table = tabs.with(|all| all.iter().find(|t| t.0.id == id).cloned())?;
+            let detached = table.0.detached;
+            let show = wb.clone();
+            let detached_table = table.clone();
+            let inline = wb.clone();
+            Some(
+                view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(when(move || !detached.get(), move || pane(&inline, &table)))
+                    .child(when(
+                        move || detached.get(),
+                        move || {
+                            let wb = show.clone();
+                            let table = detached_table.clone();
+                            tool_row()
+                                .child(note(
+                                    "This table is open in its own window.",
+                                    look::palette().muted,
+                                ))
+                                .child(action("Show Here").on_press(move || {
+                                    table.show_here();
+                                    wb.layout.reveal(crate::layout::Panel::Editor);
+                                    wb.side.data.active.set(Some(table.0.id));
+                                }))
+                        },
+                    )),
+            )
+        }))
+}
+
+fn pane(wb: &Workbench, table: &Table) -> View {
+    let p = look::palette();
+    let s = &table.0;
+    let shape = s.shape;
+    let failure = s.failure;
+    let panel = s.column_panel;
+    let grid = s.grid;
+    let scroll_y = (wb.clone(), table.clone());
+    let scroll_x = (wb.clone(), table.clone());
+    let header = (wb.clone(), table.clone());
+    let for_columns = table.clone();
+    let tab = table.clone();
+    let resize = table.clone();
+    let page = s.page;
+    let menu = (wb.clone(), table.clone());
+    let selection = s.selected;
+    let search_table = table.clone();
+    let side = (wb.clone(), table.clone());
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .min_w(px(0.0))
+        .test_id("data-explorer")
+        .child(toolbar(wb, table))
+        .child(chips(wb, table))
+        .child(filter_editor(wb, table))
+        .child(dynamic(move || {
+            failure.get().map(|e| {
+                note(format!("Could not read the table: {e}"), p.err).mx(px(look::PANE_PAD_X))
+            })
+        }))
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .flex_row()
+                .child(when(
+                    move || panel.get(),
+                    move || column_panel(&side.0, &side.1),
+                ))
+                .child(
+                    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(
+                        data_table()
+                            .component_ref(&grid)
+                            .test_id("data-grid")
+                            .size_full()
+                            .columns(move || for_columns.make_columns())
+                            .row_count(move || Some(shape.get().0.min(u64::from(u32::MAX)) as u32))
+                            .data(move || {
+                                page.with(|v| {
+                                    v.as_ref().map(|p| p.data.clone()).unwrap_or_default()
+                                })
+                            })
+                            .data_start(move || page.with(|v| v.as_ref().map_or(0, |p| p.offset)))
+                            .row_height(px(look::dense_row()))
+                            .font_family(Some(SharedString::from(look::MONO_FONT)))
+                            .font_size(px(look::small()))
+                            .cell_selectable(true)
+                            .selection(move || selection.get())
+                            .on_selection_change(move |current: &Option<DataTableSelection>| {
+                                selection.set(*current)
+                            })
+                            .row_header(Some(false))
+                            .stripe(true)
+                            .movable_columns(false)
+                            .render_header_cell(move |item: &DataTableHeaderCell| {
+                                let id = item.key.parse::<u32>().ok();
+                                let controls = header.clone();
+                                let title = item.title.to_string();
+                                let state = header.1.clone();
+                                let mut row = view()
+                                    .flex_row()
+                                    .size_full()
+                                    .items_center()
+                                    .gap(px(look::GAP_2));
+                                row = row.child(
+                                    note(title, p.text)
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .number_of_lines(1),
+                                );
+                                if let Some(id) = id {
+                                    row = row.child(dynamic(move || {
+                                        state.0.view.with(|view| {
+                                            view.sort.iter().find(|key| key.column == id).map(
+                                                |key| {
+                                                    note(
+                                                        if key.descending { "↓" } else { "↑" },
+                                                        p.muted,
+                                                    )
+                                                },
+                                            )
+                                        })
+                                    }));
+                                    row = row.child(
+                                        icon_action("more.vertical", "Column actions")
+                                            .test_id(&format!("data-column-{id}"))
+                                            .on_press(move || {
+                                                column_menu(&controls.0, &controls.1, id, None)
+                                            }),
+                                    );
+                                }
+                                row
+                            })
+                            .on_visible_rows_change(move |range: &DataTableRange| {
+                                scroll_y.1.viewport(&scroll_y.0, range, true)
+                            })
+                            .on_visible_columns_change(move |range: &DataTableRange| {
+                                scroll_x.1.viewport(&scroll_x.0, range, false)
+                            })
+                            .on_column_resize(move |event: &nsh_base::DataTableEvent| {
+                                let nsh_base::DataTableEvent::ColumnResize(key, width) = event
+                                else {
+                                    return;
+                                };
+                                let Ok(col) = key.parse::<u32>() else { return };
+                                resize.0.view.update(|v| {
+                                    v.widths.insert(col, width.0);
+                                });
+                                let table = resize.clone();
+                                let width = width.0;
+                                set_timeout(Duration::from_millis(300), move || {
+                                    if table
+                                        .0
+                                        .view
+                                        .with_untracked(|v| v.widths.get(&col) == Some(&width))
+                                    {
+                                        table.persist();
+                                    }
+                                });
+                            })
+                            .on_context_menu(move |event: &DataTableContextMenu| {
+                                let Some(display) = event.column.and_then(|i| i.checked_sub(1))
+                                else {
+                                    return;
+                                };
+                                let Some(&col) = menu.1.shown_columns(false).get(display as usize)
+                                else {
+                                    return;
+                                };
+                                if let Some(row) = event.row {
+                                    let t = menu.1.clone();
+                                    drop(popup_menu_at(
+                                        vec![MenuItem::new("Copy").on_select(move || {
+                                            if let Some(value) = t.0.page.with_untracked(|p| {
+                                                let page = p.as_ref()?;
+                                                let pos =
+                                                    page.columns.iter().position(|&i| i == col)?;
+                                                let row =
+                                                    usize::try_from(row.checked_sub(page.offset)?)
+                                                        .ok()?;
+                                                page.values.get(row)?.get(pos).map(cell_text)
+                                            }) {
+                                                set_clipboard(value);
+                                            }
+                                        })],
+                                        point(event.x, event.y),
+                                    ));
+                                } else {
+                                    column_menu(
+                                        &menu.0,
+                                        &menu.1,
+                                        col,
+                                        Some(point(event.x, event.y)),
+                                    );
+                                }
+                            })
+                            .accessibility_label(Some(SharedString::from(tab.name()))),
+                    ),
+                ),
+        )
+        .child(dynamic(move || {
+            let (shown, total) = shape.get();
+            let cols = search_table.0.columns.with(Vec::len);
+            note(format!("{shown} of {total} rows · {cols} columns"), p.muted)
+                .mx(px(look::PANE_PAD_X))
+                .my(px(look::GAP_4))
+                .test_id("data-shape")
+        }))
+}
+
+fn toolbar(wb: &Workbench, table: &Table) -> View {
+    let p = look::palette();
+    let s = &table.0;
+    let panel = s.column_panel;
+    let s_detached = s.detached;
+    let code = s.code;
+    let loading = s.loading;
+    let ended = s.ended;
+    let failure = s.failure;
+    let search = s.search;
+    let table_view = s.view;
+    let name = table.name();
+    let for_search = (wb.clone(), table.clone());
+    let filters = (wb.clone(), table.clone());
+    let export = (wb.clone(), table.clone());
+    let reload = (wb.clone(), table.clone());
+    let settings = (wb.clone(), table.clone());
+    let new_window = (wb.clone(), table.clone());
+    tool_row()
+        .bg(look::bar_bg(true))
+        .child(
+            icon_action("sidebar.left", "Show or hide columns")
+                .test_id("data-toggle-columns")
+                .on_press(move || panel.update(|show| *show = !*show)),
+        )
+        .child(
+            note(name, p.text)
+                .number_of_lines(1)
+                .tooltip(look::tip(&code.get_untracked())),
+        )
+        .child(dynamic(move || {
+            look::dot(if ended.get() || failure.with(Option::is_some) {
+                p.err
+            } else if loading.get() {
+                p.warn
+            } else {
+                p.ok
+            })
+        }))
+        .child(view().flex_1())
+        .child(
+            field()
+                .w(px(128.0))
+                .test_id("data-search")
+                .placeholder("Search")
+                .value(move || search.get())
+                .on_change(move |value: &str| {
+                    search.set(value.to_string());
+                    let (wb, table) = for_search.clone();
+                    let value = value.to_string();
+                    wb.clone().task(async move {
+                        crate::daemon::runtime()
+                            .spawn(async { tokio::time::sleep(Duration::from_millis(200)).await })
+                            .await
+                            .ok();
+                        if search.get_untracked() == value {
+                            table.refresh(&wb, true, false);
+                        }
+                    });
+                }),
+        )
+        .child(dynamic(move || {
+            let count = table_view.with(|v| v.filters.len());
+            let ctx = filters.clone();
+            action(if count > 0 {
+                format!("Filter · {count}")
+            } else {
+                "Filter".into()
+            })
+            .test_id("data-filter")
+            .on_press(move || {
+                let cols = ctx.1.0.columns.get_untracked();
+                drop(popup_menu(
+                    cols.iter()
+                        .enumerate()
+                        .map(|(i, col)| {
+                            let table = ctx.1.clone();
+                            MenuItem::new(col.name.clone())
+                                .on_select(move || edit_filter(&table, i as u32, None))
+                        })
+                        .collect(),
+                ));
+            })
+        }))
+        .child(action("Export").on_press(move || export_menu(&export.0, &export.1)))
+        .child(
+            icon_action("refresh", "Read again")
+                .test_id("data-refresh")
+                .on_press(move || reload.1.refresh(&reload.0, false, true)),
+        )
+        .child(
+            icon_action("window.restore", "Open in a new window")
+                .style_when(move || s_detached.get(), |s| s.hidden())
+                .on_press(move || pop_out(&new_window.0, &new_window.1)),
+        )
+        .child(icon_action("settings", "Settings").on_press(move || {
+            let reset = settings.clone();
+            let shown = settings::side_preference("deColumnStats")
+                .as_bool()
+                .unwrap_or(true);
+            drop(popup_menu(vec![
+                MenuItem::new(if shown {
+                    "Hide columns by default"
+                } else {
+                    "Show columns by default"
+                })
+                .on_select(move || {
+                    settings::save_side_preference("deColumnStats", (!shown).into())
+                }),
+                MenuItem::new("Reset View").on_select(move || {
+                    reset.1.0.search.set(String::new());
+                    reset
+                        .1
+                        .change(&reset.0, true, |view| *view = ViewState::default());
+                }),
+            ]));
+        }))
+}
+
+fn pop_out(wb: &Workbench, table: &Table) {
+    let p = look::palette();
+    let open = table.0.detached;
+    let wb = wb.clone();
+    let table = table.clone();
+    if open.get_untracked() {
+        return;
+    }
+    open.set(true);
+    let title = format!("{} · Data Explorer", table.name());
+    // Window IDs are app-wide, including when two projects open the same table.
+    static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let host = table.clone();
+    let window = desktop::window()
+        .id(format!("data-explorer-{id}"))
+        .title(title)
+        .default_size(size(px(1040.0), px(680.0)))
+        .on_open_change(move |_| open.set(false))
+        .content(move || {
+            view()
+                .size_full()
+                .bg(p.bg)
+                .text_color(p.text)
+                .font_family(look::UI_FONT)
+                .child(pane(&wb, &table))
+        });
+    let handle = desktop::open_window(window);
+    if handle.is_none() {
+        open.set(false);
+    }
+    *host.0.window.borrow_mut() = handle;
+}
+
+fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>>) {
+    let state = table.0.view.get_untracked();
+    let pin = state.pinned.contains(&col);
+    let name = column_name(table, col);
+    let select = table.clone();
+    let pins = (wb.clone(), table.clone());
+    let add = table.clone();
+    let clear = (wb.clone(), table.clone());
+    let sort_item = |label: &str, descending, append| {
+        let (wb, table) = (wb.clone(), table.clone());
+        MenuItem::new(label).on_select(move || {
+            table.change(&wb, true, |view| {
+                if append {
+                    view.sort.retain(|key| key.column != col);
+                } else {
+                    view.sort.clear();
+                }
+                view.sort.push(TableSort {
+                    column: col,
+                    descending,
+                });
+            })
+        })
+    };
+    let menu = vec![
+        MenuItem::new("Copy").on_select(move || set_clipboard(name.clone())),
+        MenuItem::new("Select").on_select(move || {
+            let Some(index) = select.shown_columns(false).iter().position(|i| *i == col) else {
+                return;
+            };
+            let mut selection = DataTableSelection::default();
+            selection.column = Some(index as u32 + 1);
+            select.0.selected.set(Some(selection));
+        }),
+        MenuItem::new(if pin { "Unpin" } else { "Pin" }).on_select(move || {
+            pins.1.change(&pins.0, false, |view| {
+                if pin {
+                    view.pinned.retain(|c| *c != col);
+                } else {
+                    view.pinned.push(col);
+                }
+            })
+        }),
+        MenuItem::separator(),
+        sort_item("Sort Ascending", false, false),
+        sort_item("Sort Descending", true, false),
+        sort_item("Add Ascending Sort", false, true),
+        sort_item("Add Descending Sort", true, true),
+        MenuItem::new("Clear Sorting")
+            .on_select(move || clear.1.change(&clear.0, true, |v| v.sort.clear())),
+        MenuItem::new("Add Filter").on_select(move || edit_filter(&add, col, None)),
+    ];
+    if let Some(at) = at {
+        drop(popup_menu_at(menu, at));
+    } else {
+        drop(popup_menu(menu));
+    }
+}
+
+fn column_name(table: &Table, col: u32) -> String {
+    table.0.columns.with_untracked(|all| {
+        all.get(col as usize)
+            .map(|spec| spec.name.clone())
+            .unwrap_or_default()
+    })
+}
+
+fn edit_filter(table: &Table, column: u32, replace: Option<usize>) {
+    let previous = table
+        .0
+        .view
+        .with_untracked(|view| replace.and_then(|i| view.filters.get(i).cloned()));
+    let (op, value) = previous
+        .map(|f| (f.op, f.values.join(", ")))
+        .unwrap_or(("=".into(), String::new()));
+    table.0.editing.set(Some(FilterEdit {
+        column,
+        replace,
+        op,
+        value,
+    }));
+}
+
+fn chips(wb: &Workbench, table: &Table) -> impl IntoElement {
+    let wb = wb.clone();
+    let table = table.clone();
+    dynamic(move || {
+        let state = table.0.view.get();
+        if state.filters.is_empty() && state.sort.is_empty() {
+            return None;
+        }
+        let mut row = tool_row().flex_wrap();
+        for (i, filter) in state.filters.iter().enumerate() {
+            let open = table.clone();
+            let col = filter.column;
+            let remove = (wb.clone(), table.clone());
+            row = row.child(
+                look::capsule(look::tab_h())
+                    .child(
+                        action(format!(
+                            "{} {} {}",
+                            column_name(&table, col),
+                            filter.op,
+                            filter.values.join(", ")
+                        ))
+                        .on_press(move || edit_filter(&open, col, Some(i))),
+                    )
+                    .child(icon_action("close", "Remove filter").on_press(move || {
+                        remove.1.change(&remove.0, true, |v| {
+                            v.filters.remove(i);
+                        })
+                    })),
+            );
+        }
+        for (i, sort) in state.sort.iter().enumerate() {
+            let flip = (wb.clone(), table.clone());
+            let remove = (wb.clone(), table.clone());
+            row = row.child(
+                look::capsule(look::tab_h())
+                    .child(
+                        action(format!(
+                            "{} {}",
+                            column_name(&table, sort.column),
+                            if sort.descending { "↓" } else { "↑" }
+                        ))
+                        .on_press(move || {
+                            flip.1.change(&flip.0, true, |v| {
+                                v.sort[i].descending = !v.sort[i].descending
+                            })
+                        }),
+                    )
+                    .child(icon_action("close", "Remove sort").on_press(move || {
+                        remove.1.change(&remove.0, true, |v| {
+                            v.sort.remove(i);
+                        })
+                    })),
+            );
+        }
+        let clear = (wb.clone(), table.clone());
+        Some(row.child(action("Clear all").on_press(move || {
+            clear.1.change(&clear.0, true, |v| {
+                v.sort.clear();
+                v.filters.clear();
+            })
+        })))
+    })
+}
+
+const OPERATORS: &[(&str, &str)] = &[
+    ("=", "Equals"),
+    ("!=", "Does not equal"),
+    ("<", "Less than"),
+    ("<=", "At most"),
+    (">", "Greater than"),
+    (">=", "At least"),
+    ("between", "Between"),
+    ("in", "In"),
+    ("not in", "Not in"),
+    ("contains", "Contains"),
+    ("missing", "Is missing"),
+    ("present", "Is present"),
+];
+
+fn filter_editor(wb: &Workbench, table: &Table) -> impl IntoElement {
+    let editing = table.0.editing;
+    let wb = wb.clone();
+    let table = table.clone();
+    when(
+        move || editing.with(Option::is_some),
+        move || {
+            let context = (wb.clone(), table.clone());
+            let enter = context.clone();
+            tool_row()
+                .bg(look::palette().panel)
+                .child(dynamic({
+                    let table = table.clone();
+                    move || {
+                        editing.with(|e| {
+                            e.as_ref()
+                                .map(|e| note(column_name(&table, e.column), look::palette().text))
+                        })
+                    }
+                }))
+                .child(dynamic(move || {
+                    let operator = editing.with(|e| e.as_ref().map(|e| e.op.clone()))?;
+                    let label = OPERATORS
+                        .iter()
+                        .find(|(op, _)| *op == operator)
+                        .map_or("Equals", |(_, label)| label);
+                    Some(
+                        action(label)
+                            .test_id("data-filter-operator")
+                            .on_press(move || {
+                                drop(popup_menu(
+                                    OPERATORS
+                                        .iter()
+                                        .map(|(op, label)| {
+                                            MenuItem::new(*label).on_select(move || {
+                                                editing.update(|e| {
+                                                    if let Some(e) = e {
+                                                        e.op = (*op).to_string();
+                                                    }
+                                                })
+                                            })
+                                        })
+                                        .collect(),
+                                ));
+                            }),
+                    )
+                }))
+                .child(
+                    field()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .test_id("data-filter-value")
+                        .placeholder("Value")
+                        .value(move || {
+                            editing
+                                .with(|e| e.as_ref().map(|e| e.value.clone()).unwrap_or_default())
+                        })
+                        .on_change(move |s: &str| {
+                            editing.update(|e| {
+                                if let Some(e) = e {
+                                    e.value = s.into();
+                                }
+                            })
+                        })
+                        .on_submit(move |_: &str| apply_filter(&enter.0, &enter.1)),
+                )
+                .child(action("Cancel").on_press(move || editing.set(None)))
+                .child(
+                    action("Apply")
+                        .test_id("data-apply-filter")
+                        .on_press(move || apply_filter(&context.0, &context.1)),
+                )
+        },
+    )
+}
+
+fn apply_filter(wb: &Workbench, table: &Table) {
+    let Some(edit) = table.0.editing.get_untracked() else {
+        return;
+    };
+    let values = match edit.op.as_str() {
+        "missing" | "present" => vec![],
+        "between" | "in" | "not in" => edit
+            .value
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .collect(),
+        _ => vec![edit.value],
+    };
+    if edit.op == "between" && values.len() != 2 {
+        wb.notice
+            .set(Some("Enter two limits separated by a comma.".into()));
+        return;
+    }
+    table.0.editing.set(None);
+    table.change(wb, true, |v| {
+        let filter = TableFilter {
+            column: edit.column,
+            op: edit.op,
+            values,
+        };
+        if let Some(i) = edit.replace {
+            v.filters[i] = filter;
+        } else {
+            v.filters.push(filter);
+        }
+    });
+}
+
+fn column_panel(wb: &Workbench, table: &Table) -> View {
+    let p = look::palette();
+    let s = &table.0;
+    let cols = s.columns;
+    let style = s.view;
+    let query = s.column_query;
+    let opening = (wb.clone(), table.clone());
+    let list = (wb.clone(), table.clone());
+    let filtered = computed(move || {
+        let needle = query.get().trim().to_lowercase();
+        cols.with(|all| {
+            all.iter()
+                .enumerate()
+                .filter(|(_, c)| c.name.to_lowercase().contains(&needle))
+                .map(|(i, c)| (i as u32, c.clone()))
+                .collect::<Vec<_>>()
+        })
+    });
+    view()
+        .w(px(226.0))
+        .flex_none()
+        .min_h(px(0.0))
+        .bg(p.panel)
+        .child(
+            tool_row()
+                .child(note("COLUMNS", p.muted))
+                .child(view().flex_1())
+                .child(
+                    text(move || {
+                        let all = cols.with(Vec::len);
+                        format!(
+                            "{} of {all}",
+                            all.saturating_sub(style.with(|v| v.hidden.len()))
+                        )
+                    })
+                    .text_size(px(look::small()))
+                    .text_color(p.muted),
+                )
+                .child(
+                    icon_action("more", "Show or hide columns").on_press(move || {
+                        let show = opening.clone();
+                        let hide = opening.clone();
+                        drop(popup_menu(vec![
+                            MenuItem::new("Show All Columns").on_select(move || {
+                                show.1.change(&show.0, false, |v| v.hidden.clear())
+                            }),
+                            MenuItem::new("Hide All Columns").on_select(move || {
+                                hide.1.change(&hide.0, false, |v| {
+                                    v.hidden.extend(0..cols.with_untracked(Vec::len) as u32)
+                                })
+                            }),
+                        ]));
+                    }),
+                ),
+        )
+        .child(
+            field()
+                .mx(px(look::PANE_PAD_X))
+                .placeholder("Find column")
+                .value(move || query.get())
+                .on_change(move |value: &str| query.set(value.into())),
+        )
+        .child(scroll().flex_1().min_h(px(0.0)).child(view().child(each(
+            move || filtered.get(),
+            |(col, _)| *col,
+            move |item, _| {
+                let (col, spec) = item.get_untracked();
+                column_row(&list.0, &list.1, col, spec)
+            },
+        ))))
+}
+
+fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> View {
+    let p = look::palette();
+    let expanded = table.0.expanded;
+    let state = table.0.view;
+    let summaries = table.0.summaries;
+    let shape = table.0.shape;
+    let grid = table.0.grid;
+    let fold = (wb.clone(), table.clone());
+    let hide = (wb.clone(), table.clone());
+    let value_filter = (wb.clone(), table.clone());
+    let name = spec.name;
+    let badge = match spec.kind.as_str() {
+        "number" if spec.kind_detail.starts_with("int") => "int",
+        "number" => "num",
+        "text" => "str",
+        "category" => "cat",
+        "logical" => "bool",
+        "date" => "date",
+        _ => "other",
+    };
+    view()
+        .child(
+            tool_row()
+                .h(px(look::row() + look::GAP_4))
+                .child(
+                    icon_action("chevron.right", "Column statistics").on_press(move || {
+                        if expanded.get_untracked() == Some(col) {
+                            expanded.set(None);
+                        } else {
+                            expanded.set(Some(col));
+                            fold.1.summary(&fold.0, col);
+                        }
+                    }),
+                )
+                .child(
+                    note(badge, p.accent)
+                        .bg(p.accent_a(0.12))
+                        .px(px(look::GAP_4))
+                        .rounded(px(look::CODE_RADIUS)),
+                )
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(note(name, p.text).number_of_lines(1))
+                        .on_press(move || {
+                            if let Some(api) = grid.api::<DataTableApi>() {
+                                api.scroll_to_column(col.to_string(), Some(false));
+                            }
+                        }),
+                )
+                .child(dynamic(move || {
+                    let missing = summaries.with(|all| all.get(&col).map(|v| v.missing))?;
+                    let count = shape.get().0.max(1);
+                    Some(
+                        note(
+                            format!("{:.0}%", missing as f64 * 100.0 / count as f64),
+                            p.muted,
+                        )
+                        .tooltip(look::tip(&format!("{missing} missing"))),
+                    )
+                }))
+                .child(dynamic(move || {
+                    let shown = state.with(|v| !v.hidden.contains(&col));
+                    let ctx = hide.clone();
+                    action(if shown { "✓" } else { "□" }).on_press(move || {
+                        ctx.1.change(&ctx.0, false, |v| {
+                            if shown {
+                                v.hidden.insert(col);
+                            } else {
+                                v.hidden.remove(&col);
+                            }
+                        })
+                    })
+                })),
+        )
+        .child(when(
+            move || expanded.get() == Some(col),
+            move || {
+                let filter = value_filter.clone();
+                dynamic(move || {
+                    let mut body = view().px(px(look::PANE_PAD_X)).gap(px(look::GAP_2));
+                    let Some(stats) = summaries.with(|all| all.get(&col).cloned()) else {
+                        return body.child(note("Reading statistics…", p.muted));
+                    };
+                    if !stats.histogram.is_empty() {
+                        let max = stats.histogram.iter().copied().max().unwrap_or(1).max(1) as f32;
+                        let mut bars = view()
+                            .flex_row()
+                            .items_end()
+                            .gap(px(look::GAP_2))
+                            .h(px(look::row()));
+                        for count in stats.histogram {
+                            bars = bars.child(
+                                view()
+                                    .flex_1()
+                                    .h(px(look::row() * count as f32 / max))
+                                    .bg(p.accent_a(0.5)),
+                            );
+                        }
+                        body = body.child(bars);
+                        if let (Some(min), Some(max)) = (stats.min, stats.max) {
+                            body = body.child(note(format!("{min} – {max}"), p.muted));
+                        }
+                        if let (Some(mean), Some(median)) = (stats.mean, stats.median) {
+                            body = body.child(note(
+                                format!("Mean {mean:.3} · Median {median:.3}"),
+                                p.muted,
+                            ));
+                        }
+                    }
+                    for value in stats.top {
+                        let apply = filter.clone();
+                        let label = format!("{} · {}", value.value, value.count);
+                        body = body.child(action(label).on_press(move || {
+                            apply.1.change(&apply.0, true, |v| {
+                                v.filters.push(TableFilter {
+                                    column: col,
+                                    op: "=".into(),
+                                    values: vec![value.value.clone()],
+                                });
+                            })
+                        }));
+                    }
+                    body.child(note(
+                        format!(
+                            "{} distinct · {} missing",
+                            stats.distinct.map_or("—".into(), |n| n.to_string()),
+                            stats.missing
+                        ),
+                        p.muted,
+                    ))
+                })
+            },
+        ))
+}
+
+fn export_menu(wb: &Workbench, table: &Table) {
+    let code = table.0.code.get_untracked();
+    let state = table.0.view.get_untracked();
+    let upload = (wb.clone(), table.clone());
+    let table_code = table.clone();
+    drop(popup_menu(vec![
+        MenuItem::new("Copy as Code").on_select(move || set_clipboard(code.clone())),
+        MenuItem::new("Copy Filters as Code")
+            .disabled(state.filters.is_empty())
+            .on_select(move || {
+                if let Some(code) = filter_code(&table_code) {
+                    set_clipboard(code);
+                }
+            }),
+        MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),
+    ]));
+}
+
+fn filter_code(table: &Table) -> Option<String> {
+    let s = &table.0;
+    let code = s.code.get_untracked();
+    let settings = s.view.get_untracked();
+    let quote = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    let column = |i| column_name(table, i);
+    let r = s.key.starts_with("r:");
+    let mut clauses = Vec::new();
+    for f in &settings.filters {
+        let name = quote(&column(f.column));
+        let field = if r {
+            format!("{code}[[{name}]]")
+        } else {
+            format!("{code}[{name}]")
+        };
+        let str_arg = |i| f.values.get(i).map(String::as_str).unwrap_or_default();
+        let numeric = s.columns.with_untracked(|cols| {
+            cols.get(f.column as usize)
+                .is_some_and(|c| c.kind == "number")
+        });
+        let arg = |i| {
+            let v = str_arg(i);
+            if numeric && v.parse::<f64>().is_ok_and(f64::is_finite) {
+                v.to_string()
+            } else {
+                quote(v)
+            }
+        };
+        let clause = match f.op.as_str() {
+            "missing" => {
+                if r {
+                    format!("is.na({field})")
+                } else {
+                    format!("{field}.isna()")
+                }
+            }
+            "present" => {
+                if r {
+                    format!("!is.na({field})")
+                } else {
+                    format!("{field}.notna()")
+                }
+            }
+            "contains" => {
+                if r {
+                    format!(
+                        "grepl({}, {field}, fixed = TRUE, ignore.case = TRUE)",
+                        arg(0)
+                    )
+                } else {
+                    format!(
+                        "{field}.astype('string').str.contains({}, case=False, regex=False, na=False)",
+                        arg(0)
+                    )
+                }
+            }
+            "between" => format!("({field} >= {}) & ({field} <= {})", arg(0), arg(1)),
+            "in" | "not in" => {
+                let parts = (0..f.values.len()).map(arg).collect::<Vec<_>>().join(", ");
+                if r {
+                    let pred = format!("{field} %in% c({parts})");
+                    if f.op == "in" {
+                        pred
+                    } else {
+                        format!("!({pred})")
+                    }
+                } else {
+                    let negate = if f.op == "in" { "" } else { "~" };
+                    format!("{negate}{field}.isin([{parts}])")
+                }
+            }
+            "=" | "!=" | "<" | "<=" | ">" | ">=" => format!(
+                "{field} {} {}",
+                if f.op == "=" { "==" } else { &f.op },
+                arg(0)
+            ),
+            _ => continue,
+        };
+        clauses.push(format!("({clause})"));
+    }
+    if clauses.is_empty() {
+        return None;
+    }
+    let mask = clauses.join(" & ");
+    Some(if r {
+        format!("{code}[which({mask}), , drop = FALSE]")
+    } else {
+        format!("{code}.loc[{mask}]")
+    })
+}
+
+fn export_csv(wb: &Workbench, table: &Table) {
+    let Some(daemon) = wb.daemon() else { return };
+    let s = &table.0;
+    let name = s.path.last().cloned().unwrap_or_else(|| "table".into());
+    let project = s.project.clone();
+    let answer = pick_save_path(
+        nsh_core::file_dialog::SaveDialog::new()
+            .file_name(format!("{name}.csv"))
+            .directory(project.clone().unwrap_or_default()),
+    );
+    let state = s.view.get_untracked();
+    let (session, path, search) = (s.session.clone(), s.path.clone(), s.search.get_untracked());
+    let notice = wb.notice;
+    wb.task(async move {
+        let Ok(Some(file)) = answer.await else { return };
+        match daemon
+            .call::<Value>(Call::TableExport {
+                session,
+                path,
+                sort: state.sort,
+                filters: state.filters,
+                search,
+                file: file.display().to_string(),
+            })
+            .await
+        {
+            Ok(_) => notice.set(Some(format!("Saved {}", file.display()))),
+            Err(e) => notice.set(Some(format!("Could not save the CSV: {e:#}"))),
+        }
+    });
+}
