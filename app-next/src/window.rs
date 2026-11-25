@@ -655,10 +655,7 @@ fn middle_column(wb: &Workbench) -> View {
                     move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
                     |s| s.hidden(),
                 )
-                .relative()
-                .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb)))
-                // The check aid's picture of an explored table's Guide.
-                .child(crate::quick::checks::guide_preview(wb)),
+                .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
         )
         // The Guide takes the document's place while it is active.
         .child(crate::guide::view_in_editor(wb))

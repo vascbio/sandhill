@@ -1,11 +1,10 @@
 //! The check aid's Explore commands (`quick ...`, `crate::checks`): a
 //! made-up session to picture and drive the explored table's Guide on a
-//! Mac without R, and a preview of the Guide body over the editor until
-//! the Guide tab's host draws it.
+//! Mac without R.
 //!
 //! - `quick sample`: a session with a counts table, a results table and an
 //!   enrichment table, as if R had read them (nothing runs);
-//! - `quick guide on|off`: the Guide body shown over the editor;
+//! - `quick guide [off]`: the Guide tab picked (or the Guide closed);
 //! - `quick pick NAME`: the table the card describes;
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
 //!   groups, comparison, cutoffs, organism);
@@ -16,7 +15,6 @@
 //! - `quick de [off]`: Find Changed Genes' Set Up a Comparison…;
 //! - `quick state`: what the session says now.
 
-use nsh_core::prelude::*;
 use sandhill_proto::{
     GeneIds, Known, QuickArchiveMember, QuickCard, QuickColumn, QuickColumnKind, QuickComparison,
     QuickFactor, QuickFrom, QuickRecognition, QuickTable, QuickTableKind, QuickValues,
@@ -25,15 +23,6 @@ use sandhill_proto::{
 use super::archive::{Archive, ArchivePicker};
 use super::{GuideRecord, Item, KeepReason, Quick, merge};
 use crate::workbench::Workbench;
-
-thread_local! {
-    /// The Guide body shows over the editor (check aid only).
-    static PREVIEW: Signal<bool> = nsh_core::element::create_root(|| signal(false)).1;
-}
-
-fn preview() -> Signal<bool> {
-    PREVIEW.with(|p| *p)
-}
 
 fn column(name: &str, kind: QuickColumnKind, examples: &[&str]) -> QuickColumn {
     QuickColumn {
@@ -173,23 +162,6 @@ pub fn sample_session(record: GuideRecord) -> Quick {
     }
 }
 
-/// The Guide body over the editor while the check asks for it.
-pub fn guide_preview(wb: &Workbench) -> AnyElement {
-    let (wb, shown) = (wb.clone(), wb.quick);
-    let p = crate::look::palette();
-    when(
-        move || preview().get() && shown.with(Option::is_some),
-        move || {
-            view()
-                .absolute()
-                .inset_0()
-                .bg(p.bg)
-                .child(super::view::explored_guide(&wb))
-        },
-    )
-    .into_element()
-}
-
 pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
     let (cmd, rest) = arg.split_once(' ').unwrap_or((arg, ""));
     let rest = rest.trim();
@@ -200,7 +172,16 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             Ok(String::new())
         }
         "guide" => {
-            preview().set(rest != "off");
+            if rest == "off" {
+                if wb.guide_tab_visible_untracked() {
+                    wb.toggle_guide_from_menu();
+                }
+            } else {
+                if !wb.guide_tab_visible_untracked() {
+                    wb.toggle_guide_from_menu();
+                }
+                wb.select_guide();
+            }
             Ok(String::new())
         }
         "pick" => {
