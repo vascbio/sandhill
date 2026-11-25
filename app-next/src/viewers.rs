@@ -198,10 +198,17 @@ fn truncated_note(wb: &Workbench, path: String) -> View {
                 .text_color(p.muted),
         )
         .child(
-            crate::window::button("Open with Default App", false)
-                .h(px(look::control_row()))
-                .test_id("truncated-open-external")
-                .on_press(move || wb.open_external(path.clone())),
+            crate::window::button(
+                if wb.host == sandhill_link::LOCAL {
+                    "Open with Default App"
+                } else {
+                    "Download to This Mac and Open"
+                },
+                false,
+            )
+            .h(px(look::control_row()))
+            .test_id("truncated-open-external")
+            .on_press(move || crate::panes::files::open_external(&wb, path.clone())),
         )
 }
 

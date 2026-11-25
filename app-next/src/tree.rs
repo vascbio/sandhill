@@ -619,7 +619,13 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
                     move || view().size(px(4.0)).rounded_full().bg(p.muted),
                 )),
         )
-        .child(size_text(r.size))
+        // Read from the row, so a save or a refresh shows the new size.
+        .child(
+            text(move || format_bytes(row.with(|r| r.size)))
+                .flex_none()
+                .text_size(px(look::small()))
+                .text_color(p.faint),
+        )
         // Open: a hollow ring, or the kernel's dot (green once it runs).
         .child(when(
             move || is_open.get(),
