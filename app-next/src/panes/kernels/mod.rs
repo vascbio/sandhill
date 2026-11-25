@@ -255,7 +255,7 @@ pub fn watch_memory(wb: &Workbench) {
             if let Some(high) = kernel_memory_high(&stats, &sessions)
                 && crossed(&wb2.host, high)
             {
-                wb2.notice.set(Some(MEMORY_WARNING.to_string()));
+                wb2.notice.notice(MEMORY_WARNING);
             }
         }
     });
