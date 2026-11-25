@@ -195,6 +195,48 @@ impl Daemon {
         }
     }
 
+    /// [`Self::call`] with a time limit, as Resources and Storage asks
+    /// (`app/src/daemon.rs`'s `call_within`).
+    pub fn call_within<T>(
+        &self,
+        call: Call,
+        limit: std::time::Duration,
+    ) -> impl Future<Output = Result<T>> + 'static
+    where
+        T: DeserializeOwned + Send + 'static,
+    {
+        let client = self.client.clone();
+        let task = self.rt.spawn(async move {
+            match tokio::time::timeout(limit, client.call::<T>(call)).await {
+                Ok(answer) => answer.map_err(anyhow::Error::from),
+                Err(_) => Err(anyhow::anyhow!("no answer within {} s", limit.as_secs())),
+            }
+        });
+        async move { task.await? }
+    }
+
+    /// Stops the daemon and waits until it has gone: the link closes and
+    /// the attach process ends well (`app/src/daemon.rs`).
+    pub fn stop_confirmed(&self) -> impl Future<Output = Result<()>> + 'static {
+        let client = self.client.clone();
+        let child = self._child.clone();
+        let task = self.rt.spawn(async move {
+            tokio::time::timeout(std::time::Duration::from_secs(30), async {
+                let _: serde_json::Value = client.call(Call::StopDaemon).await?;
+                client.wait_closed().await;
+                let status = child.lock().await.wait().await?;
+                anyhow::ensure!(
+                    status.success(),
+                    "daemon exit was not confirmed: attach exited {status}"
+                );
+                anyhow::Ok(())
+            })
+            .await
+            .context("daemon shutdown did not complete within 30 s")?
+        });
+        async move { task.await? }
+    }
+
     /// Sends a request whose reply nobody waits for.
     pub fn fire(&self, call: Call) {
         let client = self.client.clone();

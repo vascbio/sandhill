@@ -1,0 +1,189 @@
+//! Welcome's commands for the check aid (`src/checks.rs`), each doing what
+//! a click or a typed line does: `welcome page general`, `welcome device
+//! lab`, `welcome rename local Desk`...
+//!
+//! - `page NAME`: a sidebar row (`recent`, `general`, `resources`,
+//!   `trusted`, `footprint`, `analysis`, `ready`, `agents`...);
+//! - `device HOST`: a device's row; `menu device HOST`: its right-click
+//!   menu; `menu project HOST PATH`: a project row's ⋯ menu;
+//! - `rename HOST NAME`: Rename… with NAME typed, then Rename;
+//! - `server NAME`: Connect to Server… with NAME typed, then Connect;
+//!   `server-dialog`: only opens it;
+//! - `pin HOST PATH`, `forget HOST PATH`, `delete-ask HOST PATH`,
+//!   `delete HOST PATH`, `icon HOST PATH ICON`, `icon-dialog HOST PATH`;
+//! - `open HOST PATH`: a project row's click;
+//! - `chooser HOST`: Sandhill's folder chooser on HOST (servers' Open
+//!   Folder…); `chooser-go PATH`, `chooser-pick`, `chooser-cancel`,
+//!   `chooser-hidden`, `chooser-new NAME`: its path field, Open, Cancel,
+//!   the hidden-names toggle and New Folder;
+//! - `untrust HOST PATH`: a trusted folder's ×;
+//! - `theme light|dark|system`: General's theme; `toggle-theme`: the
+//!   title strip's button;
+//! - `fonts`: General's code font list; `glass on|off`;
+//! - `resources-host HOST`, `resources-select CATEGORY`,
+//!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
+//!   (never `resources-run`: it would act on this Mac's real daemon);
+//! - `close`: closes the dialog or menu over Welcome;
+//! - `state`: logs the page, the devices' links and the open projects.
+
+use super::{Dialog, Link, Menu, Page, Welcome, prefs};
+use nsh_core::prelude::*;
+
+pub fn start(_w: &Welcome) {
+    crate::checks::start_reader();
+}
+
+fn two(arg: &str) -> Result<(String, String), String> {
+    let (a, b) = arg
+        .split_once(' ')
+        .ok_or_else(|| format!("expected two words: {arg:?}"))?;
+    Ok((a.to_string(), b.trim().to_string()))
+}
+
+/// Runs one command; the text it returns follows `did: …` in the log.
+pub async fn run(line: &str) -> Result<String, String> {
+    let w = Welcome::current().ok_or("Welcome is not open")?;
+    let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+    let arg = arg.trim();
+    match cmd {
+        "page" => w.show_page(Page::from_name(arg).ok_or(format!("no page {arg:?}"))?),
+        "device" => w.show_device(arg),
+        "menu" => {
+            let (kind, rest) = two(arg)?;
+            let at = point(px(420.0), px(220.0));
+            match kind.as_str() {
+                "device" => w.menu.set(Some(Menu::Device(rest, at))),
+                "project" => {
+                    let (host, path) = two(&rest)?;
+                    w.show_project_menu(host, path, at);
+                }
+                other => return Err(format!("no menu {other:?}")),
+            }
+        }
+        "rename" => {
+            let (host, name) = two(arg).unwrap_or((arg.to_string(), String::new()));
+            w.ask_rename(host);
+            timer(std::time::Duration::from_millis(300)).await;
+            w.rename_text.set(name);
+            timer(std::time::Duration::from_millis(300)).await;
+            w.save_rename();
+        }
+        "server-dialog" => w.ask_server(),
+        "server" => {
+            w.ask_server();
+            timer(std::time::Duration::from_millis(300)).await;
+            w.server_text.set(arg.to_string());
+            timer(std::time::Duration::from_millis(300)).await;
+            w.add_server(arg.to_string());
+        }
+        "pin" => {
+            let (host, path) = two(arg)?;
+            let on = !w
+                .pinned
+                .get_untracked()
+                .get(&host)
+                .is_some_and(|p| p.contains(&path));
+            w.set_pin(&host, &path, on);
+        }
+        "forget" => {
+            let (host, path) = two(arg)?;
+            w.ask_forget_project(host, path);
+        }
+        "delete-ask" => {
+            let (host, path) = two(arg)?;
+            w.deleting.set(Some((host, path)));
+        }
+        "delete" => {
+            let (host, path) = two(arg)?;
+            w.delete_project(host, path);
+        }
+        "icon-dialog" => {
+            let (host, path) = two(arg)?;
+            w.dialog.set(Some(Dialog::Icon(host, path)));
+        }
+        "icon" => {
+            let (host, rest) = two(arg)?;
+            let (path, icon) = two(&rest)?;
+            prefs::save_project_icon(&host, &path, Some(&icon));
+            w.bump();
+        }
+        "open" => {
+            let (host, path) = two(arg)?;
+            w.open_projects_at(host, vec![path]);
+        }
+        "chooser" => {
+            w.selected_host.set(arg.to_string());
+            w.open_server_chooser(arg.to_string());
+        }
+        "chooser-go" | "chooser-pick" | "chooser-cancel" | "chooser-hidden" | "chooser-new" => {
+            let dialog = w
+                .folder
+                .get_untracked()
+                .ok_or("no folder chooser is open")?;
+            match cmd {
+                "chooser-go" => dialog.go_typed(arg),
+                "chooser-pick" => dialog.choose(),
+                "chooser-cancel" => dialog.cancel(),
+                "chooser-hidden" => dialog.toggle_hidden(),
+                _ => dialog.make_folder(arg.to_string()),
+            }
+        }
+        "untrust" => {
+            let (host, path) = two(arg)?;
+            w.untrust_folder(host, path);
+        }
+        "theme" => w.choose_appearance(match arg {
+            "light" => Some("light"),
+            "dark" => Some("dark"),
+            _ => None,
+        }),
+        "toggle-theme" => w.toggle_theme(),
+        "fonts" => {
+            w.show_page(Page::General);
+            w.general.font_menu.set(true);
+            w.list_mono_fonts_now();
+        }
+        "glass" => {
+            prefs::save_glass(arg == "on");
+            w.bump();
+        }
+        "resources-host" => w.resources.toggle_host(&w, arg),
+        "resources-select" => w.resources.toggle_category(arg),
+        "resources-ask" => w.resources.ask(&w, arg)?,
+        "resources-cancel" => w.resources.cancel_question(),
+        "close" => {
+            w.close_dialog();
+            w.menu.set(None);
+            w.folder.set(None);
+        }
+        "state" => {
+            let links: Vec<String> = w.machines.with_untracked(|m| {
+                let mut v: Vec<String> = m
+                    .iter()
+                    .map(|(h, m)| {
+                        format!(
+                            "{h}={}",
+                            match &m.link {
+                                Link::Ready => "ready".to_string(),
+                                Link::Connecting => "connecting".into(),
+                                Link::Disconnected => "disconnected".into(),
+                                Link::Failed(e) => format!("failed({e})"),
+                            }
+                        )
+                    })
+                    .collect();
+                v.sort();
+                v
+            });
+            return Ok(format!(
+                ": page {:?}, devices {}, open {:?}, servers {:?}",
+                w.page.get_untracked(),
+                links.join(" "),
+                w.open.get_untracked(),
+                w.servers.get_untracked()
+            ));
+        }
+        other => return Err(format!("unknown Welcome command {other:?}")),
+    }
+    Ok(String::new())
+}

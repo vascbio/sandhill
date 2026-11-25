@@ -1,0 +1,1380 @@
+//! Resources and Storage: explicit, device-scoped maintenance
+//! (`app/src/welcome/resource_manager.rs`; `docs/decisions/devices.md`,
+//! Device management). The ticked devices' work and storage show as cards,
+//! then the actions: stop background work, clean ticked storage. Reading
+//! never connects a device that isn't ticked; a device that isn't
+//! connected is only connected by Read.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use sandhill_link::Target;
+use sandhill_proto::Call;
+use serde_json::{Value, json};
+
+use super::widgets::{self, Kind, Size, Tip as _, wp};
+use super::{Link, Page, Welcome, device_icon, host_label, prefs};
+use crate::daemon::Daemon;
+use crate::icons::icon;
+use crate::look;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Stop,
+    Force,
+    Clean,
+}
+
+impl Action {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Stop => "Stop all background resources",
+            Self::Force => "Force stop all background resources",
+            Self::Clean => "Clean selected storage",
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Device {
+    selected: bool,
+    daemon: Option<Rc<Daemon>>,
+    resources: Option<Value>,
+    storage: Option<Value>,
+    projects: Vec<String>,
+    status: String,
+    errors: Vec<String>,
+    force_available: bool,
+}
+
+impl PartialEq for Device {
+    fn eq(&self, o: &Self) -> bool {
+        self.selected == o.selected
+            && match (&self.daemon, &o.daemon) {
+                (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && self.resources == o.resources
+            && self.storage == o.storage
+            && self.projects == o.projects
+            && self.status == o.status
+            && self.errors == o.errors
+            && self.force_available == o.force_available
+    }
+}
+
+/// Devices being stopped (`active`) or stopped and not reconnected by
+/// themselves (`blocked`).
+#[derive(Default)]
+struct Maintenance {
+    blocked: BTreeSet<String>,
+    active: BTreeSet<String>,
+}
+
+/// The page's state, kept while it is shown or while an action runs.
+#[derive(Clone)]
+pub struct Resources {
+    devices: Signal<BTreeMap<String, Device>>,
+    categories: Signal<BTreeSet<String>>,
+    confirm: Signal<Option<Action>>,
+    busy: Signal<bool>,
+    message: Signal<Option<String>>,
+    /// Opened lists: a device's projects (its host) or a storage category
+    /// (`host\0category`).
+    expanded: Signal<BTreeSet<String>>,
+    maintenance: Rc<RefCell<Maintenance>>,
+}
+
+impl Default for Resources {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Resources {
+    pub fn new() -> Self {
+        Resources {
+            devices: signal(BTreeMap::new()),
+            categories: signal(BTreeSet::new()),
+            confirm: signal(None),
+            busy: signal(false),
+            message: signal(None),
+            expanded: signal(BTreeSet::new()),
+            maintenance: Rc::default(),
+        }
+    }
+
+    /// A device Welcome must not connect to by itself.
+    pub fn blocked(&self, host: &str) -> bool {
+        prefs::server_uninstalled(host) || self.maintenance.borrow().blocked.contains(host)
+    }
+
+    /// Lets an explicit Connect through, unless the device is being
+    /// stopped now.
+    pub fn allow(&self, host: &str) -> bool {
+        let mut m = self.maintenance.borrow_mut();
+        if m.active.contains(host) {
+            return false;
+        }
+        m.blocked.remove(host);
+        true
+    }
+
+    fn hold(&self, host: &str) -> bool {
+        let mut m = self.maintenance.borrow_mut();
+        if m.active.contains(host) {
+            return false;
+        }
+        m.blocked.insert(host.into());
+        m.active.insert(host.into());
+        true
+    }
+
+    fn release(&self, host: &str) {
+        self.maintenance.borrow_mut().active.remove(host);
+    }
+
+    /// Leaving the page drops its state, unless an action runs.
+    pub fn leave(&self) {
+        if !self.busy.get_untracked() {
+            batch(|| {
+                self.devices.set(BTreeMap::new());
+                self.categories.set(BTreeSet::new());
+                self.confirm.set(None);
+                self.message.set(None);
+                self.expanded.set(BTreeSet::new());
+            });
+        }
+    }
+
+    /// Opens the page for `current`: every known device listed, only
+    /// `current` ticked, and the connected ones read.
+    pub fn open(&self, w: &Welcome, current: String) {
+        if self.busy.get_untracked() || !self.devices.with_untracked(BTreeMap::is_empty) {
+            return;
+        }
+        let mut hosts: BTreeSet<String> = prefs::servers().into_iter().collect();
+        hosts.extend(w.connected_daemons().into_iter().map(|(h, _)| h));
+        hosts.insert(sandhill_link::LOCAL.into());
+        hosts.insert(current.clone());
+        let devices = hosts
+            .into_iter()
+            .map(|host| {
+                let daemon = device_daemon(w, &host);
+                let status = if daemon.is_some() {
+                    "Connected. Inventory not read."
+                } else {
+                    "Not connected. Select and read inventory to connect explicitly."
+                }
+                .into();
+                let device = Device {
+                    selected: host == current,
+                    daemon,
+                    resources: None,
+                    storage: (host == sandhill_link::LOCAL).then(prefs::storage_inventory),
+                    projects: Vec::new(),
+                    status,
+                    errors: Vec::new(),
+                    force_available: false,
+                };
+                (host, device)
+            })
+            .collect();
+        self.devices.set(devices);
+        self.read(false);
+    }
+
+    fn edit(&self, host: &str, f: impl FnOnce(&mut Device)) {
+        self.devices.update(|d| {
+            if let Some(device) = d.get_mut(host) {
+                f(device);
+            }
+        });
+    }
+
+    /// A device's tick (the check aid's `resources-host`).
+    pub fn toggle_host(&self, _w: &Welcome, host: &str) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.edit(host, |d| d.selected = !d.selected);
+        self.confirm.set(None);
+    }
+
+    /// A removable storage category's tick.
+    pub fn toggle_category(&self, category: &str) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.categories.update(|c| {
+            if !c.remove(category) {
+                c.insert(category.to_string());
+            }
+        });
+        self.confirm.set(None);
+    }
+
+    pub fn cancel_question(&self) {
+        if !self.busy.get_untracked() {
+            self.confirm.set(None);
+        }
+    }
+
+    /// Asks before an action (the check aid's `resources-ask`).
+    pub fn ask(&self, _w: &Welcome, action: &str) -> Result<(), String> {
+        self.request(match action {
+            "stop" => Action::Stop,
+            "force" => Action::Force,
+            "clean" => Action::Clean,
+            other => return Err(format!("no action {other:?}")),
+        });
+        Ok(())
+    }
+
+    /// Reads the ticked devices: what runs, what is stored, the projects.
+    /// With `connect`, a ticked device that isn't connected is connected.
+    fn read(&self, connect: bool) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        self.busy.set(true);
+        self.confirm.set(None);
+        let mut selected = Vec::new();
+        self.devices.update(|devices| {
+            for (host, device) in devices.iter_mut().filter(|(_, d)| d.selected) {
+                device.errors.clear();
+                device.status = "Reading inventory…".into();
+                selected.push((host.clone(), device.daemon.clone()));
+            }
+        });
+        let r = self.clone();
+        spawn(async move {
+            for (host, existing) in selected {
+                let blocked = r.maintenance.borrow().blocked.contains(&host);
+                let restarting = existing.is_none() && blocked && connect;
+                let daemon: Result<Rc<Daemon>, String> = match existing {
+                    Some(daemon) => Ok(daemon),
+                    None if prefs::server_uninstalled(&host) => Err("Use Connect on this server's device page before reading its inventory. Connecting installs Sandhill again.".into()),
+                    None if blocked && !connect => Err("This device was stopped. Click Read selected inventories to explicitly restart only its daemon for inspection or cleanup.".into()),
+                    None if connect => match Target::parse(&host) {
+                        Ok(target) => Daemon::connect(target)
+                            .await
+                            .map(|(daemon, _)| Rc::new(daemon))
+                            .map_err(|error| format!("{error:#}")),
+                        Err(error) => Err(error.to_string()),
+                    },
+                    None => Err("Not connected. Read selected inventories to explicitly connect this device. Connecting can install or start its backend.".into()),
+                };
+                match daemon {
+                    Ok(daemon) => {
+                        let resources = daemon
+                            .call_within::<Value>(Call::ResourceInventory, Duration::from_secs(30))
+                            .await;
+                        let storage = daemon
+                            .call_within::<Value>(Call::StorageInventory, Duration::from_secs(30))
+                            .await;
+                        let projects = daemon
+                            .call_within::<Vec<sandhill_proto::ProjectInfo>>(
+                                Call::ListRecentProjects,
+                                Duration::from_secs(10),
+                            )
+                            .await;
+                        let allowed = !restarting || r.allow(&host);
+                        r.edit(&host, |device| {
+                            if !allowed {
+                                device.errors.push("Another window is maintaining this device; it remains blocked.".into());
+                            }
+                            device.daemon = Some(daemon);
+                            device.status = "Inventory read".into();
+                            match resources {
+                                Ok(value) => {
+                                    device.errors.extend(strings(&value["errors"]));
+                                    device.resources = Some(value);
+                                }
+                                Err(error) => {
+                                    device.resources = None;
+                                    device.errors.push(format!("Resources: {error:#}"));
+                                }
+                            }
+                            match storage {
+                                Ok(mut value) => {
+                                    if host == sandhill_link::LOCAL {
+                                        let mut local = prefs::storage_inventory();
+                                        for key in ["entries", "locations", "notes"] {
+                                            if let Value::Array(mut items) = local[key].take() {
+                                                if let Some(all) = value[key].as_array_mut() {
+                                                    all.append(&mut items);
+                                                } else {
+                                                    value[key] = Value::Array(items);
+                                                }
+                                            }
+                                        }
+                                        device.errors.extend(strings(&local["errors"]));
+                                    }
+                                    device.errors.extend(strings(&value["errors"]));
+                                    device.storage = Some(value);
+                                }
+                                Err(error) => {
+                                    device.storage = (host == sandhill_link::LOCAL)
+                                        .then(prefs::storage_inventory);
+                                    device.errors.push(format!("Storage: {error:#}"));
+                                }
+                            }
+                            match projects {
+                                Ok(projects) => {
+                                    device.projects =
+                                        projects.into_iter().map(|p| p.path).collect()
+                                }
+                                Err(error) => device.errors.push(format!("Projects: {error:#}")),
+                            }
+                        });
+                    }
+                    Err(error) => r.edit(&host, |device| {
+                        device.status = "Not connected".into();
+                        device.errors.push(error);
+                        if host == sandhill_link::LOCAL {
+                            device.storage = Some(prefs::storage_inventory());
+                        }
+                    }),
+                }
+            }
+            r.busy.set(false);
+        });
+    }
+
+    fn request(&self, action: Action) {
+        if self.busy.get_untracked() {
+            return;
+        }
+        let devices = self.devices.get_untracked();
+        let categories = self.categories.get_untracked();
+        let selected: Vec<_> = devices.iter().filter(|(_, d)| d.selected).collect();
+        let local_only = action == Action::Clean && local_categories_only(&categories);
+        let message = if selected.is_empty()
+            || selected.iter().any(|(host, d)| {
+                d.daemon.is_none() && !(local_only && host.as_str() == sandhill_link::LOCAL)
+            }) {
+            Some(
+                "Read the inventory of every selected device first. Disconnected devices cannot be reported as successful.",
+            )
+        } else if action == Action::Clean && categories.is_empty() {
+            Some("Select at least one removable storage category.")
+        } else if action == Action::Force && !selected.iter().any(|(_, d)| d.force_available) {
+            Some(
+                "Try Stop resources first. Force only targets selected devices whose graceful stop was not confirmed.",
+            )
+        } else {
+            None
+        };
+        batch(|| match message {
+            Some(m) => self.message.set(Some(m.into())),
+            None => {
+                self.message.set(None);
+                self.confirm.set(Some(action));
+            }
+        });
+    }
+
+    fn run(&self, w: &Welcome) {
+        let Some(action) = self.confirm.get_untracked() else {
+            return;
+        };
+        if self.busy.get_untracked() {
+            return;
+        }
+        batch(|| {
+            self.confirm.set(None);
+            self.busy.set(true);
+        });
+        let mut selected: Vec<(String, Option<Rc<Daemon>>)> = self
+            .devices
+            .get_untracked()
+            .into_iter()
+            .filter(|(_, d)| d.selected && (action != Action::Force || d.force_available))
+            .map(|(host, d)| (host, d.daemon))
+            .collect();
+        // Remote errors must prevent local app settings removal.
+        selected.sort_by_key(|(host, _)| host == sandhill_link::LOCAL);
+        let categories = self.categories.get_untracked();
+        let (r, w) = (self.clone(), w.clone());
+        spawn(async move {
+            // Sandhill Next has no unsaved documents to save first until
+            // the editor saves (phase 2).
+            let mut all_success = true;
+            let mut local_settings_cleaned = false;
+            for (host, daemon) in selected {
+                let local_only = host == sandhill_link::LOCAL
+                    && action == Action::Clean
+                    && local_categories_only(&categories);
+                if w.machine(&host).is_some_and(|m| m.link == Link::Connecting) {
+                    all_success = false;
+                    r.edit(&host, |d| {
+                        d.status = "Not changed".into();
+                        d.errors
+                            .push("A connection is still opening. Wait before maintenance.".into());
+                    });
+                    continue;
+                }
+                let teardown = matches!(action, Action::Stop | Action::Force);
+                if teardown && !r.hold(&host) {
+                    all_success = false;
+                    r.edit(&host, |d| {
+                        d.status = "Not changed".into();
+                        d.errors
+                            .push("Another window is already maintaining this device.".into());
+                    });
+                    continue;
+                }
+                let call = match action {
+                    Action::Stop | Action::Force => Call::StopResources {
+                        force: action == Action::Force,
+                    },
+                    Action::Clean => Call::CleanStorage {
+                        categories: categories
+                            .iter()
+                            .filter(|c| !matches!(c.as_str(), "app_settings" | "media_previews"))
+                            .cloned()
+                            .collect(),
+                    },
+                };
+                let mut result: Result<Value, String> = if local_only {
+                    Ok(
+                        json!({"success": true, "results": [], "errors": [], "backend_requested": false}),
+                    )
+                } else if let Some(daemon) = &daemon {
+                    daemon
+                        .call_within::<Value>(call, Duration::from_secs(120))
+                        .await
+                        .map_err(|error| format!("{error:#}"))
+                } else {
+                    Err("Not connected. No backend operation was requested.".into())
+                };
+                let mut success = result.as_ref().is_ok_and(|value| match action {
+                    Action::Stop | Action::Force => resources_stopped(value),
+                    Action::Clean => operation_succeeded(value),
+                });
+                if host == sandhill_link::LOCAL
+                    && action == Action::Clean
+                    && categories.contains("app_settings")
+                {
+                    if all_success && success {
+                        let value = prefs::clean_storage();
+                        local_settings_cleaned = operation_succeeded(&value);
+                        success &= local_settings_cleaned;
+                        if let Ok(result) = &mut result {
+                            result["local_settings"] = value;
+                        }
+                    } else {
+                        success = false;
+                        if let Ok(result) = &mut result {
+                            result["local_settings"] = json!({"success": false, "errors": ["Preserved settings because another selected operation failed"]});
+                        }
+                    }
+                }
+                if teardown
+                    && success
+                    && let Some(daemon) = &daemon
+                    && let Err(error) = daemon.stop_confirmed().await
+                {
+                    success = false;
+                    if let Ok(value) = &mut result {
+                        value["daemon_stop_error"] = json!(format!("{error:#}"));
+                    }
+                }
+                all_success &= success;
+                let detach = teardown && success;
+                if detach {
+                    w.forget_host(&host);
+                }
+                if teardown {
+                    r.release(&host);
+                }
+                r.edit(&host, |device| {
+                    device.status = if success {
+                        format!("{}: confirmed", action.label())
+                    } else {
+                        format!("{}: not fully confirmed", action.label())
+                    };
+                    device.errors.clear();
+                    match result {
+                        Ok(value) => {
+                            if teardown {
+                                device.force_available = !success;
+                                device.resources = Some(
+                                    json!({"resources": value["remaining"], "errors": value["errors"]}),
+                                );
+                                if !resources_stopped(&value) {
+                                    device.errors.push(stop_failure(&value));
+                                }
+                                if let Some(error) = value["daemon_stop_error"].as_str() {
+                                    device.errors.push(format!(
+                                        "Resources stopped, but daemon stop was not confirmed: {error}"
+                                    ));
+                                }
+                            } else {
+                                device.errors.push(
+                                    serde_json::to_string_pretty(&value)
+                                        .unwrap_or_else(|_| value.to_string()),
+                                );
+                                device.storage = None;
+                            }
+                        }
+                        Err(error) => {
+                            device.errors.push(format!(
+                                "Disconnected or request failed. Completion is unknown: {error}"
+                            ));
+                            device.force_available = teardown;
+                        }
+                    }
+                    if detach {
+                        device.daemon = None;
+                    }
+                });
+            }
+            batch(|| {
+                r.busy.set(false);
+                r.message.set(Some(if all_success {
+                    "Completed on every selected device. Review the per-device results below."
+                        .into()
+                } else {
+                    "Not every selected operation succeeded. Review the per-device results below."
+                        .into()
+                }));
+            });
+            // Cleaning the app's settings closes it, as today's does.
+            if local_settings_cleaned {
+                nsh_core::element::desktop::quit();
+            }
+        });
+    }
+}
+
+/// The link Resources uses for a device: Welcome's, else a project
+/// window's.
+fn device_daemon(w: &Welcome, host: &str) -> Option<Rc<Daemon>> {
+    w.daemon(host).or_else(|| {
+        w.projects_open()
+            .into_iter()
+            .find(|(wb, h, _)| h == host && wb.daemon().is_some())
+            .and_then(|(wb, ..)| wb.daemon())
+    })
+}
+
+impl Welcome {
+    /// After a device's work was stopped: Welcome shows it stopped, and
+    /// doesn't reconnect by itself.
+    pub fn forget_host(&self, host: &str) {
+        self.inner.daemons.borrow_mut().remove(host);
+        let link = if prefs::server_uninstalled(host) {
+            Link::Disconnected
+        } else {
+            Link::Failed("Stopped. Use Connect to start again.".into())
+        };
+        self.set_machine(host, link);
+    }
+}
+
+pub fn resources_stopped(value: &Value) -> bool {
+    value["stopped"].as_bool() == Some(true)
+        && value["remaining"].as_array().is_some_and(Vec::is_empty)
+        && value["errors"].as_array().is_some_and(Vec::is_empty)
+}
+
+fn operation_succeeded(value: &Value) -> bool {
+    value["success"].as_bool() == Some(true)
+        && value["errors"].as_array().is_some_and(Vec::is_empty)
+        && value
+            .get("remaining")
+            .is_none_or(|remaining| remaining.as_array().is_some_and(Vec::is_empty))
+        && value.get("results").is_none_or(|results| {
+            results.as_array().is_some_and(|results| {
+                results.iter().all(|result| {
+                    result["removed"].as_bool() != Some(false)
+                        && result.get("error").is_none_or(Value::is_null)
+                })
+            })
+        })
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| value.to_string())
+        })
+        .collect()
+}
+
+pub fn stop_failure(value: &Value) -> String {
+    let mut detail = strings(&value["errors"]);
+    for resource in value["remaining"].as_array().into_iter().flatten() {
+        detail.push(format!(
+            "{}: {} ({})",
+            text_of(resource, "kind"),
+            text_of(resource, "label"),
+            text_of(resource, "state")
+        ));
+    }
+    if detail.is_empty() {
+        detail.push("The daemon did not confirm an empty resource inventory".into());
+    }
+    detail.join("\n")
+}
+
+fn text_of(value: &Value, key: &str) -> String {
+    value[key].as_str().unwrap_or("").to_string()
+}
+
+fn bytes(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.)
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MiB", bytes as f64 / (1024. * 1024.))
+    } else {
+        format!("{:.2} GiB", bytes as f64 / (1024. * 1024. * 1024.))
+    }
+}
+
+fn local_categories_only(categories: &BTreeSet<String>) -> bool {
+    !categories.is_empty()
+        && categories
+            .iter()
+            .all(|category| matches!(category.as_str(), "app_settings" | "media_previews"))
+}
+
+/// "Media previews" for `media_previews`.
+fn category_label(category: &str) -> String {
+    let words = category.replace('_', " ");
+    let mut chars = words.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// A resource's icon by its kind: a kernel, the Terminal, a job or an agent.
+fn kind_icon(kind: &str) -> &'static str {
+    match kind {
+        "kernel" => "cpu",
+        sandhill_proto::TERMINAL_JOB => "run",
+        sandhill_proto::TERMINAL_SHELL => "terminal",
+        _ => "agent",
+    }
+}
+
+// ---- Drawing -----------------------------------------------------------
+
+/// Welcome's Resources and Storage page: the ticked devices' work and
+/// storage as cards, then the actions, each with what it does.
+pub fn page(w: &Welcome) -> AnyElement {
+    let p = wp();
+    let r = w.resources.clone();
+    let devices = r.devices.get();
+    if devices.is_empty() {
+        return text("Reading devices…").text_color(p.muted).into_element();
+    }
+    let busy = r.busy.get();
+    let mut ticks = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .flex_1()
+        .min_w(px(0.0));
+    for (host, device) in &devices {
+        let (tr, host_c) = (r.clone(), host.clone());
+        let tw = w.clone();
+        ticks = ticks.child(widgets::enabled(
+            widgets::checkbox(device.selected, &host_label(host), move |_| {
+                tr.toggle_host(&tw, &host_c)
+            }),
+            !busy,
+        ));
+    }
+    let read_r = r.clone();
+    let header = view()
+        .gap(px(look::GAP_8))
+        .child(widgets::page_head(
+            "Resources and Storage",
+            "Only the devices you tick are affected. Project folders are never removed.",
+        ))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .w_full()
+                .gap(px(look::GAP_8))
+                .child(ticks)
+                .child(
+                    widgets::enabled(
+                        widgets::button(
+                            if busy { "Working…" } else { "Read" },
+                            None,
+                            Kind::Plain,
+                            Size::Card,
+                        ),
+                        !busy,
+                    )
+                    .tip("Read the ticked devices. A device that isn't connected is connected now, which can install or start its backend.")
+                    .test_id("resources-read")
+                    .on_press(move || read_r.read(true)),
+                ),
+        );
+    let mut column = view()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .on_key_down({
+            let r = r.clone();
+            move |e: &KeyEvent| {
+                if e.key == "Escape" {
+                    r.cancel_question();
+                }
+            }
+        })
+        .child(header);
+    let mut none = true;
+    for (host, device) in &devices {
+        if device.selected {
+            none = false;
+            column = column.child(device_card(&r, host, device));
+        }
+    }
+    if none {
+        column = column.child(
+            text("Tick a device to see what runs there and what it stores.").text_color(p.muted),
+        );
+    }
+    column.child(actions(w, &r)).into_element()
+}
+
+fn section(title: &str, extra: String) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .child(text(title.to_string()).font_weight(FontWeight::SEMIBOLD))
+        .child(widgets::small(extra, wp().muted))
+}
+
+/// One ticked device: what runs, what is stored, and its projects.
+fn device_card(r: &Resources, host: &str, device: &Device) -> View {
+    let p = wp();
+    let busy = r.busy.get();
+    let categories = r.categories.get();
+    let expanded = r.expanded.get();
+    let mut card = view()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.panel)
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(icon(device_icon(host), look::ICON_LARGE, p.text))
+                .child(text(host_label(host)).font_weight(FontWeight::SEMIBOLD))
+                .child(view().flex_1())
+                .child(widgets::small(device.status.clone(), p.muted)),
+        );
+    for error in &device.errors {
+        // Storage cleanup reports its per-item results as JSON.
+        card = card.child(if error.trim_start().starts_with('{') {
+            scroll()
+                .max_h(px(160.0))
+                .rounded(px(4.0))
+                .bg(p.chunk)
+                .child(
+                    view().p(px(look::GAP_8)).child(
+                        text(error.clone())
+                            .font_family(look::MONO_FONT)
+                            .text_size(px(look::small()))
+                            .text_color(p.muted),
+                    ),
+                )
+                .into_element()
+        } else {
+            text(error.clone()).text_color(p.err).into_element()
+        });
+    }
+    // Running.
+    match &device.resources {
+        None => {
+            card = card.child(
+                view()
+                    .gap(px(look::GAP_4))
+                    .child(section("Running", String::new()))
+                    .child(text("Read the device to see what runs there.").text_color(p.muted)),
+            )
+        }
+        Some(resources) => {
+            let resources: Vec<&Value> = resources["resources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .collect();
+            let mut list = view()
+                .gap(px(look::GAP_2))
+                .child(section("Running", resources.len().to_string()));
+            if resources.is_empty() {
+                list = list.child(text("Nothing running").text_color(p.muted));
+            }
+            for resource in resources {
+                list = list.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .w_full()
+                        .min_h(px(look::row() - 6.0))
+                        .gap(px(look::GAP_4))
+                        .child(icon(
+                            kind_icon(&text_of(resource, "kind")),
+                            look::ICON_SMALL,
+                            p.muted,
+                        ))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(widgets::line(text_of(resource, "label")))
+                                .child(resource["project"].as_str().map(|path| {
+                                    widgets::line(path.to_string())
+                                        .text_size(px(look::small()))
+                                        .font_family(look::MONO_FONT)
+                                        .text_color(p.muted)
+                                })),
+                        )
+                        .child(widgets::small(text_of(resource, "state"), p.muted)),
+                );
+            }
+            card = card.child(list);
+        }
+    }
+    // Storage.
+    if let Some(storage) = &device.storage {
+        let entries = storage["entries"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let sum = |keep: &dyn Fn(&Value) -> bool| -> u64 {
+            entries
+                .iter()
+                .filter(|e| keep(e))
+                .filter_map(|e| e["bytes"].as_u64())
+                .sum()
+        };
+        let total = sum(&|_| true);
+        let removable = sum(&|e| e["removable"].as_bool() == Some(true));
+        let active = sum(&|e| e["active"].as_bool() == Some(true));
+        let protected = total.saturating_sub(removable).saturating_sub(active);
+        let protected_color = p.ink(28.0);
+        let share = |part: u64| (part as f32 / total.max(1) as f32).clamp(0.0, 1.0);
+        let legend = |color: AdaptiveColor, label: String| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(look::dot(color))
+                .child(widgets::small(label, p.muted))
+        };
+        let mut list = view()
+            .gap(px(look::GAP_6))
+            .child(section("Storage", bytes(total)));
+        if total > 0 {
+            list = list.child(
+                view()
+                    .flex_row()
+                    .w_full()
+                    .h(px(6.0))
+                    .rounded_full()
+                    .overflow_hidden()
+                    .bg(p.ink(8.0))
+                    .child(view().h_full().w(percentage(share(removable))).bg(p.accent))
+                    .child(view().h_full().w(percentage(share(active))).bg(p.busy))
+                    .child(
+                        view()
+                            .h_full()
+                            .w(percentage(share(protected)))
+                            .bg(protected_color),
+                    ),
+            );
+        }
+        list = list.child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(look::GAP_12))
+                .child(legend(p.accent, format!("{} removable", bytes(removable))))
+                .child(legend(p.busy, format!("{} in use", bytes(active))))
+                .child(legend(
+                    protected_color,
+                    format!("{} protected", bytes(protected)),
+                )),
+        );
+        for location in storage["locations"].as_array().into_iter().flatten() {
+            list = list.child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(look::GAP_4))
+                    .child(widgets::small(
+                        format!("{}:", text_of(location, "label")),
+                        p.muted,
+                    ))
+                    .child(
+                        widgets::small(text_of(location, "path"), p.muted)
+                            .font_family(look::MONO_FONT),
+                    ),
+            );
+        }
+        for note in storage["notes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            list = list.child(widgets::small(note.to_string(), p.muted));
+        }
+        // One row per category, its items listed when opened.
+        let mut groups: Vec<(String, Vec<&Value>)> = Vec::new();
+        for entry in entries {
+            let category = text_of(entry, "category");
+            match groups.iter_mut().find(|(c, _)| *c == category) {
+                Some((_, items)) => items.push(entry),
+                None => groups.push((category, vec![entry])),
+            }
+        }
+        for (category, items) in groups {
+            let size: u64 = items.iter().filter_map(|e| e["bytes"].as_u64()).sum();
+            let is_removable = items.iter().any(|e| e["removable"].as_bool() == Some(true));
+            let in_use = items.iter().any(|e| e["active"].as_bool() == Some(true));
+            let checked = categories.contains(&category);
+            let key = format!("{host}\u{0}{category}");
+            let open = expanded.contains(&key);
+            let summary = if items.len() == 1 {
+                text_of(items[0], "path")
+            } else {
+                format!("{} items", items.len())
+            };
+            let (tick_r, tick_c) = (r.clone(), category.clone());
+            let open_r = r.clone();
+            let mut tick = view()
+                .w(px(look::control_row()))
+                .flex_shrink_0()
+                .pt(px(look::GAP_2));
+            if is_removable {
+                tick = tick.child(widgets::enabled(
+                    widgets::checkbox(checked, "", move |_| tick_r.toggle_category(&tick_c))
+                        .label(category_label(&category))
+                        .test_id(&format!("category-{category}")),
+                    !busy,
+                ));
+            }
+            let mut size_col = view().flex_shrink_0().items_end().child(text(bytes(size)));
+            if !is_removable {
+                size_col = size_col.child(widgets::small(
+                    if in_use { "In use" } else { "Protected" },
+                    p.muted,
+                ));
+            }
+            let mut block = view()
+                .w_full()
+                .pt(px(look::GAP_8))
+                .border_t(px(1.0))
+                .border_t_color(p.line)
+                .child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .w_full()
+                        .min_h(px(look::row()))
+                        .gap(px(look::GAP_8))
+                        .child(tick)
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .rounded(px(look::CONTROL_RADIUS))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                                .child(text(category_label(&category)))
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .min_w(px(0.0))
+                                        .gap(px(look::GAP_4))
+                                        .child(icon(
+                                            if open {
+                                                "chevron.down"
+                                            } else {
+                                                "chevron.right"
+                                            },
+                                            look::ICON_SMALL,
+                                            p.muted,
+                                        ))
+                                        .child({
+                                            let s = widgets::line(summary)
+                                                .text_size(px(look::small()))
+                                                .text_color(p.muted);
+                                            if items.len() == 1 {
+                                                s.font_family(look::MONO_FONT)
+                                            } else {
+                                                s
+                                            }
+                                        }),
+                                )
+                                .on_press(move || {
+                                    open_r.expanded.update(|e| {
+                                        if !e.remove(&key) {
+                                            e.insert(key.clone());
+                                        }
+                                    })
+                                }),
+                        )
+                        .child(size_col),
+                );
+            if open {
+                let mut details = view()
+                    .pl(px(look::control_row() + look::GAP_8))
+                    .pt(px(look::GAP_6))
+                    .gap(px(look::GAP_6));
+                for item in items {
+                    details = details.child(
+                        view()
+                            .child(
+                                view()
+                                    .flex_row()
+                                    .gap(px(look::GAP_8))
+                                    .child(
+                                        widgets::line(text_of(item, "path"))
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .font_family(look::MONO_FONT)
+                                            .text_size(px(look::small()))
+                                            .text_color(p.muted),
+                                    )
+                                    .child(widgets::small(
+                                        bytes(item["bytes"].as_u64().unwrap_or(0)),
+                                        p.muted,
+                                    )),
+                            )
+                            .child(
+                                item["reason"]
+                                    .as_str()
+                                    .map(|reason| widgets::small(reason.to_string(), p.muted)),
+                            ),
+                    );
+                }
+                block = block.child(details);
+            }
+            list = list.child(block);
+        }
+        for error in storage["errors"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            list = list
+                .child(text(format!("Storage measurement incomplete: {error}")).text_color(p.err));
+        }
+        card = card.child(list);
+    }
+    // Projects: never removed, so one line unless opened.
+    if !device.projects.is_empty() {
+        let open = expanded.contains(host);
+        let (toggle_r, toggle) = (r.clone(), host.to_string());
+        let mut block = view().gap(px(look::GAP_4)).child(
+            view()
+                .flex_row()
+                .items_center()
+                .min_h(px(look::row()))
+                .gap(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                .child(icon(
+                    if open {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    look::ICON,
+                    p.muted,
+                ))
+                .child(
+                    text(format!(
+                        "{} project{}, never removed",
+                        device.projects.len(),
+                        if device.projects.len() == 1 { "" } else { "s" }
+                    ))
+                    .text_color(p.muted),
+                )
+                .on_press(move || {
+                    toggle_r.expanded.update(|e| {
+                        if !e.remove(&toggle) {
+                            e.insert(toggle.clone());
+                        }
+                    })
+                }),
+        );
+        if open {
+            for path in &device.projects {
+                block = block.child(
+                    widgets::small(path.clone(), p.muted)
+                        .pl(px(look::ICON + look::GAP_4))
+                        .font_family(look::MONO_FONT),
+                );
+            }
+        }
+        card = card.child(block);
+    }
+    card
+}
+
+/// The actions, each beside what it does, or the confirmation of one.
+fn actions(w: &Welcome, r: &Resources) -> View {
+    let p = wp();
+    let busy = r.busy.get();
+    let devices = r.devices.get();
+    let categories = r.categories.get();
+    let mut column = view()
+        .gap(px(look::GAP_12))
+        .child(text("Actions").font_weight(FontWeight::SEMIBOLD))
+        .child(r.message.get().map(|m| text(m).text_color(p.muted)));
+    if let Some(action) = r.confirm.get() {
+        return column.child(confirmation(w, r, action, &devices, &categories));
+    }
+    let row = |title: &str, detail: String, buttons: Vec<View>| {
+        let mut right = view().flex_row().flex_shrink_0().gap(px(look::GAP_8));
+        for b in buttons {
+            right = right.child(b);
+        }
+        view()
+            .flex_row()
+            .items_start()
+            .w_full()
+            .gap(px(look::GAP_12))
+            .p(px(look::GAP_12))
+            .rounded(px(look::RADIUS))
+            .border_1()
+            .border_color(p.line)
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(look::GAP_4))
+                    .child(text(title.to_string()).font_weight(FontWeight::SEMIBOLD))
+                    .child(widgets::small(detail, p.muted)),
+            )
+            .child(right)
+    };
+    let force_available = devices.values().any(|d| d.selected && d.force_available);
+    let stop_r = r.clone();
+    let mut stop_buttons = vec![
+        widgets::enabled(
+            widgets::button("Stop…", None, Kind::Plain, Size::Card),
+            !busy,
+        )
+        .test_id("resources-stop")
+        .on_press(move || stop_r.request(Action::Stop)),
+    ];
+    if force_available {
+        let force_r = r.clone();
+        stop_buttons.push(
+            widgets::enabled(
+                widgets::button("Force Stop…", None, Kind::Danger, Size::Card),
+                !busy,
+            )
+            .on_press(move || force_r.request(Action::Force)),
+        );
+    }
+    column = column.child(row(
+        "Stop background work",
+        "Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.".into(),
+        stop_buttons,
+    ));
+    let ticked: u64 = devices
+        .values()
+        .filter(|d| d.selected)
+        .filter_map(|d| d.storage.as_ref())
+        .flat_map(|s| s["entries"].as_array().into_iter().flatten())
+        .filter(|e| categories.contains(&text_of(e, "category")))
+        .filter_map(|e| e["bytes"].as_u64())
+        .sum();
+    let clean_detail = if categories.is_empty() {
+        "Tick removable storage above. History needs its own tick; cleaning app settings closes Sandhill.".to_string()
+    } else {
+        format!(
+            "{}: {} on the ticked devices. Ticked history cannot be recovered.",
+            categories
+                .iter()
+                .map(|c| category_label(c))
+                .collect::<Vec<_>>()
+                .join(", "),
+            bytes(ticked)
+        )
+    };
+    let clean_r = r.clone();
+    column = column.child(row(
+        "Clean ticked storage",
+        clean_detail,
+        vec![
+            widgets::enabled(
+                widgets::button("Clean…", None, Kind::Plain, Size::Card),
+                !(busy || categories.is_empty()),
+            )
+            .test_id("resources-clean")
+            .on_press(move || clean_r.request(Action::Clean)),
+        ],
+    ));
+    let open_w = w.clone();
+    column.child(row(
+        "What Sandhill Has Put on This Computer",
+        "See Sandhill's files and installs, or review what uninstalling would remove.".into(),
+        vec![
+            widgets::enabled(
+                widgets::button("Open", None, Kind::Plain, Size::Card),
+                !busy,
+            )
+            .on_press(move || open_w.show_page(Page::Footprint)),
+        ],
+    ))
+}
+
+/// What a confirmed action will do, on which devices.
+fn confirmation(
+    w: &Welcome,
+    r: &Resources,
+    action: Action,
+    devices: &BTreeMap<String, Device>,
+    categories: &BTreeSet<String>,
+) -> View {
+    let p = wp();
+    let selected = devices
+        .iter()
+        .filter(|(_, d)| d.selected && (action != Action::Force || d.force_available))
+        .map(|(host, _)| host_label(host))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let detail = match action {
+        Action::Stop => {
+            "Stop all owned resources, including kernels, agents, terminals and jobs. Stop the daemon last, only after no resources remain. Views disconnect without reconnecting automatically. To inspect or clean storage afterward, click Read to explicitly restart only the daemon."
+        }
+        Action::Force => {
+            "Force termination can lose in-memory work. This is a separate request after an unsuccessful graceful stop. Stop the daemon last, only after no resources remain, then disconnect all views."
+        }
+        Action::Clean => {
+            "Delete files only in the ticked removable categories. Ticked history is irreversible. App settings cleanup closes the app."
+        }
+    };
+    let (cancel_r, run_r, run_w) = (r.clone(), r.clone(), w.clone());
+    view()
+        .gap(px(look::GAP_8))
+        .p(px(look::GAP_12))
+        .rounded(px(look::RADIUS))
+        .bg(p.chunk)
+        .test_id("resources-confirm")
+        .child(
+            text(format!("Confirm {} on {selected}?", action.label()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(text(detail))
+        .child((action == Action::Clean).then(|| {
+            text(format!(
+                "Ticked: {}",
+                categories
+                    .iter()
+                    .map(|c| category_label(c))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ))
+        }))
+        .child(widgets::dialog_buttons(vec![
+            widgets::button("Cancel", None, Kind::Plain, Size::Card)
+                .test_id("resources-confirm-cancel")
+                .on_press(move || cancel_r.cancel_question()),
+            widgets::button(
+                &format!("Confirm {}", action.label()),
+                None,
+                if action == Action::Force {
+                    Kind::Danger
+                } else {
+                    Kind::Primary
+                },
+                Size::Card,
+            )
+            .on_press(move || run_r.run(&run_w)),
+        ]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{local_categories_only, operation_succeeded, resources_stopped};
+    use serde_json::json;
+
+    #[test]
+    fn stop_requires_explicit_empty_inventory_and_no_errors() {
+        assert!(resources_stopped(
+            &json!({"stopped":true,"remaining":[],"errors":[]})
+        ));
+        assert!(!resources_stopped(
+            &json!({"stopped":true,"remaining":[{"id":"kernel:1"}],"errors":[]})
+        ));
+        assert!(!resources_stopped(
+            &json!({"stopped":true,"remaining":[],"errors":["unconfirmed"]})
+        ));
+        assert!(!resources_stopped(&json!({"stopped":true})));
+    }
+
+    #[test]
+    fn storage_cleanup_leftovers_or_unknown_results_are_not_success() {
+        assert!(operation_succeeded(
+            &json!({"success":true,"remaining":[],"errors":[]})
+        ));
+        assert!(!operation_succeeded(
+            &json!({"success":true,"remaining":["daemon"],"errors":[]})
+        ));
+        assert!(!operation_succeeded(
+            &json!({"success":true,"errors":["disconnected"]})
+        ));
+        assert!(!operation_succeeded(
+            &json!({"success":true,"remaining":[],"errors":[],"results":[{"id":"daemon","removed":false}]})
+        ));
+        assert!(!operation_succeeded(&json!({})));
+    }
+
+    #[test]
+    fn disconnected_local_cleanup_never_includes_backend_history_or_projects() {
+        assert!(!local_categories_only(&Default::default()));
+        assert!(local_categories_only(
+            &["app_settings".to_string(), "media_previews".to_string()]
+                .into_iter()
+                .collect()
+        ));
+        assert!(!local_categories_only(
+            &["app_settings".to_string(), "history".to_string()]
+                .into_iter()
+                .collect()
+        ));
+        assert!(!local_categories_only(
+            &["projects".to_string()].into_iter().collect()
+        ));
+    }
+}

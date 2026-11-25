@@ -28,6 +28,7 @@ pub mod panes;
 pub mod settings;
 pub mod tree;
 pub mod viewers;
+pub mod welcome;
 pub mod window;
 pub mod workbench;
 
@@ -44,7 +45,14 @@ static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
-    window::project_window(window::Start { folder })
+    window::project_window(window::Start { folder, host: None })
+}
+
+/// The app's root when no folder is given: Welcome, as today's app starts
+/// (`docs/decisions/window.md`).
+#[component]
+pub fn WelcomeApp() -> impl IntoElement {
+    welcome::welcome_window()
 }
 
 /// Makes what every window needs before the first one opens: the tokio
@@ -75,10 +83,15 @@ pub fn run() -> std::process::ExitCode {
     });
     let _ = FOLDER.set(folder);
 
+    let starts_on_welcome = FOLDER.get().is_some_and(Option::is_none);
     let mut options = AppOptions::default();
     options.app_id = "dev.sandhill.ide.next".into();
     options.title = "Sandhill Next".into();
-    options.size = (1200, 800);
+    options.size = if starts_on_welcome {
+        (welcome::WELCOME_WIDTH as i32, 800)
+    } else {
+        (1200, 800)
+    };
     // Glass: the window is see-through and the app's root fills it with the
     // `wall` colour over the blur of the desktop.
     options.transparent = settings::glass();
@@ -90,5 +103,10 @@ pub fn run() -> std::process::ExitCode {
     // The PDF and picture previews (PDFKit), a view of Sandhill's own.
     media::native::register(&options.components);
     sandhill_next_terminal::register_native_terminal(&options.components);
-    run_app(AppSource::Rust(Root::of::<App>()), options)
+    let root = if starts_on_welcome {
+        Root::of::<WelcomeApp>()
+    } else {
+        Root::of::<App>()
+    };
+    run_app(AppSource::Rust(root), options)
 }

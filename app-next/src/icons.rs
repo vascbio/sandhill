@@ -155,6 +155,32 @@ pub fn folder_icon(name: &str) -> String {
     format!("folders/{icon}")
 }
 
+/// The built-in folder and file icons a project can use instead of its
+/// folder icon (`folders/…`, then `bio/…`), by path without `.svg`
+/// (`app/src/look.rs`'s `project_icon_choices`).
+pub fn project_icon_choices() -> Vec<String> {
+    let mut folders = Vec::new();
+    let mut files = Vec::new();
+    for path in Icons::iter() {
+        // `*.light.svg` are the light theme's versions of the same icons.
+        let Some(name) = path
+            .strip_suffix(".svg")
+            .filter(|name| !name.ends_with(".light"))
+        else {
+            continue;
+        };
+        if name.starts_with("folders/") {
+            folders.push(name.to_string());
+        } else if name.starts_with("bio/") {
+            files.push(name.to_string());
+        }
+    }
+    folders.sort();
+    files.sort();
+    folders.extend(files);
+    folders
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

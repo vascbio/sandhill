@@ -36,6 +36,8 @@ fn set_menus(wb: &Workbench) {
             vec![
                 MenuItem::role(MenuRole::About).label("About Sandhill Next"),
                 MenuItem::separator(),
+                settings_item(),
+                MenuItem::separator(),
                 MenuItem::role(MenuRole::Hide).label("Hide Sandhill Next"),
                 MenuItem::role(MenuRole::HideOthers),
                 MenuItem::role(MenuRole::ShowAll),
@@ -112,6 +114,86 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::role(MenuRole::Minimize),
                 MenuItem::role(MenuRole::Zoom),
                 MenuItem::role(MenuRole::ToggleFullScreen),
+                MenuItem::separator(),
+                MenuItem::new("New Window").on_select(new_window),
+            ],
+        ),
+    ]);
+}
+
+/// Sandhill → Settings… (⌘,): Welcome's General page; there is no
+/// separate settings window (Juanjose, 2026-11-15).
+fn settings_item() -> MenuItem {
+    MenuItem::new("Settings…")
+        .shortcut("mod+,")
+        .on_select(|| crate::welcome::show_page(crate::welcome::Page::General))
+}
+
+/// Welcome's menus, put up while it has the focus: File → Open Folder…
+/// opens on the device selected in Welcome.
+pub fn bind_welcome_keys() {
+    set_welcome_menus();
+    desktop::current_window().on_focus_change(|focused| {
+        if focused {
+            set_welcome_menus();
+        }
+    });
+}
+
+fn set_welcome_menus() {
+    desktop::set_application_menu(vec![
+        MenuItem::submenu(
+            "Sandhill Next",
+            vec![
+                MenuItem::role(MenuRole::About).label("About Sandhill Next"),
+                MenuItem::separator(),
+                settings_item(),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Hide).label("Hide Sandhill Next"),
+                MenuItem::role(MenuRole::HideOthers),
+                MenuItem::role(MenuRole::ShowAll),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Quit).label("Quit Sandhill Next"),
+            ],
+        ),
+        MenuItem::submenu(
+            "File",
+            vec![
+                MenuItem::new("Open Folder…")
+                    .shortcut("mod+o")
+                    .on_select(|| {
+                        if let Some(w) = crate::welcome::Welcome::current() {
+                            w.pick_folder(w.selected_host.get_untracked());
+                        }
+                    }),
+                MenuItem::new("Connect to Server…").on_select(|| {
+                    if let Some(w) = crate::welcome::Welcome::current() {
+                        w.ask_server();
+                    }
+                }),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Close)
+                    .label("Close Window")
+                    .shortcut("shift+mod+w"),
+            ],
+        ),
+        MenuItem::submenu(
+            "Edit",
+            vec![
+                MenuItem::role(MenuRole::Undo),
+                MenuItem::role(MenuRole::Redo),
+                MenuItem::separator(),
+                MenuItem::role(MenuRole::Cut),
+                MenuItem::role(MenuRole::Copy),
+                MenuItem::role(MenuRole::Paste),
+                MenuItem::role(MenuRole::SelectAll),
+            ],
+        ),
+        MenuItem::submenu(
+            "Window",
+            vec![
+                MenuItem::role(MenuRole::Minimize),
+                MenuItem::role(MenuRole::Zoom),
                 MenuItem::separator(),
                 MenuItem::new("New Window").on_select(new_window),
             ],

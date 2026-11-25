@@ -1,0 +1,1481 @@
+//! Welcome: a glass device sidebar and a solid, settings-style page column,
+//! as `app/src/welcome/start_screen.rs` draws it (phase 5 of
+//! `docs/design/nsh-rewrite-plan.md`). Disconnecting only releases
+//! Welcome's own link, never work on a device.
+//!
+//! Welcome is its own window (`docs/decisions/window.md`): the one the app
+//! starts on, 1036 wide and half the display high, never smaller than
+//! 800 × 600. A project chosen here opens in a project window and Welcome
+//! hides; closing the last project window brings it back; closing Welcome
+//! with no project open quits.
+//!
+//! The guided-work pages (Start an Analysis, Explore a Table, R and Python)
+//! come in phase 6 and the agents' pages (Agents, Skills, Connectors,
+//! Usage) with the agents in phase 4: their sidebar rows are here and show
+//! where they will be.
+
+pub mod checks;
+mod devices;
+pub mod folder_dialog;
+mod general;
+pub mod install_confirm;
+pub mod prefs;
+mod projects;
+mod resources;
+mod trusted;
+pub mod widgets;
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
+
+use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes};
+use nsh_core::element::desktop::{self, WindowRef};
+use nsh_core::prelude::*;
+
+use crate::welcome::widgets::Tip as _;
+use sandhill_proto::{
+    Call, PingReply, ProjectInfo, SessionInfo, SessionStatus, TerminalInfo, TrustedFolder,
+};
+
+use crate::daemon::Daemon;
+use crate::icons::icon;
+use crate::look;
+use crate::workbench::Workbench;
+use widgets::wp;
+
+pub const SIDEBAR_WIDTH: f32 = 260.0;
+/// The page column's widest, and the room around it.
+pub const CONTENT_WIDTH: f32 = 720.0;
+pub const CONTENT_PAD: f32 = 28.0;
+/// Welcome's opening width: the sidebar and the widest page, no wider, so
+/// lists don't end in empty space (Juanjose, 2026-11-13).
+pub const WELCOME_WIDTH: f32 = SIDEBAR_WIDTH + CONTENT_WIDTH + 2.0 * CONTENT_PAD;
+
+/// Whether Welcome opens on Start an Analysis when nothing is recent, as
+/// today's does (Juanjose, 2026-11-21). Off until phase 6 builds that page, so
+/// Welcome doesn't open on a page that isn't there yet.
+const ANALYSIS_BUILT: bool = false;
+
+/// What Welcome's right side shows; the sidebar selects it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    /// Start an Analysis (phase 6).
+    Analysis,
+    /// R and Python (phase 6).
+    Ready,
+    /// Recent: pinned, open, running and recently opened projects on every
+    /// connected device.
+    Projects,
+    /// The selected device's projects.
+    Device,
+    Resources,
+    /// What Sandhill has put on this computer, and uninstalling.
+    Footprint,
+    Trusted,
+    /// The agents' pages (phase 4).
+    Accounts,
+    Skills,
+    Connectors,
+    Usage,
+    General,
+}
+
+impl Page {
+    /// The name the check aid uses for the page.
+    pub fn from_name(name: &str) -> Option<Page> {
+        Some(match name {
+            "recent" | "projects" => Page::Projects,
+            "analysis" => Page::Analysis,
+            "ready" => Page::Ready,
+            "device" => Page::Device,
+            "resources" => Page::Resources,
+            "footprint" => Page::Footprint,
+            "trusted" => Page::Trusted,
+            "agents" => Page::Accounts,
+            "skills" => Page::Skills,
+            "connectors" => Page::Connectors,
+            "usage" => Page::Usage,
+            "general" => Page::General,
+            _ => return None,
+        })
+    }
+}
+
+/// A device's link from Welcome.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
+    Disconnected,
+    Connecting,
+    Failed(String),
+    Ready,
+}
+
+/// A device's connection (kept while Welcome is open), its recent
+/// projects, running kernels and conversations.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Machine {
+    pub link: Link,
+    pub attempt: u64,
+    pub home: Option<String>,
+    pub recent: Option<Result<Vec<ProjectInfo>, String>>,
+    pub sessions: Vec<SessionInfo>,
+    pub terminals: Vec<TerminalInfo>,
+}
+
+impl Machine {
+    fn new(link: Link, attempt: u64) -> Self {
+        Machine {
+            link,
+            attempt,
+            home: None,
+            recent: None,
+            sessions: Vec::new(),
+            terminals: Vec::new(),
+        }
+    }
+
+    pub fn ready(&self) -> bool {
+        self.link == Link::Ready
+    }
+}
+
+/// A dialog over Welcome.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dialog {
+    /// Connect to Server.
+    Server,
+    /// Renaming a device.
+    Rename(String),
+    /// Choosing a project's icon: host and folder.
+    Icon(String, String),
+    /// Open Folder on a device still connecting.
+    PendingFolder(String),
+}
+
+/// A pop-up menu over Welcome, at a point in the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Menu {
+    Device(String, Point<Points>),
+    Project {
+        host: String,
+        path: String,
+        at: Point<Points>,
+    },
+}
+
+/// Welcome's state. Cheap to copy: signals are handles and the rest is
+/// shared.
+#[derive(Clone)]
+pub struct Welcome {
+    pub servers: Signal<Vec<String>>,
+    pub auto_connect: Signal<BTreeMap<String, bool>>,
+    pub pinned: Signal<prefs::ProjectPins>,
+    pub selected_host: Signal<String>,
+    pub page: Signal<Page>,
+    pub machines: Signal<HashMap<String, Machine>>,
+    pub dialog: Signal<Option<Dialog>>,
+    pub menu: Signal<Option<Menu>>,
+    /// A project folder being deleted, asked in its row: host and folder.
+    pub deleting: Signal<Option<(String, String)>>,
+    /// The page's problem: belongs to the visit that started the action.
+    pub problem: Signal<Option<String>>,
+    /// Manage → Trusted Folders: each connected device's list, or why it
+    /// could not be read.
+    pub trusted: Signal<HashMap<String, Result<Vec<TrustedFolder>, String>>>,
+    /// Bumped when a name, icon or setting changes, so what shows it draws
+    /// again.
+    pub tick: Signal<u64>,
+    /// The Connect to Server field, its problem, and the server being
+    /// connected.
+    pub server_text: Signal<String>,
+    pub server_problem: Signal<Option<String>>,
+    pub connecting_server: Signal<Option<String>>,
+    /// The rename field.
+    pub rename_text: Signal<String>,
+    /// The project windows open now (host, folder), as they report it.
+    pub open: Signal<Vec<(String, String)>>,
+    /// Server folder dialog, when one is open.
+    pub folder: Signal<Option<folder_dialog::FolderDialog>>,
+    pub resources: resources::Resources,
+    pub general: general::GeneralState,
+    pub content_scroll: ElementRef,
+    inner: Rc<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    daemons: RefCell<HashMap<String, (u64, Rc<Daemon>)>>,
+    attempt: Cell<u64>,
+    server_attempt: Cell<u64>,
+    problem_generation: Cell<u64>,
+    /// The user picked a page, so Welcome no longer moves by itself.
+    page_chosen: Cell<bool>,
+    opening: Cell<bool>,
+}
+
+thread_local! {
+    /// The Welcome window, and its state while it is built.
+    static WINDOW: RefCell<Option<(WindowRef, Welcome)>> = const { RefCell::new(None) };
+    /// Every project window's workbench, as it opened.
+    static PROJECTS: RefCell<Vec<Workbench>> = const { RefCell::new(Vec::new()) };
+}
+
+impl Welcome {
+    fn new() -> Self {
+        Welcome {
+            servers: signal(prefs::servers()),
+            auto_connect: signal(prefs::server_auto_connect()),
+            pinned: signal(prefs::pinned_projects()),
+            selected_host: signal(sandhill_link::LOCAL.to_string()),
+            page: signal(Page::Projects),
+            machines: signal(HashMap::new()),
+            dialog: signal(None),
+            menu: signal(None),
+            deleting: signal(None),
+            problem: signal(None),
+            trusted: signal(HashMap::new()),
+            tick: signal(0),
+            server_text: signal(String::new()),
+            server_problem: signal(None),
+            connecting_server: signal(None),
+            rename_text: signal(String::new()),
+            open: signal(open_projects()),
+            folder: signal(None),
+            resources: resources::Resources::new(),
+            general: general::GeneralState::new(),
+            content_scroll: element_ref(),
+            inner: Rc::new(Inner::default()),
+        }
+    }
+
+    /// The Welcome of this app, while its window is open.
+    pub fn current() -> Option<Welcome> {
+        WINDOW.with(|w| w.borrow().as_ref().map(|(_, s)| s.clone()))
+    }
+
+    pub fn bump(&self) {
+        self.tick.update(|t| *t += 1);
+    }
+
+    /// This Mac first, then saved servers alphabetically.
+    pub fn hosts(&self) -> Vec<String> {
+        ordered_hosts(&self.servers.get())
+    }
+
+    pub fn hosts_untracked(&self) -> Vec<String> {
+        ordered_hosts(&self.servers.get_untracked())
+    }
+
+    /// Only live device connections.
+    pub fn connected_daemons(&self) -> Vec<(String, Rc<Daemon>)> {
+        let ready: Vec<String> = self.machines.with_untracked(|m| {
+            m.iter()
+                .filter(|(_, m)| m.ready())
+                .map(|(h, _)| h.clone())
+                .collect()
+        });
+        ready
+            .into_iter()
+            .filter_map(|h| self.daemon(&h).map(|d| (h, d)))
+            .collect()
+    }
+
+    pub fn daemon(&self, host: &str) -> Option<Rc<Daemon>> {
+        let attempt = self
+            .machines
+            .with_untracked(|m| m.get(host).filter(|m| m.ready()).map(|m| m.attempt))?;
+        self.inner
+            .daemons
+            .borrow()
+            .get(host)
+            .filter(|(a, _)| *a == attempt)
+            .map(|(_, d)| d.clone())
+    }
+
+    fn next_attempt(&self) -> u64 {
+        let n = self.inner.attempt.get() + 1;
+        self.inner.attempt.set(n);
+        n
+    }
+
+    fn set_machine(&self, host: &str, link: Link) -> u64 {
+        let attempt = self.next_attempt();
+        self.machines.update(|m| {
+            m.insert(host.to_string(), Machine::new(link, attempt));
+        });
+        attempt
+    }
+
+    pub fn machine(&self, host: &str) -> Option<Machine> {
+        self.machines.with(|m| m.get(host).cloned())
+    }
+
+    // ---- Problems ------------------------------------------------------
+
+    /// Clears the page's problem; a message from an earlier visit is then
+    /// ignored.
+    pub fn clear_problem(&self) {
+        self.inner
+            .problem_generation
+            .set(self.inner.problem_generation.get() + 1);
+        self.problem.set(None);
+    }
+
+    pub fn problem_generation(&self) -> u64 {
+        self.inner.problem_generation.get()
+    }
+
+    /// Shows `message` if the page is still the visit that started it.
+    pub fn report(&self, generation: u64, message: impl Into<String>) {
+        if self.inner.problem_generation.get() == generation {
+            self.problem.set(Some(message.into()));
+        }
+    }
+
+    // ---- Pages ---------------------------------------------------------
+
+    /// Shows a page, with each connected device's projects, kernels and
+    /// conversations read again (`show_page`).
+    pub fn show_page(&self, page: Page) {
+        if self.page.get_untracked() != page {
+            self.content_scroll
+                .scroll_to(point(px(0.0), px(0.0)), false);
+        }
+        if page != Page::Resources {
+            self.resources.leave();
+        }
+        if matches!(page, Page::Projects | Page::Device) {
+            self.refresh();
+        }
+        if page == Page::Resources {
+            self.resources
+                .open(self, self.selected_host.get_untracked());
+        }
+        if page == Page::Trusted {
+            self.read_trusted();
+        }
+        self.inner.page_chosen.set(true);
+        batch(|| {
+            self.page.set(page);
+            self.menu.set(None);
+            self.clear_problem();
+        });
+    }
+
+    /// Shows a device's page.
+    pub fn show_device(&self, host: &str) {
+        self.selected_host.set(host.to_string());
+        self.show_page(Page::Device);
+    }
+
+    /// Reads each connected device's projects and kernels again.
+    pub fn refresh(&self) {
+        let hosts: Vec<String> = self
+            .machines
+            .with_untracked(|m| m.keys().cloned().collect());
+        for host in hosts {
+            self.fetch(host);
+        }
+    }
+
+    /// Reads a connected device's home, recent projects, kernels and
+    /// conversations.
+    pub fn fetch(&self, host: String) {
+        let Some(daemon) = self.daemon(&host) else {
+            return;
+        };
+        let Some(attempt) = self.machine_attempt(&host) else {
+            return;
+        };
+        let ping = daemon.call::<PingReply>(Call::Ping);
+        let recent = daemon.call::<Vec<ProjectInfo>>(Call::ListRecentProjects);
+        let sessions = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
+        let terminals = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
+        let w = self.clone();
+        spawn(async move {
+            let (ping, recent, sessions, terminals) =
+                (ping.await, recent.await, sessions.await, terminals.await);
+            let nothing_recent = host == sandhill_link::LOCAL
+                && prefs::quick_sessions().is_empty()
+                && recent.as_ref().is_ok_and(|list| list.is_empty());
+            let mut current = false;
+            w.machines.update(|m| {
+                if let Some(machine) = m.get_mut(&host)
+                    && machine.attempt == attempt
+                    && machine.ready()
+                {
+                    current = true;
+                    if let Ok(ping) = ping {
+                        machine.home = Some(ping.home);
+                    }
+                    machine.recent = Some(recent.map_err(|err| format!("{err:#}")));
+                    machine.sessions = sessions.unwrap_or_default();
+                    machine.terminals = terminals.unwrap_or_default();
+                }
+            });
+            // With nothing recent on this Mac, Welcome opens on Start an
+            // Analysis (Juanjose, 2026-11-21), once phase 6 has built it.
+            if current
+                && ANALYSIS_BUILT
+                && nothing_recent
+                && !w.inner.page_chosen.get()
+                && w.page.get_untracked() == Page::Projects
+            {
+                w.page.set(Page::Analysis);
+            }
+        });
+    }
+
+    fn machine_attempt(&self, host: &str) -> Option<u64> {
+        self.machines
+            .with_untracked(|m| m.get(host).map(|m| m.attempt))
+    }
+
+    /// Manage → Trusted Folders: reads every connected device's list.
+    fn read_trusted(&self) {
+        self.trusted.set(HashMap::new());
+        for (host, daemon) in self.connected_daemons() {
+            let listed = daemon.call::<Vec<TrustedFolder>>(Call::ListTrustedFolders);
+            let w = self.clone();
+            spawn(async move {
+                let listed = listed.await.map_err(|err| format!("{err:#}"));
+                if w.page.get_untracked() == Page::Trusted {
+                    w.trusted.update(|t| {
+                        t.insert(host, listed);
+                    });
+                }
+            });
+        }
+    }
+
+    // ---- Projects ------------------------------------------------------
+
+    /// The projects open in project windows: (window's workbench, host,
+    /// folder).
+    pub fn projects_open(&self) -> Vec<(Workbench, String, String)> {
+        PROJECTS.with(|p| {
+            p.borrow()
+                .iter()
+                .filter_map(|wb| {
+                    wb.project_path()
+                        .map(|path| (wb.clone(), wb.host.clone(), path))
+                })
+                .collect()
+        })
+    }
+
+    /// Opens folders as projects, each in a project window (`open_from_start`).
+    pub fn open_projects_at(&self, host: String, paths: Vec<String>) {
+        let Some(daemon) = self.daemon(&host) else {
+            self.problem
+                .set(Some(format!("{} is not connected", host_label(&host))));
+            return;
+        };
+        if self.inner.opening.get() || paths.is_empty() {
+            return;
+        }
+        self.inner.opening.set(true);
+        self.problem.set(None);
+        let generation = self.problem_generation();
+        let calls: Vec<_> = paths
+            .iter()
+            .map(|path| daemon.call::<ProjectInfo>(Call::OpenProject { path: path.clone() }))
+            .collect();
+        let w = self.clone();
+        spawn(async move {
+            let mut problems = Vec::new();
+            for (path, call) in paths.into_iter().zip(calls) {
+                match call.await {
+                    Ok(project) if project.exists => {
+                        w.selected_host.set(host.clone());
+                        open_project_window(&host, &project.path);
+                    }
+                    Ok(project) => problems.push(format!("{} doesn't exist", project.path)),
+                    Err(err) => problems.push(format!("Could not open {path}: {err:#}")),
+                }
+            }
+            w.inner.opening.set(false);
+            if !problems.is_empty() {
+                w.report(generation, problems.join("\n"));
+            }
+            w.fetch(host);
+        });
+    }
+
+    /// Open Folder… on a device: this Mac's own folder window, or Sandhill's
+    /// chooser on a server, once it is connected.
+    pub fn pick_folder(&self, host: String) {
+        self.selected_host.set(host.clone());
+        if self.page.get_untracked() != Page::Device {
+            self.show_page(Page::Device);
+        }
+        if self.daemon(&host).is_none() {
+            if self
+                .machine(&host)
+                .is_none_or(|m| m.link == Link::Disconnected)
+            {
+                self.connect_machine(&host, false);
+            }
+            self.dialog.set(Some(Dialog::PendingFolder(host.clone())));
+            let w = self.clone();
+            // Opens the chooser once the device has connected, unless the
+            // question was closed first.
+            spawn(async move {
+                loop {
+                    timer(std::time::Duration::from_millis(100)).await;
+                    if w.dialog.get_untracked() != Some(Dialog::PendingFolder(host.clone())) {
+                        return;
+                    }
+                    if w.daemon(&host).is_some() {
+                        w.dialog.set(None);
+                        w.pick_folder(host);
+                        return;
+                    }
+                }
+            });
+            return;
+        }
+        if host == sandhill_link::LOCAL {
+            let w = self.clone();
+            spawn(async move {
+                let picked =
+                    pick_paths(nsh_core::file_dialog::OpenDialog::folders().button_label("Open"))
+                        .await;
+                match picked {
+                    Ok(Some(paths)) => {
+                        let paths: Vec<String> = paths
+                            .into_iter()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .collect();
+                        w.open_projects_at(host, paths);
+                    }
+                    Ok(None) => {}
+                    Err(err) => w
+                        .problem
+                        .set(Some(format!("Could not show the folder dialog: {err}"))),
+                }
+            });
+            return;
+        }
+        self.open_server_chooser(host);
+    }
+
+    /// Sandhill's own chooser for a server's folders, with places from the
+    /// device's recent projects.
+    pub fn open_server_chooser(&self, host: String) {
+        let Some(daemon) = self.daemon(&host) else {
+            return;
+        };
+        let machine = self.machine(&host);
+        let home = machine.as_ref().and_then(|m| m.home.clone());
+        let mut places: Vec<folder_dialog::Place> = Vec::new();
+        if let Some(Some(Ok(recent))) = machine.as_ref().map(|m| &m.recent) {
+            for project in recent {
+                let parent = parent_of(&project.path);
+                if parent != "/"
+                    && Some(&parent) != home.as_ref()
+                    && !places.iter().any(|place| place.path == parent)
+                    && places.len() < 6
+                {
+                    let label = parent.rsplit('/').next().unwrap_or(&parent).to_string();
+                    places.push(folder_dialog::Place {
+                        label,
+                        path: parent,
+                    });
+                }
+            }
+        }
+        let w = self.clone();
+        let chosen_host = host.clone();
+        let dialog = folder_dialog::FolderDialog::new(
+            daemon,
+            format!("Open Folder on {}", host_label(&host)),
+            "Open".into(),
+            home,
+            places,
+            Rc::new(move |picked: Option<String>| {
+                w.folder.set(None);
+                if let Some(path) = picked {
+                    w.open_projects_at(chosen_host.clone(), vec![path]);
+                }
+            }),
+        );
+        self.folder.set(Some(dialog));
+    }
+
+    pub fn set_pin(&self, host: &str, path: &str, pinned: bool) {
+        self.pinned.update(|pins| {
+            let set = pins.entry(host.to_string()).or_default();
+            if pinned {
+                set.insert(path.to_string());
+            } else {
+                set.remove(path);
+            }
+            if set.is_empty() {
+                pins.remove(host);
+            }
+        });
+        prefs::save_pinned_projects(&self.pinned.get_untracked());
+    }
+}
+
+// ---- Names and small helpers -------------------------------------------
+
+/// The device's name here: the one the user gave it, else This Mac or the
+/// server's ssh name (Juanjose, 2026-11-15).
+pub fn host_label(host: &str) -> String {
+    if let Some(name) = prefs::device_name(host) {
+        name
+    } else if host != sandhill_link::LOCAL {
+        host.into()
+    } else {
+        "This Mac".into()
+    }
+}
+
+pub fn device_icon(host: &str) -> &'static str {
+    if host == sandhill_link::LOCAL {
+        "device.laptop"
+    } else {
+        "device.server"
+    }
+}
+
+pub fn base_name(path: &str) -> &str {
+    path.trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .unwrap_or(path)
+}
+
+pub fn parent_of(path: &str) -> String {
+    match path.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) | None => "/".into(),
+        Some((parent, _)) => parent.into(),
+    }
+}
+
+pub fn auto_connect_host(host: &str, preferences: &BTreeMap<String, bool>) -> bool {
+    host == sandhill_link::LOCAL || preferences.get(host).copied().unwrap_or(true)
+}
+
+pub fn ordered_hosts(servers: &[String]) -> Vec<String> {
+    let mut hosts = servers.to_vec();
+    hosts.retain(|host| host != sandhill_link::LOCAL);
+    hosts.sort();
+    hosts.dedup();
+    hosts.insert(0, sandhill_link::LOCAL.into());
+    hosts
+}
+
+pub fn connection_text(link: Option<&Link>) -> String {
+    match link {
+        Some(Link::Ready) => "Connected".into(),
+        Some(Link::Connecting) => "Connecting…".into(),
+        Some(Link::Failed(error)) => format!("Connection failed: {error}"),
+        None | Some(Link::Disconnected) => "Not connected".into(),
+    }
+}
+
+pub fn connected_summary(projects: Option<usize>, kernels: usize) -> String {
+    let mut text = "Connected".to_string();
+    if let Some(projects) = projects {
+        text.push_str(&format!(
+            " · {projects} project{}",
+            if projects == 1 { "" } else { "s" }
+        ));
+    }
+    text.push_str(&format!(
+        " · {kernels} kernel{} running",
+        if kernels == 1 { "" } else { "s" }
+    ));
+    text
+}
+
+/// "2 kernels", "3 agents": what runs in a project, when anything does.
+pub fn work_status(kernels: usize, agents: usize) -> Vec<String> {
+    let mut parts = Vec::new();
+    if kernels > 0 {
+        parts.push(format!(
+            "{kernels} kernel{}",
+            if kernels == 1 { "" } else { "s" }
+        ));
+    }
+    if agents > 0 {
+        parts.push(format!(
+            "{agents} agent{}",
+            if agents == 1 { "" } else { "s" }
+        ));
+    }
+    parts
+}
+
+/// Running conversations by project folder (not shells or jobs).
+pub fn agent_counts(terminals: &[TerminalInfo]) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for terminal in terminals {
+        if terminal.running
+            && terminal.kind != sandhill_proto::TERMINAL_SHELL
+            && terminal.kind != sandhill_proto::TERMINAL_JOB
+            && let Some(project) = &terminal.project
+        {
+            *counts.entry(project.clone()).or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// Live kernels by project folder.
+pub fn kernel_counts(sessions: &[SessionInfo]) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    for session in sessions {
+        if session.status != SessionStatus::Ended
+            && let Some(project) = &session.project
+        {
+            *counts.entry(project.clone()).or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// "opened today", "opened yesterday", "opened 3 days ago", or the date.
+pub fn opened_ago(ms: i64, now: chrono::DateTime<chrono::Local>) -> String {
+    use chrono::TimeZone;
+    let Some(at) = chrono::Local.timestamp_millis_opt(ms).single() else {
+        return String::new();
+    };
+    let days = (now.date_naive() - at.date_naive()).num_days();
+    match days {
+        ..=0 => "opened today".into(),
+        1 => "opened yesterday".into(),
+        2..7 => format!("opened {days} days ago"),
+        _ => format!("opened {}", at.format("%b %-d, %Y")),
+    }
+}
+
+// ---- Windows -----------------------------------------------------------
+
+/// The project windows open now, by host and folder.
+fn open_projects() -> Vec<(String, String)> {
+    PROJECTS.with(|p| {
+        p.borrow()
+            .iter()
+            .filter_map(|wb| wb.project_path().map(|path| (wb.host.clone(), path)))
+            .collect()
+    })
+}
+
+fn projects_changed() {
+    if let Some(w) = Welcome::current() {
+        w.open.set(open_projects());
+    }
+}
+
+/// Called by each project window as it opens: Welcome lists its project
+/// as Open, and brings itself back when the last one closes.
+pub fn project_window_opened(wb: &Workbench) {
+    PROJECTS.with(|p| p.borrow_mut().push(wb.clone()));
+    let project = wb.project;
+    effect(move || {
+        let _ = project.get();
+        untracked(projects_changed);
+    });
+    let gone = wb.clone();
+    cleanup(move || {
+        PROJECTS.with(|p| {
+            p.borrow_mut()
+                .retain(|w| !Rc::ptr_eq(&w.window, &gone.window))
+        });
+        projects_changed();
+        if PROJECTS.with(|p| p.borrow().is_empty()) {
+            show();
+        }
+    });
+}
+
+/// Opens a project in a project window, or brings forward the one that
+/// shows it; Welcome then hides (`open_place`).
+pub fn open_project_window(host: &str, path: &str) {
+    let existing = PROJECTS.with(|p| {
+        p.borrow()
+            .iter()
+            .find(|wb| wb.host == host && wb.project_path().as_deref() == Some(path))
+            .cloned()
+    });
+    if let Some(wb) = existing {
+        if let Some(window) = wb.window.borrow().clone() {
+            window.focus();
+        }
+    } else {
+        let start = crate::window::Start {
+            folder: Some(path.to_string()),
+            host: Some(host.to_string()),
+        };
+        let id = format!("project-{}", next_window());
+        desktop::open_window(
+            desktop::window()
+                .id(id)
+                .title("Sandhill Next")
+                .default_size(size(px(1200.0), px(800.0)))
+                .content(move || crate::window::project_window(start.clone())),
+        );
+    }
+    hide();
+}
+
+fn next_window() -> u64 {
+    thread_local! {
+        static NEXT: Cell<u64> = const { Cell::new(100) };
+    }
+    NEXT.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    })
+}
+
+/// Brings Welcome up (the house button, ⌘,, the last project closing),
+/// opening its window when it isn't open.
+pub fn show() {
+    let window = WINDOW.with(|w| w.borrow().as_ref().map(|(w, _)| w.clone()));
+    match window {
+        Some(window) => {
+            window.show();
+            window.focus();
+            if let Some(w) = Welcome::current() {
+                w.refresh();
+            }
+        }
+        None => {
+            desktop::open_window(
+                desktop::window()
+                    .id("welcome")
+                    .title("Welcome to Sandhill")
+                    .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
+                    .content(welcome_window),
+            );
+        }
+    }
+}
+
+/// Brings Welcome up on a page (⌘, opens General).
+pub fn show_page(page: Page) {
+    show();
+    if let Some(w) = Welcome::current() {
+        w.show_page(page);
+    }
+}
+
+fn hide() {
+    let window = WINDOW.with(|w| w.borrow().as_ref().map(|(w, _)| w.clone()));
+    if let Some(window) = window {
+        window.hide();
+    }
+}
+
+/// Half the display's height, at least 600.
+pub fn welcome_height() -> f32 {
+    desktop::displays()
+        .first()
+        .map(|d| (d.bounds.size.height.0 / 2.0).max(600.0))
+        .unwrap_or(800.0)
+}
+
+/// Welcome's window: the app's first window, or one opened beside a
+/// project window.
+pub fn welcome_window() -> impl IntoElement {
+    let w = Welcome::new();
+    provide_context(w.clone());
+    let this_window = desktop::current_window();
+    WINDOW.with(|cell| *cell.borrow_mut() = Some((this_window.clone(), w.clone())));
+
+    let mut bar = TitleBarOptions::default();
+    bar.style = TitleBarStyle::Hidden;
+    bar.height = Some(px(look::TITLE_BAR));
+    bar.controls_offset = Some(point(px(12.0), px(10.0)));
+    let mut attributes = WindowAttributes::default();
+    attributes.title = Some("Welcome to Sandhill".into());
+    attributes.title_bar = Some(bar);
+    attributes.min_size = Some(Some(size(px(800.0), px(600.0))));
+    // Closing Welcome hides it while a project window is open; with none,
+    // it quits (`docs/decisions/window.md`).
+    attributes.close_on_press = Some(false);
+    this_window.set(attributes);
+    this_window.on_close_press(|_| {
+        if PROJECTS.with(|p| p.borrow().is_empty()) {
+            desktop::quit();
+        } else {
+            hide();
+        }
+    });
+    cleanup(|| WINDOW.with(|cell| *cell.borrow_mut() = None));
+
+    crate::menus::bind_welcome_keys();
+    checks::start(&w);
+
+    // Each device it should, connected as Welcome opens and as servers are
+    // added.
+    let connect = w.clone();
+    effect(move || {
+        let hosts = connect.hosts();
+        let auto = connect.auto_connect.get_untracked();
+        untracked(|| {
+            for host in hosts {
+                if auto_connect_host(&host, &auto) && !prefs::server_uninstalled(&host) {
+                    connect.connect_machine(&host, false);
+                }
+            }
+        });
+    });
+
+    let p = wp();
+    let glass = crate::settings::glass().then(|| {
+        let mut b = MacOsBackdrop::default();
+        b.material = MacOsBackdropMaterial::UnderWindowBackground;
+        b.blending = MacOsBackdropBlending::BehindWindow;
+        b.state = MacOsBackdropState::Active;
+        b
+    });
+    view()
+        .size_full()
+        .macos_backdrop(glass)
+        .bg(p.wall)
+        .text_color(p.text)
+        .font_family(look::UI_FONT)
+        .text_size(px(look::chrome()))
+        .child(
+            view()
+                .flex_row()
+                .flex_1()
+                .w_full()
+                .child(sidebar(&w))
+                .child(content(&w)),
+        )
+        .child(title_strip(&w))
+        .child(menus(&w))
+        .child(dialogs(&w))
+        .child(folder_dialog::render(&w))
+}
+
+// ---- Sidebar -----------------------------------------------------------
+
+fn sidebar_heading(label: &str) -> View {
+    view().px(px(look::GAP_8)).py(px(look::GAP_6)).child(
+        text(label.to_string())
+            .text_size(px(look::small()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(wp().muted),
+    )
+}
+
+/// A sidebar row; the selected page and device both use the filled accent.
+fn sidebar_row(name: &str, label: &str, selected: bool) -> View {
+    let p = wp();
+    let fg = if selected {
+        look::primary_text()
+    } else {
+        p.muted
+    };
+    let row = view()
+        .flex_row()
+        .items_center()
+        .min_h(px(look::row()))
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label(label.to_string())
+        .active(|s| s.opacity(0.8))
+        .child(icon(name, look::ICON, fg))
+        .child(line_text(label, fg));
+    if selected {
+        row.bg(p.accent)
+    } else {
+        row.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+    }
+}
+
+fn line_text(label: &str, color: AdaptiveColor) -> Text {
+    widgets::line(label).text_color(color)
+}
+
+fn page_row(w: &Welcome, page: Page, name: &str, label: &str, also: &[Page]) -> View {
+    let current = w.page.get();
+    let selected = current == page || also.contains(&current);
+    let w = w.clone();
+    sidebar_row(name, label, selected).on_press(move || w.show_page(page))
+}
+
+fn sidebar(w: &Welcome) -> View {
+    let p = wp();
+    let rows = w.clone();
+    view()
+        .bg(p.glass)
+        .border_r(px(1.0))
+        .border_r_color(p.line)
+        .w(px(SIDEBAR_WIDTH))
+        .h_full()
+        .flex_shrink_0()
+        .child(
+            scroll().flex_1().child(
+                view()
+                    .px(px(look::PANE_PAD_X))
+                    .pb(px(look::PANE_PAD_Y))
+                    // Clear of the traffic lights, which sit on the sidebar.
+                    .pt(px(look::TITLE_BAR + look::PANE_PAD_X))
+                    .gap(px(look::GAP_2))
+                    .child(dynamic(move || sidebar_rows(&rows))),
+            ),
+        )
+        .child(brand())
+}
+
+fn sidebar_rows(w: &Welcome) -> View {
+    let p = wp();
+    let _ = w.tick.get();
+    let page = w.page.get();
+    let selected_host = w.selected_host.get();
+    let mut list = view()
+        .gap(px(look::GAP_2))
+        .child(sidebar_heading("Start"))
+        .child(page_row(w, Page::Projects, "history", "Recent", &[]))
+        .child(page_row(
+            w,
+            Page::Analysis,
+            "plan",
+            "Start an Analysis",
+            &[],
+        ))
+        .child(page_row(w, Page::Ready, "step.done", "R and Python", &[]))
+        .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
+    let machines = w.machines.get();
+    for device in w.hosts() {
+        let active = device == selected_host && page == Page::Device;
+        let link = machines.get(&device).map(|m| &m.link);
+        let state = connection_text(link);
+        let color = match link {
+            Some(Link::Ready) => p.ok,
+            Some(Link::Connecting) => p.busy,
+            Some(Link::Failed(_)) => p.err,
+            _ => {
+                if active {
+                    p.accent
+                } else {
+                    p.muted
+                }
+            }
+        };
+        let hollow = matches!(link, None | Some(Link::Disconnected));
+        let fg = if active { look::primary_text() } else { p.text };
+        let dot = if hollow {
+            view()
+                .size(px(7.0))
+                .rounded_full()
+                .border_1()
+                .border_color(color)
+        } else {
+            look::dot(color)
+        };
+        let (press_w, menu_w) = (w.clone(), w.clone());
+        let (press_host, menu_host) = (device.clone(), device.clone());
+        let mut row = view()
+            .flex_row()
+            .items_center()
+            .h(px(look::row()))
+            .flex_shrink_0()
+            .px(px(look::GAP_8))
+            .gap(px(look::GAP_4))
+            .rounded(px(look::CONTROL_RADIUS))
+            .cursor_pointer()
+            .role(AccessibilityRole::Button)
+            .label(host_label(&device))
+            .test_id(&format!("device-{device}"))
+            .tip(format!("{}: {state}", host_label(&device)))
+            .active(|s| s.opacity(0.8))
+            .child(icon(device_icon(&device), look::ICON, fg))
+            .child(line_text(&host_label(&device), fg).flex_1().min_w(px(0.0)))
+            .child(dot)
+            .on_press(move |e: &PressEvent| {
+                if e.clicks == 2 {
+                    press_w.ask_rename(press_host.clone());
+                } else {
+                    press_w.menu.set(None);
+                    press_w.show_device(&press_host);
+                }
+            })
+            .on_context_menu(move |e: &ContextMenuEvent| {
+                menu_w
+                    .menu
+                    .set(Some(Menu::Device(menu_host.clone(), e.page_position)));
+            });
+        row = if active {
+            row.bg(p.accent)
+        } else {
+            row.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        };
+        list = list.child(row);
+    }
+    let add = w.clone();
+    list.child(sidebar_row("add", "Connect to Server…", false).on_press(move || add.ask_server()))
+        .child(sidebar_heading("Manage").mt(px(look::GAP_12)))
+        .child(page_row(w, Page::General, "settings", "General", &[]))
+        .child(page_row(
+            w,
+            Page::Resources,
+            "cpu",
+            "Resources and Storage",
+            &[],
+        ))
+        .child(page_row(
+            w,
+            Page::Footprint,
+            "folder",
+            "On This Computer",
+            &[],
+        ))
+        .child(page_row(w, Page::Trusted, "lock", "Trusted Folders", &[]))
+        .child(page_row(w, Page::Accounts, "agent", "Agents", &[]))
+        .child(page_row(w, Page::Skills, "skill", "Skills", &[]))
+        .child(page_row(w, Page::Connectors, "link", "Connectors", &[]))
+        .child(page_row(w, Page::Usage, "history", "Usage", &[]))
+}
+
+/// The crane, the version and the line under it, at the sidebar's foot.
+fn brand() -> View {
+    let p = wp();
+    let mut version = view()
+        .flex_row()
+        .gap(px(5.0))
+        .child(text("Sandhill").font_weight(FontWeight::SEMIBOLD))
+        .child(text(env!("CARGO_PKG_VERSION")).text_color(p.muted));
+    if let Some(build) = option_env!("SANDHILL_COMMIT") {
+        version = version.child(widgets::small(
+            format!("build {}", build.get(..7).unwrap_or(build)),
+            p.muted,
+        ));
+    }
+    view()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(6.0))
+        .p(px(20.0))
+        .child(image(brand_icon()).size(px(62.0)))
+        .child(version)
+        .child(widgets::small("Elegance in discovery.", p.muted).text_center())
+}
+
+/// The app's crane icon (`app/assets/brand/icon.png`).
+fn brand_icon() -> String {
+    use base64::Engine as _;
+    static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    URL.get_or_init(|| {
+        let png = include_bytes!("../../../app/assets/brand/icon.png");
+        format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        )
+    })
+    .clone()
+}
+
+// ---- Title strip ---------------------------------------------------------
+
+/// The title strip floating over both columns: the window drags by it,
+/// and the theme switch sits at its right. Over the page it wears the
+/// floating bars' 82% backdrop.
+fn title_strip(w: &Welcome) -> View {
+    let p = wp();
+    let tick = w.tick;
+    let theme_w = w.clone();
+    view()
+        .absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .h(px(look::TITLE_BAR))
+        .child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .bottom(px(0.0))
+                .left(px(SIDEBAR_WIDTH))
+                .right(px(0.0))
+                .bg(p.bg.map(|c| c.alpha(look::BAR_ALPHA))),
+        )
+        .child(view().absolute().inset_0().window_drag(true))
+        .child(
+            view()
+                .absolute()
+                .right(px(look::EDGE))
+                .top(px(3.0))
+                .h(px(25.0))
+                .px(px(2.0))
+                .flex_row()
+                .items_center()
+                .child(dynamic(move || {
+                    let _ = tick.get();
+                    let is_dark = dark();
+                    let w = theme_w.clone();
+                    widgets::icon_button(if is_dark { "theme.light" } else { "theme.dark" }, true)
+                        .test_id("welcome-theme")
+                        .tip(if is_dark {
+                            "Switch to the light theme"
+                        } else {
+                            "Switch to the dark theme"
+                        })
+                        .on_press(move || w.toggle_theme())
+                })),
+        )
+}
+
+impl Welcome {
+    /// The title strip's theme button: the other appearance, saved.
+    pub fn toggle_theme(&self) {
+        let theme = if dark() { "light" } else { "dark" };
+        self.choose_appearance(Some(theme));
+    }
+
+    /// General's theme, or the title strip's button: saved and shown at
+    /// once in every window.
+    pub fn choose_appearance(&self, theme: Option<&str>) {
+        prefs::save_appearance(theme);
+        set_color_scheme(match theme {
+            Some("light") => Appearance::Light,
+            Some("dark") => Appearance::Dark,
+            _ => Appearance::System,
+        });
+        self.bump();
+    }
+}
+
+// ---- The page column -----------------------------------------------------
+
+fn content(w: &Welcome) -> impl IntoElement {
+    let p = wp();
+    let page_w = w.clone();
+    let problem = w.problem;
+    let page = w.page;
+    let drop_w = w.clone();
+    scroll()
+        .flex_1()
+        .h_full()
+        .bg(p.bg)
+        .element_ref(&w.content_scroll)
+        // Folders dragged from Finder open as projects on this Mac (Juanjose,
+        // 2026-11-19); tables go to Explore a Table in phase 6.
+        .on_file_drop(move |e: &FileDropEvent| {
+            let folders: Vec<String> = e
+                .uris
+                .iter()
+                .filter_map(|uri| file_url_path(uri))
+                .filter(|path| std::path::Path::new(path).is_dir())
+                .collect();
+            if !folders.is_empty() {
+                drop_w.open_projects_at(sandhill_link::LOCAL.to_string(), folders);
+            }
+        })
+        .child(
+            view()
+                .w_full()
+                .px(px(CONTENT_PAD))
+                .pb(px(CONTENT_PAD))
+                .pt(px(look::TITLE_BAR + CONTENT_PAD))
+                .child(
+                    view()
+                        .w_full()
+                        .max_w(px(CONTENT_WIDTH))
+                        .child(dynamic(move || page_view(&page_w)))
+                        .child(dynamic(move || {
+                            problem.get().map(|message| {
+                                text(message)
+                                    .mt(px(look::GAP_12))
+                                    .text_color(p.err)
+                            })
+                        }))
+                        .child(view().min_h(px(28.0)))
+                        .child(dynamic(move || {
+                            matches!(page.get(), Page::Projects | Page::Device).then(|| {
+                                widgets::small(
+                                    "Kernels keep running after you close a project. Reopening it reattaches to them and restores your tabs.",
+                                    p.muted,
+                                )
+                            })
+                        })),
+                ),
+        )
+}
+
+fn page_view(w: &Welcome) -> AnyElement {
+    match w.page.get() {
+        Page::Projects => projects::recent_page(w),
+        Page::Device => projects::device_page(w),
+        Page::Trusted => trusted::page(w),
+        Page::General => general::page(w),
+        Page::Resources => resources::page(w),
+        Page::Footprint => later(
+            "On This Computer",
+            "What Sandhill has put on this computer, and uninstalling it.",
+            "This page isn't in Sandhill Next yet.",
+        ),
+        Page::Analysis => later(
+            "Start an Analysis",
+            "What you have, then a guided analysis's kind, files, name and place.",
+            "Start an Analysis comes to Sandhill Next with the guided analyses (phase 6).",
+        ),
+        Page::Ready => later(
+            "R and Python",
+            "R and Python on each device, and what Sandhill can install.",
+            "R and Python comes to Sandhill Next with Explore a Table (phase 6).",
+        ),
+        Page::Accounts => later(
+            "Agents",
+            "Choose which agents Sandhill offers, and the accounts they run on.",
+            "Agents come to Sandhill Next with the AI pane (phase 4).",
+        ),
+        Page::Skills => later(
+            "Skills",
+            "Skills the agents can use.",
+            "Skills come to Sandhill Next with the AI pane (phase 4).",
+        ),
+        Page::Connectors => later(
+            "Connectors",
+            "Connectors the agents can use.",
+            "Connectors come to Sandhill Next with the AI pane (phase 4).",
+        ),
+        Page::Usage => later(
+            "Usage",
+            "What the agents in Sandhill's conversations used.",
+            "Usage comes to Sandhill Next with the AI pane (phase 4).",
+        ),
+    }
+}
+
+/// A page another phase builds: its title, what it is for, and when it
+/// comes.
+fn later(title: &str, detail: &str, when: &str) -> AnyElement {
+    view()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .child(widgets::page_head(title, detail))
+        .child(widgets::list_box().child(widgets::note(when)))
+        .into_element()
+}
+
+// ---- Overlays ------------------------------------------------------------
+
+fn menus(w: &Welcome) -> AnyElement {
+    let w = w.clone();
+    dynamic(move || {
+        w.menu.get().map(|menu| match menu {
+            Menu::Device(host, at) => devices::device_menu(&w, host, at),
+            Menu::Project { host, path, at } => projects::project_menu(&w, host, path, at),
+        })
+    })
+}
+
+fn dialogs(w: &Welcome) -> AnyElement {
+    let w = w.clone();
+    dynamic(move || {
+        w.dialog.get().map(|dialog| match dialog {
+            Dialog::Server => devices::server_dialog(&w),
+            Dialog::Rename(host) => devices::rename_dialog(&w, host),
+            Dialog::Icon(host, path) => projects::icon_dialog(&w, host, path),
+            Dialog::PendingFolder(host) => devices::pending_folder_dialog(&w, host),
+        })
+    })
+}
+
+/// The path of a `file:` URL, its %-escapes decoded.
+fn file_url_path(uri: &str) -> Option<String> {
+    let rest = uri.strip_prefix("file://")?;
+    let rest = rest.strip_prefix("localhost").unwrap_or(rest);
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).ok()?, 16)
+        {
+            out.push(b);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let path = String::from_utf8(out).ok()?;
+    Some(path.trim_end_matches('/').to_string()).filter(|p| !p.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn automatic_connections_default_on_but_respect_each_server() {
+        let preferences = [
+            ("lab".into(), false),
+            ("cluster".into(), true),
+            (sandhill_link::LOCAL.into(), false),
+        ]
+        .into();
+        assert!(!auto_connect_host("lab", &preferences));
+        assert!(auto_connect_host("cluster", &preferences));
+        assert!(auto_connect_host("new-server", &preferences));
+        assert!(auto_connect_host(sandhill_link::LOCAL, &preferences));
+    }
+
+    #[test]
+    fn devices_are_local_first_then_unique_sorted_servers() {
+        let servers = ["zebra", "lab", "local", "lab"].map(str::to_string);
+        assert_eq!(ordered_hosts(&servers), ["local", "lab", "zebra"]);
+    }
+
+    #[test]
+    fn connection_subtitles_distinguish_idle_connecting_and_failure() {
+        assert_eq!(connection_text(None), "Not connected");
+        assert_eq!(connection_text(Some(&Link::Disconnected)), "Not connected");
+        assert_eq!(connection_text(Some(&Link::Connecting)), "Connecting…");
+        assert_eq!(
+            connection_text(Some(&Link::Failed("SSH unavailable".into()))),
+            "Connection failed: SSH unavailable"
+        );
+        assert_eq!(
+            connected_summary(Some(3), 2),
+            "Connected · 3 projects · 2 kernels running"
+        );
+        assert_eq!(
+            connected_summary(Some(1), 1),
+            "Connected · 1 project · 1 kernel running"
+        );
+        assert_eq!(connected_summary(None, 0), "Connected · 0 kernels running");
+    }
+
+    #[test]
+    fn says_when_projects_were_opened() {
+        let now = chrono::Local
+            .with_ymd_and_hms(2026, 11, 2, 15, 0, 0)
+            .unwrap();
+        let ms = |m: u32, d: u32, h: u32| {
+            chrono::Local
+                .with_ymd_and_hms(2026, m, d, h, 0, 0)
+                .unwrap()
+                .timestamp_millis()
+        };
+        assert_eq!(opened_ago(ms(11, 2, 1), now), "opened today");
+        assert_eq!(opened_ago(ms(11, 1, 23), now), "opened yesterday");
+        assert_eq!(opened_ago(ms(10, 30, 23), now), "opened 3 days ago");
+        assert!(opened_ago(ms(10, 12, 0), now).starts_with("opened Oct"));
+    }
+
+    #[test]
+    fn welcome_is_as_wide_as_its_sidebar_and_widest_page() {
+        assert_eq!(WELCOME_WIDTH, 1036.0);
+        assert_eq!(parent_of("/a/b"), "/a");
+        assert_eq!(parent_of("/a"), "/");
+        assert_eq!(base_name("/a/gbm/"), "gbm");
+    }
+}

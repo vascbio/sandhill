@@ -42,7 +42,8 @@
 //! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`, `terminal-keys TEXT`,
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
-//! - `job-start COMMAND`, `job-latest`, `quit`.
+//! - `job-start COMMAND`, `job-latest`, `quit`;
+//! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`).
 //!
 //! It exists because the Macs these checks run on may not let a terminal
 //! record the screen or send clicks; the app can always picture its own
@@ -77,21 +78,29 @@ thread_local! {
     static WINDOWS: std::cell::RefCell<Vec<Workbench>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Starts reading commands for `wb`'s window, when checks are on. Only the
-/// first window reads them, so a `window` command does not run twice.
+/// Starts reading commands for `wb`'s window, when checks are on. One
+/// reader serves every window, so a `window` command does not run twice.
 pub fn start(wb: &Workbench) {
     if folder().is_none() {
         return;
     }
     WINDOWS.with(|w| w.borrow_mut().push(wb.clone()));
-    let first = WINDOWS.with(|w| w.borrow().len() == 1);
+    start_reader();
+}
+
+thread_local! {
+    static READING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Starts the command reader once, from the first window that opens: a
+/// project window or Welcome.
+pub fn start_reader() {
     let Some(dir) = folder() else {
         return;
     };
-    if !first {
+    if READING.with(|r| r.replace(true)) {
         return;
     }
-    let wb = wb.clone();
     let done = std::rc::Rc::new(std::cell::Cell::new(0usize));
     log(&dir, "checks: reading commands");
     let busy = std::rc::Rc::new(std::cell::Cell::new(false));
@@ -107,53 +116,81 @@ pub fn start(wb: &Workbench) {
         let line = lines[done.get()].trim().to_string();
         done.set(done.get() + 1);
         busy.set(true);
-        let (wb, dir, busy) = (wb.clone(), dir.clone(), busy.clone());
+        let (dir, busy) = (dir.clone(), busy.clone());
         spawn(async move {
-            run(&wb, &dir, &line).await;
+            run(&dir, &line).await;
             busy.set(false);
         });
     });
 }
 
-async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
-    // `@N command`: window N (from 1).
-    let (wb, line) = match line.strip_prefix('@').and_then(|l| l.split_once(' ')) {
-        Some((n, rest)) => {
-            let n: usize = n.parse().unwrap_or(1);
-            match WINDOWS.with(|w| w.borrow().get(n.saturating_sub(1)).cloned()) {
-                Some(wb) => (wb, rest),
-                None => {
-                    log(dir, &format!("{line}: there is no window {n}"));
-                    return;
-                }
-            }
-        }
-        None => (first.clone(), line),
+async fn run(dir: &std::path::Path, line: &str) {
+    // `@N command`: project window N (from 1).
+    let (n, line): (usize, &str) = match line.strip_prefix('@').and_then(|l| l.split_once(' ')) {
+        Some((n, rest)) => (n.parse().unwrap_or(1), rest),
+        None => (1, line),
     };
-    let wb = &wb;
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim().to_string();
+    // Welcome's own commands (`welcome page general`...).
+    if cmd == "welcome" {
+        match crate::welcome::checks::run(&arg).await {
+            Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        }
+        return;
+    }
+    let needs_window = matches!(
+        cmd,
+        "folder"
+            | "open"
+            | "toggle"
+            | "trust"
+            | "restricted"
+            | "ask"
+            | "menu"
+            | "pane"
+            | "column"
+            | "drag"
+            | "tab"
+            | "rendered"
+            | "zoom"
+            | "page"
+            | "hand"
+            | "save"
+            | "run"
+            | "scroll"
+            | "close"
+            | "latency"
+    );
+    let found = WINDOWS.with(|w| w.borrow().get(n.saturating_sub(1)).cloned());
+    if found.is_none() && needs_window {
+        log(dir, &format!("{line}: there is no project window {n}"));
+        return;
+    }
+    // Commands for the app, not a window, need none.
+    let wb = || found.clone().expect("a project window");
     match cmd {
         "" => return,
         "wait" => {
             let ms: u64 = arg.parse().unwrap_or(1000);
             timer(Duration::from_millis(ms)).await;
         }
-        "folder" => wb.open_project(arg.clone()),
-        "open" => wb.open_file(arg.clone()),
-        "toggle" => wb.toggle_folder(&arg),
-        "trust" => wb.trust(),
-        "restricted" => wb.asking_trust.set(false),
-        "ask" => wb.asking_trust.set(true),
-        "menu" => wb.main_menu.update(|m| *m = !*m),
-        "rendered" => wb.markdown_rendered.update(|r| *r = !*r),
-        "zoom" => wb.preview.zoom.set(arg.parse::<f64>().ok()),
-        "page" => wb
+        "folder" => wb().open_project(arg.clone()),
+        "open" => wb().open_file(arg.clone()),
+        "toggle" => wb().toggle_folder(&arg),
+        "trust" => wb().trust(),
+        "restricted" => wb().asking_trust.set(false),
+        "ask" => wb().asking_trust.set(true),
+        "menu" => wb().main_menu.update(|m| *m = !*m),
+        "rendered" => wb().markdown_rendered.update(|r| *r = !*r),
+        "zoom" => wb().preview.zoom.set(arg.parse::<f64>().ok()),
+        "page" => wb()
             .preview
             .page
             .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
-        "hand" => wb.preview.hand.update(|h| *h = !*h),
-        "save" => wb.save(),
+        "hand" => wb().preview.hand.update(|h| *h = !*h),
+        "save" => wb().save(),
         "pane" => {
             use crate::layout::Panel;
             let mut parts = arg.split_whitespace();
@@ -165,9 +202,9 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
                 _ => Panel::Agents,
             };
             match parts.next().unwrap_or("") {
-                "collapse" => wb.layout.toggle(panel, false),
-                "fill" => wb.layout.toggle(panel, true),
-                _ => wb.layout.maximize(panel),
+                "collapse" => wb().layout.toggle(panel, false),
+                "fill" => wb().layout.toggle(panel, true),
+                _ => wb().layout.maximize(panel),
             }
         }
         "column" => {
@@ -177,7 +214,7 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
                 "editor" => Panel::Editor,
                 _ => Panel::Agents,
             };
-            wb.layout.toggle_column(panel);
+            wb().layout.toggle_column(panel);
         }
         "drag" => {
             use crate::layout::Split;
@@ -189,13 +226,13 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
                 _ => Split::Console,
             };
             let by: f32 = parts.next().and_then(|b| b.parse().ok()).unwrap_or(0.0);
-            wb.layout.drag_start(split);
-            wb.layout.drag_move(split, by);
-            wb.layout.drag_end();
+            wb().layout.drag_start(split);
+            wb().layout.drag_move(split, by);
+            wb().layout.drag_end();
         }
         "tab" => {
             use crate::layout::{BottomTab, ConsoleTab, TopTab};
-            let l = wb.layout;
+            let l = wb().layout;
             match arg.as_str() {
                 "variables" => l.top_tab.set(TopTab::Variables),
                 "kernels" => l.top_tab.set(TopTab::Kernels),
@@ -212,6 +249,7 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         }
         "run" => {
             let n: usize = arg.parse().unwrap_or(1);
+            let wb = wb();
             let id = wb.notebook.with_untracked(|nb| {
                 nb.as_ref().and_then(|nb| {
                     nb.cells
@@ -228,11 +266,11 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         }
         "scroll" => {
             let y: f32 = arg.parse().unwrap_or(0.0);
-            wb.cells_scroll.scroll_to(point(px(0.0), px(y)), false);
+            wb().cells_scroll.scroll_to(point(px(0.0), px(y)), false);
         }
         "window" => crate::menus::new_window(),
         "close" => {
-            let window = wb.window.borrow().clone();
+            let window = wb().window.borrow().clone();
             if let Some(w) = window {
                 w.close();
             }
@@ -245,7 +283,7 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
             dir,
             &format!(
                 "latency: {}",
-                wb.latency().unwrap_or_else(|| "no events yet".into())
+                wb().latency().unwrap_or_else(|| "no events yet".into())
             ),
         ),
         "shot" => {
@@ -274,15 +312,22 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
             return;
         }
         "quit" => nsh_core::element::desktop::quit(),
-        other => match crate::panes::bottom::checks::run(wb, other, &arg) {
-            Some(Ok(Some(message))) => log(dir, &message),
-            Some(Ok(None)) => {}
-            Some(Err(err)) => log(dir, &format!("{other}: {err}")),
-            None => {
-                log(dir, &format!("unknown command {other:?}"));
+        // The Console's, Terminal's and Jobs' commands, in a project window.
+        other => {
+            let Some(wb) = found.clone() else {
+                log(dir, &format!("{line}: there is no project window {n}"));
                 return;
+            };
+            match crate::panes::bottom::checks::run(&wb, other, &arg) {
+                Some(Ok(Some(message))) => log(dir, &message),
+                Some(Ok(None)) => {}
+                Some(Err(err)) => log(dir, &format!("{other}: {err}")),
+                None => {
+                    log(dir, &format!("unknown command {other:?}"));
+                    return;
+                }
             }
-        },
+        }
     }
     log(dir, &format!("did: {line}"));
 }

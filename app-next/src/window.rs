@@ -22,12 +22,19 @@ use crate::workbench::{Link, SaveAnswer, Workbench};
 #[derive(Clone, Default)]
 pub struct Start {
     pub folder: Option<String>,
+    /// The device the folder is on (`local` when none is given).
+    pub host: Option<String>,
 }
 
 /// The project window's root.
 pub fn project_window(start: Start) -> impl IntoElement {
-    let wb = Workbench::new(sandhill_link::LOCAL.to_string());
+    let host = start
+        .host
+        .clone()
+        .unwrap_or_else(|| sandhill_link::LOCAL.to_string());
+    let wb = Workbench::new(host);
     provide_context(wb.clone());
+    crate::welcome::project_window_opened(&wb);
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
     // lights placed as today's (12 from the left, 10 from the top).
@@ -166,11 +173,10 @@ fn toggle_appearance(dark: bool) {
     });
 }
 
-/// The title bar's Welcome button. Welcome is built in phase 5.
-pub fn show_welcome(wb: &Workbench) {
-    wb.notice.set(Some(
-        "Welcome comes in phase 5; Sandhill.app has it today.".into(),
-    ));
+/// The title bar's Welcome button: brings Welcome up beside the project
+/// windows (`docs/decisions/window.md`).
+pub fn show_welcome(_wb: &Workbench) {
+    crate::welcome::show();
 }
 
 /// This Mac's name, its system and the connection's state.
