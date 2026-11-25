@@ -21,7 +21,8 @@
 //! - `untrust HOST PATH`: a trusted folder's ×;
 //! - `theme light|dark|system`: General's theme; `toggle-theme`: the
 //!   title strip's button;
-//! - `fonts`: General's code font list; `glass on|off`;
+//! - `fonts`: General's code font list; `glass on|off`; `sizes UI CODE`:
+//!   General's interface and code sizes;
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
@@ -69,9 +70,14 @@ fn two(arg: &str) -> Result<(String, String), String> {
 
 /// Runs one command; the text it returns follows `did: …` in the log.
 pub async fn run(line: &str) -> Result<String, String> {
-    let w = Welcome::current().ok_or("Welcome is not open")?;
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
+    // The house button's: works whether Welcome was ever open.
+    if cmd == "show" {
+        super::show();
+        return Ok(String::new());
+    }
+    let w = Welcome::current().ok_or("Welcome is not open")?;
     match cmd {
         "show" => super::show(),
         "press-close" => {
@@ -183,6 +189,20 @@ pub async fn run(line: &str) -> Result<String, String> {
         }
         "glass" => {
             prefs::save_glass(arg == "on");
+            w.bump();
+        }
+        // `sizes UI CODE`: General's interface and code sizes, as its
+        // steppers set them.
+        "sizes" => {
+            let mut n = arg.split_whitespace().filter_map(|v| v.parse::<f32>().ok());
+            let (ui, code) = (
+                n.next().ok_or("sizes UI CODE")?,
+                n.next().ok_or("sizes UI CODE")?,
+            );
+            let mut t = prefs::typography();
+            t.ui_size = ui.clamp(*prefs::UI_SIZES.start(), *prefs::UI_SIZES.end());
+            t.code_size = code.clamp(*prefs::CODE_SIZES.start(), *prefs::CODE_SIZES.end());
+            prefs::save_typography(&t);
             w.bump();
         }
         "resources-host" => w.resources.toggle_host(&w, arg),
