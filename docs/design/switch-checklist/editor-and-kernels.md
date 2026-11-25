@@ -47,15 +47,17 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
   keeps both frames in the accent colour until another is clicked; same
   width, no stripe. Picture `cell-selected-plots-fit`.
 - ✅ **Text outputs use the I-beam and keep selection and copy.**
-- ⚠️ **Console and AI inputs: transparent, a neutral border, the accent
-  when focused.** The Console's input is right. The AI pane's box has a
-  filled background and a border with no focus colour
-  (`app-next/src/agents/view.rs`; left for Agent K3, who checks the AI
-  pane).
-- ⚠️ **Inputs made taller by dragging their top edge, at most 60% of the
+- ⏸ **Console and AI inputs: transparent, a neutral border, the accent
+  when focused.** The Console's input is right. The AI pane's box was
+  filled and had no focus colour; fixed by Agent K3 on 2026-11-25
+  (`app-next/src/agents/view.rs`): no fill, the neutral edge, the accent
+  while typing in it. Needs a picture.
+- ⏸ **Inputs made taller by dragging their top edge, at most 60% of the
   window; a double click puts it back; kept on this Mac (2026-11-16).** The
-  Console's input does all of this. The AI pane's box can't be dragged
-  (same file as above).
+  Console's input does all of this. The AI pane's box does too since Agent
+  K3's fix of 2026-11-25 (same file; kept as `inputHeights.agent`, as
+  today's app). Juanjose: drag the AI box's top edge up, quit and reopen: it
+  keeps its height; double-click the edge: back to its own size.
 - ✅ **The run line reads `#2  Output [1]  0.1s`; no number in the gutter
   (2026-11-14).** Picture `notebook-run`.
 - ⏸ **The wheel over an output scrolls it, then the document; outputs
@@ -130,10 +132,11 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ❌ **Missing packages: a bar (Install…, Not Now) when a file opens; an
   Install button beside Fix and Explain on "no package" errors; failed
   installs in plain words with their fix (2026-11-20).** Not built in
-  Sandhill Next, nor Fix and Explain under a cell's error (today's
-  `app/src/workbench/missing_packages.rs`, about 870 lines, and
-  `app/src/agents/cell_ai.rs`; the daemon call exists). More than a few
-  hours.
+  Sandhill Next (today's `app/src/workbench/missing_packages.rs`, about
+  870 lines; the daemon call exists). More than a few hours. Fix and
+  Explain under a cell's error are built since Agent K3's port of
+  2026-11-25 (`app-next/src/agents/cell_ai.rs`); the Install button beside
+  them waits for this.
 
 ## Plots
 

@@ -24,10 +24,13 @@ How each was checked:
 - **Test:** a headless or unit test in `app-next`.
 - **Code:** read in `app-next/src`, compared with `app/src`.
 
-The Mac's screen locked a few minutes into the live checks, so later window
-pictures came out blank, and the few taken before were not kept. "Seen
-before the lock" marks what those pictures showed. Items that need eyes
-are ⏸.
+The Mac's screen locked a few minutes into the first round of checks, so
+its window pictures came out blank ("seen before the lock" marks what the
+early ones showed). In the second round (2026-11-25, after the fixes
+below), pictures are the app's own drawing of its views
+(`shot-views`), taken while the screen was still locked, so without the
+glass behind: `~/.local/share/ghostex/i/k3-ai-*.png`. Items that need a
+real click or drag are ⏸.
 
 ## Conversations
 
@@ -55,35 +58,36 @@ are ⏸.
   (2026-11-16). live: in a fresh window with no file open, Codex's
   `add_cell` ran `print('from the agent')` in the Console's R session
   (journal: run by Codex, no cell file, ok).
-- ⚠️ **The new conversation screen: the agent centred (mark, name, model
+- ✅ **The new conversation screen: the agent centred (mark, name, model
   and account, the project's live sessions as chips); "Start with" rows that
   only fill the box; "Continue" with the three latest; the @ / # / Enter
-  hints** (2026-11-14). live: "Start with: Explain analysis.ipynb" filled
-  the box with a chip and sent nothing; Continue lists three. Fixed here:
-  Continue is now ordered by last activity, not by start; the hints add "/".
-  Still different from today's app: session chips show only the language
-  (no busy dot); Continue rows have no agent mark or time; no "Explain what
-  this project does" or "Suggest what to do next" starters.
+  hints** (2026-11-14). Fixed in two rounds to match today's app: Continue
+  ordered by last activity, with the agent's mark and the time; today's
+  starters (Explain what this project does; Look over <file> for problems;
+  Summarise <table>; else Suggest what to do next), which fill the box with
+  their chip and send nothing; "Works on all of <project> and its live
+  sessions"; sessions by name with a busy or ready dot; the "/" hint.
+  picture `k3-ai-start`; live: a starter filled the box and sent nothing.
 - ✅ **Explore a Table conversations start with the session's tables as
   removable @ chips** (2026-11-19). Was ❌ (`add_explore_files` was a stub);
-  fixed here. live: a copy of the GSE159851 session opened with its nine
-  tables as chips in the new conversation's box. One difference from
-  today's app, which took the table files at the top of the session's
-  folder: Sandhill Next takes the tables the session loaded, so the counts
-  table and sample sheet in `data/` and the DE results in `results/` all
-  became chips.
+  fixed here, and in the second round to take, as today's app does, the
+  table files at the top of the session's folder, then each table added.
+  live: a copy of the GSE159851 session with one table at its top started
+  with that one chip (its `data/` and `results/` tables stay out, as
+  today). picture `k3-ai-explore`.
 - ✅ **Guided analyses start the same way** (2026-11-21). The same code
   (the session's first table load); the GSE159851 copy is a guided
   analysis.
 - ✅ **An AI suggestion to a step takes effect only when clicked in the
   Guide** (2026-11-21). code: the card's Accept (`quick/view/card.rs:556`)
   and the single-cell "Use" (`quick/single_cell/view.rs:421-437`).
-- ✅ **Before the first message, the box names Anthropic (Claude Code) or
+- ⏸ **Before the first message, the box names Anthropic (Claude Code) or
   OpenAI (Codex) as receiving messages and the parts of tables the agent
   reads; Continue Without AI hides only that session's AI pane**
   (2026-11-19). Was ⚠️/❌ (named only the company, in every project, and
-  had no Continue Without AI); fixed here to match today's app. code and
-  build; ⏸ to see it.
+  had no Continue Without AI); fixed to match today's app. picture
+  `k3-ai-explore` shows the sentence and the button; pressing it wasn't
+  driven (For Juanjose, step 4).
 - ✅ **No separate agent buttons: agent and model are chosen in the
   composer's picker** (2026-11-12). live (seen before the lock): the
   model popup's rail picks the agent.
@@ -107,14 +111,16 @@ are ⏸.
   is offered nowhere** (2026-11-15). code: `turned_off` filters the rail,
   favourites, default agent and the page (`agents/mod.rs:85`). test: the
   page opens (`tests/agents.rs`).
-- ⏸ **The Agents page: turned-on agents first, then the others; one box per
+- ✅ **The Agents page: turned-on agents first, then the others; one box per
   agent with mark, name, version and plan or "Not installed on …", and a
   switch; for Claude Code and Codex their accounts with "Default for new
   chats", Sign In, ⋯ (Use for New Chats, Rename…, Remove…), "+ Add
   Account…"; Remove asks in the row; the agent's own login is never renamed
-  or removed** (2026-11-15, 2026-11-16). code: all present
+  or removed** (2026-11-15, 2026-11-16). picture `k3-ai-agents` (Claude
+  Code 2.9.9 signed in as the stand-in, Codex signed out with Sign In);
+  code: the ⋯ menu and Remove in the row
   (`welcome/agent_pages/accounts.rs`). Today's app also had a Refresh of
-  sign-in status here; Sandhill Next has it on Usage only.
+  sign-in status here; Sandhill Next has it on Usage.
 - ✅ **Antigravity's amber warning line** (2026-11-15): Antigravity is paused,
   so neither app shows it.
 - ✅ **Explicit model choices and existing chats survive a refresh**
@@ -123,22 +129,26 @@ are ⏸.
 
 ## The message box
 
-- ⚠️ **Chips, then the text across the full width, then one row of pills: +,
+- ✅ **Chips, then the text across the full width, then one row of pills: +,
   the mode, Code File/Console, the context ring, the model, send/stop**
-  (2026-11-16). live (seen before the lock): all there, but at the AI
-  pane's opening width the send button wraps to a second line under +.
+  (2026-11-16). Was ⚠️ (send wrapped to a second line); fixed: one row as
+  today's (+, mode, Code File at the left; the ring, the model, whose name
+  shortens first, and send at the right; no Code File in Explore).
+  pictures `k3-ai-start`, `k3-ai-cells`.
 - ✅ **Modes are each agent's own, in its words, starting at its default;
   no web-search switch** (2026-11-16). live: Codex started in "Default";
   test: composer unit tests (the code is the same as today's).
-- ❌ **Following the agent's edits is only in Welcome → General**
-  (2026-11-16). The General switch is there but nothing reads it; following
-  the edits (scrolling to and marking the agent's cell changes) lives in
-  today's `app/src/agents/cell_ai.rs` with the cell diffs (Keep/Undo), not
-  ported. A port of about a day, with the editor's cell work (K2's file).
-- ⚠️ **How full the conversation is shows as a ring and a percentage, "◔
-  42%"** (2026-11-16). live: Claude's status line reported 42%; code: the
-  pill shows a fixed "◔" glyph and the number, not a ring drawn to the
-  share.
+- ⏸ **Following the agent's edits is only in Welcome → General**
+  (2026-11-16). Was ❌ (nothing read the switch); fixed with the port of
+  today's `cell_ai.rs` (see "The AI's cell work" below): with it on, the
+  notebook scrolls to the cell the agent added or changed and lights it
+  1.6 seconds. live: the edits arrive and the switch is read; the
+  scrolling and the light last too short for the check aid (For Juanjose,
+  step 9).
+- ✅ **How full the conversation is shows as a ring and a percentage, "◔
+  42%"** (2026-11-16). Was ⚠️ (a fixed "◔" sign); fixed: a ring drawn to
+  the amount (the accent, amber from 70%, red from 90%), as today's.
+  picture `k3-ai-context` (42% from the stand-in's status line).
 - ✅ **"/" lists Sandhill's own (Compact while running, the guides), then the
   agent's commands and skills; a pick is one chip, first; Compact runs at
   once** (2026-11-16). live: "/" listed Compact, bio-study-design,
@@ -185,19 +195,19 @@ are ⏸.
 
 ## Context panel
 
-- ⚠️ **The ring opens a panel (Claude Code and Codex) with how full the
+- ✅ **The ring opens a panel (Claude Code and Codex) with how full the
   conversation is (number, %, a bar of the last request's parts, room
   left), the last request, the totals (Claude Code also cost at API prices,
   time and lines changed), Codex's instruction files, and Compact (with
   "keep in mind"), Claude Code's full breakdown, Codex's Undo last exchange
   and Continue as new, and New conversation with a summary**
-  (2026-11-16). code: the actions are all there; the figures are shown as
-  raw key and value lines; the labelled bar of parts, room left, cost,
-  time, lines changed and Codex's instruction files are missing (today's
-  `app/src/agents/context_panel.rs:155-470`, about 300 lines: half a day).
-  Other agents get the same panel instead of today's plain popup (moot
-  while they are paused). Fixed here: "Continue as new" as written.
-
+  (2026-11-16). Was ⚠️ (raw key and value lines); ported from today's
+  `context_panel.rs` (`app-next/src/agents/context_panel.rs`), with the
+  plain popup for other agents. picture `k3-ai-context`: 84K of 200K, 42%,
+  116K free, the parts bar, Read from cache 80K, Written 2K, New input
+  1.2K, Reply 600, 90K in, 3K out, $0.42 at API prices, 1m 01s with 30s
+  thinking, +12 −3 lines. Codex's instruction files: code (the stand-in
+  reports none).
 ## The agents
 
 - ✅ **Paused agents (Antigravity, OpenScience, Oh My Pi, pi, Posit
@@ -239,29 +249,32 @@ are ⏸.
   (2026-11-13). live: the stand-in asked "Do you trust the files in this
   folder?"; the box refused to send ("answer its question above");
   answering Yes reached Claude, and the next message went through.
-- ⚠️ **The quota panel: a card per account, bars and rings of what is left
+- ✅ **The quota panel: a card per account, bars and rings of what is left
   (green ≥30%, amber 10–30%, red <10%) with the time to reset; Codex's
   banked resets and "Use Now…" confirmed in the card; Claude cards link to
   claude.ai Settings → Usage; "Updated 3h ago" beside Refresh; "Use for new
-  chats" when no conversation can switch** (2026-11-13). code: all there
-  except the rings (bars only), and Sign In from a card. It opens under the
-  capsules, not as a popup. ⏸ to see it.
-- ⏸ **Welcome → Usage shows 5h and 7d as the share left ("5h 62%  7d
+  chats" when no conversation can switch** (2026-11-13). code: as today's
+  (today's panel draws bars too; the rings are the 5h and 7d capsules);
+  Sign In on a signed-out card added in the second round (it starts the
+  sign-in and shows the Agents page). It opens under the capsules, not as
+  a popup. ⏸ to open it (For Juanjose, step 6).
+- ✅ **Welcome → Usage shows 5h and 7d as the share left ("5h 62%  7d
   88%", "–" until checked); a click opens the quota panel; usage is not in
-  the main window** (2026-11-23). live: the stand-in reported 38% and 12%
-  used, which should read "5h 62%  7d 88%". code: the capsules
-  (`usage.rs:196-234`); nothing about quota outside Welcome.
-- ⚠️ **Sandhill never asks an agent for its quota or sign-in on its own;
-  only Refresh or a finished sign-in** (2026-11-14). The app: ✅. live:
-  three minutes on Welcome's Usage and then Agents pages brought one
-  `claude --version` (the Agents page lists versions) and no sign-in or
-  quota call. code: `refresh` only from Refresh and a finished sign-in. But the daemon runs
-  `claude auth status` on every Claude Code status-line update while a
-  conversation runs (`crates/daemon/src/terminal/events.rs:85-100`, to tie
-  the limits to the account): the stand-in logged one call per turn, with
-  no Refresh. The stand-in updates its status line once a turn; the real
-  Claude Code updates it far more often, so the real rate wasn't measured.
-  The same in today's app. Needs Juanjose's decision.
+  the main window** (2026-11-23). picture `k3-ai-usage`: the stand-in
+  reported 38% and 12% used, and the capsule reads "Claude Code 5h 62% 7d
+  88%"; Codex "5h – 7d –" until checked. code: nothing about quota outside
+  Welcome.
+- ✅ **Sandhill never asks an agent for its quota or sign-in on its own;
+  only Refresh or a finished sign-in** (2026-11-14). The app: live, three
+  minutes on Welcome's Usage and then Agents pages brought one `claude
+  --version` (the Agents page lists versions) and no sign-in or quota
+  call. The daemon ran `claude auth status` on every Claude Code
+  status-line update; fixed in the second round (Juanjose's answer, through
+  the coordinator, 2026-11-25): the status line's limits are kept for the
+  conversation's own Sandhill account without asking
+  (`crates/daemon/src/terminal/events.rs`), and
+  `crates/daemon/tests/status_line.rs` fails on the old code and passes
+  now. The capsules above still filled from the status line.
 - ✅ **Usage page: 7, 30, 90 days or a year; requests, tokens, cache rate,
   cost, active days; daily bars by agent; tables by agent and model and by
   project; Codex's cost "–"; Sandhill's own conversations only, kept in
@@ -269,6 +282,33 @@ are ⏸.
   live: each stand-in turn was recorded (Claude with cost 0.42, Codex
   without a cost). test: "30 days" and "Tokens by day" (`tests/agents.rs`).
   code: no timer.
+
+## The AI's cell work
+
+Ported in the second round from today's `app/src/agents/cell_ai.rs`,
+`ghost.rs` and `notebook_ai.rs` (`app-next/src/agents/cell_ai.rs`, with
+small hooks in `cells.rs` and `workbench.rs`); the decisions are in
+`editor-and-kernels.md` and `window.md` (Settings) as well as here.
+
+- ✅ **The agent's cell changes as a diff with Keep and Undo; a cell it
+  deleted kept where it was with Undo and OK.** live with the Codex
+  stand-in: `edit_cell` showed "Changed by Codex" with the removed and
+  added lines; Undo put the text back and saved; Keep kept it; a
+  `delete_cell` left a dashed "Deleted by Codex" line, and Undo brought
+  the cell back in place and saved. picture `k3-ai-cells`.
+- ✅ **Fix and Explain under a cell's error.** live: each sent the
+  agent its request with the cell as a # chip, leaving the message box as
+  it was. The buttons show when the cell's run failed or its saved
+  outputs hold an error (code; no failing cell was pictured).
+- ✅ **Next-cell suggestions, with the notebook bar's Suggest switch and
+  General's** (window.md, 2026-11-15). live: with it on, running a cell
+  asked Codex (`SuggestCell`); "Codex suggests a next cell" with `sd(x)`,
+  Accept, Accept and Run, ×; Accept and Run added the cell under it, saved
+  and ran it (ok). picture `k3-ai-cells`.
+- ✅ **"Ask AI about this notebook": Explain (read only) or Improve, each
+  a new conversation.** live: Explain started a new conversation pinned
+  to analysis.ipynb, with the file attached and the read-only request.
+  test: `explain_is_read_only_and_attaches_only_this_notebook`.
 
 ## For Juanjose
 
@@ -303,3 +343,7 @@ in:
    on each.
 8. **Accounts:** with two Claude accounts, switch the account inside a
    conversation (the account pill): it goes on with its context.
+9. **Following the AI's edits:** with General → "Follow the AI's edits"
+   on, ask the agent to change a cell far down a long notebook: the
+   notebook scrolls to it and its frame lights a moment. Turn the switch
+   off and ask again: nothing moves.
