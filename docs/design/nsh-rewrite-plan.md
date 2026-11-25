@@ -20,8 +20,8 @@ graphics engine of its own as GPUI does. The things that bring:
 
 The risks, written here so they shape the plan:
 
-- **nsh is new.** It started on 2026-10-14, is at 0.6.1, has had six releases
-  in five weeks, and its contributing guide keeps a "Breaking Changes" list.
+- **nsh is new.** It started on 2026-10-14, was at 0.6.1 when this plan
+  was written (0.7.0 since 2026-11-25), has had six releases in five weeks, and its contributing guide keeps a "Breaking Changes" list.
   Its new window model (several windows from one app) is marked as not yet
   checked on a real Mac by its own authors.
 - **The rewrite is large.** About 100,000 of the app's 127,000 lines draw
@@ -142,7 +142,8 @@ works in the new app, and Juanjose has used it day to day for a week:
 
 **nsh's version.** nsh is pinned to exact versions from crates.io, as
 Kit is today: `nsh-core`, `nsh-base` and `nsh-platform-macos` at the newest
-release when phase 1 starts (`=0.6.1` on 2026-11-24):
+release (`=0.6.1` when phase 1 started on 2026-11-24, `=0.7.0` since
+2026-11-25):
 
 - Never its nightly builds or its `main` branch.
 - Only the parts Sandhill uses (`default-features = false`):
@@ -151,9 +152,9 @@ release when phase 1 starts (`=0.6.1` on 2026-11-24):
 - nsh needs Rust 1.97 or later. It suggests a fork of Cargo for builds;
   Sandhill uses the normal Cargo.
 
-Sandhill moves to nsh's newest release at the start of each phase (about
-every two or three weeks), and sooner only for a fix Sandhill needs (Juanjose,
-2026-11-24). Each move is one commit:
+Sandhill stays on nsh's newest release, moving as soon as a new release is
+out; releases only, never nightly builds (Juanjose, 2026-11-24, replacing
+"at the start of each phase"). Each move is its own commits:
 
 - Read its "Breaking Changes" notes.
 - Run the app checks.
@@ -411,8 +412,9 @@ CLAUDE.md:
 
   > "`app-next/` is the Mac app being rewritten on nsh
   > (`docs/design/nsh-rewrite-plan.md`): its own Cargo project, built into
-  > `app/target`, with exact nsh versions (no `js` or `shader`), moved to
-  > nsh's newest release at the start of each phase. Check it as `app/` is:
+  > `app/target`, with exact nsh versions (no `js` or `shader`), kept on
+  > nsh's newest release; moved when one is out, never nightly (Juanjose,
+  > 2026-11-24). Check it as `app/` is:
   > `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
   > `cargo test` inside `app-next/`. Until the switch, the GPUI app in
   > `app/` gets bug fixes only; new screens are built in `app-next/`
@@ -626,7 +628,10 @@ reason changes now.
 5. Linux stays on hold until after the switch, with its own plan then
    (recommended).
 6. Move to the newest nsh release at the start of each phase, sooner only
-   for a needed fix, never nightly builds (recommended).
+   for a needed fix, never nightly builds (recommended). Changed later the
+   same day: keep app-next on nsh's newest release at all times, moving as
+   soon as a new release is out; releases only, never nightly builds. It
+   replaces "move at the start of each phase".
 7. The GPUI app is removed at the switch, after the checklist is done and a
    week of everyday use. Its code stays in git history (recommended, without
    keeping its last build for macOS 12 and 13, per answer 4).
@@ -771,5 +776,30 @@ What the editor's port settled, where it differs from the plan above:
   animates the zoom in a nested run loop, the display link ticks inside it,
   and that tick applied the next batch. `app-next/vendor/nsh-platform-macos`
   (its `SANDHILL.md`) makes such a frame wait for the next one: 30 launches
-  in a row started cleanly. nsh 0.7.0 and its `main` still have it; an issue
-  for nsh is drafted, for Juanjose to send or not.
+  in a row started cleanly. nsh 0.7.0 and its `main` still have it; nsh's
+  issue is <https://github.com/longbridge/nsh/issues/3175>.
+
+## Moved to nsh 0.7.0 (2026-11-24)
+
+nsh 0.7.0 came out on 2026-11-25, and app-next moved to it under the new
+rule (answer 6), with the same crates and features.
+
+- **Sandhill's copies of nsh** (`app-next/vendor/`) were copied again from
+  0.7.0 with their changes re-applied. Both are still needed: 0.7.0 has
+  neither the completion-list and RichEditor hooks (`nsh-base`) nor the
+  start-up crash fix (`nsh-platform-macos`; issue 3175 is still open).
+- **What broke, from nsh's Breaking Changes list:**
+  - Windows: nsh's root window never shows any more; an app opens its
+    windows itself, and a Dock click only tells the app. Sandhill Next's
+    first window (Welcome, or the main window with a folder) is opened the
+    way later ones already were, with the glass the root window had, and a
+    Dock click brings the main window forward, else Welcome. The check
+    aid's reader starts from the root, so closing the last project no
+    longer stops it.
+  - Clipboard writes now answer whether they worked; Sandhill drops the
+    answer (the write happens either way).
+  - Small Rust changes: a new key modifier field (`alt_graph`) in the
+    terminal's key list, and the headless tests' drags take options.
+- **Checked:** the app-next checks (fmt, clippy, tests and the headless
+  tests), the licence check (nine new libraries, all accepted), and 30
+  launches in a row with a folder, all clean.

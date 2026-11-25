@@ -103,8 +103,9 @@ its date.
   (checked 2026-11-24), so it and the grammars stay.
 - `app-next/` is the Mac app being rewritten on nsh
   (`docs/design/nsh-rewrite-plan.md`): its own Cargo project, built into
-  `app/target`, with exact nsh versions (no `js` or `shader`), moved to
-  nsh's newest release at the start of each phase. Check it as `app/` is:
+  `app/target`, with exact nsh versions (no `js` or `shader`), kept on
+  nsh's newest release; moved when one is out, never nightly (Juanjose,
+  2026-11-24). Check it as `app/` is:
   `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
   `cargo test` inside `app-next/`. Until the switch, the GPUI app in
   `app/` gets bug fixes only; new screens are built in `app-next/`

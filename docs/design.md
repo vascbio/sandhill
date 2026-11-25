@@ -332,6 +332,12 @@ Jupyter Server keeps kernels alive after the browser closes. But in the classic 
 
 ## 3. Mac app choice: GPUI (first Tauri)
 
+> **Update 2026-11-24: the move to nsh.** The Mac app is being rewritten on
+> nsh in `app-next/` (`docs/design/nsh-rewrite-plan.md`). app-next stays on
+> nsh's newest release, never nightly builds (Juanjose, 2026-11-24); each move
+> is noted at the end of that plan. Moves so far: 0.6.1 (phase 1), 0.7.0
+> (2026-11-25 release, moved 2026-11-24).
+>
 > **Update 2026-11-02: the GPUI app is Sandhill.** Once it did everything the
 > Tauri app did (steps 1 to 7 of "Sandhill on GPUI"), Juanjose tried a Mac build
 > and chose to retire the Tauri app: `app/` was deleted, and the GPUI app

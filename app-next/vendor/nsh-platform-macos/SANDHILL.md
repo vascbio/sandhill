@@ -18,7 +18,7 @@ Every file is the release's, unchanged, except the one below.
   applied the next queued batch inside the one still holding the mounter,
   and `handle` panicked with "RefCell already borrowed" (`surface.rs:779`
   in 0.6.1), aborting Sandhill Next in about one launch in three. With the
-  change, 30 launches in a row started cleanly on 0.6.1.
+  change, 30 launches in a row started cleanly, on 0.6.1 and again on 0.7.0.
 
 nsh 0.7.0 still needs it (checked 2026-11-24): its new `await_layout`
 skips a resize while the mounter is borrowed, but `frame` still ticks, and
