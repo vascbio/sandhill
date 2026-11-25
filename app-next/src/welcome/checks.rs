@@ -24,6 +24,7 @@
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
+//! - `install-sample`: the install confirmation with a made-up plan;
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
 
@@ -71,6 +72,7 @@ pub async fn run(line: &str) -> Result<String, String> {
             w.save_rename();
         }
         "server-dialog" => w.ask_server(),
+        "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
         "server" => {
             w.ask_server();
             timer(std::time::Duration::from_millis(300)).await;

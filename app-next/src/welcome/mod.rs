@@ -151,6 +151,9 @@ pub enum Dialog {
     Icon(String, String),
     /// Open Folder on a device still connecting.
     PendingFolder(String),
+    /// The install confirmation with a made-up plan: only the check aid
+    /// shows it (`welcome install-sample`), until its callers come.
+    InstallSample,
 }
 
 /// A pop-up menu over Welcome, at a point in the window.
@@ -1372,6 +1375,36 @@ fn later(title: &str, detail: &str, when: &str) -> AnyElement {
 
 // ---- Overlays ------------------------------------------------------------
 
+/// The install confirmation in a card, with a made-up plan whose choices
+/// can be clicked (the check aid's picture of it).
+fn install_sample(w: &Welcome) -> AnyElement {
+    let plan = signal(install_confirm::sample_plan());
+    let (cancel, run, close) = (w.clone(), w.clone(), w.clone());
+    let space = w.clone();
+    let actions = install_confirm::Actions {
+        cancel: Rc::new(move || cancel.close_dialog()),
+        run: Rc::new(move || run.close_dialog()),
+        space: Rc::new(move || {
+            space.close_dialog();
+            space.show_page(Page::Resources);
+        }),
+        pick: Rc::new(move |_, choice: install_confirm::Choice| {
+            plan.update(|p| choice.apply(&mut p.change))
+        }),
+    };
+    let card = view()
+        .child(widgets::dialog_title("Install Packages"))
+        .child(dynamic(move || {
+            install_confirm::packages(
+                &[install_confirm::Review::Ready(plan.get())],
+                &[],
+                &[],
+                &actions,
+            )
+        }));
+    widgets::dialog(card, move || close.close_dialog())
+}
+
 fn menus(w: &Welcome) -> AnyElement {
     let w = w.clone();
     dynamic(move || {
@@ -1390,6 +1423,7 @@ fn dialogs(w: &Welcome) -> AnyElement {
             Dialog::Rename(host) => devices::rename_dialog(&w, host),
             Dialog::Icon(host, path) => projects::icon_dialog(&w, host, path),
             Dialog::PendingFolder(host) => devices::pending_folder_dialog(&w, host),
+            Dialog::InstallSample => install_sample(&w),
         })
     })
 }
