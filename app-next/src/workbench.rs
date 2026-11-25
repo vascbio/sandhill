@@ -419,6 +419,7 @@ impl Workbench {
                 wb.trust_error.set(None);
                 wb.bottom.reset(&wb);
                 wb.side.reset();
+                wb.files.reset();
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
@@ -495,15 +496,18 @@ impl Workbench {
         let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
             return;
         };
+        // A folder read again keeps its rows until the new list comes.
         self.folders.update(|f| {
-            f.insert(rel.clone(), Folder::Loading);
+            f.entry(rel.clone()).or_insert(Folder::Loading);
         });
+        let sized = self.files.sort.get_untracked() == crate::tree::SortBy::Size;
         let wb = self.clone();
         self.task(async move {
             let listed = daemon
                 .call::<Vec<DirEntry>>(Call::ListDir {
                     path,
-                    sizes: false,
+                    // Folder sizes are only worked out when sorting by size.
+                    sizes: sized,
                     marks: false,
                 })
                 .await;
@@ -1405,7 +1409,8 @@ pub fn sort_entries(entries: &mut [DirEntry]) {
     });
 }
 
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+/// Names as Finder compares them: ignoring case, and "run2" before "run10".
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
     loop {
         match (a.peek().copied(), b.peek().copied()) {

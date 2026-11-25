@@ -1,67 +1,281 @@
 //! The Files pane: the project's folders and files as a tree, a straight
-//! port of `app/src/view/side.rs` under the pane's floating strip (rows 28 high, 8 + 16 per level, one
-//! guide line per level, a chevron and folder icon, file icons and sizes).
+//! port of `app/src/view/side.rs` and `app/src/panes/tree.rs` under the
+//! pane's floating strip (rows 28 high, 8 + 16 per level, one guide line
+//! per level, a chevron and folder icon, file icons and sizes, a tooltip
+//! with when it changed), sorted by name, size or date modified, with the
+//! name field and the right-click menu of `panes/files`.
+
+use std::cmp::Ordering;
 
 use nsh_core::prelude::*;
-use sandhill_proto::EntryKind;
+use sandhill_proto::{DirEntry, EntryKind};
 
 use crate::icons::{file_icon, folder_icon, icon, picture};
 use crate::look::{self, palette};
-use crate::workbench::{Folder, Workbench};
+use crate::panes::files::{self, Naming, names::NewKind};
+use crate::workbench::{Folder, Session, Workbench};
 
-/// One visible row of the tree.
-#[derive(Clone, PartialEq)]
-struct Row {
-    rel: String,
-    name: String,
-    depth: usize,
-    dir: bool,
-    size: u64,
-    open: bool,
+/// How the files are sorted; folders always come first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortBy {
+    #[default]
+    Name,
+    Size,
+    Modified,
+}
+
+impl SortBy {
+    pub const ALL: [SortBy; 3] = [SortBy::Name, SortBy::Size, SortBy::Modified];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            SortBy::Name => "name",
+            SortBy::Size => "size",
+            SortBy::Modified => "modified",
+        }
+    }
+
+    pub fn from_key(key: &str) -> SortBy {
+        SortBy::ALL
+            .into_iter()
+            .find(|s| s.key() == key)
+            .unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SortBy::Name => "Name",
+            SortBy::Size => "Size",
+            SortBy::Modified => "Date modified",
+        }
+    }
+
+    pub fn order(self) -> &'static str {
+        match self {
+            SortBy::Name => "A to Z",
+            SortBy::Size => "largest first",
+            SortBy::Modified => "newest first",
+        }
+    }
+}
+
+/// A folder's entries in the order chosen, folders first.
+pub fn sorted(entries: &[DirEntry], by: SortBy) -> Vec<&DirEntry> {
+    let mut list: Vec<&DirEntry> = entries.iter().collect();
+    list.sort_by(|a, b| {
+        let dirs = (b.kind == EntryKind::Dir).cmp(&(a.kind == EntryKind::Dir));
+        let key = match by {
+            SortBy::Name => Ordering::Equal,
+            SortBy::Size => b.size.cmp(&a.size),
+            SortBy::Modified => b.mtime_ms.cmp(&a.mtime_ms),
+        };
+        dirs.then(key)
+            .then_with(|| crate::workbench::natural(&a.name, &b.name))
+    });
+    list
+}
+
+/// "4 min ago", "3 h ago", "yesterday", "12 days ago".
+pub fn modified_ago(mtime_ms: i64, now_ms: i64) -> String {
+    let minutes = ((now_ms - mtime_ms).max(0) as f64 / 60_000.).round() as i64;
+    match minutes {
+        ..1 => "just now".into(),
+        1..60 => format!("{minutes} min ago"),
+        60..1440 => format!("{} h ago", (minutes as f64 / 60.).round()),
+        1440..2880 => "yesterday".into(),
+        _ => format!("{} days ago", (minutes as f64 / 1440.).round()),
+    }
+}
+
+/// A row's tooltip: its name, its size (for files, and folders when sorted
+/// by size) and when it changed.
+pub fn row_tip(row: &Row, sized: bool, now_ms: i64) -> String {
+    let mut parts = vec![row.name.clone()];
+    if sized {
+        parts.push(format_bytes(row.size));
+    }
+    parts.push(format!("modified {}", modified_ago(row.mtime_ms, now_ms)));
+    parts.join(" · ")
+}
+
+pub fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+/// One line of the tree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    /// The path in the project, with `/`.
+    pub rel: String,
+    pub name: String,
+    pub depth: usize,
+    pub dir: bool,
+    pub open: bool,
+    pub size: u64,
+    pub mtime_ms: i64,
+    /// A note in place of a folder's files: still reading, or why it
+    /// couldn't be read.
+    pub note: Option<String>,
+    /// The name field, in place of this row or as a new item's line.
+    pub field: bool,
 }
 
 fn indent(depth: usize) -> f32 {
-    8.0 + 16.0 * depth as f32
+    look::GAP_8 + 16.0 * depth as f32
 }
 
-/// The rows to show: open folders' contents under them.
-fn rows(wb: &Workbench) -> Vec<Row> {
-    let folders = wb.folders.get();
-    let open = wb.open_folders.get();
-    let mut out = Vec::new();
-    fn walk(
-        rel: &str,
-        depth: usize,
-        folders: &std::collections::HashMap<String, Folder>,
-        open: &std::collections::HashSet<String>,
-        out: &mut Vec<Row>,
-    ) {
-        let Some(Folder::Ready(entries)) = folders.get(rel) else {
-            return;
-        };
-        for e in entries {
-            let child = if rel.is_empty() {
-                e.name.clone()
-            } else {
-                format!("{rel}/{}", e.name)
-            };
-            let dir = e.kind == EntryKind::Dir;
-            let is_open = dir && open.contains(&child);
-            out.push(Row {
-                rel: child.clone(),
-                name: e.name.clone(),
-                depth,
-                dir,
-                size: e.size,
-                open: is_open,
-            });
-            if is_open {
-                walk(&child, depth + 1, folders, open, out);
+/// The rows to show (tracked): open folders' contents under them, sorted
+/// as chosen.
+pub fn visible_rows(wb: &Workbench) -> Vec<Row> {
+    let by = wb.files.sort.get();
+    wb.folders.with(|folders| {
+        wb.open_folders.with(|open| {
+            let mut out = Vec::new();
+            fn walk(
+                rel: &str,
+                depth: usize,
+                by: SortBy,
+                folders: &std::collections::HashMap<String, Folder>,
+                open: &std::collections::HashSet<String>,
+                out: &mut Vec<Row>,
+            ) {
+                let note = |text: String| Row {
+                    rel: format!("{rel}/\u{0}note"),
+                    name: String::new(),
+                    depth,
+                    dir: false,
+                    open: false,
+                    size: 0,
+                    mtime_ms: 0,
+                    note: Some(text),
+                    field: false,
+                };
+                match folders.get(rel) {
+                    None | Some(Folder::Loading) => {
+                        if !rel.is_empty() {
+                            out.push(note("Reading…".into()));
+                        }
+                    }
+                    Some(Folder::Failed(err)) => {
+                        if !rel.is_empty() {
+                            out.push(note(err.clone()));
+                        }
+                    }
+                    Some(Folder::Ready(entries)) => {
+                        for e in sorted(entries, by) {
+                            let child = join(rel, &e.name);
+                            let dir = e.kind == EntryKind::Dir;
+                            let is_open = dir && open.contains(&child);
+                            out.push(Row {
+                                rel: child.clone(),
+                                name: e.name.clone(),
+                                depth,
+                                dir,
+                                size: e.size,
+                                mtime_ms: e.mtime_ms,
+                                open: is_open,
+                                note: None,
+                                field: false,
+                            });
+                            if is_open {
+                                walk(&child, depth + 1, by, folders, open, out);
+                            }
+                        }
+                    }
+                }
+            }
+            walk("", 0, by, folders, open, &mut out);
+            out
+        })
+    })
+}
+
+/// The tree's rows with the name field where it goes: in place of the row
+/// being renamed, or first in the folder a new item goes in.
+fn lines(wb: &Workbench) -> Vec<Row> {
+    let rows = visible_rows(wb);
+    let field = |depth: usize| Row {
+        rel: "\u{0}field".into(),
+        name: String::new(),
+        depth,
+        dir: false,
+        open: false,
+        size: 0,
+        mtime_ms: 0,
+        note: None,
+        field: true,
+    };
+    let mut out = Vec::with_capacity(rows.len() + 1);
+    match wb.files.naming.get() {
+        Some(Naming::New { dir, .. }) if dir.is_empty() => {
+            out.push(field(0));
+            out.extend(rows);
+        }
+        Some(Naming::New { dir, .. }) => {
+            for row in rows {
+                let here = row.dir && row.rel == dir;
+                let depth = row.depth + 1;
+                out.push(row);
+                if here {
+                    out.push(field(depth));
+                }
             }
         }
+        Some(Naming::Rename { rel, .. }) => {
+            for row in rows {
+                if row.rel == rel {
+                    out.push(field(row.depth));
+                } else {
+                    out.push(row);
+                }
+            }
+        }
+        None => out.extend(rows),
     }
-    walk("", 0, &folders, &open, &mut out);
     out
+}
+
+/// The folders to read again on Refresh: those read and still shown.
+pub fn loaded(wb: &Workbench) -> Vec<String> {
+    let open = wb.open_folders.get_untracked();
+    let shown = |dir: &str| {
+        let mut path = String::new();
+        dir.split('/').all(|part| {
+            path = join(&path, part);
+            open.contains(&path)
+        })
+    };
+    let mut dirs: Vec<String> = wb.folders.with_untracked(|f| {
+        f.keys()
+            .filter(|d| d.is_empty() || shown(d))
+            .cloned()
+            .collect()
+    });
+    dirs.sort();
+    dirs
+}
+
+/// Whether a row of the tree is a folder, if it shows.
+pub fn row_kind(wb: &Workbench, rel: &str) -> Option<bool> {
+    untracked(|| visible_rows(wb))
+        .into_iter()
+        .find(|r| r.rel == rel && r.note.is_none())
+        .map(|r| r.dir)
+}
+
+/// A click on a row: it is selected (New makes things next to it), and a
+/// folder opens or closes, a file opens.
+pub fn press_row(wb: &Workbench, rel: &str, dir: bool) {
+    wb.files.selected.set(Some((rel.to_string(), dir)));
+    if dir {
+        wb.toggle_folder(rel);
+    } else {
+        wb.open_file(rel.to_string());
+    }
 }
 
 pub fn files_pane(wb: &Workbench) -> View {
@@ -69,16 +283,44 @@ pub fn files_pane(wb: &Workbench) -> View {
     let list_wb = wb.clone();
     let rows_wb = wb.clone();
     let root = wb.folders;
+    let error = wb.files.error;
     view().flex_1().relative().child(
         scroll().flex_1().child(
             view()
-                .px(px(4.0))
+                .px(px(look::GAP_4))
                 .pt(px(look::strip() + look::PANE_PAD_Y))
-                .pb(px(8.0))
+                .pb(px(look::PANE_PAD_Y))
+                // Why the typed name can't be used, under the strip.
+                .child(when(
+                    move || error.with(Option::is_some),
+                    move || {
+                        view()
+                            .mx(px(look::PANE_PAD_X - look::GAP_4))
+                            .mb(px(look::GAP_4))
+                            .px(px(look::GAP_8))
+                            .py(px(look::GAP_4))
+                            .rounded(px(look::CONTROL_RADIUS))
+                            .bg(p.err.opacity(0.12))
+                            .test_id("files-problem")
+                            .child(
+                                text(move || error.get().unwrap_or_default())
+                                    .text_color(p.err)
+                                    .text_size(px(look::small())),
+                            )
+                    },
+                ))
                 .child(each(
-                    move || rows(&rows_wb),
+                    move || lines(&rows_wb),
                     |r: &Row| r.rel.clone(),
-                    move |row, _| tree_row(&list_wb, row),
+                    move |row, _| {
+                        if row.with_untracked(|r| r.field) {
+                            name_field(&list_wb, row)
+                        } else if row.with_untracked(|r| r.note.is_some()) {
+                            note_row(row)
+                        } else {
+                            tree_row(&list_wb, row)
+                        }
+                    },
                 ))
                 .child(dynamic(move || {
                     let message = root.with(|f| match f.get("") {
@@ -91,7 +333,7 @@ pub fn files_pane(wb: &Workbench) -> View {
                     });
                     message.map(|m| {
                         text(m)
-                            .px(px(8.0))
+                            .px(px(look::GAP_8))
                             .text_size(px(look::small()))
                             .text_color(p.faint)
                     })
@@ -100,98 +342,319 @@ pub fn files_pane(wb: &Workbench) -> View {
     )
 }
 
-fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
+/// One guide line per ancestor level, down from each folder above.
+fn guides(mut line: View, depth: usize) -> View {
     let p = palette();
-    let r = row.get_untracked();
-    let x = indent(r.depth);
-    let wb_press = wb.clone();
-    let wb_menu = wb.clone();
-    let open_file = wb.open_file;
-    let rel = r.rel.clone();
-    let active = computed(move || open_file.with(|f| f.as_deref() == Some(rel.as_str())));
-    let mut line = view()
-        .relative()
-        .flex_row()
-        .items_center()
-        .h(px(look::row()))
-        .pl(px(x))
-        .pr(px(look::GAP_8))
-        .gap(px(look::GAP_4))
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(move || {
-            if active.get() {
-                p.accent_a(0.2)
-            } else {
-                AdaptiveColor::new(transparent_black(), transparent_black())
-            }
-        })
-        .hover(move |s| s.bg(p.ink(7.0)))
-        .on_press(move || {
-            let r = row.get_untracked();
-            if r.dir {
-                wb_press.toggle_folder(&r.rel);
-            } else {
-                wb_press.open_file(r.rel.clone());
-            }
-        })
-        // A file's right-click: its history (today's Files menu has more).
-        .on_context_menu(move |e: &nsh_core::ContextMenuEvent| {
-            let r = row.get_untracked();
-            if r.dir {
-                return;
-            }
-            let wb = wb_menu.clone();
-            let items = vec![
-                nsh_core::element::desktop::MenuItem::new("File History…")
-                    .on_select(move || crate::editor::history::open(&wb, &r.rel)),
-            ];
-            let shown = nsh_core::element::desktop::popup_menu_at(items, e.page_position);
-            spawn(async move {
-                let _ = shown.await;
-            });
-        });
-    // One guide line per ancestor level.
-    for level in 0..r.depth {
+    for level in 0..depth {
         line = line.child(
             view()
                 .absolute()
                 .top(px(0.0))
                 .bottom(px(0.0))
-                .left(px(indent(level) + 6.5))
+                .left(px(indent(level) + (look::ICON - 1.0) / 2.0))
                 .w(px(1.0))
                 .bg(p.ink(12.0)),
         );
     }
+    line
+}
+
+fn line_box(depth: usize) -> View {
+    guides(
+        view()
+            .relative()
+            .flex_row()
+            .items_center()
+            .h(px(look::row()))
+            .pl(px(indent(depth)))
+            .pr(px(look::GAP_8))
+            .gap(px(look::GAP_4))
+            .rounded(px(look::CONTROL_RADIUS))
+            .overflow_hidden(),
+        depth,
+    )
+}
+
+/// "Reading…", or why a folder couldn't be read, in place of its files.
+fn note_row(row: ReadSignal<Row>) -> View {
+    let r = row.get_untracked();
+    line_box(r.depth)
+        .pl(px(indent(r.depth) + look::ICON + look::GAP_4))
+        .child(
+            text(r.note.unwrap_or_default())
+                .flex_1()
+                .number_of_lines(1)
+                .text_color(palette().faint),
+        )
+}
+
+/// The name field's line: the icon of what is being named, and the field.
+/// Return makes it, Escape (or a click away) leaves things as they were.
+fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
+    let p = palette();
+    let depth = row.get_untracked().depth;
+    let files_state = wb.files.clone();
+    let naming = files_state.naming;
+    let name = files_state.name;
+    let shown = computed(move || {
+        let dir = match naming.get() {
+            Some(Naming::New { kind, .. }) => kind == NewKind::Folder,
+            Some(Naming::Rename { dir, .. }) => dir,
+            None => false,
+        };
+        let typed = name.get();
+        if dir {
+            folder_icon(&typed)
+        } else {
+            file_icon(if typed.is_empty() { "file" } else { &typed })
+        }
+    });
+    let (submit, escape, blur) = (wb.clone(), wb.clone(), wb.clone());
+    let errors = files_state.error;
+    // A click away leaves things as they were, once the field has had the
+    // keyboard.
+    let focused = signal(false);
+    line_box(depth)
+        .pl(px(indent(depth) + look::ICON + look::GAP_4))
+        .child(dynamic(move || picture(&shown.get(), look::ICON)))
+        .child(
+            nsh_core::element::input()
+                .element_ref(&files_state.name_field)
+                .test_id("name-field")
+                .value(move || name.get())
+                .on_change(move |t: &str| {
+                    name.set(t.to_string());
+                    if errors.with_untracked(Option::is_some) {
+                        errors.set(None);
+                    }
+                })
+                .on_submit(move |_: &str| files::commit_name(&submit))
+                .on_key_press(move |key: &str| {
+                    if key == "Escape" {
+                        files::cancel_name(&escape);
+                    }
+                })
+                .on_focus(move || focused.set(true))
+                .on_blur(move || {
+                    if focused.get_untracked() && blur.files.naming.with_untracked(Option::is_some)
+                    {
+                        files::cancel_name(&blur);
+                    }
+                })
+                .auto_correct(false)
+                .auto_capitalize(nsh_core::AutoCapitalize::None)
+                .flex_1()
+                .min_w(px(0.0))
+                .h(px(look::control_row()))
+                .px(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .border_1()
+                .border_color(p.accent)
+                .bg(p.bg)
+                .text_size(px(look::small()))
+                .text_color(p.text),
+        )
+}
+
+/// "Delete name?" in the row, with Cancel before the red Delete (a
+/// server's file, which can't be put back).
+fn delete_ask(wb: &Workbench, r: &Row) -> View {
+    use crate::welcome::widgets::{Kind, Size, button};
+    let p = palette();
+    let (no, yes) = (wb.clone(), wb.clone());
+    line_box(r.depth)
+        .pl(px(indent(r.depth) + look::ICON + look::GAP_4))
+        .bg(p.err.opacity(0.08))
+        .test_id("files-delete-ask")
+        .child(
+            text(format!("Delete {}?", r.name))
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1)
+                .text_size(px(look::small())),
+        )
+        .child(
+            button("Cancel", None, Kind::Plain, Size::Row)
+                .test_id("files-delete-cancel")
+                .on_press(move || files::answer_delete(&no, false)),
+        )
+        .child(
+            button("Delete", None, Kind::Danger, Size::Row)
+                .test_id("files-delete-confirm")
+                .on_press(move || files::answer_delete(&yes, true)),
+        )
+}
+
+fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
+    let r = row.get_untracked();
+    let asking = wb.files.asking_delete;
+    let rel = r.rel.clone();
+    let wb = wb.clone();
+    view().child(dynamic(move || {
+        if asking.with(|a| a.as_deref() == Some(rel.as_str())) {
+            delete_ask(&wb, &row.get_untracked())
+        } else {
+            plain_row(&wb, row)
+        }
+    }))
+}
+
+fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
+    let p = palette();
+    let r = row.get_untracked();
+    let (press, menu) = (wb.clone(), wb.clone());
+    let selected = wb.files.selected;
+    let sort = wb.files.sort;
+    let rel = r.rel.clone();
+    let is_selected = computed(move || selected.with(|s| s.as_ref().map(|s| &s.0) == Some(&rel)));
+    let tip = move || {
+        let by_size = sort.get() == SortBy::Size;
+        row.with(|r| row_tip(r, !r.dir || by_size, crate::workbench::now_ms()))
+    };
+    let line = line_box(r.depth)
+        .cursor_pointer()
+        .test_id(&format!("file-{}", r.rel))
+        .tooltip(dynamic(move || look::tip(&tip())))
+        .on_press(move || {
+            let r = row.get_untracked();
+            press.files.close_menus();
+            press_row(&press, &r.rel, r.dir);
+        })
+        .on_context_menu(move |e: &nsh_core::ContextMenuEvent| {
+            let r = row.get_untracked();
+            files::open_menu(&menu, r.rel.clone(), r.dir, e.page_position);
+        });
+    let name = text(r.name.clone())
+        .flex_1()
+        .min_w(px(0.0))
+        .number_of_lines(1)
+        .text_overflow(nsh_core::EllipsizeMode::Tail);
     if r.dir {
-        line.child(dynamic(move || {
-            let open = row.with(|r| r.open);
-            icon(
-                if open {
-                    "chevron.down"
+        return line
+            .bg(move || {
+                if is_selected.get() {
+                    p.ink(9.0)
                 } else {
-                    "chevron.right"
-                },
-                look::ICON,
-                p.faint,
-            )
-        }))
-        .child(picture(&folder_icon(&r.name), look::ICON))
-        .child(text(r.name.clone()).flex_1().number_of_lines(1))
-    } else {
-        line.child(view().w(px(look::ICON)).flex_shrink_0())
-            .child(picture(&file_icon(&r.rel), look::ICON))
-            .child(
-                text(r.name.clone())
-                    .flex_1()
-                    .number_of_lines(1)
-                    .text_overflow(nsh_core::EllipsizeMode::Tail),
-            )
-            .child(
-                text(format_bytes(r.size))
-                    .text_size(px(look::small()))
-                    .text_color(p.faint),
-            )
+                    clear()
+                }
+            })
+            .hover(move |s| s.bg(p.ink(7.0)))
+            .child(dynamic(move || {
+                let open = row.with(|r| r.open);
+                icon(
+                    if open {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    look::ICON,
+                    p.faint,
+                )
+            }))
+            .child(picture(&folder_icon(&r.name), look::ICON))
+            .child(name)
+            .child(when(
+                move || sort.get() == SortBy::Size,
+                move || size_text(row.with(|r| r.size)),
+            ));
     }
+    let open_file = wb.open_file;
+    let rel = r.rel.clone();
+    let is_open = computed(move || open_file.with(|f| f.as_deref() == Some(rel.as_str())));
+    let openable = !crate::notebook::is_binary(&r.rel);
+    let dirty = wb.dirty;
+    let session = wb.session;
+    let rows_now = wb.clone();
+    let rel = r.rel.clone();
+    let file_picture = computed(move || {
+        let rows = visible_rows(&rows_now);
+        file_icon_beside(&rel, |path| rows.iter().any(|r| r.rel == path))
+    });
+    line.pl(px(indent(r.depth) + look::ICON + look::GAP_4))
+        .text_color(if openable { p.text } else { p.muted })
+        .bg(move || {
+            if is_open.get() {
+                p.accent_a(0.2)
+            } else if is_selected.get() {
+                p.ink(9.0)
+            } else {
+                clear()
+            }
+        })
+        .hover(move |s| {
+            if is_open.get_untracked() {
+                s
+            } else {
+                s.bg(p.ink(7.0))
+            }
+        })
+        .child(dynamic(move || picture(&file_picture.get(), look::ICON)))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4))
+                .child(
+                    text(r.name.clone())
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0)
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail),
+                )
+                // Unsaved changes: a small dot after the name.
+                .child(when(
+                    move || is_open.get() && dirty.get(),
+                    move || view().size(px(4.0)).rounded_full().bg(p.muted),
+                )),
+        )
+        .child(size_text(r.size))
+        // Open: a hollow ring, or the kernel's dot (green once it runs).
+        .child(when(
+            move || is_open.get(),
+            move || {
+                dynamic(move || match session.get() {
+                    Session::None => view()
+                        .size(px(7.0))
+                        .flex_none()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.faint),
+                    Session::Starting => look::dot(p.busy).flex_none(),
+                    Session::Ready(_) => look::dot(p.ok).flex_none(),
+                    Session::Failed(_) => look::dot(p.err).flex_none(),
+                })
+            },
+        ))
+}
+
+fn size_text(bytes: u64) -> Text {
+    text(format_bytes(bytes))
+        .flex_none()
+        .text_size(px(look::small()))
+        .text_color(palette().faint)
+}
+
+fn clear() -> AdaptiveColor {
+    AdaptiveColor::new(transparent_black(), transparent_black())
+}
+
+/// A file's icon, by its name and what is beside it: a `.bed` with a
+/// `.bim` or `.fam` beside it is PLINK genotypes (`look::file_icon_beside`).
+fn file_icon_beside(path: &str, beside: impl Fn(&str) -> bool) -> String {
+    let stem = path
+        .get(path.len().saturating_sub(4)..)
+        .filter(|end| end.eq_ignore_ascii_case(".bed"))
+        .map(|_| &path[..path.len() - 4]);
+    if let Some(stem) = stem
+        && [".bim", ".fam"]
+            .iter()
+            .any(|ext| beside(&format!("{stem}{ext}")))
+    {
+        return file_icon("genotypes.bim");
+    }
+    file_icon(path)
 }
 
 /// Sizes as the tree writes them (`app/src/panes/machine.rs`): 1024s,
@@ -208,5 +671,52 @@ pub fn format_bytes(bytes: u64) -> String {
         format!("{value:.1} {}", UNITS[unit])
     } else {
         format!("{value:.0} {}", UNITS[unit])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SortBy, modified_ago, sorted};
+    use sandhill_proto::{DirEntry, EntryKind};
+
+    fn entry(name: &str, dir: bool, size: u64, mtime_ms: i64) -> DirEntry {
+        DirEntry {
+            name: name.into(),
+            kind: if dir { EntryKind::Dir } else { EntryKind::File },
+            size,
+            mtime_ms,
+            git: false,
+            sandhill: false,
+        }
+    }
+
+    #[test]
+    fn sorts_folders_first_then_as_chosen() {
+        let list = [
+            entry("b.txt", false, 10, 3),
+            entry("a.txt", false, 30, 1),
+            entry("z", true, 5, 2),
+        ];
+        let names = |by| {
+            sorted(&list, by)
+                .into_iter()
+                .map(|e| e.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(SortBy::Name), ["z", "a.txt", "b.txt"]);
+        assert_eq!(names(SortBy::Size), ["z", "a.txt", "b.txt"]);
+        assert_eq!(names(SortBy::Modified), ["z", "b.txt", "a.txt"]);
+        assert_eq!(SortBy::from_key("size"), SortBy::Size);
+        assert_eq!(SortBy::from_key("other"), SortBy::Name);
+    }
+
+    #[test]
+    fn says_when_a_file_changed() {
+        let now = 10 * 86_400_000;
+        assert_eq!(modified_ago(now, now), "just now");
+        assert_eq!(modified_ago(now - 4 * 60_000, now), "4 min ago");
+        assert_eq!(modified_ago(now - 3 * 3_600_000, now), "3 h ago");
+        assert_eq!(modified_ago(now - 30 * 3_600_000, now), "yesterday");
+        assert_eq!(modified_ago(now - 5 * 86_400_000, now), "5 days ago");
     }
 }

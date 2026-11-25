@@ -36,6 +36,7 @@ pub fn bind_main_keys(shell: &crate::shell::Shell) {
 
 fn set_menus(wb: &Workbench) {
     let open = wb.clone();
+    let (new_file, new_folder) = (wb.clone(), wb.clone());
     let run_all = wb.clone();
     let save = wb.clone();
     let history = wb.clone();
@@ -59,6 +60,25 @@ fn set_menus(wb: &Workbench) {
         MenuItem::submenu(
             "File",
             vec![
+                MenuItem::new("New File…")
+                    .shortcut("mod+n")
+                    .on_select(move || {
+                        crate::panes::files::start_new(
+                            &new_file,
+                            crate::panes::files::names::NewKind::File,
+                            None,
+                        )
+                    }),
+                MenuItem::new("New Folder…")
+                    .shortcut("alt+mod+n")
+                    .on_select(move || {
+                        crate::panes::files::start_new(
+                            &new_folder,
+                            crate::panes::files::names::NewKind::Folder,
+                            None,
+                        )
+                    }),
+                MenuItem::separator(),
                 MenuItem::new("Open Folder…")
                     .shortcut("mod+o")
                     .on_select(move || open_folder(&open)),
