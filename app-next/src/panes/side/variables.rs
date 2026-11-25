@@ -21,6 +21,18 @@ pub struct VariablesPane {
     error: Signal<Option<String>>,
 }
 
+impl VariablesPane {
+    /// The names listed at the top level now (completion puts them first,
+    /// Juanjose 2026-11-16).
+    pub fn names(&self) -> Vec<String> {
+        self.rows.with_untracked(|rows| {
+            rows.get(&Vec::new())
+                .map(|root| root.variables.iter().map(|v| v.name.clone()).collect())
+                .unwrap_or_default()
+        })
+    }
+}
+
 impl Default for VariablesPane {
     fn default() -> Self {
         Self {

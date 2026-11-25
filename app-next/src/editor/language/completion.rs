@@ -431,6 +431,8 @@ async fn fetch(
     if !library {
         let mut names: HashSet<String> = items::assigned_names(&document.text, r);
         names.extend(items::assigned_names(&text, r));
+        // And the Variables pane's (today's `providers.rs`).
+        names.extend(wb.side.variables.names());
         items::variables_first(&mut ranked, &names);
     }
     ranked.retain(|item| {
