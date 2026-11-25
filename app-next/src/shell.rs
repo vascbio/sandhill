@@ -47,6 +47,8 @@ pub struct Shell {
     last_used: Rc<RefCell<HashMap<u64, u64>>>,
     clock: Rc<Cell<u64>>,
     window: Rc<RefCell<Option<WindowRef>>>,
+    /// Projects whose close question was answered: closing goes ahead.
+    close_answered: Rc<RefCell<std::collections::HashSet<u64>>>,
 }
 
 thread_local! {
@@ -173,6 +175,24 @@ impl Shell {
     /// comes to the front with its save question. The last project closing
     /// closes the window and brings Welcome back. Whether it closed.
     pub fn close(&self, id: u64) -> bool {
+        self.close_then(id, false)
+    }
+
+    /// [`Shell::close`]; `all` goes on closing the others once this one's
+    /// question is answered (closing the window).
+    fn close_then(&self, id: u64, all: bool) -> bool {
+        // Unsaved files or running kernels: asked once (window.md, as
+        // today's `close_tab`).
+        let answered = self.close_answered.borrow_mut().remove(&id);
+        if !answered
+            && let Some(wb) = self.workbench(id)
+            && let kernels = wb.project_kernels()
+            && (wb.dirty.get_untracked() || !kernels.is_empty())
+        {
+            self.show(id);
+            self.ask_close(id, &wb, kernels, all);
+            return false;
+        }
         if let Some(wb) = self.workbench(id)
             && wb.dirty.get_untracked()
         {
@@ -218,11 +238,80 @@ impl Shell {
             .entries
             .with_untracked(|e| e.iter().map(|e| e.id).collect());
         for id in ids {
-            if !self.close(id) {
+            if !self.close_then(id, true) {
                 return false;
             }
         }
         true
+    }
+
+    /// "Close x?": Save and Close (or Close; kernels keep running), Save,
+    /// Stop Kernels and Close (or Stop Kernels and Close) when kernels
+    /// run, and Cancel (Juanjose's window.md; today's `close_tab`).
+    fn ask_close(&self, id: u64, wb: &Workbench, kernels: Vec<String>, all: bool) {
+        let name = wb
+            .project_path()
+            .map(|p| crate::panes::files::names::base_name(&p).to_string())
+            .unwrap_or_else(|| "project".into());
+        let unsaved = wb.dirty.get_untracked();
+        let detail = [
+            unsaved.then(|| "1 unsaved file will be saved.".to_string()),
+            match kernels.len() {
+                0 => None,
+                1 => Some("1 kernel is running.".to_string()),
+                n => Some(format!("{n} kernels are running.")),
+            },
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ");
+        let (keep, stop) = if unsaved {
+            ("Save and Close", "Save, Stop Kernels and Close")
+        } else {
+            ("Close", "Stop Kernels and Close")
+        };
+        let mut dialog = nsh_base::alert_dialog()
+            .title(format!("Close {name}?"))
+            .description(detail)
+            .action("keep", keep);
+        if !kernels.is_empty() {
+            dialog = dialog.action("stop", stop);
+        }
+        let dialog = dialog.cancel("cancel", "Cancel");
+        let (shell, wb) = (self.clone(), wb.clone());
+        spawn(async move {
+            let answer = dialog.show().await.ok().and_then(|a| a.action);
+            let stop = match answer.as_deref() {
+                Some("keep") => false,
+                Some("stop") => true,
+                _ => return,
+            };
+            let go_on = move |shell: Shell, wb: Workbench| {
+                if stop && let Some(daemon) = wb.daemon() {
+                    for session in kernels {
+                        daemon.fire(sandhill_proto::Call::Shutdown { session });
+                    }
+                }
+                shell.close_answered.borrow_mut().insert(id);
+                let closed = shell.close_then(id, all);
+                if closed && all {
+                    shell.close_all();
+                }
+            };
+            if wb.dirty.get_untracked() {
+                let (s, w) = (shell.clone(), wb.clone());
+                // Written: close; not written: the project stays, with
+                // what the save said.
+                wb.save_then(move |written| {
+                    if written {
+                        go_on(s, w);
+                    }
+                });
+            } else {
+                go_on(shell, wb);
+            }
+        });
     }
 
     fn close_window(&self) {
@@ -319,6 +408,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         last_used: Rc::default(),
         clock: Rc::default(),
         window: Rc::default(),
+        close_answered: Rc::default(),
     };
     let mut pending: Vec<(String, Option<String>)> = PENDING.with(|p| p.take());
     if let Some(first) = first {

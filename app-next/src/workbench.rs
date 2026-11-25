@@ -1262,6 +1262,32 @@ impl Workbench {
         });
     }
 
+    /// The project's running kernels on its device (today's
+    /// `project_kernels`): the open document's, the Console's, and any
+    /// other the Kernels pane last listed.
+    pub fn project_kernels(&self) -> Vec<String> {
+        let Some(project) = self.project_path() else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = self.kernels_pane.sessions.with_untracked(|sessions| {
+            sessions
+                .iter()
+                .filter(|s| {
+                    s.status != sandhill_proto::SessionStatus::Ended
+                        && s.project.as_deref() == Some(project.as_str())
+                })
+                .map(|s| s.id.clone())
+                .collect()
+        });
+        if let Session::Ready(id) = self.session.get_untracked() {
+            ids.push(id);
+        }
+        ids.extend(self.bottom.console.live_ids());
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     /// Runs a code cell, starting the notebook's kernel first if need be.
     pub fn run_cell(&self, cell: String) {
         self.layout.reveal_middle();

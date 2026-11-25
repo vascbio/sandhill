@@ -350,6 +350,12 @@ impl Console {
         });
     }
 
+    /// The project's running sessions the Console last listed.
+    pub fn live_ids(&self) -> Vec<String> {
+        self.live
+            .with_untracked(|live| live.iter().map(|s| s.id.clone()).collect())
+    }
+
     /// Why the Console's last kernel didn't start, or the sessions
     /// couldn't be listed (tracked): an explored table's "R didn't start".
     pub fn start_error(&self) -> Option<String> {

@@ -517,6 +517,33 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     })
     .unwrap();
 
+    // Closing the project with its kernels running asks once (window.md):
+    // Cancel keeps it open; Close closes it, the kernels left running.
+    let close_asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (seen, answer) = (
+        close_asked.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new("Cancel".to_string())),
+    );
+    let pressed = answer.clone();
+    app.on_dialog(move |d| {
+        seen.lock()
+            .unwrap()
+            .push(d.title.clone().unwrap_or_default());
+        nsh_testing::DialogAnswer::Press(pressed.lock().unwrap().clone())
+    });
+    app.press("id:close-project-project").unwrap();
+    app.wait_until("the close question", long, |_| {
+        !close_asked.lock().unwrap().is_empty()
+    })
+    .unwrap();
+    assert_eq!(close_asked.lock().unwrap()[0], "Close project?");
+    app.wait_for_within("id:close-project-project", long)
+        .unwrap();
+    *answer.lock().unwrap() = "Close".to_string();
+    app.press("id:close-project-project").unwrap();
+    app.wait_for_gone("id:close-project-project", long).unwrap();
+    assert_eq!(close_asked.lock().unwrap().len(), 2);
+
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();
