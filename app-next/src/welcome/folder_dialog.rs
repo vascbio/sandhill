@@ -445,7 +445,7 @@ pub fn render(w: &Welcome) -> AnyElement {
     dynamic(move || folder.get().map(|d| card(&d)))
 }
 
-fn card(d: &FolderDialog) -> AnyElement {
+pub fn card(d: &FolderDialog) -> AnyElement {
     let p = wp();
     let picked_bg = p.ink(12.0);
     let hover = p.ink(look::ROW_HOVER);

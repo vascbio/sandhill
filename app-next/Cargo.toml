@@ -28,7 +28,7 @@ sandhill-link = { path = "../crates/link" }
 sandhill-daemon = { path = "../crates/daemon" }
 anyhow = "1"
 base64 = "0.23"
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"

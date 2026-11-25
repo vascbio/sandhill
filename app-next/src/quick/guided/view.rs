@@ -1,0 +1,1906 @@
+//! The Guide of a guided analysis (`crate::quick::guided`): the steps, one
+//! line each when done, and the open one with what it is for, its choices,
+//! Run, what it found, its checks and what to look at. Ported from
+//! `app/src/view/quick/guided.rs` and `guided/results.rs`; the single-cell
+//! steps' bodies are `single_cell::view`.
+
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedAnalysis, GuidedCheck, GuidedFigure, GuidedKind, GuidedOutcome, GuidedStatus, GuidedStep,
+    GuidedStepId, Known, QuickPlot, QuickRequest,
+};
+
+use super::links::Links;
+use super::run::results_of;
+use super::{
+    DirectionalCounts, bulk_counts, comparison_label, comparisons_text, count, counts_table,
+    cutoffs_text, finished, open_step, pathways_text, samples_left_out, step, step_summary,
+};
+use crate::guide::figures;
+use crate::icons::icon;
+use crate::layout::{BottomTab, Panel};
+use crate::look::{self, Palette};
+use crate::quick::pathways::enrich_runs;
+use crate::quick::single_cell::{self as sc, ScGuide};
+use crate::quick::view::{GUIDE_FOLD, GUIDE_FORM_FIELD, field, gp, line, small_button};
+use crate::quick::{Item, Quick};
+use crate::welcome::widgets::Kind;
+use crate::workbench::Workbench;
+
+/// The rail of steps beside the open one (`look::GUIDE_RAIL`).
+pub const GUIDE_RAIL: f32 = 232.0;
+/// Finished steps put their notes beside the results above this content
+/// width (`look::GUIDE_RESULT_SPLIT`).
+pub const GUIDE_RESULT_SPLIT: f32 = 760.0;
+/// A result number's tile (`look::GUIDE_TILE`).
+pub const GUIDE_TILE: f32 = 88.0;
+/// Explanations' widest (`look::GUIDE_PROSE`).
+pub const GUIDE_PROSE: f32 = 480.0;
+
+/// What one drawing of the Guide reads: the session, the record, where its
+/// files are and the single-cell forms.
+#[derive(Clone)]
+pub struct Shown {
+    pub wb: Workbench,
+    pub q: Quick,
+    pub analysis: GuidedAnalysis,
+    pub links: Links,
+    pub sc: ScGuide,
+    /// The editor's width.
+    pub editor: f32,
+}
+
+impl Shown {
+    pub fn single_cell(&self) -> bool {
+        self.analysis.kind == GuidedKind::SingleCell
+    }
+
+    pub fn busy(&self) -> bool {
+        self.q.busy.is_some() || self.q.loaded_in.is_none() || self.links.locating.is_some()
+    }
+
+    fn narrow(&self) -> bool {
+        self.editor < GUIDE_FOLD
+    }
+}
+
+/// What a step is for, on its line before it runs.
+fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
+    match id {
+        GuidedStepId::Samples if single_cell => "cells, genes and conditions",
+        GuidedStepId::Quality if single_cell => "which cells to keep",
+        GuidedStepId::Clusters => "which cells are alike",
+        GuidedStepId::Markers => "the genes that stand out in each cluster",
+        GuidedStepId::Names => "what each cluster may be",
+        GuidedStepId::Compare => "what changed in each cell type between conditions",
+        GuidedStepId::Samples => "which group each sample is in",
+        GuidedStepId::Quality => "how alike the samples are",
+        GuidedStepId::Changed => "the genes that differ between groups",
+        GuidedStepId::Pathways => "what the changed genes do together",
+        GuidedStepId::Report => "figures, tables and methods in one document",
+    }
+}
+
+/// What the open step explains first.
+fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
+    match id {
+        GuidedStepId::Samples if single_cell => {
+            "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
+        }
+        GuidedStepId::Quality if single_cell => {
+            "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
+        }
+        GuidedStepId::Clusters => {
+            "scop groups cells with similar gene expression and draws a map of the groups."
+        }
+        GuidedStepId::Markers => {
+            "Look for genes expressed more in each cluster than in the other cells."
+        }
+        GuidedStepId::Names => {
+            "Use marker genes to name each cluster, or leave its name as Unknown."
+        }
+        GuidedStepId::Compare => {
+            "Each sample's cells of a cell type are added up, so each sample counts once. The test compares samples, not cells, because cells from one person are not independent."
+        }
+        GuidedStepId::Samples => {
+            "Check which condition each sample belongs to. If samples were prepared on different days, record that as a batch."
+        }
+        GuidedStepId::Quality => {
+            "Before comparing groups, check the samples look as expected: libraries of similar size, and replicates of a group more like each other than like the other groups."
+        }
+        GuidedStepId::Changed => {
+            "Compare the groups and get a fold change and an adjusted p-value for each gene."
+        }
+        GuidedStepId::Pathways if single_cell => {
+            "Find the pathways that stand out among changed genes, separately for each cell type and condition comparison."
+        }
+        GuidedStepId::Pathways => {
+            "Pathways and other gene sets that stand out among the changed genes. The usual choices are picked; change them if you like."
+        }
+        GuidedStepId::Report => {
+            "One document with every step's figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it."
+        }
+    }
+}
+
+/// What to look at in the step's figures, once it has run.
+fn look_at(step: &GuidedStep, single_cell: bool) -> Option<&'static str> {
+    match step.id {
+        GuidedStepId::Quality if single_cell => Some(
+            "where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others.",
+        ),
+        GuidedStepId::Clusters => Some(
+            "where the PCA line flattens, and whether the same clusters mix samples on the UMAP map.",
+        ),
+        GuidedStepId::Markers => Some(
+            "larger dots mean more cells express the gene; darker dots show higher average expression.",
+        ),
+        GuidedStepId::Names => Some(
+            "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
+        ),
+        GuidedStepId::Compare
+            if step.facts["shares"]
+                .as_array()
+                .is_some_and(|rows| !rows.is_empty()) =>
+        {
+            Some(
+                "compare genes higher and lower in each cell type. For cell shares, a positive log2 ratio means a larger share in the first condition. Check the adjusted p-value too.",
+            )
+        }
+        GuidedStepId::Compare => Some(
+            "the shares figure shows how much of each sample belongs to each cell type, without a test.",
+        ),
+        GuidedStepId::Quality => Some(
+            "in the PCA, samples of one group should sit near each other and apart from the other groups; in the correlation heatmap, replicates should be the most alike.",
+        ),
+        GuidedStepId::Changed => Some(
+            "The farther a dot is from zero, the more that gene changed. High dots on the volcano plot have smaller adjusted p-values. The MA plot shows which changes occur at low or high expression.",
+        ),
+        GuidedStepId::Pathways if single_cell => Some(
+            "which gene sets stand out in each cell type, and whether they are associated with the first condition or the reference.",
+        ),
+        GuidedStepId::Pathways
+            if enrich_runs(&step.requests).any(|(_, s)| s.choices.method.is_gsea()) =>
+        {
+            Some(
+                "in the GSEA volcano plot, each point is a gene set: to the right its genes sit mostly among those higher, to the left among those lower; the higher up, the surer.",
+            )
+        }
+        GuidedStepId::Pathways => Some(
+            "in the dot plots, each dot is a term: further right, a larger share of the changed genes are in it; bigger dots hold more genes, and the colour shows how sure.",
+        ),
+        _ => None,
+    }
+}
+
+// ---- Small pieces ----------------------------------------------------------
+
+/// Text at the Guide's size.
+pub fn t(s: impl Into<String>) -> Text {
+    text(s.into()).text_size(px(look::small()))
+}
+
+/// A muted explanation, no wider than prose reads.
+pub fn prose(s: impl Into<String>) -> Text {
+    line(s, gp().muted).max_w(px(GUIDE_PROSE))
+}
+
+pub fn bold(s: impl Into<String>) -> Text {
+    t(s).font_weight(FontWeight::SEMIBOLD)
+}
+
+pub fn column() -> View {
+    view().gap(px(look::GAP_6)).min_w(px(0.0))
+}
+
+pub fn row() -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_8))
+}
+
+fn check_mark(outcome: GuidedOutcome, p: &Palette) -> (&'static str, AdaptiveColor) {
+    match outcome {
+        GuidedOutcome::Pass => ("step.done", p.ok),
+        GuidedOutcome::Warning => ("warning", p.warn),
+        GuidedOutcome::Fail => ("step.failed", p.err),
+    }
+}
+
+pub fn check_line(check: &GuidedCheck) -> View {
+    let p = gp();
+    let (name, colour) = check_mark(check.outcome, &p);
+    view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .child(
+            view()
+                .mt(px(look::GAP_2))
+                .child(icon(name, look::ICON_SMALL, colour)),
+        )
+        .child(t(check.text.clone()).flex_1().min_w(px(0.0)))
+}
+
+/// The first step's checks, problems first, each tinted
+/// (`view/quick/differential.rs` `sample_checks`).
+pub fn sample_checks(checks: &[GuidedCheck]) -> View {
+    let p = gp();
+    let mut list = view().gap(px(look::GAP_4)).flex_shrink_0();
+    let ordered = checks
+        .iter()
+        .filter(|c| c.outcome != GuidedOutcome::Pass)
+        .chain(checks.iter().filter(|c| c.outcome == GuidedOutcome::Pass));
+    for check in ordered {
+        let mut line = check_line(check);
+        if check.outcome != GuidedOutcome::Pass {
+            let color = if check.outcome == GuidedOutcome::Fail {
+                p.err
+            } else {
+                p.warn
+            };
+            line = line
+                .rounded(px(look::CONTROL_RADIUS))
+                .p(px(look::GAP_6))
+                .bg(AdaptiveColor::new(
+                    color.light.alpha(look::ROW_HOVER / 100.0),
+                    color.dark.alpha(look::ROW_HOVER / 100.0),
+                ));
+        }
+        list = list.child(line);
+    }
+    list
+}
+
+fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
+    let p = gp();
+    let warnings: Vec<&GuidedCheck> = step
+        .checks
+        .iter()
+        .filter(|c| c.outcome != GuidedOutcome::Pass)
+        .collect();
+    let n = warnings.len();
+    if n == 0 && (!show_passes || step.checks.is_empty()) {
+        return None;
+    }
+    let mut list = column();
+    if n > 0 {
+        list = list.child(bold(format!(
+            "{n} {}",
+            if n == 1 { "warning" } else { "warnings" }
+        )));
+        for check in warnings {
+            let (mark, color) = check_mark(check.outcome, &p);
+            list = list.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .min_w(px(0.0))
+                    .gap(px(look::GAP_4))
+                    .tooltip(look::tip(&check.text))
+                    .child(icon(mark, look::ICON_SMALL, color))
+                    .child(
+                        t(check.text.clone())
+                            .number_of_lines(1)
+                            .text_overflow(nsh_core::EllipsizeMode::Tail)
+                            .flex_1()
+                            .min_w(px(0.0)),
+                    ),
+            );
+        }
+    }
+    if show_passes {
+        for check in step
+            .checks
+            .iter()
+            .filter(|c| c.outcome == GuidedOutcome::Pass)
+        {
+            list = list.child(check_line(check));
+        }
+    }
+    Some(list)
+}
+
+/// The numbers higher, lower and in all, in PubOmixR's volcano colours.
+pub fn result_tiles(counts: DirectionalCounts, total: &'static str) -> View {
+    let p = gp();
+    let hex = |c: u32| rgb(c).to_hsla();
+    let higher = AdaptiveColor::new(hex(0xe41a1c), hex(0xfb9a99));
+    let lower = AdaptiveColor::new(hex(0x1f78b4), hex(0xa6cee3));
+    row()
+        .gap(px(look::GAP_6))
+        .child(number_tile("Higher", counts.up, higher))
+        .child(number_tile("Lower", counts.down, lower))
+        .child(number_tile(total, counts.total, p.text))
+}
+
+pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> View {
+    let p = gp();
+    view()
+        .flex_none()
+        .min_w(px(GUIDE_TILE))
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_4))
+        .border_1()
+        .border_color(p.glass_edge)
+        .rounded(px(look::RADIUS))
+        .bg(p.chrome)
+        .child(
+            text(count(value))
+                .text_size(px(look::title()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(color),
+        )
+        .child(t(label))
+}
+
+/// Two figures to a row, no wider than two thumbnails.
+pub fn plot_grid(cells: Vec<View>) -> View {
+    let mut grid = view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .w_full()
+        .max_w(px(2.0 * figures::FIGURE_MAX_WIDTH + look::GAP_6))
+        .gap(px(look::GAP_6));
+    for cell in cells {
+        grid = grid.child(
+            view()
+                .w(percentage(0.49))
+                .min_w(px(0.0))
+                .flex_row()
+                .child(cell),
+        );
+    }
+    grid
+}
+
+pub fn result_table(label: impl Into<String>, button: View) -> View {
+    let p = gp();
+    row()
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(icon("table", look::ICON_SMALL, p.muted))
+                .child(t(label)),
+        )
+        .child(button)
+}
+
+fn look_at_note(text: &'static str) -> View {
+    view()
+        .gap(px(look::GAP_2))
+        .max_w(px(GUIDE_PROSE))
+        .child(bold("What to look at"))
+        .child(line(text, gp().muted))
+}
+
+/// A saved figure's thumbnail with its label under it.
+pub fn thumbnail(wb: &Workbench, step: GuidedStepId, figure: &GuidedFigure) -> View {
+    view()
+        .w_full()
+        .min_w(px(0.0))
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_4))
+        .child(figures::thumbnail(wb, step, &figure.file, &figure.label))
+        .child(
+            t(figure.label.clone())
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .text_center(),
+        )
+}
+
+/// A step's saved figures, or Open Plots when they can't be shown.
+pub fn step_figures(s: &Shown, step: &GuidedStep, had_plots: bool) -> Option<View> {
+    if step.figures.is_empty() && !had_plots {
+        return None;
+    }
+    let mut body = column();
+    if !step.figures.is_empty() {
+        body = body.child(plot_grid(
+            step.figures
+                .iter()
+                .map(|f| thumbnail(&s.wb, step.id, f))
+                .collect(),
+        ));
+    } else {
+        let wb = s.wb.clone();
+        body = body.child(
+            row().child(small_button("Open Plots", Kind::Plain, true, move || {
+                wb.guide_show_plots()
+            })),
+        );
+    }
+    Some(body)
+}
+
+impl Workbench {
+    /// Shows the Plots pane: the left column, its lower pane opened.
+    pub fn guide_show_plots(&self) {
+        let l = self.layout;
+        batch(|| {
+            l.show_files.set(true);
+            l.maximized.set(None);
+            l.reveal(Panel::LeftBottom);
+            l.bottom_tab.set(BottomTab::Plots);
+        });
+    }
+
+    /// A table a step made, shown in the data explorer.
+    pub fn guided_view_table(&self, name: String) {
+        self.quick_view_output(name);
+    }
+}
+
+// ---- The Guide ---------------------------------------------------------------
+
+/// The header's facts: the kind, the organism, how many samples.
+pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    let single_cell = analysis.kind == GuidedKind::SingleCell;
+    let organism = if single_cell {
+        step(analysis, GuidedStepId::Samples)
+            .and_then(|step| step.facts["organism"].as_str())
+            .filter(|&name| matches!(name, "human" | "mouse"))
+    } else {
+        q.card
+            .organism
+            .as_ref()
+            .and_then(Known::usable)
+            .map(String::as_str)
+    };
+    let samples = if single_cell {
+        Some(sc::input_names(q).count())
+    } else {
+        sample_names(q).map(|s| s.len())
+    };
+    let mut facts = analysis.kind.label().to_string();
+    if let Some(organism) = organism {
+        facts.push_str(&format!(" · {organism}"));
+    }
+    if let Some(n) = samples {
+        facts.push_str(&format!(
+            " · {n} {}",
+            if n == 1 { "sample" } else { "samples" }
+        ));
+    }
+    facts
+}
+
+fn sample_names(q: &Quick) -> Option<Vec<String>> {
+    counts_table(q)?
+        .samples
+        .as_ref()
+        .and_then(Known::usable)
+        .cloned()
+}
+
+/// How the first step's samples read on its line: "6 samples · 2
+/// conditions (control 3, treated 3)" (`quick/samples.rs` `summary`); the
+/// rail keeps what comes before " (".
+fn samples_summary(q: &Quick, names: &[String]) -> String {
+    let factors = crate::quick::factors(&q.card);
+    let condition = if sc::analysis(q).is_some() {
+        sc::sample_condition_factor(factors)
+    } else {
+        factors.first()
+    };
+    let n = names.len();
+    let mut summary = format!("{n} {}", if n == 1 { "sample" } else { "samples" });
+    if let Some(condition) = condition {
+        let level_of = |sample: &str| {
+            condition
+                .assignments
+                .iter()
+                .find(|(s, l)| s == sample && !l.trim().is_empty())
+                .map(|(_, l)| l.as_str())
+        };
+        let sizes: Vec<(String, usize)> = condition
+            .levels
+            .iter()
+            .filter_map(|level| {
+                let k = names
+                    .iter()
+                    .filter(|s| level_of(s) == Some(level.as_str()))
+                    .count();
+                (k > 0).then(|| (level.clone(), k))
+            })
+            .collect();
+        if !sizes.is_empty() {
+            let noun = if sizes.len() == 1 {
+                "condition"
+            } else {
+                "conditions"
+            };
+            let listed: Vec<String> = sizes.iter().map(|(l, k)| format!("{l} {k}")).collect();
+            summary.push_str(&format!(
+                " · {} {noun} ({})",
+                sizes.len(),
+                listed.join(", ")
+            ));
+        }
+    }
+    summary
+}
+
+/// The guided analysis's Guide: the steps' rail (chips when the editor is
+/// narrow), and the open step with its footer.
+pub fn guided(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    let chooser = wb.guide.chooser;
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .child(dynamic(move || {
+            let width = wb.layout.window.get().0;
+            let editor = wb.layout.widths(width).1;
+            let q = wb.with_quick(Quick::clone)?;
+            let analysis = q.analysis.clone()?;
+            let shown = Shown {
+                wb: wb.clone(),
+                q,
+                analysis,
+                links: wb.guide.links.get(),
+                sc: wb.guide.sc.get(),
+                editor,
+            };
+            Some(frame(&shown))
+        }))
+        .child(dynamic(move || {
+            chooser
+                .get()
+                .map(|d| crate::welcome::folder_dialog::card(&d))
+        }))
+        .into_element()
+}
+
+fn frame(s: &Shown) -> View {
+    let p = gp();
+    let narrow = s.narrow();
+    let open = open_step(&s.analysis, s.q.step_open);
+    let selected = open.and_then(|id| step(&s.analysis, id)).cloned();
+    let single_cell = s.single_cell();
+    let mut rows = Vec::new();
+    for (ix, step) in s.analysis.steps.iter().enumerate() {
+        let samples = (step.id == GuidedStepId::Samples).then(|| {
+            if single_cell {
+                let names: Vec<String> = sc::input_names(&s.q).cloned().collect();
+                samples_summary(&s.q, &names)
+            } else if let Some(names) = sample_names(&s.q) {
+                samples_summary(&s.q, &names)
+            } else {
+                purpose(step.id, single_cell).into()
+            }
+        });
+        let summary = step_summary(step, samples, purpose(step.id, single_cell));
+        rows.push(step_row(
+            s,
+            ix,
+            step,
+            open == Some(step.id),
+            narrow,
+            summary,
+        ));
+    }
+    let nav = if narrow {
+        let mut chips = view().flex_row().gap(px(look::GAP_4)).p(px(look::GAP_6));
+        for r in rows {
+            chips = chips.child(r);
+        }
+        scroll()
+            .horizontal()
+            .flex_none()
+            .min_w(px(0.0))
+            .border_b(px(1.0))
+            .border_b_color(p.glass_edge)
+            .bg(p.chrome)
+            .test_id("guide-step-chips")
+            .child(chips)
+    } else {
+        let mut list = view().p(px(look::GAP_8)).gap(px(look::GAP_4));
+        for r in rows {
+            list = list.child(r);
+        }
+        scroll()
+            .flex_none()
+            .w(px(GUIDE_RAIL))
+            .h_full()
+            .border_r(px(1.0))
+            .border_r_color(p.glass_edge)
+            .bg(p.chrome)
+            .test_id("guide-step-rail")
+            .child(list)
+    };
+    let body = match selected {
+        Some(step) => view()
+            .flex_1()
+            .min_w(px(0.0))
+            .min_h(px(0.0))
+            .child(
+                scroll().flex_1().min_h(px(0.0)).child(
+                    step_body(s, &step)
+                        .px(px(look::PANE_PAD_X))
+                        .py(px(look::PANE_PAD_Y)),
+                ),
+            )
+            .child(footer(s, &step)),
+        None => view().flex_1().children(
+            input_problems(s).map(|v| v.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))),
+        ),
+    };
+    let frame = if narrow {
+        view()
+    } else {
+        view().flex_row().items_stretch()
+    };
+    frame
+        .flex_1()
+        .min_h(px(0.0))
+        .min_w(px(0.0))
+        .text_size(px(look::small()))
+        .child(nav)
+        .child(body)
+}
+
+/// A step's line: its mark, number and name, then what it found or is for.
+fn step_row(
+    s: &Shown,
+    ix: usize,
+    step: &GuidedStep,
+    shown: bool,
+    narrow: bool,
+    summary: String,
+) -> View {
+    let p = gp();
+    let mark: View = match step.status {
+        GuidedStatus::Done => view().child(icon("step.done", look::ICON, p.ok)),
+        GuidedStatus::Warning => view().child(icon("warning", look::ICON, p.warn)),
+        GuidedStatus::OutOfDate => view().child(icon("refresh", look::ICON, p.muted)),
+        GuidedStatus::NotRun => {
+            let mut ring = view()
+                .size(px(look::ICON_SMALL))
+                .m(px(look::GAP_2 / 2.0))
+                .rounded_full()
+                .border_1()
+                .border_color(if shown { p.accent } else { p.faint })
+                .items_center()
+                .justify_center();
+            if shown {
+                ring = ring.child(view().size(px(look::GAP_6)).rounded_full().bg(p.accent));
+            }
+            ring
+        }
+    };
+    let id = step.id;
+    let wb = s.wb.clone();
+    let mut text_col = view()
+        .min_w(px(0.0))
+        .child(bold(format!("{} {}", ix + 1, id.label())).number_of_lines(1));
+    if !narrow {
+        text_col = text_col.flex_1().child(
+            line(summary, p.muted)
+                .number_of_lines(2)
+                .text_overflow(nsh_core::EllipsizeMode::Tail),
+        );
+    }
+    let mut r = view()
+        .flex_row()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .p(px(look::GAP_6))
+        .min_h(px(look::row()))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+        .test_id(&format!("guided-step-{}", ix + 1))
+        .role(AccessibilityRole::Button)
+        .label(id.label().to_string())
+        .on_press(move || wb.guided_open(id))
+        .child(view().flex_none().w(px(look::ICON)).child(mark))
+        .child(text_col);
+    if narrow {
+        r = r
+            .flex_none()
+            .items_center()
+            .border_1()
+            .border_color(p.glass_edge);
+    }
+    if shown {
+        r = r.bg(p.accent_a(0.12));
+    }
+    r
+}
+
+/// Where linked inputs are missing, with Locate… for each.
+fn input_problems(s: &Shown) -> Option<View> {
+    let p = gp();
+    if s.links.status_error.is_none() && !s.links.has_missing() {
+        return None;
+    }
+    let busy = s.q.busy.is_some() || s.sc.sheet_loading || s.links.locating.is_some();
+    let mut body = view().gap(px(look::GAP_4));
+    if let Some(error) = &s.links.status_error {
+        body = body.child(line(error.clone(), p.err));
+    }
+    for (ix, input) in s.links.status.missing.iter().enumerate() {
+        let file = input.file.clone();
+        let wb = s.wb.clone();
+        let mut item = view().gap(px(look::GAP_4)).child(
+            row()
+                .child(line(input.message(), p.warn).max_w(px(GUIDE_PROSE)))
+                .child(
+                    small_button("Locate…", Kind::Plain, !busy, move || {
+                        wb.guided_locate(file.clone())
+                    })
+                    .test_id(&format!("guided-locate-input-{ix}")),
+                ),
+        );
+        if let Some((_, error)) = s
+            .links
+            .locate_error
+            .as_ref()
+            .filter(|(f, _)| *f == input.file)
+        {
+            item = item.child(line(error.clone(), p.err));
+        }
+        body = body.child(item);
+    }
+    Some(body)
+}
+
+/// The open step: what it is for, its choices, Run, and what it found.
+fn step_body(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let q = &s.q;
+    let single_cell = s.single_cell();
+    let busy = s.busy();
+    let ran = finished(step.status);
+    if ran {
+        s.wb.sync_guide_figures(step);
+    }
+    let id = step.id;
+    let mut body = column().child(
+        text(id.label())
+            .text_size(px(look::title()))
+            .font_weight(FontWeight::SEMIBOLD),
+    );
+    if !ran
+        || !matches!(
+            id,
+            GuidedStepId::Changed | GuidedStepId::Compare | GuidedStepId::Pathways
+        )
+    {
+        body = body.child(prose(explanation(id, single_cell)));
+    }
+    if id == GuidedStepId::Samples && s.links.status.linked {
+        body = body.child(line(
+            "Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.",
+            p.muted,
+        ));
+    }
+    body = body.children(input_problems(s));
+    if let Some(error) = &q.error {
+        body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
+    }
+    let header = (ran && id != GuidedStepId::Samples)
+        .then(|| std::mem::replace(&mut body, view().gap(px(look::GAP_8)).min_w(px(0.0))));
+    if !ran && id != GuidedStepId::Samples {
+        if step.status != GuidedStatus::OutOfDate {
+            body = body.children(guide_checks(step, false));
+        }
+        body = body.child(preview(s, id));
+    }
+    body = match id {
+        GuidedStepId::Samples if single_cell => body.child(sc::view::samples(s, step, busy)),
+        id if single_cell && id != GuidedStepId::Report => {
+            body.child(sc::view::step(s, step, busy))
+        }
+        GuidedStepId::Samples => body.child(bulk_samples(s)),
+        GuidedStepId::Quality => quality_body(s, step, body, busy),
+        GuidedStepId::Changed => changed_body(s, step, body, busy),
+        GuidedStepId::Pathways => {
+            if !ran || q.guide_choices == Some(id) {
+                body = body.children(pathways_text(&results_of(q)).map(prose));
+            }
+            if q.guide_choices == Some(id) {
+                body = body.child(crate::quick::view::pathways::pathway_choices(&s.wb, q));
+            }
+            if ran {
+                body = body.child(pathway_results(s, step, busy));
+            }
+            body
+        }
+        GuidedStepId::Report => body.children(report_files(s, step)),
+        _ => body,
+    };
+    if let Some(header) = header {
+        let notes = look_at(step, single_cell);
+        body = if notes.is_some() || !step.checks.is_empty() {
+            let notes_col = view()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_8))
+                .children(guide_checks(step, true))
+                .children(notes.map(look_at_note));
+            let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+            if s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT {
+                header.child(
+                    view()
+                        .flex_row()
+                        .w_full()
+                        .items_start()
+                        .gap(px(look::GAP_12))
+                        .child(body.flex_1().min_w(px(0.0)))
+                        .child(notes_col.flex_shrink_0().w(percentage(0.4))),
+                )
+            } else {
+                header.child(body).child(notes_col)
+            }
+        } else {
+            header.child(body)
+        };
+    }
+    if (q.not_ready && single_cell)
+        || q.error
+            .as_deref()
+            .is_some_and(|error| error.contains("Missing R packages"))
+    {
+        body = body.child(row().child(small_button(
+            "Open R and Python",
+            Kind::Plain,
+            true,
+            || crate::welcome::show_page(crate::welcome::Page::Ready),
+        )));
+    }
+    body
+}
+
+/// Your samples of a bulk analysis: the checks, then the table of samples
+/// and their groups (Your samples' port draws the table).
+fn bulk_samples(s: &Shown) -> View {
+    let checks =
+        s.wb.with_quick_untracked(super::quick_sample_checks)
+            .unwrap_or_default();
+    let mut body = column();
+    if !checks.is_empty() {
+        body = body.child(sample_checks(&checks));
+    }
+    body.child(samples_table(s))
+}
+
+fn quality_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> View {
+    let p = gp();
+    let id = step.id;
+    if finished(step.status) {
+        let warnings = step
+            .checks
+            .iter()
+            .filter(|c| c.outcome != GuidedOutcome::Pass)
+            .count() as u64;
+        let mut tiles = row().gap(px(look::GAP_6)).child(number_tile(
+            "Warnings",
+            warnings,
+            if warnings == 0 { p.ok } else { p.warn },
+        ));
+        if let Some(rows) = step.facts["libraries"].as_array() {
+            tiles = tiles.child(number_tile("Libraries", rows.len() as u64, p.text));
+        }
+        body = body.child(tiles).child(quality_plots(s, step, busy));
+    }
+    if s.q.guide_choices == Some(id) || !step.left_out.is_empty() {
+        body = body.child(leave_out_row(s, step, busy));
+    }
+    body
+}
+
+/// A figure saved for `plot` of `table`, else the button that draws it.
+fn plot_cell(s: &Shown, step: &GuidedStep, plot: QuickPlot, table: &str, draw: View) -> View {
+    match step
+        .figures
+        .iter()
+        .find(|f| f.plot == Some(plot) && f.table.as_deref() == Some(table))
+    {
+        Some(figure) => thumbnail(&s.wb, step.id, figure),
+        None => draw,
+    }
+}
+
+fn quality_plots(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let cells = step
+        .requests
+        .iter()
+        .filter_map(|request| {
+            let QuickRequest::Plot { plot, table, .. } = request else {
+                return None;
+            };
+            let plot = *plot;
+            let wb = s.wb.clone();
+            let draw = small_button(
+                crate::quick::plot_label(plot),
+                Kind::Plain,
+                !busy,
+                move || {
+                    wb.guided_draw_quality_plot(plot);
+                    wb.guide_show_plots();
+                },
+            );
+            Some(plot_cell(s, step, plot, table, draw))
+        })
+        .collect();
+    plot_grid(cells)
+}
+
+/// Leave Out a Sample…, its reason, and the samples left out.
+fn leave_out_row(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let q = &s.q;
+    let mut list = view().gap(px(look::GAP_4));
+    for (ix, left) in step.left_out.iter().enumerate() {
+        let sample = left.sample.clone();
+        let wb = s.wb.clone();
+        list = list.child(
+            row()
+                .child(
+                    t(format!("Left out {}: {}", left.sample, left.reason)).max_w(px(GUIDE_PROSE)),
+                )
+                .child(
+                    small_button("Put Back", Kind::Plain, !busy, move || {
+                        wb.guided_put_back(sample.clone())
+                    })
+                    .test_id(&format!("guided-put-back-{ix}")),
+                ),
+        );
+    }
+    if let Some(sample) = &q.leaving_out {
+        let chosen = sample.clone();
+        let (cancel, leave) = (s.wb.clone(), s.wb.clone());
+        list = list
+            .child(t(format!(
+                "Leave out {sample}? Say why: the report gives the reason."
+            )))
+            .children(q.inputs.map(|inputs| {
+                field(inputs.reason, crate::quick::placeholder::REASON)
+                    .w(px(GUIDE_FORM_FIELD))
+                    .test_id("guided-leave-reason")
+            }))
+            .child(
+                row()
+                    .child(small_button("Cancel", Kind::Plain, true, move || {
+                        cancel.update_quick(|q| q.leaving_out = None)
+                    }))
+                    .child(
+                        small_button("Leave Out", Kind::Primary, !busy, move || {
+                            let reason = leave.quick_input(|i| i.reason);
+                            leave.guided_leave_out(chosen.clone(), reason);
+                            if let Some(Some(inputs)) = leave.with_quick_untracked(|q| q.inputs) {
+                                inputs.reason.set(String::new());
+                            }
+                        })
+                        .test_id("guided-leave-out"),
+                    ),
+            );
+    } else if q.guide_choices == Some(step.id) {
+        let samples: Vec<String> = counts_table(q)
+            .and_then(|t| t.samples.as_ref())
+            .and_then(Known::usable)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| !step.left_out.iter().any(|l| &l.sample == s))
+            .filter(|s| !samples_left_out(q).iter().any(|l| &l.sample == s))
+            .collect();
+        if !samples.is_empty() {
+            let wb = s.wb.clone();
+            list = list.child(
+                row().child(
+                    small_button("Leave Out a Sample…", Kind::Plain, !busy, move || {
+                        let items = samples
+                            .iter()
+                            .map(|sample| {
+                                let (wb, sample) = (wb.clone(), sample.clone());
+                                MenuItem::new(sample.clone()).on_select(move || {
+                                    let sample = sample.clone();
+                                    wb.update_quick(|q| q.leaving_out = Some(sample))
+                                })
+                            })
+                            .collect();
+                        drop(popup_menu(items));
+                    })
+                    .test_id("guided-leave-pick"),
+                ),
+            );
+        }
+    }
+    list
+}
+
+fn changed_body(s: &Shown, step: &GuidedStep, mut body: View, busy: bool) -> View {
+    let q = &s.q;
+    let ran = finished(step.status);
+    let counts = counts_table(q).cloned();
+    let request = counts
+        .as_ref()
+        .and_then(|table| s.wb.guided_changed_request(table, &mut Vec::new()));
+    // The cutoffs of the run recorded, else of the next one.
+    let differential = if ran {
+        step.requests
+            .iter()
+            .find(|r| matches!(r, QuickRequest::Differential { .. }))
+    } else {
+        request.as_ref()
+    };
+    let omnibus = matches!(
+        differential,
+        Some(QuickRequest::Differential { settings, .. }) if settings.reduced.is_some()
+    );
+    let editing = q.open == Some(Item::Cutoffs);
+    if !ran || editing || q.show_differential {
+        body = body
+            .children(request.as_ref().and_then(comparisons_text).map(t))
+            .child(t(cutoffs_text(q.card.cutoffs, omnibus)));
+    }
+    if editing {
+        let wb = s.wb.clone();
+        body = body.child(crate::quick::view::cutoffs_editor(
+            &s.wb,
+            q,
+            omnibus,
+            busy,
+            move |cutoffs| wb.guided_change_cutoffs(cutoffs),
+        ));
+    }
+    if let Some(table) = counts.filter(|_| q.show_differential) {
+        body = body.child(crate::quick::view::differential::find_changed_genes(
+            &s.wb, q, &table,
+        ));
+    }
+    if ran {
+        body = body.child(changed_results(s, step, busy));
+    }
+    body
+}
+
+fn changed_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let p = gp();
+    let method = step.requests.iter().find_map(|request| match request {
+        QuickRequest::Differential { settings, .. } => Some(settings.method.label()),
+        _ => None,
+    });
+    let results = results_of(&s.q);
+    let mut body = view().gap(px(look::GAP_8));
+    if !results
+        .iter()
+        .any(|(table, _)| bulk_counts(step, &table.name).is_some())
+        && let Some(text) = &step.sentence
+    {
+        body = body.child(prose(text.clone()));
+    }
+    for (table, comparison) in results {
+        let table_name = table.name.clone();
+        let counts = bulk_counts(step, &table_name);
+        let comparison = format!("{} compared with {}", comparison.higher, comparison.lower);
+        let subtitle = method.map_or_else(
+            || comparison.clone(),
+            |method| format!("{method} · {comparison}"),
+        );
+        let button = |plot: QuickPlot, label: &str, on: bool| {
+            let (wb, name) = (s.wb.clone(), table_name.clone());
+            small_button(label, Kind::Plain, on, move || {
+                wb.guided_draw_result(plot, &name)
+            })
+        };
+        let mut cells = vec![plot_cell(
+            s,
+            step,
+            QuickPlot::Volcano,
+            &table_name,
+            button(QuickPlot::Volcano, "Volcano", !busy),
+        )];
+        if table.mean.as_ref().and_then(Known::usable).is_some() {
+            cells.push(plot_cell(
+                s,
+                step,
+                QuickPlot::Ma,
+                &table_name,
+                button(QuickPlot::Ma, "MA plot", !busy),
+            ));
+        }
+        cells.push(plot_cell(
+            s,
+            step,
+            QuickPlot::ResultsHeatmap,
+            &table_name,
+            button(QuickPlot::ResultsHeatmap, "Heatmap", !busy),
+        ));
+        let open = {
+            let (wb, name) = (s.wb.clone(), table_name.clone());
+            small_button("Open Table", Kind::Plain, !busy, move || {
+                wb.guided_view_table(name.clone())
+            })
+        };
+        let mut visuals = column();
+        if let Some(counts) = counts {
+            visuals = visuals.child(result_tiles(counts, "In all"));
+        }
+        visuals = visuals
+            .child(plot_grid(cells))
+            .child(result_table("All results", open))
+            .child(result_table(
+                "Changed genes",
+                button(
+                    QuickPlot::TopGenes,
+                    "Open Table",
+                    !busy && !counts.is_some_and(|c| c.total == 0),
+                ),
+            ));
+        body = body.child(line(subtitle, p.muted)).child(visuals);
+    }
+    body
+}
+
+impl Workbench {
+    fn guided_draw_result(&self, plot: QuickPlot, table: &str) {
+        match self.quick_run_plot(plot, Some(table), "", None) {
+            Ok(()) if plot != QuickPlot::TopGenes => self.guide_show_plots(),
+            Err(error) => self.quick_fail(&error.to_string()),
+            Ok(()) => {}
+        }
+    }
+}
+
+fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
+    let q = &s.q;
+    let mut body = view().gap(px(look::GAP_8));
+    if !step.facts["comparisons"].is_array()
+        && let Some(text) = &step.sentence
+    {
+        body = body.child(t(text.clone()).max_w(px(GUIDE_PROSE)));
+    }
+    for (from, settings) in enrich_runs(&step.requests) {
+        let label = settings
+            .comparison
+            .as_ref()
+            .map_or_else(|| from.clone(), comparison_label);
+        let counts = bulk_counts(step, &settings.object);
+        let mut group = column().items_start().child(bold(label));
+        if let Some(counts) = counts {
+            group = group.child(result_tiles(counts, "Term hits"));
+        }
+        if counts.is_none_or(|n| n.total > 0) {
+            let cells = crate::quick::pathways::result_plots(settings.choices.method)
+                .iter()
+                .map(|&plot| {
+                    let (wb, run) = (s.wb.clone(), settings.clone());
+                    let draw = small_button(
+                        crate::quick::pathways::plot_button(plot),
+                        Kind::Plain,
+                        !busy,
+                        move || {
+                            wb.quick_draw_enrichment(plot, &run);
+                            wb.guide_show_plots();
+                        },
+                    );
+                    plot_cell(s, step, plot, &settings.object, draw)
+                })
+                .collect();
+            group = group.child(plot_grid(cells));
+        }
+        for (side, name) in settings.tables.iter().enumerate() {
+            let Some(table) = q
+                .card
+                .tables
+                .iter()
+                .find(|table| &table.name == name && step.outputs.contains(&table.file))
+            else {
+                continue;
+            };
+            let label = if settings.choices.method.is_gsea() {
+                "Gene sets"
+            } else if side == 0 {
+                "Higher terms"
+            } else {
+                "Lower terms"
+            };
+            let (wb, name, file) = (s.wb.clone(), table.name.clone(), table.file.clone());
+            group = group.child(result_table(
+                label,
+                small_button("Open Table", Kind::Plain, !busy, move || {
+                    wb.sc_open_result_table(name.clone(), file.clone())
+                }),
+            ));
+        }
+        body = body.child(group);
+    }
+    body
+}
+
+/// The report's files once written: Open it, and Show the HTML in Finder.
+fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
+    let recorded = |suffix: &str| {
+        step.outputs
+            .iter()
+            .find(|file| file.ends_with(suffix))
+            .cloned()
+    };
+    let file =
+        s.q.report
+            .as_ref()
+            .map(|report| report.file.clone())
+            .or_else(|| recorded(".qmd"))?;
+    let open_wb = s.wb.clone();
+    let open_file = file.clone();
+    let mut r = row().child(t(format!("Wrote {file}."))).child(small_button(
+        &format!("Open {file}"),
+        Kind::Plain,
+        true,
+        move || open_wb.open_file(open_file.clone()),
+    ));
+    let html =
+        s.q.report
+            .as_ref()
+            .and_then(|report| report.rendered.clone())
+            .or_else(|| recorded(".html"));
+    if let (Some(html), Some(project)) = (html, s.wb.project_path()) {
+        let wb = s.wb.clone();
+        let path = format!("{project}/{html}");
+        r = r.child(small_button(
+            "Show the HTML in Finder",
+            Kind::Plain,
+            true,
+            move || crate::panes::files::reveal(&wb, path.clone()),
+        ));
+    }
+    Some(r)
+}
+
+// ---- What a step makes -----------------------------------------------------------
+
+const TERM_TABLES: &[(&str, &str)] = &[
+    (
+        "Higher terms",
+        "Read the terms found among genes with higher expression.",
+    ),
+    (
+        "Lower terms",
+        "Read the terms found among genes with lower expression.",
+    ),
+];
+
+type Outputs = &'static [(&'static str, &'static str)];
+
+/// What a step makes, listed before it runs (`guided/results.rs`
+/// `preview`).
+fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
+    use GuidedStepId as Step;
+    let single_cell = s.single_cell();
+    match id {
+        Step::Quality if single_cell => (
+            &[
+                (
+                    "Cell quality metrics",
+                    "See where the cutoffs fall for each sample.",
+                ),
+                (
+                    "Quality check outcomes",
+                    "See how many cells are kept or removed.",
+                ),
+            ],
+            &[],
+        ),
+        Step::Quality => (
+            &[
+                (
+                    "Library sizes",
+                    "Compare the number of reads in each sample.",
+                ),
+                (
+                    "Count distribution",
+                    "Compare how counts are spread in each sample.",
+                ),
+                ("PCA", "See which samples look alike overall."),
+                (
+                    "Sample correlation",
+                    "Check how closely each pair of samples agrees.",
+                ),
+            ],
+            &[],
+        ),
+        Step::Changed => (
+            &[
+                (
+                    "Volcano",
+                    "See the size of each change and the evidence for it.",
+                ),
+                (
+                    "MA plot",
+                    "See how fold change varies with average expression.",
+                ),
+                (
+                    "Heatmap",
+                    "The 50 most changed genes each way across the samples.",
+                ),
+            ],
+            &[
+                (
+                    "All results",
+                    "Read the fold changes and adjusted p-values for every gene.",
+                ),
+                ("Changed genes", "See only the genes that pass the cutoffs."),
+            ],
+        ),
+        Step::Clusters => (
+            &[
+                (
+                    "PCA elbow plot",
+                    "See how much variation each component explains.",
+                ),
+                ("UMAP by cluster", "See how the cells group by expression."),
+            ],
+            &[],
+        ),
+        Step::Markers => (
+            &[(
+                "Top cluster marker genes",
+                "Compare the genes that stand out in each cluster.",
+            )],
+            &[("Marker genes", "Read the marker statistics by cluster.")],
+        ),
+        Step::Names => (
+            &[(
+                "UMAP by named cluster",
+                "See the assigned cell types on the map.",
+            )],
+            &[(
+                "Cluster names",
+                "Read the names and cell counts for each cluster.",
+            )],
+        ),
+        Step::Compare if sc::compare::design(&s.q).is_some_and(|d| d.shares_only().is_some()) => (
+            &[(
+                "Each sample's share of each cell type",
+                "Compare cell type proportions by sample.",
+            )],
+            &[(
+                "Comparison summary",
+                "See which cell types can be compared.",
+            )],
+        ),
+        Step::Compare => (
+            &[
+                (
+                    "Genes higher and lower by cell type",
+                    "See where each condition changes more genes.",
+                ),
+                (
+                    "Sample PCA by cell type",
+                    "Check how closely the samples group within each cell type.",
+                ),
+                (
+                    "Each sample's share of each cell type",
+                    "Compare cell type proportions by sample.",
+                ),
+                (
+                    "Cell type share changes",
+                    "See the estimated change in proportion where it can be tested.",
+                ),
+                (
+                    "Volcano",
+                    "Read the size and evidence of changes within each cell type.",
+                ),
+            ],
+            &[
+                ("Comparison summary", "See which cell types were compared."),
+                (
+                    "Changed genes",
+                    "Read the genes passing the cutoffs for each comparison.",
+                ),
+                (
+                    "Changes in cell type shares",
+                    "Read estimated changes and adjusted p-values where available.",
+                ),
+            ],
+        ),
+        Step::Pathways if single_cell => {
+            if s.sc
+                .pathways
+                .as_ref()
+                .is_some_and(|f| f.method == sandhill_proto::ScEnrichMethod::Gsea)
+            {
+                (
+                    &[(
+                        "Gene set enrichment",
+                        "See which gene sets lie toward either end of the ranking.",
+                    )],
+                    &[(
+                        "Gene sets",
+                        "Read enrichment scores and adjusted p-values by cell type.",
+                    )],
+                )
+            } else {
+                (
+                    &[(
+                        "Pathway enrichment",
+                        "See which terms stand out in each comparison.",
+                    )],
+                    TERM_TABLES,
+                )
+            }
+        }
+        Step::Pathways if s.q.card.enrichment.method.is_gsea() => (
+            &[
+                (
+                    "Volcano plot",
+                    "See which gene sets are enriched and how strongly.",
+                ),
+                (
+                    "Ridge plot",
+                    "See the fold changes of the genes driving enrichment.",
+                ),
+                ("Bar plot", "Compare normalized enrichment scores."),
+            ],
+            &[(
+                "Gene sets",
+                "Read the enrichment scores and adjusted p-values.",
+            )],
+        ),
+        Step::Pathways => (
+            &[
+                (
+                    "Dot plot",
+                    "Compare the share of changed genes in each term.",
+                ),
+                (
+                    "Bar plot",
+                    "See terms associated with genes higher and lower.",
+                ),
+            ],
+            TERM_TABLES,
+        ),
+        Step::Report => (
+            &[],
+            &[
+                (
+                    "Quarto report",
+                    "Keep the analysis, figures and methods in one editable document.",
+                ),
+                (
+                    "HTML report",
+                    "Render a version you can open in a browser or share.",
+                ),
+            ],
+        ),
+        Step::Samples => (&[], &[]),
+    }
+}
+
+fn preview(s: &Shown, id: GuidedStepId) -> View {
+    let p = gp();
+    let (plots, tables) = outputs(s, id);
+    if plots.is_empty() && tables.is_empty() {
+        return view();
+    }
+    let group = |title: &str, mark: &str, rows: Outputs| {
+        let mut g = view().gap(px(look::GAP_4)).child(bold(title));
+        for &(name, detail) in rows {
+            g = g.child(
+                view()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(look::GAP_6))
+                    .child(icon(mark, look::ICON_SMALL, p.muted))
+                    .child(view().min_w(px(0.0)).child(bold(name)).child(prose(detail))),
+            );
+        }
+        g
+    };
+    let report = id == GuidedStepId::Report;
+    let mut v = view().gap(px(look::GAP_8)).pt(px(look::GAP_6)).child(
+        text("What this step makes")
+            .text_size(px(look::tab_text()))
+            .font_weight(FontWeight::SEMIBOLD),
+    );
+    if !plots.is_empty() {
+        v = v.child(group("Plots", "outputs.clear", plots));
+    }
+    if !tables.is_empty() {
+        v = v.child(group(
+            if report { "Files" } else { "Tables" },
+            if report { "doc.save" } else { "table" },
+            tables,
+        ));
+    }
+    v
+}
+
+// ---- The footer --------------------------------------------------------------
+
+fn footer(s: &Shown, step: &GuidedStep) -> View {
+    let p = gp();
+    let q = &s.q;
+    let id = step.id;
+    let single_cell = s.single_cell();
+    let busy = s.busy();
+    let analysis = &s.analysis;
+    let ready_before = !single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id);
+    let compare_problem = (single_cell && id == GuidedStepId::Compare && ready_before)
+        .then(|| sc::compare::design(q).and_then(|d| d.description().err()))
+        .flatten();
+    let pathways_problem = if single_cell && id == GuidedStepId::Pathways && ready_before {
+        sc::view::pathways_problem(s)
+    } else {
+        None
+    };
+    let sample_problem = (id == GuidedStepId::Samples)
+        .then(|| samples_problem(s))
+        .flatten();
+    let ran = finished(step.status);
+    let skip = !ran && (compare_problem.is_some() || pathways_problem.is_some());
+    let ready = ready_before
+        && (skip
+            || if id == GuidedStepId::Samples {
+                sample_problem.is_none()
+            } else {
+                finished(step.status)
+            });
+    let bulk_problem = if single_cell {
+        None
+    } else {
+        match id {
+            GuidedStepId::Changed | GuidedStepId::Quality if counts_table(q).is_none() => {
+                Some("Reading the count table.")
+            }
+            GuidedStepId::Changed
+                if counts_table(q).is_some_and(|table| {
+                    s.wb.guided_changed_request(table, &mut Vec::new())
+                        .is_none()
+                }) =>
+            {
+                Some("Choose at least one comparison and a method under Change...")
+            }
+            GuidedStepId::Pathways => bulk_pathways_problem(s),
+            _ => None,
+        }
+    };
+    let problem = q
+        .error
+        .clone()
+        .or_else(|| s.links.status_error.clone())
+        .or_else(|| s.links.status.missing.first().map(|input| input.message()))
+        .or_else(|| q.busy.clone())
+        .or_else(|| (!ready_before).then(|| "Finish the earlier steps first.".into()))
+        .or(sample_problem)
+        .or_else(|| compare_problem.map(str::to_string))
+        .or_else(|| pathways_problem.or(bulk_problem).map(str::to_string))
+        .or_else(|| {
+            if !ready && step.status != GuidedStatus::OutOfDate {
+                step.checks
+                    .iter()
+                    .find(|check| check.outcome == GuidedOutcome::Fail)
+                    .map(|check| check.text.clone())
+            } else {
+                None
+            }
+        })
+        .or_else(|| (busy && q.loaded_in.is_none()).then(|| "Waiting for R.".into()));
+    let (message, mark, color) = if let Some(problem) = &problem {
+        (problem.clone(), "warning", p.warn)
+    } else if id == GuidedStepId::Report {
+        if ready {
+            ("Report written".into(), "step.done", p.ok)
+        } else {
+            ("Write the report to finish.".into(), "circle", p.muted)
+        }
+    } else if ready {
+        ("Ready to continue".into(), "step.done", p.ok)
+    } else if step.status == GuidedStatus::OutOfDate {
+        (
+            "Run this step again to continue.".into(),
+            "refresh",
+            p.muted,
+        )
+    } else {
+        ("Run this step to continue.".into(), "circle", p.muted)
+    };
+    let mark: View = if mark == "circle" {
+        view()
+            .size(px(look::ICON_SMALL))
+            .rounded_full()
+            .border_1()
+            .border_color(p.faint)
+    } else {
+        view().child(icon(mark, look::ICON_SMALL, color))
+    };
+    let mut bar = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .min_h(px(look::row()))
+        .gap(px(look::GAP_8))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .bg(p.chrome)
+        .border_t(px(1.0))
+        .border_t_color(p.glass_edge)
+        .test_id("guided-footer")
+        .child(mark)
+        .child(
+            t(message)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0))
+                .test_id("guided-footer-message"),
+        );
+    if ready_before && let Some(change) = change_button(s, step, busy) {
+        bar = bar.child(change);
+    }
+    if id == GuidedStepId::Report {
+        let wb = s.wb.clone();
+        bar = bar.child(
+            small_button("Make the HTML", Kind::Plain, !busy, move || {
+                wb.guided_report(true)
+            })
+            .test_id("guided-report-render"),
+        );
+    }
+    if let Some(run) = run_button(
+        s,
+        step,
+        busy || !ready_before
+            || compare_problem.is_some()
+            || pathways_problem.is_some()
+            || bulk_problem.is_some(),
+    ) {
+        bar = bar.child(run);
+    }
+    if id != GuidedStepId::Report && (id == GuidedStepId::Samples || ran || skip) {
+        let wb = s.wb.clone();
+        let on =
+            !(busy || !ready || (id == GuidedStepId::Samples && s.links.status_error.is_some()));
+        bar = bar.child(
+            small_button(
+                if skip { "Skip to Report" } else { "Continue" },
+                Kind::Primary,
+                on,
+                move || match id {
+                    GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
+                    GuidedStepId::Samples => wb.guided_continue_samples(),
+                    GuidedStepId::Compare if skip => wb.guided_open(GuidedStepId::Report),
+                    _ => wb.guided_open_next(id),
+                },
+            )
+            .test_id("guided-continue"),
+        );
+    }
+    bar
+}
+
+/// The samples and their groups. Your samples' port (`quick::samples`)
+/// draws today's table here, with its menus, Levels… and Keep; until then
+/// each sample is listed with its groups.
+pub fn samples_table(s: &Shown) -> View {
+    let p = gp();
+    let names = sample_names(&s.q).unwrap_or_default();
+    let factors = crate::quick::factors(&s.q.card);
+    let mut list = view().gap(px(look::GAP_2)).test_id("guided-samples");
+    for name in names {
+        let groups: Vec<String> = factors
+            .iter()
+            .map(|f| {
+                f.assignments
+                    .iter()
+                    .find(|(sample, _)| *sample == name)
+                    .map_or_else(|| "–".to_string(), |(_, l)| l.clone())
+            })
+            .collect();
+        list = list.child(
+            row()
+                .child(t(name).w(px(160.0)))
+                .child(line(groups.join(" · "), p.muted)),
+        );
+    }
+    list
+}
+
+/// What stops the first step: its failed checks, or a sheet still reading.
+fn samples_problem(s: &Shown) -> Option<String> {
+    if s.single_cell() {
+        if s.sc.sheet_loading {
+            return Some("Reading the sample sheet.".into());
+        }
+        let checks = s.wb.sc_sample_checks();
+        if checks.is_empty() {
+            return Some("Read the samples first.".into());
+        }
+        return checks
+            .iter()
+            .find(|c| c.outcome == GuidedOutcome::Fail)
+            .map(|c| c.text.clone());
+    }
+    let checks =
+        s.wb.with_quick_untracked(super::quick_sample_checks)
+            .unwrap_or_default();
+    if checks.is_empty() {
+        return Some("Reading the count table.".into());
+    }
+    checks
+        .iter()
+        .find(|c| c.outcome == GuidedOutcome::Fail)
+        .map(|c| c.text.clone())
+}
+
+fn bulk_pathways_problem(s: &Shown) -> Option<&'static str> {
+    let results = results_of(&s.q);
+    if results.is_empty() {
+        Some("Find changed genes first.")
+    } else {
+        results
+            .iter()
+            .find_map(|(table, _)| s.wb.guided_enrich_request(table, &[]).err())
+    }
+}
+
+fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
+    use GuidedStepId as Step;
+    let q = &s.q;
+    let single_cell = s.single_cell();
+    let form = s.sc.form.as_ref();
+    type Run = fn(&Workbench);
+    let (label, run, invalid): (&str, Run, bool) = match step.id {
+        Step::Samples => return None,
+        Step::Quality if single_cell => (
+            "Run the Quality Check",
+            Workbench::sc_run_quality,
+            form.is_none_or(|f| f.cutoff_fields.is_some()),
+        ),
+        Step::Quality => (
+            "Run the Quality Check",
+            Workbench::guided_run_quality,
+            false,
+        ),
+        Step::Changed => (
+            "Find Changed Genes",
+            Workbench::guided_run_changed,
+            q.open == Some(Item::Cutoffs),
+        ),
+        Step::Pathways if single_cell => (
+            "Find Enriched Pathways",
+            Workbench::sc_run_pathways,
+            s.sc.pathways.is_none(),
+        ),
+        Step::Pathways => (
+            "Find Enriched Pathways",
+            Workbench::guided_run_pathways,
+            false,
+        ),
+        Step::Clusters => (
+            "Find Clusters",
+            Workbench::sc_run_clusters,
+            form.is_none_or(|f| f.cluster_settings().is_none()),
+        ),
+        Step::Markers => (
+            "Find Marker Genes",
+            Workbench::sc_run_markers,
+            form.is_none(),
+        ),
+        Step::Names => ("Save Names", Workbench::sc_run_names, s.sc.names.is_empty()),
+        Step::Compare => (
+            if sc::compare::design(q).is_some_and(|d| d.shares_only().is_some()) {
+                "Show Cell Shares"
+            } else {
+                "Compare Conditions"
+            },
+            Workbench::sc_run_compare,
+            s.sc.compare.as_ref().is_none_or(|f| f.editor.is_some()),
+        ),
+        Step::Report => ("Write the Report", |wb| wb.guided_report(false), false),
+    };
+    let ran = finished(step.status);
+    let label = if ran || step.status == GuidedStatus::OutOfDate {
+        if step.id == Step::Report {
+            "Write Again"
+        } else {
+            "Run Again"
+        }
+    } else {
+        label
+    };
+    let wb = s.wb.clone();
+    Some(
+        small_button(
+            label,
+            if ran { Kind::Plain } else { Kind::Primary },
+            !(blocked || invalid),
+            move || run(&wb),
+        )
+        .test_id("guided-run"),
+    )
+}
+
+fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
+    let q = &s.q;
+    let id = step.id;
+    let single_cell = s.single_cell();
+    if matches!(id, GuidedStepId::Clusters | GuidedStepId::Names) && !finished(step.status)
+        || id == GuidedStepId::Pathways
+            && single_cell
+            && sc::pathways::source(&s.analysis, &q.card).is_err()
+    {
+        return None;
+    }
+    let toggled = q.guide_choices == Some(id);
+    let wb = s.wb.clone();
+    let b = |label: &str, act: Box<dyn Fn()>| {
+        small_button(label, Kind::Plain, !busy, act).test_id("guided-change")
+    };
+    Some(match id {
+        GuidedStepId::Samples => b(
+            "Change...",
+            Box::new(move || {
+                let import = wb.clone();
+                drop(popup_menu(vec![
+                    MenuItem::new("Add Factor").on_select(|| {}),
+                    MenuItem::new("Import a Sample Sheet...")
+                        .on_select(move || import.quick_import_sheet()),
+                ]));
+            }),
+        ),
+        GuidedStepId::Quality if single_cell => {
+            let opened = s.sc.form.as_ref()?.cutoff_fields.is_some();
+            b(
+                if opened { "Hide Choices" } else { "Change..." },
+                Box::new(move || {
+                    if opened {
+                        wb.sc_close_cutoffs(false);
+                    } else {
+                        wb.sc_open_cutoffs();
+                    }
+                }),
+            )
+        }
+        GuidedStepId::Quality
+        | GuidedStepId::Pathways
+        | GuidedStepId::Clusters
+        | GuidedStepId::Names => b(
+            if toggled { "Hide Choices" } else { "Change..." },
+            Box::new(move || wb.guided_toggle_choices(id)),
+        ),
+        GuidedStepId::Changed if counts_table(q).is_some() => {
+            let show_comparison = !q.show_differential;
+            let show_cutoffs = q.open != Some(Item::Cutoffs);
+            b(
+                "Change...",
+                Box::new(move || {
+                    let (comparison, cutoffs) = (wb.clone(), wb.clone());
+                    drop(popup_menu(vec![
+                        MenuItem::new(if show_comparison {
+                            "Comparison and Method"
+                        } else {
+                            "Hide Comparison Choices"
+                        })
+                        .on_select(move || {
+                            comparison.update_quick(|q| q.show_differential = show_comparison)
+                        }),
+                        MenuItem::new(if show_cutoffs {
+                            "Cutoffs"
+                        } else {
+                            "Hide Cutoffs"
+                        })
+                        .on_select(move || cutoffs.quick_toggle(Item::Cutoffs)),
+                    ]));
+                }),
+            )
+        }
+        GuidedStepId::Compare
+            if sc::compare::design(q)
+                .is_some_and(|d| d.description().is_ok() && d.shares_only().is_none())
+                && s.sc.compare.as_ref().is_some_and(|f| f.editor.is_none()) =>
+        {
+            b("Change...", Box::new(move || wb.sc_open_compare_choices()))
+        }
+        _ => return None,
+    })
+}

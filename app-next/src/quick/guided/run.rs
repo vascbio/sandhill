@@ -1,0 +1,849 @@
+//! A guided analysis's steps on the workbench: saving the record, running
+//! a step's requests in the project's R session, and each bulk step
+//! (`app/src/quick/guided.rs`'s `impl Workbench`). Nothing here holds the
+//! session across an await, and no closure given to `update_quick` reaches
+//! the workbench again.
+
+use sandhill_proto::{
+    Call, GuidedAnalysis, GuidedCheck, GuidedLeftOut, GuidedOutcome, GuidedReportWritten,
+    GuidedStatus, GuidedStepId, Known, QuickCardTable, QuickComparison, QuickCutoffs, QuickPlot,
+    QuickRequest, QuickResult,
+};
+
+use super::links;
+use super::*;
+use crate::quick::pathways::{
+    enrich_request, enrich_runs, found_any, plot_request, result_plots, typed_choices,
+};
+use crate::quick::{add_differential_table, factors};
+use crate::workbench::Workbench;
+
+impl Workbench {
+    /// The project's guided analysis, untracked.
+    pub fn guided_analysis(&self) -> Option<GuidedAnalysis> {
+        self.with_quick_untracked(|q| q.analysis.clone()).flatten()
+    }
+
+    /// The count table on the card: the input in `data/`.
+    pub fn guided_counts(&self) -> Option<QuickCardTable> {
+        self.with_quick_untracked(|q| counts_table(q).cloned())
+            .flatten()
+    }
+
+    /// Samples the user left out, with their reasons in the record.
+    pub fn guided_left_out(&self) -> Vec<String> {
+        self.with_quick_untracked(left_out).unwrap_or_default()
+    }
+
+    pub fn guided_sample_checks(&self) -> Vec<GuidedCheck> {
+        self.with_quick_untracked(quick_sample_checks)
+            .unwrap_or_default()
+    }
+
+    pub fn guided_set_samples_kept(&self, samples: Vec<String>, kept: bool) -> Vec<String> {
+        let mut excluded = Vec::new();
+        self.guided_update(|analysis| excluded = set_samples_kept(analysis, samples, kept));
+        excluded
+    }
+
+    /// The reason typed for samples left out at the first step.
+    pub fn guided_set_reason(&self, samples: &[String], reason: &str) {
+        let reason = reason.trim().to_string();
+        if reason.is_empty() {
+            return;
+        }
+        let samples = samples.to_vec();
+        self.guided_update(move |analysis| {
+            if let Some(step) = step_mut(analysis, GuidedStepId::Samples) {
+                for left in &mut step.left_out {
+                    if samples.contains(&left.sample) {
+                        left.reason = reason.clone();
+                    }
+                }
+            }
+        });
+    }
+
+    /// Opens a step in the Guide.
+    pub fn guided_open(&self, id: GuidedStepId) {
+        self.update_quick(|q| {
+            q.step_open = Some(id);
+            q.guide_choices = None;
+            q.error = None;
+        });
+        if id == GuidedStepId::Samples {
+            self.sc_maybe_read();
+        }
+    }
+
+    /// Opens the step after `id`.
+    pub fn guided_open_next(&self, id: GuidedStepId) {
+        self.update_quick(|q| {
+            q.step_open = q.analysis.as_ref().and_then(|a| next_step(a, id));
+            q.guide_choices = None;
+        });
+    }
+
+    /// Shows or hides a step's additional choices.
+    pub fn guided_toggle_choices(&self, id: GuidedStepId) {
+        self.update_quick(|q| {
+            q.guide_choices = if q.guide_choices == Some(id) {
+                None
+            } else {
+                Some(id)
+            };
+        });
+    }
+
+    /// Changes the record, then saves it.
+    pub fn guided_update(&self, f: impl FnOnce(&mut GuidedAnalysis)) {
+        if !self
+            .with_quick_untracked(|q| q.analysis.is_some())
+            .unwrap_or(false)
+        {
+            return;
+        }
+        self.update_quick(|q| {
+            if let Some(analysis) = q.analysis.as_mut() {
+                f(analysis);
+            }
+        });
+        self.guided_save();
+    }
+
+    /// Writes the record through the daemon, in order with the others.
+    pub fn guided_save(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some(analysis) = self.guided_analysis() else {
+            return;
+        };
+        let saved =
+            daemon.call_in_order::<serde_json::Value>(Call::GuidedSave { project, analysis });
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = saved.await {
+                wb.update_quick(|q| {
+                    q.error = Some(format!("The analysis can't be saved: {err:#}"))
+                });
+            }
+        });
+    }
+
+    /// Runs `requests` one after another in the project's R session, then
+    /// `done` with what each returned. The first failure stops them and
+    /// shows in the Guide. Requests that read the original inputs check
+    /// first that they are where the links say.
+    pub fn guided_run(
+        &self,
+        step_id: Option<GuidedStepId>,
+        busy: &str,
+        requests: Vec<QuickRequest>,
+        done: impl FnOnce(&Workbench, Vec<QuickRequest>, Vec<QuickResult>) + 'static,
+    ) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        if self.guide.links.with_untracked(|l| l.locating.is_some()) {
+            return;
+        }
+        let Some((loaded, running, check_inputs)) = self.with_quick_untracked(|q| {
+            (
+                q.loaded_in.clone(),
+                q.busy.is_some(),
+                q.analysis
+                    .as_ref()
+                    .is_some_and(|a| requests.iter().any(|r| reads_input(a, r))),
+            )
+        }) else {
+            return;
+        };
+        let Some(session) = loaded else {
+            self.quick_fail("R isn't ready yet. Wait for the tables to load.");
+            return;
+        };
+        if running {
+            return;
+        }
+        let busy = busy.to_string();
+        self.update_quick(|q| {
+            q.busy = Some(busy);
+            q.error = None;
+            q.sentence = None;
+        });
+        let started = std::time::Instant::now();
+        let wb = self.clone();
+        self.task(async move {
+            let inputs = if check_inputs {
+                Some(links::check(&daemon, &project).await)
+            } else {
+                None
+            };
+            let blocked = inputs.as_ref().is_some_and(links::blocked);
+            let mut results = Vec::new();
+            let mut failed = None;
+            if !blocked {
+                for request in &requests {
+                    let run = daemon.call::<QuickResult>(Call::QuickRun {
+                        session: session.clone(),
+                        project: project.clone(),
+                        request: request.clone(),
+                        guided_step: step_id,
+                    });
+                    match run.await {
+                        Ok(result) => results.push(result),
+                        Err(err) => {
+                            failed = Some(format!("{err:#}"));
+                            break;
+                        }
+                    }
+                }
+            }
+            if wb.project_path().as_deref() != Some(&project)
+                || wb
+                    .with_quick_untracked(|q| q.loaded_in.as_deref() != Some(&session))
+                    .unwrap_or(true)
+            {
+                return;
+            }
+            wb.update_quick(|q| q.busy = None);
+            if let Some(inputs) = inputs {
+                wb.guide.links.update(|l| l.update(inputs));
+            }
+            if blocked {
+                return;
+            }
+            wb.update_quick(|q| q.made = true);
+            if let Some(id) = step_id {
+                wb.guide.figures.invalidate(id);
+            }
+            match failed {
+                Some(err) => wb.update_quick(|q| q.error = Some(err)),
+                None => {
+                    done(&wb, requests, results);
+                    if let Some(id) = step_id
+                        && wb
+                            .with_quick_untracked(|q| {
+                                q.error.is_none()
+                                    && q.analysis
+                                        .as_ref()
+                                        .and_then(|a| step(a, id))
+                                        .is_some_and(|s| finished(s.status))
+                            })
+                            .unwrap_or(false)
+                    {
+                        let seconds = started.elapsed().as_secs_f64().round().max(1.);
+                        wb.notice
+                            .set(Some(format!("{} finished in {seconds:.0} s", id.label())));
+                    }
+                }
+            }
+        });
+    }
+
+    /// Loads the count table again from `data/`, so a step never works on
+    /// what the Console changed, and restores the labels saved on the card.
+    fn guided_load_counts(&self) -> Option<(Vec<QuickRequest>, QuickCardTable)> {
+        self.with_quick_untracked(|q| {
+            let table = counts_table(q)?.clone();
+            let analysis = q.analysis.as_ref()?;
+            let organism = q.card.organism.as_ref().and_then(Known::usable);
+            let requests = counts_requests(&table, analysis, organism.map(String::as_str));
+            Some((requests, table))
+        })
+        .flatten()
+    }
+
+    /// Replays one quality plot without changing the recorded result.
+    pub fn guided_draw_quality_plot(&self, plot: QuickPlot) {
+        let Some(request) =
+            self.guided_analysis()
+                .and_then(|a| step(&a, GuidedStepId::Quality).cloned())
+                .and_then(|quality| {
+                    quality.requests.into_iter().find(
+                        |r| matches!(r, QuickRequest::Plot { plot: kind, .. } if *kind == plot),
+                    )
+                })
+        else {
+            return;
+        };
+        let Some((mut requests, _)) = self.guided_load_counts() else {
+            return self.quick_fail("The count table hasn't loaded yet.");
+        };
+        requests.push(request);
+        self.guided_run(None, "Drawing the plot...", requests, |_, _, _| {});
+    }
+
+    /// Gene symbols added to or taken from the count table: the steps that
+    /// name genes (changed genes onward) are out of date.
+    pub fn guided_labels_changed(&self, table: &str) {
+        if self.guided_counts().is_some_and(|t| t.name == table) {
+            self.guided_update(|analysis| outdate_after(analysis, GuidedStepId::Quality));
+        }
+    }
+
+    /// Step 1's Continue: the groups as they are now, checked.
+    pub fn guided_continue_samples(&self) {
+        let checks = self.guided_sample_checks();
+        if checks.is_empty() || checks.iter().any(|c| c.outcome == GuidedOutcome::Fail) {
+            return;
+        }
+        let Some(groups) =
+            self.with_quick_untracked(|q| groups_text(factors(&q.card), &left_out(q)))
+        else {
+            return;
+        };
+        let warning = checks.iter().any(|c| c.outcome == GuidedOutcome::Warning);
+        self.guided_update(|analysis| {
+            let changed = step(analysis, GuidedStepId::Samples)
+                .is_some_and(|s| s.methods.as_deref() != Some(groups.as_str()));
+            if let Some(samples) = step_mut(analysis, GuidedStepId::Samples) {
+                samples.status = if warning {
+                    GuidedStatus::Warning
+                } else {
+                    GuidedStatus::Done
+                };
+                samples.sentence = checks
+                    .iter()
+                    .find(|c| c.outcome == GuidedOutcome::Pass)
+                    .map(|c| c.text.clone());
+                samples.checks = checks;
+                samples.methods = Some(groups);
+            }
+            if changed {
+                outdate_after(analysis, GuidedStepId::Samples);
+            }
+        });
+        self.guided_open_next(GuidedStepId::Samples);
+    }
+
+    /// Step 2: library sizes, count distribution, PCA, sample correlation,
+    /// and their checks.
+    pub fn guided_run_quality(&self) {
+        let Some((mut requests, table)) = self.guided_load_counts() else {
+            return self.quick_fail("The count table hasn't loaded yet.");
+        };
+        let Some(quality) = self.with_quick_untracked(|q| quality_requests(q, &table)) else {
+            return;
+        };
+        requests.extend(quality);
+        self.guided_run(
+            Some(GuidedStepId::Quality),
+            "Checking the samples…",
+            requests,
+            |wb, requests, mut results| {
+                let quality = results.pop().unwrap_or_default();
+                let checks: Vec<GuidedCheck> =
+                    serde_json::from_value(quality.facts["checks"].clone()).unwrap_or_default();
+                let warning = checks.iter().any(|c| c.outcome != GuidedOutcome::Pass);
+                let figures = results
+                    .into_iter()
+                    .flat_map(|result| result.figures)
+                    .collect();
+                wb.guided_update(|analysis| {
+                    if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
+                        step.status = if warning {
+                            GuidedStatus::Warning
+                        } else {
+                            GuidedStatus::Done
+                        };
+                        step.requests = requests;
+                        step.set_figures(figures);
+                        step.checks = checks;
+                        step.sentence = quality.sentence;
+                        step.methods = quality.facts["methods"].as_str().map(str::to_string);
+                        step.facts = quality.facts;
+                    }
+                    outdate_after(analysis, GuidedStepId::Quality);
+                });
+            },
+        );
+    }
+
+    /// Leaves a sample out of the steps after the quality check, with the
+    /// user's reason, which the report gives.
+    pub fn guided_leave_out(&self, sample: String, reason: String) {
+        let reason = reason.trim().to_string();
+        if reason.is_empty() {
+            return self.quick_fail("Say why it is left out: the report gives the reason.");
+        }
+        if self
+            .with_quick_untracked(|q| samples_left_out(q).iter().any(|l| l.sample == sample))
+            .unwrap_or(false)
+        {
+            return;
+        }
+        self.update_quick(|q| q.leaving_out = None);
+        self.guided_update(|analysis| {
+            if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
+                step.left_out.retain(|l| l.sample != sample);
+                step.left_out.push(GuidedLeftOut { sample, reason });
+            }
+            outdate_after(analysis, GuidedStepId::Quality);
+        });
+    }
+
+    pub fn guided_put_back(&self, sample: String) {
+        self.guided_update(|analysis| {
+            if let Some(step) = step_mut(analysis, GuidedStepId::Quality) {
+                step.left_out.retain(|l| l.sample != sample);
+            }
+            outdate_after(analysis, GuidedStepId::Quality);
+        });
+    }
+
+    /// What Find Changed Genes runs: the card's design (DESeq2 at first),
+    /// without the samples left out; `None` until the choices are complete.
+    pub fn guided_changed_request(
+        &self,
+        table: &QuickCardTable,
+        taken: &mut Vec<String>,
+    ) -> Option<QuickRequest> {
+        let formula = self.quick_input(|i| i.formula);
+        let reduced = self.quick_input(|i| i.reduced);
+        self.with_quick_untracked(|q| {
+            changed_request(q, table, &formula, &reduced, &left_out(q), taken)
+        })
+        .flatten()
+    }
+
+    /// Step 3: Find Changed Genes, then draw the plots for each comparison.
+    pub fn guided_run_changed(&self) {
+        let Some((mut requests, table)) = self.guided_load_counts() else {
+            return self.quick_fail("The count table hasn't loaded yet.");
+        };
+        let mut taken: Vec<String> = self
+            .with_quick_untracked(|q| {
+                q.card
+                    .tables
+                    .iter()
+                    .map(|t| t.name.clone())
+                    .chain(q.outputs.iter().map(|(n, _)| n.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(request) = self.guided_changed_request(&table, &mut taken) else {
+            return self.quick_fail("Choose which groups to compare under Change… first.");
+        };
+        requests.push(request);
+        let gene_ids = usable(&table.gene_ids);
+        self.guided_run(
+            Some(GuidedStepId::Changed),
+            "Finding changed genes…",
+            requests,
+            move |wb, requests, mut results| {
+                let result = results.pop().unwrap_or_default();
+                let outputs: Vec<String> = result
+                    .differential
+                    .iter()
+                    .map(|d| d.table.file.clone())
+                    .collect();
+                // The results tables, one per comparison; not the normalized one.
+                let compared: Vec<(String, String)> = result
+                    .differential
+                    .iter()
+                    .filter_map(|d| {
+                        let c = d.info.comparison.as_ref()?.usable()?;
+                        Some((d.table.name.clone(), comparison_label(c)))
+                    })
+                    .collect();
+                let differential = result.differential.clone();
+                wb.update_quick(|q| {
+                    for output in differential {
+                        add_differential_table(q, output, gene_ids);
+                    }
+                });
+                wb.quick_save_card();
+                let methods = result.facts["methods"].as_str().map(str::to_string);
+                let checks = wb.guided_sample_checks();
+                wb.guided_update(|analysis| {
+                    if let Some(step) = step_mut(analysis, GuidedStepId::Changed) {
+                        step.status = GuidedStatus::Done;
+                        step.requests = requests;
+                        step.outputs = outputs;
+                        step.set_figures(Vec::new());
+                        step.sentence = result.sentence;
+                        step.methods = methods;
+                        step.facts = result.facts;
+                        step.checks = checks;
+                    }
+                    outdate_after(analysis, GuidedStepId::Changed);
+                });
+                let plots = wb.guided_changed_plots(compared);
+                wb.guided_plots_into(GuidedStepId::Changed, plots, false);
+            },
+        );
+    }
+
+    /// Plot requests for each results table that was made.
+    fn guided_changed_plots(&self, tables: Vec<(String, String)>) -> Vec<(QuickRequest, String)> {
+        self.with_quick_untracked(|q| {
+            let mut plots = Vec::new();
+            for (table, label) in tables {
+                let Some(card_table) = q.card.tables.iter().find(|t| t.name == table) else {
+                    continue;
+                };
+                let settings = settings(&q.card, card_table, "");
+                for plot in [QuickPlot::Volcano, QuickPlot::Ma, QuickPlot::ResultsHeatmap] {
+                    if plot == QuickPlot::Ma && settings.mean.is_none() {
+                        continue;
+                    }
+                    plots.push((
+                        QuickRequest::Plot {
+                            plot,
+                            settings: Box::new(settings.clone()),
+                            table: table.clone(),
+                            output: None,
+                        },
+                        label.clone(),
+                    ));
+                }
+            }
+            plots
+        })
+        .unwrap_or_default()
+    }
+
+    /// Draws each `(plot request, what it shows)` and records them as the
+    /// step's `plot` requests, so the report draws them too; with
+    /// `step_sentence`, what they say becomes the step's sentence. One run
+    /// for them all: a second can't start while the first draws.
+    pub fn guided_plots_into(
+        &self,
+        id: GuidedStepId,
+        plots: Vec<(QuickRequest, String)>,
+        step_sentence: bool,
+    ) {
+        let (requests, labels): (Vec<QuickRequest>, Vec<String>) = plots.into_iter().unzip();
+        if requests.is_empty() {
+            return;
+        }
+        self.guided_run(
+            Some(id),
+            "Drawing the plots…",
+            requests,
+            move |wb, requests, results| {
+                let mut said = Vec::new();
+                let mut facts = Vec::new();
+                let mut figures = Vec::new();
+                for ((request, label), result) in requests.iter().zip(labels).zip(results) {
+                    figures.extend(result.figures);
+                    let QuickRequest::Plot { plot, table, .. } = request else {
+                        continue;
+                    };
+                    if id != GuidedStepId::Changed || *plot == QuickPlot::Volcano {
+                        if let Some(sentence) = result.sentence {
+                            said.push(format!("{label}: {sentence}"));
+                        }
+                        if id == GuidedStepId::Changed {
+                            facts.push(serde_json::json!({"table": table, "counts": result.facts}));
+                        }
+                    }
+                }
+                let said = (!said.is_empty()).then(|| said.join(" "));
+                let shown = said.clone();
+                wb.update_quick(|q| q.sentence = shown);
+                wb.guided_update(|analysis| {
+                    if let Some(step) = step_mut(analysis, id) {
+                        put_plots(step, requests);
+                        step.set_figures(figures);
+                        if id == GuidedStepId::Changed {
+                            step.facts["comparisons"] = serde_json::Value::Array(facts);
+                        }
+                        if step_sentence && said.is_some() {
+                            step.sentence = said;
+                        }
+                    }
+                });
+            },
+        );
+    }
+
+    /// New cutoffs from the Changed genes step: kept on the card for the
+    /// next run. Once the step ran, DESeq2 isn't run again: its recorded
+    /// requests take the cutoffs, the plots are drawn again and say the
+    /// step's sentence, and the steps that used them are out of date.
+    pub fn guided_change_cutoffs(&self, cutoffs: QuickCutoffs) {
+        let Some(same) = self.with_quick_untracked(|q| q.card.cutoffs == cutoffs) else {
+            return;
+        };
+        self.update_quick(|q| q.open = None);
+        if same {
+            return;
+        }
+        let mut requests = Vec::new();
+        self.update_quick(|q| {
+            q.card.cutoffs = cutoffs;
+            if let Some(analysis) = q.analysis.as_mut() {
+                requests = recut(analysis, cutoffs);
+            }
+        });
+        self.quick_save_card();
+        self.guided_save();
+        let plots = requests
+            .into_iter()
+            .map(|request| {
+                let label = match &request {
+                    QuickRequest::Plot {
+                        table, settings, ..
+                    } => settings
+                        .comparison
+                        .as_ref()
+                        .map_or_else(|| table.clone(), comparison_label),
+                    _ => String::new(),
+                };
+                (request, label)
+            })
+            .collect();
+        self.guided_plots_into(GuidedStepId::Changed, plots, true);
+    }
+
+    /// The results tables step 3 wrote, one per comparison in its order, as
+    /// loaded on the card, with what each compares.
+    pub fn guided_results(&self) -> Vec<(QuickCardTable, QuickComparison)> {
+        self.with_quick_untracked(results_of).unwrap_or_default()
+    }
+
+    /// The names a new pathway result can't take: the session's tables and
+    /// the results made before (Explore's `quick_enrich_taken`).
+    fn guided_enrich_taken(&self) -> Vec<String> {
+        self.with_quick_untracked(|q| {
+            let recorded = q
+                .analysis
+                .iter()
+                .flat_map(|a| a.steps.iter().flat_map(|s| enrich_runs(&s.requests)));
+            let objects = enrich_runs(&q.enriched)
+                .chain(recorded)
+                .map(|(_, settings)| settings.object.clone());
+            q.card
+                .tables
+                .iter()
+                .map(|t| t.name.clone())
+                .chain(q.outputs.iter().map(|(name, _)| name.clone()))
+                .chain(objects)
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// The pathways request for a results `table` with the choices as typed
+    /// (Explore's `quick_enrich_request`).
+    pub fn guided_enrich_request(
+        &self,
+        table: &QuickCardTable,
+        taken: &[String],
+    ) -> Result<QuickRequest, &'static str> {
+        let (term_padj, min_size, max_size) = (
+            self.quick_input(|i| i.term_padj),
+            self.quick_input(|i| i.min_size),
+            self.quick_input(|i| i.max_size),
+        );
+        self.with_quick_untracked(|q| {
+            let choices = typed_choices(&q.card.enrichment, &term_padj, &min_size, &max_size)?;
+            let loaded = q.tables.iter().find(|t| t.name == table.name);
+            enrich_request(&q.card, table, loaded, &choices, taken)
+        })
+        .unwrap_or(Err("R isn't ready yet."))
+    }
+
+    /// Step 4: Find Enriched Pathways for each comparison's results, with
+    /// the choices on the card, then draw each result's plots.
+    pub fn guided_run_pathways(&self) {
+        let results = self.guided_results();
+        if results.is_empty() {
+            return self.quick_fail("Find changed genes first.");
+        }
+        let mut taken = self.guided_enrich_taken();
+        let mut requests = Vec::new();
+        for (table, _) in &results {
+            let enrich = match self.guided_enrich_request(table, &taken) {
+                Ok(request) => request,
+                Err(message) => return self.quick_fail(message),
+            };
+            if let QuickRequest::Enrich { settings, .. } = &enrich {
+                taken.push(settings.object.clone());
+                taken.extend(settings.tables.iter().cloned());
+            }
+            // Each comparison's table loads again from results/ first.
+            requests.push(QuickRequest::Load {
+                file: table.file.clone(),
+                sheet: None,
+                name: table.name.clone(),
+            });
+            requests.push(enrich);
+        }
+        let comparisons: Vec<QuickComparison> = results.into_iter().map(|(_, c)| c).collect();
+        self.guided_run(
+            Some(GuidedStepId::Pathways),
+            "Finding enriched pathways…",
+            requests,
+            move |wb, requests, results| {
+                let mut said = Vec::new();
+                let mut outputs = Vec::new();
+                let mut facts = Vec::new();
+                let mut plots = Vec::new();
+                let mut methods = None;
+                let mut tables = Vec::new();
+                let mut gmt = None;
+                let enriched = requests
+                    .iter()
+                    .zip(results)
+                    .filter_map(|(request, result)| match request {
+                        QuickRequest::Enrich { settings, .. } => Some((settings, result)),
+                        _ => None,
+                    });
+                for ((settings, result), c) in enriched.zip(&comparisons) {
+                    let label = comparison_label(c);
+                    if let Some(sentence) = &result.sentence {
+                        said.push(format!("{label}: {sentence}"));
+                    }
+                    outputs.extend(result.tables.iter().map(|t| t.file.clone()));
+                    outputs.push(format!("{}/{}.rds", settings.directory, settings.object));
+                    if methods.is_none() {
+                        methods = result.facts["methods"].as_str().map(str::to_string);
+                    }
+                    // After a run, the GMT file is the folder's copy, which
+                    // later runs and the record use.
+                    if let Some(kept) = result.facts["gmt"].as_str() {
+                        gmt = Some(kept.to_string());
+                    }
+                    if found_any(&result) {
+                        plots.extend(
+                            result_plots(settings.choices.method)
+                                .iter()
+                                .map(|&plot| (plot_request(plot, settings), label.clone())),
+                        );
+                    }
+                    facts.push(
+                        serde_json::json!({"table": settings.object, "counts": result.facts}),
+                    );
+                    tables.extend(result.tables);
+                }
+                if let Some(gmt) = gmt {
+                    wb.update_quick(|q| q.card.enrichment.gmt = Some(gmt));
+                }
+                wb.quick_add_tables(tables);
+                wb.guided_update(|analysis| {
+                    if let Some(step) = step_mut(analysis, GuidedStepId::Pathways) {
+                        step.status = GuidedStatus::Done;
+                        step.requests = requests;
+                        step.outputs = outputs;
+                        step.set_figures(Vec::new());
+                        step.sentence = (!said.is_empty()).then(|| said.join(" "));
+                        step.methods = methods;
+                        step.facts = serde_json::json!({"comparisons": facts});
+                    }
+                    outdate_after(analysis, GuidedStepId::Pathways);
+                });
+                wb.guided_plots_into(GuidedStepId::Pathways, plots, false);
+            },
+        );
+    }
+
+    /// Step 5: writes `report.qmd`, and with `render` its HTML.
+    pub fn guided_report(&self, render: bool) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let Some((busy, has_analysis)) =
+            self.with_quick_untracked(|q| (q.busy.is_some(), q.analysis.is_some()))
+        else {
+            return;
+        };
+        if busy || self.guide.links.with_untracked(|l| l.locating.is_some()) {
+            return;
+        }
+        self.update_quick(|q| {
+            q.busy = Some(
+                if render {
+                    "Making the report with Quarto…"
+                } else {
+                    "Writing the report…"
+                }
+                .into(),
+            );
+            q.error = None;
+        });
+        let check_inputs = render && has_analysis;
+        let wb = self.clone();
+        self.task(async move {
+            // Writing the source does not read the inputs; making HTML runs
+            // the report's recorded steps again.
+            let inputs = if check_inputs {
+                Some(links::check(&daemon, &project).await)
+            } else {
+                None
+            };
+            let written = if inputs.as_ref().is_some_and(links::blocked) {
+                None
+            } else {
+                Some(
+                    daemon
+                        .call::<GuidedReportWritten>(Call::GuidedReport {
+                            project: project.clone(),
+                            render,
+                        })
+                        .await,
+                )
+            };
+            let read = match &written {
+                Some(Ok(_)) => Some(
+                    daemon
+                        .call::<GuidedAnalysis>(Call::GuidedRead {
+                            project: project.clone(),
+                        })
+                        .await,
+                ),
+                _ => None,
+            };
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            if let Some(inputs) = inputs {
+                wb.guide.links.update(|l| l.update(inputs));
+            }
+            let read = match read {
+                Some(Ok(mut analysis)) => {
+                    analysis.add_missing_steps();
+                    crate::quick::single_cell::pathways::outdate_legacy(&mut analysis);
+                    Some(analysis)
+                }
+                _ => None,
+            };
+            wb.update_quick(|q| {
+                q.busy = None;
+                match written {
+                    Some(Ok(written)) => q.report = Some(written),
+                    Some(Err(err)) => q.error = Some(format!("{err:#}")),
+                    None => {}
+                }
+                if let Some(analysis) = read {
+                    q.analysis = Some(analysis);
+                }
+            });
+        });
+    }
+}
+
+/// The results tables Find Changed Genes wrote, one per comparison in its
+/// order, as loaded on the card, with what each compares.
+pub fn results_of(q: &Quick) -> Vec<(QuickCardTable, QuickComparison)> {
+    let Some(changed) = q
+        .analysis
+        .as_ref()
+        .and_then(|a| step(a, GuidedStepId::Changed))
+        .filter(|s| finished(s.status))
+    else {
+        return Vec::new();
+    };
+    changed
+        .outputs
+        .iter()
+        .filter_map(|file| {
+            let table = q.card.tables.iter().find(|t| &t.file == file)?;
+            let c = table.differential.as_ref()?.comparison.as_ref()?.usable()?;
+            Some((table.clone(), c.clone()))
+        })
+        .collect()
+}

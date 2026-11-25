@@ -192,8 +192,10 @@ pub fn symbols_line(wb: &Workbench, q: &Quick, table: &QuickCardTable, indent: b
     if !ids_to_name(table) {
         return view();
     }
-    // Guided analyses (T2) also wait while an input is being located.
-    let busy = q.busy.is_some() || q.loaded_in.is_none();
+    // Guided analyses also wait while an input is being located.
+    let busy = q.busy.is_some()
+        || q.loaded_in.is_none()
+        || wb.guide.links.with_untracked(|l| l.locating.is_some());
     let name = table.name.clone();
     let row = || {
         if indent {

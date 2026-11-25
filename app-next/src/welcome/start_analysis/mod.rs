@@ -72,17 +72,21 @@ thread_local! {
 /// The page's state, made the first time it is asked for.
 pub fn setup() -> Setup {
     SETUP.with(|s| {
-        *s.get_or_init(|| Setup {
-            stage: signal(Stage::default()),
-            kind: signal(GuidedKind::BulkRnaseq),
-            counts: signal(None),
-            samples: signal(Vec::new()),
-            removing_sample: signal(None),
-            sheet: signal(None),
-            parent: signal(None),
-            name: signal(String::new()),
-            creating: signal(false),
-            problem: signal(None),
+        // Its own root: the page that first asks is drawn again (and its
+        // owner dropped) whenever it changes, and the state outlives it.
+        *s.get_or_init(|| {
+            Owner::detached().run(|| Setup {
+                stage: signal(Stage::default()),
+                kind: signal(GuidedKind::BulkRnaseq),
+                counts: signal(None),
+                samples: signal(Vec::new()),
+                removing_sample: signal(None),
+                sheet: signal(None),
+                parent: signal(None),
+                name: signal(String::new()),
+                creating: signal(false),
+                problem: signal(None),
+            })
         })
     })
 }

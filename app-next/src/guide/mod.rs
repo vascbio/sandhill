@@ -1,0 +1,403 @@
+//! The Guide: the first editor tab of a guided analysis or an explored
+//! table, using the editor's space (`docs/design/guide-in-editor-plan.md`,
+//! `guide-editor-plan.md`), ported from the Guide parts of
+//! `app/src/view/quick.rs`, `app/src/view/top_bar.rs` and
+//! `app/src/shell/guided_layout.rs`.
+//!
+//! - The tab leads the project capsule's documents, with no ×: View's
+//!   Close Guide hides it, Show Guide brings it back.
+//! - While picked (or when nothing else is open in the editor) the Guide
+//!   takes the document's place: one header, then the guided analysis's
+//!   steps (`quick::guided::view`) or the explored table's card
+//!   (`quick::view`, Explore a Table's port).
+//! - `layout`: the guided layout and each project's remembered panes.
+//! - `figures`: saved step figures as thumbnails.
+
+pub mod figures;
+pub mod layout;
+
+use nsh_core::prelude::*;
+
+use crate::icons::icon;
+use crate::layout::Panel;
+use crate::look::{self, palette};
+use crate::quick::GuideRecord;
+use crate::workbench::Workbench;
+
+/// One window's Guide. Copy: every field is a signal handle.
+#[derive(Clone, Copy)]
+pub struct Guide {
+    /// The Guide tab is picked.
+    pub selected: Signal<bool>,
+    /// View → Close Guide hid the tab (remembered with the panes).
+    pub hidden_by_user: Signal<bool>,
+    /// The window is in the guided layout.
+    pub guided: Signal<bool>,
+    /// The panes as last saved for this project, once opened.
+    pub panes_saved: Signal<Option<layout::Panes>>,
+    /// A guided project opened for the first time keeps the AI pane hidden
+    /// until its helper is ready, unless the pane is shown or hidden by
+    /// hand first.
+    pub agents_follow_ready: Signal<bool>,
+    pub figures: figures::Figures,
+    /// Where a guided analysis's linked inputs are, and Locate.
+    pub links: Signal<crate::quick::guided::links::Links>,
+    /// Locate's folder chooser on a server.
+    pub chooser: Signal<Option<crate::welcome::folder_dialog::FolderDialog>>,
+    /// The single-cell steps' forms.
+    pub sc: Signal<crate::quick::single_cell::ScGuide>,
+}
+
+impl Default for Guide {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Guide {
+    pub fn new() -> Self {
+        Guide {
+            selected: signal(false),
+            hidden_by_user: signal(false),
+            guided: signal(false),
+            panes_saved: signal(None),
+            agents_follow_ready: signal(false),
+            figures: figures::Figures::new(),
+            links: signal(Default::default()),
+            chooser: signal(None),
+            sc: signal(Default::default()),
+        }
+    }
+}
+
+impl Workbench {
+    /// The Guide tab shows: a guided project whose Guide isn't closed
+    /// (tracked).
+    pub fn guide_tab_visible(&self) -> bool {
+        self.quick.with(Option::is_some) && !self.guide.hidden_by_user.get()
+    }
+
+    pub fn guide_tab_visible_untracked(&self) -> bool {
+        untracked(|| self.guide_tab_visible())
+    }
+
+    /// The Guide fills the editor if picked, or if nothing else is open
+    /// there (tracked).
+    pub fn guide_active(&self) -> bool {
+        self.guide_tab_visible()
+            && (self.guide.selected.get()
+                || (self.open_file.with(Option::is_none)
+                    && !self.git.diff_shown.get()
+                    && self.history.file.with(Option::is_none)
+                    && !self.side.data.shown()))
+    }
+
+    /// Picks the Guide tab, showing the editor if it was hidden or
+    /// collapsed.
+    pub fn select_guide(&self) {
+        let l = self.layout;
+        batch(|| {
+            l.show_middle.set(true);
+            l.reveal(Panel::Editor);
+            self.guide.selected.set(true);
+            self.git.diff_shown.set(false);
+            self.side.data.document();
+        });
+    }
+
+    /// Close Guide and Show Guide in the ☰ menu: the tab goes or comes
+    /// back; nothing in the folder changes.
+    pub fn toggle_guide_from_menu(&self) {
+        if !self.has_quick() {
+            return;
+        }
+        let g = self.guide;
+        if g.hidden_by_user.get_untracked() {
+            g.hidden_by_user.set(false);
+            self.select_guide();
+        } else {
+            batch(|| {
+                g.hidden_by_user.set(true);
+                g.selected.set(false);
+            });
+        }
+    }
+
+    /// Wires the Guide to the window, once, when the window is made: the
+    /// panes are remembered, the Guide stops being picked when another
+    /// body is shown, and the AI pane follows its helper on a first
+    /// guided opening.
+    pub fn watch_guide(&self) {
+        self.remember_panes();
+        let g = self.guide;
+        let (open, diff, history) = (self.open_file, self.git.diff_shown, self.history.file);
+        let data_wb = self.clone();
+        // Another body taking the editor unpicks the Guide.
+        effect(move || {
+            let other = open.with(Option::is_some)
+                || diff.get()
+                || history.with(Option::is_some)
+                || data_wb.side.data.shown();
+            if other {
+                g.selected.set(false);
+            }
+        });
+        let wb = self.clone();
+        effect(move || {
+            let ready = wb.with_quick(|q| q.ai_ready);
+            if let Some(ready) = ready
+                && g.agents_follow_ready.get_untracked()
+            {
+                wb.layout.show_agents.set(ready);
+            }
+        });
+    }
+}
+
+/// The Guide's tab, leading the project capsule's documents: the skill
+/// icon and "Guide" for the project in front, the icon alone for the
+/// others. It has no ×.
+pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        if !wb.guide_tab_visible() {
+            return None;
+        }
+        let p = palette();
+        let on = picked && wb.guide_active();
+        let lead = icon("skill", look::ICON, if on { p.text } else { p.muted }).into_element();
+        let t = if picked {
+            look::tab_with_icon("Guide", on, Some(lead))
+        } else {
+            view().flex_row().items_center().px(px(5.0)).child(lead)
+        };
+        let select = wb.clone();
+        Some(
+            view()
+                .flex_row()
+                .items_center()
+                .child(look::capsule_divider())
+                .child(
+                    t.test_id("guide-tab")
+                        .cursor_pointer()
+                        .tooltip(look::tip("Guide"))
+                        .on_press(move || select.select_guide()),
+                ),
+        )
+    })
+    .into_element()
+}
+
+/// The ☰ menu's Guide rows, for a project with a Guide: the guided layout
+/// (checked while on) and Close Guide or Show Guide.
+pub fn menu_rows(
+    wb: &Workbench,
+    open: Signal<bool>,
+    row: impl Fn(&str, Option<&str>, &str, &str) -> View + Copy + 'static,
+) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        if !wb.quick.with(Option::is_some) {
+            return None;
+        }
+        let guided = wb.guide.guided.get();
+        let (layout_wb, guide_wb) = (wb.clone(), wb.clone());
+        Some(
+            view()
+                .child(
+                    row(
+                        "mm-guided-layout",
+                        guided.then_some("check"),
+                        "Guided layout",
+                        "",
+                    )
+                    .on_press(move || {
+                        open.set(false);
+                        layout_wb.use_guided_layout(!guided);
+                    }),
+                )
+                .child(
+                    row(
+                        "mm-guide",
+                        None,
+                        if wb.guide_tab_visible() {
+                            "Close Guide"
+                        } else {
+                            "Show Guide"
+                        },
+                        "",
+                    )
+                    .on_press(move || {
+                        open.set(false);
+                        guide_wb.toggle_guide_from_menu();
+                    }),
+                ),
+        )
+    })
+    .into_element()
+}
+
+/// The Guide in the editor's place while it is active: one header, then
+/// independently scrolling columns.
+pub fn view_in_editor(wb: &Workbench) -> View {
+    let active_wb = wb.clone();
+    let active = computed(move || active_wb.guide_active());
+    let l = wb.layout;
+    let header_wb = wb.clone();
+    let body_wb = wb.clone();
+    look::pane()
+        .flex_1()
+        .min_h(px(look::strip()))
+        .test_id("guide")
+        .style_when(
+            move || !active.get() || !l.visible(Panel::Editor),
+            |s| s.hidden(),
+        )
+        .child(dynamic(move || active.get().then(|| header(&header_wb))))
+        .child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .child(dynamic(move || active.get().then(|| body(&body_wb)))),
+        )
+}
+
+/// What the Guide says: a guided analysis's steps, "Reading the
+/// analysis…" until its record is read, or the explored table's card.
+fn body(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    enum Shows {
+        Analysis,
+        Reading(Option<String>),
+        Explored,
+    }
+    let shows = wb.with_quick(|q| match (&q.analysis, q.record) {
+        (Some(_), _) => Shows::Analysis,
+        (None, GuideRecord::Analysis) => {
+            Shows::Reading(q.card_read.then(|| q.error.clone()).flatten())
+        }
+        (None, GuideRecord::Table) => Shows::Explored,
+    });
+    match shows {
+        Some(Shows::Analysis) => crate::quick::guided::view::guided(wb),
+        Some(Shows::Reading(error)) => {
+            let failed = error.is_some();
+            view()
+                .px(px(look::PANE_PAD_X))
+                .py(px(look::PANE_PAD_Y))
+                .child(
+                    text(error.unwrap_or_else(|| "Reading the analysis…".into()))
+                        .text_size(px(look::small()))
+                        .text_color(if failed { p.err } else { p.muted }),
+                )
+                .into_element()
+        }
+        Some(Shows::Explored) => explored(wb),
+        None => view().into_element(),
+    }
+}
+
+/// The explored table's Guide: Explore a Table's port draws it.
+fn explored(_wb: &Workbench) -> AnyElement {
+    view()
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .child(
+            text("Explore a Table comes to Sandhill Next with its own port.")
+                .text_size(px(look::small()))
+                .text_color(palette().muted),
+        )
+        .into_element()
+}
+
+/// The Guide's header: what the analysis is, then its input files as
+/// chips, then the editor pane's buttons.
+fn header(wb: &Workbench) -> View {
+    let p = palette();
+    let (facts, files) = wb
+        .with_quick(|q| {
+            if let Some(analysis) = &q.analysis {
+                (
+                    crate::quick::guided::view::header_facts(q, analysis),
+                    analysis
+                        .inputs
+                        .iter()
+                        .map(|input| {
+                            let name = crate::welcome::base_name(&input.file).to_string();
+                            match &input.sample {
+                                Some(sample) => format!("{sample} · {name}"),
+                                None => name,
+                            }
+                        })
+                        .collect::<Vec<_>>(),
+                )
+            } else if q.record == GuideRecord::Analysis {
+                ("Guide".to_string(), Vec::new())
+            } else {
+                explored_header(q)
+            }
+        })
+        .unwrap_or_default();
+    let mut chips = view().flex_row().items_center().gap(px(look::GAP_4));
+    for file in files {
+        chips = chips.child(
+            view()
+                .flex_row()
+                .items_center()
+                .flex_none()
+                .gap(px(look::GAP_4))
+                .h(px(look::tab_h()))
+                .px(px(look::GAP_6))
+                .rounded(px(look::CONTROL_RADIUS))
+                .bg(p.ink(look::ROW_HOVER))
+                .child(icon("table", look::ICON_SMALL, p.muted))
+                .child(text(file).text_size(px(look::small())).number_of_lines(1)),
+        );
+    }
+    crate::window::strip_row(true)
+        .pl(px(look::PANE_PAD_X))
+        .test_id("guide-header")
+        .child(
+            text(facts)
+                .text_size(px(look::small()))
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_shrink(0.0)
+                .max_w(percentage(0.6)),
+        )
+        .child(view().flex_1())
+        .child(
+            scroll()
+                .horizontal()
+                .min_w(px(0.0))
+                .flex_shrink(1.0)
+                .child(chips),
+        )
+        .child(crate::window::panel_buttons(wb, Panel::Editor))
+}
+
+/// An explored table's header: "Explore a table · 2 files" and the files
+/// the tables came from, results left out.
+fn explored_header(q: &crate::quick::Quick) -> (String, Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let files: Vec<String> = q
+        .card
+        .tables
+        .iter()
+        .map(|table| table.file.as_str())
+        .filter(|file| !file.starts_with("results/") && seen.insert(*file))
+        .map(|file| crate::welcome::base_name(file).to_string())
+        .collect();
+    let n = files.len();
+    (
+        if n == 0 {
+            "Explore a table".into()
+        } else {
+            format!(
+                "Explore a table · {n} {}",
+                if n == 1 { "file" } else { "files" }
+            )
+        },
+        files,
+    )
+}

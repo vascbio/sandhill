@@ -11,6 +11,7 @@ pub mod daemon;
 pub mod documents;
 pub mod editor;
 pub mod glass;
+pub mod guide;
 pub mod icons;
 pub mod layout;
 #[allow(

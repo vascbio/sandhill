@@ -284,6 +284,25 @@ pub fn forget_quick_session(path: &str) {
     write("quickSessions", json!(sessions));
 }
 
+/// Each project's panes on this Mac (Juanjose, 2026-11-21;
+/// `docs/design/guided-analysis-plan.md`): host → folder → panes, as
+/// `guide::layout::Panes` writes them.
+pub fn project_panes(host: &str, path: &str) -> Value {
+    read()["projectPanes"][host][path].clone()
+}
+
+pub fn save_project_panes(host: &str, path: &str, panes: Value) {
+    let mut all = read()["projectPanes"].clone();
+    if !all.is_object() {
+        all = json!({});
+    }
+    if !all[host].is_object() {
+        all[host] = json!({});
+    }
+    all[host][path] = panes;
+    write("projectPanes", all);
+}
+
 /// Whether a project's settings were asked about on opening (once each).
 pub fn settings_asked(project: &str) -> bool {
     read()["settingsAsked"]

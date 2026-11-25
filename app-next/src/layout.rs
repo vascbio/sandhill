@@ -44,7 +44,8 @@ impl Panel {
 
 /// How a column's two panes share its height: split, or one filling it
 /// while the other shows only its strip. The split's share is kept.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Vertical {
     #[default]
     Split,
@@ -87,10 +88,14 @@ pub enum Split {
     Console,
 }
 
-/// The tabs of the left column's upper pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The tabs of the left column's upper pane. They are saved with each
+/// project's panes (`guide::layout`) as today's app saves them; an old
+/// "guide" tab reads as Variables.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum TopTab {
     #[default]
+    #[serde(alias = "guide")]
     Variables,
     Kernels,
     Help,
@@ -98,7 +103,8 @@ pub enum TopTab {
 }
 
 /// The tabs of the left column's lower pane.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum BottomTab {
     #[default]
     Files,
@@ -108,7 +114,8 @@ pub enum BottomTab {
 }
 
 /// The tabs of the pane under the editor.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ConsoleTab {
     #[default]
     Console,

@@ -21,9 +21,11 @@ use nsh_core::prelude::*;
 pub mod archive;
 pub mod checks;
 pub mod differential;
+pub mod guided;
 pub mod pathways;
 pub mod samples;
 mod session;
+pub mod single_cell;
 pub mod view;
 pub mod welcome;
 
@@ -943,8 +945,7 @@ fn sheet_key(table: &QuickTable, quick: &Quick) -> Option<String> {
         .iter()
         .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
         .flatten()
-        // Guided single-cell analyses (T2) add their inputs' sample names
-        // here: `.chain(single_cell::input_names(quick))`.
+        .chain(single_cell::input_names(quick))
         .map(String::as_str)
         .collect();
     let matched = table

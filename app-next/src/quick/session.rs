@@ -231,8 +231,9 @@ impl Workbench {
             }
         });
         self.quick_save_card();
-        // A factor changed: guided analyses (T2) and Your samples (T3) hook
-        // in here (`sc_conditions_changed`, `guided_sync_samples`).
+        // A factor changed: Your samples' table (`guided_sync_samples`)
+        // hooks in here.
+        self.sc_conditions_changed();
     }
 
     /// Opens or closes a fact on the card.
@@ -268,7 +269,7 @@ use nsh_core::prelude::*;
 impl Workbench {
     /// The project opened: its Guide's record is looked for (on the disk
     /// here, through the daemon on a server), the session made, and, in a
-    /// trusted folder, started. The guided layout (T2) follows the record.
+    /// trusted folder, started. The guided layout follows the record.
     pub fn quick_opened(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
@@ -292,7 +293,7 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
-            wb.quick_set_record(record);
+            wb.open_panes(&project, record);
             // An archive's counts to combine, chosen in Welcome.
             if let Some(counts) = crate::quick::welcome::take_pending_counts(&project) {
                 wb.update_quick(|q| q.pending_counts = Some(counts));
@@ -363,17 +364,12 @@ impl Workbench {
                     Err(err) => quick.error = Some(format!("The card can't be read: {err:#}")),
                 }
                 quick.card_read = true;
-                // Guided analyses (T2) read their record here, with their
-                // inputs' links (`sc_load_record`, `links::check`).
-                if let Some(analysis) = analysis {
-                    match analysis {
-                        Ok(analysis) => quick.analysis = Some(analysis),
-                        Err(err) => {
-                            quick.error = Some(format!("The analysis can't be read: {err:#}"))
-                        }
-                    }
-                }
             });
+            // A guided analysis's record, and where its linked inputs are.
+            if let Some(analysis) = analysis {
+                wb.sc_load_record(analysis);
+                wb.guided_check_links();
+            }
             wb.quick_show_enrichment_numbers();
             let current = wb.bottom.console.current_session_untracked();
             wb.quick_session_changed(current, None);
@@ -743,7 +739,7 @@ impl Workbench {
                 {
                     return None;
                 }
-                // Single-cell analyses (T2) skip this (`single_cell::analysis`).
+                let single_cell = super::single_cell::analysis(q).is_some();
                 let supplied = q.analysis.as_ref().and_then(|a| {
                     a.inputs
                         .iter()
@@ -753,7 +749,8 @@ impl Workbench {
                     .into_iter()
                     .find(|(table, _)| {
                         (new_names.contains(&table.name) || recovered_counts)
-                            && (!relinked || supplied.is_some_and(|i| table.file == i.file))
+                            && (!relinked && !single_cell
+                                || supplied.is_some_and(|i| table.file == i.file))
                     })
                     .map(|(table, key)| (table.name.clone(), key))
             })
@@ -777,6 +774,7 @@ impl Workbench {
         if relinked {
             self.side.variables.refresh(self);
         }
+        self.sc_maybe_read();
     }
 
     /// Reads sample factors from a sheet in the order they were written.
@@ -787,6 +785,16 @@ impl Workbench {
         let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) else {
             return;
         };
+        // A single-cell analysis's sheet says so in Your samples.
+        let single_cell = self
+            .with_quick_untracked(|q| super::single_cell::analysis(q).is_some())
+            .unwrap_or(false);
+        if single_cell {
+            self.guide.sc.update(|sc| {
+                sc.sheet_loading = true;
+                sc.sheet_error = None;
+            });
+        }
         let read = daemon.call::<QuickResult>(Call::QuickRun {
             session,
             project: project.clone(),
@@ -800,6 +808,7 @@ impl Workbench {
                 return;
             }
             let mut save = false;
+            let mut sheet_error = None;
             wb.update_quick(|quick| match read {
                 Ok(result) if !result.factors.is_empty() => {
                     let matches_sample = |sample: &String| {
@@ -808,14 +817,23 @@ impl Workbench {
                             .iter()
                             .any(|f| f.assignments.iter().any(|(s, _)| s == sample))
                     };
-                    let overlaps = quick
-                        .card
-                        .tables
-                        .iter()
-                        .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
-                        .flatten()
-                        .any(matches_sample);
-                    if !overlaps
+                    let overlaps = if single_cell {
+                        super::single_cell::input_names(quick).any(matches_sample)
+                    } else {
+                        quick
+                            .card
+                            .tables
+                            .iter()
+                            .filter_map(|t| t.samples.as_ref().and_then(Known::usable))
+                            .flatten()
+                            .any(matches_sample)
+                    };
+                    if !overlaps && single_cell {
+                        sheet_error = Some(
+                            "None of the sample sheet's samples match the Cell Ranger samples."
+                                .into(),
+                        );
+                    } else if !overlaps
                         && from == QuickFrom::Told
                         && quick.card.tables.iter().any(|t| t.samples.is_some())
                     {
@@ -843,22 +861,36 @@ impl Workbench {
                         save = true;
                     }
                 }
-                Ok(_) => quick.error = Some("The sample sheet has no sample factors.".into()),
-                Err(err) => quick.error = Some(format!("{err:#}")),
+                other => {
+                    let problem = match other {
+                        Ok(_) => "The sample sheet has no sample factors.".into(),
+                        Err(err) => format!("{err:#}"),
+                    };
+                    if single_cell {
+                        sheet_error = Some(problem);
+                    } else {
+                        quick.error = Some(problem);
+                    }
+                }
             });
+            if single_cell {
+                wb.guide.sc.update(|sc| {
+                    sc.sheet_loading = false;
+                    sc.sheet_error = sheet_error;
+                });
+            }
             if save {
                 wb.quick_save_card();
-                // Guided analyses (T2/T3) hook in here
-                // (`sc_conditions_changed`, `guided_sync_samples`).
+                // Your samples' table (`guided_sync_samples`) hooks in here.
+                wb.sc_conditions_changed();
             }
+            wb.sc_maybe_read();
         });
     }
 
-    /// The Guide tab is the one in front (`guide_tab_visible`). The Guide
-    /// tab's host (T2) answers; until it is wired in, the Guide counts as
-    /// in front, as it is when a guided project opens.
+    /// The Guide tab is the one in front.
     pub fn guide_selected(&self) -> bool {
-        true
+        untracked(|| self.guide_active())
     }
 
     /// Shows a table (or a made one) in the Data Explorer.
@@ -950,7 +982,7 @@ impl Workbench {
             });
             if saved {
                 wb.quick_save_card();
-                // Guided analyses (T2): `guided_labels_changed(&table)`.
+                wb.guided_labels_changed(&table);
             }
         });
     }
@@ -959,7 +991,7 @@ impl Workbench {
     pub fn quick_use_ids(&self, table: String) {
         self.update_quick(|quick| apply(&mut quick.card, Some(&table), Edit::Labels(None)));
         self.quick_save_card();
-        // Guided analyses (T2): `guided_labels_changed(&table)`.
+        self.guided_labels_changed(&table);
     }
 
     /// Find Changed Genes' Run, from the counts table shown.

@@ -225,9 +225,10 @@ pub fn pathway_plot_buttons(wb: &Workbench, settings: &QuickEnrichSettings, busy
             choices::plot_button(plot),
             Kind::Plain,
             !busy,
-            // The Guide's figures (T2) also show the plots pane here
-            // (`guide_show_plots`).
-            move || wb.quick_draw_enrichment(plot, &settings),
+            move || {
+                wb.quick_draw_enrichment(plot, &settings);
+                wb.guide_show_plots();
+            },
         ));
     }
     row

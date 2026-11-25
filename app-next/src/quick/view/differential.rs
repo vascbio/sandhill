@@ -82,9 +82,12 @@ pub fn find_changed_genes(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> 
                 "Add a sample factor with at least two levels in {where_to}. You can type levels or import a sample sheet."
             )))
             .child(small_button("Edit Sample Factors", Kind::Plain, true, move || {
-                // A guided analysis opens its Your samples step (T2,
-                // `guided_open(GuidedStepId::Samples)`).
-                edit.update_quick(|q| q.open = Some(Item::Groups))
+                // A guided analysis opens its Your samples step.
+                if edit.with_quick_untracked(|q| q.analysis.is_some()) == Some(true) {
+                    edit.guided_open(sandhill_proto::GuidedStepId::Samples);
+                } else {
+                    edit.update_quick(|q| q.open = Some(Item::Groups))
+                }
             }));
     };
     let busy = q.busy.is_some() || q.loaded_in.is_none();

@@ -244,6 +244,9 @@ pub struct Workbench {
     /// has a Guide (`crate::quick`). Every write notifies: the session is
     /// large and changes as a whole.
     pub quick: Signal<Option<crate::quick::Quick>>,
+    /// The Guide tab, the guided layout and the guided analyses' state
+    /// (`guide`).
+    pub guide: crate::guide::Guide,
     inner: Rc<Inner>,
 }
 
@@ -323,6 +326,7 @@ impl Workbench {
             cells_scroll: element_ref(),
             window: Rc::default(),
             quick: signal_with(None, SignalEquals::Never),
+            guide: crate::guide::Guide::new(),
             inner: Rc::new(Inner {
                 owner: Owner::current(),
                 daemon: RefCell::default(),
@@ -367,6 +371,7 @@ impl Workbench {
     /// Connects to the daemon, then opens `folder` if one is given.
     pub fn connect(&self, folder: Option<String>) {
         crate::agents::watch_focus(self);
+        self.watch_guide();
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
         let wb = self.clone();

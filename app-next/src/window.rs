@@ -191,6 +191,8 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
     view()
         .flex_row()
         .items_center()
+        // The Guide leads them, in a guided project (`guide`).
+        .child(crate::guide::tab(wb, picked))
         .child(document_tab(wb, picked))
         // A Git diff's tab, after the document's (`panes/git/diff.rs`).
         .child(crate::panes::git::diff::tab(wb, picked))
@@ -201,6 +203,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let wb = wb.clone();
     let open = wb.open_file;
     let diff_shown = wb.git.diff_shown;
+    let guide = wb.guide;
     dynamic(move || {
         let close_wb = wb.clone();
         let dirty = wb.dirty;
@@ -208,10 +211,17 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             let label = file.rsplit('/').next().unwrap_or(&file).to_string();
             let lead = picture(&crate::icons::file_icon(&file), look::ICON_LARGE);
             let tab = if picked {
-                look::tab_with_icon(&label, !diff_shown.get(), Some(lead.into_element()))
-                    .on_press(move || diff_shown.set(false))
-                    .pr(px(3.0))
-                    .child(tab_close(dirty).on_press(move || close_wb.close_file()))
+                look::tab_with_icon(
+                    &label,
+                    !diff_shown.get() && !guide.selected.get(),
+                    Some(lead.into_element()),
+                )
+                .on_press(move || {
+                    diff_shown.set(false);
+                    guide.selected.set(false);
+                })
+                .pr(px(3.0))
+                .child(tab_close(dirty).on_press(move || close_wb.close_file()))
             } else {
                 view()
                     .flex_row()
@@ -436,6 +446,8 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                                 toggle_console(l);
                             })
                         }))
+                        // A guided project's layout and its Guide tab.
+                        .child(crate::guide::menu_rows(&wb, open, row))
                         // The project's own: its settings, and closing it.
                         .child(dynamic(move || {
                             let settings_wb = project_wb.clone();
@@ -618,6 +630,8 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
 fn middle_column(wb: &Workbench) -> View {
     let l = wb.layout;
     let diff_shown = wb.git.diff_shown;
+    let guide_wb = wb.clone();
+    let guide_shown = computed(move || guide_wb.guide_active());
     let console = signal(Tab::Console(ConsoleTab::default()));
     effect(move || {
         if let Tab::Console(t) = console.get() {
@@ -638,7 +652,7 @@ fn middle_column(wb: &Workbench) -> View {
                 .flex_1()
                 .min_h(px(look::strip()))
                 .style_when(
-                    move || !l.visible(Panel::Editor) || diff_shown.get(),
+                    move || !l.visible(Panel::Editor) || diff_shown.get() || guide_shown.get(),
                     |s| s.hidden(),
                 )
                 .relative()
@@ -646,6 +660,8 @@ fn middle_column(wb: &Workbench) -> View {
                 // The check aid's picture of an explored table's Guide.
                 .child(crate::quick::checks::guide_preview(wb)),
         )
+        // The Guide takes the document's place while it is active.
+        .child(crate::guide::view_in_editor(wb))
         // A Git diff takes the document's place while its tab is picked.
         .child(
             crate::panes::git::diff::view_in_editor(wb)
