@@ -1671,8 +1671,26 @@ sandhill_quick <- local({
         PubOmixR::vizEnrichment(res, type = "bar", title = title)
       }
     }
-    render(p)
+    if (plot == "enrichment_dot" && facts$up && facts$down) {
+      # Two panels side by side with long term names: at the kernel's 7 by
+      # 7 inches the dots get no room, so this one is drawn 14 by 7.
+      render(p, draw_live = FALSE, width = 2800L, height = 1400L)
+      draw_wide(p, 14, 7)
+    } else {
+      render(p)
+    }
     list(facts = facts)
+  }
+
+  # Shows a plot in the Plots pane at its own size, not the kernel's.
+  draw_wide <- function(p, width, height) {
+    if (!requireNamespace("IRdisplay", quietly = TRUE)) return(print(p))
+    file <- tempfile(fileext = ".png")
+    on.exit(unlink(file))
+    grDevices::png(file, width = width * 120, height = height * 120, res = 120,
+                   type = if (capabilities("cairo")) "cairo" else getOption("bitmapType"))
+    tryCatch(print(p), finally = grDevices::dev.off())
+    IRdisplay::display_png(file = file)
   }
 
   # Guided single-cell steps take their inputs from disk, including on replay.
