@@ -8,6 +8,7 @@ pub mod colour;
 pub mod diff;
 pub mod doc_text;
 pub mod find;
+pub mod history;
 pub mod keys;
 pub mod language;
 pub mod outline;

@@ -12,6 +12,8 @@
 //! - `hover N LINE COLUMN`: the pointer resting on the name there (the
 //!   explanation box after its pause);
 //! - `run-line`: ⌘↵ in a script (the statement at the caret runs);
+//! - `history REL`: File History… for REL; `history-pick N`: its Nth
+//!   version (from 1, newest first); `history-restore`, `history-close`;
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -146,6 +148,32 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             }
             None => Err("no script editor".into()),
         },
+        "history" => {
+            super::history::open(wb, arg);
+            Ok(())
+        }
+        "history-pick" => {
+            let n: usize = arg.parse().unwrap_or(1);
+            let id = wb.history.versions.with_untracked(|v| match v {
+                super::history::Loaded::Ready(v) => v.get(n.saturating_sub(1)).map(|v| v.id),
+                _ => None,
+            });
+            match id {
+                Some(id) => {
+                    super::history::select(wb, id);
+                    Ok(())
+                }
+                None => Err(format!("no version {n}")),
+            }
+        }
+        "history-restore" => {
+            super::history::restore(wb);
+            Ok(())
+        }
+        "history-close" => {
+            wb.history.close();
+            Ok(())
+        }
         "outline" => {
             let open = !wb.outline.open.get_untracked();
             wb.outline.open.set(open);

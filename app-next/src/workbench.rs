@@ -216,6 +216,8 @@ pub struct Workbench {
     pub language: crate::editor::language::Language,
     /// The outline of the open document.
     pub outline: crate::editor::outline::Outline,
+    /// A file's history, shown in the editor pane while open.
+    pub history: crate::editor::history::History,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
     /// The window it is in.
@@ -286,6 +288,7 @@ impl Workbench {
             find: crate::editor::find::Find::new(),
             language: crate::editor::language::Language::default(),
             outline: crate::editor::outline::Outline::default(),
+            history: crate::editor::history::History::default(),
             cells_scroll: element_ref(),
             window: Rc::default(),
             inner: Rc::new(Inner {

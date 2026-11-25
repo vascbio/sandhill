@@ -28,13 +28,19 @@ pub enum DiffLine {
 /// long runs of unchanged lines left out. Removed lines come before the
 /// lines that replace them.
 pub fn diff(before: &str, after: &str) -> Vec<DiffLine> {
+    fold_unchanged(every_line(before, after))
+}
+
+/// The lines of `before` and `after`, removed, added or the same, every
+/// unchanged line kept ("Show unchanged lines").
+pub fn every_line(before: &str, after: &str) -> Vec<DiffLine> {
     let old: Vec<&str> = before.lines().collect();
     let new: Vec<&str> = after.lines().collect();
     let compared = TextDiff::configure()
         .algorithm(Algorithm::Myers)
         .timeout(DEADLINE)
         .diff_slices(&old, &new);
-    let lines = compared
+    compared
         .iter_all_changes()
         .map(|change| {
             let text = change.value().to_string();
@@ -44,8 +50,7 @@ pub fn diff(before: &str, after: &str) -> Vec<DiffLine> {
                 ChangeTag::Insert => DiffLine::Added(text),
             }
         })
-        .collect();
-    fold_unchanged(lines)
+        .collect()
 }
 
 /// Leaves out unchanged lines further than [`CONTEXT_LINES`] from a change.

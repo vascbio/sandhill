@@ -22,6 +22,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     // What the pane shows: rebuilt only when another document opens.
     #[derive(Clone, PartialEq)]
     enum Shows {
+        History(String),
         Error(String),
         Preview(String),
         Cells(String),
@@ -29,7 +30,11 @@ pub fn editor_pane(wb: &Workbench) -> View {
         Opening,
         Nothing,
     }
+    let history = wb.history.file;
     let shows = computed(move || {
+        if let Some((path, _)) = history.get() {
+            return Shows::History(path);
+        }
         if let Some(e) = err.get() {
             return Shows::Error(e);
         }
@@ -75,6 +80,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     |s| s.hidden(),
                 )
                 .child(dynamic(move || match shows.get() {
+                    Shows::History(_) => crate::editor::history::history_view(&wb2),
                     Shows::Error(e) => {
                         empty(&format!("The file could not be read: {e}"), p.err).into_element()
                     }

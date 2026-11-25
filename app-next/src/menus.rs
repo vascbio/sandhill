@@ -38,6 +38,7 @@ fn set_menus(wb: &Workbench) {
     let open = wb.clone();
     let run_all = wb.clone();
     let save = wb.clone();
+    let history = wb.clone();
     let close = wb.clone();
     let l = wb.layout;
     desktop::set_application_menu(vec![
@@ -65,6 +66,12 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Save")
                     .shortcut("mod+s")
                     .on_select(move || save.save()),
+                // The open file's history (today's command list has it).
+                MenuItem::new("File History…").on_select(move || {
+                    if let Some(rel) = history.open_file.get_untracked() {
+                        crate::editor::history::open(&history, &rel);
+                    }
+                }),
                 MenuItem::separator(),
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")

@@ -105,6 +105,7 @@ fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
     let r = row.get_untracked();
     let x = indent(r.depth);
     let wb_press = wb.clone();
+    let wb_menu = wb.clone();
     let open_file = wb.open_file;
     let rel = r.rel.clone();
     let active = computed(move || open_file.with(|f| f.as_deref() == Some(rel.as_str())));
@@ -132,6 +133,22 @@ fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
             } else {
                 wb_press.open_file(r.rel.clone());
             }
+        })
+        // A file's right-click: its history (today's Files menu has more).
+        .on_context_menu(move |e: &nsh_core::ContextMenuEvent| {
+            let r = row.get_untracked();
+            if r.dir {
+                return;
+            }
+            let wb = wb_menu.clone();
+            let items = vec![
+                nsh_core::element::desktop::MenuItem::new("File History…")
+                    .on_select(move || crate::editor::history::open(&wb, &r.rel)),
+            ];
+            let shown = nsh_core::element::desktop::popup_menu_at(items, e.page_position);
+            spawn(async move {
+                let _ = shown.await;
+            });
         });
     // One guide line per ancestor level.
     for level in 0..r.depth {
