@@ -2,7 +2,8 @@
 
 Every screen and action named in `docs/decisions/agents.md`, ticked in
 Sandhill Next (`app-next/`) before the switch. Checked on 2026-11-25 by
-Agent K3 with nsh 0.7.0, in a test home
+Agent K3 with nsh 0.7.0 (the app-next checks were run again on 0.7.1 after
+K1's move), in a test home
 (`~/Library/Caches/sandhill-k3-test`: its own daemon, no AI accounts, the
 throwaway R reached read-only). Marks:
 

@@ -2,24 +2,24 @@
 
 Every rule in `docs/decisions/licences.md`, checked for Sandhill Next
 (`app-next/`) and the notices its bundle carries, before the switch.
-Checked on 2026-11-25 by Agent K3 with nsh 0.7.0. Marks are as in
-[agents.md](agents.md). No `.app` bundle was built (none was asked for),
+Checked on 2026-11-25 by Agent K3 with nsh 0.7.0, and the licence list
+again on 0.7.1 after K1's move. Marks are as in [agents.md](agents.md). No `.app` bundle was built (none was asked for),
 so `app-next/make-app.sh` was read and its licence steps were run into a
 scratch folder, not into a bundle.
 
 - ✅ **Positron and Kallichore (Elastic License 2.0): none of their code is
   copied** (2026-11-15). code: no mention of either, or of the Elastic
   License, in `app-next/` (its sources, the terminal crate and the nsh
-  copies' `SANDHILL.md`).
+  copy's `SANDHILL.md`).
 - ✅ **Sandhill is GPL-3.0-or-later: `LICENSE`, and `license` in Sandhill's
   own `Cargo.toml` files** (2026-11-06). code: `app-next/Cargo.toml` and
   `app-next/terminal/Cargo.toml` say `GPL-3.0-or-later`, as the workspace,
   the crates and `app/` do. `make-app.sh` copies `LICENSE` into the bundle
   as `Sandhill-LICENSE`.
 - ✅ **Code taken from elsewhere is under a GPL-compatible licence and
-  keeps its own** (2026-11-06). code: the nsh copies
-  (`app-next/vendor/nsh-base`, `nsh-platform-macos`) keep
-  `LICENSE-APACHE`; the terminal's code adapted from gpui-cn keeps
+  keeps its own** (2026-11-06). code: the nsh copy
+  (`app-next/vendor/nsh-base`; nsh 0.7.1 made the `nsh-platform-macos`
+  copy unneeded) keeps `LICENSE-APACHE`; the terminal's code adapted from gpui-cn keeps
   `LICENSE-APACHE` and `LICENSE-MUXY` (`app-next/terminal/`); the editor's
   colouring queries from GPUI Component keep `LICENSE-APACHE`
   (`app-next/src/editor/queries/`). All Apache-2.0 or MIT.
@@ -27,7 +27,8 @@ scratch folder, not into a bundle.
   library under a licence not accepted in `notices/about.toml` fails the
   build** (2026-11-14). test: `cargo about generate --locked --fail` with
   `notices/about.toml`, as `make-app.sh` runs it, for `app-next/Cargo.toml`
-  and the daemon's workspace: both passed. nsh's libraries, the nsh copies,
+  and the daemon's workspace: both passed, on 0.7.0 and again on 0.7.1.
+  nsh's libraries (all at 0.7.1), the nsh copy,
   `ghostty-vt`, `ghostty-vt-sys` and the tree-sitter grammars are listed.
 - ✅ **syntect's bundled syntaxes stay out, or keep their own licences**
   (the plan's phase 2, 2026-11-24). Was ❌: `app-next/terminal/Cargo.toml`
