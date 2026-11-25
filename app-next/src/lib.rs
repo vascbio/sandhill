@@ -8,6 +8,7 @@ pub mod cells;
 pub mod checks;
 pub mod daemon;
 pub mod documents;
+pub mod editor;
 pub mod glass;
 pub mod icons;
 pub mod layout;

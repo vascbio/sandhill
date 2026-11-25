@@ -301,6 +301,8 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     }
     SHELL.with(|s| *s.borrow_mut() = Some(shell.clone()));
     provide_context(shell.clone());
+    // Code blocks in rendered Markdown take the editor's colours.
+    provide_context(crate::editor::code_highlighter());
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
     // lights placed as today's (12 from the left, 10 from the top).

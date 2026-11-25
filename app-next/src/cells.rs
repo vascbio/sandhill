@@ -336,19 +336,16 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let key_wb = wb.clone();
     let key_id = id.clone();
     let lines = cell.source.lines().count().max(1);
-    let code = nsh_base::editor()
-        .default_value(Some(SharedString::from(cell.source.clone())))
-        .language(Some(SharedString::from(language.to_string())))
+    let (code, _) = crate::editor::code_editor(language, &cell.source, move |text| {
+        edit_wb.edited(&edit_id, text)
+    });
+    let code = code
         .line_numbers(false)
         .folding(false)
         .indent_guides(false)
         .active_line(false)
         .min_rows(Some(lines as u32))
-        .font_family(Some(SharedString::from(look::MONO_FONT)))
-        .font_size(px(look::code()))
-        .line_height(px(look::line_height(look::code())))
         .test_id(&format!("cell-{index}"))
-        .on_change(move |text: &SharedString| edit_wb.edited(&edit_id, text))
         .on_focus(move || {
             focused.set(true);
             key_wb.focused_cell.set(Some(key_id.clone()));

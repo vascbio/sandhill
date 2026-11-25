@@ -43,8 +43,10 @@ for pair in "app-next/Cargo.toml:sandhill-next.txt" "Cargo.toml:sandhilld.txt"; 
         notices/about.hbs
 done
 
-# The syntax definitions syntect carries keep their own licences.
-app/target/release/syntax-licences > "$app/Contents/Resources/licenses/syntect-syntaxes.md"
+# The editor's colouring queries taken from GPUI Component keep its licence.
+mkdir -p "$app/Contents/Resources/licenses/editor-queries"
+cp app-next/src/editor/queries/LICENSE-APACHE app-next/src/editor/queries/README.md \
+    "$app/Contents/Resources/licenses/editor-queries/"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
