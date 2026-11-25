@@ -1079,9 +1079,31 @@ pub(super) fn r_code(
     {github_bioc}
     for (repo in github) remotes::install_github(repo, lib = lib, upgrade = "never", repos = repos)
   }}
-}})"#
+  {relink}(c(wanted, sub("@.*", "", basename(github))))
+}})"#,
+        relink = RELINK_OPENMP,
     )
 }
+
+/// An R function, applied to the packages just installed: in a conda R on
+/// a Mac, a package whose configure found Homebrew's OpenMP before the
+/// environment's (scop's does) links both, and R aborts when the second
+/// loads ("OMP: Error #15"). Point it at the environment's copy instead,
+/// and sign it again as macOS requires after the change.
+const RELINK_OPENMP: &str = r#"(function(packages) {
+    omp <- normalizePath(file.path(R.home(), "..", "libomp.dylib"), mustWork = FALSE)
+    if (Sys.info()[["sysname"]] != "Darwin" || !file.exists(omp)) return(invisible())
+    for (so in Sys.glob(file.path(lib, packages, "libs", "*.so"))) {
+      linked <- system2("otool", c("-L", shQuote(so)), stdout = TRUE)
+      other <- trimws(sub(" [(].*", "", grep("/opt/libomp/lib/libomp[.]dylib", linked, value = TRUE)))
+      for (path in other) {
+        system2("install_name_tool", c("-change", shQuote(path), "@rpath/libomp.dylib", shQuote(so)))
+        system2("install_name_tool", c("-delete_rpath", shQuote(dirname(path)), shQuote(so)), stderr = FALSE)
+        system2("codesign", c("-f", "-s", "-", shQuote(so)), stderr = FALSE)
+        message("Linked ", basename(dirname(dirname(so))), " to this R's OpenMP instead of ", path)
+      }
+    }
+  })"#;
 
 pub(super) fn run(record_path: &Path, plan: &PackagePlan) -> Result<()> {
     let folder = Path::new(&plan.folder);
