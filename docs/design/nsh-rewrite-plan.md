@@ -758,3 +758,14 @@ What the editor's port settled, where it differs from the plan above:
   beside the list. To be offered to nsh.
 - **Hover** is Sandhill's own box (nsh only reports the word under the
   pointer), as planned.
+- **The editor's keys** (Tab, Return inside a call, ⌥-, ⇧⌘M, ⌘↵) are
+  bound while an editor has the keyboard, after the editor's own, so they
+  win over nsh's and leave other fields' keys alone.
+- **File history** shows in the editor pane in place of the document,
+  opened from File → File History… and a file's right-click in the Files
+  pane, until the command list and the Files pane's full menu are ported.
+- **An nsh crash seen while checking:** now and then, in the first seconds
+  after start-up, nsh's display-link tick re-enters its own view mounting
+  ("RefCell already borrowed", `nsh-platform-macos` `surface.rs:779`) and
+  the app aborts. Nothing of Sandhill's is on that path; to be reported to
+  nsh.
