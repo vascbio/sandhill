@@ -168,8 +168,7 @@ impl Workbench {
         let set_wb = self.clone();
         effect(move || {
             let ready = ready.get();
-            if has_quick.get()
-                && set_wb.with_quick_untracked(|q| q.ai_ready != ready) == Some(true)
+            if has_quick.get() && set_wb.with_quick_untracked(|q| q.ai_ready != ready) == Some(true)
             {
                 set_wb.update_quick(|q| q.ai_ready = ready);
             }
@@ -177,9 +176,7 @@ impl Workbench {
         // The AI pane follows the helper while it should.
         let l = self.layout;
         let follow_wb = self.clone();
-        let follows = computed(move || {
-            follow_wb.quick.with(|q| q.as_ref().map(|q| q.ai_ready))
-        });
+        let follows = computed(move || follow_wb.quick.with(|q| q.as_ref().map(|q| q.ai_ready)));
         effect(move || {
             if let Some(ready) = follows.get()
                 && g.agents_follow_ready.get_untracked()
