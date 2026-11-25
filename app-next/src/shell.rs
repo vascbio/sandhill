@@ -32,6 +32,9 @@ pub struct Entry {
     pub folder: Option<String>,
 }
 
+/// Something to do once a project has closed (today's `AfterClose`).
+type AfterClose = Box<dyn FnOnce()>;
+
 /// The main window's state. Cheap to copy.
 #[derive(Clone)]
 pub struct Shell {
@@ -49,6 +52,11 @@ pub struct Shell {
     window: Rc<RefCell<Option<WindowRef>>>,
     /// Projects whose close question was answered: closing goes ahead.
     close_answered: Rc<RefCell<std::collections::HashSet<u64>>>,
+    /// What to do once a project has closed after its question (Welcome's
+    /// Remove from Recent and Delete Folder…, today's `AfterClose`).
+    close_after: Rc<RefCell<HashMap<u64, AfterClose>>>,
+    /// Projects whose close question is showing.
+    close_asking: Rc<RefCell<std::collections::HashSet<u64>>>,
 }
 
 thread_local! {
@@ -311,12 +319,17 @@ impl Shell {
         }
         let dialog = dialog.cancel("cancel", "Cancel");
         let (shell, wb) = (self.clone(), wb.clone());
+        self.close_asking.borrow_mut().insert(id);
         spawn(async move {
             let answer = dialog.show().await.ok().and_then(|a| a.action);
+            shell.close_asking.borrow_mut().remove(&id);
             let stop = match answer.as_deref() {
                 Some("keep") => false,
                 Some("stop") => true,
-                _ => return,
+                _ => {
+                    shell.close_after.borrow_mut().remove(&id);
+                    return;
+                }
             };
             let go_on = move |shell: Shell, wb: Workbench| {
                 if stop && let Some(daemon) = wb.daemon() {
@@ -326,6 +339,10 @@ impl Shell {
                 }
                 shell.close_answered.borrow_mut().insert(id);
                 let closed = shell.close_then(id, all);
+                let after = shell.close_after.borrow_mut().remove(&id);
+                if closed && let Some(after) = after {
+                    after();
+                }
                 if closed && all {
                     shell.close_all();
                 }
@@ -441,6 +458,33 @@ pub fn close_project(wb: &Workbench) -> bool {
     }
 }
 
+/// Closes `wb`'s project, then does `after` once it has closed: at once,
+/// or after the close question was answered (today's `ask_close_tab_then`).
+/// Whether it closed at once.
+pub fn close_project_then(wb: &Workbench, after: impl FnOnce() + 'static) -> bool {
+    let Some(shell) = Shell::current_shell() else {
+        after();
+        return true;
+    };
+    let Some(id) = shell.id_of(wb) else {
+        after();
+        return true;
+    };
+    shell.close_after.borrow_mut().insert(id, Box::new(after));
+    let closed = shell.close(id);
+    let after = shell.close_after.borrow_mut().remove(&id);
+    match after {
+        Some(after) if closed => after(),
+        // Resumed once the close question is answered; any other question
+        // (an explored table's Keep) has nothing to resume from.
+        Some(after) if shell.close_asking.borrow().contains(&id) => {
+            shell.close_after.borrow_mut().insert(id, after);
+        }
+        _ => {}
+    }
+    closed
+}
+
 /// Closes `wb`'s project without the close question, as today's
 /// `close_tab` (an explored table that has just asked whether to keep its
 /// work); unsaved files still ask.
@@ -471,6 +515,8 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         clock: Rc::default(),
         window: Rc::default(),
         close_answered: Rc::default(),
+        close_after: Rc::default(),
+        close_asking: Rc::default(),
     };
     let mut pending: Vec<(String, Option<String>)> = PENDING.with(|p| p.take());
     if let Some(first) = first {

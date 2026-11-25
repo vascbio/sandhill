@@ -76,11 +76,19 @@ impl Welcome {
     /// and Welcome says why (closing asks, as today's does). Whether it
     /// closed (or wasn't open).
     fn close_window_of(&self, host: &str, path: &str) -> bool {
+        self.close_window_then(host, path, || {})
+    }
+
+    /// [`Self::close_window_of`], then `after` once it has closed: at once,
+    /// or when the main window's close question is answered (today's
+    /// `ask_close_tab_then`).
+    fn close_window_then(&self, host: &str, path: &str, after: impl FnOnce() + 'static) -> bool {
         let Some(wb) = self.open_window_of(host, path) else {
+            after();
             return true;
         };
         let dirty = wb.dirty.get_untracked();
-        let closed = crate::shell::close_project(&wb);
+        let closed = crate::shell::close_project_then(&wb, after);
         if !closed {
             // The main window asks (unsaved files or running kernels).
             if let Some(window) = wb.window.borrow().clone() {
@@ -136,10 +144,11 @@ impl Welcome {
                 .cancel("cancel", "Cancel")
                 .show()
                 .await;
-            if answer.ok().and_then(|a| a.action).as_deref() == Some("close")
-                && w.close_window_of(&host, &path)
-            {
-                w.forget_project(host, path, generation);
+            if answer.ok().and_then(|a| a.action).as_deref() == Some("close") {
+                let (forget, h, p) = (w.clone(), host.clone(), path.clone());
+                w.close_window_then(&host, &path, move || {
+                    forget.forget_project(h, p, generation);
+                });
             }
         });
     }
@@ -187,9 +196,13 @@ impl Welcome {
         self.deleting.set(None);
         self.problem.set(None);
         let generation = self.problem_generation();
-        if !self.close_window_of(&host, &path) {
-            return;
-        }
+        let (w, h, p) = (self.clone(), host.clone(), path.clone());
+        self.close_window_then(&host, &path, move || w.trash_project(h, p, generation));
+    }
+
+    /// Delete Folder…'s second half, once the project has closed: the
+    /// folder to the device's Trash, and off the list.
+    fn trash_project(&self, host: String, path: String, generation: u64) {
         let Some(daemon) = self.daemon(&host) else {
             return;
         };
