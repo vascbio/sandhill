@@ -210,6 +210,7 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     assert!(all.is_object());
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

@@ -181,6 +181,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     }
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

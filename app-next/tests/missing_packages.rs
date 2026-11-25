@@ -146,6 +146,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         .unwrap();
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

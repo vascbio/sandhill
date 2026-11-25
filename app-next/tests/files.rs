@@ -288,6 +288,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     }
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

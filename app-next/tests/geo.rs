@@ -332,6 +332,7 @@ fn a_geo_study_becomes_a_guided_analysis() {
     }
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

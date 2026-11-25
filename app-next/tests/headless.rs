@@ -555,6 +555,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     assert_eq!(close_asked.lock().unwrap().len(), 2);
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

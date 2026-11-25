@@ -201,6 +201,7 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("id:guided-footer", long).unwrap();
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

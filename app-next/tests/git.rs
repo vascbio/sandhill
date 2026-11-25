@@ -178,6 +178,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     app.wait_for_gone("id:diff-tab", long).unwrap();
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

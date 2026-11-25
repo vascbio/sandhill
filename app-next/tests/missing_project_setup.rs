@@ -133,6 +133,7 @@ fn a_project_package_file_is_offered_in_the_bar() {
     app.wait_for_within(offer, long).unwrap();
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

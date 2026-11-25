@@ -155,10 +155,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:agent-model-option", wait).unwrap();
     app.wait_for_within("id:agent-effort-bar", wait).unwrap();
-    app.press("label:Low").unwrap();
-    app.wait_for_within("text:Low", wait).unwrap();
-    app.press("label:Medium").unwrap();
-    app.wait_for_within("text:Medium", wait).unwrap();
+    // The effort bar acts on what it last drew: a press while the model
+    // list is still arriving can be passed over, so it is pressed again
+    // until the choice shows (at most 45 s).
+    choose_effort(&mut app, "Low", wait);
+    choose_effort(&mut app, "Medium", wait);
     app.press("id:agent-model").unwrap();
 
     app.type_text("id:agent-composer", "@sam").unwrap();
@@ -248,10 +249,29 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press("text:Install").unwrap();
     app.wait_for_within("text:local-skill", wait).unwrap();
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }
 
 fn write_json(path: &Path, value: Value) {
     std::fs::write(path, value.to_string()).unwrap();
+}
+
+/// Presses effort `level` in the open model menu until it reads as chosen.
+fn choose_effort(app: &mut Headless, level: &str, wait: Duration) {
+    let start = std::time::Instant::now();
+    loop {
+        app.press(&format!("label:{level}")).unwrap();
+        if app
+            .wait_for_within(&format!("text:{level}"), Duration::from_secs(3))
+            .is_ok()
+        {
+            return;
+        }
+        assert!(
+            start.elapsed() < wait,
+            "effort {level} never showed as chosen"
+        );
+    }
 }

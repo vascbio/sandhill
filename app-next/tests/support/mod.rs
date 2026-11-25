@@ -62,3 +62,47 @@ pub fn settings_already_asked(home: &Path, project: &Path) {
     settings["settingsAsked"] = serde_json::json!(asked);
     std::fs::write(&file, settings.to_string()).unwrap();
 }
+
+/// Ends what the app started on the test's daemon, before the test stops
+/// its own: the app's `sandhilld attach --start` helpers (children of this
+/// test process; their command line names no test folder, as the socket
+/// comes through SANDHILL_SOCKET, so `common::tempdir` misses them) and
+/// any daemon on `state`. An attach still starting when the test's daemon
+/// stopped used to start a replacement on the test's state folder, left
+/// running after the test (three in twelve full runs, all from
+/// headless.rs, whose last project closing brings Welcome back).
+pub fn stop_app_daemons(state: &Path) {
+    let own = std::process::id().to_string();
+    let state = state.display().to_string();
+    for _ in 0..3 {
+        let Ok(listed) = std::process::Command::new("ps")
+            .args(["-axo", "pid=,ppid=,command="])
+            .output()
+        else {
+            return;
+        };
+        let mut found = false;
+        for line in String::from_utf8_lossy(&listed.stdout).lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(pid), Some(ppid)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            let command = fields.collect::<Vec<_>>().join(" ");
+            let attach =
+                ppid == own && command.contains("sandhilld") && command.contains(" attach ");
+            let on_state = command.contains("sandhilld")
+                && command.contains(&state)
+                && command.contains("--started-by app");
+            if (attach || on_state) && pid != own {
+                found = true;
+                let _ = std::process::Command::new("kill")
+                    .args(["-9", pid])
+                    .status();
+            }
+        }
+        if !found {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}

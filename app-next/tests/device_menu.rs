@@ -297,6 +297,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     }
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }

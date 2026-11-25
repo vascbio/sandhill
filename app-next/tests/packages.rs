@@ -170,6 +170,7 @@ fn packages_list_filter_and_the_install_review() {
     );
 
     drop(app);
+    support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
 }
