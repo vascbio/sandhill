@@ -1,5 +1,21 @@
 [
   {
+    "name": "NCBI's GEO count table: GeneID read as numbers",
+    "columns": [
+      {"name":"GeneID","kind":"number","missing":0,"distinct":39376,"whole":true,"min":1,"max":127848850},
+      {"name":"N61311_untreated","kind":"number","missing":0,"distinct":5000,"whole":true,"min":0,"max":300000},
+      {"name":"N61311_Dex","kind":"number","missing":0,"distinct":5000,"whole":true,"min":0,"max":300000},
+      {"name":"N052611_untreated","kind":"number","missing":0,"distinct":5000,"whole":true,"min":0,"max":300000},
+      {"name":"N052611_Dex","kind":"number","missing":0,"distinct":5000,"whole":true,"min":0,"max":300000}
+    ],
+    "expect": {
+      "kind": "counts",
+      "gene": "GeneID",
+      "gene_ids": "entrez",
+      "samples": ["N61311_untreated", "N61311_Dex", "N052611_untreated", "N052611_Dex"]
+    }
+  },
+  {
     "name": "DESeq2 with row names exported as id",
     "columns": [
       {"name":"id","kind":"text","missing":0,"distinct":4,"examples":["ENSG00000141510","ENSG00000075624.12"],"patterns":{"ensembl_human":4,"symbol":4}},

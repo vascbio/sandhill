@@ -341,6 +341,23 @@ impl<'a> Scan<'a> {
                     {
                         self.sample_id = Some((sample_label, column));
                     }
+                } else if let Some(column) = numeric.filter(|c| gene_label && entrez_numbers(c)) {
+                    // NCBI's count tables (GEO's own) label Entrez IDs
+                    // `GeneID`, read as whole numbers.
+                    let gene = Gene {
+                        column,
+                        ids: Some(GeneIds::Entrez),
+                        hits: column.distinct,
+                        labeled: true,
+                        unlabeled_id: false,
+                    };
+                    self.gene_evidence = true;
+                    if self
+                        .gene
+                        .is_none_or(|current| gene.score() > current.score())
+                    {
+                        self.gene = Some(gene);
+                    }
                 } else if !gene_label
                     && !sample_label
                     && !unlabeled_id
@@ -495,6 +512,12 @@ fn set_gene(found: &mut QuickRecognition, gene: Option<Gene<'_>>) {
             found.organism = Some("mouse".to_owned());
         }
     }
+}
+
+/// A number column that can be Entrez gene IDs: whole, positive, each
+/// row its own.
+fn entrez_numbers(column: &QuickColumn) -> bool {
+    column.whole && column.min.is_some_and(|min| min >= 1.0) && column.missing == 0
 }
 
 fn examples_look_like_samples(column: &QuickColumn) -> bool {
