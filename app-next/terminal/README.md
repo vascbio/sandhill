@@ -12,16 +12,15 @@ opening the window and set `native_renderer(true)` on the terminal.
 
 ## Run the example
 
-From this crate, with Zig 0.17 on the path:
+From `app-next/`, with Zig 0.17 on the path:
 
 ```sh
-GHOSTTY_VT_FROM_SOURCE=1 cargo build --locked --example terminal
-target/debug/examples/terminal --native
+GHOSTTY_VT_FROM_SOURCE=1 cargo build --locked -p sandhill-next-terminal --example terminal
+../app/target/debug/examples/terminal --native
 ```
 
 The example opens a single window with the user's login shell. Omit
-`--native` to use nsh's built-in row drawing. The example runs as a
-binary in this crate's `target/` directory.
+`--native` to use nsh's built-in row drawing. The example shares the app’s build folder and lockfile.
 
 Add `--check SCREENSHOT_DIR` to run a recursive listing of `/usr`, a burst
 of eight more listings, a fast progress redraw, and Vim. The check also
@@ -62,5 +61,6 @@ status line with both renderers. The example sent AppKit arrow, letter,
 Escape, and Return events to edit the second line and exit Vim, then
 checked that the shell returned. The login shell could not find htop.
 
-Main-window wiring, text selection in the native grid, mouse reporting
-to full-screen programs, and inline terminal images remain open.
+The main window uses the native grid, with Ghostty scrollback, selection,
+and full-screen mouse reporting. Hold Shift to select text in a program
+that tracks the mouse. Inline terminal images remain outside this port.

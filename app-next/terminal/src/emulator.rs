@@ -15,12 +15,16 @@ use nsh_base::{
     TerminalModes, TerminalRun, TerminalSize, TerminalStyle,
 };
 
-use crate::keys::KeyEncoder;
+use crate::{
+    grid_input::{GridInput, Pointer},
+    keys::KeyEncoder,
+};
 
 /// Ghostty supplies the rows, cursor, history, input modes, and query replies.
 pub struct GhosttyEmulator {
     pub(crate) terminal: Terminal,
     pub(crate) keys: KeyEncoder,
+    input: GridInput,
     size: TerminalSize,
     cell_pixels: (u32, u32),
     screen: ScreenRows,
@@ -49,6 +53,7 @@ impl GhosttyEmulator {
         let mut this = Self {
             terminal,
             keys: KeyEncoder::new()?,
+            input: GridInput::new()?,
             size,
             cell_pixels: (cell_pixels.0.max(1), cell_pixels.1.max(1)),
             screen: ScreenRows::new()?,
@@ -67,6 +72,40 @@ impl GhosttyEmulator {
     pub(crate) fn resize_pixels(&mut self, size: TerminalSize, pixels: (u32, u32)) {
         self.cell_pixels = pixels;
         self.resize(size);
+    }
+
+    pub(crate) fn viewport(&self) -> Vec<GridRow> {
+        self.screen
+            .lines
+            .iter()
+            .map(|(_, row)| row.clone())
+            .collect()
+    }
+
+    pub(crate) fn scroll(&mut self, scroll: ghostty_vt::terminal::ScrollViewport) {
+        self.terminal.scroll_viewport(scroll);
+        self.refresh();
+    }
+
+    pub(crate) fn pointer(&mut self, pointer: Pointer) -> crate::VtResult<Vec<u8>> {
+        let bytes = self
+            .input
+            .apply(&mut self.terminal, pointer, self.size, self.cell_pixels)?;
+        self.refresh();
+        Ok(bytes)
+    }
+
+    pub(crate) fn select_all(&mut self) -> crate::VtResult<()> {
+        self.terminal
+            .set_selection(self.terminal.select_all()?.as_ref())?;
+        self.refresh();
+        Ok(())
+    }
+
+    fn refresh(&mut self) {
+        if let Err(error) = self.screen.refresh(&self.terminal, self.size.rows) {
+            tracing::warn!(%error, "cannot read Ghostty's screen");
+        }
     }
 
     pub(crate) fn screen_height(&self) -> usize {
@@ -109,9 +148,7 @@ impl GhosttyEmulator {
 impl TerminalEmulator for GhosttyEmulator {
     fn feed(&mut self, bytes: &[u8]) {
         self.terminal.vt_write(bytes);
-        if let Err(error) = self.screen.refresh(&self.terminal, self.size.rows) {
-            tracing::warn!(%error, "cannot read Ghostty's screen");
-        }
+        self.refresh();
     }
 
     fn resize(&mut self, size: TerminalSize) {
@@ -130,7 +167,7 @@ impl TerminalEmulator for GhosttyEmulator {
                 .screen
                 .lines
                 .get(row)
-                .map(|(_, line)| line.clone())
+                .map(|(_, row)| row.line.clone())
                 .unwrap_or_default(),
             None => self.history_line(index).unwrap_or_default(),
         }
@@ -175,11 +212,17 @@ impl TerminalEmulator for GhosttyEmulator {
 
 /// Keep the live rows in Ghostty's render-state order. The scrollback is
 /// looked up only when nsh's virtual list asks for it.
+#[derive(Clone, Default, PartialEq)]
+pub(crate) struct GridRow {
+    pub line: TerminalLine,
+    pub selection: Option<(u16, u16)>,
+}
+
 struct ScreenRows {
     state: RenderState,
     rows: RowIterator,
     cells: CellIterator,
-    lines: Vec<(RowId, TerminalLine)>,
+    lines: Vec<(RowId, GridRow)>,
 }
 
 impl ScreenRows {
@@ -196,7 +239,7 @@ impl ScreenRows {
         let snapshot = self.state.update(terminal)?;
         let rebuild = snapshot.dirty()? == Dirty::Full || self.lines.len() != usize::from(height);
         self.lines
-            .resize_with(height.into(), || (RowId([0; 2]), TerminalLine::default()));
+            .resize_with(height.into(), || (RowId([0; 2]), GridRow::default()));
         let colors = snapshot.colors()?;
         let palette = Palette(colors.palette);
         let fg = terminal.fg_color()?;
@@ -207,6 +250,9 @@ impl ScreenRows {
         for (last_id, line) in &mut self.lines {
             let Some(row) = rows.next() else { break };
             let id = row.id()?;
+            line.selection = row
+                .selection()?
+                .map(|selected| (selected.start_x, selected.end_x));
             if !rebuild && !row.dirty()? && *last_id == id {
                 continue;
             }
@@ -215,7 +261,7 @@ impl ScreenRows {
             while let Some(cell) = cells.next() {
                 live_cell(cell, &mut scratch, &mut builder)?;
             }
-            *line = builder.finish();
+            line.line = builder.finish();
             *last_id = id;
         }
         snapshot.clean()
@@ -336,4 +382,94 @@ impl<'a> LineBuilder<'a> {
 
 fn rgb(color: RgbColor) -> TerminalColor {
     TerminalColor::Rgb(color.r, color.g, color.b)
+}
+
+#[cfg(test)]
+mod tests {
+    use ghostty_vt::{key::Mods, mouse::Button, terminal::ScrollViewport};
+
+    use super::*;
+    use crate::grid_input::{self, Action, Pointer};
+
+    fn click(action: Action, x: f64, y: f64) -> Pointer {
+        Pointer {
+            action,
+            button: Some(Button::Left),
+            x,
+            y,
+            time: 1.0,
+            mods: Mods::empty(),
+            delta: 0.0,
+            held: action != Action::Release,
+        }
+    }
+
+    #[test]
+    fn scrolled_rows_keep_their_place_and_copy_without_soft_wraps() {
+        let mut emulator = GhosttyEmulator::new(TerminalSize::new(8, 3), 100, (10, 20)).unwrap();
+        emulator.feed(b"old line continues\r\nnext\r\nnewer\r\nlast");
+        emulator.scroll(ScrollViewport::Top);
+        assert_eq!(emulator.viewport()[0].line.text(), "old line");
+        emulator.feed(b"\r\nlatest");
+        assert_eq!(emulator.viewport()[0].line.text(), "old line");
+
+        emulator.pointer(click(Action::Press, 0.1, 0.1)).unwrap();
+        emulator.pointer(click(Action::Motion, 1.9, 1.1)).unwrap();
+        assert_eq!(emulator.viewport()[0].selection, Some((0, 7)));
+        emulator.pointer(click(Action::Motion, 2.9, 2.1)).unwrap();
+        emulator.pointer(click(Action::Release, 2.9, 2.1)).unwrap();
+        assert_eq!(
+            grid_input::selected_text(&emulator.terminal).as_deref(),
+            Some("old line continues")
+        );
+        emulator.scroll(ScrollViewport::Bottom);
+        assert!(
+            emulator
+                .viewport()
+                .iter()
+                .any(|row| row.line.text().contains("latest"))
+        );
+    }
+
+    #[test]
+    fn full_screen_mouse_reporting_uses_ghosttys_protocol_and_shift_selects() {
+        let mut emulator = GhosttyEmulator::new(TerminalSize::new(20, 5), 100, (10, 20)).unwrap();
+        emulator.feed(b"\x1b[?1049h\x1b[?1002h\x1b[?1006hfull screen");
+        assert_eq!(
+            emulator.pointer(click(Action::Press, 1.5, 2.5)).unwrap(),
+            b"\x1b[<0;2;3M"
+        );
+        assert_eq!(
+            emulator.pointer(click(Action::Motion, 2.5, 2.5)).unwrap(),
+            b"\x1b[<32;3;3M"
+        );
+        assert_eq!(
+            emulator.pointer(click(Action::Release, 2.5, 2.5)).unwrap(),
+            b"\x1b[<0;3;3m"
+        );
+        let wheel = Pointer {
+            action: Action::Wheel,
+            delta: 1.0,
+            button: None,
+            held: false,
+            ..click(Action::Press, 2.5, 2.5)
+        };
+        assert_eq!(emulator.pointer(wheel).unwrap(), b"\x1b[<64;3;3M");
+
+        for (action, x) in [
+            (Action::Press, 0.1),
+            (Action::Motion, 3.9),
+            (Action::Release, 3.9),
+        ] {
+            let pointer = Pointer {
+                mods: Mods::SHIFT,
+                ..click(action, x, 0.1)
+            };
+            assert!(emulator.pointer(pointer).unwrap().is_empty());
+        }
+        assert_eq!(
+            grid_input::selected_text(&emulator.terminal).as_deref(),
+            Some("full")
+        );
+    }
 }

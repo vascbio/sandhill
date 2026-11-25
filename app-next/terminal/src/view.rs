@@ -1,13 +1,17 @@
 use std::{cell::RefCell, rc::Rc};
 
-use ghostty_vt::{focus, key::Action, paste};
+use ghostty_vt::{focus, key::Action, paste, terminal::ScrollViewport};
 use nsh_base::{
     Terminal, TerminalApi, TerminalCursor, TerminalEmulator, TerminalEmulatorEvent,
     TerminalEmulatorFactory, TerminalEvent, TerminalLine, TerminalModes, TerminalSize, terminal,
 };
 use nsh_core::{JsonValue, KeyEvent, MouseButton, prelude::*};
 
-use crate::{GhosttyEmulator, native as grid};
+use crate::{
+    GhosttyEmulator,
+    grid_input::{self, Pointer},
+    native as grid,
+};
 
 /// The transport lives outside the view. Connect these events to the
 /// local or remote program, and feed its output to `GhosttyTerminalApi`.
@@ -35,9 +39,44 @@ pub struct GhosttyTerminalProps {
     /// Register it with `register_native_terminal` when setting up the app.
     #[prop(default)]
     pub native_renderer: Prop<bool>,
+    #[prop(default)]
+    pub transparent: Prop<bool>,
+    /// Job logs use the same grid but do not accept keyboard or mouse reports.
+    #[prop(default)]
+    pub read_only: Prop<bool>,
 }
 
 type SharedEmulator = Rc<RefCell<GhosttyEmulator>>;
+
+/// A terminal's screen and history can outlive its mounted view.
+#[derive(Clone)]
+pub struct TerminalBuffer(SharedEmulator);
+
+impl PartialEq for TerminalBuffer {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl TerminalBuffer {
+    pub fn new(scrollback: u32) -> crate::VtResult<Self> {
+        Self::with_size(scrollback, (18, 36))
+    }
+
+    fn with_size(scrollback: u32, pixels: (u32, u32)) -> crate::VtResult<Self> {
+        Ok(Self(Rc::new(RefCell::new(GhosttyEmulator::new(
+            TerminalSize::default(),
+            scrollback as usize,
+            pixels,
+        )?))))
+    }
+
+    pub fn feed(&self, bytes: &[u8]) -> Vec<TerminalEmulatorEvent> {
+        let mut emulator = self.0.borrow_mut();
+        emulator.feed(bytes);
+        emulator.take_events()
+    }
+}
 
 #[derive(Clone)]
 enum Renderer {
@@ -51,15 +90,26 @@ pub struct GhosttyTerminalApi {
     renderer: Renderer,
     keyboard: ElementRef,
     events: Scope<GhosttyTerminalEvent>,
+    read_only: bool,
 }
 
 impl GhosttyTerminalApi {
     /// Feed an arbitrary output chunk, including partial UTF-8 characters.
     /// No decoding or reassembly is needed in the transport.
     pub fn write(&self, bytes: &[u8]) {
-        self.emulator.borrow_mut().feed(bytes);
-        self.forward_events();
+        self.feed(bytes, false);
         self.redraw();
+    }
+
+    /// Restore historical output without sending replies to the live program.
+    pub fn replay(&self, bytes: &[u8]) {
+        self.feed(bytes, true);
+        self.redraw();
+    }
+
+    fn feed(&self, bytes: &[u8], replay: bool) {
+        self.emulator.borrow_mut().feed(bytes);
+        self.forward_events(!replay);
     }
 
     /// The visible grid as plain text.
@@ -71,6 +121,51 @@ impl GhosttyTerminalApi {
             .map(|row| emulator.line(row).text())
             .collect::<Vec<_>>()
             .join("\n")
+    }
+
+    /// The part of the grid currently in view, including when scrolled.
+    pub fn viewport_text(&self) -> String {
+        self.emulator
+            .borrow()
+            .viewport()
+            .iter()
+            .map(|row| row.line.text())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Scripted drag for the app's own check window, in native grid cells.
+    pub fn check_drag(&self, start: (f64, f64), end: (f64, f64)) {
+        use ghostty_vt::{key::Mods, mouse::Button};
+        use grid_input::Action::{Motion, Press, Release};
+
+        for (action, (x, y)) in [(Press, start), (Motion, end), (Release, end)] {
+            self.pointer(Pointer {
+                action,
+                button: Some(Button::Left),
+                x,
+                y,
+                time: 1.0,
+                mods: Mods::empty(),
+                delta: 0.0,
+                held: action != Release,
+            });
+        }
+    }
+
+    pub fn selected_text(&self) -> Option<String> {
+        grid_input::selected_text(&self.emulator.borrow().terminal)
+    }
+
+    pub fn send_keys(&self, text: String) {
+        self.send(text.into_bytes());
+    }
+
+    pub fn scroll_lines(&self, lines: isize) {
+        self.emulator
+            .borrow_mut()
+            .scroll(ScrollViewport::Delta(lines));
+        self.redraw();
     }
 
     /// Give the terminal the window's keyboard focus.
@@ -89,37 +184,34 @@ impl GhosttyTerminalApi {
             }
             Renderer::Native(view, surface) => {
                 let emulator = self.emulator.borrow();
-                let end = emulator.line_count();
-                let height = emulator.screen_height();
-                let offset = surface.scroll.get().min(end.saturating_sub(height));
-                let end = end - offset;
-                let rows = (end.saturating_sub(height)..end)
-                    .map(|row| emulator.line(row))
-                    .collect();
-                let cursor = if offset == 0 { emulator.cursor() } else { None };
-                surface.publish(rows, cursor);
+                let cursor = if emulator.terminal.is_viewport_active() == Ok(true) {
+                    emulator.cursor()
+                } else {
+                    None
+                };
+                surface.publish(emulator.viewport(), cursor);
                 view.command("redraw", JsonValue::Null);
             }
         }
     }
 
-    fn forward_events(&self) {
+    fn forward_events(&self, live: bool) {
         let events = self.emulator.borrow_mut().take_events();
         for event in events {
             match event {
-                TerminalEmulatorEvent::Reply(bytes) => {
+                TerminalEmulatorEvent::Reply(bytes) if live && !self.read_only => {
                     self.events.emit(GhosttyTerminalEvent::Data(bytes))
                 }
                 TerminalEmulatorEvent::Title(title) => self
                     .events
                     .emit(GhosttyTerminalEvent::TitleChange(title.into())),
-                TerminalEmulatorEvent::Bell => self.events.emit(GhosttyTerminalEvent::Bell),
+                TerminalEmulatorEvent::Bell if live => self.events.emit(GhosttyTerminalEvent::Bell),
                 _ => {}
             }
         }
     }
 
-    fn native_event(&self, surface: &grid::Surface, event: &NativeEvent) {
+    fn native_event(&self, event: &NativeEvent) {
         match event.name.as_ref() {
             "size" => {
                 let Some([cols, rows, width, height]) = event
@@ -134,37 +226,44 @@ impl GhosttyTerminalApi {
                     .borrow_mut()
                     .resize_pixels(TerminalSize::new(cols as u16, rows as u16), (width, height));
                 self.events.emit(GhosttyTerminalEvent::Resize(cols, rows));
-                self.forward_events();
+                self.forward_events(true);
                 self.redraw();
             }
-            "scroll" => {
-                let step = event.data.as_f64().unwrap_or_default();
-                let delta = surface.scroll_fraction.get() + step;
-                let whole = delta.trunc() as isize;
-                surface.scroll_fraction.set(delta.fract());
-                if whole != 0 {
-                    let emulator = self.emulator.borrow();
-                    let max = emulator
-                        .line_count()
-                        .saturating_sub(emulator.screen_height());
-                    let scroll = surface.scroll.get().saturating_add_signed(whole).min(max);
-                    surface.scroll.set(scroll);
-                    drop(emulator);
-                    self.redraw();
+            "pointer" => {
+                if let Some(pointer) = Pointer::parse(&event.data) {
+                    self.pointer(pointer);
                 }
             }
             _ => {}
         }
     }
 
+    fn pointer(&self, pointer: Pointer) {
+        if pointer.action == grid_input::Action::Press {
+            self.focus();
+        }
+        let result = self.emulator.borrow_mut().pointer(pointer);
+        match result {
+            Ok(bytes) if !bytes.is_empty() && !self.read_only => {
+                self.events.emit(GhosttyTerminalEvent::Data(bytes));
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "cannot handle terminal pointer input"),
+        }
+        self.redraw();
+    }
+
     fn send(&self, bytes: Vec<u8>) {
-        if bytes.is_empty() {
+        if bytes.is_empty() || self.read_only {
             return;
         }
-        if let Renderer::Native(_, surface) = &self.renderer
-            && surface.scroll.replace(0) != 0
-        {
-            self.redraw();
+        if matches!(self.renderer, Renderer::Native(..)) {
+            let mut emulator = self.emulator.borrow_mut();
+            if emulator.terminal.is_viewport_active() == Ok(false) {
+                emulator.scroll(ScrollViewport::Bottom);
+                drop(emulator);
+                self.redraw();
+            }
         }
         self.events.emit(GhosttyTerminalEvent::Data(bytes));
     }
@@ -180,15 +279,17 @@ pub fn GhosttyTerminal(
     props: GhosttyTerminalProps,
     cx: Scope<GhosttyTerminalEvent>,
 ) -> impl IntoElement {
-    let emulator = match GhosttyEmulator::new(
-        TerminalSize::default(),
-        props.scrollback.get_untracked() as usize,
-        (
-            (props.font_size.get_untracked().0 * 1.2).round() as u32,
-            (props.line_height.get_untracked().0 * 2.0).round() as u32,
-        ),
-    ) {
-        Ok(emulator) => Rc::new(RefCell::new(emulator)),
+    let buffer = use_context::<TerminalBuffer>().map(Ok).unwrap_or_else(|| {
+        TerminalBuffer::with_size(
+            props.scrollback.get_untracked(),
+            (
+                (props.font_size.get_untracked().0 * 1.2).round() as u32,
+                (props.line_height.get_untracked().0 * 2.0).round() as u32,
+            ),
+        )
+    });
+    let emulator = match buffer {
+        Ok(buffer) => buffer.0,
         Err(error) => return text(format!("Could not open the terminal. {error}")).into_element(),
     };
 
@@ -207,6 +308,7 @@ pub fn GhosttyTerminal(
         renderer,
         keyboard,
         events: cx,
+        read_only: props.read_only.get_untracked(),
     };
     cx.methods(api.clone());
 
@@ -224,7 +326,7 @@ pub fn GhosttyTerminal(
                 .on_resize(move |event: &TerminalEvent| {
                     if let TerminalEvent::Resize(cols, rows) = *event {
                         cx.emit(GhosttyTerminalEvent::Resize(cols, rows));
-                        api.forward_events();
+                        api.forward_events(true);
                     }
                 })
                 .into_element()
@@ -234,6 +336,9 @@ pub fn GhosttyTerminal(
             native(grid::COMPONENT)
                 .size_full()
                 .element_ref(handle)
+                .prop("transparent", move || {
+                    JsonValue::from(props.transparent.get())
+                })
                 .prop("frame", JsonValue::from(surface.id))
                 .prop("family", move || {
                     props
@@ -244,7 +349,7 @@ pub fn GhosttyTerminal(
                 })
                 .prop("size", move || JsonValue::from(props.font_size.get().0))
                 .prop("height", move || JsonValue::from(props.line_height.get().0))
-                .on_native_event(move |event: &NativeEvent| api.native_event(&surface, event))
+                .on_native_event(move |event: &NativeEvent| api.native_event(event))
                 .into_element()
         }
     };
@@ -264,14 +369,48 @@ pub fn GhosttyTerminal(
             }
         })
         .on_key_down(move |event: &KeyEvent| {
+            let key = event.key.as_str();
             if event.modifiers.cmd {
-                if event.key.as_str().eq_ignore_ascii_case("v") && !event.repeat {
-                    let api = down.clone();
-                    spawn(async move {
-                        send_paste(&api, clipboard_string().await);
-                    });
+                if event.repeat {
+                    return;
+                }
+                match key.to_ascii_lowercase().as_str() {
+                    "v" if !down.read_only => {
+                        let api = down.clone();
+                        spawn(async move {
+                            send_paste(&api, clipboard_string().await);
+                        });
+                    }
+                    "c" => {
+                        if let Some(text) = down.selected_text() {
+                            set_clipboard(text);
+                        }
+                    }
+                    "a" if matches!(down.renderer, Renderer::Native(..))
+                        && down.emulator.borrow_mut().select_all().is_ok() =>
+                    {
+                        down.redraw()
+                    }
+                    _ => {}
                 }
                 return;
+            }
+            if (event.modifiers.shift || down.read_only)
+                && matches!(down.renderer, Renderer::Native(..))
+            {
+                let height = down.emulator.borrow().screen_height() as isize;
+                let scroll = match key {
+                    "PageUp" => ScrollViewport::Delta(-height),
+                    "PageDown" => ScrollViewport::Delta(height),
+                    "Home" => ScrollViewport::Top,
+                    "End" => ScrollViewport::Bottom,
+                    _ => ScrollViewport::Delta(0),
+                };
+                if scroll != ScrollViewport::Delta(0) {
+                    down.emulator.borrow_mut().scroll(scroll);
+                    down.redraw();
+                    return;
+                }
             }
             let action = if event.repeat {
                 Action::Repeat
@@ -321,7 +460,7 @@ fn send_paste(api: &GhosttyTerminalApi, text: String) {
 fn send_focus(api: &GhosttyTerminalApi, event: focus::Event) {
     use ghostty_vt::terminal::Mode;
 
-    if api.emulator.borrow().terminal.mode(Mode::FOCUS_EVENT) == Ok(true) {
+    if !api.read_only && api.emulator.borrow().terminal.mode(Mode::FOCUS_EVENT) == Ok(true) {
         let mut bytes = [0; 3];
         if let Ok(len) = event.encode(&mut bytes) {
             api.events

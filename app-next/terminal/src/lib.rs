@@ -2,6 +2,7 @@
 //! Sandhill's Ghostty-backed terminal for nsh on macOS.
 
 mod emulator;
+mod grid_input;
 mod keys;
 mod native;
 mod view;

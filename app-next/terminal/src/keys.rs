@@ -195,8 +195,7 @@ pub(crate) fn capture() -> nsh_core::KeyCapture {
             },
         })
     });
-    nsh_core::KeyCapture::keys(
-        strokes
-            .chain([Keystroke::parse_with("cmd+v", true).expect("the terminal's paste shortcut")]),
-    )
+    let commands = ["cmd+a", "cmd+c", "cmd+v"]
+        .map(|key| Keystroke::parse_with(key, true).expect("a terminal shortcut"));
+    nsh_core::KeyCapture::keys(strokes.chain(commands))
 }

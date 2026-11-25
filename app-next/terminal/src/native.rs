@@ -12,6 +12,8 @@ use std::{
     time::Instant,
 };
 
+use crate::emulator::GridRow;
+use ghostty_vt::key::Mods;
 use nsh_base::{TerminalColor, TerminalCursor, TerminalLine, TerminalStyle};
 use nsh_core::JsonValue;
 use nsh_platform_macos::{
@@ -26,10 +28,10 @@ use nsh_platform_macos::{
     },
 };
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSColor, NSEvent, NSFont, NSFontAttributeName,
-    NSFontManager, NSFontTraitMask, NSFontWeightBold, NSFontWeightRegular,
+    NSAttributedStringNSStringDrawing, NSColor, NSEvent, NSEventModifierFlags, NSFont,
+    NSFontAttributeName, NSFontManager, NSFontTraitMask, NSFontWeightBold, NSFontWeightRegular,
     NSForegroundColorAttributeName, NSRectFill, NSResponder, NSStrikethroughStyleAttributeName,
-    NSStringDrawing, NSUnderlineStyleAttributeName, NSView,
+    NSStringDrawing, NSTrackingArea, NSTrackingAreaOptions, NSUnderlineStyleAttributeName, NSView,
 };
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
@@ -49,7 +51,7 @@ pub fn register_native_terminal(components: &Components) {
 }
 
 struct Frame {
-    rows: Vec<TerminalLine>,
+    rows: Vec<GridRow>,
     cursor: Option<TerminalCursor>,
 }
 
@@ -63,8 +65,6 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 pub(crate) struct Surface {
     pub id: u32,
     frame: Arc<SharedFrame>,
-    pub scroll: Cell<usize>,
-    pub scroll_fraction: Cell<f64>,
 }
 
 impl Surface {
@@ -72,15 +72,10 @@ impl Surface {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let frame = Arc::new(Mutex::new(None));
         FRAMES.lock().unwrap().insert(id, Arc::downgrade(&frame));
-        Self {
-            id,
-            frame,
-            scroll: Cell::new(0),
-            scroll_fraction: Cell::new(0.0),
-        }
+        Self { id, frame }
     }
 
-    pub fn publish(&self, rows: Vec<TerminalLine>, cursor: Option<TerminalCursor>) {
+    pub fn publish(&self, rows: Vec<GridRow>, cursor: Option<TerminalCursor>) {
         *self.frame.lock().unwrap() = Some(Arc::new(Frame { rows, cursor }));
     }
 }
@@ -97,6 +92,8 @@ struct Grid {
     invalidated: RefCell<Option<Arc<Frame>>>,
     font: RefCell<Font>,
     last_size: Cell<[u32; 4]>,
+    tracking: RefCell<Option<Retained<NSTrackingArea>>>,
+    transparent: Cell<bool>,
 }
 
 struct Font {
@@ -166,20 +163,65 @@ define_class!(
             self.report_size();
         }
 
+        #[unsafe(method(updateTrackingAreas))]
+        fn update_tracking_areas(&self) {
+            // SAFETY: AppKit calls this on its main thread. This view receives
+            // its own tracking events and removes the previous area first.
+            unsafe { msg_send![super(self), updateTrackingAreas] }
+            if let Some(old) = self.ivars().tracking.borrow_mut().take() {
+                self.removeTrackingArea(&old);
+            }
+            let area = unsafe {
+                NSTrackingArea::initWithRect_options_owner_userInfo(
+                    NSTrackingArea::alloc(),
+                    NSRect::ZERO,
+                    NSTrackingAreaOptions::MouseMoved
+                        | NSTrackingAreaOptions::InVisibleRect
+                        | NSTrackingAreaOptions::ActiveInKeyWindow,
+                    Some(self),
+                    None,
+                )
+            };
+            self.addTrackingArea(&area);
+            self.ivars().tracking.replace(Some(area));
+        }
+
+        #[unsafe(method(mouseDown:))]
+        fn left_down(&self, event: &NSEvent) { self.pointer("press", 1, event, 0.0); }
+        #[unsafe(method(mouseUp:))]
+        fn left_up(&self, event: &NSEvent) { self.pointer("release", 1, event, 0.0); }
+        #[unsafe(method(mouseDragged:))]
+        fn left_drag(&self, event: &NSEvent) { self.pointer("motion", 1, event, 0.0); }
+        #[unsafe(method(rightMouseDown:))]
+        fn right_down(&self, event: &NSEvent) { self.pointer("press", 2, event, 0.0); }
+        #[unsafe(method(rightMouseUp:))]
+        fn right_up(&self, event: &NSEvent) { self.pointer("release", 2, event, 0.0); }
+        #[unsafe(method(rightMouseDragged:))]
+        fn right_drag(&self, event: &NSEvent) { self.pointer("motion", 2, event, 0.0); }
+        #[unsafe(method(otherMouseDown:))]
+        fn middle_down(&self, event: &NSEvent) { self.pointer("press", 3, event, 0.0); }
+        #[unsafe(method(otherMouseUp:))]
+        fn middle_up(&self, event: &NSEvent) { self.pointer("release", 3, event, 0.0); }
+        #[unsafe(method(otherMouseDragged:))]
+        fn middle_drag(&self, event: &NSEvent) { self.pointer("motion", 3, event, 0.0); }
+        #[unsafe(method(mouseMoved:))]
+        fn mouse_moved(&self, event: &NSEvent) { self.pointer("motion", 0, event, 0.0); }
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
             let delta = event.scrollingDeltaY();
             let lines = if event.hasPreciseScrollingDeltas() {
                 delta / self.ivars().font.borrow().height
             } else { delta };
-            self.ivars().cx.emit("scroll", JsonValue::from(lines));
+            self.pointer("wheel", 0, event, lines);
         }
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, dirty: NSRect) {
             let start = tracing::enabled!(target: "terminal_draw", tracing::Level::TRACE).then(Instant::now);
-            NSColor::textBackgroundColor().setFill();
-            NSRectFill(dirty);
+            if !self.ivars().transparent.get() {
+                NSColor::textBackgroundColor().setFill();
+                NSRectFill(dirty);
+            }
             let Some(frame) = self.frame_data() else { return };
             let font = self.ivars().font.borrow();
             let rows = &frame.rows;
@@ -187,7 +229,14 @@ define_class!(
             for (row, line) in rows.iter().enumerate() {
                 let y = top + row as f64 * font.height;
                 if y + font.height > dirty.origin.y && y < dirty.origin.y + dirty.size.height {
-                    draw_line(line, &font, y);
+                    draw_line(&line.line, &font, y);
+                    if let Some((left, right)) = line.selection {
+                        NSColor::selectedTextBackgroundColor().colorWithAlphaComponent(0.52).setFill();
+                        NSRectFill(NSRect::new(
+                            NSPoint::new(f64::from(left) * font.width, y),
+                            NSSize::new(f64::from(right - left + 1) * font.width, font.height),
+                        ));
+                    }
                 }
             }
             if let Some(cursor) = frame.cursor {
@@ -212,9 +261,37 @@ impl GridView {
             invalidated: RefCell::new(None),
             font: RefCell::new(Font::new(mtm, None, 13.0, 18.0)),
             last_size: Cell::new([0; 4]),
+            tracking: RefCell::new(None),
+            transparent: Cell::new(false),
         });
         // SAFETY: initialise NSView with an empty frame before nsh lays it out.
         unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] }
+    }
+
+    fn pointer(&self, action: &str, button: u32, event: &NSEvent, lines: f64) {
+        let pt = self.convertPoint_fromView(event.locationInWindow(), None);
+        let font = self.ivars().font.borrow();
+        let rows = self.ivars().last_size.get()[1];
+        let top = (self.bounds().size.height - f64::from(rows) * font.height).max(0.0);
+        let flags = event.modifierFlags();
+        let mut mods = Mods::empty();
+        mods.set(Mods::SHIFT, flags.contains(NSEventModifierFlags::Shift));
+        mods.set(Mods::CTRL, flags.contains(NSEventModifierFlags::Control));
+        mods.set(Mods::ALT, flags.contains(NSEventModifierFlags::Option));
+        mods.set(Mods::SUPER, flags.contains(NSEventModifierFlags::Command));
+        self.ivars().cx.emit(
+            "pointer",
+            JsonValue::Array(vec![
+                action.into(),
+                button.into(),
+                (pt.x / font.width).into(),
+                ((pt.y - top) / font.height).into(),
+                event.timestamp().into(),
+                u32::from(mods.bits()).into(),
+                lines.into(),
+                (NSEvent::pressedMouseButtons() != 0).into(),
+            ]),
+        );
     }
 
     fn frame_data(&self) -> Option<Arc<Frame>> {
@@ -298,6 +375,11 @@ impl NativeComponent for NativeGrid {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
+            "transparent" => self
+                .0
+                .ivars()
+                .transparent
+                .set(value.and_then(JsonValue::as_bool).unwrap_or(false)),
             "frame" => {
                 if let Some(id) = value.and_then(JsonValue::as_u64) {
                     let target = FRAMES
