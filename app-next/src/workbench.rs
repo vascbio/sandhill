@@ -530,6 +530,7 @@ impl Workbench {
         self.inner.media_file.borrow_mut().take();
         self.find.clear();
         self.outline.clear();
+        self.language.hover.close();
         self.inner.sources.borrow_mut().clear();
         self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
