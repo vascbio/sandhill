@@ -2,6 +2,7 @@
 //! a click or a typed line does: `welcome page general`, `welcome device
 //! lab`, `welcome rename local Desk`...
 //!
+//! - `show`: brings Welcome up (the title bar's house button);
 //! - `page NAME`: a sidebar row (`recent`, `general`, `resources`,
 //!   `trusted`, `footprint`, `analysis`, `ready`, `agents`...);
 //! - `device HOST`: a device's row; `menu device HOST`: its right-click
@@ -46,6 +47,7 @@ pub async fn run(line: &str) -> Result<String, String> {
     let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
     let arg = arg.trim();
     match cmd {
+        "show" => super::show(),
         "page" => w.show_page(Page::from_name(arg).ok_or(format!("no page {arg:?}"))?),
         "device" => w.show_device(arg),
         "menu" => {

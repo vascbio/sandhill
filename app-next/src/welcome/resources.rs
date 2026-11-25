@@ -930,14 +930,17 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             list = list.child(
                 view()
                     .flex_row()
-                    .flex_wrap()
+                    .w_full()
                     .gap(px(look::GAP_4))
                     .child(widgets::small(
                         format!("{}:", text_of(location, "label")),
                         p.muted,
                     ))
                     .child(
-                        widgets::small(text_of(location, "path"), p.muted)
+                        widgets::line(text_of(location, "path"))
+                            .flex_1()
+                            .text_size(px(look::small()))
+                            .text_color(p.muted)
                             .font_family(look::MONO_FONT),
                     ),
             );

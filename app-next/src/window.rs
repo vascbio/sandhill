@@ -526,13 +526,25 @@ pub fn toggle_console(l: Layout) {
 
 // ---- Columns -----------------------------------------------------------
 
+/// The size of the window this view is in. `window()` is the app's first
+/// window's (Welcome's, when the app starts on it); each project window
+/// reads its own, where the platform reports it.
+fn own_size(this: &Option<desktop::WindowRef>) -> Size<Points> {
+    this.as_ref()
+        .and_then(|w| w.state())
+        .map(|s| s.content_bounds.size)
+        .filter(|s| s.width.0 > 0.0)
+        .unwrap_or_else(window)
+}
+
 fn columns(wb: &Workbench) -> View {
     let l = wb.layout;
+    let this = wb.window.borrow().clone();
     effect(move || {
-        let w = window();
+        let w = own_size(&this);
         l.window.set((w.width.0, w.height.0));
     });
-    let widths = computed(move || l.widths(window().width.0));
+    let widths = computed(move || l.widths(l.window.get().0));
     view()
         .flex_1()
         .flex_row()
@@ -609,7 +621,7 @@ fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
                     } else if l.maximized.get() == Some(Panel::LeftTop) {
                         s.flex_1()
                     } else {
-                        s.h(px(l.variables_height(window().height.0))).flex_none()
+                        s.h(px(l.variables_height(l.window.get().1))).flex_none()
                     }
                 })
                 .child(side_frame(
@@ -683,7 +695,7 @@ fn middle_column(wb: &Workbench) -> View {
                     } else if l.maximized.get() == Some(Panel::Console) {
                         s.flex_1()
                     } else {
-                        s.h(px(l.console_height(window().height.0))).flex_none()
+                        s.h(px(l.console_height(l.window.get().1))).flex_none()
                     }
                 })
                 .child(side_frame(

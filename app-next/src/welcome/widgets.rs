@@ -212,10 +212,13 @@ pub fn choice_tabs(
 // ---- Text --------------------------------------------------------------
 
 /// One line, cut with an ellipsis.
+/// It gives way to what sits beside it in a row, as GPUI's `truncate`.
 pub fn line(s: impl Into<String>) -> Text {
     text(s.into())
         .number_of_lines(1)
         .text_overflow(nsh_core::EllipsizeMode::Tail)
+        .flex_shrink(1.0)
+        .min_w(px(0.0))
 }
 
 pub fn small(s: impl Into<String>, color: AdaptiveColor) -> Text {
@@ -394,9 +397,16 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
 /// A dialog's card over the window, on a dimmed backdrop: a click on the
 /// backdrop or Escape closes it (`render_start_dialog`).
 pub fn dialog(card: View, close: impl Fn() + Clone + 'static) -> AnyElement {
+    dialog_of_width(card, 560.0, close)
+}
+
+/// [`dialog`] of another width (the server folder chooser's 720).
+pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'static) -> AnyElement {
     let p = wp();
     let escape = close.clone();
     overlay()
+        .absolute()
+        .inset_0()
         .child(
             view()
                 .absolute()
@@ -411,7 +421,7 @@ pub fn dialog(card: View, close: impl Fn() + Clone + 'static) -> AnyElement {
                     }
                 })
                 .child(
-                    card.w(px(560.0))
+                    card.w(px(width))
                         .max_w(percentage(0.9))
                         .max_h(percentage(0.9))
                         .gap(px(look::GAP_12))
@@ -550,7 +560,7 @@ pub trait Tip: Interactive + Sized {
 impl<T: Interactive + Sized> Tip for T {}
 
 /// A pop-up's soft shadow: the shadow colour at 35%, 8 down, 24 blur.
-fn popup_shadow(dark: bool) -> BoxShadow {
+pub fn popup_shadow(dark: bool) -> BoxShadow {
     let shadow = palette().shadow;
     let c = if dark { shadow.dark } else { shadow.light };
     BoxShadow {

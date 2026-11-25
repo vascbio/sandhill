@@ -456,6 +456,8 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                         .border_1()
                         .border_color(p.glass_edge)
                         .rounded(px(look::RADIUS))
+                        .shadow([widgets::popup_shadow(false)])
+                        .dark(|s| s.shadow([widgets::popup_shadow(true)]))
                         .text_size(px(look::small()));
                     let mut items = view();
                     for (font, label) in options {

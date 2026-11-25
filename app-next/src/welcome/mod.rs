@@ -1285,6 +1285,11 @@ fn content(w: &Welcome) -> impl IntoElement {
                     view()
                         .w_full()
                         .max_w(px(CONTENT_WIDTH))
+                        // At least the window's height, so the footnote sits
+                        // at its foot.
+                        .min_h(move || {
+                            px((window().height.0 - look::TITLE_BAR - 2.0 * CONTENT_PAD).max(0.0))
+                        })
                         .child(dynamic(move || page_view(&page_w)))
                         .child(dynamic(move || {
                             problem.get().map(|message| {
@@ -1293,7 +1298,7 @@ fn content(w: &Welcome) -> impl IntoElement {
                                     .text_color(p.err)
                             })
                         }))
-                        .child(view().min_h(px(28.0)))
+                        .child(view().flex_1().min_h(px(28.0)))
                         .child(dynamic(move || {
                             matches!(page.get(), Page::Projects | Page::Device).then(|| {
                                 widgets::small(

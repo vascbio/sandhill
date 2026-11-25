@@ -722,7 +722,6 @@ fn card(d: &FolderDialog) -> AnyElement {
             )
     });
     let body = view()
-        .w(px(720.0))
         .on_key_down(move |e: &KeyEvent| key_d.key_down(e))
         .child(widgets::dialog_title(d.title.clone()))
         .child(tools)
@@ -750,7 +749,7 @@ fn card(d: &FolderDialog) -> AnyElement {
         }))
         .child(foot);
     let close = d.clone();
-    widgets::dialog(body, move || close.cancel())
+    widgets::dialog_of_width(body, 720.0, move || close.cancel())
 }
 
 #[cfg(test)]
