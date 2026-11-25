@@ -134,13 +134,15 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ✅ **Several open files per project, as today's app (the coordinator's
   ask, 2026-11-25; window.md's subject).** Each open file has a title bar
   tab (the shown one's close after its name, others' over their icon;
-  one icon per kind in the other projects). Switching keeps a file's
-  unsaved edits, kernel and outputs; a parked notebook's running cell
-  goes on showing its output. Closing a file whose kernel or AI
+  one icon per kind in the other projects), and its Files pane row an
+  open ring (the shown one's kernel dot) and unsaved dot. Switching keeps
+  a file's unsaved edits, kernel and outputs, and the Console moves to
+  the shown tab's kernel (checked with two notebooks); a parked
+  notebook's running cell goes on showing its output. Closing a file whose kernel or AI
   conversations run shows today's close card ("Close x?", a tick to shut
   the kernel down and one per conversation, Cancel, Don't Save, Save and
-  Close or Close). Closing a project, quitting and maintenance save every
-  open file. Checked in the app and in the screen tests. Pictures
+  Close or Close; what was ticked stops only once the file has closed).
+  Closing a project, quitting and maintenance save every open file. Checked in the app and in the screen tests. Pictures
   `file-tabs`, `close-card`, `tab-background-run`.
 
 ## Fixed while checking
