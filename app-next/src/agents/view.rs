@@ -416,7 +416,10 @@ fn trust_card(wb: &Workbench) -> Option<View> {
 
 fn start(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
-    view().flex_1().min_h(px(0.0)).test_id("agent-start")
+    view()
+        .flex_1()
+        .min_h(px(0.0))
+        .test_id("agent-start")
         .child(dynamic(move || {
             let a = &wb.agents;
             let kind = a.kind.get();
@@ -424,21 +427,55 @@ fn start(wb: &Workbench) -> AnyElement {
             let options = a.options(None);
             let models = a.available_models(&kind, options.model.as_deref());
             let model = selected_model(&models, options.model.as_deref());
-            let account = options.account.or_else(|| crate::settings::agent_account(&wb.host, &kind));
-            let account = a.accounts.with(|all| all.iter().find(|cur| cur.id == account.as_deref().unwrap_or(&kind)).map(|cur| cur.name.clone()));
+            let account = options
+                .account
+                .or_else(|| crate::settings::agent_account(&wb.host, &kind));
+            let account = a.accounts.with(|all| {
+                all.iter()
+                    .find(|cur| cur.id == account.as_deref().unwrap_or(&kind))
+                    .map(|cur| cur.name.clone())
+            });
             let project = wb.project_path();
-            let sessions = a.sessions.with(|all| all.iter().filter(|session| session.project == project && session.status == SessionStatus::Running).cloned().collect::<Vec<_>>());
-            let mut center = view().flex_1().min_h(px(130.0)).items_center().justify_center().gap(px(look::GAP_6))
+            let sessions = a.sessions.with(|all| {
+                all.iter()
+                    .filter(|session| {
+                        session.project == project && session.status == SessionStatus::Running
+                    })
+                    .cloned()
+                    .collect::<Vec<_>>()
+            });
+            let mut center = view()
+                .flex_1()
+                .min_h(px(130.0))
+                .items_center()
+                .justify_center()
+                .gap(px(look::GAP_6))
                 .child(agent_mark(&kind, 36.0, palette().text))
-                .child(text(who.name).text_color(palette().text).text_size(px(look::title())))
-                .child(small(format!("{} · {}", model.label, account.as_deref().unwrap_or("Default"))));
+                .child(
+                    text(who.name)
+                        .text_color(palette().text)
+                        .text_size(px(look::title())),
+                )
+                .child(small(format!(
+                    "{} · {}",
+                    model.label,
+                    account.as_deref().unwrap_or("Default")
+                )));
             let mut chips = row().flex_wrap().justify_center();
-            for session in sessions { chips = chips.child(look::capsule(look::tab_track()).px(px(look::GAP_6)).child(small(session.language))); }
+            for session in sessions {
+                chips = chips.child(
+                    look::capsule(look::tab_track())
+                        .px(px(look::GAP_6))
+                        .child(small(session.language)),
+                );
+            }
             center = center.child(chips);
             let mut starters = view().gap(px(look::GAP_4));
             let open = wb.open_file.get().filter(|file| !file.starts_with('/'));
             let tables = a.starter_tables.get();
-            if open.is_some() || !tables.is_empty() { starters = starters.child(heading("Start with")); }
+            if open.is_some() || !tables.is_empty() {
+                starters = starters.child(heading("Start with"));
+            }
             if let Some(file) = open {
                 let a = a.clone();
                 let label = format!("Explain {}", welcome::base_name(&file));
@@ -455,22 +492,69 @@ fn start(wb: &Workbench) -> AnyElement {
                     a.update_draft(|draft| draft.text = "Help me explore this table.".into());
                 }));
             }
+            // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
-            past.sort_by_key(|c| std::cmp::Reverse(c.info.created_ms));
+            past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
             if !past.is_empty() {
                 starters = starters.child(heading("Continue"));
                 for c in past.iter().take(3) {
                     let a = a.clone();
                     let id = c.info.id.clone();
-                    starters = starters.child(menu_row(&c.name(), move || a.select(Some(id.clone()))));
+                    starters =
+                        starters.child(menu_row(&c.name(), move || a.select(Some(id.clone()))));
                 }
             }
-            let provider = if kind == "claude" { "Anthropic" } else { "OpenAI" };
-            view().flex_1().gap(px(look::GAP_8)).p(px(look::PANE_PAD_X))
-                .child(center).child(starters)
-                .child(small(format!("{provider} receives your messages and any parts of attached tables the agent reads.")))
-                .child(small("@ Files and variables   # Notebook cells   Enter Send"))
-        })).into_element()
+            view()
+                .flex_1()
+                .gap(px(look::GAP_8))
+                .p(px(look::PANE_PAD_X))
+                .child(center)
+                .child(starters)
+                .child(explore_notice(&wb, &kind))
+                .child(small(
+                    "@ Files and variables   # Notebook cells   / Commands and skills   Enter Send",
+                ))
+        }))
+        .into_element()
+}
+
+/// When a conversation was last active: its latest entry, else its start.
+fn last_active(c: &Conversation) -> i64 {
+    c.entries
+        .values()
+        .rev()
+        .find_map(|e| e.event["at_ms"].as_i64().filter(|&at| at > 0))
+        .unwrap_or(c.info.created_ms.max(c.info.started_ms))
+}
+
+/// In Explore a Table and guided analyses, before the first message: who
+/// receives what, and Continue Without AI, which hides only this
+/// session's AI pane (docs/decisions/agents.md, Juanjose, 2026-11-19).
+fn explore_notice(wb: &Workbench, kind: &str) -> Option<View> {
+    wb.with_quick_untracked(|_| ())?;
+    let provider = match kind {
+        "claude" => "Anthropic (Claude Code)",
+        "codex" => "OpenAI (Codex)",
+        _ => return None,
+    };
+    let layout = wb.layout;
+    let guide = wb.guide;
+    Some(
+        view()
+            .gap(px(look::GAP_4))
+            .items_start()
+            .child(small(format!(
+                "Your messages, and any part of your tables the AI reads, are sent to {provider}."
+            )))
+            .child(
+                widgets::button("Continue Without AI", None, Kind::Plain, Size::Row)
+                    .test_id("explore-without-ai")
+                    .on_press(move || {
+                        guide.agents_follow_ready.set(false);
+                        layout.show_agents.set(false);
+                    }),
+            ),
+    )
 }
 
 fn message(wb: &Workbench, item: Item) -> AnyElement {
@@ -1878,7 +1962,7 @@ fn context_popup(wb: &Workbench) -> AnyElement {
                         },
                     );
                 }))
-                .child(button("Continue as New", move || {
+                .child(button("Continue as new", move || {
                     mode.agents.fork(&mode, &c_fork)
                 }));
         }
