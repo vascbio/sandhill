@@ -23,6 +23,7 @@ pub mod differential;
 pub mod pathways;
 pub mod samples;
 mod session;
+pub mod view;
 
 use archive::ArchivePicker;
 

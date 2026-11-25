@@ -150,6 +150,23 @@ pub fn request() {
     if s.phase.get_untracked() != Phase::Idle {
         return;
     }
+    // An explored table with something made and not kept asks first
+    // (Juanjose, 2026-11-19), shown in front.
+    let open: Vec<_> = welcome::Welcome::current()
+        .map(|w| w.projects_open())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(wb, ..)| wb)
+        .collect();
+    if let Some(wb) = open.iter().find(|wb| wb.quick_would_ask()) {
+        if let Some(shell) = crate::shell::Shell::current_shell()
+            && let Some(id) = shell.id_of(wb)
+        {
+            shell.show(id);
+        }
+        wb.quick_close_requested();
+        return;
+    }
     let targets = connected();
     s.daemons.replace(targets.clone());
     batch(|| {
@@ -166,6 +183,13 @@ pub fn request() {
 }
 
 fn finish() {
+    // Explored tables end their sessions; other projects ignore this.
+    for (wb, ..) in welcome::Welcome::current()
+        .map(|w| w.projects_open())
+        .unwrap_or_default()
+    {
+        wb.quick_close_requested();
+    }
     state().phase.set(Phase::Idle);
     desktop::quit();
 }

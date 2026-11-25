@@ -84,7 +84,7 @@ impl Shell {
             .and_then(|id| self.workbench(id))
     }
 
-    fn id_of(&self, wb: &Workbench) -> Option<u64> {
+    pub fn id_of(&self, wb: &Workbench) -> Option<u64> {
         self.workbenches
             .borrow()
             .iter()

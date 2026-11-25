@@ -160,6 +160,17 @@ impl Daemon {
         }
     }
 
+    /// Runs `work` with the connection's client on the daemon link's own
+    /// threads: it finishes even when the window that started it closes
+    /// (an explored table's session ending as its project closes).
+    pub fn detached<F, Fut>(&self, work: F)
+    where
+        F: FnOnce(Arc<Client>) -> Fut,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.rt.spawn(work(self.client.clone()));
+    }
+
     /// The connection's client, for the editor's language servers.
     pub fn client(&self) -> Arc<sandhill_proto::client::Client> {
         self.client.clone()

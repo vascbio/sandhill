@@ -67,6 +67,11 @@ fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus
 }
 
 pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
+    if wb.project_path().as_deref() == Some(&request.project)
+        && let Some(tool) = sandhill_proto::QuickAgentTool::from_method(&request.method)
+    {
+        return super::quick::on_quick_request(wb, tool, request);
+    }
     if wb.project_path().as_deref() != Some(&request.project)
         || !matches!(
             request.method.as_str(),

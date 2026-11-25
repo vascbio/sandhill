@@ -1497,6 +1497,9 @@ impl Workbench {
     /// Asks where to keep the session, and under which name.
     pub fn quick_ask_keep(&self, reason: KeepReason) {
         let name = format!("{} (Sandhill)", self.quick_name());
+        if let Some(Some(inputs)) = self.with_quick_untracked(|q| q.inputs) {
+            inputs.keep_name.set(name);
+        }
         self.update_quick(|quick| {
             let parent = quick
                 .card
@@ -1506,9 +1509,6 @@ impl Workbench {
                 .map(|p| p.to_string_lossy().into_owned())
                 .or_else(|| std::env::var("HOME").ok())
                 .unwrap_or_default();
-            if let Some(inputs) = &quick.inputs {
-                inputs.keep_name.set(name);
-            }
             quick.keeping = Some(Keeping {
                 reason,
                 parent,
@@ -1662,18 +1662,31 @@ impl Workbench {
             return;
         };
         self.update_quick(|quick| quick.closing = true);
-        let live: Vec<String> = self
-            .bottom
-            .console
-            .current_session_untracked()
-            .map(|(id, _)| id)
-            .into_iter()
-            .collect();
-        crate::panes::kernels::shut_down(self, live);
-        if scratch && let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) {
-            // Sent at once; the reply isn't needed.
-            drop(daemon.call::<Value>(Call::QuickDiscard { project }));
-        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        // Every kernel of the project stops (`shut_down_project_kernels`),
+        // then a session not kept leaves Sandhill's storage.
+        daemon.detached(move |client| async move {
+            if let Ok(sessions) = client
+                .call::<Vec<sandhill_proto::SessionInfo>>(Call::ListSessions)
+                .await
+            {
+                for session in sessions.into_iter().filter(|s| {
+                    s.status == sandhill_proto::SessionStatus::Running
+                        && s.project.as_deref() == Some(project.as_str())
+                }) {
+                    let _ = client
+                        .call::<Value>(Call::Shutdown {
+                            session: session.id,
+                        })
+                        .await;
+                }
+            }
+            if scratch {
+                let _ = client.call::<Value>(Call::QuickDiscard { project }).await;
+            }
+        });
     }
 
     /// Ends the session and closes its project in the main window.

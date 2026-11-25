@@ -36,6 +36,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(crate::editor::language::signature::hint_box(wb))
         .child(crate::panes::files::archive::cards(wb))
         .child(crate::panes::import::cards(wb))
+        .child(crate::quick::view::cards(wb))
         .child(trust_card(wb))
         .child(save_card(wb))
         .child(crate::welcome::project_settings::card(wb))

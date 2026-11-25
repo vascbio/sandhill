@@ -1,0 +1,618 @@
+//! An explored table's part of the Guide (`app/src/view/quick.rs`): the
+//! session's actions, its tables, What we know (the card), Make Plots, Find
+//! Changed Genes and Find Enriched Pathways, and the cards over the window
+//! (Keep, the archive checklist). The Guide tab's host (`crate::guide`)
+//! draws the header and calls [`explored_guide`] when the project has no
+//! guided analysis.
+
+mod card;
+pub mod differential;
+mod make;
+pub mod pathways;
+
+use nsh_core::prelude::*;
+use sandhill_proto::QuickTableKind;
+
+use super::{KeepReason, Quick};
+use crate::look::{self, Palette};
+use crate::welcome::widgets::{self, Kind, Size, Tip as _};
+use crate::workbench::Workbench;
+
+pub use card::symbols_line;
+
+/// The width of a fact's name on the card.
+pub const FACT_LABEL: f32 = 92.0;
+/// Below this editor width the Guide's columns fold into one
+/// (`look::GUIDE_FOLD`).
+pub const GUIDE_FOLD: f32 = 760.0;
+/// The left column of an explored table's Guide (`look::GUIDE_FACTS`).
+pub const GUIDE_FACTS: f32 = 320.0;
+/// A number field in the Guide (`look::GUIDE_NUMBER_FIELD`).
+pub const GUIDE_NUMBER_FIELD: f32 = 72.0;
+/// A text field in a Guide form (`look::GUIDE_FORM_FIELD`).
+pub const GUIDE_FORM_FIELD: f32 = 240.0;
+
+/// The Guide's palette: Welcome's, whose muted and faint read on solid
+/// panes as today's Guide does.
+pub(crate) fn gp() -> Palette {
+    widgets::wp()
+}
+
+/// `look::tiny()`: badges and where a fact came from.
+pub(crate) fn tiny() -> f32 {
+    look::small() - 1.0
+}
+
+/// A small labelled button (Kit's `.small()`), faded and inert when not
+/// `on`.
+pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + 'static) -> View {
+    let b = widgets::button(label, None, kind, Size::Row);
+    if on {
+        b.on_press(act)
+    } else {
+        widgets::enabled(b, false)
+    }
+}
+
+/// A section's heading in the Guide.
+pub(crate) fn heading(label: &str) -> Text {
+    let p = gp();
+    text(label.to_string())
+        .text_size(px(look::small()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(p.faint)
+        .pt(px(look::GAP_8))
+}
+
+/// Small text in a colour.
+pub(crate) fn line(s: impl Into<String>, color: AdaptiveColor) -> Text {
+    text(s.into())
+        .text_size(px(look::small()))
+        .text_color(color)
+}
+
+/// A field of the card's forms, at the small size.
+pub(crate) fn field(value: Signal<String>, placeholder: &str) -> Input {
+    widgets::field(value, placeholder).h(px(look::control_row()))
+}
+
+/// A picked-or-not pill (`Workbench::tab`, Kit's small tab).
+pub(crate) fn pill(label: &str, picked: bool, act: impl Fn() + 'static) -> View {
+    let p = gp();
+    let t = look::tab(label, picked).cursor_pointer().on_press(act);
+    if picked {
+        t
+    } else {
+        t.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+    }
+}
+
+/// The explored table's Guide body: one column when the editor is
+/// narrow, else the facts beside what can be made. Redraws as the session
+/// changes.
+pub fn explored_guide(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        let width = wb.layout.window.get().0;
+        let editor = wb.layout.widths(width).1;
+        let narrow = editor < GUIDE_FOLD;
+        match wb.with_quick(Quick::clone) {
+            Some(q) => body(&wb, &q, narrow),
+            None => view().into_element(),
+        }
+    })
+    .into_element()
+}
+
+fn scroll_column() -> Scroll {
+    scroll().flex_1().min_w(px(0.0)).min_h(px(0.0))
+}
+
+fn padded(body: View) -> View {
+    body.px(px(look::PANE_PAD_X)).py(px(look::PANE_PAD_Y))
+}
+
+fn body(wb: &Workbench, q: &Quick, narrow: bool) -> AnyElement {
+    let p = gp();
+    let facts = facts_column(wb, q);
+    let make = make_column(wb, q);
+    if narrow {
+        return scroll_column()
+            .child(padded(
+                view().gap(px(look::GAP_12)).child(facts).child(make),
+            ))
+            .into_element();
+    }
+    view()
+        .flex_row()
+        .flex_1()
+        .min_h(px(0.0))
+        .items_stretch()
+        .child(
+            scroll()
+                .flex_shrink_0()
+                .w(px(GUIDE_FACTS))
+                .bg(p.chrome)
+                .border_r(px(1.0))
+                .border_r_color(p.glass_edge)
+                .child(padded(facts)),
+        )
+        .child(scroll_column().child(padded(make)))
+        .into_element()
+}
+
+/// The left column: actions, tables, readiness, problems, What we know.
+fn facts_column(wb: &Workbench, q: &Quick) -> View {
+    let p = gp();
+    let ready = q.loaded_in.is_some() && q.busy.is_none();
+    let mut actions = view().flex_row().flex_wrap().gap(px(look::GAP_8)).child({
+        let wb = wb.clone();
+        small_button(
+            "Add Table…",
+            Kind::Plain,
+            q.busy.is_none() && q.archive_picker.is_none(),
+            move || wb.quick_choose_tables(),
+        )
+    });
+    match (wb.quick_unkept(), wb.quick_folder()) {
+        (true, _) => {
+            let wb = wb.clone();
+            actions = actions.child(small_button(
+                "Save Session…",
+                Kind::Plain,
+                q.keeping.is_none(),
+                move || wb.quick_needs_folder(KeepReason::Save),
+            ));
+        }
+        (false, Some(folder)) => {
+            actions = actions.child(small_button(
+                "Show in Finder",
+                Kind::Plain,
+                true,
+                move || reveal(folder.clone()),
+            ));
+        }
+        (false, None) => {}
+    }
+    let export = wb.clone();
+    actions = actions.child(small_button(
+        "Export…",
+        Kind::Plain,
+        ready && q.keeping.is_none(),
+        move || export.quick_needs_folder(KeepReason::Export),
+    ));
+    let mut body = view().items_start().gap(px(look::GAP_8)).child(actions);
+    if let Some(tables) = guide_tables(wb, q) {
+        body = body.child(heading("Tables")).child(tables);
+    }
+    if q.not_ready {
+        body = body.child(
+            view()
+                .gap(px(look::GAP_8))
+                .items_start()
+                .child(line(
+                    "R isn't ready to explore tables on this Mac yet. Open R and Python in Welcome to see what's missing.",
+                    p.warn,
+                ))
+                .child(small_button("Open R and Python", Kind::Plain, true, || {
+                    crate::welcome::show_page(crate::welcome::Page::Ready)
+                })),
+        );
+    }
+    if !q.ai_ready {
+        body = body.child(
+            view()
+                .gap(px(look::GAP_4))
+                .items_start()
+                .child(line(
+                    "Everything here works without AI. To set up a helper, go to Manage, then Agents in Welcome.",
+                    p.muted,
+                ))
+                .child(small_button("Set Up an AI Helper…", Kind::Plain, true, || {
+                    crate::welcome::show_page(crate::welcome::Page::Accounts)
+                })),
+        );
+    }
+    if let Some(busy) = &q.busy {
+        body = body.child(line(busy.clone(), p.muted));
+    }
+    if let Some(error) = &q.error {
+        body = body.child(line(error.clone(), p.err));
+        // A template's packages are installed from R and Python.
+        if error.contains("Missing R packages") {
+            body = body.child(small_button("Open R and Python", Kind::Plain, true, || {
+                crate::welcome::show_page(crate::welcome::Page::Ready)
+            }));
+        }
+    }
+    if let Some(path) = &q.exported {
+        let at = path.clone();
+        body = body.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    line("Saved the workbook and methods.txt in results.", p.muted)
+                        .max_w(px(GUIDE_FORM_FIELD)),
+                )
+                .child(small_button(
+                    "Show in Finder",
+                    Kind::Plain,
+                    true,
+                    move || reveal(at.clone()),
+                )),
+        );
+    }
+    let table = shown_table(q);
+    if table.is_some() || q.card_read {
+        body = body.child(heading("What we know"));
+        if let Some(suggestions) = card::suggestions(wb, q) {
+            body = body.child(suggestions);
+        }
+    }
+    if let Some(table) = table {
+        body = body.child(card::card(wb, q, &table));
+    }
+    body
+}
+
+/// The right column: Make Plots, and Find Changed Genes or Find Enriched
+/// Pathways for the table's kind, then what the last run said.
+fn make_column(wb: &Workbench, q: &Quick) -> View {
+    let p = gp();
+    let mut make = view().items_start().gap(px(look::GAP_8));
+    let Some(table) = shown_table(q) else {
+        return make;
+    };
+    make = make
+        .child(heading("Make Plots"))
+        .child(make::make(wb, q, &table));
+    match table.kind.usable() {
+        Some(QuickTableKind::Counts) => {
+            make = make
+                .child(heading("Find Changed Genes"))
+                .child(differential::find_changed_genes(wb, q, &table));
+        }
+        Some(QuickTableKind::Results) => {
+            make = make
+                .child(heading("Find Enriched Pathways"))
+                .child(pathways::find_pathways(wb, q, &table));
+        }
+        _ => {}
+    }
+    if let Some(sentence) = &q.sentence {
+        make = make.child(
+            view()
+                .p(px(look::GAP_8))
+                .rounded(px(look::CONTROL_RADIUS))
+                .bg(p.ink(look::ROW_HOVER))
+                .child(line(sentence.clone(), p.text)),
+        );
+    }
+    make
+}
+
+/// The card entry of the table shown.
+pub(crate) fn shown_table(q: &Quick) -> Option<sandhill_proto::QuickCardTable> {
+    let shown = q.shown.as_deref()?;
+    q.card.tables.iter().find(|t| t.name == shown).cloned()
+}
+
+fn reveal(path: String) {
+    spawn(async move {
+        let _ = reveal_path(std::path::PathBuf::from(path)).await;
+    });
+}
+
+/// The session's tables and the tables made from them, as tabs: the one
+/// the Data Explorer shows is picked.
+fn guide_tables(wb: &Workbench, q: &Quick) -> Option<View> {
+    let mut tables = view().items_start().min_w(px(0.0)).gap(px(look::GAP_2));
+    let mut any = false;
+    for table in &q.card.tables {
+        if !q.tables.iter().any(|t| t.name == table.name) {
+            continue;
+        }
+        any = true;
+        let file = crate::panes::files::names::base_name(&table.file);
+        let label = match &table.sheet {
+            Some(sheet) => format!("{file} · {sheet}"),
+            None => file.to_string(),
+        };
+        let picked = q.viewing.as_deref() == Some(&table.name);
+        let (wb, name) = (wb.clone(), table.name.clone());
+        tables = tables.child(pill(&label, picked, move || wb.quick_pick(name.clone())));
+    }
+    for (output, _) in &q.outputs {
+        any = true;
+        let picked = q.viewing.as_deref() == Some(output);
+        let (wb, name) = (wb.clone(), output.clone());
+        tables = tables.child(pill(output, picked, move || {
+            wb.quick_view_output(name.clone())
+        }));
+    }
+    any.then_some(tables)
+}
+
+// ---- Cards over the window ------------------------------------------------------
+
+/// A card over the project window, on the dimmed backdrop, as the trust
+/// card is.
+fn over_window(card: View) -> AnyElement {
+    let p = gp();
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .bg(p.shadow.opacity(0.35))
+        .child(
+            card.max_w(relative(0.95))
+                .p(px(20.0))
+                .gap(px(look::GAP_12))
+                .rounded(px(look::RADIUS))
+                .bg(p.panel)
+                .border_1()
+                .border_color(p.glass_edge)
+                .shadow_lg()
+                // A click on the card is not outside it.
+                .on_press(|| {}),
+        )
+        .into_element()
+}
+
+fn card_title(s: impl Into<String>) -> Text {
+    text(s.into())
+        .text_size(px(look::title()))
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+/// The project window's cards for its session: "Keep the plots and steps
+/// from …?" and the archive checklist.
+pub fn cards(wb: &Workbench) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        let asking = wb.with_quick(|q| (q.keeping.is_some(), q.archive_picker.is_some()));
+        match asking {
+            Some((true, _)) => keep_card(&wb),
+            Some((false, true)) => over_window(archive_card(&wb).w(px(440.0))),
+            _ => view().into_element(),
+        }
+    })
+    .into_element()
+}
+
+/// "Keep the plots and steps from de_results?" (Juanjose, 2026-11-19): where
+/// and under which name, in the trust card's style. Asked on Save
+/// Session…, Export…, and closing the project after making something;
+/// nothing is made beside the tables before this.
+fn keep_card(wb: &Workbench) -> AnyElement {
+    let p = gp();
+    let Some(Some((keeping, inputs))) =
+        wb.with_quick_untracked(|q| q.keeping.clone().map(|k| (k, q.inputs)))
+    else {
+        return view().into_element();
+    };
+    let reason = keeping.reason;
+    let title = format!("Keep the plots and steps from {}?", wb.quick_name());
+    let detail = match reason {
+        KeepReason::Close => {
+            "Sandhill saves the results and steps.R in a folder with links to your tables. Your tables stay where they are. If you don't keep the session, nothing is left behind."
+        }
+        KeepReason::Export => {
+            "Exported files go in a folder with the results, steps.R and links to your tables. Your tables stay where they are."
+        }
+        KeepReason::Save => {
+            "Sandhill saves the results and steps.R in a folder with links to your tables. Your tables stay where they are. What you make next goes there too."
+        }
+    };
+    let busy = keeping.busy;
+    let wide = |b: View| b.w_full();
+    let (keep, dont, cancel, change) = (wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    let mut buttons = view().gap(px(look::GAP_8)).child(wide(widgets::enabled(
+        widgets::button(
+            if busy { "Keeping…" } else { "Keep" },
+            None,
+            Kind::Primary,
+            Size::Card,
+        )
+        .on_press(move || keep.quick_keep()),
+        !busy,
+    )));
+    if reason == KeepReason::Close {
+        buttons = buttons.child(wide(widgets::enabled(
+            widgets::button("Don't Keep", None, Kind::Plain, Size::Card)
+                .on_press(move || dont.quick_dont_keep()),
+            !busy,
+        )));
+    }
+    buttons = buttons.child(wide(widgets::enabled(
+        widgets::button("Cancel", None, Kind::Plain, Size::Card)
+            .on_press(move || cancel.quick_cancel_keep()),
+        !busy,
+    )));
+    let escape = wb.clone();
+    on_key("escape", move |_| escape.quick_cancel_keep());
+    let mut card = view()
+        .w(px(440.0))
+        .child(card_title(title))
+        .child(line(detail, p.muted))
+        .child(
+            view()
+                .gap(px(look::GAP_4))
+                .child(line("Folder name", p.muted))
+                .child(inputs.map(|i| {
+                    let submit = wb.clone();
+                    widgets::field(i.keep_name, super::placeholder::KEEP_NAME)
+                        .on_submit(move |_: &str| submit.quick_keep())
+                })),
+        )
+        .child(
+            view()
+                .gap(px(look::GAP_4))
+                .child(line("In", p.muted))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_8))
+                        .child(
+                            line(keeping.parent.clone(), p.text)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .number_of_lines(1),
+                        )
+                        .child(small_button("Change…", Kind::Plain, !busy, move || {
+                            change.quick_keep_change_folder()
+                        })),
+                ),
+        );
+    if let Some(error) = keeping.error {
+        card = card.child(line(error, p.err));
+    }
+    let backdrop = wb.clone();
+    view()
+        .absolute()
+        .inset_0()
+        .child(over_window(card.child(buttons)))
+        .on_press(move || backdrop.quick_cancel_keep())
+        .into_element()
+}
+
+/// The archive checklist (`ArchivePicker::render`): which tables of a ZIP
+/// or TAR to copy, or to combine into one counts table. `wb` holds the
+/// picker; Welcome has its own (`crate::quick::welcome`).
+pub fn archive_card(wb: &Workbench) -> View {
+    let Some(Some(picker)) = wb.with_quick_untracked(|q| q.archive_picker.clone()) else {
+        return view();
+    };
+    let (tick, all, cancel, open, combine) =
+        (wb.clone(), wb.clone(), wb.clone(), wb.clone(), wb.clone());
+    archive_view(
+        &picker,
+        move |a, m, on| {
+            tick.update_quick(|q| {
+                if let Some(picker) = &mut q.archive_picker {
+                    picker.tick(a, m, on)
+                }
+            })
+        },
+        move |on| {
+            all.update_quick(|q| {
+                if let Some(picker) = &mut q.archive_picker {
+                    picker.tick_all(on)
+                }
+            })
+        },
+        move || cancel.update_quick(|q| q.archive_picker = None),
+        move || open.quick_open_archive_selection(false),
+        move || combine.quick_open_archive_selection(true),
+    )
+}
+
+/// The checklist's drawing, shared by a session and Welcome.
+pub fn archive_view(
+    picker: &super::archive::ArchivePicker,
+    tick: impl Fn(usize, usize, bool) + Clone + 'static,
+    tick_all: impl Fn(bool) + 'static,
+    cancel: impl Fn() + 'static,
+    open: impl Fn() + 'static,
+    combine: impl Fn() + 'static,
+) -> View {
+    let p = gp();
+    let (total, selected, all_counts) = picker.stats();
+    let sample_sheet = picker.sample_sheet;
+    let open_ok = if sample_sheet {
+        selected == 1
+    } else {
+        selected > 0 || !picker.tables.is_empty()
+    };
+    let can_combine = !sample_sheet && selected >= 2 && all_counts;
+    let mut list = view().gap(px(look::GAP_8));
+    for (a, archive) in picker.archives.iter().enumerate() {
+        let name = crate::panes::files::names::base_name(&archive.path).to_owned();
+        let mut group = view()
+            .gap(px(look::GAP_4))
+            .child(line(name, p.text).font_weight(FontWeight::SEMIBOLD));
+        if archive.members.is_empty() {
+            group = group.child(line("No tables found.", p.muted));
+        }
+        for (m, member) in archive.members.iter().enumerate() {
+            let tick = tick.clone();
+            group = group.child(widgets::checkbox(
+                archive.checked[m],
+                &member.name,
+                move |on| tick(a, m, on),
+            ));
+        }
+        list = list.child(group);
+    }
+    let mut head = view()
+        .flex_row()
+        .items_center()
+        .justify_between()
+        .gap(px(look::GAP_8))
+        .child(line(format!("{selected} of {total} selected"), p.muted));
+    if !sample_sheet && total > 1 {
+        let all = selected == total;
+        head = head.child(small_button(
+            if all { "Clear Selection" } else { "Select All" },
+            Kind::Plain,
+            true,
+            move || tick_all(!all),
+        ));
+    }
+    let mut buttons = view()
+        .flex_row()
+        .flex_wrap()
+        .justify_end()
+        .gap(px(look::GAP_8))
+        .child(small_button("Cancel", Kind::Plain, true, cancel))
+        .child(small_button(
+            if sample_sheet {
+                "Import Sample Sheet"
+            } else {
+                "Open Tables"
+            },
+            Kind::Primary,
+            open_ok,
+            open,
+        ));
+    if can_combine {
+        buttons = buttons.child(small_button(
+            "Combine into One Counts Table",
+            Kind::Plain,
+            true,
+            combine,
+        ));
+    }
+    let mut card = view()
+        .gap(px(look::GAP_8))
+        .child(card_title(if sample_sheet {
+            "Choose a Sample Sheet"
+        } else {
+            "Choose Tables from the Archive"
+        }))
+        .child(line(
+            "Sandhill copies only the tables you choose. The archive stays as it is.",
+            p.muted,
+        ))
+        .child(head)
+        .child(scroll().max_h(px(look::row() * 8.0)).child(list));
+    if can_combine {
+        card = card.child(line(
+            "To combine samples, Sandhill keeps only the genes found in every file.",
+            p.muted,
+        ));
+    }
+    card.child(buttons)
+}
+
+/// A tooltip saying what a disabled control still needs.
+pub(crate) fn with_tip(v: View, tip: Option<String>) -> View {
+    match tip {
+        Some(tip) => v.tip(tip),
+        None => v,
+    }
+}
