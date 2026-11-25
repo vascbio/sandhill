@@ -371,6 +371,90 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     })
     .unwrap();
 
+    // Variables and Help follow the current kernel, and the explorer only
+    // reads the rows the viewport needs.
+    app.press("id:tab-variables").unwrap();
+    app.wait_for_within("id:var-x", long).unwrap();
+    app.type_text("id:console-input", "?len").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:help-document", long).unwrap();
+    app.wait_for_within("text:Return the number of items in a container.", long)
+        .unwrap();
+
+    let pandas = std::process::Command::new("python3")
+        .args(["-c", "import pandas"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if pandas {
+        app.type_text(
+            "id:console-input",
+            "import pandas as pd; df = pd.DataFrame({'number': range(1000000), 'label': ['sample'] * 1000000}); print('table ready')",
+        ).unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within("text:table ready", long).unwrap();
+        app.press("id:tab-variables").unwrap();
+        app.wait_for_within("id:view-df", long).unwrap();
+        app.press("id:view-df").unwrap();
+        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.wait_for_within("id:data-column-0", long).unwrap();
+        app.press("id:data-column-0").unwrap();
+        app.choose_menu_item("Pin").unwrap();
+        app.press("id:data-column-0").unwrap();
+        assert!(app.menu().unwrap().iter().any(|item| item.label == "Unpin"));
+        app.choose_menu_item("Sort Descending").unwrap();
+        app.wait_for_within("text:999999", long).unwrap();
+        app.press("id:data-column-0").unwrap();
+        app.choose_menu_item("Add Filter").unwrap();
+        app.type_text("id:data-filter-value", "700000").unwrap();
+        app.press("id:data-apply-filter").unwrap();
+        app.wait_for_within("text:1 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.wait_for_within("text:700000", long).unwrap();
+        app.press("text:Clear all").unwrap();
+        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.scroll("id:data-grid", px(880_000.0)).unwrap();
+        app.wait_until("a far-off row was fetched", long, |screen| {
+            screen
+                .texts()
+                .iter()
+                .filter_map(|value| value.parse::<usize>().ok())
+                .any(|row| (20_000..1_000_000).contains(&row))
+        })
+        .unwrap();
+        app.press("id:close-data-1").unwrap();
+    } else {
+        eprintln!("skipping the live data table: pandas is missing");
+    }
+
+    // Inline PNGs are sent by the Console control, and the zoom card can save
+    // the original to the project even when it cannot redraw it.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+    app.type_text(
+        "id:console-input",
+        &format!("from IPython.display import Image, display; import base64; display(Image(data=base64.b64decode('{png}')))"),
+    ).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-send-plot", long).unwrap();
+    app.press("id:console-send-plot").unwrap();
+    app.wait_for_within("id:plot-stage", long).unwrap();
+    app.press("id:plot-zoom").unwrap();
+    app.wait_for_within("id:plot-zoom-card", long).unwrap();
+    app.wait_until("plot capabilities loaded", long, |screen| {
+        screen
+            .texts()
+            .iter()
+            .any(|text| text.starts_with("Saved as drawn."))
+    })
+    .unwrap();
+    app.press("id:plot-save-file").unwrap();
+    app.wait_until("a PNG saved by the plot card", long, |_| {
+        std::fs::read(project.join("plot.png")).is_ok_and(|bytes| bytes.starts_with(b"\x89PNG"))
+    })
+    .unwrap();
+    app.press("id:plot-zoom-close").unwrap();
+
     app.press("id:tab-terminal").unwrap();
     app.wait_for_within("id:terminal-grid", long).unwrap();
     app.press("id:terminal-new").unwrap();
