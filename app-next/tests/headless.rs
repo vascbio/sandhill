@@ -328,7 +328,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone("text:Variables", long).unwrap();
     app.press("id:maximize-editor").unwrap();
     app.wait_for_within("text:Variables", long).unwrap();
-    let agents = "text:The AI pane comes in phase 4.";
+    let agents = "id:agent-model";
+    app.wait_for_within(agents, long).unwrap();
     app.press("id:toggle-agents").unwrap();
     app.wait_for_gone(agents, long).unwrap();
     app.press("id:toggle-agents").unwrap();
