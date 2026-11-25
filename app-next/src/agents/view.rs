@@ -1897,10 +1897,13 @@ fn effort_bar(
 ) -> View {
     let options = wb.agents.options(conversation.as_ref());
     let model = selected_model(models, options.model.as_deref());
-    let effort = models
+    // The effort chosen (by the model picked, or as a choice of its own),
+    // apart from the one only shown by default.
+    let chosen = models
         .variant_effort(model.id.as_deref())
         .or(options.effort.as_deref())
-        .unwrap_or(&models.recommended);
+        .map(str::to_string);
+    let effort = chosen.as_deref().unwrap_or(&models.recommended);
     let levels = models.efforts.len();
     let selected = models
         .efforts
@@ -1992,8 +1995,9 @@ fn effort_bar(
         let current = conversation.clone();
         let variant = models.effort_model(model.id.as_deref(), &level);
         let label = composer::effort_name(&level);
+        let chosen = chosen.clone();
         let select = move || {
-            if selected == i || turned_off(&kind) {
+            if !effort_press_counts(chosen.as_deref(), &level) || turned_off(&kind) {
                 return;
             }
             let target = (i + 1) as f32 / levels as f32;
@@ -2054,6 +2058,15 @@ fn effort_bar(
         );
     }
     bar
+}
+
+/// Whether pressing effort `level` changes anything: only when it isn't
+/// the effort already chosen. The one shown without a choice (the agent's
+/// recommended, or the first level while the model list is still loading)
+/// doesn't count, so pressing it records it: before, pressing "Low" while
+/// the list loaded did nothing, and "Medium" showed once it arrived.
+fn effort_press_counts(chosen: Option<&str>, level: &str) -> bool {
+    chosen != Some(level)
 }
 
 fn context_percent(status: &Value) -> Option<f64> {
@@ -2227,4 +2240,18 @@ fn chip(label: &str) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .child(small(label))
+}
+
+#[cfg(test)]
+mod effort_tests {
+    use super::effort_press_counts;
+
+    #[test]
+    fn a_press_counts_unless_that_effort_is_already_chosen() {
+        // Nothing chosen yet (the list still loading shows its first level):
+        // pressing the level shown records it.
+        assert!(effort_press_counts(None, "low"));
+        assert!(effort_press_counts(Some("medium"), "low"));
+        assert!(!effort_press_counts(Some("low"), "low"));
+    }
 }
