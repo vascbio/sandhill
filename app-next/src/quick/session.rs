@@ -702,8 +702,7 @@ impl Workbench {
         let new_names: Vec<String> = loaded.iter().map(|(t, _)| t.name.clone()).collect();
         // The session's tables start the new conversation as @ chips.
         if matches!(mode, TableLoad::All) {
-            let files = loaded.iter().map(|(t, _)| t.file.clone()).collect();
-            crate::agents::quick::add_explore_files(self, files);
+            crate::agents::quick::seed_explore_files(self);
         }
         let mut shown = None;
         self.update_quick(|quick| {

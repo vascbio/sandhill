@@ -17,12 +17,43 @@ use crate::quick::{
 };
 use crate::workbench::Workbench;
 
-/// An explored session's tables, as the new conversation's @ chips: all of
-/// them when the session first loads, then each table added to it
+/// An explored session's tables, as the new conversation's @ chips, as
+/// today's app (`app/src/agents/quick.rs`): the table files at the top of
+/// the session's folder when it first loads, then each table added to it
 /// (docs/decisions/agents.md, Juanjose, 2026-11-19; guided analyses too,
 /// 2026-11-21). They are ordinary chips the user can remove, and messages
-/// still carry only what the box holds. A conversation already started
-/// keeps its own.
+/// still carry only what the box holds.
+pub fn seed_explore_files(wb: &Workbench) {
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let listed = daemon.call::<Vec<sandhill_proto::DirEntry>>(Call::ListDir {
+        path: project,
+        sizes: false,
+        marks: false,
+    });
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        match listed.await {
+            Ok(entries) => {
+                let mut files: Vec<String> = entries
+                    .into_iter()
+                    .filter(|e| {
+                        e.kind == sandhill_proto::EntryKind::File && crate::quick::is_table(&e.name)
+                    })
+                    .map(|e| e.name)
+                    .collect();
+                files.sort_unstable();
+                add_explore_files(&wb, files);
+            }
+            Err(err) => wb.agents.problem.set(Some(format!(
+                "The session's tables couldn't be listed: {err:#}"
+            ))),
+        }
+    });
+}
+
+/// Tables added to an explored session join the new conversation's chips.
 pub fn add_explore_files(wb: &Workbench, files: Vec<String>) {
     if wb.with_quick_untracked(|_| ()).is_none() || files.is_empty() {
         return;
