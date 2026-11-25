@@ -363,6 +363,22 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
     let bounds = s.position;
     let drag = s.drag_origin;
     let layout = wb.layout;
+    // The window shrinking pulls the card back inside it (Juanjose,
+    // 2026-11-23), as today's zoom.rs bounds it on every render.
+    effect(move || {
+        let (width, height) = layout.window.get();
+        let (x, y, w, h) = bounds.get_untracked();
+        let (w, h) = (w.min(width), h.min(height));
+        let inside = (
+            x.clamp(0.0, (width - w).max(0.0)),
+            y.clamp(0.0, (height - h).max(0.0)),
+            w,
+            h,
+        );
+        if inside != (x, y, w, h) {
+            bounds.set(inside);
+        }
+    });
     let settings = s.settings;
     let item = s.item;
     let for_preview = (wb.clone(), s.clone());
@@ -376,18 +392,22 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
     let narrow = computed(move || bounds.get().2 < 720.0);
     let strip = tool_row()
         .bg(look::bar_bg(true))
-        .on_pan_start(move |_: &PanEvent| drag.set(bounds.get_untracked()))
-        .on_pan_end(move |e: &PanEvent| {
-            if !e.cancelled {
-                let (x, y, w, h) = drag.get_untracked();
-                let (width, height) = layout.window.get_untracked();
-                bounds.set((
-                    (x + e.translation.x.0).clamp(0.0, (width - w).max(0.0)),
-                    (y + e.translation.y.0).clamp(0.0, (height - h).max(0.0)),
-                    w,
-                    h,
-                ));
-            }
+        // Moved by its title, following the pointer (the touch responder,
+        // as nsh's resize handles; once the pointer moves, so the title's
+        // buttons keep their presses), with the regular arrow.
+        .cursor(Cursor::Default)
+        .claim_touches(TouchClaim::on_move())
+        .keep_touches(true)
+        .on_responder_grant(move |_: &ResponderEvent| drag.set(bounds.get_untracked()))
+        .on_responder_move(move |e: &ResponderEvent| {
+            let (x, y, w, h) = drag.get_untracked();
+            let (width, height) = layout.window.get_untracked();
+            bounds.set((
+                (x + e.gesture.delta.x.0).clamp(0.0, (width - w).max(0.0)),
+                (y + e.gesture.delta.y.0).clamp(0.0, (height - h).max(0.0)),
+                w,
+                h,
+            ));
         })
         .child(
             icon_action("previous", "Previous plot")
@@ -539,20 +559,27 @@ fn edge(save: &Save, layout: crate::layout::Layout, hor: i8, ver: i8) -> View {
         _ => holder.top(px(grip)).bottom(px(grip)),
     };
     if hor != 0 && ver != 0 {
+        // A corner: both sides at once, following the pointer, with the
+        // diagonal resize pointer.
         holder
-            .on_pan_start(move |_: &PanEvent| drag.set(bounds.get_untracked()))
-            .on_pan_end(move |e: &PanEvent| {
-                if !e.cancelled {
-                    let page = layout.window.get_untracked();
-                    bounds.set(resized(
-                        drag.get_untracked(),
-                        page,
-                        hor,
-                        ver,
-                        e.translation.x.0,
-                        e.translation.y.0,
-                    ));
-                }
+            .cursor(if hor == ver {
+                Cursor::NwseResize
+            } else {
+                Cursor::NeswResize
+            })
+            .claim_touches(TouchClaim::on_start())
+            .keep_touches(true)
+            .on_responder_grant(move |_: &ResponderEvent| drag.set(bounds.get_untracked()))
+            .on_responder_move(move |e: &ResponderEvent| {
+                let page = layout.window.get_untracked();
+                bounds.set(resized(
+                    drag.get_untracked(),
+                    page,
+                    hor,
+                    ver,
+                    e.gesture.delta.x.0,
+                    e.gesture.delta.y.0,
+                ));
             })
     } else {
         holder.child(
