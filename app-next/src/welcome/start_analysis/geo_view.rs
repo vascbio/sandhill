@@ -191,6 +191,8 @@ pub(super) fn connection(w: &Welcome, d: &GeoData) -> Option<View> {
 pub(super) fn section(w: &Welcome) -> AnyElement {
     let geo = w.geo;
     let stage = geo.stage();
+    // Drawn again as devices connect or go, which the stages show.
+    w.machines.with(|_| ());
     let body = match stage {
         Stage::Off => return view().into_element(),
         Stage::Lookup => lookup_page(w),
@@ -771,12 +773,16 @@ fn group_menu(w: &Welcome, at: Point<Points>) -> AnyElement {
                     geo.menu.set(None);
                     geo.write(|d| d.choose_group(value.clone()));
                 })
+                .test_id(&format!("geo-group-{}", label.unwrap_or("none")))
             })
             .collect();
-        items.push(choice_item("Combine Labels…", combining, move || {
-            geo.menu.set(None);
-            geo.write(GeoData::start_combining);
-        }));
+        items.push(
+            choice_item("Combine Labels…", combining, move || {
+                geo.menu.set(None);
+                geo.write(GeoData::start_combining);
+            })
+            .test_id("geo-group-combine"),
+        );
         items
     });
     popup(w, at, items)

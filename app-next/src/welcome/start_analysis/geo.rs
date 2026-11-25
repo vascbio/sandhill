@@ -85,6 +85,9 @@ pub struct Geo {
     /// The analysis's name, which is its folder's too.
     pub name: Signal<String>,
     menu: Signal<Option<GeoMenu>>,
+    /// The owner its downloads and look-ups run under: a task ends with
+    /// its owner, and the page that starts one is drawn again at once.
+    owner: Owner,
 }
 
 impl Default for Geo {
@@ -101,7 +104,15 @@ impl Geo {
             query: signal(String::new()),
             name: signal(String::new()),
             menu: signal(None),
+            owner: nsh_core::element::create_root(|| ()).0,
         }
+    }
+
+    /// Runs `future` until it ends, whatever is drawn meanwhile.
+    fn spawn(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.owner.run(|| {
+            spawn(future);
+        });
     }
 
     /// `f` of the state, subscribing the drawing that calls it.
@@ -774,7 +785,7 @@ fn lookup(w: &Welcome, part: Option<&str>) {
     let lookup = daemon.call::<GeoStudy>(Call::GeoLookup {
         query: query.clone(),
     });
-    spawn(async move {
+    geo.spawn(async move {
         let answer = lookup.await.map_err(geo_error);
         if let Ok(study) = &answer {
             geo.name.set(study_name(study));
@@ -862,8 +873,8 @@ fn to_place(w: &Welcome) {
             sizes: false,
             marks: false,
         });
-        let w = w.clone();
-        spawn(async move {
+        let (w, geo) = (w.clone(), w.geo);
+        geo.spawn(async move {
             let parent = if listed.await.is_ok_and(|entries| {
                 entries
                     .iter()
@@ -888,8 +899,8 @@ fn choose_parent(w: &Welcome) {
         .geo
         .peek(|d| (d.host.clone(), d.parent.clone(), d.is_local()));
     if local {
-        let w = w.clone();
-        spawn(async move {
+        let (w, geo) = (w.clone(), w.geo);
+        geo.spawn(async move {
             let mut dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here");
             if let Some(parent) = parent {
                 dialog = dialog.directory(parent);
@@ -956,7 +967,7 @@ fn read_disk(w: &Welcome) {
     let check = next_disk_check();
     geo.write(|d| d.disk_check = Some(check));
     let stats = daemon.call::<SystemStats>(Call::SystemStats { path: Some(parent) });
-    spawn(async move {
+    geo.spawn(async move {
         let disk = stats.await.ok().and_then(|stats| stats.disk);
         geo.write(|d| {
             if d.disk_check == Some(check) {
@@ -1037,7 +1048,7 @@ fn create(w: &Welcome) {
         d.problem = None;
     });
     let w2 = w.clone();
-    spawn(async move {
+    geo.spawn(async move {
         let created = created.await.map_err(geo_error);
         if created.is_ok()
             && let Some(token) = &token
@@ -1074,7 +1085,7 @@ fn create(w: &Welcome) {
 
 /// Reads a job's progress four times a second while it runs.
 fn poll_job(geo: Geo, id: String, daemon: Rc<Daemon>) {
-    spawn(async move {
+    geo.spawn(async move {
         loop {
             timer(POLL).await;
             let running = geo.peek(|d| d.job.as_ref().is_some_and(|job| job.id == id));
@@ -1120,7 +1131,7 @@ fn cancel(w: &Welcome) {
         return;
     };
     let cancelled = daemon.call::<bool>(Call::CancelGeo { task: id.clone() });
-    spawn(async move {
+    geo.spawn(async move {
         let answer = cancelled.await;
         if matches!(answer, Ok(true)) {
             return;

@@ -543,7 +543,7 @@ fn preview_authors(w: &Welcome, choice: GeoAuthorChoice) {
     });
     set_stage(w, Stage::AuthorPreview);
     let w2 = w.clone();
-    spawn(async move {
+    geo.spawn(async move {
         let loaded = loaded.await.map_err(geo_error);
         let mut check_agent = false;
         geo.write(|d| {
@@ -966,7 +966,7 @@ fn check_match_agent(w: &Welcome, refresh: bool) {
             }
         });
     }
-    spawn(async move {
+    geo.spawn(async move {
         let accounts = accounts.await.map_err(geo_error);
         if let Some(installed) = installed {
             let Ok(installed) = installed.await else {
@@ -1144,7 +1144,7 @@ fn ask_for_matches(w: &Welcome) {
             preview.ai = AiStatus::Asking;
         }
     });
-    spawn(async move {
+    geo.spawn(async move {
         let answer = asked.await.map_err(geo_error);
         geo.write(|d| {
             let Some(samples) = d.study().map(|study| study.author_samples.clone()) else {

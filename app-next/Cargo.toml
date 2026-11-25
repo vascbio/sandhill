@@ -91,6 +91,8 @@ objc2 = "0.6"
 nsh-testing = { version = "=0.7.0", default-features = false }
 nsh-engine = { version = "=0.7.0", default-features = false }
 tempfile = "3"
+# The GEO stand-in's gzipped files (tests/geo.rs); the version the daemon uses.
+flate2 = "1"
 
 # `cargo run` builds the dependencies (nsh, its views, tree-sitter...) optimised,
 # so the app draws at a usable speed, as app/ does; Sandhill's own code stays
