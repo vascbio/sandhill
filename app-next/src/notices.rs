@@ -236,7 +236,7 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
         .border_1()
         .border_color(p.glass_edge)
         .bg(p.bg)
-        .text_size(px(look::small()));
+        .text_size(move || px(look::small()));
     match kind {
         Kind::Problem(text) => {
             let notices = wb.notice;
