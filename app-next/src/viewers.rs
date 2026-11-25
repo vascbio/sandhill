@@ -156,6 +156,16 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     {
         crate::editor::run::bind_keys(wb, language.to_string());
     }
+    // CSV and TSV: the header row stays pinned over the text once it
+    // scrolls (today's delimited.rs).
+    let pinned = (nb.format == Format::Delimited).then(|| {
+        let sep = if nb.language.as_deref() == Some("csv") {
+            b','
+        } else {
+            b'\t'
+        };
+        pinned_header(api, source, sep)
+    });
     let rendered = wb.markdown_rendered;
     let (images_wb, folder) = (wb.clone(), nb.folder().to_string());
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
@@ -167,8 +177,10 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
             view()
                 .flex_1()
                 .min_h(px(0.0))
+                .relative()
                 .style_when(move || rendered.get(), |s| s.hidden())
-                .child(code),
+                .child(code)
+                .child(pinned),
         )
         .child(when(
             move || rendered.get(),
@@ -197,6 +209,104 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
             },
         ))
         .into_element()
+}
+
+/// A CSV's or TSV's first record over the text once it scrolls down, at
+/// the text's own place and sideways scroll, its fields in their columns'
+/// colours, bold (today's pinned header editor).
+fn pinned_header(
+    editor: ComponentRef<nsh_base::Editor>,
+    source: Signal<String>,
+    sep: u8,
+) -> AnyElement {
+    let p = palette();
+    // Read again once the editor is there (it mounts after this view).
+    let mounted = signal(0_u32);
+    dynamic(move || {
+        mounted.get();
+        let Some(api) = editor.api::<nsh_base::EditorApi>() else {
+            if mounted.get_untracked() < 120 {
+                request_animation_frame(move |_| mounted.update(|n| *n += 1));
+            }
+            return None;
+        };
+        let offset = api.scroll_offset_tracked();
+        if offset.y <= px(0.5) {
+            return None;
+        }
+        let text = source.get();
+        let end = text.find('\n').unwrap_or(text.len());
+        let header = text[..end].trim_end_matches('\r').to_string();
+        // Measured on the first row in view (rows off screen have no box):
+        // the first row's place unscrolled, the text's left as scrolled.
+        let line = api.visible_range().start.line;
+        let at = nsh_base::EditorPosition::new(line, 0);
+        let first = api
+            .range_bounds(nsh_base::EditorRange::new(at, at))
+            .first()?
+            .bounds;
+        let height = first.size.height;
+        let top = first.origin.y + offset.y - height * line as f32;
+        // Clipped to the text's side of the line numbers.
+        let text_left = first.origin.x + offset.x;
+        let mut row = view()
+            .flex_row()
+            .absolute()
+            .top(top)
+            .left(px(0.0) - offset.x);
+        let mut last = 0;
+        for (range, look) in crate::editor::bio_text::delimited_spans(&header, sep) {
+            if range.start > last {
+                row = row.child(field(&header[last..range.start], None));
+            }
+            let colour = look.ink.map(|ink| {
+                let (light, dark) = ink.rgb();
+                look::both(light, dark)
+            });
+            row = row.child(field(&header[range.clone()], colour));
+            last = range.end;
+        }
+        if last < header.len() {
+            row = row.child(field(&header[last..], None));
+        }
+        Some(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .left(px(0.0))
+                .right(px(0.0))
+                .h(top + height + px(2.0))
+                .overflow_hidden()
+                .bg(p.chunk)
+                .border_b(px(0.5))
+                .border_b_color(p.line)
+                .test_id("pinned-header")
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .bottom(px(0.0))
+                        .left(text_left)
+                        .right(px(0.0))
+                        .overflow_hidden()
+                        .child(row),
+                ),
+        )
+    })
+    .into_element()
+}
+
+/// A piece of the pinned header, in the editor's code font.
+fn field(piece: &str, colour: Option<AdaptiveColor>) -> View {
+    let p = palette();
+    view().child(
+        text(piece.to_string())
+            .font_family(look::MONO_FONT)
+            .text_size(px(look::code()))
+            .font_weight(FontWeight::BOLD)
+            .text_color(colour.unwrap_or(p.text))
+            .number_of_lines(1),
+    )
 }
 
 /// "Read-only: showing the first 5 MB of this file." with Open with

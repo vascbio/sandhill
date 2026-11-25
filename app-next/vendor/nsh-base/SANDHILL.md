@@ -22,7 +22,10 @@ unchanged, except the four below.
   own panel (Markdown, one fixed size with a resize corner, shown after a
   pause in typing or at once on Tab, filled by asking the language server).
   Without the context the list is exactly as before.
-- `src/editor/mod.rs`: exports `EditorCompletionLook`.
+- `src/editor/mod.rs`: exports `EditorCompletionLook`; and
+  `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
+  so the CSV's pinned header row follows the text's scrolling (added
+  2026-11-25; nsh's `scroll_offset` reads it untracked).
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor

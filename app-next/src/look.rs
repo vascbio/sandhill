@@ -159,7 +159,7 @@ fn hex(c: u32) -> Hsla {
     rgb(c).to_hsla()
 }
 
-fn both(light: u32, dark: u32) -> AdaptiveColor {
+pub fn both(light: u32, dark: u32) -> AdaptiveColor {
     AdaptiveColor::new(hex(light), hex(dark))
 }
 
