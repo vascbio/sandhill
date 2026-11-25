@@ -1,7 +1,7 @@
 use std::{path::Path, time::Duration};
 
 use nsh_core::prelude::*;
-use sandhill_proto::{Call, FileStat, PlotRedraw};
+use sandhill_proto::{Call, FileStat, Packages, PlotRedraw};
 use serde_json::{Value, json};
 
 use super::{Item, original};
@@ -219,14 +219,22 @@ impl Save {
                 .as_str()
                 .unwrap_or(&project)
                 .to_string();
-            opt.follow = saved["mode"] != "fixed";
+            opt.follow = saved["exportFollow"]
+                .as_bool()
+                .unwrap_or(saved["mode"] != "fixed");
             let (w, h) = opt.room_fields(self.room.get_untracked());
-            opt.width = saved["widthIn"].as_f64().map_or(w, |n| {
-                dimension(n * opt.unit.scale(opt.dpi().unwrap_or(300)), opt.unit)
-            });
-            opt.height = saved["heightIn"].as_f64().map_or(h, |n| {
-                dimension(n * opt.unit.scale(opt.dpi().unwrap_or(300)), opt.unit)
-            });
+            opt.width = saved["widthIn"]
+                .as_f64()
+                .or_else(|| saved["width"].as_f64())
+                .map_or(w, |n| {
+                    dimension(n * opt.unit.scale(opt.dpi().unwrap_or(300)), opt.unit)
+                });
+            opt.height = saved["heightIn"]
+                .as_f64()
+                .or_else(|| saved["height"].as_f64())
+                .map_or(h, |n| {
+                    dimension(n * opt.unit.scale(opt.dpi().unwrap_or(300)), opt.unit)
+                });
         }
         opt.format = item.original_format().into();
         opt.name = item.filename();
@@ -393,6 +401,7 @@ impl Save {
         let stat = daemon.call::<Vec<FileStat>>(Call::StatFiles { paths });
         let view = self.clone();
         let host = wb.host.clone();
+        let language = wb.bottom.console.language_of(&item.session);
         let project = wb.project_path().unwrap_or_default();
         let mine = view.operation.get_untracked();
         view.working.set(true);
@@ -449,7 +458,23 @@ impl Save {
                         .await?;
                 }
                 if options.recipe {
-                    let text = recipe(&item, &path, &host);
+                    let listed = daemon.call_in_order::<Packages>(Call::ListPackages {
+                        session: item.session.clone(),
+                    });
+                    let elapsed = timer(Duration::from_millis(2400));
+                    let packages = std::future::poll_fn({
+                        let mut read = Box::pin(listed);
+                        let mut elapsed = Box::pin(elapsed);
+                        move |cx| match read.as_mut().poll(cx) {
+                            std::task::Poll::Ready(result) => std::task::Poll::Ready(result.ok()),
+                            std::task::Poll::Pending if elapsed.as_mut().poll(cx).is_ready() => {
+                                std::task::Poll::Ready(None)
+                            }
+                            std::task::Poll::Pending => std::task::Poll::Pending,
+                        }
+                    })
+                    .await;
+                    let text = recipe(&item, &path, &host, language.as_deref(), packages.as_ref());
                     if let Err(e) = daemon
                         .call::<Value>(Call::WriteFile {
                             path: recipe_path,
@@ -510,7 +535,7 @@ enum Outcome {
     RecipeFailed(String),
 }
 
-fn redraw(
+pub(super) fn redraw(
     item: &Item,
     file: Option<String>,
     format: &str,
@@ -553,7 +578,7 @@ fn persist(opt: &Options, host: &str, project: &str, folder: &str, size: Option<
             .unwrap_or_default();
         entry.extend(
             json!({"unit":opt.unit.pref(), "exportDpi":dpi, "rasterize":opt.rasterize,
-            "mode":if opt.follow {"fit"} else {"fixed"}, "widthIn":width, "heightIn":height})
+            "exportFollow":opt.follow, "widthIn":width, "heightIn":height})
             .as_object()
             .unwrap()
             .clone(),
@@ -563,7 +588,14 @@ fn persist(opt: &Options, host: &str, project: &str, folder: &str, size: Option<
     }
 }
 
-fn recipe(item: &Item, path: &str, host: &str) -> String {
+fn recipe(
+    item: &Item,
+    path: &str,
+    host: &str,
+    language: Option<&str>,
+    packages: Option<&Packages>,
+) -> String {
+    use std::fmt::Write as _;
     let source = item
         .plot
         .cell
@@ -574,13 +606,46 @@ fn recipe(item: &Item, path: &str, host: &str) -> String {
     while item.plot.code.contains(&fence) {
         fence.push('`');
     }
-    format!(
-        "# Plot recipe\n\nFigure: `{}`\n\nSource: {source}\n\nDevice: {host}\n\nRun: {}\n\n{fence}\n{}\n{fence}\n",
+    let language = language
+        .filter(|s| s.eq_ignore_ascii_case("r") || s.starts_with("python"))
+        .unwrap_or_default();
+    let mut recipe = format!(
+        "# Plot recipe
+
+Figure: `{}`
+
+Source: {source}
+
+Device: {host}
+
+Run: {}
+
+{fence}{language}
+{}
+{fence}
+",
         Path::new(path)
             .file_name()
             .unwrap_or_default()
             .to_string_lossy(),
         item.plot.run,
-        item.plot.code
-    )
+        item.plot.code,
+    );
+    recipe.push_str(
+        "
+## Packages
+
+",
+    );
+    if let Some(packages) = packages {
+        for package in packages.packages.iter().filter(|p| p.loaded || p.attached) {
+            let _ = writeln!(recipe, "- {} {}", package.name, package.version);
+        }
+    } else {
+        recipe.push_str(
+            "Package versions were unavailable.
+",
+        );
+    }
+    recipe
 }

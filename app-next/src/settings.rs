@@ -555,6 +555,16 @@ pub fn clean_storage() -> Value {
     json!({"success": errors.is_empty(), "results": results, "errors": errors})
 }
 
+pub(crate) fn side_preference(key: &str) -> Value {
+    read()[key].clone()
+}
+
+pub(crate) fn save_side_preference(key: &str, value: Value) {
+    if crate::checks::folder().is_none() && std::env::var_os("SANDHILL_APPEARANCE").is_none() {
+        write(key, value);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,15 +689,5 @@ mod tests {
             assert!(glass_saved());
             assert_eq!(typography().code_size, DEFAULT_SIZE);
         });
-    }
-}
-
-pub(crate) fn side_preference(key: &str) -> Value {
-    read()[key].clone()
-}
-
-pub(crate) fn save_side_preference(key: &str, value: Value) {
-    if crate::checks::folder().is_none() && std::env::var_os("SANDHILL_APPEARANCE").is_none() {
-        write(key, value);
     }
 }

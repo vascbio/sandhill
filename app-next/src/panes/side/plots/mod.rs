@@ -1,5 +1,6 @@
 //! Plot history, Console forwarding, and the zoom and save card.
 
+mod fit;
 mod save;
 mod ui;
 
@@ -108,6 +109,7 @@ pub struct Plots {
     zoomed: Signal<Option<String>>,
     confirm_clear: Signal<bool>,
     zoom_save: save::Save,
+    fit: fit::Fit,
 }
 
 impl Default for Plots {
@@ -121,6 +123,7 @@ impl Default for Plots {
             zoomed: signal(Default::default()),
             confirm_clear: signal(Default::default()),
             zoom_save: Default::default(),
+            fit: Default::default(),
         }
     }
 }
@@ -140,6 +143,10 @@ enum Read {
 }
 
 impl Plots {
+    pub fn read_sizing(&self, wb: &Workbench) {
+        self.fit.sizing.set(fit::Sizing::read(wb));
+    }
+
     pub fn bind(&self, wb: &Workbench, session: Option<&str>) {
         self.auto.set(
             settings::side_preference("consolePlots")[&wb.host]
@@ -158,6 +165,7 @@ impl Plots {
         self.cleared.set(None);
         self.zoomed.set(None);
         self.zoom_save.close();
+        self.fit.reset();
         self.confirm_clear.set(false);
     }
 

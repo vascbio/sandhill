@@ -16,7 +16,7 @@ use sandhill_proto::{
 
 use super::{action, field, icon_action, note, tool_row};
 use crate::{
-    layout::{Panel, TopTab},
+    layout::{BottomTab, Panel, TopTab},
     look,
     workbench::Workbench,
 };
@@ -39,7 +39,7 @@ pub struct Help {
     page_revision: Signal<u64>,
     source: Signal<Option<Result<String, String>>>,
     showing_source: Signal<bool>,
-    vignette: Signal<Option<String>>,
+    vignette: Signal<Option<(String, String)>>,
 }
 
 impl Default for Help {
@@ -128,7 +128,6 @@ impl Help {
         self.folded.set(false);
         self.all.set(false);
         self.search_error.set(None);
-        self.vignette.set(None);
         let revision = self.search_revision.get_untracked();
         let query = self.query.get_untracked().trim().to_string();
         let package = self.package.get_untracked().trim().to_string();
@@ -222,7 +221,6 @@ impl Help {
         batch(|| {
             self.folded.set(true);
             self.page.set(None);
-            self.vignette.set(None);
             self.page_error.set(None);
             self.source.set(None);
             self.showing_source.set(false);
@@ -343,23 +341,27 @@ impl Help {
             };
             let read = d.call::<FileText>(Call::ReadFile { path });
             wb.task(async move {
-                state.source.set(Some(
-                    read.await.map(|f| f.text).map_err(|err| format!("{err:#}")),
-                ));
-                state.showing_source.set(true);
+                let result = read.await.map(|f| f.text).map_err(|err| format!("{err:#}"));
+                batch(|| {
+                    state.page.set(None);
+                    state.source.set(Some(result));
+                    state.showing_source.set(true);
+                    state.folded.set(true);
+                });
             });
         } else {
             let read = d.call::<PageUrl>(Call::ServePage {
                 path: vignette.file.clone(),
             });
+            let title = vignette.title.clone();
+            let layout = wb.layout;
             wb.task(async move {
                 match read.await {
                     Ok(p) => {
-                        state
-                            .vignette
-                            .set(Some(format!("http://127.0.0.1:{}{}", p.port, p.path)));
-                        state.folded.set(true);
-                        state.showing_source.set(false);
+                        let link = format!("http://127.0.0.1:{}{}", p.port, p.path);
+                        state.vignette.set(Some((title, link)));
+                        layout.bottom_tab.set(BottomTab::Viewer);
+                        layout.reveal(Panel::LeftBottom);
                     }
                     Err(e) => state
                         .page_error
@@ -368,6 +370,38 @@ impl Help {
             });
         }
     }
+}
+
+pub(crate) fn vignette_view(wb: &Workbench) -> View {
+    let item = wb.side.help.vignette;
+    let layout = wb.layout;
+    let p = look::palette();
+    view().flex_1().min_h(px(0.0)).child(when(
+        move || {
+            layout.bottom_tab.get() == BottomTab::Viewer
+                && !layout.collapsed(Panel::LeftBottom)
+                && layout.visible(Panel::LeftBottom)
+        },
+        move || {
+            dynamic(move || match item.get() {
+                None => note("Web pages and R vignettes appear here.", p.muted)
+                    .mx(px(look::PANE_PAD_X))
+                    .my(px(look::PANE_PAD_Y))
+                    .into_element(),
+                Some((title, url)) => view()
+                    .flex_1()
+                    .min_h(px(0.0))
+                    .child(tool_row().child(note(title, p.text).number_of_lines(1)))
+                    .child(
+                        web_view(url)
+                            .flex_1()
+                            .min_h(px(0.0))
+                            .test_id("help-vignette"),
+                    )
+                    .into_element(),
+            })
+        },
+    ))
 }
 
 pub fn pane(wb: &Workbench) -> View {
@@ -390,7 +424,6 @@ pub fn pane(wb: &Workbench) -> View {
     let page = help.page;
     let error = help.page_error;
     let loading = help.loading;
-    let vignette = help.vignette;
     let text_content = scroll().flex_1().min_h(px(0.0)).child(
         view()
             .pt(px(look::strip() + look::control_card() + 3.0 * look::GAP_4))
@@ -410,11 +443,6 @@ pub fn pane(wb: &Workbench) -> View {
                 if loading.get() {
                     return results
                         .child(note("Opening the help page…", p.muted))
-                        .into_element();
-                }
-                if let Some(url) = vignette.get().filter(|_| !show_source.get()) {
-                    return results
-                        .child(web_view(url).h(px(look::PAGE_HEIGHT)).w_full())
                         .into_element();
                 }
                 if let Some(page) = page.get() {

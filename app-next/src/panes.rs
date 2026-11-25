@@ -61,7 +61,7 @@ pub fn bottom_body(wb: &Workbench, tab: BottomTab) -> AnyElement {
             empty_note("Git comes in phase 3.", true)
         }),
         BottomTab::Plots => side::plots::pane(wb).into_element(),
-        BottomTab::Viewer => empty_note("The Viewer comes in phase 3.", false),
+        BottomTab::Viewer => side::help::vignette_view(wb).into_element(),
     }
 }
 

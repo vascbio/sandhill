@@ -42,6 +42,11 @@ impl Default for Side {
 
 impl Side {
     pub fn bind(&self, wb: &Workbench) {
+        let w = wb.clone();
+        effect(move || {
+            w.project.get();
+            w.side.plots.read_sizing(&w);
+        });
         let workbench = wb.clone();
         let kernel = computed(move || workbench.bottom.console.kernel());
         let plots = wb.clone();

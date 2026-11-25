@@ -5,7 +5,9 @@ use nsh_core::{
 };
 
 use super::{
-    Item, Plots, original,
+    Item, Plots,
+    fit::Sizing,
+    original,
     save::{Options, Save, Unit},
 };
 use crate::{
@@ -26,6 +28,8 @@ pub fn tools(wb: &Workbench) -> View {
     let save = wb.clone();
     let copy = wb.clone();
     let confirm = wb.clone();
+    let sizes = wb.clone();
+    let sizing = wb.side.plots.fit.sizing;
     let at = computed(move || {
         let key = selected.get();
         items.with(|items| {
@@ -41,6 +45,12 @@ pub fn tools(wb: &Workbench) -> View {
         .flex_row()
         .items_center()
         .justify_end()
+        .child(dynamic(move || {
+            let wb = sizes.clone();
+            action(sizing.get().label())
+                .test_id("plot-size")
+                .on_press(move || size_menu(&wb))
+        }))
         .child(
             icon_action("previous", "Previous plot")
                 .test_id("plot-back")
@@ -98,6 +108,99 @@ pub fn tools(wb: &Workbench) -> View {
         )
 }
 
+fn size_menu(wb: &Workbench) {
+    let fit = wb.side.plots.fit.clone();
+    let sizing = fit.sizing.get_untracked();
+    let mut options = Vec::new();
+    for (label, value) in [
+        ("Fit to pane", Sizing::Fit),
+        (
+            "3.5 × 3 in",
+            Sizing::fixed(3.5, 3.0, 300).unwrap_or_default(),
+        ),
+        ("7 × 5 in", Sizing::fixed(7.0, 5.0, 300).unwrap_or_default()),
+    ] {
+        let (wb, fit) = (wb.clone(), fit.clone());
+        options.push(
+            MenuItem::new(label)
+                .checked(value == sizing)
+                .on_select(move || fit.set(&wb, value)),
+        );
+    }
+    options.push(MenuItem::new("Custom…").on_select(move || {
+        fit.fields.set(sizing.fields());
+        fit.error.set(None);
+        fit.changing.set(true);
+    }));
+    drop(popup_menu(options));
+}
+
+fn custom_size(wb: &Workbench) -> impl IntoElement {
+    let wb = wb.clone();
+    let fit = wb.side.plots.fit.clone();
+    let open = fit.changing;
+    when(
+        move || open.get(),
+        move || {
+            let p = look::palette();
+            let fields = fit.fields;
+            let error = fit.error;
+            let (wb, fit) = (wb.clone(), fit.clone());
+            let input = |i: usize, title| {
+                field()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .placeholder(title)
+                    .value(move || fields.with(|f| f[i].clone()))
+                    .on_change(move |value: &str| fields.update(|f| f[i] = value.into()))
+            };
+            view()
+                .absolute()
+                .top_0()
+                .right_0()
+                .left_0()
+                .z_index(2)
+                .bg(p.panel)
+                .rounded(px(look::CONTROL_RADIUS))
+                .border_1()
+                .border_color(p.line)
+                .child(tool_row().child(note("Custom size · width × height (in), DPI", p.text)))
+                .child(
+                    tool_row()
+                        .child(input(0, "Width"))
+                        .child(input(1, "Height"))
+                        .child(input(2, "DPI")),
+                )
+                .child(dynamic(move || {
+                    error
+                        .get()
+                        .map(|msg| note(msg, p.err).mx(px(look::PANE_PAD_X)))
+                }))
+                .child(
+                    tool_row()
+                        .child(action("Cancel").on_press(move || open.set(false)))
+                        .child(action("Apply").on_press(move || {
+                            let [width, height, dpi] = fields.get_untracked();
+                            let parsed = width
+                                .trim()
+                                .parse()
+                                .ok()
+                                .zip(height.trim().parse().ok())
+                                .zip(dpi.trim().parse().ok())
+                                .and_then(|((w, h), dpi)| Sizing::fixed(w, h, dpi));
+                            if let Some(sizing) = parsed {
+                                fit.set(&wb, sizing);
+                            } else {
+                                error.set(Some(
+                                    "Enter a supported width, height and resolution.".into(),
+                                ));
+                            }
+                        })),
+                )
+        },
+    )
+}
+
 pub fn pane(wb: &Workbench) -> View {
     let p = look::palette();
     let state = wb.side.plots.clone();
@@ -108,6 +211,19 @@ pub fn pane(wb: &Workbench) -> View {
     let pictures = wb.pictures;
     let open = wb.clone();
     let clear = state.clone();
+    let fitted = state.fit.displayed;
+    let room = state.fit.room;
+    let fit_wb = wb.clone();
+    let observed = state.clone();
+    effect(move || {
+        let size = observed.fit.sizing.get();
+        let room = room.get();
+        if fit_wb.layout.bottom_tab.get() == crate::layout::BottomTab::Plots
+            && let Some(item) = observed.current(true)
+        {
+            observed.fit.preview(&fit_wb, item, room, size);
+        }
+    });
     view().flex_1().min_h(px(0.0)).test_id("plots-pane")
         .child(dynamic(move || {
             let Some(item) = current.current(true) else {
@@ -118,11 +234,20 @@ pub fn pane(wb: &Workbench) -> View {
             let source = item.origin();
             let ts = item.plot.ts_ms;
             let key = notebook::image_key(&item.image);
+            let fit_key = item.key();
             view().flex_1().min_h(px(0.0))
                 .child(view().flex_1().min_h(px(0.0)).m(px(look::GAP_8)).overflow_hidden()
                     .test_id("plot-stage")
+                    .on_layout(move |frame: &Bounds<Points>| {
+                        let extent = (frame.size.width.0.round(), frame.size.height.0.round());
+                        if extent != room.get_untracked() { room.set(extent); }
+                    })
                     .on_press(move |event: &PressEvent| { if event.clicks == 2 { zoom.side.plots.open(&zoom, &item); } })
-                    .child(dynamic(move || image_of(pictures.with(|all| all.get(&key).cloned()), None))))
+                    .child(dynamic(move || {
+                        let preview = fitted.with(|value| value.as_ref()
+                            .filter(|(id, _)| id == &fit_key).map(|(_, src)| src.clone()));
+                        image_of(pictures.with(|all| all.get(&key).cloned()), preview)
+                    })))
                 .child(tool_row().child(note(source, p.muted)).child(view().flex_1()).child(note(age(ts), p.faint)))
                 .into_element()
         }))
@@ -147,6 +272,7 @@ pub fn pane(wb: &Workbench) -> View {
                     }))
             )
         }))
+        .child(custom_size(wb))
         .child(when(move || confirm.get(), move || {
             let clear = clear.clone();
             tool_row().bg(p.panel)
