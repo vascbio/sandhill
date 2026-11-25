@@ -1,6 +1,7 @@
 //! Project conversations. sandhilld owns the processes, chat history and
 //! live-kernel tools; the pane sends choices and follows terminal events.
 
+pub mod cell_ai;
 pub mod chat;
 pub mod checks;
 pub mod composer;
@@ -191,6 +192,8 @@ pub struct Agents {
     compact_note: Signal<String>,
     /// The message box's dragged height, if it was dragged.
     box_height: Signal<Option<f32>>,
+    /// The agent's work on the open notebook (`cell_ai`).
+    pub(crate) cell_ai: cell_ai::CellAi,
     preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
@@ -231,6 +234,7 @@ impl Default for Agents {
             summary: signal(None),
             compact_note: signal(String::new()),
             box_height: signal(settings::agent_input_height()),
+            cell_ai: cell_ai::CellAi::default(),
             preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),
@@ -782,6 +786,46 @@ impl Agents {
     }
 
     fn send(&self, wb: &Workbench) {
+        self.send_with(wb, None, None);
+    }
+
+    /// Sends `text` with `refs` in the conversation shown (or a new one),
+    /// leaving the message box as it is: Fix and Explain under a cell.
+    pub(crate) fn say(&self, wb: &Workbench, text: String, refs: Vec<Value>) {
+        self.send_with(wb, Some((text, refs)), None);
+    }
+
+    /// "Ask AI about this notebook": a new conversation with the
+    /// conversation's agent (else the new one's), its options set for the
+    /// action, and the action's message.
+    pub(crate) fn start_about_notebook(
+        &self,
+        wb: &Workbench,
+        action: cell_ai::NotebookAction,
+        path: String,
+    ) {
+        let (kind, options) = match self.current() {
+            Some(c) => (c.info.kind.clone(), self.options(Some(&c))),
+            None => (self.kind.get_untracked(), self.new_options.get_untracked()),
+        };
+        let options = action.options(&kind, options, &path);
+        let refs = options.refs.clone();
+        self.select(None);
+        self.send_with(
+            wb,
+            Some((action.prompt(&path), refs)),
+            Some((kind, options)),
+        );
+    }
+
+    /// Sends the message box's message, or `message`; `start` starts a new
+    /// conversation of that agent with those options.
+    fn send_with(
+        &self,
+        wb: &Workbench,
+        message: Option<(String, Vec<Value>)>,
+        start: Option<(String, AgentOptions)>,
+    ) {
         if !wb.trusted()
             || self.pending.get_untracked()
             || self.summary.get_untracked().is_some()
@@ -790,10 +834,17 @@ impl Agents {
         {
             return;
         }
-        let c = self.current();
-        let kind = c
-            .as_ref()
-            .map_or_else(|| self.kind.get_untracked(), |c| c.info.kind.clone());
+        let c = if start.is_some() {
+            None
+        } else {
+            self.current()
+        };
+        let kind = match &start {
+            Some((kind, _)) => kind.clone(),
+            None => c
+                .as_ref()
+                .map_or_else(|| self.kind.get_untracked(), |c| c.info.kind.clone()),
+        };
         if turned_off(&kind) {
             self.problem.set(Some(
                 "This agent is turned off. Choose an agent on Welcome → Agents.".into(),
@@ -814,10 +865,16 @@ impl Agents {
         let Some(project) = wb.project_path() else {
             return;
         };
-        let options = self.options(c.as_ref());
+        let from_box = message.is_none();
+        let (options, kind) = match start {
+            Some((kind, options)) => (options, kind),
+            None => (self.options(c.as_ref()), kind),
+        };
         let draft = self.draft();
-        let mut prompt = draft.text.trim().to_string();
-        let mut refs = draft.refs.clone();
+        let (mut prompt, mut refs) = match message {
+            Some((text, refs)) => (text, refs),
+            None => (draft.text.trim().to_string(), draft.refs.clone()),
+        };
         if refs.first().is_some_and(composer::is_slash) {
             let slash = refs.remove(0);
             let (text, reference) = composer::slash_message(&kind, &slash, &prompt);
@@ -885,11 +942,13 @@ impl Agents {
             this.pending.set(false);
             match result {
                 Ok(info) => {
-                    this.drafts.update(|all| {
-                        if all.get(&key) == Some(&draft) {
-                            all.remove(&key);
-                        }
-                    });
+                    if from_box {
+                        this.drafts.update(|all| {
+                            if all.get(&key) == Some(&draft) {
+                                all.remove(&key);
+                            }
+                        });
+                    }
                     if let Some(info) = info {
                         let id = info.id.clone();
                         this.follow(&workbench, info);

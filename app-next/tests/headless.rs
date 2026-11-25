@@ -212,7 +212,12 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .iter()
         .filter(|t| **t == "second.ipynb")
         .count();
-    assert_eq!(tabs, 2, "the tree's row and the title bar's tab");
+    // The tree's row, the title bar's tab, and the AI pane's "Look over
+    // second.ipynb for problems" starter (as today's app).
+    assert_eq!(
+        tabs, 3,
+        "the tree's row, the title bar's tab and the AI pane's starter"
+    );
 
     // Back to the first: its kernel is still its own, with `x`, and its
     // last cell is as saved.

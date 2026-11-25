@@ -7,6 +7,7 @@
 //!   conversation (`claude`, `codex`);
 //! - `menu mode|context|account|actions`: a pill's or the header's popup;
 //! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
+//! - `cells …`: the agent's cell work (`agents::cell_ai::check`);
 //! - `trust yes|no`: the pinned folder-trust card's answer;
 //! - `items`: log the open @, # or / list; `pick N`: choose its item N;
 //! - `select N`: conversation N of History (from 1, newest first);
@@ -71,6 +72,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
         }
         "send" => a.send(wb),
+        "cells" => return super::cell_ai::check(wb, value),
         "trust" => {
             let c = a.current().ok_or("no conversation")?;
             if !c.screen.as_ref().is_some_and(|s| s.asks_trust()) {

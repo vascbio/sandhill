@@ -1575,12 +1575,21 @@ impl Workbench {
                 run.view.outputs = builder.finish();
             }
         }
+        let finished_now = event.msg_type == sandhill_proto::EVENT_RUN_FINISHED;
         let (cell, view) = (run.cell.clone(), run.view.clone());
         drop(runs);
         if let Some(cell) = cell {
             self.cell_runs.update(|r| {
-                r.insert(cell, view.clone());
+                r.insert(cell.clone(), view.clone());
             });
+            if finished_now {
+                // Run All: a next-cell suggestion waits for the last cell.
+                let more = self.waiting.with_untracked(|w| !w.is_empty())
+                    || self
+                        .cell_runs
+                        .with_untracked(|r| r.iter().any(|(id, run)| *id != cell && !run.finished));
+                crate::agents::cell_ai::run_finished(self, &cell, &view, more);
+            }
             if images {
                 self.fetch_pictures(&view.outputs);
             }

@@ -119,6 +119,7 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
                     }) {
                         wb.run_script_code(code);
                     } else {
+                        wb.agents.cell_ai.agent_runs(&cell_id);
                         wb.run_cell(cell_id);
                     }
                 }
@@ -190,7 +191,11 @@ pub(crate) fn selection_menu(
     ));
 }
 
-fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(String, String)> {
+pub(super) fn make_edit(
+    wb: &Workbench,
+    method: &str,
+    params: &Value,
+) -> anyhow::Result<(String, String)> {
     use anyhow::{Context as _, ensure};
     ensure!(wb.trusted(), "Trust this folder before editing it");
     ensure!(
@@ -213,6 +218,9 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
         }
     }
     let code = params["code"].as_str().unwrap_or_default();
+    // Who made the edit, as its tools name it, for "Changed by Claude".
+    let by = params["by"].as_str().unwrap_or("the agent");
+    let ai = wb.agents.cell_ai;
     let by_id = |nb: &crate::notebook::Notebook, id: &str| nb.cells.iter().position(|c| c.id == id);
     let language = |nb: &crate::notebook::Notebook, i: usize| {
         nb.cell_language(i)
@@ -271,6 +279,7 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
                 at
             };
             nb.cells[index].source = code.into();
+            ai.added(file, index);
             (nb.cells[index].id.clone(), lang)
         }
         "edit_cell" => {
@@ -278,6 +287,11 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
             let at = by_id(&nb, id).context("This document has no cell with that name")?;
             ensure!(nb.cells[at].kind == CellKind::Code, "This is a text cell");
             let lang = language(&nb, at);
+            // The text before the agent's first change, for its diff.
+            let before = wb
+                .source_text(id)
+                .unwrap_or_else(|| nb.cells[at].source.clone());
+            ai.before_edit(file, id, before, by);
             nb.cells[at].source = code.into();
             (id.into(), lang)
         }
@@ -289,6 +303,9 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
             let id = params["cell_id"].as_str().context("No cell was given")?;
             let at = by_id(&nb, id).context("This document has no cell with that name")?;
             let lang = language(&nb, at);
+            // Shown where it was, with Undo.
+            let gone = nb.cells[at].clone();
+            let gone_source = wb.source_text(id).unwrap_or_else(|| gone.source.clone());
             if nb.format == Format::Quarto {
                 let sources = nb
                     .cells
@@ -302,6 +319,7 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
             } else {
                 nb.remove_cell(at);
             }
+            ai.deleted(file, at, gone, gone_source, lang.clone(), by);
             (id.into(), lang)
         }
         _ => anyhow::bail!("Unknown editor action"),
@@ -611,18 +629,25 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
     });
 }
 
+/// Cell `id` of the document in front as a # chip ("file › cell 3"), which
+/// brings its latest output to the agent.
+pub(super) fn cell_mention(wb: &Workbench, id: &str) -> Option<Value> {
+    let rel = wb
+        .open_file
+        .get_untracked()
+        .filter(|r| !r.starts_with('/'))?;
+    let file = wb.join(&rel)?;
+    let cells = super::mentions::open_cells(wb, &file)?;
+    composer::cell_mentions(&rel, crate::welcome::base_name(&rel), &cells)
+        .into_iter()
+        .find(|item| item.item["cell"] == id)
+        .map(|item| item.item)
+}
+
 pub fn ask_cell(wb: &Workbench, id: &str) {
-    let Some(rel) = wb.open_file.get_untracked().filter(|r| !r.starts_with('/')) else {
-        return;
-    };
-    let Some(file) = wb.join(&rel) else { return };
-    let Some(cells) = super::mentions::open_cells(wb, &file) else {
-        return;
-    };
-    let items = composer::cell_mentions(&rel, crate::welcome::base_name(&rel), &cells);
-    if let Some(item) = items.into_iter().find(|item| item.item["cell"] == id) {
+    if let Some(item) = cell_mention(wb, id) {
         wb.layout.show_agents.set(true);
-        wb.agents.add_ref(item.item);
+        wb.agents.add_ref(item);
     }
 }
 

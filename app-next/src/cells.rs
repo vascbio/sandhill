@@ -254,6 +254,8 @@ fn action_bar(wb: &Workbench) -> View {
                                         }
                                     }))
                                     .child(kernel_capsule(&wb, nb, session))
+                                    .child(crate::agents::cell_ai::notebook_button(&wb))
+                                    .child(crate::agents::cell_ai::suggest_button(&wb))
                                     .child(view().flex_1())
                                     // Wrap for the notebook's code cells.
                                     .child({
@@ -430,15 +432,23 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
         .pb(px(200.0))
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
+        // Where the agent deleted cells, with Undo (agents::cell_ai).
+        list = list.child(crate::agents::cell_ai::deleted_lines(wb, i));
         list = list.child(match cell.kind {
             CellKind::Code => {
                 // A Quarto chunk's own language ({python} in an R document).
                 let lang = nb.cell_language(i).unwrap_or(&language).to_string();
-                code_cell(wb, i, cell, &lang).into_element()
+                view()
+                    .gap(px(4.0))
+                    .child(code_cell(wb, i, cell, &lang))
+                    // The agent's next-cell suggestion, under the cell run.
+                    .child(crate::agents::cell_ai::ghost_after(wb, &cell.id))
+                    .into_element()
             }
             CellKind::Text => text_cell(wb, i, cell).into_element(),
         });
     }
+    list = list.child(crate::agents::cell_ai::deleted_lines(wb, nb.cells.len()));
     scroll()
         .flex_1()
         .test_id("cells")
@@ -611,7 +621,10 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .on_mouse_up(move |_: &MouseEvent| selected_cell.set(Some(select_id.clone())))
                 .child(run_line(wb, index, &saved, current))
                 .child(outputs(wb, &saved))
-                .child(crate::missing_packages::cell_error(wb, &saved.id)),
+                .child(crate::missing_packages::cell_error(wb, &saved.id))
+                // Fix and Explain after an error; the agent's change, with
+                // Keep and Undo (agents::cell_ai).
+                .child(crate::agents::cell_ai::under_cell(wb, &saved)),
         )
         .child(
             // The cell's toolbar, over its top right corner on hover.
