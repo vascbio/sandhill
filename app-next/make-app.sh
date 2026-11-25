@@ -1,0 +1,71 @@
+#!/bin/sh
+# Puts together app/target/release/Sandhill Next.app from the release builds,
+# beside Sandhill.app (CLAUDE.md: the build exception for the move to nsh,
+# Juanjose, 2026-11-24). As .github/workflows/mac-app.yml makes Sandhill.app,
+# without the server builds (Resources/daemons: phase 1 opens folders on this
+# Mac only) or the terminal's notices (no terminal yet).
+#
+# Build first, from the repository's root:
+#   (cd app-next && cargo build --release)
+#   cargo build --release -p sandhill-daemon
+# Needs cargo-about 0.9 for the notices (`cargo install cargo-about --locked
+# --features cli`).
+set -eu
+
+repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$repo"
+app="app/target/release/Sandhill Next.app"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' app-next/Cargo.toml | head -1)
+commit=$(git rev-parse --short=7 HEAD)
+
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licenses/icons"
+cp app/target/release/sandhill-next "$app/Contents/MacOS/"
+# The app finds sandhilld next to itself.
+cp target/release/sandhilld "$app/Contents/MacOS/"
+cp app/assets/icon/icon.icns app/assets/icon/Assets.car "$app/Contents/Resources/"
+
+# Licences: Sandhill's own, the icons', and the Rust libraries built into the
+# app (nsh and its libraries) and the daemon, as cargo-about lists them.
+cp LICENSE "$app/Contents/Resources/licenses/Sandhill-LICENSE"
+icons=docs/design/ui/icons/vendor
+cp "$icons/NOTICE.txt" "$app/Contents/Resources/licenses/icons/"
+cp "$icons/gruvbox/LICENSE" "$app/Contents/Resources/licenses/icons/Gruvbox-Material-LICENSE"
+cp "$icons/lucide/LICENSE" "$app/Contents/Resources/licenses/icons/Lucide-LICENSE"
+cp "$icons/developer/LICENSE" "$app/Contents/Resources/licenses/icons/Developer-Icons-LICENSE"
+cp "$icons/brands/oh-my-pi.LICENSE" "$app/Contents/Resources/licenses/icons/Oh-My-Pi-LICENSE"
+cp "$icons/brands/pi.LICENSE" "$app/Contents/Resources/licenses/icons/pi-LICENSE"
+for pair in "app-next/Cargo.toml:sandhill-next.txt" "Cargo.toml:sandhilld.txt"; do
+    cargo about generate --locked --fail \
+        --config notices/about.toml \
+        --manifest-path "${pair%%:*}" \
+        --output-file "$app/Contents/Resources/licenses/${pair#*:}" \
+        notices/about.hbs
+done
+
+# The syntax definitions syntect carries keep their own licences.
+app/target/release/syntax-licences > "$app/Contents/Resources/licenses/syntect-syntaxes.md"
+
+cat > "$app/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Sandhill Next</string>
+  <key>CFBundleDisplayName</key><string>Sandhill Next</string>
+  <key>CFBundleIdentifier</key><string>dev.sandhill.ide.next</string>
+  <key>CFBundleExecutable</key><string>sandhill-next</string>
+  <key>CFBundleIconFile</key><string>icon.icns</string>
+  <key>CFBundleIconName</key><string>Sandhill</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$commit</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+EOF
+plutil -lint "$app/Contents/Info.plist"
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
+echo "made $app"

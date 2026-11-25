@@ -17,6 +17,8 @@
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
 //! - `wait MS`: wait before the next command;
 //! - `latency`: log the daemon-to-screen times measured so far;
+//! - `size W H`: make the app's windows W × H points (pictures for
+//!   reports are at least 1650 × 962);
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
 //! - `quit`.
@@ -169,6 +171,11 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
             }
             return;
         }
+        "size" => {
+            let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
+            let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
+            let _ = run_on_main_thread(move || resize(w, h)).await;
+        }
         "front" | "back" => {
             let front = cmd == "front";
             let _ = run_on_main_thread(move || order(front)).await;
@@ -180,6 +187,27 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         }
     }
     log(dir, &format!("did: {line}"));
+}
+
+/// Makes the app's visible windows `w` × `h` points, keeping their top left.
+fn resize(w: f64, h: f64) {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    use nsh_platform_macos::objc2_foundation::{NSRect, NSSize};
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        if window.isVisible() {
+            let f = window.frame();
+            let top = f.origin.y + f.size.height;
+            let frame = NSRect::new(
+                nsh_platform_macos::objc2_foundation::NSPoint::new(f.origin.x, top - h),
+                NSSize::new(w, h),
+            );
+            window.setFrame_display(frame, true);
+        }
+    }
 }
 
 /// Puts the app's windows in front of other apps' (not taking the keyboard)
