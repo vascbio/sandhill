@@ -24,6 +24,7 @@ pub mod install_job;
 pub use crate::settings as prefs;
 pub mod project_settings;
 pub(crate) mod projects;
+pub mod ready;
 mod resources;
 mod trusted;
 pub mod widgets;
@@ -210,6 +211,8 @@ pub struct Welcome {
     pub resources: resources::Resources,
     pub footprint: footprint::FootprintPage,
     pub general: general::GeneralState,
+    /// Start → R and Python.
+    pub ready: ready::Ready,
     pub(crate) agent_login: Signal<Option<agent_pages::Login>>,
     /// Start an Analysis → Explore a Table (`crate::quick::welcome`).
     pub explore: crate::quick::welcome::ExploreState,
@@ -260,6 +263,7 @@ impl Welcome {
             resources: resources::Resources::new(),
             footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
+            ready: ready::Ready::new(),
             agent_login: signal(None),
             explore: crate::quick::welcome::ExploreState::new(),
             content_scroll: element_ref(),
@@ -958,6 +962,8 @@ pub fn welcome_window() -> impl IntoElement {
 
     crate::menus::bind_welcome_keys();
     checks::start(&w);
+    // The first time Sandhill runs, where R and Python come from.
+    ready::offer_first_setup(&w);
 
     // Each device it should, connected as Welcome opens and as servers are
     // added.
@@ -1058,7 +1064,13 @@ fn page_row(w: &Welcome, page: Page, name: &str, label: &str, also: &[Page]) -> 
     let current = w.page.get();
     let selected = current == page || also.contains(&current);
     let w = w.clone();
-    sidebar_row(name, label, selected).on_press(move || w.show_page(page))
+    sidebar_row(name, label, selected).on_press(move || {
+        if page == Page::Ready {
+            ready::open(&w);
+        } else {
+            w.show_page(page)
+        }
+    })
 }
 
 fn sidebar(w: &Welcome) -> View {
@@ -1353,6 +1365,7 @@ fn content(w: &Welcome) -> impl IntoElement {
                                 .unwrap_or_else(|| window().height.0);
                             px((h - look::TITLE_BAR - 2.0 * CONTENT_PAD).max(0.0))
                         })
+                        .child(ready::interrupted_notice(w))
                         .child(dynamic(move || page_view(&page_w)))
                         .child(dynamic(move || {
                             problem.get().map(|message| {
@@ -1388,11 +1401,7 @@ fn page_view(w: &Welcome) -> AnyElement {
             "Start an Analysis comes to Sandhill Next with the guided analyses (phase 6).",
         ),
         Page::Explore => crate::quick::welcome::page(w),
-        Page::Ready => later(
-            "R and Python",
-            "R and Python on each device, and what Sandhill can install.",
-            "R and Python comes to Sandhill Next with Explore a Table (phase 6).",
-        ),
+        Page::Ready => ready::page(w),
         page @ (Page::Accounts | Page::Skills | Page::Connectors | Page::Usage) => {
             agent_pages::page(w, page)
         }

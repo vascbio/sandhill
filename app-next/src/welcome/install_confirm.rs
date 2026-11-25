@@ -285,7 +285,7 @@ fn pinned_package(name: &str, version: Option<&str>, source: &str) -> Text {
 
 /// One plan: the sentence, why, each package, the tool and folder choices,
 /// notes and the command. `n` is its place among several.
-fn package_plan(
+pub fn package_plan(
     n: usize,
     plan: &PackagePlan,
     libraries: &[String],

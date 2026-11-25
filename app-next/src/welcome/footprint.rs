@@ -25,7 +25,7 @@ use sandhill_proto::{
 };
 
 use super::widgets::{self, Kind, Size, wp};
-use super::{Page, Welcome, host_label, prefs};
+use super::{Welcome, host_label, prefs};
 use crate::daemon::Daemon;
 use crate::look;
 
@@ -837,17 +837,13 @@ fn inventory(
     if installed.is_empty() {
         installed.push(plain_row("No installs recorded"));
     }
-    // R and Python lists them, for this computer or the server (phase 6).
+    // R and Python lists them, for this computer or the server.
     let record = (w.clone(), host.to_string());
     installed.push(
         widgets::settings_row("Remove only some of these installs", None)
             .child(
-                widgets::button("What Sandhill Installed", None, Kind::Plain, Size::Card).on_press(
-                    move || {
-                        record.0.selected_host.set(record.1.clone());
-                        record.0.show_page(Page::Ready);
-                    },
-                ),
+                widgets::button("What Sandhill Installed", None, Kind::Plain, Size::Card)
+                    .on_press(move || super::ready::show_record(&record.0, &record.1)),
             )
             .into_element(),
     );

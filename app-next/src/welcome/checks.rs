@@ -28,6 +28,19 @@
 //! - `footprint-review`: On This Computer's Review… (planning only; the
 //!   check aid never presses Uninstall);
 //! - `install-sample`: the install confirmation with a made-up plan;
+//! - R and Python (`ready/mod.rs`, `command`): `ready-state` logs the
+//!   device, the check, the cards and what is open; `ready-host HOST`;
+//!   `ready-card N` opens or closes card N (from 0); `ready-panel
+//!   add|updates|check|kits|none`; `ready-search TEXT` types a search in
+//!   Add Packages; `ready-pick N` ticks result N; `ready-install-picked`
+//!   (its review only); `ready-details`; `ready-for ID` opens a "Ready for"
+//!   row; `ready-add ID` (its review only); `ready-more` (More's menu);
+//!   `ready-new`; `ready-python-form`, `ready-python-name NAME`;
+//!   `ready-runtime cran|brew|miniforge` (its review only); `ready-cancel`;
+//!   `ready-advanced`; `ready-record`; `ready-change`; `ready-setup`,
+//!   `ready-setup-mode own|existing`, `ready-setup-continue` (never past
+//!   the review), `ready-setup-back`, `ready-later`. None presses Install,
+//!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
 
@@ -163,6 +176,8 @@ pub async fn run(line: &str) -> Result<String, String> {
         "resources-select" => w.resources.toggle_category(arg),
         "resources-ask" => w.resources.ask(&w, arg)?,
         "resources-cancel" => w.resources.cancel_question(),
+        "ready-state" => return Ok(super::ready::state_line(&w)),
+        cmd if cmd.starts_with("ready-") => super::ready::command(&w, cmd, arg)?,
         "close" => {
             w.close_dialog();
             w.menu.set(None);

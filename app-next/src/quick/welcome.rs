@@ -243,9 +243,6 @@ pub fn page(w: &Welcome) -> AnyElement {
             "Explore a Table",
             "Look at a table of results, counts or enrichment terms and make the usual plots, without setting up a project.",
         ));
-    // "This Mac needs a few things before tables can be explored." with
-    // Open R and Python, once R and Python's check
-    // (`crate::welcome::ready::not_ready`) is wired in.
     if let Some(line) = not_ready_line(w) {
         page = page.child(line);
     }
@@ -290,9 +287,31 @@ pub fn page(w: &Welcome) -> AnyElement {
         .into_element()
 }
 
-/// The warning at the page's top when this Mac lacks what the plots need.
-fn not_ready_line(_w: &Welcome) -> Option<View> {
-    None
+/// The warning at the page's top when this Mac lacks what the plots need,
+/// with the check started as the page shows.
+fn not_ready_line(w: &Welcome) -> Option<View> {
+    untracked(|| crate::welcome::ready::check(w));
+    let w = w.clone();
+    Some(view().child(dynamic(move || {
+        let p = wp();
+        let show = w.clone();
+        crate::welcome::ready::not_ready(&w).then(|| {
+            view()
+                .flex_row()
+                .items_center()
+                .px(px(look::PANE_PAD_X))
+                .gap(px(look::GAP_8))
+                .child(
+                    widgets::line("This Mac needs a few things before tables can be explored.")
+                        .text_color(p.warn)
+                        .flex_1(),
+                )
+                .child(
+                    widgets::button("Open R and Python", None, Kind::Plain, Size::Row)
+                        .on_press(move || crate::welcome::ready::show_explore_r(&show)),
+                )
+        })
+    })))
 }
 
 /// The dashed box to drop a table on, or the archive checklist.
