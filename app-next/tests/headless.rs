@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
+use nsh_core::geometry::{point, px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
@@ -117,9 +117,18 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.on_pick_paths(vec![project.clone()]).unwrap();
     app.press_key("mod+o").unwrap();
     app.wait_for_within("text:first.ipynb", long).unwrap();
-    app.wait_for_within("text:Trust Folder", long).unwrap();
-    app.press("text:Trust Folder").unwrap();
-    app.wait_for_gone("text:Trust Folder", long).unwrap();
+    // Restricted Mode first: the panes say so, and the title bar's chip
+    // asks again.
+    app.wait_for_within("id:trust-restricted", long).unwrap();
+    app.press("id:trust-restricted").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.wait_for_within("text:Restricted Mode: trust this folder to run code.", long)
+        .unwrap();
+    app.press("id:restricted-chip").unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.wait_for_gone("id:restricted-chip", long).unwrap();
 
     // The notebook, from the tree.
     app.press("text:first.ipynb").unwrap();
@@ -157,6 +166,39 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("id:run-2", long).unwrap();
     app.press("id:run-2").unwrap();
     app.wait_for_within("text:x is 42", long).unwrap();
+
+    // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
+    // each brought back.
+    let gap_x = |screen: &nsh_testing::Screen| {
+        screen
+            .layout_nodes()
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some("split-files"))
+            .map(|n| n.bounds.origin.x.0)
+            .expect("the gap after the left panes")
+    };
+    let before = gap_x(app.screen());
+    app.drag("label:Left panes' width", point(px(80.0), px(0.0)))
+        .unwrap();
+    app.wait_until("the left panes 80 wider", long, |s| {
+        (gap_x(s) - before - 80.0).abs() < 2.0
+    })
+    .unwrap();
+    let console = "text:The Console comes in phase 3.";
+    app.wait_for_within(console, long).unwrap();
+    app.press("id:panel-console-false").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:panel-console-false").unwrap();
+    app.wait_for_within(console, long).unwrap();
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_gone("text:Variables", long).unwrap();
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_within("text:Variables", long).unwrap();
+    let agents = "text:The AI pane comes in phase 4.";
+    app.press("id:toggle-agents").unwrap();
+    app.wait_for_gone(agents, long).unwrap();
+    app.press("id:toggle-agents").unwrap();
+    app.wait_for_within(agents, long).unwrap();
 
     drop(app);
     let _ = serve.kill();

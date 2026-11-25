@@ -8,6 +8,7 @@ pub mod cells;
 pub mod checks;
 pub mod daemon;
 pub mod icons;
+pub mod layout;
 #[allow(
     dead_code,
     reason = "the named values of app/src/look.rs, used as screens are ported"
@@ -15,6 +16,7 @@ pub mod icons;
 pub mod look;
 pub mod menus;
 pub mod notebook;
+pub mod panes;
 pub mod settings;
 pub mod tree;
 pub mod window;

@@ -1,16 +1,21 @@
 //! A project window: the title bar, and the three columns under it (the
 //! side panes and the file tree on the left, the editor and the Console in
 //! the middle, the AI pane on the right). A straight port of
-//! `app/src/view.rs`, `view/top_bar.rs`, `view/layout.rs` and
-//! `shell/pane_sizes.rs`; panes phase 1 does not build yet show their tabs
-//! over an empty pane.
+//! `app/src/view.rs`, `view/top_bar.rs`, `view/layout.rs`,
+//! `shell/pane_sizes.rs` and `welcome/trust.rs`.
+//!
+//! The frames, strips, sizes and pane buttons are here; what each side
+//! pane shows is `panes.rs`'s, and the editor's `cells.rs`'s.
 
 use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::desktop;
+use nsh_core::geometry::{Axis, Points};
 use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
+use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
 use crate::look::{self, palette};
+use crate::panes::{self, Tab};
 use crate::workbench::{Link, Workbench};
 
 /// What the window was opened with: a folder to open as its project.
@@ -61,6 +66,7 @@ pub fn project_window(start: Start) -> impl IntoElement {
         .text_size(px(look::chrome()))
         .child(title_bar(&wb))
         .child(columns(&wb))
+        .child(main_menu(&wb))
         .child(trust_card(&wb))
         .child(notice(&wb))
 }
@@ -68,51 +74,113 @@ pub fn project_window(start: Start) -> impl IntoElement {
 // ---- Title bar ---------------------------------------------------------
 
 fn title_bar(wb: &Workbench) -> View {
-    let p = palette();
+    let l = wb.layout;
+    let dims = computed(window);
+    let welcome = wb.clone();
+    let search = wb.clone();
+    let menu = wb.main_menu;
     view()
         .flex_row()
         .items_center()
         .h(px(look::TITLE_BAR))
-        .pt(px(4.0))
+        .pt(px(look::GAP_4))
         .pl(px(look::TITLE_BAR_LEFT))
-        .pr(px(6.0))
-        .gap(px(6.0))
+        .pr(px(look::GAP_6))
+        .gap(px(look::GAP_6))
         .window_drag(true)
         .child(device_capsule(wb))
+        .child(restricted_chip(wb))
         .child(project_capsule(wb))
         .child(view().flex_1())
         .child(
             view()
                 .flex_row()
                 .items_center()
-                .px(px(2.0))
-                .child(bar_icon("theme.light", false))
-                .child(bar_icon("welcome", false))
-                .child(bar_icon("sidebar.left", true))
-                .child(bar_icon("sidebar.middle", true))
-                .child(bar_icon("chat", true))
-                .child(look::capsule_divider().bg(p.ink(16.0)))
-                .child(bar_icon("search", false))
-                .child(bar_icon("menu", false)),
+                .flex_none()
+                .px(px(look::GAP_2))
+                .child(dynamic(|| {
+                    // The theme it switches to.
+                    let dark = nsh_core::element::dark();
+                    look::icon_button(
+                        if dark { "theme.light" } else { "theme.dark" },
+                        true,
+                        || false,
+                    )
+                    .test_id("theme")
+                    .tooltip(look::tip(if dark {
+                        "Switch to the light theme"
+                    } else {
+                        "Switch to the dark theme"
+                    }))
+                    .on_press(move || toggle_appearance(dark))
+                }))
+                .child(
+                    look::icon_button("welcome", true, || false)
+                        .test_id("welcome")
+                        .tooltip(look::tip("Welcome"))
+                        .on_press(move || show_welcome(&welcome)),
+                )
+                .child(
+                    look::icon_button("sidebar.left", true, move || l.show_files.get())
+                        .test_id("toggle-files")
+                        .tooltip(look::tip("Show or hide the left panes"))
+                        .on_press(move || {
+                            l.toggle_column(Panel::LeftTop, dims.get_untracked().width.0)
+                        }),
+                )
+                .child(
+                    look::icon_button("sidebar.middle", true, move || l.show_middle.get())
+                        .test_id("toggle-editor")
+                        .tooltip(look::tip("Show or hide the editor"))
+                        .on_press(move || {
+                            l.toggle_column(Panel::Editor, dims.get_untracked().width.0)
+                        }),
+                )
+                .child(
+                    look::icon_button("chat", true, move || l.show_agents.get())
+                        .test_id("toggle-agents")
+                        .tooltip(look::tip("Show or hide the AI pane"))
+                        .on_press(move || {
+                            l.toggle_column(Panel::Agents, dims.get_untracked().width.0)
+                        }),
+                )
+                .child(look::capsule_divider())
+                .child(
+                    look::icon_button("search", true, || false)
+                        .test_id("palette")
+                        .tooltip(look::tip("Go to a file or run a command ⌘K"))
+                        .on_press(move || {
+                            search.notice.set(Some(
+                                "Go to File or Command comes with the editor's phase.".into(),
+                            ))
+                        }),
+                )
+                .child(
+                    look::icon_button("menu", true, move || menu.get())
+                        .test_id("main-menu")
+                        .tooltip(look::tip("Menu"))
+                        .on_press(move || menu.update(|m| *m = !*m)),
+                ),
         )
 }
 
-/// A round title-bar button: 28×20, a 16 px icon, muted (the text colour
-/// when its column is on).
-fn bar_icon(name: &str, on: bool) -> View {
-    let p = palette();
-    view()
-        .w(px(28.0))
-        .h(px(20.0))
-        .rounded_full()
-        .items_center()
-        .justify_center()
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(
-            name,
-            look::ICON_LARGE,
-            if on { p.text } else { p.muted },
-        ))
+/// The title bar's theme button: light to dark and back, kept for next
+/// time in the settings both apps share.
+fn toggle_appearance(dark: bool) {
+    let next = if dark { "light" } else { "dark" };
+    crate::settings::save_appearance(Some(next));
+    set_color_scheme(if dark {
+        Appearance::Light
+    } else {
+        Appearance::Dark
+    });
+}
+
+/// The title bar's Welcome button. Welcome is built in phase 5.
+pub fn show_welcome(wb: &Workbench) {
+    wb.notice.set(Some(
+        "Welcome comes in phase 5; Sandhill.app has it today.".into(),
+    ));
 }
 
 /// This Mac's name, its system and the connection's state.
@@ -149,6 +217,41 @@ fn host_name() -> String {
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "This Mac".into())
+}
+
+/// The title bar's mark of Restricted Mode; it asks again.
+fn restricted_chip(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let restricted = wb.restricted_signal();
+    let asking = wb.asking_trust;
+    when(
+        move || restricted.get(),
+        move || {
+            view()
+                .flex_row()
+                .items_center()
+                .flex_none()
+                .h(px(look::control_row()))
+                .px(px(look::GAP_8))
+                .gap(px(look::GAP_4))
+                .rounded_full()
+                .bg(p.warn.opacity(0.16))
+                .hover(move |s| s.bg(p.warn.opacity(0.26)))
+                .cursor_pointer()
+                .test_id("restricted-chip")
+                .tooltip(look::tip(
+                    "Restricted Mode: nothing starts in this folder until you trust it",
+                ))
+                .on_press(move || asking.set(true))
+                .child(icon("lock", look::ICON_SMALL, p.warn))
+                .child(
+                    text("Restricted")
+                        .text_size(px(look::small()))
+                        .text_color(p.text),
+                )
+        },
+    )
+    .into_element()
 }
 
 /// The open project: its icon and name, then its documents' tabs.
@@ -199,98 +302,536 @@ fn project_capsule(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
+/// The title bar's menu (`app/src/shell/main_menu.rs`): opening a
+/// project and the middle column's panes. Outside clicks and Escape close
+/// it.
+fn main_menu(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let open = wb.main_menu;
+    let wb = wb.clone();
+    when(
+        move || open.get(),
+        move || {
+            let l = wb.layout;
+            let folder = wb.clone();
+            on_key("escape", move |_| open.set(false));
+            let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
+                let p = palette();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .h(px(look::row() - 4.0))
+                    .px(px(look::GAP_8))
+                    .gap(px(look::GAP_8))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                    .test_id(id)
+                    .child(
+                        view()
+                            .w(px(look::ICON))
+                            .flex_none()
+                            .child(symbol.map(|s| icon(s, look::ICON, p.muted))),
+                    )
+                    .child(
+                        text(label.to_string())
+                            .flex_1()
+                            .text_size(px(look::small())),
+                    )
+                    .child(
+                        text(keys.to_string())
+                            .text_size(px(look::small()))
+                            .text_color(p.faint),
+                    )
+            };
+            let check = move |on: bool| on.then_some("check");
+            view()
+                .absolute()
+                .inset_0()
+                .on_press(move || open.set(false))
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(look::TITLE_BAR))
+                        .right(px(look::GAP_6))
+                        .w(px(260.0))
+                        .p(px(look::GAP_4))
+                        .rounded(px(look::RADIUS))
+                        .bg(p.panel)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .shadow_lg()
+                        .child(
+                            row("mm-open", Some("folder"), "Open project…", "⌘O").on_press(
+                                move || {
+                                    open.set(false);
+                                    crate::menus::open_folder(&folder);
+                                },
+                            ),
+                        )
+                        .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line))
+                        .child(dynamic(move || {
+                            row("mm-middle", check(l.show_middle.get()), "Show editor", "")
+                                .on_press(move || {
+                                    open.set(false);
+                                    l.toggle_column(Panel::Editor, window().width.0);
+                                })
+                        }))
+                        .child(dynamic(move || {
+                            row(
+                                "mm-console",
+                                check(l.show_middle.get() && l.show_console.get()),
+                                "Show console",
+                                "⌘J",
+                            )
+                            .on_press(move || {
+                                open.set(false);
+                                toggle_console(l);
+                            })
+                        })),
+                )
+        },
+    )
+    .into_element()
+}
+
+/// View → Console (⌘J): the pane under the editor, shown or hidden.
+pub fn toggle_console(l: Layout) {
+    if !l.show_middle.get_untracked() {
+        l.show_middle.set(true);
+        l.show_console.set(true);
+    } else {
+        l.show_console.update(|s| *s = !*s);
+    }
+    l.maximized.set(None);
+}
+
 // ---- Columns -----------------------------------------------------------
 
 fn columns(wb: &Workbench) -> View {
-    let widths = computed(|| {
-        let w = window().width.0;
-        look::column_widths(w, 0.25, 0.25)
-    });
+    let l = wb.layout;
+    let widths = computed(move || l.widths(window().width.0));
     view()
         .flex_1()
         .flex_row()
+        .min_h(px(0.0))
         .pt(px(look::GAP))
         .px(px(look::EDGE))
         .pb(px(look::EDGE))
-        .gap(px(look::GAP))
-        .child(
-            view()
-                .w(move || px(widths.get().0))
-                .h_full()
-                .gap(px(look::GAP))
-                .child(
-                    look::side_pane()
-                        .flex_1()
-                        .child(strip(&["Variables", "Kernels", "Help", "Packages"], 0))
-                        .child(empty_note("Variables come in phase 3.")),
-                )
-                .child(
-                    look::side_pane()
-                        .flex_1()
-                        .child(crate::tree::files_pane(wb)),
-                ),
-        )
-        .child(
-            view()
-                .w(move || px(widths.get().1))
-                .h_full()
-                .gap(px(look::GAP))
-                .child(look::pane().flex_1().child(crate::cells::editor_pane(wb)))
-                .child(
-                    look::side_pane()
-                        .h(move || px(console_height()))
-                        .child(strip(&["Console", "Terminal", "Jobs"], 0))
-                        .child(empty_note("The Console comes in phase 3.")),
-                ),
-        )
+        .child(left_column(wb, widths))
+        .child(splitter(l, Split::Files, move || {
+            l.maximized.get().is_none()
+                && l.show_files.get()
+                && (l.show_middle.get() || l.show_agents.get())
+        }))
+        .child(middle_column(wb))
+        .child(splitter(l, Split::Agents, move || {
+            l.maximized.get().is_none() && l.show_agents.get() && l.show_middle.get()
+        }))
         .child(
             look::side_pane()
-                .w(move || px(widths.get().2))
+                .relative()
                 .h_full()
-                .child(strip(&["Claude"], 0))
-                .child(empty_note("The AI pane comes in phase 4.")),
+                .style_with(move |s| {
+                    if !l.visible(Panel::Agents) {
+                        s.hidden()
+                    } else if l.maximized.get().is_some() {
+                        s.flex_1()
+                    } else {
+                        s.w(px(widths.get().2)).flex_none()
+                    }
+                })
+                .child(side_frame(
+                    wb,
+                    Panel::Agents,
+                    vec![("Claude", "tab-claude", Tab::Agents)],
+                    signal(Tab::Agents),
+                )),
         )
 }
 
-/// The Console's share (0.35) of the height under the title bar.
-fn console_height() -> f32 {
-    let h = window().height.0;
-    let room = h - look::TITLE_BAR - 2.0 * look::GAP - look::EDGE;
-    (room * 0.35).clamp(80.0, (h - look::TITLE_BAR - 160.0).max(80.0))
+fn left_column(wb: &Workbench, widths: Memo<(f32, f32, f32)>) -> View {
+    let l = wb.layout;
+    let top = signal(Tab::Top(TopTab::default()));
+    let bottom = signal(Tab::Bottom(BottomTab::default()));
+    // The layout's tabs follow the frames' (others pick tabs through them).
+    effect(move || {
+        if let Tab::Top(t) = top.get() {
+            l.top_tab.set(t);
+        }
+    });
+    effect(move || top.set(Tab::Top(l.top_tab.get())));
+    effect(move || {
+        if let Tab::Bottom(t) = bottom.get() {
+            l.bottom_tab.set(t);
+        }
+    });
+    effect(move || bottom.set(Tab::Bottom(l.bottom_tab.get())));
+    view()
+        .h_full()
+        .style_with(move |s| {
+            if !l.visible(Panel::LeftTop) && !l.visible(Panel::LeftBottom) {
+                s.hidden()
+            } else if l.maximized.get().is_some() {
+                s.flex_1()
+            } else {
+                s.w(px(widths.get().0)).flex_none()
+            }
+        })
+        .child(
+            look::side_pane()
+                .relative()
+                .style_with(move |s| {
+                    if !l.visible(Panel::LeftTop) {
+                        s.hidden()
+                    } else if l.maximized.get() == Some(Panel::LeftTop) {
+                        s.flex_1()
+                    } else {
+                        s.h(px(l.variables_height(window().height.0))).flex_none()
+                    }
+                })
+                .child(side_frame(
+                    wb,
+                    Panel::LeftTop,
+                    vec![
+                        ("Variables", "tab-variables", Tab::Top(TopTab::Variables)),
+                        ("Kernels", "tab-kernels", Tab::Top(TopTab::Kernels)),
+                        ("Help", "tab-help", Tab::Top(TopTab::Help)),
+                        ("Packages", "tab-packages", Tab::Top(TopTab::Packages)),
+                    ],
+                    top,
+                )),
+        )
+        .child(splitter(l, Split::Variables, move || {
+            l.maximized.get().is_none()
+        }))
+        .child(
+            look::side_pane()
+                .relative()
+                .flex_1()
+                .min_h(px(look::strip()))
+                .style_when(move || !l.visible(Panel::LeftBottom), |s| s.hidden())
+                .child(side_frame(
+                    wb,
+                    Panel::LeftBottom,
+                    vec![
+                        ("Files", "tab-files", Tab::Bottom(BottomTab::Files)),
+                        ("Git", "tab-git", Tab::Bottom(BottomTab::Git)),
+                        ("Plots", "tab-plots", Tab::Bottom(BottomTab::Plots)),
+                        ("Viewer", "tab-viewer", Tab::Bottom(BottomTab::Viewer)),
+                    ],
+                    bottom,
+                )),
+        )
 }
 
-/// A pane's strip: its tabs in a capsule, `strip()` high, a hairline under.
-pub fn strip(tabs: &[&str], picked: usize) -> View {
-    let p = palette();
-    let mut track = look::capsule(look::tab_track()).gap(px(1.0));
-    for (i, t) in tabs.iter().enumerate() {
-        track = track.child(look::tab(t, i == picked));
+fn middle_column(wb: &Workbench) -> View {
+    let l = wb.layout;
+    let console = signal(Tab::Console(ConsoleTab::default()));
+    effect(move || {
+        if let Tab::Console(t) = console.get() {
+            l.console_tab.set(t);
+        }
+    });
+    effect(move || console.set(Tab::Console(l.console_tab.get())));
+    view()
+        .flex_1()
+        .min_w(px(0.0))
+        .h_full()
+        .style_when(
+            move || !l.visible(Panel::Editor) && !l.visible(Panel::Console),
+            |s| s.hidden(),
+        )
+        .child(
+            look::pane()
+                .flex_1()
+                .min_h(px(look::strip()))
+                .style_when(move || !l.visible(Panel::Editor), |s| s.hidden())
+                .child(crate::cells::editor_pane(wb)),
+        )
+        .child(splitter(l, Split::Console, move || {
+            l.maximized.get().is_none() && l.show_console.get()
+        }))
+        .child(
+            look::side_pane()
+                .relative()
+                .style_with(move |s| {
+                    if !l.visible(Panel::Console) {
+                        s.hidden()
+                    } else if l.maximized.get() == Some(Panel::Console) {
+                        s.flex_1()
+                    } else {
+                        s.h(px(l.console_height(window().height.0))).flex_none()
+                    }
+                })
+                .child(side_frame(
+                    wb,
+                    Panel::Console,
+                    vec![
+                        ("Console", "tab-console", Tab::Console(ConsoleTab::Console)),
+                        (
+                            "Terminal",
+                            "tab-terminal",
+                            Tab::Console(ConsoleTab::Terminal),
+                        ),
+                        ("Jobs", "tab-jobs", Tab::Console(ConsoleTab::Jobs)),
+                    ],
+                    console,
+                )),
+        )
+}
+
+/// A side pane's strip and body. Each tab's body is made the first time
+/// its tab is picked and kept while another is shown, so a pane keeps its
+/// state (a terminal, a scroll position) across tabs. A collapsed pane
+/// shows only its strip; a strip floats over its body or stacks above it
+/// as the tab's kind says ([`panes::floats`]).
+fn side_frame(
+    wb: &Workbench,
+    panel: Panel,
+    tabs: Vec<(&'static str, &'static str, Tab)>,
+    picked: Signal<Tab>,
+) -> View {
+    let l = wb.layout;
+    let collapsed = computed(move || l.collapsed(panel));
+    let floating = computed(move || panes::floats(picked.get()) && !collapsed.get());
+    let mut track = look::capsule(look::tab_track())
+        .gap(px(1.0))
+        .flex_shrink(1.0);
+    for (label, id, tab) in tabs.iter().copied() {
+        track = track.child(
+            view()
+                .test_id(id)
+                .on_press(move || {
+                    picked.set(tab);
+                    l.reveal(panel);
+                })
+                .child(dynamic(move || look::tab(label, picked.get() == tab))),
+        );
     }
+    let strip = strip_row(false)
+        .z_index(1)
+        .style_when(
+            move || floating.get(),
+            |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
+        )
+        .child(track)
+        .child(view().flex_1())
+        .child(panel_buttons(wb, panel));
+    let mut body = view()
+        .flex_1()
+        .min_h(px(0.0))
+        .style_when(move || collapsed.get(), |s| s.hidden());
+    for (_, _, tab) in tabs {
+        let shown = computed(move || picked.get() == tab);
+        let made = signal(false);
+        effect(move || {
+            if shown.get() {
+                made.set(true);
+            }
+        });
+        let wb = wb.clone();
+        body = body.child(
+            view()
+                .flex_1()
+                .min_h(px(0.0))
+                .style_when(move || !shown.get(), |s| s.hidden())
+                .child(dynamic(move || {
+                    made.get().then(|| match tab {
+                        Tab::Top(t) => panes::top_body(&wb, t),
+                        Tab::Bottom(t) => panes::bottom_body(&wb, t),
+                        Tab::Console(t) => panes::console_body(&wb, t),
+                        Tab::Agents => panes::agents_body(&wb),
+                    })
+                })),
+        );
+    }
+    view().flex_1().min_h(px(0.0)).child(strip).child(body)
+}
+
+/// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
+/// the bar's backdrop (the pane's surface at 82%).
+pub fn strip_row(solid: bool) -> View {
     view()
         .flex_row()
         .items_center()
+        .flex_none()
         .h(px(look::strip()))
-        .px(px(4.0))
-        .gap(px(4.0))
-        .flex_shrink_0()
+        .px(px(look::GAP_4))
+        .gap(px(look::GAP_4))
+        .overflow_hidden()
         .border_b(px(0.5))
-        .border_b_color(p.glass_edge)
-        .bg(look::bar_bg(false))
-        .child(track)
+        .border_b_color(palette().glass_edge)
+        .bg(look::bar_bg(solid))
 }
 
-fn empty_note(note: &str) -> View {
-    view().flex_1().items_center().justify_center().child(
-        text(note.to_string())
-            .text_size(px(look::small()))
-            .text_color(palette().faint),
-    )
+/// A pane strip's buttons at its right: collapse to the strip, fill the
+/// column (each showing what a click does, or the split to go back to),
+/// and fill the window. The AI pane has only the last.
+pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
+    let l = wb.layout;
+    dynamic(move || {
+        let maximized = l.maximized.get();
+        let mut row = view().flex_row().items_center().flex_none();
+        if maximized.is_none() && panel != Panel::Agents {
+            let collapsed = l.collapsed(panel);
+            let expanded = l.expanded(panel);
+            let button = |fill: bool, restore: bool| {
+                let (symbol, tip) = if restore {
+                    ("window.restore", "Restore pane heights")
+                } else if fill {
+                    ("window.maximize", "Fill the column")
+                } else {
+                    ("window.minimize", "Collapse to title row")
+                };
+                look::icon_button(symbol, false, || false)
+                    .test_id(&format!("panel-{}-{fill}", panel.id()))
+                    .tooltip(look::tip(tip))
+                    .on_press(move || l.toggle(panel, fill))
+            };
+            row = row
+                .child(button(false, collapsed))
+                .child(button(true, expanded));
+        }
+        let max = maximized == Some(panel);
+        row.child(
+            look::icon_button(
+                if max { "pane.restore" } else { "pane.maximize" },
+                false,
+                || false,
+            )
+            .test_id(&format!("maximize-{}", panel.id()))
+            .tooltip(look::tip(if max {
+                "Restore"
+            } else {
+                "Maximize to the window"
+            }))
+            .on_press(move || l.maximize(panel)),
+        )
+    })
+    .into_element()
+}
+
+/// A gap between panes that can be dragged: an accent line shows under the
+/// pointer and while it is dragged.
+fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
+    let p = palette();
+    let across = matches!(split, Split::Variables | Split::Console);
+    let dims = computed(window);
+    let line = view()
+        .rounded(px(1.0))
+        .bg(p.accent)
+        .opacity(0.0)
+        .group_hover(|s| s.opacity(0.8))
+        .group_active(|s| s.opacity(0.8));
+    let line = if across {
+        line.h(px(2.0)).w(relative(0.4))
+    } else {
+        line.w(px(2.0)).h(relative(0.4))
+    };
+    let handle = nsh_base::resize_handle()
+        .axis(if across {
+            Axis::Vertical
+        } else {
+            Axis::Horizontal
+        })
+        .accessibility_label(match split {
+            Split::Files => "Left panes' width",
+            Split::Agents => "AI pane's width",
+            Split::Variables => "Variables' height",
+            Split::Console => "Console's height",
+        })
+        .on_drag_start(move || {
+            let d = dims.get_untracked();
+            l.drag_start(split, d.width.0, d.height.0);
+        })
+        .on_drag_move(move |by: &Points| {
+            let d = dims.get_untracked();
+            l.drag_move(split, by.0, d.width.0, d.height.0);
+        })
+        .on_drag_end(move |_: &Points| l.drag_end())
+        .child(line);
+    // The handle straddles its holder's leading edge: the holder sits in
+    // the middle of the gap.
+    let holder = view().absolute().child(handle);
+    let holder = if across {
+        holder
+            .left(px(0.0))
+            .right(px(0.0))
+            .top(px(look::GAP / 2.0))
+            .h(px(0.0))
+    } else {
+        holder
+            .top(px(0.0))
+            .bottom(px(0.0))
+            .left(px(look::GAP / 2.0))
+            .w(px(0.0))
+    };
+    let gap = view().relative().flex_none().z_index(2);
+    let gap = if across {
+        gap.h(px(look::GAP)).w_full()
+    } else {
+        gap.w(px(look::GAP)).h_full()
+    };
+    gap.test_id(&format!("split-{split:?}").to_lowercase())
+        .style_when(move || !shown(), |s| s.hidden())
+        .child(holder)
 }
 
 // ---- Trust and notices -------------------------------------------------
 
-/// The question asked the first time a folder is opened (today's wording,
-/// `app/src/welcome/trust.rs`).
+/// What a pane shows in place of its content in Restricted Mode, with the
+/// way back (`app/src/welcome/trust.rs` `restricted_note`); `content`
+/// otherwise. Panes whose strip floats over their content start below it.
+pub fn restricted_or(
+    wb: &Workbench,
+    what: &'static str,
+    floating: bool,
+    content: impl Fn() -> AnyElement + 'static,
+) -> AnyElement {
+    let p = palette();
+    let restricted = wb.restricted_signal();
+    let asking = wb.asking_trust;
+    dynamic(move || {
+        if !restricted.get() {
+            return content();
+        }
+        view()
+            .flex_1()
+            .px(px(look::PANE_PAD_X))
+            .pt(px(if floating {
+                look::strip() + look::PANE_PAD_Y
+            } else {
+                look::PANE_PAD_Y
+            }))
+            .pb(px(look::PANE_PAD_Y))
+            .gap(px(look::GAP_8))
+            .child(
+                text(restricted_text(what))
+                    .text_size(px(look::small()))
+                    .text_color(p.muted),
+            )
+            .child(
+                view().flex_row().child(
+                    button("Trust Folder…", false)
+                        .test_id(&format!("trust-from-{what}"))
+                        .on_press(move || asking.set(true)),
+                ),
+            )
+            .into_element()
+    })
+    .into_element()
+}
+
+/// "Restricted Mode: trust this folder to run code."
+pub fn restricted_text(what: &str) -> String {
+    format!("Restricted Mode: trust this folder to {what}.")
+}
+
+/// The question asked the first time a folder is opened, and again from
+/// Restricted Mode (today's card, `app/src/welcome/trust.rs`): the
+/// project's icon and "Trust x?" with where it is, one sentence, and two
+/// full-width buttons. Escape or a click outside keeps Restricted Mode;
+/// Return trusts.
 fn trust_card(wb: &Workbench) -> AnyElement {
     let p = palette();
     let wb = wb.clone();
@@ -300,34 +841,116 @@ fn trust_card(wb: &Workbench) -> AnyElement {
         move || {
             let wb = wb.clone();
             let trust = wb.clone();
-            let name = wb
+            let enter = wb.clone();
+            let saving = wb.trust_saving;
+            let error = wb.trust_error;
+            let (name, path) = wb
                 .project
-                .with_untracked(|p| p.as_ref().map(|p| p.name.clone()))
+                .with_untracked(|p| p.as_ref().map(|p| (p.name.clone(), p.path.clone())))
                 .unwrap_or_default();
+            on_key("escape", move |_| {
+                if !saving.get_untracked() {
+                    asking.set(false)
+                }
+            });
+            on_key("enter", move |_| enter.trust());
             view()
                 .absolute()
                 .inset_0()
                 .items_center()
                 .justify_center()
+                .bg(p.shadow.opacity(0.35))
+                .on_press(move || {
+                    if !saving.get_untracked() {
+                        asking.set(false)
+                    }
+                })
                 .child(
-                    look::pane()
-                        .w(px(440.0))
+                    view()
+                        .w(px(380.0))
+                        .max_w(relative(0.95))
                         .p(px(20.0))
-                        .gap(px(12.0))
-                        .child(text(format!("Trust {name}?")).text_size(px(look::title())).font_weight(FontWeight::SEMIBOLD))
-                        .child(text("Trusting it lets R, Python, the Terminal, Git and AI agents run code its files set up. Restricted Mode only shows its files.").text_color(p.muted).text_size(px(look::small())))
+                        .gap(px(look::GAP_12))
+                        .rounded(px(look::RADIUS))
+                        .bg(p.panel)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .shadow_lg()
+                        // A click on the card is not outside it.
+                        .on_press(|| {})
                         .child(
                             view()
                                 .flex_row()
-                                .justify_end()
-                                .gap(px(8.0))
-                                .child(button("Open in Restricted Mode", false).on_press(move || asking.set(false)))
-                                .child(button("Trust Folder", true).on_press(move || trust.trust())),
+                                .items_center()
+                                .gap(px(look::GAP_12))
+                                .child(picture("folders/project", look::ICON_LARGE))
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .min_w(px(0.0))
+                                        .gap(px(look::GAP_2))
+                                        .child(
+                                            text(format!("Trust {name}?"))
+                                                .text_size(px(look::title()))
+                                                .font_weight(FontWeight::SEMIBOLD),
+                                        )
+                                        .child(
+                                            text(format!("This Mac · in {}", place(&path)))
+                                                .text_size(px(look::small()))
+                                                .text_color(p.muted),
+                                        ),
+                                ),
+                        )
+                        .child(text("Trusting it lets R, Python, the Terminal, Git and AI agents run code its files set up. Restricted Mode only shows its files.").text_color(p.muted))
+                        .child(dynamic(move || {
+                            error.get().map(|e| text(e).text_color(p.err))
+                        }))
+                        .child(
+                            view()
+                                .gap(px(look::GAP_8))
+                                .child(
+                                    view().flex_row().child(dynamic(move || {
+                                        let t = trust.clone();
+                                        button(
+                                            if saving.get() { "Trusting…" } else { "Trust Folder" },
+                                            true,
+                                        )
+                                        .flex_1()
+                                        .justify_center()
+                                        .test_id("trust-folder")
+                                        .on_press(move || t.trust())
+                                    })),
+                                )
+                                .child(
+                                    button("Open in Restricted Mode", false)
+                                        .justify_center()
+                                        .test_id("trust-restricted")
+                                        .on_press(move || {
+                                            if !saving.get_untracked() {
+                                                asking.set(false)
+                                            }
+                                        }),
+                                ),
                         ),
                 )
         },
     )
     .into_element()
+}
+
+/// The folder `project` is in, the home folder as `~`.
+fn place(project: &str) -> String {
+    let parent = match project.trim_end_matches('/').rsplit_once('/') {
+        Some(("", _)) | None => "/".to_string(),
+        Some((parent, _)) => parent.to_string(),
+    };
+    if let Some(home) = std::env::var_os("HOME")
+        && let Some(rest) = parent.strip_prefix(home.to_string_lossy().trim_end_matches('/'))
+        && (rest.is_empty() || rest.starts_with('/'))
+    {
+        return format!("~{rest}");
+    }
+    parent
 }
 
 /// A labelled button, as Kit's look has it: 26 high, round 6.
@@ -386,4 +1009,15 @@ fn notice(wb: &Workbench) -> AnyElement {
         },
     )
     .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_trust_card_says_where_the_folder_is() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(super::place(&format!("{home}/work/proj")), "~/work");
+        assert_eq!(super::place("/data/proj"), "/data");
+        assert_eq!(super::place("/proj"), "/");
+    }
 }

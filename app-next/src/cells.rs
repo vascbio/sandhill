@@ -17,22 +17,32 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let nb = wb.notebook;
     let err = wb.doc_error;
     let open = wb.open_file;
+    let l = wb.layout;
     view()
         .flex_1()
         .relative()
-        .child(dynamic(move || {
-            // Rebuilt only when another notebook opens.
-            let loaded = nb.with(|n| n.as_ref().map(|n| n.path.clone()));
-            let opening = open.with(Option::is_some);
-            match (loaded, err.get()) {
-                (_, Some(e)) => {
-                    empty(&format!("The notebook could not be read: {e}"), p.err).into_element()
-                }
-                (Some(_), None) => cell_list(&wb2).into_element(),
-                (None, None) if opening => empty("Opening…", p.faint).into_element(),
-                (None, None) => welcome_note(&wb3).into_element(),
-            }
-        }))
+        .child(
+            view()
+                .flex_1()
+                .style_when(
+                    move || l.collapsed(crate::layout::Panel::Editor),
+                    |s| s.hidden(),
+                )
+                .child(dynamic(move || {
+                    // Rebuilt only when another notebook opens.
+                    let loaded = nb.with(|n| n.as_ref().map(|n| n.path.clone()));
+                    let opening = open.with(Option::is_some);
+                    match (loaded, err.get()) {
+                        (_, Some(e)) => {
+                            empty(&format!("The notebook could not be read: {e}"), p.err)
+                                .into_element()
+                        }
+                        (Some(_), None) => cell_list(&wb2).into_element(),
+                        (None, None) if opening => empty("Opening…", p.faint).into_element(),
+                        (None, None) => welcome_note(&wb3).into_element(),
+                    }
+                })),
+        )
         // The strip floats over the cells at 82%, as today's does.
         .child(look::floating(action_bar(wb), true))
 }
@@ -82,7 +92,7 @@ fn action_bar(wb: &Workbench) -> View {
         .gap(px(4.0))
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
-        .child(when(
+        .child(view().flex_1().flex_row().items_center().child(when(
             move || nb.with(Option::is_some),
             move || {
                 let run_all = run_all.clone();
@@ -100,6 +110,10 @@ fn action_bar(wb: &Workbench) -> View {
                     .child(view().flex_1())
                     .child(kernel_capsule(nb, session, kernels))
             },
+        )))
+        .child(crate::window::panel_buttons(
+            wb,
+            crate::layout::Panel::Editor,
         ))
 }
 

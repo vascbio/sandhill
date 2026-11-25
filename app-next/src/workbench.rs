@@ -121,6 +121,13 @@ pub struct Workbench {
     pub pages: Signal<HashMap<String, Picture>>,
     /// A trust question for the open folder.
     pub asking_trust: Signal<bool>,
+    /// Trusting the folder is under way, or failed.
+    pub trust_saving: Signal<bool>,
+    pub trust_error: Signal<Option<String>>,
+    /// Where the panes sit (`layout.rs`).
+    pub layout: crate::layout::Layout,
+    /// The title bar's menu is open.
+    pub main_menu: Signal<bool>,
     pub notice: Signal<Option<String>>,
     /// The cell whose editor last took the keyboard focus.
     pub focused_cell: Signal<Option<String>>,
@@ -133,8 +140,11 @@ pub struct Workbench {
     inner: Rc<Inner>,
 }
 
-#[derive(Default)]
 struct Inner {
+    /// The window's owner: work started from a button lives as long as the
+    /// window, not as long as the button (nsh ends a task with its owner,
+    /// and a button redrawn as its label changes is a new owner).
+    owner: Owner,
     daemon: RefCell<Option<Rc<Daemon>>>,
     /// A folder chosen before the daemon was reached.
     pending_folder: RefCell<Option<String>>,
@@ -162,13 +172,31 @@ impl Workbench {
             pictures: signal(HashMap::new()),
             pages: signal(HashMap::new()),
             asking_trust: signal(false),
+            trust_saving: signal(false),
+            trust_error: signal(None),
+            layout: crate::layout::Layout::new(),
+            main_menu: signal(false),
             notice: signal(None),
             focused_cell: signal(None),
             focuses: signal(0),
             cells_scroll: element_ref(),
             window: Rc::default(),
-            inner: Rc::new(Inner::default()),
+            inner: Rc::new(Inner {
+                owner: Owner::current(),
+                daemon: RefCell::default(),
+                pending_folder: RefCell::default(),
+                sources: RefCell::default(),
+                runs: RefCell::default(),
+                latency: RefCell::default(),
+            }),
         }
+    }
+
+    /// Runs `future` for as long as the window lives.
+    pub fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.inner.owner.run(|| {
+            spawn(future);
+        });
     }
 
     pub fn daemon(&self) -> Option<Rc<Daemon>> {
@@ -194,7 +222,7 @@ impl Workbench {
                 return;
             }
         };
-        spawn(async move {
+        self.task(async move {
             wb.link.set(Link::Connecting);
             let (daemon, mut events) = match Daemon::connect(target).await {
                 Ok(c) => c,
@@ -235,7 +263,7 @@ impl Workbench {
             return;
         };
         let wb = self.clone();
-        spawn(async move {
+        self.task(async move {
             let info = match daemon.call::<ProjectInfo>(Call::OpenProject { path }).await {
                 Ok(info) => info,
                 Err(err) => {
@@ -256,6 +284,7 @@ impl Workbench {
             }
             batch(|| {
                 wb.asking_trust.set(!info.trusted);
+                wb.trust_error.set(None);
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
@@ -270,22 +299,43 @@ impl Workbench {
         let (Some(daemon), Some(path)) = (self.daemon(), self.project_path()) else {
             return;
         };
+        if self.trust_saving.get_untracked() {
+            return;
+        }
+        batch(|| {
+            self.trust_saving.set(true);
+            self.trust_error.set(None);
+        });
         let wb = self.clone();
-        spawn(async move {
-            match daemon.call::<Value>(Call::TrustFolder { path }).await {
-                Ok(_) => {
+        self.task(async move {
+            let trusted = daemon
+                .call::<Value>(Call::TrustFolder { path: path.clone() })
+                .await;
+            wb.trust_saving.set(false);
+            if wb.project_path().as_deref() != Some(path.as_str()) {
+                return;
+            }
+            match trusted {
+                Ok(_) => batch(|| {
                     wb.asking_trust.set(false);
                     wb.project.update(|p| {
                         if let Some(p) = p {
                             p.trusted = true;
                         }
                     });
-                }
+                }),
                 Err(err) => wb
-                    .notice
+                    .trust_error
                     .set(Some(format!("Could not trust the folder: {err:#}"))),
             }
         });
+    }
+
+    /// Whether the open project waits for trust, so nothing starts in it
+    /// (tracked).
+    pub fn restricted_signal(&self) -> Memo<bool> {
+        let project = self.project;
+        computed(move || project.with(|p| p.as_ref().is_some_and(|p| !p.trusted)))
     }
 
     pub fn trusted(&self) -> bool {
@@ -311,7 +361,7 @@ impl Workbench {
             f.insert(rel.clone(), Folder::Loading);
         });
         let wb = self.clone();
-        spawn(async move {
+        self.task(async move {
             let listed = daemon
                 .call::<Vec<DirEntry>>(Call::ListDir {
                     path,
@@ -376,7 +426,7 @@ impl Workbench {
             self.open_file.set(Some(rel.clone()));
         });
         let wb = self.clone();
-        spawn(async move {
+        self.task(async move {
             let text = daemon.call::<FileText>(Call::ReadDocument {
                 path: path.clone(),
                 max_bytes: None,
@@ -484,10 +534,10 @@ impl Workbench {
     /// Runs a code cell, starting the notebook's kernel first if need be.
     pub fn run_cell(&self, cell: String) {
         if !self.trusted() {
-            self.asking_trust.set(true);
-            self.notice.set(Some(
-                "Restricted Mode: trust this folder to start R or Python.".into(),
-            ));
+            // In Restricted Mode nothing starts: it says so (today's
+            // `held_back`); the title bar's chip asks again.
+            self.notice
+                .set(Some(crate::window::restricted_text("run code")));
             return;
         }
         match self.session.get_untracked() {
@@ -521,7 +571,7 @@ impl Workbench {
         };
         self.session.set(Session::Starting);
         let wb = self.clone();
-        spawn(async move {
+        self.task(async move {
             let started = daemon
                 .call::<SessionInfo>(Call::StartSession {
                     kernel,
@@ -582,7 +632,7 @@ impl Workbench {
             by: None,
         });
         let wb = self.clone();
-        spawn(async move {
+        self.task(async move {
             match reply.await {
                 Ok(started) => {
                     let mut runs = wb.inner.runs.borrow_mut();
@@ -718,7 +768,7 @@ impl Workbench {
                     let near = self
                         .notebook
                         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
-                    spawn(async move {
+                    self.task(async move {
                         let data = match value[BLOB_KEY].as_str() {
                             Some(hash) => match daemon {
                                 Some(d) => d
@@ -755,7 +805,7 @@ impl Workbench {
                     let near = self
                         .notebook
                         .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
-                    spawn(async move {
+                    self.task(async move {
                         let got = match daemon {
                             Some(d) => d
                                 .call::<Blob>(Call::GetBlob {

@@ -9,7 +9,17 @@
 //! - `open REL`: open a file of the project, as a click in the tree does;
 //! - `toggle REL`: open or close a folder of the tree;
 //! - `run N`: run code cell N (from 1), as its Run button does;
-//! - `trust`: answer the trust question with Trust Folder;
+//! - `trust`: answer the trust question with Trust Folder; `restricted`:
+//!   answer it with Open in Restricted Mode; `ask`: ask it again, as the
+//!   title bar's Restricted chip does;
+//! - `pane NAME collapse|fill|max`: a pane strip's buttons (NAME is
+//!   left-top, left-bottom, editor, console or agents);
+//! - `column files|editor|agents`: the title bar's column buttons;
+//! - `drag files|agents|variables|console BY`: a gap dragged BY points
+//!   (right and down positive);
+//! - `tab NAME`: a pane's tab (variables, kernels, help, packages, files,
+//!   git, plots, viewer, console, terminal, jobs);
+//! - `menu`: the title bar's menu, opened or closed;
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Window → New Window; `close`: close the window;
 //! - `@N command`: the command in window N (in the order they opened);
@@ -122,6 +132,67 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         "open" => wb.open_file(arg.clone()),
         "toggle" => wb.toggle_folder(&arg),
         "trust" => wb.trust(),
+        "restricted" => wb.asking_trust.set(false),
+        "ask" => wb.asking_trust.set(true),
+        "menu" => wb.main_menu.update(|m| *m = !*m),
+        "pane" => {
+            use crate::layout::Panel;
+            let mut parts = arg.split_whitespace();
+            let panel = match parts.next().unwrap_or("") {
+                "left-top" => Panel::LeftTop,
+                "left-bottom" => Panel::LeftBottom,
+                "editor" => Panel::Editor,
+                "console" => Panel::Console,
+                _ => Panel::Agents,
+            };
+            match parts.next().unwrap_or("") {
+                "collapse" => wb.layout.toggle(panel, false),
+                "fill" => wb.layout.toggle(panel, true),
+                _ => wb.layout.maximize(panel),
+            }
+        }
+        "column" => {
+            use crate::layout::Panel;
+            let panel = match arg.as_str() {
+                "files" => Panel::LeftTop,
+                "editor" => Panel::Editor,
+                _ => Panel::Agents,
+            };
+            let width = window().width.0;
+            wb.layout.toggle_column(panel, width);
+        }
+        "drag" => {
+            use crate::layout::Split;
+            let mut parts = arg.split_whitespace();
+            let split = match parts.next().unwrap_or("") {
+                "files" => Split::Files,
+                "agents" => Split::Agents,
+                "variables" => Split::Variables,
+                _ => Split::Console,
+            };
+            let by: f32 = parts.next().and_then(|b| b.parse().ok()).unwrap_or(0.0);
+            let w = window();
+            wb.layout.drag_start(split, w.width.0, w.height.0);
+            wb.layout.drag_move(split, by, w.width.0, w.height.0);
+            wb.layout.drag_end();
+        }
+        "tab" => {
+            use crate::layout::{BottomTab, ConsoleTab, TopTab};
+            let l = wb.layout;
+            match arg.as_str() {
+                "variables" => l.top_tab.set(TopTab::Variables),
+                "kernels" => l.top_tab.set(TopTab::Kernels),
+                "help" => l.top_tab.set(TopTab::Help),
+                "packages" => l.top_tab.set(TopTab::Packages),
+                "files" => l.bottom_tab.set(BottomTab::Files),
+                "git" => l.bottom_tab.set(BottomTab::Git),
+                "plots" => l.bottom_tab.set(BottomTab::Plots),
+                "viewer" => l.bottom_tab.set(BottomTab::Viewer),
+                "console" => l.console_tab.set(ConsoleTab::Console),
+                "terminal" => l.console_tab.set(ConsoleTab::Terminal),
+                _ => l.console_tab.set(ConsoleTab::Jobs),
+            }
+        }
         "run" => {
             let n: usize = arg.parse().unwrap_or(1);
             let id = wb.notebook.with_untracked(|nb| {

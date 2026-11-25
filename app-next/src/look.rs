@@ -341,3 +341,49 @@ pub fn floating(bar: View, solid: bool) -> View {
         .right(px(0.0))
         .bg(bar_bg(solid))
 }
+
+/// An icon button (`app/src/look.rs` `icon_button`): round (28 wide, a
+/// 16 px icon) in the title bar, else 22 wide with a 14 px icon and corner
+/// 6; `control_row()` high, muted until pointed at.
+pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> View {
+    let p = palette();
+    let name = name.to_string();
+    let b = view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .w(px(if round { 28.0 } else { 22.0 }))
+        .h(px(control_row()))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
+    let b = if round {
+        b.rounded_full()
+    } else {
+        b.rounded(px(CONTROL_RADIUS))
+    };
+    b.child(
+        crate::icons::icon(&name, if round { ICON_LARGE } else { ICON }, p.muted)
+            .tint_color(move || if on() { p.text } else { p.muted }),
+    )
+}
+
+/// A tooltip: one line of small text on the panel colour, as Kit's.
+pub fn tip(label: &str) -> AnyElement {
+    let p = palette();
+    view()
+        .px(px(GAP_8))
+        .py(px(GAP_4))
+        .rounded(px(CONTROL_RADIUS))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.line)
+        .shadow_md()
+        .child(
+            text(label.to_string())
+                .text_size(px(small()))
+                .text_color(p.text)
+                .number_of_lines(1),
+        )
+        .into_element()
+}
