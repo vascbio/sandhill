@@ -6,7 +6,9 @@
 //! - `replace-with TEXT`, `replace-one`, `replace-all`;
 //! - `caret N LINE COLUMN`: the caret in the document's Nth editor (from 0;
 //!   a script's is 0, a notebook's are its cells' places), focused;
-//! - `insert N TEXT`: TEXT typed at that editor's caret (`\n` a new line).
+//! - `insert N TEXT`: TEXT typed at that editor's caret (`\n` a new line);
+//! - `complete N`: the completion list in editor N, as a pause asks for it;
+//!   `tab-key N`: Tab there (the list and its documentation at once).
 
 use crate::workbench::Workbench;
 
@@ -73,6 +75,17 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
                 None => Err(format!("no editor {n}")),
             }
         }
+        "complete" | "tab-key" => match find.editor(arg.parse().unwrap_or(0)) {
+            Some((api, _)) => {
+                if cmd == "tab-key" {
+                    super::language::completion::tab(&wb.language, &api);
+                } else {
+                    api.show_completions();
+                }
+                Ok(())
+            }
+            None => Err(format!("no editor {arg}")),
+        },
         _ => return None,
     })
 }

@@ -1,0 +1,81 @@
+//! The language features of the code editor: completion and its
+//! documentation, hover, from the daemon's language servers (Ark for R, the
+//! Python server) and the kernels, as `app/src/editor/language/` gets them.
+
+pub mod completion;
+pub mod doc;
+pub mod items;
+pub mod transport;
+
+use crate::notebook::CellKind;
+use crate::workbench::{Session, Workbench};
+pub use completion::{Language, Source};
+
+/// `r` or `python` for a notebook's language or a script's extension.
+pub fn code_language(name: &str) -> Option<&'static str> {
+    match name.to_ascii_lowercase().as_str() {
+        "r" => Some("r"),
+        "python" | "py" | "python3" => Some("python"),
+        _ => None,
+    }
+}
+
+/// The open notebook's running kernel: for Ark (R) and for kernels that
+/// complete themselves.
+fn sessions(wb: &Workbench, language: &str) -> (Option<String>, Option<String>) {
+    let Session::Ready(session) = wb.session.get_untracked() else {
+        return (None, None);
+    };
+    let kernel = wb
+        .notebook
+        .with_untracked(|n| {
+            n.as_ref().and_then(|n| {
+                wb.kernels
+                    .with_untracked(|k| crate::notebook::pick_kernel(n, k))
+            })
+        })
+        .unwrap_or_default();
+    let lsp = (language == "r").then(|| session.clone());
+    let kernel = (!kernel.to_ascii_lowercase().contains("ark")).then_some(session);
+    (lsp, kernel)
+}
+
+/// Where code cell `id` sits in the open document: a notebook's cell, or
+/// a script's one editor (whose kernel would be the Console's: until the
+/// editor follows it, Ark has no session to serve an R script).
+pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
+    let project = wb.project_path()?;
+    let nb = wb.notebook.get_untracked()?;
+    let language = code_language(nb.language.as_deref().unwrap_or("r"))?.to_string();
+    let mut cell = None;
+    let cells: Vec<(usize, String)> = nb
+        .cells
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.kind == CellKind::Code)
+        .map(|(i, c)| {
+            if c.id == id {
+                cell = Some(i);
+            }
+            (i, wb.source_text(&c.id).unwrap_or_else(|| c.source.clone()))
+        })
+        .collect();
+    let (lsp_session, kernel_session) = sessions(wb, &language);
+    Some(Source {
+        project,
+        path: nb.path.clone(),
+        language,
+        script: nb.single_editor(),
+        cells,
+        cell: cell?,
+        lsp_session,
+        kernel_session,
+    })
+}
+
+/// Whether the open document is R or Python code (where Tab completes).
+pub fn open_is_code(wb: &Workbench) -> bool {
+    wb.notebook
+        .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
+        .is_some_and(|l| code_language(&l).is_some())
+}

@@ -347,39 +347,44 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let blur_wb = wb.clone();
     let blur_id = id.clone();
     let lines = cell.source.lines().count().max(1);
-    let (code, _) = crate::editor::code_editor(language, &cell.source, move |text| {
+    let editor = crate::editor::code_editor(language, &cell.source, move |text| {
         edit_wb.edited(&edit_id, text);
         edit_wb.find.refresh();
     });
-    let code = code
-        .line_numbers(false)
-        .folding(false)
-        .indent_guides(false)
-        .active_line(false)
-        .min_rows(Some(lines as u32))
-        .test_id(&format!("cell-{index}"))
-        .on_focus(move || {
-            focused.set(true);
-            key_wb.find.focused(index);
-            key_wb.focused_cell.set(Some(key_id.clone()));
-            // After the editor binds its own keys for the focus.
-            let focuses = key_wb.focuses;
-            spawn(async move {
-                timer(std::time::Duration::ZERO).await;
-                focuses.update(|n| *n += 1);
-            });
-        })
-        .on_blur(move || {
-            focused.set(false);
-            // Shift+Return runs the focused cell only while one has the
-            // keyboard (not from the find bar's query).
-            if blur_wb
-                .focused_cell
-                .with_untracked(|f| f.as_deref() == Some(blur_id.as_str()))
-            {
-                blur_wb.focused_cell.set(None);
-            }
+    let api = editor.api;
+    let (source_wb, source_id) = (wb.clone(), id.clone());
+    let code = crate::editor::language::completion::complete(wb, editor.element, api, move || {
+        crate::editor::language::cell_source(&source_wb, &source_id)
+    })
+    .line_numbers(false)
+    .folding(false)
+    .indent_guides(false)
+    .active_line(false)
+    .min_rows(Some(lines as u32))
+    .test_id(&format!("cell-{index}"))
+    .on_focus(move || {
+        focused.set(true);
+        key_wb.find.focused(index);
+        key_wb.focused_cell.set(Some(key_id.clone()));
+        // After the editor binds its own keys for the focus.
+        let focuses = key_wb.focuses;
+        spawn(async move {
+            timer(std::time::Duration::ZERO).await;
+            focuses.update(|n| *n += 1);
         });
+    })
+    .on_blur(move || {
+        focused.set(false);
+        blur_wb.find.blurred(index);
+        // Shift+Return runs the focused cell only while one has the
+        // keyboard (not from the find bar's query).
+        if blur_wb
+            .focused_cell
+            .with_untracked(|f| f.as_deref() == Some(blur_id.as_str()))
+        {
+            blur_wb.focused_cell.set(None);
+        }
+    });
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();
@@ -404,7 +409,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .rounded(px(look::RADIUS))
                 .py(px(10.0))
                 .px(px(8.0))
-                .child(wb.find.attach(code, index)),
+                .child(wb.find.attach(code, api, index)),
         )
         .child(
             view()

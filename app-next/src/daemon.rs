@@ -62,6 +62,8 @@ pub struct Daemon {
     client: Arc<Client>,
     /// Calls that must reach the daemon in the order they were made.
     queue: UnboundedSender<Queued>,
+    /// The language servers' messages, until the editor takes them.
+    lsp: std::sync::Mutex<Option<UnboundedReceiver<sandhill_proto::LspMessage>>>,
     /// The `sandhilld attach` process; the connection ends with it.
     _child: Arc<tokio::sync::Mutex<Child>>,
 }
@@ -125,7 +127,8 @@ impl Daemon {
             ))
         });
         async move {
-            let (conn, events) = task.await??;
+            let (mut conn, events) = task.await??;
+            let lsp = conn.client.take_lsp_messages();
             let client = Arc::new(conn.client);
             let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
             let sender = client.clone();
@@ -144,11 +147,22 @@ impl Daemon {
                     rt,
                     client,
                     queue,
+                    lsp: std::sync::Mutex::new(lsp),
                     _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
                 },
                 events,
             ))
         }
+    }
+
+    /// The connection's client, for the editor's language servers.
+    pub fn client(&self) -> Arc<sandhill_proto::client::Client> {
+        self.client.clone()
+    }
+
+    /// The language servers' messages (once: the editor takes them).
+    pub fn take_lsp_messages(&self) -> Option<UnboundedReceiver<sandhill_proto::LspMessage>> {
+        self.lsp.lock().ok()?.take()
     }
 
     /// Sends one request; the reply arrives on the returned future.

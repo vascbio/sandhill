@@ -110,6 +110,7 @@ pub struct Find {
     targets: Rc<RefCell<Vec<Target>>>,
     /// The editor that last took the keyboard (its order).
     focused: Rc<std::cell::Cell<Option<usize>>>,
+    has_focus: Rc<std::cell::Cell<bool>>,
     query_input: ElementRef,
 }
 
@@ -133,6 +134,7 @@ impl Find {
             navigated: signal(false),
             targets: Rc::default(),
             focused: Rc::default(),
+            has_focus: Rc::default(),
             query_input: element_ref(),
         }
     }
@@ -156,8 +158,13 @@ impl Find {
     /// editors: it highlights the matches and is reached by Next. Its view
     /// (which the scroll views around it reveal) wraps it, filling what it
     /// is put in.
-    pub fn attach(&self, editor: nsh_base::EditorElement, order: usize) -> View {
-        let (api, holder) = (component_ref::<nsh_base::Editor>(), element_ref());
+    pub fn attach(
+        &self,
+        editor: nsh_base::EditorElement,
+        api: ComponentRef<nsh_base::Editor>,
+        order: usize,
+    ) -> View {
+        let holder = element_ref();
         {
             let mut targets = self.targets.borrow_mut();
             targets.retain(|t| t.order != order);
@@ -172,12 +179,28 @@ impl Find {
         view()
             .flex_1()
             .element_ref(&holder)
-            .child(editor.component_ref(&api).search(move || this.search()))
+            .child(editor.search(move || this.search()))
     }
 
     /// The `order`th editor took the keyboard.
     pub fn focused(&self, order: usize) {
         self.focused.set(Some(order));
+        self.has_focus.set(true);
+    }
+
+    /// The `order`th editor gave the keyboard up.
+    pub fn blurred(&self, order: usize) {
+        if self.focused.get() == Some(order) {
+            self.has_focus.set(false);
+        }
+    }
+
+    /// The editor that has the keyboard now, if one does.
+    pub fn focused_editor(&self) -> Option<Rc<EditorApi>> {
+        if !self.has_focus.get() {
+            return None;
+        }
+        self.editor(self.focused.get()?).map(|(api, _)| api)
     }
 
     /// The text selected in the editor that last had the keyboard.

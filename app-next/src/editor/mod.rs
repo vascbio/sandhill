@@ -5,7 +5,10 @@
 
 pub mod checks;
 pub mod colour;
+pub mod doc_text;
 pub mod find;
+pub mod language;
+pub mod popups;
 pub mod rainbow;
 
 use std::cell::RefCell;
@@ -164,19 +167,25 @@ fn style(look: Look) -> StyleRefinement {
     s
 }
 
+/// A code editor as [`code_editor`] makes it.
+pub struct CodeEditor {
+    pub element: nsh_base::EditorElement,
+    pub colouring: Colouring,
+    /// Its methods (selections, completion, search), once it is shown.
+    pub api: ComponentRef<nsh_base::Editor>,
+}
+
 /// The code editor every script and code cell uses: nsh's `Editor` in the
 /// code font and size, coloured by Sandhill, with `text` and `language`;
-/// `changed` hears each new text. (Set no other `on_change` on it: the
-/// colouring follows the text through this one.)
-pub fn code_editor(
-    language: &str,
-    text: &str,
-    changed: impl Fn(&str) + 'static,
-) -> (nsh_base::EditorElement, Colouring) {
+/// `changed` hears each new text. (Set no other `on_change` or
+/// `component_ref` on it: the colouring and the find bar use these.)
+pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static) -> CodeEditor {
     let colouring = Colouring::new(language, text);
     let decorations = colouring.decorations;
     let edits = colouring.clone();
-    let editor = nsh_base::editor()
+    let api = component_ref::<nsh_base::Editor>();
+    let element = nsh_base::editor()
+        .component_ref(&api)
         .default_value(Some(SharedString::from(text.to_string())))
         .language(Some(SharedString::from(language.to_string())))
         .highlighting(false)
@@ -188,5 +197,9 @@ pub fn code_editor(
             edits.edited(text);
             changed(text);
         });
-    (editor, colouring)
+    CodeEditor {
+        element,
+        colouring,
+        api,
+    }
 }

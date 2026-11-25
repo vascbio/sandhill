@@ -1,0 +1,662 @@
+//! Completion in scripts and code cells, as `app/src/editor/language/
+//! providers.rs` gives it (decisions in `editor-and-kernels.md`):
+//!
+//! - nsh's editor keeps the list (filtering, keys, accepting); Sandhill
+//!   answers its requests with the language server's items (Ark for R, the
+//!   Python server), and the kernel's where it answers (not Ark), ranked as
+//!   today: prefix matches first, a call's arguments first among them, then
+//!   the names assigned in the document;
+//! - a plain word's first two letters open the list after a 3-second pause,
+//!   the third letter and letters after `. $ @ :: ( , [` at once; never in a
+//!   comment or a number;
+//! - an accepted Python function gets `()` with the caret inside, snippets
+//!   become plain text, R's `...` is never offered and files only on Tab.
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use lsp_types::{CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit};
+use nsh_base::editor::{
+    EditorCompletionAcceptEvent, EditorCompletionItem, EditorCompletionKind,
+    EditorCompletionRequest, EditorCompletionTrigger,
+};
+use nsh_base::{Editor, EditorApi, EditorCommand, EditorPosition, EditorRange};
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, CompletionReply, HelpPage};
+use serde_json::{Value, json};
+
+use super::doc::{Document, component_position, position_byte};
+use super::items::{self, Accept, HELP_TOPIC};
+use super::transport::Transport;
+
+/// The first two letters of a word wait this long without typing.
+const TYPING_PAUSE: Duration = Duration::from_secs(3);
+/// After the language server answers, the kernel gets this long more.
+const KERNEL_GRACE: Duration = Duration::from_millis(300);
+/// The calls whose first argument is a package's name.
+const LIBRARY: &[&str] = &["library", "require", "requireNamespace"];
+/// What else asks for completions as it is typed.
+pub const TRIGGERS: [&str; 7] = ["$", "@", "[", "(", ",", "::", "."];
+
+/// Where an editor's text sits in its document, asked at each request.
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub project: String,
+    /// The file on disk.
+    pub path: String,
+    /// `r` or `python`.
+    pub language: String,
+    pub script: bool,
+    /// The document's code of this language, by cell (a script: one).
+    pub cells: Vec<(usize, String)>,
+    /// The editor's cell among them.
+    pub cell: usize,
+    /// The R kernel Ark serves the document from.
+    pub lsp_session: Option<String>,
+    /// A kernel that answers completion requests (not Ark).
+    pub kernel_session: Option<String>,
+}
+
+impl Source {
+    fn text(&self) -> &str {
+        self.cells
+            .iter()
+            .find(|(c, _)| *c == self.cell)
+            .map_or("", |(_, t)| t.as_str())
+    }
+
+    fn document(&self) -> Document {
+        Document::new(
+            &self.path,
+            &self.language,
+            self.script,
+            if self.language == "r" {
+                self.lsp_session.clone()
+            } else {
+                None
+            },
+            self.cells.clone(),
+        )
+    }
+}
+
+/// An item of the list shown, as the servers gave it: for its
+/// documentation and for where the caret goes once it is accepted.
+#[derive(Clone)]
+pub struct Shown {
+    pub item: CompletionItem,
+    pub accept: Option<Accept>,
+    pub source: Source,
+}
+
+/// One window's language features: the link to the language servers, the
+/// list shown and its items' documentation.
+#[derive(Clone, Default)]
+pub struct Language {
+    inner: Rc<RefCell<Inner>>,
+    pub docs: super::super::popups::Docs,
+}
+
+#[derive(Default)]
+struct Inner {
+    transport: Option<Arc<Transport>>,
+    shown: HashMap<(String, String), Shown>,
+    docs: HashMap<String, Option<String>>,
+    /// Counts typing, so a pause is a pause.
+    typed: u64,
+    /// The list was asked for by Tab: files may be offered.
+    tab: bool,
+}
+
+impl Language {
+    /// The language servers' link, made once the daemon is reached.
+    fn transport(&self, daemon: &crate::daemon::Daemon) -> Option<Arc<Transport>> {
+        if let Some(t) = &self.inner.borrow().transport {
+            return Some(t.clone());
+        }
+        let messages = daemon.take_lsp_messages()?;
+        let rt = crate::daemon::runtime();
+        let (transport, mut rest) = Transport::new(daemon.client(), messages, &rt);
+        // Diagnostics and the rest are not shown yet: read and dropped.
+        rt.spawn(async move { while rest.recv().await.is_some() {} });
+        self.inner.borrow_mut().transport = Some(transport.clone());
+        Some(transport)
+    }
+
+    /// The item of the list shown that nsh's `item` is.
+    pub fn shown(&self, item: &EditorCompletionItem) -> Option<Shown> {
+        let key = (
+            item.label.to_string(),
+            item.sort_text.as_deref().unwrap_or("").to_string(),
+        );
+        self.inner.borrow().shown.get(&key).cloned()
+    }
+
+    /// The documentation of `shown`, from the cache, else asked of its
+    /// server (`completionItem/resolve`) or a Python kernel's help, once.
+    pub async fn documentation(
+        &self,
+        wb: &crate::workbench::Workbench,
+        shown: Shown,
+    ) -> Option<String> {
+        if let Some(text) = items::docs_markdown(&shown.item) {
+            return Some(text);
+        }
+        let key = items::docs_key(&shown.item)?;
+        if let Some(cached) = self.inner.borrow().docs.get(&key) {
+            return cached.clone();
+        }
+        let daemon = wb.daemon()?;
+        let python = shown.source.language == "python";
+        let found = if let Some(topic) = shown
+            .item
+            .data
+            .as_ref()
+            .and_then(|d| d.get(HELP_TOPIC))
+            .and_then(Value::as_str)
+        {
+            let session = shown.source.kernel_session.clone()?;
+            daemon
+                .call::<HelpPage>(Call::HelpPage {
+                    session,
+                    topic: topic.to_string(),
+                    package: None,
+                })
+                .await
+                .ok()
+                .and_then(|page| items::help_markdown(&page))
+        } else {
+            let transport = self.transport(&daemon)?;
+            let source = shown.source.clone();
+            let params = serde_json::to_value(&shown.item).ok()?;
+            let rt = crate::daemon::runtime();
+            let job = rt.spawn(async move {
+                transport
+                    .request(
+                        source.project.clone(),
+                        source.document(),
+                        "completionItem/resolve",
+                        params,
+                    )
+                    .await
+            });
+            match job.await {
+                Ok(Ok(value)) => serde_json::from_value::<CompletionItem>(value)
+                    .ok()
+                    .and_then(|mut item| {
+                        if python {
+                            items::plain_docs_as_markdown(&mut item);
+                        }
+                        items::docs_markdown(&item)
+                    }),
+                Ok(Err(err)) => {
+                    tracing::debug!("completion documentation: {err:#}");
+                    return None;
+                }
+                Err(_) => return None,
+            }
+        };
+        let mut inner = self.inner.borrow_mut();
+        if inner.docs.len() > 512 {
+            inner.docs.clear();
+        }
+        inner.docs.insert(key, found.clone());
+        found
+    }
+
+    /// The next list comes from Tab: files may be offered, and its
+    /// documentation shows at once.
+    pub fn tab_asked(&self) {
+        self.inner.borrow_mut().tab = true;
+        self.docs.now();
+    }
+}
+
+/// The kind nsh's list knows for a server's kind.
+fn kind(k: CompletionItemKind) -> Option<EditorCompletionKind> {
+    use EditorCompletionKind as E;
+    Some(match k {
+        CompletionItemKind::TEXT => E::Text,
+        CompletionItemKind::METHOD => E::Method,
+        CompletionItemKind::FUNCTION => E::Function,
+        CompletionItemKind::CONSTRUCTOR => E::Constructor,
+        CompletionItemKind::FIELD => E::Field,
+        CompletionItemKind::VARIABLE => E::Variable,
+        CompletionItemKind::CLASS => E::Class,
+        CompletionItemKind::INTERFACE => E::Interface,
+        CompletionItemKind::MODULE => E::Module,
+        CompletionItemKind::PROPERTY => E::Property,
+        CompletionItemKind::UNIT => E::Unit,
+        CompletionItemKind::VALUE => E::Value,
+        CompletionItemKind::ENUM => E::Enum,
+        CompletionItemKind::KEYWORD => E::Keyword,
+        CompletionItemKind::SNIPPET => E::Snippet,
+        CompletionItemKind::COLOR => E::Color,
+        CompletionItemKind::FILE => E::File,
+        CompletionItemKind::REFERENCE => E::Reference,
+        CompletionItemKind::FOLDER => E::Folder,
+        CompletionItemKind::ENUM_MEMBER => E::EnumMember,
+        CompletionItemKind::CONSTANT => E::Constant,
+        CompletionItemKind::STRUCT => E::Struct,
+        CompletionItemKind::EVENT => E::Event,
+        CompletionItemKind::OPERATOR => E::Operator,
+        CompletionItemKind::TYPE_PARAMETER => E::TypeParameter,
+        _ => return None,
+    })
+}
+
+/// The byte of UTF-16 offset `units` in `text`.
+fn utf16_byte(text: &str, units: u32) -> usize {
+    let mut n = 0u32;
+    for (byte, ch) in text.char_indices() {
+        if n >= units {
+            return byte;
+        }
+        n += ch.len_utf16() as u32;
+    }
+    text.len()
+}
+
+/// The call the caret is in on its statement, if any: its name and
+/// whether only its first argument is being typed (`library(`).
+fn open_call(before: &str) -> Option<(String, bool)> {
+    let mut depth = 0i32;
+    let mut commas = 0;
+    let mut quote: Option<char> = None;
+    let chars: Vec<(usize, char)> = before.char_indices().collect();
+    for &(at, ch) in chars.iter().rev() {
+        if let Some(q) = quote {
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            ')' | ']' | '}' => depth += 1,
+            '[' | '{' if depth == 0 => return None,
+            '(' | '[' | '{' => depth -= 1,
+            ',' if depth == 0 => commas += 1,
+            _ => {}
+        }
+        if ch == '(' && depth < 0 {
+            let name: String = before[..at]
+                .chars()
+                .rev()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | ':'))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            let name = name.rsplit(':').next().unwrap_or("").to_string();
+            return (!name.is_empty()).then_some((name, commas == 0));
+        }
+    }
+    None
+}
+
+/// The items for `source` at byte `byte` of its cell, ready for the list:
+/// the language server's and the kernel's, ranked and made plain.
+#[allow(clippy::too_many_arguments)]
+async fn fetch(
+    lang: &Language,
+    wb: &crate::workbench::Workbench,
+    source: &Source,
+    byte: usize,
+    tab: bool,
+) -> Vec<Shown> {
+    let Some(daemon) = wb.daemon() else {
+        return Vec::new();
+    };
+    let r = source.language == "r";
+    let python = source.language == "python";
+    let text = source.text().to_string();
+    let document = source.document();
+    let position = document.position(source.cell, byte);
+    let transport = lang.transport(&daemon);
+    let rt = crate::daemon::runtime();
+    // The kernel, at once, beside the language server.
+    let kernel = source.kernel_session.clone().map(|session| {
+        let client = daemon.client();
+        let call = Call::Complete {
+            session,
+            code: text.clone(),
+            cursor_pos: text[..byte].chars().count(),
+        };
+        rt.spawn(async move {
+            tokio::time::timeout(Duration::from_secs(5), client.call::<CompletionReply>(call))
+                .await
+                .ok()
+                .and_then(Result::ok)
+        })
+    });
+    let lsp = match (transport, position) {
+        (Some(transport), Some(position)) => {
+            let (project, doc) = (source.project.clone(), document.clone());
+            Some(rt.spawn(async move {
+                transport
+                    .request(
+                        project,
+                        doc,
+                        "textDocument/completion",
+                        json!({"position": position, "context": {"triggerKind": 1}}),
+                    )
+                    .await
+            }))
+        }
+        _ => None,
+    };
+    let lsp_items: Option<Vec<CompletionItem>> = match lsp {
+        Some(job) => match job.await {
+            Ok(Ok(value)) => match serde_json::from_value::<Option<CompletionResponse>>(value) {
+                Ok(Some(CompletionResponse::Array(items))) => Some(items),
+                Ok(Some(CompletionResponse::List(list))) => Some(list.items),
+                _ => Some(Vec::new()),
+            },
+            Ok(Err(err)) => {
+                tracing::debug!(target: "sandhill::completion", "language server: {err:#}");
+                None
+            }
+            Err(_) => None,
+        },
+        None => None,
+    };
+    let reply = match kernel {
+        Some(job) if lsp_items.is_some() => {
+            // The language server answered: the kernel has a little longer.
+            let waited = rt.spawn(async move { tokio::time::timeout(KERNEL_GRACE, job).await });
+            waited
+                .await
+                .ok()
+                .and_then(Result::ok)
+                .and_then(Result::ok)
+                .flatten()
+        }
+        Some(job) => job.await.ok().flatten(),
+        None => None,
+    };
+
+    let start = items::word_start(&text, byte, r);
+    let token = lsp_types::Range::new(
+        component_position(&text, start),
+        component_position(&text, byte),
+    );
+    let cursor = position.unwrap_or_default();
+    let mut found: Vec<CompletionItem> = Vec::new();
+    for mut item in lsp_items.unwrap_or_default() {
+        if item.text_edit.is_none() {
+            let new_text = item
+                .insert_text
+                .clone()
+                .unwrap_or_else(|| item.label.clone());
+            item.text_edit = Some(CompletionTextEdit::Edit(lsp_types::TextEdit {
+                range: token,
+                new_text,
+            }));
+        } else if !items::map_completion(&mut item, &document, source.cell, cursor, token) {
+            continue;
+        }
+        if python {
+            items::plain_docs_as_markdown(&mut item);
+        }
+        if items::coalesce_edits(&mut item, &text) {
+            found.push(item);
+        }
+    }
+    if let Some(reply) = reply {
+        found.extend(items::kernel_items(&text, reply, python));
+    }
+    let line_start = text[..byte].rfind('\n').map_or(0, |n| n + 1);
+    let call = open_call(&text[line_start..byte]);
+    let library = r
+        && call
+            .as_ref()
+            .is_some_and(|(name, first)| *first && LIBRARY.contains(&name.as_str()));
+    let mut ranked = items::rank(found, &text, byte, start, call.is_some(), library);
+    if !library {
+        let mut names: HashSet<String> = items::assigned_names(&document.text, r);
+        names.extend(items::assigned_names(&text, r));
+        items::variables_first(&mut ranked, &names);
+    }
+    ranked.retain(|item| {
+        let file = matches!(
+            item.kind,
+            Some(CompletionItemKind::FILE | CompletionItemKind::FOLDER)
+        );
+        (tab || !file) && !(r && item.label.trim_end_matches([' ', '=']) == "...")
+    });
+    ranked
+        .into_iter()
+        .map(|mut item| {
+            let accept = items::finish(&mut item, &text, python);
+            Shown {
+                item,
+                accept,
+                source: source.clone(),
+            }
+        })
+        .collect()
+}
+
+/// An item for nsh's list, its place kept in `sort_text`.
+fn list_item(shown: &Shown, at: usize) -> EditorCompletionItem {
+    let item = &shown.item;
+    let mut out = EditorCompletionItem::new(item.label.clone());
+    out.kind = item.kind.and_then(kind);
+    out.detail = item.detail.clone().map(SharedString::from);
+    out.filter_text = item.filter_text.clone().map(SharedString::from);
+    out.sort_text = Some(SharedString::from(format!("{at:05}")));
+    if let Some(CompletionTextEdit::Edit(edit)) = &item.text_edit {
+        out.insert_text = Some(SharedString::from(edit.new_text.clone()));
+        out.range = Some(EditorRange::new(
+            EditorPosition::new(edit.range.start.line, edit.range.start.character),
+            EditorPosition::new(edit.range.end.line, edit.range.end.character),
+        ));
+    }
+    out
+}
+
+/// Turns on completion in `editor`: its requests answered for the document
+/// `source` says it is in, through `api`.
+pub fn complete(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    api: ComponentRef<Editor>,
+    source: impl Fn() -> Option<Source> + 'static,
+) -> nsh_base::EditorElement {
+    let source = Rc::new(source);
+    let lang = wb.language.clone();
+    let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
+    let accept_lang = lang.clone();
+    editor
+        .completion(true)
+        .completion_trigger_characters(
+            TRIGGERS
+                .iter()
+                .map(|t| SharedString::from(*t))
+                .collect::<Vec<_>>(),
+        )
+        .on_completion_request(move |request: &EditorCompletionRequest| {
+            request_completions(&req_wb, &req_lang, api, &*req_source, request.clone())
+        })
+        .on_completion_accept(move |event: &EditorCompletionAcceptEvent| {
+            let Some(shown) = accept_lang.shown(&event.item) else {
+                return;
+            };
+            let Some(accept) = shown.accept else {
+                return;
+            };
+            // The caret goes inside what was inserted (`mean(|)`).
+            let back = accept.text[accept.cursor..].encode_utf16().count();
+            if let Some(api) = api.api::<EditorApi>() {
+                for _ in 0..back {
+                    api.run(EditorCommand::MoveLeft);
+                }
+            }
+        })
+}
+
+/// Answers one of nsh's requests, or holds it for the typing pause.
+fn request_completions(
+    wb: &crate::workbench::Workbench,
+    lang: &Language,
+    api: ComponentRef<Editor>,
+    source: &dyn Fn() -> Option<Source>,
+    request: EditorCompletionRequest,
+) {
+    tracing::debug!(target: "sandhill::completion", "request {:?} {:?} {:?}", request.id, request.trigger, request.query);
+    let Some(source) = source() else {
+        tracing::debug!(target: "sandhill::completion", "no source");
+        return;
+    };
+    if source.language != "r" && source.language != "python" {
+        return;
+    }
+    let text = source.text().to_string();
+    // nsh's offset counts the editor's text: the cell's.
+    let byte = utf16_byte(&text, request.offset);
+    let line_start = text[..byte].rfind('\n').map_or(0, |n| n + 1);
+    let line = &text[line_start..byte];
+    let tab = std::mem::take(&mut lang.inner.borrow_mut().tab);
+    let typed = {
+        let mut inner = lang.inner.borrow_mut();
+        inner.typed += 1;
+        inner.typed
+    };
+    match request.trigger {
+        EditorCompletionTrigger::Typing | EditorCompletionTrigger::Character => {
+            let last = line
+                .chars()
+                .next_back()
+                .map(String::from)
+                .unwrap_or_default();
+            let before = &line[..line.len() - last.len()];
+            if !items::trigger(before, &last) {
+                return;
+            }
+            if request.trigger == EditorCompletionTrigger::Typing && items::pauses(before, &last) {
+                // The first two letters: the list after a pause in typing.
+                let lang = lang.clone();
+                spawn(async move {
+                    timer(TYPING_PAUSE).await;
+                    if lang.inner.borrow().typed == typed
+                        && let Some(api) = api.api::<EditorApi>()
+                    {
+                        api.show_completions();
+                    }
+                });
+                return;
+            }
+        }
+        EditorCompletionTrigger::Invoked => {}
+    }
+    let (wb, lang) = (wb.clone(), lang.clone());
+    spawn(async move {
+        let shown = fetch(&lang, &wb, &source, byte, tab).await;
+        tracing::debug!(target: "sandhill::completion", "{} items for {}", shown.len(), request.id);
+        let Some(api) = api.api::<EditorApi>() else {
+            return;
+        };
+        let list: Vec<EditorCompletionItem> = shown
+            .iter()
+            .enumerate()
+            .map(|(i, s)| list_item(s, i))
+            .collect();
+        {
+            let mut inner = lang.inner.borrow_mut();
+            inner.shown = list
+                .iter()
+                .zip(shown)
+                .map(|(l, s)| {
+                    (
+                        (
+                            l.label.to_string(),
+                            l.sort_text.as_deref().unwrap_or("").to_string(),
+                        ),
+                        s,
+                    )
+                })
+                .collect();
+        }
+        lang.docs.new_items();
+        api.present_completions(request.id, list, None);
+    });
+}
+
+/// Tab in an R or Python editor: the list at once after a name, a `$` or
+/// the like (with files, and its documentation shown at once), else an
+/// indent.
+pub fn tab(lang: &Language, api: &EditorApi) {
+    let text = api.value();
+    let at = api.selections();
+    let Some(sel) = at.last() else {
+        api.run(EditorCommand::Indent);
+        return;
+    };
+    if sel.anchor != sel.head {
+        api.run(EditorCommand::Indent);
+        return;
+    }
+    let byte = position_byte(
+        &text,
+        lsp_types::Position::new(sel.head.line, sel.head.column),
+    );
+    let before = text[..byte].chars().next_back();
+    if before.is_some_and(|c| c.is_alphanumeric() || "_.$@:(,[/\"'".contains(c)) {
+        lang.tab_asked();
+        api.show_completions();
+    } else {
+        api.run(EditorCommand::Indent);
+    }
+}
+
+/// Binds Tab for the window's R and Python editors, again each time one
+/// takes the keyboard (after the editor binds its own Tab, so this one
+/// wins; the list's own Tab, bound while it shows, wins over this).
+pub fn bind_tab(wb: &crate::workbench::Workbench) {
+    let wb = wb.clone();
+    let focuses = wb.focuses;
+    effect(move || {
+        focuses.get();
+        let wb = wb.clone();
+        let options = KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        };
+        on_key_with("tab", options, move |_| {
+            let Some(api) = wb.find.focused_editor() else {
+                return;
+            };
+            if super::open_is_code(&wb) {
+                tab(&wb.language, &api);
+            } else {
+                api.run(EditorCommand::Indent);
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_call_around_the_caret_is_found() {
+        assert_eq!(open_call("library("), Some(("library".into(), true)));
+        assert_eq!(open_call("x <- mean(a, "), Some(("mean".into(), false)));
+        assert_eq!(open_call("stats::sd(c(1, 2), "), Some(("sd".into(), false)));
+        assert_eq!(open_call("f(\"(\", "), Some(("f".into(), false)));
+        assert_eq!(open_call("x[1"), None);
+        assert_eq!(open_call("y <- 2"), None);
+    }
+
+    #[test]
+    fn utf16_offsets_become_bytes() {
+        assert_eq!(utf16_byte("aé😀b", 2), 3);
+        assert_eq!(utf16_byte("aé😀b", 4), 7);
+        assert_eq!(utf16_byte("ab", 9), 2);
+    }
+}

@@ -209,6 +209,8 @@ pub struct Workbench {
     pub focuses: Signal<u64>,
     /// Find and replace in the open document.
     pub find: crate::editor::find::Find,
+    /// Completion and the language servers.
+    pub language: crate::editor::language::Language,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
     /// The window it is in.
@@ -273,6 +275,7 @@ impl Workbench {
             focused_cell: signal(None),
             focuses: signal(0),
             find: crate::editor::find::Find::new(),
+            language: crate::editor::language::Language::default(),
             cells_scroll: element_ref(),
             window: Rc::default(),
             inner: Rc::new(Inner {
@@ -831,6 +834,11 @@ impl Workbench {
             self.session.set(Session::Ready(session.clone()));
             self.bottom.console.follow_document(self, session);
         }
+    }
+
+    /// A cell's (or the script's) text as its editor last reported it.
+    pub fn source_text(&self, id: &str) -> Option<String> {
+        self.inner.sources.borrow().get(id).cloned()
     }
 
     /// A cell's editor changed its text.
