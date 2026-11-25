@@ -207,6 +207,8 @@ pub struct Workbench {
     pub focused_cell: Signal<Option<String>>,
     /// Counts the times a cell's editor took the focus.
     pub focuses: Signal<u64>,
+    /// Find and replace in the open document.
+    pub find: crate::editor::find::Find,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
     /// The window it is in.
@@ -270,6 +272,7 @@ impl Workbench {
             notice: signal(None),
             focused_cell: signal(None),
             focuses: signal(0),
+            find: crate::editor::find::Find::new(),
             cells_scroll: element_ref(),
             window: Rc::default(),
             inner: Rc::new(Inner {
@@ -517,6 +520,7 @@ impl Workbench {
         self.markdown_rendered.set(false);
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
+        self.find.clear();
         self.inner.sources.borrow_mut().clear();
         self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();

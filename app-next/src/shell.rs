@@ -303,6 +303,9 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     provide_context(shell.clone());
     // Code blocks in rendered Markdown take the editor's colours.
     provide_context(crate::editor::code_highlighter());
+    // Find's keys act on the project in front.
+    let front = shell.clone();
+    crate::editor::find::bind_keys(move || front.front().map(|wb| wb.find.clone()));
 
     // The title bar is Sandhill's own: AppKit's is hidden, the traffic
     // lights placed as today's (12 from the left, 10 from the top).

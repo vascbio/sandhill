@@ -47,7 +47,9 @@
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
 //! - `settings`: Project settings… (the title bar menu's);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
-//! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`).
+//! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
+//! - the editor's commands (`crate::editor::checks`): find, replace,
+//!   placing the caret and typing in an editor, completion and hover.
 //!
 //! It exists because the Macs these checks run on may not let a terminal
 //! record the screen or send clicks; the app can always picture its own
@@ -347,7 +349,8 @@ async fn run(dir: &std::path::Path, line: &str) {
             "force" => crate::quit::Answer::Force,
             _ => crate::quit::Answer::Cancel,
         }),
-        // The Console's, Terminal's and Jobs' commands, in a project window.
+        // The Console's, Terminal's and Jobs' commands, then the editor's,
+        // in a project window.
         other => {
             let Some(wb) = found.clone() else {
                 log(dir, &format!("{line}: there is no project window {n}"));
@@ -357,10 +360,17 @@ async fn run(dir: &std::path::Path, line: &str) {
                 Some(Ok(Some(message))) => log(dir, &message),
                 Some(Ok(None)) => {}
                 Some(Err(err)) => log(dir, &format!("{other}: {err}")),
+                None => match crate::editor::checks::run(&wb, other, &arg) {
+                    Some(Ok(())) => {}
+                    Some(Err(err)) => {
+                        log(dir, &format!("{line}: {err}"));
+                        return;
+                    }
                 None => {
                     log(dir, &format!("unknown command {other:?}"));
                     return;
                 }
+                },
             }
         }
     }

@@ -54,10 +54,18 @@ pub fn editor_pane(wb: &Workbench) -> View {
     view()
         .flex_1()
         .relative()
-        .child(action_bar(wb).z_index(1).bg(look::bar_bg(true)).style_when(
-            move || floating.get(),
-            |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
-        ))
+        // The action row, then the find bar while find is open.
+        .child(
+            view()
+                .z_index(1)
+                .bg(look::bar_bg(true))
+                .style_when(
+                    move || floating.get(),
+                    |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
+                )
+                .child(action_bar(wb))
+                .child(crate::editor::find::find_bar(&wb.find)),
+        )
         .child(
             view()
                 .flex_1()
@@ -289,10 +297,11 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     bind_run_key(wb);
     let nb = wb.notebook.get_untracked().expect("a notebook is open");
     let language = nb.language.clone().unwrap_or_else(|| "r".into());
+    let find = wb.find.clone();
     let mut list = view()
         .pl(px(6.0))
         .pr(px(24.0))
-        .pt(px(look::strip() + 10.0))
+        .pt(move || px(look::strip() + 10.0 + find.height()))
         .pb(px(200.0))
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
@@ -335,9 +344,12 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let run_id = id.clone();
     let key_wb = wb.clone();
     let key_id = id.clone();
+    let blur_wb = wb.clone();
+    let blur_id = id.clone();
     let lines = cell.source.lines().count().max(1);
     let (code, _) = crate::editor::code_editor(language, &cell.source, move |text| {
-        edit_wb.edited(&edit_id, text)
+        edit_wb.edited(&edit_id, text);
+        edit_wb.find.refresh();
     });
     let code = code
         .line_numbers(false)
@@ -348,6 +360,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         .test_id(&format!("cell-{index}"))
         .on_focus(move || {
             focused.set(true);
+            key_wb.find.focused(index);
             key_wb.focused_cell.set(Some(key_id.clone()));
             // After the editor binds its own keys for the focus.
             let focuses = key_wb.focuses;
@@ -356,7 +369,17 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 focuses.update(|n| *n += 1);
             });
         })
-        .on_blur(move || focused.set(false));
+        .on_blur(move || {
+            focused.set(false);
+            // Shift+Return runs the focused cell only while one has the
+            // keyboard (not from the find bar's query).
+            if blur_wb
+                .focused_cell
+                .with_untracked(|f| f.as_deref() == Some(blur_id.as_str()))
+            {
+                blur_wb.focused_cell.set(None);
+            }
+        });
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();
@@ -381,7 +404,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .rounded(px(look::RADIUS))
                 .py(px(10.0))
                 .px(px(8.0))
-                .child(code),
+                .child(wb.find.attach(code, index)),
         )
         .child(
             view()

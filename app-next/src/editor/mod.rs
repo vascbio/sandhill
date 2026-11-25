@@ -3,7 +3,9 @@
 //! documentation, hover, find, the outline, diffs and history. A port of
 //! `app/src/editor/`.
 
+pub mod checks;
 pub mod colour;
+pub mod find;
 pub mod rainbow;
 
 use std::cell::RefCell;
