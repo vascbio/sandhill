@@ -67,6 +67,19 @@ pub struct Setup {
 
 thread_local! {
     static SETUP: std::cell::OnceCell<Setup> = const { std::cell::OnceCell::new() };
+    /// The owner the page's work runs under: a button is drawn again (and
+    /// its owner dropped) as soon as its label changes, which would end
+    /// what it started.
+    static OWNER: std::cell::OnceCell<Owner> = const { std::cell::OnceCell::new() };
+}
+
+/// Runs `future` for as long as the app runs.
+fn task(future: impl std::future::Future<Output = ()> + 'static) {
+    OWNER.with(|o| {
+        o.get_or_init(Owner::detached).run(|| {
+            spawn(future);
+        })
+    });
 }
 
 /// The page's state, made the first time it is asked for.
@@ -309,7 +322,7 @@ impl Welcome {
     pub fn analysis_choose(&self, sheet: bool) {
         let picked = pick_paths(nsh_core::file_dialog::OpenDialog::files().button_label("Choose"));
         let s = setup();
-        spawn(async move {
+        task(async move {
             match picked.await {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.into_iter().next() {
@@ -332,7 +345,7 @@ impl Welcome {
                 .button_label("Add Samples"),
         );
         let s = setup();
-        spawn(async move {
+        task(async move {
             match picked.await {
                 Ok(Some(paths)) if !paths.is_empty() => s.add_samples(
                     paths
@@ -353,7 +366,7 @@ impl Welcome {
         let picked =
             pick_paths(nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here"));
         let s = setup();
-        spawn(async move {
+        task(async move {
             if let Ok(Some(paths)) = picked.await
                 && let Some(path) = paths.into_iter().next()
             {
@@ -396,7 +409,7 @@ impl Welcome {
             sheet: s.sheet.get_untracked(),
         });
         let w = self.clone();
-        spawn(async move {
+        task(async move {
             let created = created.await;
             s.creating.set(false);
             match created {

@@ -52,6 +52,7 @@
 //! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
 //!   the AI pane in this project window;
 //! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
+//! - `guide COMMAND`: the Guide's (`crate::guide::checks`);
 //! - the editor's commands (`crate::editor::checks`): find, replace,
 //!   placing the caret and typing in an editor, completion and hover.
 //!
@@ -162,6 +163,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "settings"
             | "agent"
             | "quick"
+            | "guide"
             | "pane"
             | "column"
             | "drag"
@@ -206,6 +208,14 @@ async fn run(dir: &std::path::Path, line: &str) {
             Ok(None) => {}
             Err(err) => {
                 log(dir, &format!("agent: {err}"));
+                return;
+            }
+        },
+        "guide" => match crate::guide::checks::run(&wb(), &arg) {
+            Ok(Some(message)) => log(dir, &message),
+            Ok(None) => {}
+            Err(err) => {
+                log(dir, &format!("guide: {err}"));
                 return;
             }
         },

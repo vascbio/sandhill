@@ -13,6 +13,7 @@
 //! - `layout`: the guided layout and each project's remembered panes.
 //! - `figures`: saved step figures as thumbnails.
 
+pub mod checks;
 pub mod figures;
 pub mod layout;
 
