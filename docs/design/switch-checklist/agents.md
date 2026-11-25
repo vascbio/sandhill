@@ -23,8 +23,10 @@ How each was checked:
 - **Test:** a headless or unit test in `app-next`.
 - **Code:** read in `app-next/src`, compared with `app/src`.
 
-The Mac's screen was locked from the start of the live checks, so the
-window pictures came out blank. Items that need eyes are ⏸.
+The Mac's screen locked a few minutes into the live checks, so later window
+pictures came out blank, and the few taken before were not kept. "Seen
+before the lock" marks what those pictures showed. Items that need eyes
+are ⏸.
 
 ## Conversations
 
@@ -48,10 +50,10 @@ window pictures came out blank. Items that need eyes are ⏸.
   new cell** (2026-11-16). live: Codex's `add_cell` put
   `print('from the agent')` into analysis.ipynb and ran it in its R kernel
   (journal: run from that file, status ok).
-- ⏸ **With no document open, the agent's code goes into the Console**
-  (2026-11-16). code: the focus sent to the daemon names only the document
-  in front (`agents/edits.rs:19-67`), and the daemon decides. Not run: the
-  check aid can't close a document.
+- ✅ **With no document open, the agent's code goes into the Console**
+  (2026-11-16). live: in a fresh window with no file open, Codex's
+  `add_cell` ran `print('from the agent')` in the Console's R session
+  (journal: run by Codex, no cell file, ok).
 - ⚠️ **The new conversation screen: the agent centred (mark, name, model
   and account, the project's live sessions as chips); "Start with" rows that
   only fill the box; "Continue" with the three latest; the @ / # / Enter
@@ -64,7 +66,11 @@ window pictures came out blank. Items that need eyes are ⏸.
 - ✅ **Explore a Table conversations start with the session's tables as
   removable @ chips** (2026-11-19). Was ❌ (`add_explore_files` was a stub);
   fixed here. live: a copy of the GSE159851 session opened with its nine
-  tables as chips in the new conversation's box.
+  tables as chips in the new conversation's box. One difference from
+  today's app, which took the table files at the top of the session's
+  folder: Sandhill Next takes the tables the session loaded, so the counts
+  table and sample sheet in `data/` and the DE results in `results/` all
+  became chips.
 - ✅ **Guided analyses start the same way** (2026-11-21). The same code
   (the session's first table load); the GSE159851 copy is a guided
   analysis.
@@ -78,19 +84,19 @@ window pictures came out blank. Items that need eyes are ⏸.
   had no Continue Without AI); fixed here to match today's app. code and
   build; ⏸ to see it.
 - ✅ **No separate agent buttons: agent and model are chosen in the
-  composer's picker** (2026-11-12). live (picture before the lock): the
+  composer's picker** (2026-11-12). live (seen before the lock): the
   model popup's rail picks the agent.
 
 ## Model and effort pickers
 
 - ⏸ **Thinking effort is one segmented bar: the fill reaches the level and
   carries its name, ticks, click and drag snap, spring and glow, the
-  strongest level warm** (2026-11-12). live (picture before the lock): the
+  strongest level warm** (2026-11-12). live (seen before the lock): the
   bar showed "Medium" with ticks; test: clicking Low and Medium
   (`tests/agents.rs`). Dragging, the spring and the warm colour need eyes.
 - ✅ **Model popup: 380 × 360, icon-only provider tabs on a 32-point rail,
   Favorites first then alphabetical, names in tooltips, the list scrolls**
-  (2026-11-12). live (picture before the lock: star, Claude Code, Codex;
+  (2026-11-12). live (seen before the lock: star, Claude Code, Codex;
   about 370 × 350 measured), code (`view.rs:1353`).
 - ✅ **A new conversation starts with Codex** (2026-11-14). live: the first
   screen showed Codex.
@@ -118,7 +124,7 @@ window pictures came out blank. Items that need eyes are ⏸.
 
 - ⚠️ **Chips, then the text across the full width, then one row of pills: +,
   the mode, Code File/Console, the context ring, the model, send/stop**
-  (2026-11-16). live (picture before the lock): all there, but at the AI
+  (2026-11-16). live (seen before the lock): all there, but at the AI
   pane's opening width the send button wraps to a second line under +.
 - ✅ **Modes are each agent's own, in its words, starting at its default;
   no web-search switch** (2026-11-16). live: Codex started in "Default";
@@ -153,9 +159,9 @@ window pictures came out blank. Items that need eyes are ⏸.
   Below, Run in Console, New File** (2026-11-16). live: each one, on the
   stand-in's R block: inserted into script.R, added a cell to
   analysis.ipynb, ran in the R Console (journal: ok), made `untitled.R`.
-  Differs slightly: New File knows only R, Python and text (today's app
-  picks more languages), and Run in Console isn't greyed out without a
-  kernel.
+  Fixed here: New File now names the file for every language today's app
+  knows (it knew only R, Python and text), and Add Cell Below, Run in
+  Console and New File are greyed out when they can't be done.
 - ⏸ **The code of an agent's steps is coloured like the editor, selectable,
   with Copy and ⋯** (2026-11-16). code: the same renderer as replies
   (`view.rs:518`).
@@ -245,12 +251,16 @@ window pictures came out blank. Items that need eyes are ⏸.
   used, which should read "5h 62%  7d 88%". code: the capsules
   (`usage.rs:196-234`); nothing about quota outside Welcome.
 - ⚠️ **Sandhill never asks an agent for its quota or sign-in on its own;
-  only Refresh or a finished sign-in** (2026-11-14). The app: ✅ (no timer
-  asks; `refresh` only from Refresh and sign-in). But the daemon runs
+  only Refresh or a finished sign-in** (2026-11-14). The app: ✅. live:
+  three minutes on Welcome's Usage and then Agents pages brought one
+  `claude --version` (the Agents page lists versions) and no sign-in or
+  quota call. code: `refresh` only from Refresh and a finished sign-in. But the daemon runs
   `claude auth status` on every Claude Code status-line update while a
   conversation runs (`crates/daemon/src/terminal/events.rs:85-100`, to tie
-  the limits to the account): the stand-in logged two such calls in two
-  turns, with no Refresh. The same in today's app. Needs Juanjose's decision.
+  the limits to the account): the stand-in logged one call per turn, with
+  no Refresh. The stand-in updates its status line once a turn; the real
+  Claude Code updates it far more often, so the real rate wasn't measured.
+  The same in today's app. Needs Juanjose's decision.
 - ✅ **Usage page: 7, 30, 90 days or a year; requests, tokens, cache rate,
   cost, active days; daily bars by agent; tables by agent and model and by
   project; Codex's cost "–"; Sandhill's own conversations only, kept in
