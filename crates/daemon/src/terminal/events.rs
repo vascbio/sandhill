@@ -86,19 +86,13 @@ pub async fn run(args: &[String], socket: &Path) -> Result<()> {
             let raw = read_stdin_bytes().await;
             let input: Value = serde_json::from_slice(&raw).unwrap_or(Value::Null);
             let mut status = status(&input);
-            if status.get("rate_limits").is_some() {
-                // Bind this measurement to the CLI's current official identity,
-                // not a launch-time account that an in-session /login can change.
-                let identity = async {
-                    let claude = crate::agents::find("claude")?;
-                    crate::agents::claude_account(&claude).await.ok()
-                };
-                let account = tokio::time::timeout(Duration::from_secs(2), identity)
-                    .await
-                    .ok()
-                    .flatten();
-                bind_quota_account(&mut status, account.as_ref());
-            }
+            // The limits the status line reports belong to the conversation's
+            // own account (its Sandhill account folder, which keeps them;
+            // see `accounts::observe`). Claude Code isn't asked who is signed
+            // in: Sandhill asks an agent about its sign-in or quota only on
+            // Refresh or a finished sign-in (docs/decisions/agents.md, Juanjose,
+            // 2026-11-14), never with each status line.
+            stamp_quota(&mut status);
             let report = send(terminal.as_deref(), json!({"status": status}));
             let own = own_status_line(&input, &raw);
             let (reported, line) = tokio::join!(report, own);
@@ -413,15 +407,12 @@ mod tests {
     }
 }
 
-/// Failed or signed-out identity lookups must not leave attributable quota data.
-fn bind_quota_account(status: &mut Value, account: Option<&Value>) {
-    if let Some(account) = account.filter(|account| account.is_object()) {
-        status["quota_account"] = account.clone();
+/// When the status line's limits were seen, so a later reading wins.
+fn stamp_quota(status: &mut Value) {
+    if status["rate_limits"].is_object() {
         status["quota_observed_at_ms"] = json!(crate::journal::now_ms());
     } else if let Some(status) = status.as_object_mut() {
         status.remove("rate_limits");
-        status.remove("quota_account");
-        status.remove("quota_observed_at_ms");
     }
 }
 
@@ -430,23 +421,21 @@ mod quota_identity_tests {
     use super::*;
 
     #[test]
-    fn measurement_identity_is_required_and_never_falls_back_to_launch_identity() {
-        let account = json!({"type": "claude.ai", "email": "b@example.test"});
+    fn the_status_lines_limits_are_kept_without_an_identity() {
         let mut status =
             json!({"model": "Opus", "rate_limits": {"five_hour": {"used_percentage": 42}}});
-        bind_quota_account(&mut status, Some(&account));
-        assert_eq!(status["quota_account"], account);
+        stamp_quota(&mut status);
+        assert_eq!(status["rate_limits"]["five_hour"]["used_percentage"], 42);
         assert!(
             status["quota_observed_at_ms"]
                 .as_i64()
                 .is_some_and(|at| at > 0)
         );
-        bind_quota_account(&mut status, None);
-        assert!(status.get("rate_limits").is_none());
         assert!(status.get("quota_account").is_none());
-        assert_eq!(status["model"], "Opus");
-        status["rate_limits"] = json!({"five_hour": {"used_percentage": 12}});
-        bind_quota_account(&mut status, Some(&Value::Null));
+        let mut status = json!({"model": "Opus", "rate_limits": null});
+        stamp_quota(&mut status);
         assert!(status.get("rate_limits").is_none());
+        assert!(status.get("quota_observed_at_ms").is_none());
+        assert_eq!(status["model"], "Opus");
     }
 }
