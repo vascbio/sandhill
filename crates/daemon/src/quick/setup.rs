@@ -45,9 +45,16 @@ pub(super) const SCOP: &str = "mengxu98/scop@b889fd7c43324cfe0037bb31b23a9957ebf
 const THISUTILS: &str = "mengxu98/thisutils@6a1fc8eb68b645b0b754321134a246adf850e423";
 const THISPLOT: &str = "mengxu98/thisplot@fe560df455779f1936978372a126f58314f34f72";
 
+/// scop's Harmony (Correct for Sample Differences) runs
+/// `check_r("immunogenomics/harmony")`, which replaces a harmony from CRAN
+/// or conda with GitHub's newest while the analysis runs, and the running
+/// R then fails ("harmony.rdb is corrupt"). Installed from this commit with
+/// scop, it is already the GitHub one scop asks for (2.1.0, 2026-11-25).
+const HARMONY: &str = "immunogenomics/harmony@7e21bd6629b628099735395f57a47d11f873b2ee";
+
 /// Install the pinned dependencies before the package whose Remotes list
 /// would otherwise choose their current GitHub revisions.
-pub(super) const SCOP_PINS: &[&str] = &[THISUTILS, THISPLOT, SCOP];
+pub(super) const SCOP_PINS: &[&str] = &[THISUTILS, THISPLOT, HARMONY, SCOP];
 
 /// The packages Quick Tools uses: `(name, where from, what for)`.
 /// The organism packages for gene symbols are large and installed only
@@ -97,7 +104,11 @@ pub const PACKAGES: &[(&str, Source, QuickTool)] = &[
     ("scop", Source::Github(SCOP), QuickTool::SingleCell),
     ("scDblFinder", Source::Bioconductor, QuickTool::SingleCell),
     ("hdf5r", Source::Cran, QuickTool::MoreSingleCell),
-    ("harmony", Source::Cran, QuickTool::MoreSingleCell),
+    (
+        "harmony",
+        Source::Github(HARMONY),
+        QuickTool::MoreSingleCell,
+    ),
     ("speckle", Source::Bioconductor, QuickTool::MoreSingleCell),
     ("enrichit", Source::Cran, QuickTool::MoreSingleCell),
 ];
@@ -621,7 +632,9 @@ mod tests {
             ),
             (
                 "harmony",
-                QuickPackageSource::Cran,
+                QuickPackageSource::Github {
+                    repo: HARMONY.into(),
+                },
                 QuickTool::MoreSingleCell,
             ),
         ] {
@@ -632,10 +645,16 @@ mod tests {
         assert!(find("ggridges").version.is_none());
         assert_eq!(github_pin("PubOmixR"), Some(PUBOMIXR));
         assert_eq!(pinned_name(PUBOMIXR), Some("PubOmixR"));
-        for (&pin, name) in SCOP_PINS.iter().zip(["thisutils", "thisplot", "scop"]) {
+        for (&pin, name) in SCOP_PINS
+            .iter()
+            .zip(["thisutils", "thisplot", "harmony", "scop"])
+        {
             assert_eq!(github_pin(name), Some(pin));
             assert_eq!(pinned_name(pin), Some(name));
-            assert_eq!(find(name).tool, QuickTool::SingleCell);
+            assert!(matches!(
+                find(name).tool,
+                QuickTool::SingleCell | QuickTool::MoreSingleCell
+            ));
         }
         assert_eq!(github_pin("ggplot2"), None);
     }

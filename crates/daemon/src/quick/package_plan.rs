@@ -184,7 +184,7 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
     // dependency revisions in the plan before remotes sees the parent.
     if requested.contains(&setup::SCOP) || requested.contains(&setup::SCOP_PINS[1]) {
         let count = if requested.contains(&setup::SCOP) {
-            3
+            setup::SCOP_PINS.len()
         } else {
             2
         };
