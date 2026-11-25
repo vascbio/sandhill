@@ -142,8 +142,8 @@ works in the new app, and Juanjose has used it day to day for a week:
 
 **nsh's version.** nsh is pinned to exact versions from crates.io, as
 Kit is today: `nsh-core`, `nsh-base` and `nsh-platform-macos` at the newest
-release (`=0.6.1` when phase 1 started on 2026-11-24, `=0.7.0` since
-2026-11-25):
+release (`=0.6.1` when phase 1 started on 2026-11-24, `=0.7.0` and then
+`=0.7.1` since 2026-11-25):
 
 - Never its nightly builds or its `main` branch.
 - Only the parts Sandhill uses (`default-features = false`):
@@ -777,7 +777,9 @@ What the editor's port settled, where it differs from the plan above:
   and that tick applied the next batch. `app-next/vendor/nsh-platform-macos`
   (its `SANDHILL.md`) makes such a frame wait for the next one: 30 launches
   in a row started cleanly. nsh 0.7.0 and its `main` still have it; nsh's
-  issue is <https://github.com/longbridge/nsh/issues/3175>.
+  issue is <https://github.com/longbridge/nsh/issues/3175>. nsh 0.7.1 fixed
+  it (a frame or wake-up inside a batch being applied waits), and the copy
+  went with the move to 0.7.1.
 
 ## Moved to nsh 0.7.0 (2026-11-24)
 
@@ -807,3 +809,24 @@ nsh 0.7.0 came out on 2026-11-25 by its release date (the evening of
 - **Checked:** the app-next checks (fmt, clippy, tests and the headless
   tests), the licence check (nine new libraries, all accepted), and 30
   launches in a row with a folder, all clean.
+
+## Moved to nsh 0.7.1 (2026-11-25)
+
+nsh 0.7.1 came out on 2026-11-25, and app-next moved to it at once under
+the same rule, with the same crates and features.
+
+- **Sandhill's copies of nsh** (`app-next/vendor/`):
+  - `nsh-platform-macos` is gone: 0.7.1 has nsh's own fix for the start-up
+    crash (issue 3175), with a test of a batch that runs a nested run loop
+    (`tests/native/nested_run_loop.rs`).
+  - `nsh-base` stays, now 0.7.1 with its four changed files carried over
+    unchanged (0.7.1 changed none of them; it has neither the completion
+    list's nor the composer's hook).
+- **What broke:** nothing. 0.7.1 is a patch release (the data table, scroll
+  indicators, canvas damage and the run-loop fix); Sandhill builds on it
+  without changes.
+- **Checked:** the app-next checks (fmt, clippy, tests and the headless
+  tests), the licence check (`cargo about --fail`, accepted), and 30
+  launches in a row with a folder, the main window maximizing at start,
+  all clean.
+

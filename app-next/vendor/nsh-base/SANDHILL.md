@@ -1,12 +1,14 @@
-# Sandhill's copy of nsh-base 0.7.0
+# Sandhill's copy of nsh-base 0.7.1
 
-Source: the crates.io release `nsh-base` 0.7.0 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.7.1 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
 `app-next/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
 `docs/design/nsh-rewrite-plan.md`, which allows a patched copy of an nsh crate
 when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
-and the changes re-applied on 2026-11-24). Every file is the release's,
+and the changes re-applied on 2026-11-24; moved to 0.7.1 on 2026-11-25,
+its four changed files carried over unchanged, as 0.7.1 left them as
+they were). Every file is the release's,
 unchanged, except the four below.
 
 ## Sandhill changes
@@ -29,6 +31,7 @@ unchanged, except the four below.
 - `src/rich_editor/view/controller.rs`: the editor reads that context and
   asks it first about each key.
 
-nsh 0.7.0 has neither change (checked 2026-11-24). Both are to be offered to
+nsh 0.7.0 has neither change (checked 2026-11-24), nor has 0.7.1 (checked
+2026-11-25). Both are to be offered to
 nsh. Return to the crates.io release, and remove the patch, once nsh offers
 the same.

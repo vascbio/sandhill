@@ -336,7 +336,9 @@ Jupyter Server keeps kernels alive after the browser closes. But in the classic 
 > nsh in `app-next/` (`docs/design/nsh-rewrite-plan.md`). app-next stays on
 > nsh's newest release, never nightly builds (Juanjose, 2026-11-24); each move
 > is noted at the end of that plan. Moves so far: 0.6.1 (phase 1), 0.7.0
-> (released 2026-11-25, the evening of 2026-11-24 here, and moved at once).
+> (released 2026-11-25, the evening of 2026-11-24 here, and moved at once),
+> 0.7.1 (released and moved 2026-11-25; it has nsh's own fix for the start-up
+> crash, so Sandhill's copy of `nsh-platform-macos` went).
 >
 > **Update 2026-11-02: the GPUI app is Sandhill.** Once it did everything the
 > Tauri app did (steps 1 to 7 of "Sandhill on GPUI"), Juanjose tried a Mac build
