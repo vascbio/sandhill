@@ -11,7 +11,10 @@ like PR and CI.
 - No builds of the Mac app unless Juanjose asks for one. A build Juanjose asks for
   is put together in place as `app/target/release/Sandhill.app`, beside
   the program it is made from; make no other build folders (Juanjose,
-  2026-11-21).
+  2026-11-21). During the move to nsh, a build of the new app (`app-next/`)
+  Juanjose asks for is put together beside it as
+  `app/target/release/Sandhill Next.app` (Juanjose, 2026-11-24); it goes at the
+  switch.
 - No tests or experiments that weren't asked for. When Juanjose is only asking
   or exploring, answer from what you know instead of running things.
 - Before a big change, write a plan and wait for Juanjose to approve it (Juanjose
@@ -29,6 +32,8 @@ like PR and CI.
 - `docs/design/agents-v2-plan.md`: the AI agents plan (chat pane, Claude
   Code and Codex, @ and # mentions), modeled on Posit Assistant.
 - `docs/design/gpui-plan.md`: the plan for the move to GPUI.
+- `docs/design/nsh-rewrite-plan.md`: the plan for rewriting the Mac app on
+  nsh, in `app-next/`, approved by Juanjose on 2026-11-24.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
@@ -96,6 +101,14 @@ its date.
   `tree-sitter` stays at 0.26, Kit's own version, until Kit moves (Juanjose,
   2026-11-13): Cargo allows only one copy of it. Kit 0.11 still uses 0.26
   (checked 2026-11-24), so it and the grammars stay.
+- `app-next/` is the Mac app being rewritten on nsh
+  (`docs/design/nsh-rewrite-plan.md`): its own Cargo project, built into
+  `app/target`, with exact nsh versions (no `js` or `shader`), moved to
+  nsh's newest release at the start of each phase. Check it as `app/` is:
+  `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
+  `cargo test` inside `app-next/`. Until the switch, the GPUI app in
+  `app/` gets bug fixes only; new screens are built in `app-next/`
+  (Juanjose, 2026-11-24).
 - Rust workspace at the repo root; crates live in `crates/`. The app is not
   part of it (see `app/` above).
 - Keep crates small and focused; prefer adding a module over growing `main.rs`.
@@ -120,5 +133,5 @@ its date.
   when the app changed.
 - The version stays 0.1.0 until Juanjose judges Sandhill stable, with no
   obvious bugs (2026-11-13). It is written in `Cargo.toml`,
-  `app/Cargo.toml` and the bundle `Info.plist` in
-  `.github/workflows/mac-app.yml`; change all three together.
+  `app/Cargo.toml`, `app-next/Cargo.toml` and the bundle `Info.plist` in
+  `.github/workflows/mac-app.yml`; change all four together.

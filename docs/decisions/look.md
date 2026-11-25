@@ -9,6 +9,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   the Tauri 2 app (TypeScript UI, then also in `app/`, decided 2026-11-01,
   retired 2026-11-02; it is in the git history). It keeps
   the Tauri app's sizes, with every font size 2px larger. No Electron.
+- Move to nsh (Juanjose, 2026-11-24; `docs/design/nsh-rewrite-plan.md`): the
+  Mac app is rewritten on nsh in `app-next/`, as a straight port that looks
+  as today; real blur comes afterwards as small separate changes. Until the
+  switch the GPUI app gets bug fixes only. Sandhill Next.app shares the old
+  app's settings and warns when the other is open. At the switch, after the
+  checklist and a week of everyday use, the GPUI app is removed (its code
+  stays in git history) and Sandhill needs macOS 14 or later, with no
+  download for macOS 12 and 13.
 
 ## Glass, colours and tabs
 - Look (Juanjose, 2026-11-05): the window is frosted glass (the system blurs
