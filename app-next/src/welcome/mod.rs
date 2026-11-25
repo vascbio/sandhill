@@ -823,6 +823,7 @@ pub fn show_device_resources(host: &str) {
 }
 
 pub use projects::project_icon;
+pub use resources::{resources_stopped, stop_failure};
 
 /// Brings Welcome up (the house button, ⌘,, the last project closing),
 /// opening its window when it isn't open.
@@ -905,11 +906,13 @@ pub fn welcome_window() -> impl IntoElement {
     this_window.set(attributes);
     this_window.on_close_press(|_| {
         if PROJECTS.with(|p| p.borrow().is_empty()) {
-            desktop::quit();
+            // Nothing else open: quitting, with its question.
+            crate::quit::request();
         } else {
             hide();
         }
     });
+    crate::quit::install();
     cleanup(|| WINDOW.with(|cell| *cell.borrow_mut() = None));
 
     crate::menus::bind_welcome_keys();
@@ -952,6 +955,10 @@ pub fn welcome_window() -> impl IntoElement {
         .child(menus(&w))
         .child(dialogs(&w))
         .child(folder_dialog::render(&w))
+        // The quit question, here while no main window is open.
+        .child(crate::quit::card(|| {
+            crate::shell::Shell::current_shell().is_none()
+        }))
 }
 
 // ---- Sidebar -----------------------------------------------------------
@@ -1163,7 +1170,7 @@ fn brand() -> View {
 }
 
 /// The app's crane icon (`app/assets/brand/icon.png`).
-fn brand_icon() -> String {
+pub fn brand_icon() -> String {
     use base64::Engine as _;
     static URL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     URL.get_or_init(|| {

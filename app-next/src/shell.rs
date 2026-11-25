@@ -340,6 +340,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     // The menus act on the project in front.
     crate::menus::bind_main_keys(&shell);
     crate::glass::follow();
+    crate::quit::install();
 
     let p = palette();
     let body_shell = shell.clone();
@@ -354,6 +355,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
             |e: &Entry| e.id,
             move |entry, _| project_body(&shell, entry.get_untracked()),
         ))
+        .child(crate::quit::card(|| true))
 }
 
 /// One project's body, made once and kept while it is open; shown while

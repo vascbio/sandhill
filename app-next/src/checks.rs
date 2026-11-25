@@ -44,7 +44,8 @@
 //! - `terminal-new`, `terminal-pick N`, `terminal-run COMMAND`, `terminal-keys TEXT`,
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
-//! - `job-start COMMAND`, `job-latest`, `quit`;
+//! - `job-start COMMAND`, `job-latest`, `quit` (at once);
+//! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`).
 //!
 //! It exists because the Macs these checks run on may not let a terminal
@@ -335,6 +336,14 @@ async fn run(dir: &std::path::Path, line: &str) {
             return;
         }
         "quit" => nsh_core::element::desktop::quit(),
+        // ⌘Q's question, and its answers.
+        "quit-ask" => crate::quit::request(),
+        "quit-answer" => crate::quit::answer(match arg.as_str() {
+            "keep" => crate::quit::Answer::Keep,
+            "stop" => crate::quit::Answer::Stop,
+            "force" => crate::quit::Answer::Force,
+            _ => crate::quit::Answer::Cancel,
+        }),
         // The Console's, Terminal's and Jobs' commands, in a project window.
         other => {
             let Some(wb) = found.clone() else {

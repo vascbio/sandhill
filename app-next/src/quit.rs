@@ -1,0 +1,460 @@
+//! The question asked before Sandhill quits (`docs/decisions/devices.md`,
+//! "Quitting and closing"; `app/src/shell/app_window/quit.rs`): a 380 px
+//! card, the crane and "Quit Sandhill?" on one row, one sentence naming the
+//! connected devices, then full-width buttons stacked: Keep Running and Quit
+//! (default, Return), Stop All and Quit, Cancel (Escape). Edited documents
+//! are saved first; a failure keeps the app open. A stop failure shows one
+//! red line, each device's reason behind Show details, and Force Stop and
+//! Quit in place of Stop All.
+//!
+//! nsh asks the app before ⌘Q and the Quit item quit while a listener is
+//! registered (`on_quit_request`); the app then quits with `quit()`.
+
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_core::element::desktop;
+use nsh_core::prelude::*;
+use sandhill_proto::Call;
+
+use crate::daemon::Daemon;
+use crate::look::{self, palette};
+use crate::welcome::{self, host_label};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase {
+    #[default]
+    Idle,
+    Asking,
+    Saving,
+    Stopping,
+    StopFailed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Keep,
+    Stop,
+    Cancel,
+    Force,
+}
+
+impl Phase {
+    /// Which answers the card takes now: never a stop before saving, and
+    /// Force only after a stop failed.
+    pub fn accepts(self, answer: Answer, has_targets: bool) -> bool {
+        match answer {
+            Answer::Keep => matches!(self, Self::Asking | Self::StopFailed),
+            Answer::Stop => self == Self::Asking && has_targets,
+            Answer::Force => self == Self::StopFailed && has_targets,
+            Answer::Cancel => matches!(self, Self::Asking | Self::Saving | Self::StopFailed),
+        }
+    }
+}
+
+/// Return and Space keep background work; Escape cancels.
+pub fn key_answer(key: &str) -> Option<Answer> {
+    match key {
+        "Enter" | " " => Some(Answer::Keep),
+        "Escape" => Some(Answer::Cancel),
+        _ => None,
+    }
+}
+
+/// "Lab Desk", "Lab Desk and lab", "a, b and c"; `None` for none.
+pub fn device_list(mut names: Vec<String>) -> Option<String> {
+    let last = names.pop()?;
+    Some(if names.is_empty() {
+        last
+    } else {
+        format!("{} and {last}", names.join(", "))
+    })
+}
+
+fn target_label(host: &str) -> String {
+    let name = host_label(host);
+    if host == sandhill_link::LOCAL {
+        format!("Local: {name}")
+    } else if name == host {
+        format!("Remote: {host}")
+    } else {
+        format!("Remote: {name} ({host})")
+    }
+}
+
+/// Each connected device's link, by host.
+type Links = Rc<std::cell::RefCell<Vec<(String, Rc<Daemon>)>>>;
+
+/// The question's state, one for the app.
+#[derive(Clone)]
+struct State {
+    phase: Signal<Phase>,
+    /// Connected devices, by host.
+    targets: Signal<Vec<String>>,
+    daemons: Links,
+    error: Signal<Option<String>>,
+    details: Signal<Option<String>>,
+    show_details: Signal<bool>,
+}
+
+fn state() -> State {
+    thread_local! {
+        static STATE: State = Owner::detached().run(|| State {
+            phase: signal(Phase::Idle),
+            targets: signal(Vec::new()),
+            daemons: Rc::default(),
+            error: signal(None),
+            details: signal(None),
+            show_details: signal(false),
+        });
+    }
+    STATE.with(Clone::clone)
+}
+
+/// Whether the question is up (or its answer running).
+pub fn active() -> bool {
+    state().phase.get_untracked() != Phase::Idle
+}
+
+/// Makes ⌘Q and the Quit item ask first, for as long as the window that
+/// calls it is open (Welcome and the main window both do).
+pub fn install() {
+    desktop::on_quit_request(request);
+}
+
+/// Every connected device, Welcome's and the main window's, once each.
+fn connected() -> Vec<(String, Rc<Daemon>)> {
+    let mut out: Vec<(String, Rc<Daemon>)> = Vec::new();
+    let mut add = |host: String, daemon: Rc<Daemon>| {
+        if !out.iter().any(|(h, _)| *h == host) {
+            out.push((host, daemon));
+        }
+    };
+    if let Some(w) = welcome::Welcome::current() {
+        for (host, daemon) in w.connected_daemons() {
+            add(host, daemon);
+        }
+        for (wb, host, _) in w.projects_open() {
+            if let Some(daemon) = wb.daemon() {
+                add(host, daemon);
+            }
+        }
+    }
+    out
+}
+
+/// Asks before quitting (⌘Q, the Quit item, closing Welcome with nothing
+/// open).
+pub fn request() {
+    let s = state();
+    if s.phase.get_untracked() != Phase::Idle {
+        return;
+    }
+    let targets = connected();
+    s.daemons.replace(targets.clone());
+    batch(|| {
+        s.targets.set(targets.into_iter().map(|(h, _)| h).collect());
+        s.error.set(None);
+        s.details.set(None);
+        s.show_details.set(false);
+        s.phase.set(Phase::Asking);
+    });
+    // In the main window when it is open, else in Welcome.
+    if crate::shell::Shell::current_shell().is_none() {
+        welcome::show();
+    }
+}
+
+fn finish() {
+    state().phase.set(Phase::Idle);
+    desktop::quit();
+}
+
+/// The card's answers.
+pub fn answer(answer: Answer) {
+    let s = state();
+    let phase = s.phase.get_untracked();
+    if !phase.accepts(answer, !s.targets.with_untracked(Vec::is_empty)) {
+        return;
+    }
+    if answer == Answer::Cancel {
+        batch(|| {
+            s.phase.set(Phase::Idle);
+            s.error.set(None);
+            s.details.set(None);
+        });
+        return;
+    }
+    if matches!(answer, Answer::Stop | Answer::Force)
+        && let Some(host) = s.targets.get_untracked().into_iter().find(|h| {
+            welcome::Welcome::current()
+                .and_then(|w| w.machine(h))
+                .is_some_and(|m| m.link == welcome::Link::Connecting)
+        })
+    {
+        s.error.set(Some(format!(
+            "{} is still connecting. Wait for it, or keep it running.",
+            host_label(&host)
+        )));
+        return;
+    }
+    batch(|| {
+        s.phase.set(Phase::Saving);
+        s.error.set(None);
+        s.details.set(None);
+    });
+    let dirty: Vec<_> = welcome::Welcome::current()
+        .map(|w| w.projects_open())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(wb, ..)| wb)
+        .filter(|wb| wb.dirty.get_untracked())
+        .collect();
+    spawn(async move {
+        // Edited documents first; a failure keeps the app open.
+        for wb in &dirty {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            wb.save_then(move |saved| {
+                let _ = tx.send(saved);
+            });
+            let _ = rx.await;
+        }
+        if s.phase.get_untracked() != Phase::Saving {
+            return;
+        }
+        if dirty.iter().any(|wb| wb.dirty.get_untracked()) {
+            batch(|| {
+                s.phase.set(Phase::Asking);
+                s.error.set(Some(
+                    "Some edited documents could not be saved, so nothing was stopped.".into(),
+                ));
+            });
+            return;
+        }
+        if answer == Answer::Keep {
+            finish();
+            return;
+        }
+        s.phase.set(Phase::Stopping);
+        let daemons = s.daemons.borrow().clone();
+        let mut failures = Vec::new();
+        for (host, daemon) in daemons {
+            let result = daemon
+                .call_within::<serde_json::Value>(
+                    Call::StopResources {
+                        force: answer == Answer::Force,
+                    },
+                    Duration::from_secs(60),
+                )
+                .await;
+            match result {
+                Ok(value) if welcome::resources_stopped(&value) => {
+                    if let Err(error) = daemon.stop_confirmed().await {
+                        failures.push(format!(
+                            "{}: resources stopped, but daemon stop was not confirmed: {error:#}",
+                            target_label(&host)
+                        ));
+                    }
+                }
+                Ok(value) => failures.push(format!(
+                    "{}: {}",
+                    target_label(&host),
+                    welcome::stop_failure(&value)
+                )),
+                Err(error) => failures.push(format!(
+                    "{}: resource stop was not confirmed: {error:#}",
+                    target_label(&host)
+                )),
+            }
+        }
+        if failures.is_empty() {
+            finish();
+        } else {
+            batch(|| {
+                s.phase.set(Phase::StopFailed);
+                s.error
+                    .set(Some("Some background work could not be stopped.".into()));
+                s.details.set(Some(failures.join("\n")));
+            });
+        }
+    });
+}
+
+/// The card over a window: `here` says whether this window shows it (the
+/// main window when open, else Welcome).
+pub fn card(here: impl Fn() -> bool + 'static) -> AnyElement {
+    let s = state();
+    let phase = s.phase;
+    when(
+        move || phase.get() != Phase::Idle && here(),
+        move || card_view(&s),
+    )
+    .into_element()
+}
+
+fn card_view(s: &State) -> View {
+    let p = palette();
+    on_key("escape", |_| answer(Answer::Cancel));
+    on_key("enter", |_| answer(Answer::Keep));
+    let phase = s.phase;
+    let (targets, error, details, show_details) = (s.targets, s.error, s.details, s.show_details);
+    let wide = |label: &str, kind: welcome::widgets::Kind, on: bool, act: Answer| {
+        welcome::widgets::enabled(
+            welcome::widgets::button(label, None, kind, welcome::widgets::Size::Card)
+                .w_full()
+                .test_id(&format!("quit-{}", label.to_lowercase().replace(' ', "-")))
+                .on_press(move || answer(act)),
+            on,
+        )
+    };
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .bg(p.shadow.opacity(0.35))
+        .on_press(|| answer(Answer::Cancel))
+        .child(dynamic(move || {
+            let phase_now = phase.get();
+            let names: Vec<String> = targets.get().iter().map(|h| host_label(h)).collect();
+            let devices = device_list(names);
+            let asking = matches!(phase_now, Phase::Asking | Phase::StopFailed);
+            let can_stop = phase_now == Phase::Asking && devices.is_some();
+            let failed = phase_now == Phase::StopFailed && devices.is_some();
+            let status = match phase_now {
+                Phase::Saving => "Saving edited documents…",
+                Phase::Stopping => "Stopping background work…",
+                _ => "Quit Sandhill?",
+            };
+            let message = match &devices {
+                Some(d) => {
+                    format!(
+                        "Kernels, agents and jobs on {d} can keep running after Sandhill quits."
+                    )
+                }
+                None => "Nothing is running in the background.".into(),
+            };
+            let mut card = view()
+                .w(px(380.0))
+                .max_w(relative(0.95))
+                .p(px(20.0))
+                .gap(px(look::GAP_12))
+                .rounded(px(look::RADIUS))
+                .bg(p.panel)
+                .border_1()
+                .border_color(p.glass_edge)
+                .shadow_lg()
+                .test_id("quit-card")
+                .on_press(|| {})
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_8))
+                        .child(image(welcome::brand_icon()).size(px(40.0)).flex_none())
+                        .child(
+                            text(status)
+                                .text_size(px(look::title()))
+                                .font_weight(FontWeight::SEMIBOLD),
+                        ),
+                )
+                .child(text(message).text_color(p.muted));
+            if let Some(e) = error.get() {
+                let shown = show_details.get();
+                let mut block = view().gap(px(look::GAP_4)).child(text(e).text_color(p.err));
+                if let Some(d) = details.get() {
+                    block = block.child(
+                        text(if shown {
+                            "Hide details"
+                        } else {
+                            "Show details"
+                        })
+                        .text_size(px(look::small()))
+                        .text_color(p.accent)
+                        .test_id("quit-details")
+                        .on_press(move || show_details.update(|v| *v = !*v)),
+                    );
+                    if shown {
+                        block =
+                            block.child(text(d).text_size(px(look::small())).text_color(p.muted));
+                    }
+                }
+                card = card.child(block);
+            }
+            let mut buttons = view().gap(px(look::GAP_8)).child(wide(
+                if devices.is_some() {
+                    "Keep Running and Quit"
+                } else {
+                    "Quit"
+                },
+                welcome::widgets::Kind::Primary,
+                asking,
+                Answer::Keep,
+            ));
+            if failed {
+                buttons = buttons.child(wide(
+                    "Force Stop and Quit",
+                    welcome::widgets::Kind::Danger,
+                    true,
+                    Answer::Force,
+                ));
+            } else if devices.is_some() {
+                buttons = buttons.child(wide(
+                    "Stop All and Quit",
+                    welcome::widgets::Kind::Plain,
+                    can_stop,
+                    Answer::Stop,
+                ));
+            }
+            buttons = buttons.child(wide(
+                "Cancel",
+                welcome::widgets::Kind::Plain,
+                phase_now.accepts(Answer::Cancel, can_stop),
+                Answer::Cancel,
+            ));
+            card.child(buttons)
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Answer, Phase, device_list, key_answer};
+
+    #[test]
+    fn default_and_dismiss_keys_never_stop_background_services() {
+        assert_eq!(key_answer("Enter"), Some(Answer::Keep));
+        assert_eq!(key_answer(" "), Some(Answer::Keep));
+        assert_eq!(key_answer("Escape"), Some(Answer::Cancel));
+        assert_eq!(key_answer("s"), None);
+    }
+
+    #[test]
+    fn quit_gate_rejects_stopping_before_save_or_after_a_stop_failure() {
+        assert!(Phase::Asking.accepts(Answer::Stop, true));
+        assert!(!Phase::Asking.accepts(Answer::Stop, false));
+        for phase in [
+            Phase::Idle,
+            Phase::Saving,
+            Phase::Stopping,
+            Phase::StopFailed,
+        ] {
+            assert!(!phase.accepts(Answer::Stop, true));
+        }
+        assert!(Phase::StopFailed.accepts(Answer::Keep, true));
+        assert!(Phase::StopFailed.accepts(Answer::Force, true));
+        assert!(!Phase::Asking.accepts(Answer::Force, true));
+        assert!(!Phase::StopFailed.accepts(Answer::Force, false));
+        assert!(Phase::Saving.accepts(Answer::Cancel, true));
+        assert!(!Phase::Stopping.accepts(Answer::Cancel, true));
+    }
+
+    #[test]
+    fn devices_are_named_in_one_sentence() {
+        assert_eq!(device_list(vec![]), None);
+        assert_eq!(device_list(vec!["a".into()]).as_deref(), Some("a"));
+        assert_eq!(
+            device_list(vec!["a".into(), "b".into(), "c".into()]).as_deref(),
+            Some("a, b and c")
+        );
+    }
+}
