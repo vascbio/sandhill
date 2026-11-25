@@ -336,6 +336,22 @@ fn ready_for_plots(readiness: &QuickReadiness) -> bool {
 /// A job or terminal being started, with its note.
 type Starting = Pin<Box<dyn Future<Output = anyhow::Result<(TerminalInfo, Option<String>)>>>>;
 
+thread_local! {
+    /// The page's lasting work lives under this owner, not the drawing's
+    /// or the button's: nsh ends a task with its owner, and the page
+    /// redraws as the work's own signals change.
+    static OWNER: Owner = nsh_core::element::create_root(|| ()).0;
+}
+
+/// Runs `task` for as long as the app.
+pub(crate) fn lasting(task: impl std::future::Future<Output = ()> + 'static) {
+    OWNER.with(|owner| {
+        owner.run(|| {
+            spawn(task);
+        })
+    });
+}
+
 // ---- What other pages use ------------------------------------------------
 
 /// Starts reading this Mac's R and Python (shown on R and Python too) when
@@ -620,7 +636,7 @@ impl Welcome {
         let host = q.host.get_untracked();
         let read = daemon.call::<QuickReadiness>(Call::QuickReadiness);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let read = read.await;
             let q = &w.ready;
             if q.host.get_untracked() != host {
@@ -672,7 +688,7 @@ impl Welcome {
         let id = self.ready.plan_id.get();
         let pending = daemon.call::<PackagePlan>(Call::PlanPackages { change });
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             let q = &w.ready;
             if q.plan_id.get() != id {
@@ -738,7 +754,7 @@ impl Welcome {
         let id = q.plan_id.get();
         let pending = daemon.call::<RuntimePlan>(Call::PlanRuntime { runtime });
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             if w.ready.plan_id.get() == id {
                 w.ready
@@ -839,7 +855,7 @@ impl Welcome {
             let call = daemon.call::<QuickInstalling>(call);
             Box::pin(async move { call.await.map(|i| (i.job, Some(i.log))) })
         };
-        spawn(async move {
+        lasting(async move {
             let started = started.await;
             let q = &w.ready;
             if q.host.get_untracked() != host {
@@ -939,7 +955,7 @@ impl Welcome {
                     return;
                 };
                 let install = self.ready.install;
-                spawn(install_job::request_developer_tools(daemon, move |state| {
+                lasting(install_job::request_developer_tools(daemon, move |state| {
                     install.update(|i| {
                         if let Some(i) = i {
                             i.job.developer_tools = Some(state);
@@ -999,7 +1015,7 @@ impl Welcome {
         let request =
             daemon.call::<Vec<RWithoutIrkernel>>(Call::ListRWithoutIrkernel { project: None });
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let plan = match request.await {
                 Ok(offers) => offers
                     .into_iter()
@@ -1083,7 +1099,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                 w2.ready.record_open.set(true);
             });
             let anchor = q.record_ref;
-            spawn(async move {
+            lasting(async move {
                 timer(std::time::Duration::from_millis(150)).await;
                 anchor.reveal(RevealOptions::default());
             });
@@ -1756,7 +1772,7 @@ impl Welcome {
         };
         let choose = self.quick_choose_path("Choose a Parent Folder", false, true);
         let form = q.python_form;
-        spawn(async move {
+        lasting(async move {
             if let Some(parent) = choose.await {
                 form.update(|f| {
                     if let Some(f) = f.as_mut().filter(|f| f.id == id) {

@@ -10,9 +10,10 @@
 //! - `quick open ITEM`: a fact opened (kind, gene, fc, padj, values,
 //!   groups, comparison, cutoffs, organism);
 //! - `quick keep close|save|export`: the Keep card, as closing (or Save
-//!   Session…, Export…) asks it;
+//!   Session…, Export…) asks it; `quick keep cancel`: its Cancel;
 //! - `quick archive`: the archive checklist with made-up members;
 //! - `quick suggest`: an AI suggestion on the card;
+//! - `quick de [off]`: Find Changed Genes' Set Up a Comparison…;
 //! - `quick state`: what the session says now.
 
 use nsh_core::prelude::*;
@@ -227,6 +228,10 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
             wb.quick_toggle(item);
             Ok(String::new())
         }
+        "keep" if rest == "cancel" => {
+            wb.quick_cancel_keep();
+            Ok(String::new())
+        }
         "keep" => {
             let reason = match rest {
                 "save" => KeepReason::Save,
@@ -256,6 +261,10 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
                 }],
             };
             wb.update_quick(|q| q.archive_picker = Some(picker));
+            Ok(String::new())
+        }
+        "de" => {
+            wb.update_quick(|q| q.show_differential = rest != "off");
             Ok(String::new())
         }
         "suggest" => {

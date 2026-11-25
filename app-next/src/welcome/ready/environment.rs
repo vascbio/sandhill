@@ -11,6 +11,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
+
+use super::lasting;
 use sandhill_proto::{
     CORE_KIT, Call, CopyReport, EnvMode, InstallPrefs, InstallTarget, KITS, Kit, LockStatus,
     OWN_FOLDER, OwnRuntime, OwnSetup, OwnSetupPlan, PackageAction, PackageChange, PackagePlan,
@@ -320,7 +322,7 @@ fn existing_changes(
 /// picked a page.
 pub fn offer_first_setup(w: &Welcome) {
     let w = w.clone();
-    spawn(async move {
+    lasting(async move {
         loop {
             if !w.quick_first_run_step().await {
                 return;
@@ -506,7 +508,7 @@ impl Welcome {
         let id = state.generation.get();
         let choose = self.quick_choose_path("Choose Sandhill's Environment Folder", false, true);
         let state = state.clone();
-        spawn(async move {
+        lasting(async move {
             let folder = choose.await;
             if state.generation.get() == id {
                 state.edit(|flow| {
@@ -577,7 +579,7 @@ impl Welcome {
             flow.tools_message = None;
         });
         let state = state.clone();
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             if state.generation.get() == id {
                 state.edit(|flow| flow.plan = Some(SetupReview::Own(result.into())));
@@ -612,7 +614,7 @@ impl Welcome {
         let state = self.ready.environment.clone();
         let id = state.generation.get();
         let pending = daemon.call::<PackagePlan>(Call::PlanPackages { change });
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             if state.generation.get() == id {
                 state.edit(|flow| {
@@ -677,7 +679,7 @@ impl Welcome {
         });
         let id = state.generation.get();
         let request = daemon.call::<serde_json::Value>(Call::InstallDeveloperTools);
-        spawn(async move {
+        lasting(async move {
             let result = request.await;
             if state.generation.get() == id {
                 state.edit(|flow| {
@@ -771,7 +773,7 @@ impl Welcome {
         });
         let set = daemon.call::<InstallPrefs>(Call::SetEnvMode { mode: Some(mode) });
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let result = set.await;
             let q = &w.ready;
             q.environment.switching.set(false);

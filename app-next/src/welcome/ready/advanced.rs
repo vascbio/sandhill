@@ -6,6 +6,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use nsh_core::prelude::*;
+
+use super::lasting;
 use sandhill_proto::{Call, InstallPrefs, InstallTool, QuickReadiness, SourceInfo, SourcePrefs};
 
 use super::super::Welcome;
@@ -134,7 +136,7 @@ impl Welcome {
         state.loading.set(Some(check));
         let generation = state.generation.get();
         let read = daemon.call::<Vec<SourceInfo>>(Call::ListSources { check });
-        spawn(async move {
+        lasting(async move {
             let read = read.await;
             if state.generation.get() == generation {
                 batch(|| {
@@ -163,7 +165,7 @@ impl Welcome {
         });
         let saved = daemon.call::<InstallPrefs>(call);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let saved = saved.await;
             let q = &w.ready;
             q.setting_prefs.set(false);

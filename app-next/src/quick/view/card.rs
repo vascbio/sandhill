@@ -200,6 +200,7 @@ pub fn symbols_line(wb: &Workbench, q: &Quick, table: &QuickCardTable, indent: b
             view()
                 .flex_row()
                 .items_center()
+                .w_full()
                 .pl(px(FACT_LABEL))
                 .gap(px(look::GAP_8))
         } else {
@@ -207,8 +208,12 @@ pub fn symbols_line(wb: &Workbench, q: &Quick, table: &QuickCardTable, indent: b
         }
     };
     let words = |s: String| {
-        let t = line(s, p.muted).min_w(px(0.0));
-        if indent { t.flex_1() } else { t }
+        let holder = view().min_w(px(0.0)).child(line(s, p.muted));
+        if indent {
+            holder.flex_1()
+        } else {
+            holder.w_full()
+        }
     };
     if let Some(column) = table.labels.as_ref().and_then(Known::usable) {
         let wb = wb.clone();

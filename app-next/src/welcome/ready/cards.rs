@@ -10,6 +10,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use nsh_core::prelude::*;
+
+use super::lasting;
 use sandhill_proto::{
     CORE_KIT, Call, EnvAction, EnvActionPlan, EnvCard, EnvKitPackage, EnvMode, InstallPrefs,
     InstallTarget, InstallTool, KITS, Kit, PackageAction, PackageChange, PackageHit, PackageUpdate,
@@ -690,7 +692,7 @@ impl Welcome {
         let generation = state.generation.get();
         let pending = daemon.call::<Vec<EnvCard>>(Call::ListEnvironments);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             let state = &w.ready.cards;
             if state.generation.get() != generation {
@@ -787,7 +789,7 @@ impl Welcome {
             return;
         }
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             timer(SEARCH_PAUSE).await;
             let state = &w.ready.cards;
             if state.searches.get() != n {
@@ -818,7 +820,7 @@ impl Welcome {
         });
         let request = daemon.call::<Vec<PackageUpdate>>(Call::EnvUpdates { env });
         let state = state.clone();
-        spawn(async move {
+        lasting(async move {
             let result = request.await;
             if state.update_reads.get() == n {
                 state
@@ -966,7 +968,7 @@ impl Welcome {
         let plan_id = self.ready.plan_id.get();
         let choose = self.quick_choose_path("Choose a Downloaded Package", true, false);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let Some(file) = choose.await else { return };
             if w.ready.plan_id.get() == plan_id {
                 w.quick_request_packages(
@@ -1131,7 +1133,7 @@ impl Welcome {
         let id = q.plan_id.get();
         let pending = daemon.call::<EnvActionPlan>(Call::PlanEnvAction { action });
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let result = pending.await;
             if w.ready.plan_id.get() == id {
                 w.ready
@@ -1175,7 +1177,7 @@ impl Welcome {
         state.terminal_error.set(None);
         let vars =
             daemon.call::<Vec<(String, Option<String>)>>(Call::EnvActivation { env: env.clone() });
-        spawn(async move {
+        lasting(async move {
             let opened = match vars.await {
                 Ok(vars) => crate::daemon::runtime()
                     .spawn_blocking(move || terminal_here::open(server.as_deref(), &vars))
@@ -1218,7 +1220,7 @@ impl Welcome {
         let plan_id = self.ready.plan_id.get();
         let choose = self.quick_choose_path("Choose a Package List", true, false);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let Some(file) = choose.await else { return };
             if w.ready.plan_id.get() != plan_id {
                 return;
@@ -1263,7 +1265,7 @@ impl Welcome {
         };
         let choose = self.quick_choose_path("Choose Where the New Folder Goes", false, true);
         let w = self.clone();
-        spawn(async move {
+        lasting(async move {
             let Some(parent) = choose.await else { return };
             let q = &w.ready;
             if q.plan_id.get() != plan_id {
@@ -1304,7 +1306,7 @@ impl Welcome {
             // A server's chooser picks the folder; the list keeps its usual name.
             let choose =
                 self.quick_choose_path("Choose a Folder for the Package List", false, true);
-            spawn(async move {
+            lasting(async move {
                 if let Some(folder) = choose.await {
                     let path = Path::new(&folder)
                         .join(filename)
@@ -1321,7 +1323,7 @@ impl Welcome {
                 .file_name(filename)
                 .directory(folder),
         );
-        spawn(async move {
+        lasting(async move {
             if let Ok(Some(path)) = choose.await {
                 ask(path.to_string_lossy().into_owned());
             }
