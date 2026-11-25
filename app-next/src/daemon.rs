@@ -100,6 +100,16 @@ impl Daemon {
         let task = rt.spawn(async move {
             let progress = |message: &str| tracing::info!("{message}");
             let mut conn = sandhill_link::connect(&target, &link_options(), &progress).await?;
+            // This Mac's file history limits, sent on every connect as
+            // today's app does (Juanjose, 2026-11-18); older daemons ignore
+            // them. Read after connecting so an edit made during a slow
+            // attach is not lost.
+            let limits = crate::settings::file_history_limits();
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                conn.client.call::<()>(limits.into()),
+            )
+            .await;
             let mut events = conn.client.take_events().context("no event stream")?;
             // Stamp each event on the tokio thread it arrives on, then hand it
             // to the screen's task.
