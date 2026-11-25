@@ -40,6 +40,8 @@ resvg = { version = "0.46", default-features = false, features = ["text", "syste
 # today's app colours with, at the versions app/ uses (tree-sitter 0.26).
 tree-sitter = "0.26"
 streaming-iterator = "0.1"
+# Line-by-line comparisons (src/editor/diff.rs), as app/ makes them.
+similar = "3.2"
 # The language servers' messages (completion, hover), as app/ reads them.
 lsp-types = { version = "0.97.0", features = ["proposed"] }
 tree-sitter-r = "1.3"

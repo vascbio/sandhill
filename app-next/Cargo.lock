@@ -3438,6 +3438,7 @@ dependencies = [
  "sandhill-proto",
  "serde",
  "serde_json",
+ "similar",
  "streaming-iterator",
  "tempfile",
  "tokio",

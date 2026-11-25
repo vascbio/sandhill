@@ -350,7 +350,10 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let blur_wb = wb.clone();
     let blur_id = id.clone();
     let lines = cell.source.lines().count().max(1);
+    // The code now, for "edited since run".
+    let current = signal(cell.source.clone());
     let editor = crate::editor::code_editor(language, &cell.source, move |text| {
+        current.set(text.to_string());
         edit_wb.edited(&edit_id, text);
         edit_wb.find.refresh();
     });
@@ -424,7 +427,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .border_color(frame_color)
                 .rounded_bl(px(look::RADIUS))
                 .rounded_br(px(look::RADIUS))
-                .child(run_line(wb, index, &saved))
+                .child(run_line(wb, index, &saved, current))
                 .child(outputs(wb, &saved)),
         )
         .child(
@@ -460,10 +463,11 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
 }
 
 /// "#N   Output [n]   1.2s" under the code, in the code font.
-fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
+fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal<String>) -> View {
     let p = palette();
     let runs = wb.cell_runs;
     let id = cell.id.clone();
+    let (ran_id, busy_id) = (id.clone(), id.clone());
     let saved_count = cell.execution_count;
     let tick = signal(0u64);
     // Running cells count their seconds.
@@ -516,6 +520,12 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
                     }
                 }),
         )
+        // "· edited since run", in the warning colour.
+        .child(crate::editor::diff::edited_label(
+            current,
+            move || runs.with(|r| r.get(&ran_id).and_then(|r| r.code.clone())),
+            move || runs.with(|r| r.get(&busy_id).is_some_and(|r| !r.finished)),
+        ))
 }
 
 enum Tone {

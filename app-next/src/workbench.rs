@@ -111,6 +111,8 @@ pub struct RunView {
     pub execution_count: Option<u64>,
     pub started_ms: Option<i64>,
     pub finished_ms: Option<i64>,
+    /// The code that made these outputs, when known ("edited since run").
+    pub code: Option<String>,
 }
 
 /// An image fetched for the screen: a `data:` URL, or why it failed.
@@ -803,6 +805,7 @@ impl Workbench {
                             finished: c.finished_ms.is_some(),
                             status: c.status,
                             execution_count: c.execution_count,
+                            code: c.code,
                             started_ms: Some(c.started_ms),
                             finished_ms: c.finished_ms,
                         },
@@ -1056,8 +1059,15 @@ impl Workbench {
             .cloned()
             .unwrap_or_default();
         self.cell_runs.update(|r| {
-            r.insert(cell.clone(), RunView::default());
+            r.insert(
+                cell.clone(),
+                RunView {
+                    code: Some(code.clone()),
+                    ..RunView::default()
+                },
+            );
         });
+        let ran = code.clone();
         let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
             session,
             code,
@@ -1075,6 +1085,7 @@ impl Workbench {
                     let mut runs = wb.inner.runs.borrow_mut();
                     let run = runs.entry(started.run).or_default();
                     run.cell = Some(cell.clone());
+                    run.view.code = Some(ran);
                     let view = run.view.clone();
                     drop(runs);
                     wb.cell_runs.update(|r| {
