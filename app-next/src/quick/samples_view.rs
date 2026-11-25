@@ -176,13 +176,14 @@ fn keep_samples(wb: &Workbench, samples: Vec<String>, keep: bool) {
 // ---- Your samples ----------------------------------------------------------
 
 /// A guided analysis's Your samples: its summary, the table, and the cards
-/// (`render_guided_samples`). `counts` is the bulk count table (Keep shows
-/// for bulk only); `step_width` is the width the step has.
+/// (`render_guided_samples`). `counts` is a bulk analysis's count table
+/// (Keep shows for bulk only); `step_width` is the width the step has.
 pub fn your_samples(
     wb: &Workbench,
     q: &Quick,
     rows: &[SampleRow],
     counts: Option<&QuickCardTable>,
+    single_cell: bool,
     busy: bool,
     step_width: f32,
 ) -> View {
@@ -224,7 +225,7 @@ pub fn your_samples(
                 .child(note("Open the sample data frame in the Data Explorer."))
                 .child(assignments),
         );
-    let table = sample_table(wb, q, rows, counts.is_none(), busy, true);
+    let table = sample_table(wb, q, rows, single_cell, busy, true);
     let layout = if stacked {
         view().gap(px(look::GAP_8))
     } else {

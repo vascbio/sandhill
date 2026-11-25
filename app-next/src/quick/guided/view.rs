@@ -1683,12 +1683,17 @@ pub fn samples_table(s: &Shown) -> View {
         .into_iter()
         .map(|name| (name, None))
         .collect();
+    // The count table is read first ("Reading the count table.").
+    let Some(counts) = super::counts_table(&s.q) else {
+        return view();
+    };
     let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
     crate::quick::samples::view::your_samples(
         &s.wb,
         &s.q,
         &rows,
-        super::counts_table(&s.q),
+        Some(counts),
+        false,
         s.busy(),
         s.editor - 2.0 * look::PANE_PAD_X - rail,
     )

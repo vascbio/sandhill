@@ -237,6 +237,7 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
         &s.q,
         &rows,
         None,
+        true,
         busy,
         s.editor - 2.0 * look::PANE_PAD_X - rail,
     );

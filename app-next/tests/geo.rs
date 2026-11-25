@@ -145,6 +145,25 @@ fn a_geo_study_becomes_a_guided_analysis() {
     let socket = state.join("sandhilld.sock");
     let documents = home.join("Documents");
     std::fs::create_dir_all(&documents).unwrap();
+    // R for the Guide's session: this Mac's R, when it has IRkernel, given
+    // to the test home as a kernel (nothing is installed).
+    let r_has_kernel = std::process::Command::new("Rscript")
+        .args([
+            "-e",
+            "quit(status = !requireNamespace('IRkernel', quietly = TRUE))",
+        ])
+        .status()
+        .is_ok_and(|s| s.success());
+    if r_has_kernel {
+        let spec = home.join("Library/Jupyter/kernels/ir");
+        std::fs::create_dir_all(&spec).unwrap();
+        std::fs::write(
+            spec.join("kernel.json"),
+            r#"{"argv": ["R", "--slave", "-e", "IRkernel::main()", "--args", "{connection_file}"],
+  "display_name": "R", "language": "R"}"#,
+        )
+        .unwrap();
+    }
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
@@ -270,6 +289,51 @@ fn a_geo_study_becomes_a_guided_analysis() {
         long,
     )
     .unwrap();
+
+    // The Guide opens on Your samples once R has read the counts; with no
+    // R kernel reachable from the test home, the rest is skipped.
+    app.wait_for_within("text:Your samples", long).unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let no_kernel = app
+        .screen()
+        .texts()
+        .iter()
+        .any(|t| t.contains("has no IRkernel") || t.contains("none installed"));
+    if no_kernel
+        || app
+            .wait_for_within("id:quick-keep-all-samples", long)
+            .is_err()
+    {
+        eprintln!(
+            "skipping Your samples: no R session ({:?})",
+            app.screen().texts()
+        );
+    } else {
+        app.wait_for_within("text:/^12 samples · 3 conditions \\(/", long)
+            .unwrap();
+        // Levels… from the factor's menu: the reference, then a level moved.
+        app.press("id:quick-factor-menu-source name").unwrap();
+        app.choose_menu_item("Levels…").unwrap();
+        app.wait_for_within("text:Levels of source name", long)
+            .unwrap();
+        app.wait_for_within("text:Reference", long).unwrap();
+        app.press("id:quick-level-reference-1").unwrap();
+        app.wait_for_within("id:quick-level-↑-1", long).unwrap();
+        app.press("id:quick-sample-panel-done").unwrap();
+        app.wait_for_gone("text:Levels of source name", long)
+            .unwrap();
+        // Keep: unticking a sample asks why, and the summary counts it.
+        app.press("id:quick-keep-control_11").unwrap();
+        app.wait_for_within("text:Leave out control_11", long)
+            .unwrap();
+        app.wait_for_within("text:/samples kept$/", long).unwrap();
+        app.press("id:quick-sample-panel-done").unwrap();
+        // Combine Factors… from + Factor.
+        app.press("id:quick-add-factor").unwrap();
+        app.choose_menu_item("Combine Factors…").unwrap();
+        app.wait_for_within("text:Combine factors", long).unwrap();
+        app.press("id:quick-sample-panel-done").unwrap();
+    }
 
     drop(app);
     let _ = serve.kill();
