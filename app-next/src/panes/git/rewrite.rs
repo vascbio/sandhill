@@ -159,6 +159,17 @@ impl Rewrite {
     }
 }
 
+/// Squash on or off for row `i` (from 0, newest first), for the check aid.
+pub(super) fn toggle_row(wb: &Workbench, i: usize) {
+    wb.git.rewrite.update(|r| {
+        if let Some(r) = r
+            && let Some(sha) = r.order.get(i).cloned()
+        {
+            r.toggle_squash(&sha);
+        }
+    });
+}
+
 /// Opens Squash and reorder with the branch's own commits, if there are
 /// two to change.
 pub(super) fn open(wb: &Workbench) {
@@ -253,6 +264,26 @@ pub(super) fn dialog(wb: &Workbench) -> AnyElement {
 }
 
 type Shape = (Vec<String>, HashSet<String>, GitOwnCommits);
+
+/// Move down: the icons have no down arrow, so the up arrow turned over,
+/// as today's `look::icon` does.
+fn down_button(i: usize) -> View {
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .w(px(22.0))
+        .h(px(look::control_row()))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .test_id(&format!("rw-down-{i}"))
+        .tooltip(look::tip("Move down"))
+        .label("Move down".to_string())
+        .child(icon("arrow.up", look::ICON, p.muted).rotate(deg(180.0)))
+}
 
 fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
     let p = palette();
@@ -353,11 +384,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
                     }))),
                 )
                 .child(
-                    enabled(
-                        tool_button(&format!("rw-down-{i}"), "arrow.down", "Move down"),
-                        !last,
-                    )
-                    .on_press(edit(Box::new(move |r| {
+                    enabled(down_button(i), !last).on_press(edit(Box::new(move |r| {
                         if i + 1 < count {
                             r.move_commit(&down, i + 1)
                         }

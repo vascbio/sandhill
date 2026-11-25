@@ -180,6 +180,16 @@ fn answer(wb: &Workbench, choice: &'static str) {
     }
 }
 
+/// A question's button by its name, for the check aid.
+pub(super) fn answer_named(wb: &Workbench, choice: &str) {
+    const CHOICES: [&str; 9] = [
+        "delete", "discard", "undo", "ignore", "stage", "merge", "rebase", "push", "cancel",
+    ];
+    if let Some(c) = CHOICES.iter().find(|c| **c == choice) {
+        answer(wb, c);
+    }
+}
+
 /// Asks for a line of text: a branch's or tag's name, a stash's note, or a
 /// password git or ssh wants.
 pub(super) fn ask_text(wb: &Workbench, prompt: GitPrompt) {

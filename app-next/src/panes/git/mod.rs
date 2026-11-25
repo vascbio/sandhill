@@ -1091,7 +1091,13 @@ fn head(wb: &Workbench) -> View {
 ///   commit N (from 1) or the working tree;
 /// - `git-diff PATH [staged]`: open a file's diff; `git-diff-close`;
 /// - `git-menu branches|stash|more|commit|none`;
-/// - `git-branch NAME`: make a branch and switch to it.
+/// - `git-branch NAME`: make a branch and switch to it;
+/// - `git-rewrite`: Squash or reorder commits…; `git-rewrite-squash N`:
+///   row N's (from 0) Squash; `git-rewrite-cancel`; `git-discard PATH`: ask
+///   to throw a file's changes away; `git-answer CHOICE`: a question's
+///   button (`discard`, `delete`, `cancel`...);
+/// - `git-init`: Start one here; `git-user NAME EMAIL`: the name and email
+///   commits need.
 pub(crate) fn checks(
     wb: &Workbench,
     command: &str,
@@ -1218,6 +1224,56 @@ pub(crate) fn checks(
             });
             Ok(None)
         }
+        "git-rewrite" => {
+            rewrite::open(wb);
+            Ok(None)
+        }
+        "git-rewrite-squash" => {
+            rewrite::toggle_row(wb, arg.parse().unwrap_or(0));
+            Ok(None)
+        }
+        "git-rewrite-cancel" => {
+            git.rewrite.set(None);
+            Ok(None)
+        }
+        "git-discard" => {
+            let fresh = files(false)
+                .iter()
+                .any(|f| f.path == arg && f.unstaged.as_deref() == Some("?"));
+            git.ask
+                .set(Some(GitAsk::Discard(vec![arg.to_string()], fresh)));
+            Ok(None)
+        }
+        "git-answer" => {
+            asks::answer_named(wb, arg);
+            Ok(None)
+        }
+        "git-init" => {
+            act(
+                wb,
+                GitAction::Init,
+                "init",
+                "Could not start a repository",
+                None,
+            );
+            Ok(None)
+        }
+        "git-user" => match arg.rsplit_once(' ') {
+            Some((name, email)) => {
+                act(
+                    wb,
+                    GitAction::SetUser {
+                        name: name.trim().to_string(),
+                        email: email.trim().to_string(),
+                    },
+                    "set_user",
+                    "Could not save your name and email",
+                    None,
+                );
+                Ok(None)
+            }
+            None => Err("git-user NAME EMAIL".into()),
+        },
         "git-branch" => match logic::branch_name(arg) {
             Some(name) => {
                 act(
