@@ -876,6 +876,18 @@ fn hide() {
     }
 }
 
+/// Welcome's first height before the app runs: half the main display's,
+/// at least 600 (`docs/decisions/window.md`).
+pub fn opening_height() -> i32 {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return 800;
+    };
+    objc2_app_kit::NSScreen::mainScreen(mtm)
+        .map(|s| (s.frame().size.height / 2.0).max(600.0) as i32)
+        .unwrap_or(800)
+}
+
 /// Half the display's height, at least 600.
 pub fn welcome_height() -> f32 {
     desktop::displays()

@@ -401,9 +401,34 @@ impl Resources {
         selected.sort_by_key(|(host, _)| host == sandhill_link::LOCAL);
         let categories = self.categories.get_untracked();
         let (r, w) = (self.clone(), w.clone());
+        r.message
+            .set(Some("Saving edited documents before maintenance…".into()));
+        let dirty: Vec<_> = w
+            .projects_open()
+            .into_iter()
+            .map(|(wb, ..)| wb)
+            .filter(|wb| wb.dirty.get_untracked())
+            .collect();
         spawn(async move {
-            // Sandhill Next has no unsaved documents to save first until
-            // the editor saves (phase 2).
+            // Edited documents are saved first; if any stays unsaved,
+            // nothing is sent (as today's).
+            for wb in &dirty {
+                let (tx, rx) = tokio::sync::oneshot::channel();
+                wb.save_then(move |saved| {
+                    let _ = tx.send(saved);
+                });
+                let _ = rx.await;
+            }
+            if dirty.iter().any(|wb| wb.dirty.get_untracked()) {
+                batch(|| {
+                    r.message.set(Some(
+                        "Could not save every edited document. No maintenance request was sent."
+                            .into(),
+                    ));
+                    r.busy.set(false);
+                });
+                return;
+            }
             let mut all_success = true;
             let mut local_settings_cleaned = false;
             for (host, daemon) in selected {

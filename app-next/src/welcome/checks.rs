@@ -2,6 +2,7 @@
 //! a click or a typed line does: `welcome page general`, `welcome device
 //! lab`, `welcome rename local Desk`...
 //!
+//! - `press-close`: Welcome's close button, as AppKit presses it;
 //! - `show`: brings Welcome up (the title bar's house button);
 //! - `page NAME`: a sidebar row (`recent`, `general`, `resources`,
 //!   `trusted`, `footprint`, `analysis`, `ready`, `agents`...);
@@ -49,6 +50,9 @@ pub async fn run(line: &str) -> Result<String, String> {
     let arg = arg.trim();
     match cmd {
         "show" => super::show(),
+        "press-close" => {
+            let _ = run_on_main_thread(press_close).await;
+        }
         "page" => w.show_page(Page::from_name(arg).ok_or(format!("no page {arg:?}"))?),
         "device" => w.show_device(arg),
         "menu" => {
@@ -190,4 +194,19 @@ pub async fn run(line: &str) -> Result<String, String> {
         other => return Err(format!("unknown Welcome command {other:?}")),
     }
     Ok(String::new())
+}
+
+/// Presses Welcome's close button through AppKit (`performClose:`), the way
+/// the red button and Close Window (⇧⌘W) do.
+fn press_close() {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        if window.title().to_string() == "Welcome to Sandhill" {
+            window.performClose(None);
+        }
+    }
 }

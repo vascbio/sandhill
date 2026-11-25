@@ -71,13 +71,30 @@ impl Welcome {
             .map(|(wb, ..)| wb)
     }
 
-    fn close_window_of(&self, host: &str, path: &str) {
-        if let Some(wb) = self.open_window_of(host, path) {
-            let window = wb.window.borrow().clone();
-            if let Some(window) = window {
-                window.close();
+    /// Closes a project's window. With unsaved changes it doesn't: its
+    /// window comes forward with its own save question, and Welcome says
+    /// why (closing asks, as today's does). Whether it closed (or wasn't
+    /// open).
+    fn close_window_of(&self, host: &str, path: &str) -> bool {
+        let Some(wb) = self.open_window_of(host, path) else {
+            return true;
+        };
+        let window = wb.window.borrow().clone();
+        if wb.dirty.get_untracked() {
+            if let Some(window) = &window {
+                window.focus();
             }
+            wb.close_file();
+            self.problem.set(Some(format!(
+                "{} has unsaved changes. Save or discard them in its window first.",
+                base_name(path)
+            )));
+            return false;
         }
+        if let Some(window) = window {
+            window.close();
+        }
+        true
     }
 
     fn forget_project(&self, host: String, path: String, generation: u64) {
@@ -120,8 +137,9 @@ impl Welcome {
                 .cancel("cancel", "Cancel")
                 .show()
                 .await;
-            if answer.ok().and_then(|a| a.action).as_deref() == Some("close") {
-                w.close_window_of(&host, &path);
+            if answer.ok().and_then(|a| a.action).as_deref() == Some("close")
+                && w.close_window_of(&host, &path)
+            {
                 w.forget_project(host, path, generation);
             }
         });
@@ -170,7 +188,9 @@ impl Welcome {
         self.deleting.set(None);
         self.problem.set(None);
         let generation = self.problem_generation();
-        self.close_window_of(&host, &path);
+        if !self.close_window_of(&host, &path) {
+            return;
+        }
         let Some(daemon) = self.daemon(&host) else {
             return;
         };
@@ -810,10 +830,23 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
     let can_delete = exists && can_forget && !w.holds_home(&host, &path);
     let hp = || (w.clone(), host.clone(), path.clone());
     let (stop, close, icon_c, forget, delete) = (hp(), hp(), hp(), hp(), hp());
+    // A project window holds one document, so Save All saves it.
+    let unsaved = w
+        .open_window_of(&host, &path)
+        .filter(|wb| wb.dirty.get_untracked());
+    let save_menu = w.clone();
     let mut items = vec![
-        // Saving comes with the editor's saving (phase 2); until then a
-        // project window has no unsaved files to save.
-        widgets::menu_item("doc.save-all", "Save All Files", false, || {}),
+        widgets::menu_item(
+            "doc.save-all",
+            "Save All Files",
+            unsaved.is_some(),
+            move || {
+                save_menu.menu.set(None);
+                if let Some(wb) = &unsaved {
+                    wb.save();
+                }
+            },
+        ),
         widgets::menu_item("stop", "Stop All Kernels", !kernels.is_empty(), move || {
             stop.0.menu.set(None);
             stop.0.ask_stop_kernels(stop.1.clone(), stop.2.clone());

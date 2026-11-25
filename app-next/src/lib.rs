@@ -88,7 +88,7 @@ pub fn run() -> std::process::ExitCode {
     options.app_id = "dev.sandhill.ide.next".into();
     options.title = "Sandhill Next".into();
     options.size = if starts_on_welcome {
-        (welcome::WELCOME_WIDTH as i32, 800)
+        (welcome::WELCOME_WIDTH as i32, welcome::opening_height())
     } else {
         (1200, 800)
     };
