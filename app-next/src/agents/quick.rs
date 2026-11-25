@@ -522,3 +522,26 @@ mod tests {
         assert_eq!(card.comparison.unwrap(), Known::told(guess));
     }
 }
+
+impl super::Agents {
+    /// A signed-in Codex or Claude helper is ready for an explored table or
+    /// a guided analysis (`app/src/agents/quick.rs` `explore_ready`):
+    /// installed, not turned off, and its account signed in. Tracked.
+    pub fn explore_ready(&self, host: &str) -> bool {
+        let installed = self.installed.get();
+        let accounts = self.accounts.get();
+        ["codex", "claude"].into_iter().any(|kind| {
+            if super::turned_off(kind)
+                || !installed
+                    .iter()
+                    .any(|agent| agent.kind == kind && agent.path.is_some())
+            {
+                return false;
+            }
+            let id = crate::settings::agent_account(host, kind).unwrap_or_else(|| kind.to_string());
+            accounts
+                .iter()
+                .any(|account| account.id == id && account.signed_in == Some(true))
+        })
+    }
+}

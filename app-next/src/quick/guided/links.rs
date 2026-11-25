@@ -203,10 +203,10 @@ impl Workbench {
         });
     }
 
-    /// A count table or sample sheet found again: its tables load again
-    /// through Explore a Table's `quick_load` (`TableLoad::Relinked`), once
-    /// that port has it.
+    /// A count table or sample sheet found again: its tables load again.
     fn guided_relinked(&self, file: String, role: GuidedInputRole) {
-        let _ = (file, role);
+        if let Some(Some(session)) = self.with_quick_untracked(|q| q.loaded_in.clone()) {
+            self.quick_load(session, crate::quick::TableLoad::Relinked(file, role));
+        }
     }
 }

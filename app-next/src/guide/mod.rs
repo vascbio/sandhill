@@ -40,6 +40,9 @@ pub struct Guide {
     /// until its helper is ready, unless the pane is shown or hidden by
     /// hand first.
     pub agents_follow_ready: Signal<bool>,
+    /// What the AI pane was last set to while following, so a change by
+    /// hand can be told apart.
+    pub agents_expected: Signal<Option<bool>>,
     pub figures: figures::Figures,
     /// Where a guided analysis's linked inputs are, and Locate.
     pub links: Signal<crate::quick::guided::links::Links>,
@@ -63,6 +66,7 @@ impl Guide {
             guided: signal(false),
             panes_saved: signal(None),
             agents_follow_ready: signal(false),
+            agents_expected: signal(None),
             figures: figures::Figures::new(),
             links: signal(Default::default()),
             chooser: signal(None),
@@ -126,30 +130,72 @@ impl Workbench {
 
     /// Wires the Guide to the window, once, when the window is made: the
     /// panes are remembered, the Guide stops being picked when another
-    /// body is shown, and the AI pane follows its helper on a first
-    /// guided opening.
+    /// body comes up in the editor, the session learns whether an AI
+    /// helper is ready, and the AI pane follows it on a first guided
+    /// opening until it is shown or hidden by hand.
     pub fn watch_guide(&self) {
         self.remember_panes();
         let g = self.guide;
-        let (open, diff, history) = (self.open_file, self.git.diff_shown, self.history.file);
-        let data_wb = self.clone();
-        // Another body taking the editor unpicks the Guide.
+        // Another body coming up unpicks the Guide; one going away (as
+        // picking the Guide puts a diff or table away) doesn't.
+        let bodies_wb = self.clone();
+        let bodies = computed(move || {
+            let wb = &bodies_wb;
+            (
+                wb.open_file.get(),
+                wb.git.diff_shown.get(),
+                wb.history.file.with(Option::is_some),
+                wb.side.data.shown(),
+            )
+        });
+        let before = std::rc::Rc::new(std::cell::RefCell::new(bodies.get_untracked()));
         effect(move || {
-            let other = open.with(Option::is_some)
-                || diff.get()
-                || history.with(Option::is_some)
-                || data_wb.side.data.shown();
-            if other {
+            let now = bodies.get();
+            let was = before.replace(now.clone());
+            let came = (now.0.is_some() && now.0 != was.0)
+                || (now.1 && !was.1)
+                || (now.2 && !was.2)
+                || (now.3 && !was.3);
+            if came {
                 g.selected.set(false);
             }
         });
-        let wb = self.clone();
+        // Whether an AI helper is ready, for the session.
+        let ready_wb = self.clone();
+        let ready = computed(move || ready_wb.agents.explore_ready(&ready_wb.host));
+        let session_wb = self.clone();
+        let has_quick = computed(move || session_wb.quick.with(Option::is_some));
+        let set_wb = self.clone();
         effect(move || {
-            let ready = wb.with_quick(|q| q.ai_ready);
-            if let Some(ready) = ready
-                && g.agents_follow_ready.get_untracked()
+            let ready = ready.get();
+            if has_quick.get()
+                && set_wb.with_quick_untracked(|q| q.ai_ready != ready) == Some(true)
             {
-                wb.layout.show_agents.set(ready);
+                set_wb.update_quick(|q| q.ai_ready = ready);
+            }
+        });
+        // The AI pane follows the helper while it should.
+        let l = self.layout;
+        let follow_wb = self.clone();
+        let follows = computed(move || {
+            follow_wb.quick.with(|q| q.as_ref().map(|q| q.ai_ready))
+        });
+        effect(move || {
+            if let Some(ready) = follows.get()
+                && g.agents_follow_ready.get_untracked()
+                && l.show_agents.get_untracked() != ready
+            {
+                g.agents_expected.set(Some(ready));
+                l.show_agents.set(ready);
+            }
+        });
+        // Shown or hidden by hand: it stops following.
+        effect(move || {
+            let shown = l.show_agents.get();
+            if g.agents_follow_ready.get_untracked()
+                && g.agents_expected.get_untracked() != Some(shown)
+            {
+                g.agents_follow_ready.set(false);
             }
         });
     }

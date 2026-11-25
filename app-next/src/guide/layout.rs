@@ -160,11 +160,12 @@ impl Workbench {
         let saved = saved(&self.host, path);
         let mut panes = saved.unwrap_or_else(|| Panes::first(guided));
         let follow = guided && saved.is_none();
-        guide.agents_follow_ready.set(follow);
         if follow {
             panes.agents = false;
         }
+        guide.agents_expected.set(Some(panes.agents));
         panes.apply(&self.layout, guide);
+        guide.agents_follow_ready.set(follow);
         guide.panes_saved.set(Some(panes));
         if self.guide_tab_visible_untracked() {
             self.select_guide();
@@ -214,6 +215,7 @@ impl Workbench {
         if guided {
             panes.agents = ready;
         }
+        self.guide.agents_expected.set(Some(panes.agents));
         panes.apply(&l, &self.guide);
         if guided {
             l.show_middle.set(true);
