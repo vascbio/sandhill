@@ -617,6 +617,7 @@ impl Workbench {
                 wb.project.set(Some(info));
             });
             wb.agents.opened(&wb);
+            crate::panes::kernels::watch_memory(&wb);
             wb.read_folder(String::new());
             wb.read_setup();
             wb.bottom.opened(&wb);
