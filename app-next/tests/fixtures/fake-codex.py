@@ -13,6 +13,18 @@ def send(value):
     print(json.dumps(value), flush=True)
 
 
+def finish(turn, answer):
+    item = {"type": "agentMessage", "id": "reply-" + turn["id"], "text": answer}
+    send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+    tokens = {"inputTokens": 3200, "cachedInputTokens": 1250,
+              "outputTokens": 450, "reasoningOutputTokens": 100, "totalTokens": 3650}
+    send({"method": "thread/tokenUsage/updated", "params": {
+        "threadId": THREAD, "turnId": turn["id"],
+        "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
+    turn["status"] = "completed"
+    send({"method": "turn/completed", "params": {"turn": turn}})
+
+
 def tool(name, arguments):
     settings = {}
     for arg in sys.argv[1:]:
@@ -42,11 +54,17 @@ elif "--help" in sys.argv:
     print("codex app-server")
 elif "app-server" in sys.argv:
     number = 0
+    waiting = None
     directory = Path(__file__).parent
     for line in sys.stdin:
         request = json.loads(line)
         method = request.get("method")
         if "id" not in request:
+            continue
+        if request["id"] == "test-question" and waiting is not None:
+            answers = request["result"]["answers"]["chart"]["answers"]
+            finish(waiting, "Got your answer: " + ", ".join(answers))
+            waiting = None
             continue
         params = request.get("params", {})
         result = {}
@@ -67,6 +85,13 @@ elif "app-server" in sys.argv:
             turn = {"id": f"test-turn-{number}", "status": "inProgress", "items": []}
             send({"id": request["id"], "result": {"turn": turn}})
             send({"method": "turn/started", "params": {"turn": turn}})
+            if text == "Ask me a question":
+                waiting = turn
+                send({"id": "test-question", "method": "item/tool/requestUserInput", "params": {
+                    "threadId": THREAD, "turnId": turn["id"], "itemId": "test-question-item",
+                    "questions": [{"id": "chart", "header": "Chart", "question": "Which chart?",
+                                   "options": [{"label": "Bar", "description": "Counts"}]}]}})
+                continue
             if text == "Check the live kernel":
                 reply = tool("run_code", {"language": "python", "code": "print(6 * 7)"})
                 answer = "The live kernel printed 42." if "42" in json.dumps(reply) and reply and not reply["isError"] else f"Kernel problem: {reply}"
@@ -75,14 +100,6 @@ elif "app-server" in sys.argv:
                 answer = "Added a cell." if reply and reply and not reply["isError"] else f"Notebook problem: {reply}"
             else:
                 answer = "Local agent reply."
-            item = {"type": "agentMessage", "id": f"reply-{number}", "text": answer}
-            send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
-            tokens = {"inputTokens": 3200, "cachedInputTokens": 1250,
-                      "outputTokens": 450, "reasoningOutputTokens": 100, "totalTokens": 3650}
-            send({"method": "thread/tokenUsage/updated", "params": {
-                "threadId": THREAD, "turnId": turn["id"],
-                "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
-            turn["status"] = "completed"
-            send({"method": "turn/completed", "params": {"turn": turn}})
+            finish(turn, answer)
             continue
         send({"id": request["id"], "result": result})

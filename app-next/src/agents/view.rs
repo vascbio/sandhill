@@ -721,8 +721,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     };
     let caption = chat::ask_view(ask, None, &c.info.kind);
     let can_answer = c.info.running && !turned_off(&c.info.kind) && wb.trusted();
-    let mut controls = row().flex_wrap();
-    let answers = signal(std::collections::BTreeMap::<String, Vec<String>>::new());
+    let plan = caption.plan.is_some();
     let mut contents = popup().child(heading(&caption.title));
     if let Some(detail) = caption.detail {
         contents = contents.child(small(detail).select_text());
@@ -730,60 +729,141 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     if let Some(plan) = caption.plan {
         contents = contents.child(message_text(wb, plan, true));
     }
-    for question in caption.questions {
-        let key = question.question.clone();
-        contents = contents.child(heading(&question.question));
-        let mut choices = row().flex_wrap();
-        for (name, _) in question.options {
-            let caption = name.clone();
-            let key = key.clone();
-            let multi = question.multi_select;
-            let active = key.clone();
-            let value = name.clone();
-            choices = choices.child(
-                button(&caption, move || {
-                    answers.update(|all| {
-                        let picked = all.entry(key.clone()).or_default();
-                        if let Some(i) = picked.iter().position(|old| old == &name) {
-                            picked.remove(i);
-                        } else {
-                            if !multi {
-                                picked.clear();
-                            }
-                            picked.push(name.clone());
-                        }
-                    })
-                })
-                .style_when(
-                    move || {
-                        answers.with(|map| map.get(&active).is_some_and(|all| all.contains(&value)))
-                    },
-                    |s| s.bg(palette().accent_a(0.2)),
-                ),
+    let send = {
+        let wb = wb.clone();
+        let terminal = c.info.id;
+        let id = ask.id.clone();
+        move |answer| {
+            wb.agents.call(
+                &wb,
+                Call::AnswerTerminal {
+                    terminal: terminal.clone(),
+                    id: id.clone(),
+                    answer,
+                },
             );
         }
-        contents = contents.child(choices);
+    };
+    let mut controls = row().flex_wrap();
+    let mut answers = Vec::new();
+    for question in caption.questions {
+        let picked = signal(Vec::<String>::new());
+        let other = signal(String::new());
+        let multi = question.multi_select;
+        let mut choices = view()
+            .gap(px(look::GAP_4))
+            .child(heading(&question.question));
+        if let Some(header) = question.header {
+            choices = choices.child(small(header));
+        }
+        if multi {
+            choices = choices.child(small("Pick any that apply"));
+        }
+        for (name, detail) in question.options {
+            let value = name.clone();
+            let pick = {
+                let name = name.clone();
+                move || {
+                    picked.update(|options| {
+                        if !multi {
+                            options.clear();
+                        }
+                        if let Some(i) = options.iter().position(|old| old == &name) {
+                            options.remove(i);
+                        } else {
+                            options.push(name.clone());
+                        }
+                    });
+                }
+            };
+            choices = choices.child(
+                view()
+                    .gap(px(look::GAP_4))
+                    .child(
+                        widgets::enabled(button(&name, pick), can_answer).style_when(
+                            move || picked.with(|options| options.contains(&value)),
+                            |s| s.bg(palette().accent_a(0.2)),
+                        ),
+                    )
+                    .child(detail.map(small)),
+            );
+        }
+        contents = contents
+            .child(choices.child(widgets::field(other, "Other…").test_id("agent-other-answer")));
+        answers.push((question.question, picked, other));
     }
-    let mut choices = vec![
-        ("Deny".into(), json!({"behavior":"deny"})),
-        (
-            "Allow once".into(),
-            json!({"behavior":"allow","scope":"once"}),
-        ),
-    ];
-    if let Some(scopes) = &ask.scopes {
-        choices.extend(scopes.iter().filter_map(|scope| match scope.as_str() {
-            "chat" => Some((
-                "Allow in this chat".into(),
-                json!({"behavior":"allow","scope":"chat"}),
-            )),
-            "project" => Some((
-                "Allow in this project".into(),
-                json!({"behavior":"allow","scope":"project"}),
-            )),
-            _ => None,
-        }));
+    if !answers.is_empty() {
+        let submit = send.clone();
+        let answer = dynamic(move || {
+            let responses = answers
+                .iter()
+                .map(|(question, picked, other)| {
+                    let mut parts = picked.get();
+                    let custom = other.get();
+                    let custom = custom.trim();
+                    if !custom.is_empty() {
+                        parts.push(custom.to_owned());
+                    }
+                    (question.clone(), parts.join(", "))
+                })
+                .collect::<std::collections::BTreeMap<_, _>>();
+            let ready = responses.values().all(|text| !text.is_empty());
+            let submit = submit.clone();
+            let action = widgets::button("Answer", None, Kind::Primary, Size::Card)
+                .test_id("agent-answer-question")
+                .on_press(move || submit(json!({"behavior":"allow", "answers":responses})));
+            widgets::enabled(action, can_answer && ready)
+        });
+        let skip = button("Skip", move || {
+            send(json!({
+                "behavior":"deny",
+                "message":"The user skipped your questions in Sandhill. Ask them in the chat instead."
+            }));
+        });
+        return contents
+            .child(
+                controls
+                    .child(answer)
+                    .child(widgets::enabled(skip, can_answer)),
+            )
+            .into_element();
     }
+    let mut choices = vec![(
+        if plan {
+            "Yes, carry it out"
+        } else {
+            "Allow once"
+        }
+        .into(),
+        json!({"behavior":"allow","scope":"once"}),
+    )];
+    let can_remember = |scope| {
+        ask.scopes
+            .as_ref()
+            .is_none_or(|scopes| scopes.iter().any(|s| s == scope))
+    };
+    if (plan && !ask.remember.is_empty()) || (!plan && can_remember("chat")) {
+        choices.push((
+            if plan {
+                "Yes, and allow edits"
+            } else {
+                "For this chat"
+            }
+            .into(),
+            json!({"behavior":"allow","scope":"chat"}),
+        ));
+    }
+    if !plan && can_remember("project") {
+        choices.push((
+            "For this project".into(),
+            json!({"behavior":"allow","scope":"project"}),
+        ));
+    }
+    choices.push(if plan {
+        ("Keep planning".into(), json!({"behavior":"deny","message":"The user wants to keep planning. Ask them what to change in the plan."}))
+    } else {
+        ("Deny".into(), json!({"behavior":"deny"}))
+    });
     if let Some(options) = &ask.options {
         choices = options
             .iter()
@@ -791,29 +871,9 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
             .collect();
     }
     for (label, answer) in choices {
-        let wb = wb.clone();
-        let terminal = c.info.id.clone();
-        let id = ask.id.clone();
+        let send = send.clone();
         controls = controls.child(widgets::enabled(
-            button(&label, move || {
-                let mut answer = answer.clone();
-                let map = answers.get_untracked();
-                if !map.is_empty() && answer["behavior"] == "allow" {
-                    answer["answers"] = json!(
-                        map.into_iter()
-                            .map(|(k, v)| (k, v.join(", ")))
-                            .collect::<std::collections::BTreeMap<_, _>>()
-                    );
-                }
-                wb.agents.call(
-                    &wb,
-                    Call::AnswerTerminal {
-                        terminal: terminal.clone(),
-                        id: id.clone(),
-                        answer,
-                    },
-                );
-            }),
+            button(&label, move || send(answer.clone())),
             can_answer,
         ));
     }

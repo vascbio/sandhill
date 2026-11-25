@@ -205,6 +205,16 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         eprintln!("skipping the live-kernel portion: Python has no ipykernel");
     }
 
+    app.type_text("id:agent-composer", "Ask me a question")
+        .unwrap();
+    app.press("id:agent-send").unwrap();
+    app.wait_for_within("text:Which chart?", wait).unwrap();
+    app.type_text("id:agent-other-answer", "A scatter plot")
+        .unwrap();
+    app.press("id:agent-answer-question").unwrap();
+    app.wait_for_within("text:Got your answer: A scatter plot", wait)
+        .unwrap();
+
     app.press("id:welcome").unwrap();
     for (title, id, sample) in [
         ("Agents", "welcome-agents-page", "Claude Code"),
