@@ -153,7 +153,6 @@ fn host_name() -> String {
 
 /// The open project: its icon and name, then its documents' tabs.
 fn project_capsule(wb: &Workbench) -> AnyElement {
-    let p = palette();
     let wb = wb.clone();
     when(
         move || wb.project.with(Option::is_some),
@@ -176,24 +175,25 @@ fn project_capsule(wb: &Workbench) -> AnyElement {
                     .max_w(px(180.0))
                     .number_of_lines(1),
                 )
-                .child(when(
-                    move || open.with(Option::is_some),
-                    move || {
-                        let file = open.get_untracked().unwrap_or_default();
+                // The open document's tab, led by its icon; it follows the
+                // document that is open.
+                .child(dynamic(move || {
+                    open.get().map(|file| {
                         let label = file.rsplit('/').next().unwrap_or(&file).to_string();
                         view()
                             .flex_row()
                             .items_center()
                             .child(look::capsule_divider())
-                            .child(
-                                look::tab(&label, true).child(picture(
-                                    &crate::icons::file_icon(&file),
-                                    look::ICON_LARGE,
-                                )),
-                            )
-                    },
-                ))
-                .child(text("").text_color(p.muted))
+                            .child(look::tab_with_icon(
+                                &label,
+                                true,
+                                Some(
+                                    picture(&crate::icons::file_icon(&file), look::ICON_LARGE)
+                                        .into_element(),
+                                ),
+                            ))
+                    })
+                }))
         },
     )
     .into_element()
