@@ -206,7 +206,7 @@ fn held_back(wb: &Workbench) -> bool {
         return false;
     }
     wb.notice
-        .set(Some(crate::window::restricted_text("install packages")));
+        .notice(crate::window::restricted_text("install packages"));
     true
 }
 
@@ -629,7 +629,7 @@ fn run_install(wb: &Workbench, place: Place, id: u64, plan: PackagePlan, automat
             });
             if let Some(notice) = worked {
                 if let Some(notice) = notice {
-                    follow.notice.set(Some(notice));
+                    follow.notice.notice(notice);
                 }
                 crate::panes::packages::refresh(&follow);
                 installed(&follow);
@@ -678,7 +678,7 @@ fn inline_line(s: &str, color: AdaptiveColor) -> View {
         .min_w(px(0.0))
         .child(
             text(s.to_string())
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(color),
         )
 }
@@ -854,7 +854,7 @@ fn offer_row(wb: &Workbench, path: &str, offer: &Offer) -> View {
         .child(
             text(prompt)
                 .min_w(px(0.0))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.text),
         )
         .child(

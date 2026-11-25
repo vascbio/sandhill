@@ -76,7 +76,7 @@ pub fn note(wb: &Workbench) -> View {
             text(LOCKED)
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(p.muted),
         )
         .child(

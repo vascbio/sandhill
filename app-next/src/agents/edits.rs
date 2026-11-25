@@ -603,9 +603,8 @@ pub(super) fn explore_table(wb: &Workbench, csv: &str) {
             }
             timer(std::time::Duration::from_millis(100)).await;
         }
-        wb.notice.problem(format!(
-            "Could not make {name}: the Console shows why."
-        ));
+        wb.notice
+            .problem(format!("Could not make {name}: the Console shows why."));
     });
 }
 
