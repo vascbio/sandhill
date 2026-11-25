@@ -1,5 +1,5 @@
 mod import;
-mod import_code;
+pub(crate) mod import_code;
 
 use std::collections::{BTreeSet, HashMap};
 

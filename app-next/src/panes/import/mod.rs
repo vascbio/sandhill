@@ -17,8 +17,6 @@
 //! Insert into Document needs the code editor's insertion, which Sandhill
 //! Next doesn't have yet: the links show, disabled.
 
-pub mod codes;
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -27,9 +25,11 @@ use sandhill_proto::{Call, FileBytes, KernelspecInfo, RunStarted, SessionInfo, S
 
 use crate::icons::{file_icon, folder_icon, picture};
 use crate::look::{self, palette};
+use crate::panes::side::variables::import_code::{
+    generated_import_code, importable, imports_for, valid_variable, variable_name,
+};
 use crate::welcome::widgets::{Kind, Size, button};
 use crate::workbench::Workbench;
-use codes::{generated_import_code, importable, imports_for, valid_variable, variable_name};
 
 /// Up to 5 MB a CSV opens as editable text.
 pub const TEXT_LIMIT: u64 = 5_000_000;
