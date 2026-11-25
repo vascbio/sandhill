@@ -195,6 +195,23 @@ pub fn bind(wb: &Workbench) {
                 enter(&api, focused_language(&w));
             }
         });
+        // ⌘Z and ⇧⌘Z: a notebook's last restored version taken back or
+        // done again (nothing typed since), else the editor's own.
+        for (key, redo) in [("mod+z", false), ("shift+mod+z", true)] {
+            let w = wb.clone();
+            on_key_with(key, options, move |_| {
+                if w.undo_restore(redo) {
+                    return;
+                }
+                if let Some(api) = w.find.focused_editor() {
+                    api.run(if redo {
+                        EditorCommand::Redo
+                    } else {
+                        EditorCommand::Undo
+                    });
+                }
+            });
+        }
         for (key, assignment) in [("alt+-", true), ("shift+mod+m", false)] {
             let w = wb.clone();
             on_key_with(key, options, move |_| {

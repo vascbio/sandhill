@@ -310,6 +310,20 @@ struct Inner {
     /// what each holds (its text with unsaved edits, its kernel, its
     /// outputs) until its tab is picked again.
     parked: RefCell<HashMap<String, Parked>>,
+    /// A notebook's restored versions, for ⌘Z and ⇧⌘Z (today's
+    /// `NotebookHistoryEdits`): what each restore replaced.
+    restore_undo: RefCell<Vec<Shape>>,
+    restore_redo: RefCell<Vec<Shape>>,
+}
+
+/// A notebook as it was around a restore: its cells (with their text), its
+/// outputs and whether it was unsaved, and the cells' text that must be
+/// showing for it to be swapped back (nothing typed since).
+pub struct Shape {
+    notebook: Notebook,
+    cell_runs: HashMap<String, RunView>,
+    dirty: bool,
+    expected: Vec<String>,
 }
 
 /// A document open in a tab while another shows. Its kernel keeps
@@ -405,6 +419,8 @@ impl Workbench {
                 next_slot: std::cell::Cell::new(0),
                 generation: std::cell::Cell::new(0),
                 parked: RefCell::default(),
+                restore_undo: RefCell::default(),
+                restore_redo: RefCell::default(),
             }),
         }
     }
@@ -763,6 +779,8 @@ impl Workbench {
         self.inner.sources.borrow_mut().clear();
         self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
+        self.inner.restore_undo.borrow_mut().clear();
+        self.inner.restore_redo.borrow_mut().clear();
     }
 
     /// Opens a document from the tree, or shows its tab when it is open:
@@ -966,6 +984,90 @@ impl Workbench {
                 done(false);
             }
         });
+    }
+
+    /// The shown notebook as it is now, its cells holding their current
+    /// text.
+    fn shape_now(&self) -> Option<Shape> {
+        let mut notebook = self.notebook.get_untracked()?;
+        for cell in &mut notebook.cells {
+            if let Some(text) = self.cell_source(&cell.id) {
+                cell.source = text;
+            }
+        }
+        Some(Shape {
+            notebook,
+            cell_runs: self.cell_runs.get_untracked(),
+            dirty: self.dirty.get_untracked(),
+            expected: Vec::new(),
+        })
+    }
+
+    /// Before a notebook version is restored: the notebook as it is, for
+    /// ⌘Z. The restore then calls [`Self::restored`].
+    pub(crate) fn before_restore(&self) -> Option<Shape> {
+        self.shape_now()
+    }
+
+    /// After a restore that showed `sources`: `before` goes on the undo
+    /// stack, and redo is forgotten.
+    pub(crate) fn restored(&self, mut before: Shape, sources: Vec<String>) {
+        before.expected = sources;
+        self.inner.restore_undo.borrow_mut().push(before);
+        self.inner.restore_redo.borrow_mut().clear();
+    }
+
+    /// ⌘Z (⇧⌘Z with `redo`) in a notebook: the last restore taken back (or
+    /// done again) when nothing was typed since; false otherwise, so the
+    /// editor's own undo runs.
+    pub fn undo_restore(&self, redo: bool) -> bool {
+        let stack = if redo {
+            &self.inner.restore_redo
+        } else {
+            &self.inner.restore_undo
+        };
+        let Some(top) = stack.borrow_mut().pop() else {
+            return false;
+        };
+        if self.current_sources() != top.expected {
+            stack.borrow_mut().push(top);
+            return false;
+        }
+        let Some(mut back) = self.shape_now() else {
+            stack.borrow_mut().push(top);
+            return false;
+        };
+        back.expected = top
+            .notebook
+            .cells
+            .iter()
+            .map(|c| c.source.clone())
+            .collect();
+        if redo {
+            self.inner.restore_undo.borrow_mut().push(back);
+        } else {
+            self.inner.restore_redo.borrow_mut().push(back);
+        }
+        {
+            let mut sources = self.inner.sources.borrow_mut();
+            sources.clear();
+            for cell in &top.notebook.cells {
+                sources.insert(cell.id.clone(), cell.source.clone());
+            }
+        }
+        self.cell_runs.set(top.cell_runs);
+        self.dirty.set(top.dirty);
+        // The cells are made again from it.
+        let target = self.notebook;
+        let dirty = self.dirty;
+        let notebook = top.notebook;
+        target.set(None);
+        spawn(async move {
+            timer(std::time::Duration::ZERO).await;
+            target.set(Some(notebook));
+            dirty.set(top.dirty);
+        });
+        true
     }
 
     /// Where Insert into Document puts code (today's `insertion_editor`):

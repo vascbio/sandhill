@@ -17,6 +17,7 @@
 //! - `wrap N`: the Wrap button for editor N's file type;
 //!   `colouring KEY|auto`: the colouring menu's choice;
 //! - `h5ad-load`: an `.h5ad` summary's Load into Python…;
+//! - `restore-undo`, `restore-redo`: ⌘Z and ⇧⌘Z after a notebook restore;
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -191,6 +192,13 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
                     Ok(())
                 }
                 None => Err("this document doesn't wrap".into()),
+            }
+        }
+        "restore-undo" | "restore-redo" => {
+            if wb.undo_restore(cmd == "restore-redo") {
+                Ok(())
+            } else {
+                Err("nothing to take back (or typed since)".into())
             }
         }
         "h5ad-load" => {
