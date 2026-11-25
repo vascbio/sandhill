@@ -10,6 +10,7 @@
 //!   the report made into HTML with Quarto; `sc-integrate on|off`: Correct
 //!   for Sample Differences; `sc-name CLUSTER NAME`: a cluster's name typed;
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
+//! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem.
 
@@ -27,6 +28,17 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             .ok_or("no guided analysis is open")
     };
     match cmd {
+        "figure" => {
+            let n: usize = arg.parse().map_err(|_| format!("no figure {arg:?}"))?;
+            let id = open()?;
+            let file = wb
+                .guided_analysis()
+                .and_then(|a| a.steps.iter().find(|s| s.id == id).cloned())
+                .and_then(|s| s.figures.get(n.saturating_sub(1)).map(|f| f.file.clone()))
+                .ok_or(format!("no figure {n} in the open step"))?;
+            wb.open_guide_figure(id, &file);
+            return Ok(Some(format!("figure: {file}")));
+        }
         "tab" => wb.select_guide(),
         "toggle" => wb.toggle_guide_from_menu(),
         "layout" => wb.use_guided_layout(arg == "guided"),

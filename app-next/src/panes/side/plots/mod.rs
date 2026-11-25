@@ -378,6 +378,43 @@ impl Plots {
         self.zoomed.set(None);
     }
 
+    /// A saved figure (a guided step's PNG) in the zoom window, as today's
+    /// `open_saved_plot_png`: no session behind it, so it is saved as drawn.
+    pub fn open_saved_png(
+        &self,
+        wb: &Workbench,
+        file: &str,
+        base64: String,
+        mtime_ms: Option<i64>,
+    ) {
+        let Ok(plot) = serde_json::from_value::<Plot>(json!({
+            "run": file, "seq": 0, "ts_ms": mtime_ms.unwrap_or(0), "code": "",
+            "data": {}, "metadata": {},
+        })) else {
+            return;
+        };
+        let image = Value::String(base64);
+        let key = notebook::image_key(&image);
+        if !wb.pictures.with_untracked(|p| p.contains_key(&key)) {
+            let data = notebook::multiline(&image);
+            let picture = crate::workbench::Picture::Ready(
+                crate::workbench::data_url("image/png", &data),
+                crate::workbench::pixel_size("image/png", &data),
+            );
+            wb.pictures.update(|p| {
+                p.insert(key, picture);
+            });
+        }
+        let item = Item {
+            session: String::new(),
+            plot,
+            mime: "image/png".into(),
+            image,
+            index: 0,
+        };
+        self.open(wb, &item);
+    }
+
     fn open(&self, wb: &Workbench, item: &Item) {
         self.zoom_save.start(wb, item);
         self.zoomed.set(Some(item.key()));

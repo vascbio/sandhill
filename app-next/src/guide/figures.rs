@@ -202,8 +202,23 @@ impl Workbench {
         });
     }
 
-    /// Opens a saved figure at full size: as a preview in the editor.
-    pub fn open_guide_figure(&self, file: &str) {
+    /// Opens a saved figure at full size in the plot's zoom window, as
+    /// today's (`open_saved_plot_png`, Juanjose, 2026-11-23); a figure not read
+    /// yet opens as a preview in the editor.
+    pub fn open_guide_figure(&self, id: GuidedStepId, file: &str) {
+        let read = self
+            .guide
+            .figures
+            .steps
+            .with_untracked(|s| s.get(&id).and_then(|f| f.get(file)).cloned());
+        if let Some(Thumbnail::Ready(url, mtime)) = read {
+            let base64 = url
+                .strip_prefix("data:image/png;base64,")
+                .unwrap_or(&url)
+                .to_string();
+            self.side.plots.open_saved_png(self, file, base64, mtime);
+            return;
+        }
         if self
             .project_path()
             .is_some_and(|project| figure_path(&project, file).is_some())
@@ -236,7 +251,7 @@ pub fn thumbnail(wb: &Workbench, id: GuidedStepId, file: &str, title: &str) -> V
         .cursor_pointer()
         .tooltip(look::tip(title))
         .test_id(&format!("guide-figure-{file}"))
-        .on_press(move || open_wb.open_guide_figure(&open_file));
+        .on_press(move || open_wb.open_guide_figure(id, &open_file));
     match shown {
         Some(Thumbnail::Ready(url, _)) => {
             frame.child(image(url).w_full().h_full().object_fit(ResizeMode::Contain))
