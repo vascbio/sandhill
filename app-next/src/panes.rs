@@ -10,6 +10,7 @@ pub mod bottom;
 pub mod files;
 pub mod git;
 pub mod import;
+pub mod kernels;
 pub mod packages;
 pub mod side;
 pub mod viewer;
@@ -52,7 +53,7 @@ pub fn top_body(wb: &Workbench, tab: TopTab) -> AnyElement {
     let body = wb.clone();
     crate::window::restricted_or(wb, what, true, move || match tab {
         TopTab::Variables => side::variables::pane(&body).into_element(),
-        TopTab::Kernels => empty_note("Kernels come in phase 3.", true),
+        TopTab::Kernels => kernels::pane(&body).into_element(),
         TopTab::Help => side::help::pane(&body).into_element(),
         TopTab::Packages => packages::pane(&body),
     })
@@ -128,6 +129,7 @@ pub(crate) fn checks(
         .or_else(|| git::checks(wb, command, arg))
         .or_else(|| packages::checks(wb, command, arg))
         .or_else(|| import::checks(wb, command, arg))
+        .or_else(|| kernels::checks(wb, command, arg))
 }
 
 /// The AI pane.

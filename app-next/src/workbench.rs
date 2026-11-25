@@ -172,6 +172,15 @@ pub struct Workbench {
     pub packages: crate::panes::packages::Packages,
     /// The CSV question and the import card (`panes/import`).
     pub imports: crate::panes::import::Imports,
+    /// The project's running kernels (the Kernels tab) and the document's
+    /// kernel list (`panes/kernels`).
+    pub kernels_pane: crate::panes::kernels::Kernels,
+    /// The project's settings as last read or saved: the kernels it runs R
+    /// and Python in, and where documents run.
+    pub setup: Signal<Option<sandhill_proto::ProjectSetup>>,
+    /// The open document's kernel when a running one was taken back for it
+    /// (a live session wins over every other choice).
+    pub live_kernel: Signal<Option<String>>,
     pub link: Signal<Link>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
@@ -269,6 +278,9 @@ impl Workbench {
             git: crate::panes::git::Git::new(),
             packages: crate::panes::packages::Packages::new(),
             imports: crate::panes::import::Imports::new(),
+            kernels_pane: crate::panes::kernels::Kernels::new(),
+            setup: signal(None),
+            live_kernel: signal(None),
             link: signal(Link::Connecting),
             project: signal(None),
             kernels: signal(Vec::new()),
@@ -437,6 +449,7 @@ impl Workbench {
                 wb.bottom.reset(&wb);
                 wb.side.reset();
                 wb.files.reset();
+                wb.setup.set(None);
                 wb.viewer.reset();
                 wb.close_notebook();
                 wb.folders.set(HashMap::new());
@@ -444,6 +457,7 @@ impl Workbench {
                 wb.project.set(Some(info));
             });
             wb.read_folder(String::new());
+            wb.read_setup();
             wb.bottom.opened(&wb);
         });
     }
@@ -562,6 +576,7 @@ impl Workbench {
         self.notebook.set(None);
         self.doc_error.set(None);
         self.session.set(Session::None);
+        self.live_kernel.set(None);
         self.cell_runs.set(HashMap::new());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
@@ -881,12 +896,15 @@ impl Workbench {
         let running = daemon
             .call::<Vec<SessionInfo>>(Call::ListSessions)
             .await
-            .map(|all| {
-                all.iter()
-                    .any(|s| s.id == session && s.status == sandhill_proto::SessionStatus::Running)
-            })
-            .unwrap_or(false);
-        if !running || !matches!(self.session.get_untracked(), Session::None) {
+            .ok()
+            .and_then(|all| {
+                all.into_iter()
+                    .find(|s| s.id == session && s.status == sandhill_proto::SessionStatus::Running)
+            });
+        let Some(running) = running else {
+            return;
+        };
+        if !matches!(self.session.get_untracked(), Session::None) {
             return;
         }
         let subscribed = daemon
@@ -896,8 +914,162 @@ impl Workbench {
             })
             .await;
         if subscribed.is_ok() {
+            // The document's kernel is the one running for it, remembered.
+            self.live_kernel.set(Some(running.kernel.clone()));
+            if let Some(path) = self
+                .notebook
+                .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+            {
+                self.remember_kernel(&path, &running.kernel);
+            }
             self.session.set(Session::Ready(session.clone()));
             self.bottom.console.follow_document(self, session);
+        }
+    }
+
+    /// Reads the project's settings (`GetProjectSettings`): the kernels its
+    /// documents start in, and where they run.
+    pub fn read_setup(&self) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let setup = daemon
+            .call::<sandhill_proto::ProjectSetup>(Call::GetProjectSettings { path: path.clone() });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(setup) = setup.await
+                && wb.project_path().as_deref() == Some(path.as_str())
+            {
+                wb.setup.set(Some(setup));
+            }
+        });
+    }
+
+    /// The kernel the project runs `language` in: its settings', else the
+    /// environment its files point to (`ProjectSetup`'s `r` and `python`).
+    pub fn project_kernel(&self, language: Option<&str>) -> Option<String> {
+        self.setup.with(|s| {
+            let s = s.as_ref()?;
+            match language?.to_ascii_lowercase().as_str() {
+                "r" => s.r.clone(),
+                "python" => s.python.clone(),
+                _ => None,
+            }
+        })
+    }
+
+    /// The kernel a document used last time, from the project's state.
+    pub fn remembered_kernel(&self, path: &str) -> Option<String> {
+        self.project.with(|p| {
+            p.as_ref()?.state["documents"][path]["kernel"]
+                .as_str()
+                .map(str::to_string)
+        })
+    }
+
+    /// Remembers a document's kernel in the project's state
+    /// (`SaveProjectState`), as today's app does.
+    pub fn remember_kernel(&self, path: &str, kernel: &str) {
+        if self.remembered_kernel(path).as_deref() == Some(kernel) {
+            return;
+        }
+        let mut state = None;
+        self.project.update(|p| {
+            let Some(p) = p else { return };
+            if !p.state.is_object() {
+                p.state = serde_json::json!({});
+            }
+            if !p.state["documents"].is_object() {
+                p.state["documents"] = serde_json::json!({});
+            }
+            if !p.state["documents"][path].is_object() {
+                p.state["documents"][path] = serde_json::json!({});
+            }
+            p.state["documents"][path]["kernel"] = Value::String(kernel.to_string());
+            state = Some((p.path.clone(), p.state.clone()));
+        });
+        if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            daemon.fire(Call::SaveProjectState { path, state });
+        }
+    }
+
+    /// The open document's kernel (tracked), as today's app recovers it: a
+    /// running one taken back for it, else the one it used last time, else
+    /// the project's for its language, else the one it names or the first
+    /// for its language. A remembered kernel that has gone stays the choice
+    /// (starting it says so) rather than another taking its place.
+    pub fn document_kernel(&self) -> Option<String> {
+        let nb = self.notebook.get()?;
+        let live = self.live_kernel.get();
+        let remembered = self.remembered_kernel(&nb.path);
+        let project = self.project_kernel(nb.language.as_deref());
+        self.kernels.with(|k| {
+            notebook::recover_kernel(
+                &nb,
+                k,
+                live.as_deref(),
+                remembered.as_deref(),
+                project.as_deref(),
+            )
+        })
+    }
+
+    /// Why a kernel can't run the open document, if it can't.
+    pub fn kernel_unavailable(&self, name: &str) -> Option<String> {
+        let spec = self
+            .kernels
+            .with_untracked(|k| k.iter().find(|s| s.name == name).cloned());
+        let Some(spec) = spec else {
+            return Some(format!(
+                "Kernel “{name}” is unavailable on this machine. Select an installed kernel to run this document; its remembered choice has not been changed."
+            ));
+        };
+        let script_language = self.notebook.with_untracked(|n| {
+            n.as_ref()
+                .filter(|n| n.format == notebook::Format::Script)
+                .and_then(|n| n.language.clone())
+        });
+        if script_language.is_some_and(|l| !spec.language.eq_ignore_ascii_case(&l)) {
+            return Some(format!(
+                "Kernel “{name}” cannot run this script's language. Select a matching kernel."
+            ));
+        }
+        None
+    }
+
+    /// The kernel list's choice for the open document: remembered for it,
+    /// and its running kernel (if another) stopped, so the next run starts
+    /// the new one.
+    pub fn choose_kernel(&self, name: String) {
+        let Some(nb) = self.notebook.get_untracked() else {
+            return;
+        };
+        if !nb.can_run() {
+            return;
+        }
+        if let Some(reason) = self.kernel_unavailable(&name) {
+            self.notice.set(Some(reason));
+            return;
+        }
+        let before = untracked(|| self.document_kernel());
+        self.remember_kernel(&nb.path, &name);
+        if before.as_deref() == Some(name.as_str()) && self.live_kernel.get_untracked().is_none() {
+            return;
+        }
+        self.live_kernel.set(None);
+        let old = match self.session.get_untracked() {
+            Session::Ready(id) => Some(id),
+            _ => None,
+        };
+        batch(|| {
+            self.session.set(Session::None);
+            self.waiting.set(Vec::new());
+        });
+        if let (Some(old), Some(daemon)) = (old, self.daemon()) {
+            let stopped = daemon.call::<Value>(Call::Shutdown { session: old });
+            self.task(async move {
+                let _ = stopped.await;
+            });
         }
     }
 
@@ -1075,14 +1247,26 @@ impl Workbench {
         ) else {
             return;
         };
-        let Some(kernel) = self
-            .kernels
-            .with_untracked(|k| notebook::pick_kernel(&nb, k))
-        else {
+        let Some(kernel) = untracked(|| self.document_kernel()) else {
             self.session
                 .set(Session::Failed("No R or Python kernel is installed".into()));
             self.waiting.set(Vec::new());
             return;
+        };
+        if let Some(reason) = self.kernel_unavailable(&kernel) {
+            self.session.set(Session::Failed(reason));
+            self.waiting.set(Vec::new());
+            return;
+        }
+        // Where documents run: their own folder, or the project's when its
+        // settings say so.
+        let cwd = if self.setup.with_untracked(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.settings.documents == sandhill_proto::DocumentsRunIn::Project)
+        }) {
+            project.clone()
+        } else {
+            nb.folder().to_string()
         };
         self.session.set(Session::Starting);
         let wb = self.clone();
@@ -1090,7 +1274,7 @@ impl Workbench {
             let started = daemon
                 .call::<SessionInfo>(Call::StartSession {
                     kernel,
-                    cwd: Some(nb.folder().to_string()),
+                    cwd: Some(cwd),
                     project: Some(project),
                 })
                 .await;

@@ -130,7 +130,6 @@ fn action_bar(wb: &Workbench) -> View {
     let nb = wb.notebook;
     let media = wb.media;
     let session = wb.session;
-    let kernels = wb.kernels;
     let wb2 = wb.clone();
     #[derive(Clone, Copy, PartialEq)]
     enum Bar {
@@ -186,7 +185,7 @@ fn action_bar(wb: &Workbench) -> View {
                                             }
                                         }
                                     }))
-                                    .child(kernel_capsule(nb, session, kernels))
+                                    .child(kernel_capsule(&wb, nb, session))
                                     .child(view().flex_1())
                                     .child(crate::viewers::save_button(wb.dirty, move || {
                                         save.save()
@@ -224,57 +223,73 @@ fn bar_button(symbol: &str, label: &str) -> View {
         )
 }
 
-/// The kernel picker's capsule: language icon, name, state dot.
+/// The kernel picker's capsule: language icon, name, state dot; a press
+/// opens the document's kernel list under it (`panes::kernels`).
 fn kernel_capsule(
+    wb: &Workbench,
     nb: Signal<Option<notebook::Notebook>>,
     session: Signal<Session>,
-    kernels: Signal<Vec<sandhill_proto::KernelspecInfo>>,
 ) -> View {
     let p = palette();
-    let lang = nb
-        .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
-        .unwrap_or_default();
-    let lang_icon = match lang.as_str() {
-        "python" => "lang/python",
-        _ => "lang/r",
-    };
+    let kernels = wb.kernels;
+    let anchor = element_ref();
+    let (name_wb, press_wb) = (wb.clone(), wb.clone());
+    let kernel = computed(move || name_wb.document_kernel());
     view()
-        .flex_row()
-        .items_center()
-        .h(px(look::control_row()))
-        .pl(px(6.0))
-        .pr(px(8.0))
-        .gap(px(look::GAP_4))
-        .rounded_full()
-        .bg(p.cap_bg)
-        .child(picture(lang_icon, look::ICON))
-        .child(
-            text(move || {
-                let name = nb.with(|n| {
-                    n.as_ref()
-                        .and_then(|n| kernels.with(|k| notebook::pick_kernel(n, k)))
-                });
-                let display = kernels.with(|k| {
-                    k.iter()
-                        .find(|k| Some(&k.name) == name.as_ref())
-                        .map(|k| k.display_name.clone())
-                });
-                display.or(name).unwrap_or_else(|| "No kernel".into())
-            })
-            .text_size(px(look::tab_text())),
-        )
+        .relative()
         .child(
             view()
-                .size(px(7.0))
+                .element_ref(&anchor)
+                .flex_row()
+                .items_center()
+                .h(px(look::control_row()))
+                .pl(px(6.0))
+                .pr(px(8.0))
+                .gap(px(look::GAP_4))
                 .rounded_full()
-                .bg(move || match session.get() {
-                    Session::Ready(_) => p.ok,
-                    Session::Starting => p.busy,
-                    Session::Failed(_) => p.err,
-                    Session::None => p.faint,
-                }),
+                .bg(p.cap_bg)
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                .test_id("kernel-picker")
+                .on_press(move || crate::panes::kernels::toggle(&press_wb))
+                .child(dynamic(move || {
+                    let language = kernel.get().and_then(|k| {
+                        kernels
+                            .with(|ks| ks.iter().find(|s| s.name == k).map(|s| s.language.clone()))
+                    });
+                    let language = language
+                        .or_else(|| nb.with(|n| n.as_ref().and_then(|n| n.language.clone())));
+                    language
+                        .as_deref()
+                        .and_then(crate::panes::kernels::language_icon)
+                        .map(|l| picture(l, look::ICON))
+                }))
+                .child(
+                    text(move || {
+                        let name = kernel.get();
+                        let display = kernels.with(|k| {
+                            k.iter()
+                                .find(|k| Some(&k.name) == name.as_ref())
+                                .map(|k| k.display_name.clone())
+                        });
+                        display.or(name).unwrap_or_else(|| "Choose a kernel".into())
+                    })
+                    .text_size(px(look::tab_text())),
+                )
+                .child(
+                    view()
+                        .size(px(7.0))
+                        .rounded_full()
+                        .bg(move || match session.get() {
+                            Session::Ready(_) => p.ok,
+                            Session::Starting => p.busy,
+                            Session::Failed(_) => p.err,
+                            Session::None => p.faint,
+                        }),
+                )
+                .child(icon("chevron.down", look::ICON_SMALL, p.faint)),
         )
-        .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+        .child(crate::panes::kernels::picker(wb, anchor))
 }
 
 /// Shift+Return in a cell's editor runs that cell, as in Jupyter and today's

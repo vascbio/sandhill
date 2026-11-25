@@ -244,7 +244,9 @@ impl Card {
         let card = self.clone();
         spawn(async move {
             match save.await {
-                Ok(_) => {
+                Ok(setup) => {
+                    // Documents opened from now on start in its kernels.
+                    card.wb.setup.set(Some(setup));
                     card.close();
                     card.wb.notice.set(Some(
                         if running {

@@ -4,7 +4,8 @@
 //! Rename and Duplicate from the right-click menu, Compress to .zip, an
 //! HTML file shown in the Viewer, and a CSV asking how to open it, answered
 //! View as text. With a Python kernel installed, Variables' Import reads
-//! the CSV through the one import card into a Console session. Move to
+//! the CSV through the one import card into a Console session, and the
+//! Kernels tab shuts that session down after asking in its row. Move to
 //! Trash is left out: it would use this Mac's Trash.
 //!
 //! Skips (with a message) when sandhilld isn't built.
@@ -233,6 +234,17 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.wait_for_within("text:counts", Duration::from_secs(120))
             .unwrap();
         app.wait_for_within("text:DataFrame", long).unwrap();
+
+        // The Kernels tab: the running kernel, what uses it, and Shut down
+        // asked in its row.
+        app.press("id:tab-kernels").unwrap();
+        app.wait_for_within("id:kernel-row-python3", long).unwrap();
+        app.wait_for_within("text:· Console", long).unwrap();
+        app.press("id:kernel-stop-python3").unwrap();
+        app.wait_for_within("id:k-stop", long).unwrap();
+        app.press("id:k-stop").unwrap();
+        app.wait_for_within("text:No kernels running", long)
+            .unwrap();
     } else {
         eprintln!("skipping the import: no Python kernel (python3) is installed");
     }
