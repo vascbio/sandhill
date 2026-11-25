@@ -679,7 +679,7 @@ pub(crate) fn checks(
             "files-refresh" => refresh(wb),
             "files-copy-path" => {
                 let project = wb.project_path().ok_or("no project")?;
-                set_clipboard(join_path(&project, arg));
+                drop(set_clipboard(join_path(&project, arg)));
             }
             "files-rows" => {
                 let rows = crate::tree::visible_rows(wb)

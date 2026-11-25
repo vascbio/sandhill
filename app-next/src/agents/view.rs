@@ -635,7 +635,9 @@ fn message_menu(
         let fill = full;
         drop(popup_menu_at(
             vec![
-                MenuItem::new("Copy").on_select(move || set_clipboard(value.clone())),
+                MenuItem::new("Copy").on_select(move || {
+                    drop(set_clipboard(value.clone()));
+                }),
                 MenuItem::new("Send to Message Box")
                     .on_select(move || composer.update_draft(|draft| draft.text = fill.clone())),
             ],

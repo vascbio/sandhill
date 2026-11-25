@@ -430,7 +430,9 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
                 .test_id("history-copy")
                 .on_press(move || {
                     if let Some(Loaded::Ready(c)) = copy_h.comparison.get_untracked() {
-                        set_clipboard(c.copy_text(copy_h.picked.get_untracked().as_ref()));
+                        drop(set_clipboard(
+                            c.copy_text(copy_h.picked.get_untracked().as_ref()),
+                        ));
                     }
                 }),
         )

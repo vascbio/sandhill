@@ -247,7 +247,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                                         .ok()?;
                                                 page.values.get(row)?.get(pos).map(cell_text)
                                             }) {
-                                                set_clipboard(value);
+                                                drop(set_clipboard(value));
                                             }
                                         })],
                                         point(event.x, event.y),
@@ -465,7 +465,9 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
         })
     };
     let menu = vec![
-        MenuItem::new("Copy").on_select(move || set_clipboard(name.clone())),
+        MenuItem::new("Copy").on_select(move || {
+            drop(set_clipboard(name.clone()));
+        }),
         MenuItem::new("Select").on_select(move || {
             let Some(index) = select.shown_columns(false).iter().position(|i| *i == col) else {
                 return;
@@ -928,12 +930,14 @@ fn export_menu(wb: &Workbench, table: &Table) {
     let upload = (wb.clone(), table.clone());
     let table_code = table.clone();
     drop(popup_menu(vec![
-        MenuItem::new("Copy as Code").on_select(move || set_clipboard(code.clone())),
+        MenuItem::new("Copy as Code").on_select(move || {
+            drop(set_clipboard(code.clone()));
+        }),
         MenuItem::new("Copy Filters as Code")
             .disabled(state.filters.is_empty())
             .on_select(move || {
                 if let Some(code) = filter_code(&table_code) {
-                    set_clipboard(code);
+                    drop(set_clipboard(code));
                 }
             }),
         MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),

@@ -192,6 +192,7 @@ pub(crate) fn capture() -> nsh_core::KeyCapture {
                 ctrl: mask & 2 != 0,
                 alt: mask & 4 != 0,
                 cmd: false,
+                alt_graph: false,
             },
         })
     });

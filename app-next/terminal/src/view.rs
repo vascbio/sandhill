@@ -431,7 +431,7 @@ pub fn GhosttyTerminal(
                     }
                     "c" => {
                         if let Some(text) = down.selected_text() {
-                            set_clipboard(text);
+                            drop(set_clipboard(text));
                         }
                     }
                     "a" if matches!(down.renderer, Renderer::Native(..))

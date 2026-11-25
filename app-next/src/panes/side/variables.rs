@@ -327,9 +327,9 @@ fn row(
         );
     }
     if let Some(code) = variable.accessor.clone().filter(|s| !s.is_empty()) {
-        row = row.child(
-            icon_action("edit.copy", "Copy as code").on_press(move || set_clipboard(code.clone())),
-        );
+        row = row.child(icon_action("edit.copy", "Copy as code").on_press(move || {
+            drop(set_clipboard(code.clone()));
+        }));
     }
     row
 }

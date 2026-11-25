@@ -312,8 +312,12 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .expect("the gap after the left panes")
     };
     let before = gap_x(app.screen());
-    app.drag("label:Left panes' width", point(px(80.0), px(0.0)))
-        .unwrap();
+    app.drag(
+        "label:Left panes' width",
+        point(px(80.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
     app.wait_until("the left panes 80 wider", long, |s| {
         (gap_x(s) - before - 80.0).abs() < 2.0
     })

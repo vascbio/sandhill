@@ -1,12 +1,13 @@
-# Sandhill's copy of nsh-base 0.6.1
+# Sandhill's copy of nsh-base 0.7.0
 
-Source: the crates.io release `nsh-base` 0.6.1 (<https://github.com/longbridge/nsh>,
+Source: the crates.io release `nsh-base` 0.7.0 (<https://github.com/longbridge/nsh>,
 <https://nsh.dev>), Apache-2.0 (its `Cargo.toml`; the licence text is
 `LICENSE-APACHE`, beside this file), used through `[patch.crates-io]` in
-`app-next/Cargo.toml` (2026-11-24, phase 2 of
+`app-next/Cargo.toml` (first 0.6.1 on 2026-11-24, phase 2 of
 `docs/design/nsh-rewrite-plan.md`, which allows a patched copy of an nsh crate
-when Sandhill needs a change nsh does not have yet). Every file is the
-release's, unchanged, except the two below.
+when Sandhill needs a change nsh does not have yet; copied again from 0.7.0
+and the changes re-applied on 2026-11-24). Every file is the release's,
+unchanged, except the four below.
 
 ## Sandhill changes
 
@@ -20,10 +21,14 @@ release's, unchanged, except the two below.
   pause in typing or at once on Tab, filled by asking the language server).
   Without the context the list is exactly as before.
 - `src/editor/mod.rs`: exports `EditorCompletionLook`.
+- `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
+  handler an app gives a RichEditor through its parent context with
+  `provide_context`; returning true takes the key before the editor
+  inserts text or moves its caret. Sandhill's conversation composer uses it
+  to send on Enter, move through mentions and recall earlier prompts.
+- `src/rich_editor/view/controller.rs`: the editor reads that context and
+  asks it first about each key.
 
-The change is to be offered to nsh. Return to the crates.io release, and
-remove the patch, once nsh offers the same.
-
-- RichEditor accepts a Rust shortcut handler through its parent context.
-  Sandhill's conversation composer uses it to send on Enter, navigate
-  mentions and recall prompts before the editor changes the document.
+nsh 0.7.0 has neither change (checked 2026-11-24). Both are to be offered to
+nsh. Return to the crates.io release, and remove the patch, once nsh offers
+the same.

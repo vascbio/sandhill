@@ -168,7 +168,9 @@ pub(crate) fn selection_menu(
     let wb = wb.clone();
     drop(popup_menu_at(
         vec![
-            MenuItem::new("Copy").on_select(move || set_clipboard(text.clone())),
+            MenuItem::new("Copy").on_select(move || {
+                drop(set_clipboard(text.clone()));
+            }),
             MenuItem::new("Ask AI About Selection").on_select(move || {
                 if wb.trusted() {
                     wb.layout.show_agents.set(true);
@@ -441,8 +443,9 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
         .items_center()
         .gap(px(crate::look::GAP_4))
         .child(
-            widgets::button("Copy", None, Kind::Plain, Size::Row)
-                .on_press(move || set_clipboard(tsv.clone())),
+            widgets::button("Copy", None, Kind::Plain, Size::Row).on_press(move || {
+                drop(set_clipboard(tsv.clone()));
+            }),
         )
         .child(
             widgets::button("Save as CSV…", None, Kind::Plain, Size::Row).on_press(move || {

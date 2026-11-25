@@ -65,13 +65,14 @@ libc = "0.2"
 
 # nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`,
 # `shader` or `updater`, and no `highlight`: Sandhill colours code with
-# tree-sitter, so syntect and its bundled syntaxes stay out). Moved to nsh's
-# newest release at the start of each phase (docs/design/nsh-rewrite-plan.md).
+# tree-sitter, so syntect and its bundled syntaxes stay out). Kept on nsh's
+# newest release; moved when one is out, never nightly (Juanjose, 2026-11-24;
+# docs/design/nsh-rewrite-plan.md).
 [target.'cfg(target_os = "macos")'.dependencies]
 sandhill-next-terminal = { path = "terminal" }
-nsh-core = { version = "=0.6.1", default-features = false, features = ["svg"] }
-nsh-base = { version = "=0.6.1", default-features = false, features = ["editor", "rich-editor", "term"] }
-nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
+nsh-core = { version = "=0.7.0", default-features = false, features = ["svg"] }
+nsh-base = { version = "=0.7.0", default-features = false, features = ["editor", "rich-editor", "term"] }
+nsh-platform-macos = { version = "=0.7.0", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
 # The check aid's pictures of the app's own windows (src/checks.rs), the
 # glass (src/glass.rs) and the other app's warning (src/other_app.rs); the
 # versions nsh already uses.
@@ -87,8 +88,8 @@ objc2 = "0.6"
 # nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
 # asks for the `shader` feature, so test builds have it; the app does not.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-nsh-testing = { version = "=0.6.1", default-features = false }
-nsh-engine = { version = "=0.6.1", default-features = false }
+nsh-testing = { version = "=0.7.0", default-features = false }
+nsh-engine = { version = "=0.7.0", default-features = false }
 tempfile = "3"
 
 # `cargo run` builds the dependencies (nsh, its views, tree-sitter...) optimised,
@@ -99,9 +100,9 @@ opt-level = 3
 
 # Sandhill's copies of nsh crates, each with its changes listed in its
 # SANDHILL.md; drop each when nsh offers the same:
-# - nsh-base 0.6.1: a hook for the completion list's kind badges and
+# - nsh-base 0.7.0: a hook for the completion list's kind badges and
 #   documentation panel;
-# - nsh-platform-macos 0.6.1: a display-link frame that arrives while a batch
+# - nsh-platform-macos 0.7.0: a display-link frame that arrives while a batch
 #   is being applied waits (the start-up crash, "RefCell already borrowed").
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
