@@ -20,6 +20,11 @@
 //! - `tab NAME`: a pane's tab (variables, kernels, help, packages, files,
 //!   git, plots, viewer, console, terminal, jobs);
 //! - `menu`: the title bar's menu, opened or closed;
+//! - `device-menu`: the device capsule's menu, opened or closed;
+//!   `device-menu cpu|mem|gpu|disk`: a resource's details under the
+//!   capsule; `device-menu log`: the sandhilld log; `device-menu
+//!   disconnect|reconnect`: the menu's Disconnect and Reconnect
+//!   (`crate::device_menu`);
 //! - `rendered`: a Markdown document's Rendered view, on or off;
 //! - `zoom fit|X`: a preview fitted, or at scale X (1 = actual size);
 //!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
@@ -244,6 +249,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "close"
             | "latency"
             | "samples"
+            | "device-menu"
     );
     // Window N among the projects still open: a closed project's
     // workbench is gone, and a command sent to it would never finish.
@@ -278,6 +284,12 @@ async fn run(dir: &std::path::Path, line: &str) {
         "restricted" => wb().asking_trust.set(false),
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
+        "device-menu" => {
+            if let Err(err) = crate::device_menu::check(&wb(), &arg) {
+                log(dir, &format!("{line}: {err}"));
+                return;
+            }
+        }
         "settings" if arg == "close" => crate::welcome::project_settings::close(&wb()),
         "settings" => crate::welcome::project_settings::show(&wb()),
         "quick" => match crate::quick::checks::run(&wb(), &arg) {
