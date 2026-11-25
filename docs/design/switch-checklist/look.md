@@ -5,6 +5,9 @@ Every look named in `docs/decisions/look.md`, ticked in Sandhill Next
 `main` with nsh 0.7.0. Marks and the ways of checking (live, code, test)
 are as in [window.md](window.md).
 
+
+**Count** (after this run's fixes): 25 ✅, 5 ⚠️, 1 ❌, 1 ⏸ (and 2 more ⏸ checks at the end).
+
 The Mac's screen was locked for most of the run: pictures were drawn by the
 views themselves, without the desktop's blur behind them, so the glass
 itself was checked in code and by the window's views (`views`), not by eye.
@@ -69,11 +72,12 @@ itself was checked in code and by the window's views (`views`), not by eye.
 - ⚠️ **The active project's capsule isn't raised; its name in the text
   colour, others muted, semibold.** code, live ✅; other projects' capsules
   have no waiting dot, and no right-click to close (today's has both).
-- ⚠️ **Close buttons: a 16px circle with a muted cross; on the picked tab
+- ✅ **Close buttons: a 16px circle with a muted cross; on the picked tab
   after its label, on others in the icon's place under the pointer; unsaved
-  tabs keep their dot.** code: ✅ in shape and place; under the pointer the
-  cross stays muted (today's turns it to the text colour), and the unsaved
-  dot sits inside the close circle on the picked tab.
+  tabs keep their dot.** code: ✅ in shape and place. Under the pointer the
+  cross stayed muted; it now turns to the text colour, as today's (fixed in
+  `370fda1`; not seen with a real pointer). On the picked tab the unsaved
+  dot sits in the close circle, after the label.
 - ✅ **Consistency: one bar backdrop, `TAB_PAD`, bar icons edge to edge,
   round kernel pickers, 13px labels, row questions in the row** (2026-11-15).
   code, live.
@@ -100,10 +104,11 @@ itself was checked in code and by the window's views (`views`), not by eye.
 - ✅ **Sandhill-drawn formats, one icon per family, `.zarr` as its format,
   PLINK `.bed` told apart.** code (`tree.rs:655`).
 - ✅ **A project's default icon is the project folder's.** code, live.
-- ⚠️ **Device logos: Tux for Linux, a drawn Mac for macOS, never Apple's**
-  (2026-11-23). code: Apple's logo is never used ✅; Tux never shows (servers
-  get a server icon), and the title bar's Mac and Welcome's laptop differ
-  (`shell.rs:447`, `welcome/mod.rs:667`).
+- ✅ **Device logos: Tux for Linux, a drawn Mac for macOS, never Apple's**
+  (2026-11-23). code: Apple's logo is never used. The title bar's capsule
+  showed a server for every other device; it now shows Tux or a drawn Mac
+  from the system the daemon reports (fixed in `68c7939`). Welcome's
+  laptop and server icons are as today's Welcome.
 - ✅ **The crane: navy, teal feather, red crown on `#F5F5F7`** (2026-11-14).
   code (the same `app/assets/brand/icon.png`), live.
 - ⏸ **The Dock icon follows the theme on macOS 26 and later** (2026-11-14).
@@ -117,9 +122,9 @@ itself was checked in code and by the window's views (`views`), not by eye.
   (2026-11-18). live (picture `wel-general`) and code: the rows are there,
   but no choice takes effect: `look::shift()` is always 0, the code size is
   fixed at 15 and the font is fixed (`look.rs:13,32,97`;
-  `welcome/general.rs:5-8` says so). The interface size goes up to 20
-  (`settings.rs:418`), not 18. Making sizes follow everywhere is more than a
-  few hours.
+  `welcome/general.rs:5-8` says so). The interface size went up to 20; it is
+  12 to 18 now, a saved 19 or 20 clamped (fixed in `b5e5155`). Making the
+  sizes and font follow everywhere is more than a few hours.
 - ✅ **Maple Mono NF isn't bundled.** code.
 - ✅ **Agent marks without a background** (2026-11-12). code
   (`icons.rs:47-57`), live (Codex's mark in the AI pane).

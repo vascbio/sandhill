@@ -6,6 +6,9 @@ Sandhill Next (`app-next/`) before the switch, and the plan's other
 2026-11-25 by Agent K1 against `main` with nsh 0.7.0. Marks and the ways of
 checking (live, code, test, daemon) are as in [window.md](window.md).
 
+
+**Count** (after this run's fixes): 12 ✅, 4 ⚠️, 1 ❌, 4 ⏸ (and 2 more ⏸ checks with real keys at the end).
+
 ## The daemon
 
 - ✅ **The app reaches the daemon only through `sandhilld attach --start`;
@@ -29,11 +32,12 @@ checking (live, code, test, daemon) are as in [window.md](window.md).
   ✅ (`quit.rs:204-303`); Sandhill Next doesn't first check devices it
   holds but has lost ("Checking connected devices…" in today's). Stop All
   was not pressed (it would act on the connected daemon).
-- ⚠️ **The quit card: 380 wide, the crane and "Quit Sandhill?" on one row,
+- ✅ **The quit card: 380 wide, the crane and "Quit Sandhill?" on one row,
   one sentence naming the devices, Keep Running and Quit (default), Stop All
   and Quit, Cancel; a failure shows a red line, Show details and Force Stop
   and Quit** (2026-11-13). live (picture `quitv`) and code (`quit.rs:316-439`)
-  ✅. Space doesn't answer Keep as in today's app (`app/src/shell/app_window.rs:1515`).
+  ✅. Space didn't answer Keep as in today's app; it does now (fixed in
+  `94e6191`).
 - ✅ **Disconnect and Reconnect keep processes; closing a project alone
   returns to Welcome.** live (closing the last project brought Welcome
   back), code (`welcome/devices.rs:110,344`).
@@ -93,13 +97,13 @@ checking (live, code, test, daemon) are as in [window.md](window.md).
   `trust`: Restricted chip, panes saying "Restricted Mode: trust this folder
   to…"), test (`headless.rs`). Sandhill Next asks again on each open of a
   folder left restricted; today's app doesn't ask again after a reconnect.
-- ⚠️ **The trust card: the project's icon and "Trust x?", the device and the
+- ✅ **The trust card: the project's icon and "Trust x?", the device and the
   folder it is in, one sentence, Trust Folder (default, Enter) and Open in
   Restricted Mode (Escape, or a click outside)** (2026-11-16). live (picture
-  `trust`) ✅ in layout. code: it always says "This Mac" rather than the
-  device's name, and always shows the plain project icon rather than the
-  project's chosen one (`window.rs:953-1060`). Enter, Escape and the click
-  outside: ⏸ below.
+  `trust`) ✅ in layout. It always said "This Mac" and showed the plain
+  project icon; it now names the device and shows the project's chosen
+  icon (fixed in `daaa98c`; live, picture `trust2`, "Desk" after a rename).
+  Enter, Escape and the click outside: ⏸ below.
 - ✅ **An Explore a Table session starts in Sandhill's own storage; "Keep the
   plots and steps from <table>?" with Keep, Don't Keep, Cancel; a kept
   folder is trusted alone** (2026-11-19). code (`quick/view/mod.rs:386-470`,

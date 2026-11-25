@@ -4,6 +4,9 @@ Every screen and action named in `docs/decisions/window.md`, ticked in
 Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
 "Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0.
 
+
+**Count** (after this run's fixes): 78 ✅, 8 ⚠️, 5 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
+
 Marks: ✅ works as the decision says. ⚠️ works but differs (how is said).
 ❌ missing or broken. ⏸ only Juanjose can check (steps given). ➖ not for the
 Mac app (Linux, left out on purpose by the plan).
@@ -47,17 +50,18 @@ How each was checked:
   rings, no kernels, no Reconnect/Disconnect/log. Today's app has them
   (`app/src/connection.rs:291-660`). Needs a port (most of a day).
 - ✅ **The AI pane and the right side pane show by default.** live.
-- ⚠️ **Each pane's tab bar ends with a maximize button; the pane fills the
+- ✅ **Each pane's tab bar ends with a maximize button; the pane fills the
   space below the title bar until clicked again or Escape** (2026-11-13).
-  live (picture `pane-max`): the button works both ways. Escape does not
-  leave it: nothing in Sandhill Next clears the maximized pane on Escape
-  (today's app: `app/src/view.rs:165-181`).
-- ⚠️ **The middle-column toggle hides the editor, Console, Terminal and
+  live (picture `pane-max`): the button works both ways. Escape: fixed in
+  `577be50` (it did nothing), test (`headless.rs` presses Escape on a
+  maximized editor).
+- ✅ **The middle-column toggle hides the editor, Console, Terminal and
   Jobs; the AI pane takes its width, else the left column; one column always
   stays; opening or running a document shows the middle again** (2026-11-13).
-  live (pictures `col-*`, `reveal`): hiding, the widths and the last column
-  are right; opening a file left the middle hidden (today's app reveals it,
-  `app/src/view/layout.rs:65`).
+  live (pictures `col-*`): hiding, the widths and the last column are
+  right. Opening a file left the middle hidden (picture `reveal`); fixed in
+  `577be50` as today's `reveal_middle`, test (`headless.rs` opens a file
+  with the middle hidden).
 - ✅ **Pane size buttons: collapse to the title row, fill the column, restore
   the split; corners out/in maximize and restore; the two never match**
   (2026-11-13, 2026-11-14). live (picture `pane-collapse`), code (same icons,
@@ -95,19 +99,22 @@ How each was checked:
   capsule).
 - ⚠️ **The device capsule: the system's logo (Tux for Linux, a drawn Mac),
   name, connection dot, and a dot when a project on another device needs
-  attention** (2026-11-23). live: name and dot ✅. The logo is fixed: a Mac
-  for this Mac and a server for every other device, never Tux, as Sandhill
-  Next doesn't read the system each daemon reports (`shell.rs:446-450`);
-  Welcome draws this Mac as a laptop (`welcome/mod.rs:665`). There is no
-  attention dot. Today's app has both (`app/src/connection.rs:30-37,156`).
+  attention** (2026-11-23). live: name and dot ✅ (picture `trust2`). The
+  logo was fixed to a Mac or a server; it now follows the system the daemon
+  reports, a drawn Mac or Tux (fixed in `68c7939`, as today's
+  `DeviceSystem::icon`, unit test). Welcome draws devices as a laptop or a
+  server, as today's Welcome does. Still missing: the attention dot
+  (today's: `app/src/connection.rs:156`).
 - ⚠️ **The device menu lists the devices with open projects (how many, a dot
   for attention); choosing one brings back its project used last; then Open
   on Another Device… (Welcome's Devices); then the connection** (2026-11-23).
-  code: the devices with counts and choosing one ✅; no attention dot; Open on
-  Another Device… opens Welcome's Recent, not the Devices; the connection is
-  one line with no actions (see the device menu above).
-- ❌ **Each daemon reports its system** (2026-11-23). code: the daemon does;
-  Sandhill Next never reads it (today's app: `app/src/shell/app_window.rs:864-877`).
+  code: the devices with counts and choosing one ✅. Open on Another Device…
+  opened Welcome's Recent; it now opens the device's page under Devices, as
+  today's (fixed in `68c7939`). Still missing: the attention dot, and the
+  connection is one line with no actions (see the device menu above).
+- ✅ **Each daemon reports its system** (2026-11-23). code: the daemon does;
+  Sandhill Next didn't read it, and now keeps it from the daemon's Ping
+  for the capsule's logo (fixed in `68c7939`).
 
 ## Windows and Welcome
 
@@ -170,12 +177,13 @@ How each was checked:
   Delete; to that device's Trash; an open project closed first; not offered
   while kernels run, nor for the home folder** (2026-11-21). code
   (`projects.rs:183-317,833-834`).
-- ❌ **Closing a project with unsaved files or running kernels asks once:
+- ✅ **Closing a project with unsaved files or running kernels asks once:
   Save and Close (kernels keep running), Save, Stop Kernels and Close, or
   Cancel.** live: with an R kernel running, closing the project (its
-  capsule's ×) closed it at once without asking. code: `Shell::close`
-  (`shell.rs:175-212`) asks only the per-file save question. Today's app:
-  `app/src/shell/app_window.rs:1196-1240`.
+  capsule's ×) closed it at once without asking. Fixed in `02c6044` as
+  today's `close_tab` ("Close x?", the same answers; Close and Stop Kernels
+  and Close when nothing is unsaved); test (`headless.rs`: Cancel keeps the
+  project, Close closes it); live (the question shows).
 - ✅ **Removing an open project from the list asks to close it first.** code
   (`projects.rs:117-142`, "Close and Remove").
 - ✅ **On this Mac folders are chosen in the system's window; folders dragged
@@ -210,10 +218,11 @@ How each was checked:
 - ✅ **Project settings card: Kernels, Running and AI groups, the round
   kernel picker, capsule tabs, a Save button** (2026-11-15). live (shown on
   the first trust, picture `main1`).
-- ⚠️ **File history: days, versions, largest file, space per computer; sent
+- ✅ **File history: days, versions, largest file, space per computer; sent
   on connect and on change** (2026-11-18). live (picture `wel-general`): the
-  four rows ✅. code: sent only on change, never on connect (today's app:
-  `app/src/daemon.rs:177-182`).
+  four rows ✅. code: they were sent only on change; now also on every
+  connect, as `app/src/daemon.rs:177-182` (fixed in `292e0e4`; not observed
+  in the daemon).
 
 ## Explore a Table and guided analyses
 
@@ -262,10 +271,10 @@ How each was checked:
   daemon.
 - ✅ **Controls keep their natural width; a narrow editor folds the steps
   into chips.** code (fold at 760 in both apps).
-- ⚠️ **The View menu switches Guided Layout and Full Layout, opening or
+- ✅ **The View menu switches Guided Layout and Full Layout, opening or
   collapsing panes, never widths; the Guide tab stays in both.** code: the
-  switch is in the project's ☰ menu ✅ but missing from the Mac's View menu
-  (`menus.rs:131-143`; today's: `app/src/shell/main_menu.rs:67-68`).
+  switch was only in the project's ☰ menu; the Mac's View menu has Guided
+  Layout and Full Layout now, as today's (fixed in `c16b3f1`).
 - ✅ **Close Guide / Show Guide; only that choice is remembered; older
   "closed" settings ignored** (2026-11-23). test, unit test.
 - ✅ **Layout, open panes and column widths are this Mac's, per project;
@@ -370,8 +379,6 @@ How each was checked:
 The screen was locked during this run, so these need a person (Sandhill
 Next.app on the U28H75x, any project):
 
-- ⏸ **Escape leaves a maximized pane**: press a pane's maximize button, then
-  Escape. (Expected to fail: see above.)
 - ⏸ **The × on a Recent row under the pointer**: Welcome → Recent, move the
   pointer over a row: a × shows at its right; click it: the row goes, the
   folder stays.
