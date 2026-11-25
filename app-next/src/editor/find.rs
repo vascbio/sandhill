@@ -238,6 +238,10 @@ impl Find {
     pub fn clear(&self) {
         self.targets.borrow_mut().clear();
         self.focused.set(None);
+        // The editors went without telling they lost the keyboard: the
+        // editor keys unbind.
+        self.has_focus.set(false);
+        self.tick();
         self.hide();
         self.found.set(Vec::new());
         self.current.set(0);
