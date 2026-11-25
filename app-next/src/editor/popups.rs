@@ -251,3 +251,107 @@ pub fn completion_look(wb: &Workbench) -> EditorCompletionLook {
         })),
     }
 }
+
+/// The explanation box over the name under the pointer (hover): in the
+/// interface font at 13 px, as wide as its text up to 500 and as tall up to
+/// 320; its edges drag to resize it for the window. Above the name when it
+/// fits, else below; leaving it closes it.
+pub fn hover_box(wb: &Workbench) -> AnyElement {
+    let hover = wb.language.hover.clone();
+    let shown = hover.shown;
+    let size: Signal<Option<(f32, f32)>> = signal(None);
+    let from: Signal<(f32, f32)> = signal((500.0, 320.0));
+    when(
+        move || shown.with(Option::is_some),
+        move || {
+            let p = palette();
+            let (enter, leave, outside) = (hover.clone(), hover.clone(), hover.clone());
+            let bounds = move || shown.with(|s| s.as_ref().map(|(_, b)| *b).unwrap_or_default());
+            let body = view()
+                .relative()
+                .max_w(move || px(size.get().map_or(500.0, |s| s.0)))
+                .max_h(move || px(size.get().map_or(320.0, |s| s.1)))
+                .w(move || match size.get() {
+                    Some((w, _)) => Length::from(px(w)),
+                    None => Length::Auto,
+                })
+                .h(move || match size.get() {
+                    Some((_, h)) => Length::from(px(h)),
+                    None => Length::Auto,
+                })
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.glass_edge)
+                .rounded(px(look::CONTROL_RADIUS))
+                .overflow_hidden()
+                .shadow_md()
+                .font_family(look::UI_FONT)
+                .text_size(px(DOC_TEXT))
+                .text_color(p.text)
+                .test_id("hover-box")
+                .on_mouse_enter(move |_: &MouseEvent| enter.inside.set(true))
+                .on_mouse_leave(move |_: &MouseEvent| leave.close())
+                .child(
+                    scroll()
+                        .max_h(px(320.0))
+                        .child(view().p(px(4.0)).child(dynamic(move || {
+                            nsh_base::text_view()
+                                .markdown(shown.get().map(|(t, _)| SharedString::from(t)))
+                                .selectable(true)
+                        }))),
+                )
+                .child(
+                    nsh_base::resize_handle()
+                        .axis(nsh_core::geometry::Axis::Horizontal)
+                        .edge(Some(nsh_base::HandleEdge::Trailing))
+                        .accessibility_label(Some(SharedString::from("Explanation's width")))
+                        .on_drag_start(move || {
+                            from.set(size.get_untracked().unwrap_or((500.0, 320.0)))
+                        })
+                        .on_drag_move(move |by: &Points| {
+                            let (w, h) = from.get_untracked();
+                            size.set(Some(((w + by.0).max(200.0), h)));
+                        }),
+                )
+                .child(
+                    nsh_base::resize_handle()
+                        .axis(nsh_core::geometry::Axis::Vertical)
+                        .edge(Some(nsh_base::HandleEdge::Trailing))
+                        .accessibility_label(Some(SharedString::from("Explanation's height")))
+                        .on_drag_start(move || {
+                            from.set(size.get_untracked().unwrap_or((500.0, 320.0)))
+                        })
+                        .on_drag_move(move |by: &Points| {
+                            let (w, h) = from.get_untracked();
+                            size.set(Some((w, (h + by.0).max(60.0))));
+                        }),
+                )
+                .child(
+                    text("◢")
+                        .absolute()
+                        .right(px(2.0))
+                        .bottom(px(1.0))
+                        .text_size(px(9.0))
+                        .text_color(p.muted),
+                );
+            overlay()
+                .anchor_bounds(bounds)
+                // Above the name when the box fits under the title bar,
+                // else below it.
+                .placement(move || {
+                    let room = bounds().origin.y.0 - look::TITLE_BAR - 8.0;
+                    let tall = size.get().map_or(320.0, |s| s.1);
+                    if room >= tall {
+                        nsh_core::overlay::Placement::Top
+                    } else {
+                        nsh_core::overlay::Placement::Bottom
+                    }
+                })
+                .align(nsh_core::overlay::Align::Start)
+                .offset(px(2.0))
+                .on_press_outside(move |_: &Point<Points>| outside.close())
+                .child(body)
+        },
+    )
+    .into_element()
+}

@@ -8,7 +8,9 @@
 //!   a script's is 0, a notebook's are its cells' places), focused;
 //! - `insert N TEXT`: TEXT typed at that editor's caret (`\n` a new line);
 //! - `complete N`: the completion list in editor N, as a pause asks for it;
-//!   `tab-key N`: Tab there (the list and its documentation at once).
+//!   `tab-key N`: Tab there (the list and its documentation at once);
+//! - `hover N LINE COLUMN`: the pointer resting on the name there (the
+//!   explanation box after its pause).
 
 use crate::workbench::Workbench;
 
@@ -86,6 +88,53 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             }
             None => Err(format!("no editor {arg}")),
         },
+        "hover" => {
+            let n: Vec<u32> = arg
+                .split_whitespace()
+                .filter_map(|v| v.parse().ok())
+                .collect();
+            let order = *n.first().unwrap_or(&0) as usize;
+            let Some((api, _)) = find.editor(order) else {
+                return Some(Err(format!("no editor {order}")));
+            };
+            let (line, column) = (
+                n.get(1).copied().unwrap_or(0),
+                n.get(2).copied().unwrap_or(0),
+            );
+            let text = api.value();
+            let row = text.split('\n').nth(line as usize).unwrap_or("");
+            let units: Vec<char> = row.chars().collect();
+            let name = |c: &char| c.is_alphanumeric() || *c == '_' || *c == '.';
+            let (mut a, mut b) = (column as usize, column as usize);
+            while a > 0 && units.get(a - 1).is_some_and(name) {
+                a -= 1;
+            }
+            while units.get(b).is_some_and(name) {
+                b += 1;
+            }
+            let range = nsh_base::EditorRange::new(
+                nsh_base::EditorPosition::new(line, a as u32),
+                nsh_base::EditorPosition::new(line, b as u32),
+            );
+            let Some(bounds) = api.range_bounds(range).first().map(|b| b.page_bounds) else {
+                return Some(Err("the name has no box".into()));
+            };
+            let mut event = nsh_base::EditorHoverEvent::default();
+            event.position = nsh_base::EditorPosition::new(line, column);
+            event.range = range;
+            event.page_bounds = bounds;
+            event.page_position = bounds.center();
+            let source = match wb.script.get_untracked() {
+                Some(_) => super::language::script_source(wb),
+                None => wb
+                    .notebook
+                    .get_untracked()
+                    .and_then(|nb| nb.cells.get(order).map(|c| c.id.clone()))
+                    .and_then(|id| super::language::cell_source(wb, &id)),
+            };
+            super::language::hover::hovered(wb, source, &event);
+            Ok(())
+        }
         _ => return None,
     })
 }

@@ -4,6 +4,7 @@
 
 pub mod completion;
 pub mod doc;
+pub mod hover;
 pub mod items;
 pub mod transport;
 

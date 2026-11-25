@@ -68,7 +68,7 @@ impl Source {
             .map_or("", |(_, t)| t.as_str())
     }
 
-    fn document(&self) -> Document {
+    pub(crate) fn document(&self) -> Document {
         Document::new(
             &self.path,
             &self.language,
@@ -98,6 +98,7 @@ pub struct Shown {
 pub struct Language {
     inner: Rc<RefCell<Inner>>,
     pub docs: super::super::popups::Docs,
+    pub hover: super::hover::HoverBox,
 }
 
 #[derive(Default)]
@@ -113,7 +114,7 @@ struct Inner {
 
 impl Language {
     /// The language servers' link, made once the daemon is reached.
-    fn transport(&self, daemon: &crate::daemon::Daemon) -> Option<Arc<Transport>> {
+    pub(crate) fn transport(&self, daemon: &crate::daemon::Daemon) -> Option<Arc<Transport>> {
         if let Some(t) = &self.inner.borrow().transport {
             return Some(t.clone());
         }
@@ -471,7 +472,13 @@ pub fn complete(
     let lang = wb.language.clone();
     let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
     let accept_lang = lang.clone();
+    let (hover_wb, hover_source) = (wb.clone(), source.clone());
+    let end_lang = lang.clone();
     editor
+        .on_hover(move |event: &nsh_base::EditorHoverEvent| {
+            super::hover::hovered(&hover_wb, hover_source(), event)
+        })
+        .on_hover_end(move || end_lang.hover.ended())
         .completion(true)
         .completion_trigger_characters(
             TRIGGERS
