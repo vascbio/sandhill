@@ -1683,8 +1683,11 @@ sandhill_quick <- local({
   }
 
   # Shows a plot in the Plots pane at its own size, not the kernel's.
+  # Elsewhere (a report rendered by knitr) it draws as any plot does.
   draw_wide <- function(p, width, height) {
-    if (!requireNamespace("IRdisplay", quietly = TRUE)) return(print(p))
+    if (!isTRUE(getOption("jupyter.in_kernel")) || !requireNamespace("IRdisplay", quietly = TRUE)) {
+      return(print(p))
+    }
     file <- tempfile(fileext = ".png")
     on.exit(unlink(file))
     grDevices::png(file, width = width * 120, height = height * 120, res = 120,
