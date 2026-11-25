@@ -21,6 +21,7 @@ use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
+mod support;
 
 fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
@@ -74,12 +75,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    for _ in 0..100 {
-        if socket.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
     // The app's settings go to a home of the test's own; the daemon, already
     // started, keeps the real one, so it finds the installed kernels.

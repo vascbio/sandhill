@@ -19,6 +19,7 @@ use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
+mod support;
 
 /// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
 fn sandhilld() -> Option<PathBuf> {
@@ -117,12 +118,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    for _ in 0..100 {
-        if socket.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
     // The app's settings (questions asked, choices) go to a home of the
     // test's own, never this Mac's user's; the daemon, already started,

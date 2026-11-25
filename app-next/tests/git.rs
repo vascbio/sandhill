@@ -20,6 +20,7 @@ use nsh_testing::Headless;
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
+mod support;
 
 fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
@@ -82,12 +83,7 @@ fn start_a_repository_stage_commit_and_see_the_history() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    for _ in 0..100 {
-        if socket.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: as above.
     unsafe {
         std::env::set_var("SANDHILL_DAEMON", &exe);

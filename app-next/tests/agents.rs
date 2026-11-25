@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
+mod support;
 
 fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
@@ -129,13 +130,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .stderr(log)
         .spawn()
         .unwrap();
-    for _ in 0..100 {
-        if socket.exists() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(socket.exists(), "test daemon failed to start");
+    support::wait_for_daemon(&socket, &mut serve);
     // This is the only test in its process.
     unsafe {
         std::env::set_var("HOME", &home);
