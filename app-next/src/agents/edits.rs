@@ -2,7 +2,7 @@
 
 use nsh_base::text_view::{Inline, Table};
 use nsh_core::{
-    element::desktop::{MenuItem, popup_menu},
+    element::desktop::{MenuItem, popup_menu, popup_menu_at},
     prelude::*,
 };
 use sandhill_proto::{AppRequest, Call, Focus, RunStarted, Variables};
@@ -45,6 +45,12 @@ fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus
             wb.join(&path)
         }
     });
+    let previous = wb
+        .agents
+        .focus_report
+        .get_untracked()
+        .filter(|focus| focus.file == file);
+    let cell = cell.or_else(|| previous.as_ref().and_then(|f| f.cell.clone()));
     let editor = wb.find.focused_editor();
     let line = editor
         .as_ref()
@@ -76,6 +82,10 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
         Ok((cell_id, language)) => {
             let wb = wb.clone();
             let run = request.params["run"] == true;
+            let code = request.params["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
             let file = request.params["file"]
                 .as_str()
                 .unwrap_or_default()
@@ -96,7 +106,13 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
                         .notebook
                         .with_untracked(|nb| nb.as_ref().is_some_and(|nb| nb.path == file))
                 {
-                    wb.run_cell(cell_id);
+                    if wb.notebook.with_untracked(|nb| {
+                        nb.as_ref().is_some_and(|nb| nb.format == Format::Script)
+                    }) {
+                        wb.run_script_code(code);
+                    } else {
+                        wb.run_cell(cell_id);
+                    }
                 }
             });
         }
@@ -106,6 +122,62 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
             error: Some(format!("{err:#}")),
         }),
     }
+}
+
+pub(crate) fn selection_menu(
+    wb: &Workbench,
+    api: ComponentRef<nsh_base::Editor>,
+    at: Point<Points>,
+) {
+    let Some(api) = api.api::<nsh_base::EditorApi>() else {
+        return;
+    };
+    let Some(path) = wb
+        .open_file
+        .get_untracked()
+        .filter(|rel| !rel.starts_with('/'))
+    else {
+        return;
+    };
+    let text = api.selected_text();
+    if text.trim().is_empty() {
+        return;
+    }
+    let Some(selection) = api.selections().first().copied() else {
+        return;
+    };
+    let first = selection.anchor.line.min(selection.head.line) + 1;
+    let last = selection.anchor.line.max(selection.head.line) + 1 - u32::from(text.ends_with('\n'));
+    let lines = if first == last {
+        first.to_string()
+    } else {
+        format!("{first}–{last}")
+    };
+    let file = crate::welcome::base_name(&path);
+    let mut chip =
+        json!({"kind":"selection", "path":path, "name":format!("{file}:{lines}"), "text":text});
+    if let Some(focus) = wb.agents.focus_report.get_untracked()
+        && let Some(id) = focus.cell
+        && let Some(file_path) = focus.file
+        && let Some(cells) = super::mentions::open_cells(wb, &file_path)
+        && let Some(cell) = cells.iter().find(|cell| cell.id == id)
+    {
+        chip["name"] = json!(format!("{file} › {}:{lines}", cell.name));
+        chip["cell"] = json!(id);
+    }
+    let wb = wb.clone();
+    drop(popup_menu_at(
+        vec![
+            MenuItem::new("Copy").on_select(move || set_clipboard(text.clone())),
+            MenuItem::new("Ask AI About Selection").on_select(move || {
+                if wb.trusted() {
+                    wb.layout.show_agents.set(true);
+                    wb.agents.add_ref(chip.clone());
+                }
+            }),
+        ],
+        at,
+    ));
 }
 
 fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(String, String)> {
@@ -164,10 +236,10 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
                 nb.can_add_cells(),
                 "This document has no editable code cells"
             );
-            let at = params["after"]
-                .as_str()
-                .and_then(|id| by_id(&nb, id))
-                .map_or(nb.cells.len(), |i| i + 1);
+            let at = match params["after"].as_str() {
+                Some(id) => by_id(&nb, id).with_context(|| format!("{file} has no cell {id}"))? + 1,
+                None => nb.cells.len(),
+            };
             let lang = sandhill_daemon::cells::normalize_language(
                 params["language"]
                     .as_str()
@@ -207,7 +279,19 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
             let id = params["cell_id"].as_str().context("No cell was given")?;
             let at = by_id(&nb, id).context("This document has no cell with that name")?;
             let lang = language(&nb, at);
-            nb.remove_cell(at);
+            if nb.format == Format::Quarto {
+                let sources = nb
+                    .cells
+                    .iter()
+                    .map(|cell| {
+                        wb.source_text(&cell.id)
+                            .unwrap_or_else(|| cell.source.clone())
+                    })
+                    .collect::<Vec<_>>();
+                nb.remove_quarto_cell(at, &sources)?;
+            } else {
+                nb.remove_cell(at);
+            }
             (id.into(), lang)
         }
         _ => anyhow::bail!("Unknown editor action"),
@@ -218,9 +302,17 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
             cell.source = text;
         }
     }
-    wb.edited(&id, code);
-    wb.notebook.set(Some(nb));
-    wb.dirty.set(true);
+    if method != "delete_cell" {
+        wb.edited(&id, code);
+    }
+    batch(|| {
+        wb.find.clear();
+        wb.notebook.set(Some(nb));
+        wb.dirty.set(true);
+        wb.agents
+            .editor_changes
+            .update(|rev| *rev = rev.wrapping_add(1));
+    });
     Ok((id, lang))
 }
 

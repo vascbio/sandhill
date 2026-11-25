@@ -99,6 +99,12 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
             json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "Test Python", "language": "python"}),
         );
     }
+    std::fs::create_dir(project.join(".sandhill")).unwrap();
+    std::fs::write(
+        project.join(".sandhill/project.toml"),
+        "[kernels]\npython = \"python3\"\n",
+    )
+    .unwrap();
     write_json(
         &project.join("sample.ipynb"),
         json!({
@@ -215,6 +221,22 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.wait_for_within(&format!("text:{sample}"), wait)
             .unwrap();
     }
+    app.press("text:30 days").unwrap();
+    app.wait_for_within("text:Tokens by day", wait).unwrap();
+    app.press("text:Skills").unwrap();
+    let skill = root.join("local-skill");
+    std::fs::create_dir(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: local-skill\ndescription: A local test skill\n---\nRead the sample text.\n",
+    )
+    .unwrap();
+    app.on_pick_paths(vec![skill]).unwrap();
+    app.press("text:Add from Folder or Zip…").unwrap();
+    app.wait_for_within("text:Install Skills", wait).unwrap();
+    app.wait_for_within("text:SKILL.md", wait).unwrap();
+    app.press("text:Install").unwrap();
+    app.wait_for_within("text:local-skill", wait).unwrap();
     drop(app);
     let _ = serve.kill();
     let _ = serve.wait();

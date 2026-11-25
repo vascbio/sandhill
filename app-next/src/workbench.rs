@@ -356,6 +356,8 @@ impl Workbench {
     /// Connects to the daemon, then opens `folder` if one is given.
     pub fn connect(&self, folder: Option<String>) {
         crate::agents::watch_focus(self);
+        let live = self.clone();
+        effect(move || live.agents.refresh_start(&live));
         let wb = self.clone();
         let target = match sandhill_link::Target::parse(&self.host) {
             Ok(t) => t,

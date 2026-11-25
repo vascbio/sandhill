@@ -159,10 +159,25 @@ impl Agents {
     }
 
     pub(super) fn compact(&self, wb: &Workbench) {
-        if let Some(c) = self
-            .current()
-            .filter(|c| c.info.running && !c.active() && !super::turned_off(&c.info.kind))
-        {
+        let Some(c) = self.current().filter(|c| {
+            c.info.running
+                && !c.active()
+                && c.chart().waiting.is_empty()
+                && !super::turned_off(&c.info.kind)
+        }) else {
+            return;
+        };
+        if c.info.kind == "claude" {
+            let Some(screen) = c.screen.filter(|screen| !screen.asks_trust()) else {
+                return;
+            };
+            let problem = self.problem;
+            wb.task(async move {
+                if let Err(err) = screen.command("/compact").await {
+                    problem.set(Some(format!("{err:#}")));
+                }
+            });
+        } else {
             self.call(
                 wb,
                 Call::TellTerminal {
@@ -171,6 +186,17 @@ impl Agents {
                 },
             );
         }
+    }
+
+    pub(super) fn attach_summary(&self, wb: &Workbench, title: String, text: String) {
+        let file = format!("summary-{}.md", chrono::Utc::now().timestamp_micros());
+        self.attachment(
+            wb,
+            file,
+            format!("Summary of {title}"),
+            "attach",
+            |_| async move { Ok((format!("# {title}\n\n{text}\n"), false)) },
+        );
     }
 
     pub(super) fn paste(&self, wb: &Workbench, file: &nsh_base::rich_editor::view::RichEditorFile) {

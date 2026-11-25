@@ -19,13 +19,14 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let open = wb.open_file;
     let media = wb.media;
     let l = wb.layout;
+    let agent_edits = wb.agents.editor_changes;
     // What the pane shows: rebuilt only when another document opens.
     #[derive(Clone, PartialEq)]
     enum Shows {
         History(String),
         Error(String),
         Preview(String),
-        Cells(String),
+        Cells(String, u64),
         Document(String),
         Opening,
         Nothing,
@@ -43,7 +44,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
         }
         match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
             Some((path, true)) => Shows::Document(path),
-            Some((path, false)) => Shows::Cells(path),
+            Some((path, false)) => Shows::Cells(path, agent_edits.get()),
             None if open.with(Option::is_some) => Shows::Opening,
             None => Shows::Nothing,
         }
@@ -53,7 +54,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let floating = computed(move || {
         matches!(
             shows.get(),
-            Shows::Cells(_) | Shows::Nothing | Shows::Opening
+            Shows::Cells(_, _) | Shows::Nothing | Shows::Opening
         )
     });
     view()
@@ -86,7 +87,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     }
                     Shows::Preview(_) => crate::viewers::media_view(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
-                    Shows::Cells(_) => cell_list(&wb2).into_element(),
+                    Shows::Cells(_, _) => cell_list(&wb2).into_element(),
                     Shows::Opening => empty("Opening…", p.faint).into_element(),
                     Shows::Nothing => welcome_note(&wb3).into_element(),
                 })),
@@ -366,6 +367,8 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let edit_id = id.clone();
     let run_wb = wb.clone();
     let run_id = id.clone();
+    let ask_wb = wb.clone();
+    let ask_id = id.clone();
     let key_wb = wb.clone();
     let key_id = id.clone();
     let blur_wb = wb.clone();
@@ -470,6 +473,12 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .bg(p.bg)
                 .opacity(0.0)
                 .group_hover(|s| s.opacity(1.0))
+                .child(
+                    look::icon_button("sparkle.ai", false, || false)
+                        .test_id(&format!("ask-ai-{index}"))
+                        .tooltip(look::tip("Ask AI"))
+                        .on_press(move || crate::agents::ask_cell(&ask_wb, &ask_id)),
+                )
                 .child(
                     view()
                         .w(px(22.0))

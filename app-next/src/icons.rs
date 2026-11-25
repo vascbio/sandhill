@@ -42,6 +42,20 @@ pub fn icon(name: &str, size: f32, color: AdaptiveColor) -> Image {
     image(src).size(px(size)).flex_none().tint_color(color)
 }
 
+/// An agent’s mark, using the generic artwork for paused agents whose
+/// logos are omitted from the app.
+pub fn agent(kind: &str, size: f32, ink: AdaptiveColor) -> Image {
+    match kind {
+        "codex" | "openscience" => {
+            let path = format!("agents/{kind}.svg");
+            let src = source(&path).unwrap_or_else(|| ImageSrc::from(""));
+            image(src).size(px(size)).flex_none().tint_color(ink)
+        }
+        "claude" | "omp" | "pi" => picture(&format!("agents/{kind}"), size),
+        _ => picture("agents/generic", size),
+    }
+}
+
 /// A coloured icon (`bio/fastq`, `folders/data`): its light version in the
 /// light appearance when it has one.
 pub fn picture(path: &str, size: f32) -> Image {

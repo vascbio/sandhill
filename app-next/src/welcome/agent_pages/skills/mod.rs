@@ -91,10 +91,16 @@ impl Skills {
     ) {
         let serial = self.begin("Reading skills…");
         let this = self.clone();
-        let daemon = target
-            .as_ref()
-            .and_then(|host| self.device.w.daemon(host))
-            .unwrap_or_else(|| self.device.daemon.clone());
+        let Some(daemon) = target.as_ref().map_or_else(
+            || Some(self.device.daemon.clone()),
+            |host| self.device.w.daemon(host),
+        ) else {
+            self.close();
+            self.problem.set(Some(
+                "The other device disconnected. Connect it and try again.".into(),
+            ));
+            return;
+        };
         self.device.task(async move {
             let result = async {
                 let Some(fetch) = get.await? else {
@@ -250,14 +256,14 @@ fn content(state: &Skills) -> View {
     let Some(list) = state.list.get() else {
         return content.child(muted("Reading…"));
     };
-    let mut installed = widgets::list_box().child(caption("Installed"));
+    let mut installed = super::card().child(caption("Installed"));
     if list.installed.is_empty() {
         installed = installed.child(muted("No skills installed."));
     }
     for item in &list.installed {
         installed = installed.child(skill_row(state, item));
     }
-    let mut suggested = widgets::list_box().child(caption("Suggested"));
+    let mut suggested = super::card().child(caption("Suggested"));
     for item in list.suggested {
         let this = state.clone();
         let id = item.id.clone();
@@ -280,7 +286,7 @@ fn content(state: &Skills) -> View {
                 }),
         );
     }
-    let mut builtin = widgets::list_box().child(caption("Built-in guides"));
+    let mut builtin = super::card().child(caption("Built-in guides"));
     for item in list.built_in {
         builtin = builtin.child(
             column()

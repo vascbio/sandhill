@@ -35,6 +35,7 @@
 //! - `latency`: log the daemon-to-screen times measured so far;
 //! - `size W H`: make the app's windows W × H points (pictures for
 //!   reports are at least 1650 × 962);
+//! - `place-main W H`: put the visible check windows on the U28H75x;
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
 //! - `views`: log the views under each window's content view (the glass
@@ -337,6 +338,22 @@ async fn run(dir: &std::path::Path, line: &str) {
             }
             return;
         }
+        "place-main" => {
+            let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
+            let (w, h) = (wh.next().unwrap_or(1650.0), wh.next().unwrap_or(962.0));
+            let moved = run_on_main_thread(move || place_on_main(w, h)).await;
+            match moved {
+                Ok(Ok(())) => {}
+                Ok(Err(err)) => {
+                    log(dir, &err);
+                    return;
+                }
+                Err(err) => {
+                    log(dir, &format!("{err:?}"));
+                    return;
+                }
+            }
+        }
         "size" => {
             let mut wh = arg.split_whitespace().filter_map(|v| v.parse::<f64>().ok());
             let (w, h) = (wh.next().unwrap_or(1680.0), wh.next().unwrap_or(1000.0));
@@ -407,6 +424,44 @@ fn resize(w: f64, h: f64) {
             window.setFrame_display(frame, true);
         }
     }
+}
+
+/// Places only this check process’s visible windows on the first display.
+fn place_on_main(width: f64, height: f64) -> Result<(), String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSScreen};
+    use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread")?;
+    let screen = NSScreen::screens(mtm)
+        .firstObject()
+        .ok_or("No main display")?;
+    let screen_frame = screen.frame();
+    if screen_frame.origin != NSPoint::new(0.0, 0.0)
+        || screen_frame.size != NSSize::new(2560.0, 1440.0)
+        || !screen.localizedName().to_string().starts_with("U28H75")
+    {
+        return Err(format!(
+            "The main display is {}, {:?}. Expected the U28H75x.",
+            screen.localizedName(),
+            screen_frame
+        ));
+    }
+    let area = screen.visibleFrame();
+    let width = width.clamp(800.0, area.size.width);
+    let height = height.clamp(600.0, area.size.height);
+    let origin = NSPoint::new(
+        area.origin.x + (area.size.width - width) / 2.0,
+        area.origin.y + (area.size.height - height) / 2.0,
+    );
+    let frame = NSRect::new(origin, NSSize::new(width, height));
+    for win in NSApplication::sharedApplication(mtm)
+        .windows()
+        .iter()
+        .filter(|win| win.isVisible())
+    {
+        win.setFrame_display(frame, true);
+    }
+    Ok(())
 }
 
 /// Puts the app's windows in front of other apps' (not taking the keyboard)

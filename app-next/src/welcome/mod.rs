@@ -224,6 +224,7 @@ struct Inner {
 
 thread_local! {
     /// The Welcome window, and its state while it is built.
+    static OPEN_PAGE: Cell<Option<Page>> = const { Cell::new(None) };
     static WINDOW: RefCell<Option<(WindowRef, Welcome)>> = const { RefCell::new(None) };
     /// Every project window's workbench, as it opened.
     static PROJECTS: RefCell<Vec<Workbench>> = const { RefCell::new(Vec::new()) };
@@ -862,9 +863,12 @@ pub fn show() {
 
 /// Brings Welcome up on a page (⌘, opens General).
 pub fn show_page(page: Page) {
-    show();
     if let Some(w) = Welcome::current() {
+        show();
         w.show_page(page);
+    } else {
+        OPEN_PAGE.set(Some(page));
+        show();
     }
 }
 
@@ -912,6 +916,9 @@ pub fn welcome_window() -> impl IntoElement {
     provide_context(w.clone());
     let this_window = desktop::current_window();
     WINDOW.with(|cell| *cell.borrow_mut() = Some((this_window.clone(), w.clone())));
+    if let Some(page) = OPEN_PAGE.take() {
+        w.show_page(page);
+    }
 
     let mut bar = TitleBarOptions::default();
     bar.style = TitleBarStyle::Hidden;

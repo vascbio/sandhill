@@ -496,7 +496,11 @@ pub fn complete(
     let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
     let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));
     let (sig_wb, sig_source) = (wb.clone(), source.clone());
+    let menu_wb = wb.clone();
     editor
+        .on_context_menu(move |event: &nsh_base::editor::EditorContextMenuEvent| {
+            crate::agents::selection_menu(&menu_wb, api, point(event.x, event.y))
+        })
         .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
             super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
         })

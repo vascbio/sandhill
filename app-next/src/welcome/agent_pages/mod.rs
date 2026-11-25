@@ -137,6 +137,9 @@ fn device_picker(w: &Welcome) -> View {
 fn row() -> View {
     view().flex_row().items_center().gap(px(look::GAP_6))
 }
+fn card() -> View {
+    widgets::list_box().p(px(look::GAP_12)).gap(px(look::GAP_8))
+}
 fn column() -> View {
     view().w_full().gap(px(look::GAP_8))
 }

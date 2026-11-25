@@ -535,12 +535,7 @@ fn columns(wb: &Workbench) -> View {
                         s.w(px(widths.get().2)).flex_none()
                     }
                 })
-                .child(side_frame(
-                    wb,
-                    Panel::Agents,
-                    vec![("AI", "tab-claude", Tab::Agents)],
-                    signal(Tab::Agents),
-                )),
+                .child(panes::agents_body(wb)),
         )
 }
 

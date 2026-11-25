@@ -1,5 +1,6 @@
 """Local Codex stand-in. It only uses the test daemon's own tools."""
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -17,16 +18,20 @@ def tool(name, arguments):
     for arg in sys.argv[1:]:
         key, sep, value = arg.partition("=")
         if sep and key.startswith("mcp_servers.sandhill."):
-            settings[key.rsplit(".", 1)[1]] = json.loads(value)
-    if set(settings) != {"command", "args"}:
+            settings[key.removeprefix("mcp_servers.sandhill.")] = json.loads(value)
+    if not {"command", "args"} <= settings.keys():
         return None
     request = {
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": name, "arguments": arguments},
     }
+    env = dict(os.environ)
+    terminal = settings.get("env.SANDHILL_TERMINAL")
+    if terminal:
+        env["SANDHILL_TERMINAL"] = terminal
     result = subprocess.run(
         [settings["command"], *settings["args"]], input=json.dumps(request) + "\n",
-        text=True, capture_output=True, check=True, timeout=30,
+        text=True, capture_output=True, check=True, timeout=30, env=env,
     )
     return json.loads(result.stdout.splitlines()[0])["result"]
 
@@ -64,14 +69,19 @@ elif "app-server" in sys.argv:
             send({"method": "turn/started", "params": {"turn": turn}})
             if text == "Check the live kernel":
                 reply = tool("run_code", {"language": "python", "code": "print(6 * 7)"})
-                answer = "The live kernel printed 42." if "42" in json.dumps(reply) and not reply["isError"] else f"Kernel problem: {reply}"
+                answer = "The live kernel printed 42." if "42" in json.dumps(reply) and reply and not reply["isError"] else f"Kernel problem: {reply}"
             elif text == "Add to the open notebook":
                 reply = tool("add_cell", {"code": "print('from the agent')", "run": True})
-                answer = "Added a cell." if reply and not reply["isError"] else f"Notebook problem: {reply}"
+                answer = "Added a cell." if reply and reply and not reply["isError"] else f"Notebook problem: {reply}"
             else:
                 answer = "Local agent reply."
             item = {"type": "agentMessage", "id": f"reply-{number}", "text": answer}
             send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+            tokens = {"inputTokens": 3200, "cachedInputTokens": 1250,
+                      "outputTokens": 450, "reasoningOutputTokens": 100, "totalTokens": 3650}
+            send({"method": "thread/tokenUsage/updated", "params": {
+                "threadId": THREAD, "turnId": turn["id"],
+                "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
             turn["status"] = "completed"
             send({"method": "turn/completed", "params": {"turn": turn}})
             continue

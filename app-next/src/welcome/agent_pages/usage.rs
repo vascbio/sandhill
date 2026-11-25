@@ -5,7 +5,7 @@ use serde_json::Value;
 use super::{Device, button, caption, column, error, inline_confirm, muted, row};
 use crate::{
     agents,
-    icons::icon,
+    icons::agent as agent_mark,
     look, settings,
     welcome::widgets::{self, wp},
 };
@@ -165,7 +165,7 @@ fn content(s: &Usage) -> View {
     let days = s.days;
     let mut content = column()
         .test_id("welcome-usage-page")
-        .child(widgets::list_box().child(quota(s)))
+        .child(super::card().child(quota(s)))
         .child(
             row()
                 .flex_wrap()
@@ -185,7 +185,7 @@ fn content(s: &Usage) -> View {
     content.child(match s.stats.get() {
         None => column().child(muted("Reading…")),
         Some(Err(problem)) => column().child(error(problem)),
-        Some(Ok(stats)) if stats.first_ms.is_none() => widgets::list_box().child(muted("Nothing recorded yet. Sandhill counts the tokens and cost estimates reported by agents in conversations on this device.")),
+        Some(Ok(stats)) if stats.first_ms.is_none() => super::card().child(muted("Nothing recorded yet. Sandhill counts the tokens and cost estimates reported by agents in conversations on this device.")),
         Some(Ok(stats)) => figures(&stats),
     })
 }
@@ -213,7 +213,7 @@ fn quota(s: &Usage) -> View {
             .role(AccessibilityRole::Button)
             .label(name.to_owned())
             .cursor_pointer()
-            .child(icon(&format!("agent.{kind}"), look::ICON, wp().text))
+            .child(agent_mark(kind, look::ICON, wp().text))
             .child(caption(name))
             .on_press(move || {
                 selected.set(
@@ -273,7 +273,7 @@ fn quota(s: &Usage) -> View {
 }
 
 fn quota_account(s: &Usage, account: &AgentAccount, now: i64) -> View {
-    let mut box_ = widgets::list_box()
+    let mut box_ = super::card()
         .child(caption(&account.name))
         .child(account.identity.as_ref().map(|id| muted(id.clone())));
     for window in windows(account) {
@@ -488,7 +488,7 @@ fn figures(stats: &UsageStats) -> View {
         ("Active days", active.to_string()),
     ] {
         cards = cards.child(
-            widgets::list_box()
+            super::card()
                 .flex_1()
                 .min_w(px(83.0))
                 .child(caption(amount))
@@ -525,17 +525,13 @@ fn figures(stats: &UsageStats) -> View {
     }
     column()
         .child(cards)
-        .child(
-            widgets::list_box()
-                .child(caption("Tokens by day"))
-                .child(chart),
-        )
+        .child(super::card().child(caption("Tokens by day")).child(chart))
         .child(usage_table("By agent and model", &stats.models))
         .child(usage_table("By project", &stats.projects))
 }
 
 fn usage_table(title: &str, entries: &[UsageRow]) -> View {
-    let mut table = widgets::list_box().child(caption(title));
+    let mut table = super::card().child(caption(title));
     for item in entries {
         let name = agents::kind_of(&item.agent).map_or_else(
             || item.label.clone(),

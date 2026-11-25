@@ -78,8 +78,35 @@ impl AgentTerminal {
         }
     }
 
+    pub fn trust_answer(&self) -> Option<bool> {
+        self.claude
+            .then(|| super::composer::trust_question(&self.buffer.screen_text()))
+            .flatten()
+    }
+
     pub fn asks_trust(&self) -> bool {
-        self.claude && super::composer::trust_question(&self.buffer.screen_text()).is_some()
+        self.trust_answer().is_some()
+    }
+
+    pub fn mode(&self) -> Option<&'static str> {
+        super::composer::screen_mode(&self.buffer.screen_text())
+    }
+
+    pub async fn send_key(&self, key: &str) -> anyhow::Result<()> {
+        let _: Value = self
+            .daemon
+            .call_in_order(Call::TerminalInput {
+                terminal: self.id.clone(),
+                data: key.to_owned(),
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn command(&self, command: &str) -> anyhow::Result<()> {
+        self.send_key(command).await?;
+        timer(std::time::Duration::from_millis(60)).await;
+        self.send_key("\r").await
     }
 
     fn input(&self, bytes: &[u8]) {

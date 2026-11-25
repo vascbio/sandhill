@@ -22,6 +22,10 @@ enum Card {
     Web,
     Command,
     Suggested(Box<SuggestedConnector>),
+    CopyKey {
+        destination: String,
+        add: Box<ConnectorAdd>,
+    },
     Busy(String),
 }
 
@@ -266,27 +270,53 @@ impl Connectors {
     }
 
     fn copy(&self, name: String, target: String) {
-        let Some(daemon) = self.device.w.daemon(&target) else {
-            return;
-        };
-        let serial = self.begin("Copying connector…");
+        let serial = self.begin("Reading connector…");
         let export = self
             .device
             .daemon
             .call::<ConnectorAdd>(Call::ExportConnector { name });
         let this = self.clone();
         self.device.task(async move {
-            let result = async {
-                let add = export.await?;
-                if this.serial.get_untracked() == serial {
-                    daemon
-                        .call::<ConnectorInfo>(Call::AddConnector { add })
-                        .await?;
-                }
-                anyhow::Ok(())
+            let result = export.await;
+            if this.serial.get_untracked() != serial {
+                return;
             }
-            .await;
-            this.finish(serial, result, Some(target));
+            match result {
+                Ok(
+                    add @ ConnectorAdd::Custom {
+                        spec:
+                            ConnectorSpec::Http {
+                                header: Some(_), ..
+                            },
+                        ..
+                    },
+                ) => {
+                    this.form.secret.set(String::new());
+                    this.card.set(Some(Card::CopyKey {
+                        destination: target,
+                        add: Box::new(add),
+                    }));
+                }
+                Ok(add) => this.add_to_device(target, add),
+                Err(error) => this.finish(serial, Err(error), None),
+            }
+        });
+    }
+
+    fn add_to_device(&self, target: String, add: ConnectorAdd) {
+        let serial = self.begin("Copying connector…");
+        let Some(daemon) = self.device.w.daemon(&target) else {
+            self.finish(
+                serial,
+                Err(anyhow::anyhow!("The other device disconnected.")),
+                None,
+            );
+            return;
+        };
+        let done = daemon.call::<ConnectorInfo>(Call::AddConnector { add });
+        let state = self.clone();
+        self.device.task(async move {
+            state.finish(serial, done.await.map(|_| ()), Some(target));
         });
     }
 
@@ -327,14 +357,14 @@ fn content(s: &Connectors) -> View {
     let Some(list) = s.list.get() else {
         return contents.child(muted("Reading…"));
     };
-    let mut added = widgets::list_box().child(caption("Added"));
+    let mut added = super::card().child(caption("Added"));
     if list.added.is_empty() {
         added = added.child(muted("No connectors added."));
     }
     for item in list.added {
         added = added.child(connector(s, &item));
     }
-    let mut suggested = widgets::list_box().child(caption("Suggested"));
+    let mut suggested = super::card().child(caption("Suggested"));
     for item in list.suggested {
         let display = column()
             .flex_1()
@@ -387,7 +417,7 @@ fn connector(s: &Connectors, item: &ConnectorInfo) -> View {
     let show_name = name.clone();
     let expanded = show.get().as_ref() == Some(&name);
     let sign_in = item.sign_in;
-    let may_copy = !sign_in && !item.has_secret;
+    let may_copy = !sign_in;
     let need_sign_in = sign_in
         && item
             .error
@@ -531,6 +561,30 @@ fn dialog(s: &Connectors) -> Option<AnyElement> {
                         available,
                     )),
             )
+        }
+        Card::CopyKey { destination, add } => {
+            let label = format!("Copy connector to {}", host_label(&destination));
+            let secret = s.form.secret;
+            let state = s.clone();
+            column()
+                .child(widgets::dialog_title(label))
+                .child(muted("Enter the key to use on the other device."))
+                .child(widgets::field(secret, "Header value").masked(true))
+                .child(row().child(button("Cancel", close.clone())).child(primary(
+                    "Copy",
+                    move || {
+                        let key = secret.get_untracked();
+                        if key.is_empty() {
+                            state.problem.set(Some("Enter the connector’s key.".into()));
+                            return;
+                        }
+                        let mut add = *add.clone();
+                        if let ConnectorAdd::Custom { secret, .. } = &mut add {
+                            *secret = Some(key);
+                        }
+                        state.add_to_device(destination.clone(), add);
+                    },
+                )))
         }
         Card::Web | Card::Command => {
             let command = card == Card::Command;

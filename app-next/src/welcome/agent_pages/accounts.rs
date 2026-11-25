@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::{Device, button, caption, column, error, inline_confirm, muted, primary, row};
 use crate::{
     agents::{self, AgentTerminal},
-    icons::icon,
+    icons::agent as agent_mark,
     look, settings,
     welcome::{
         Welcome,
@@ -113,7 +113,7 @@ pub(super) fn page(device: Device) -> AnyElement {
     dynamic(move || {
         let _ = state.device.w.tick.get();
         let Some(infos) = state.agents.get() else {
-            return widgets::list_box().child(muted(
+            return super::card().child(muted(
                 state.problem.get().unwrap_or_else(|| "Reading…".into()),
             ));
         };
@@ -322,15 +322,11 @@ fn group(state: &Accounts, info: &AgentInfo, accounts: &[AgentAccount]) -> View 
         )
     };
     let switch = state.clone();
-    let mut block = widgets::list_box()
+    let mut block = super::card()
         .test_id(&format!("welcome-agent-{kind}"))
         .child(
             row()
-                .child(icon(
-                    &format!("agent.{kind}"),
-                    look::ICON_LARGE * 1.5,
-                    wp().text,
-                ))
+                .child(agent_mark(&kind, look::ICON_LARGE * 1.5, wp().text))
                 .child(
                     column()
                         .flex_1()

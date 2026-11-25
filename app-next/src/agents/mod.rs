@@ -21,7 +21,7 @@ use crate::{settings, workbench::Workbench};
 use composer::{Mention, ModelChoice, Models};
 
 pub use edits::ask_cell;
-pub(crate) use edits::{on_request, watch_focus};
+pub(crate) use edits::{on_request, selection_menu, watch_focus};
 pub(crate) use terminal::AgentTerminal;
 pub use view::pane;
 
@@ -95,10 +95,6 @@ fn default_kind() -> String {
         .find(|k| !turned_off(k))
         .unwrap_or("codex")
         .into()
-}
-
-fn mark(kind: &str) -> String {
-    format!("agent.{kind}")
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -176,6 +172,7 @@ pub struct Agents {
     accounts: Signal<Vec<AgentAccount>>,
     models: Signal<HashMap<String, Vec<Value>>>,
     sessions: Signal<Vec<SessionInfo>>,
+    starter_tables: Signal<Vec<Value>>,
     problem: Signal<Option<String>>,
     pending: Signal<bool>,
     menu: Signal<Option<Menu>>,
@@ -183,12 +180,17 @@ pub struct Agents {
     mentions: Signal<Option<Vec<Mention>>>,
     mention_request: Signal<u64>,
     command_line: Signal<bool>,
+    switching_view: Signal<bool>,
+    effort_sequence: Signal<u64>,
+    summary: Signal<Option<String>>,
+    preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
     favourites: Signal<Vec<String>>,
     scroll: ElementRef,
     #[allow(clippy::type_complexity)]
     recall: Signal<Option<(usize, String)>>,
+    pub(crate) editor_changes: Signal<u64>,
     pub(crate) focus_report: Signal<Option<sandhill_proto::Focus>>,
 }
 
@@ -206,6 +208,7 @@ impl Default for Agents {
             accounts: signal(Vec::new()),
             models: signal(HashMap::new()),
             sessions: signal(Vec::new()),
+            starter_tables: signal(Vec::new()),
             problem: signal(None),
             pending: signal(false),
             menu: signal(None),
@@ -213,12 +216,17 @@ impl Default for Agents {
             mentions: signal(None),
             mention_request: signal(0),
             command_line: signal(false),
+            switching_view: signal(false),
+            effort_sequence: signal(0),
+            summary: signal(None),
+            preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),
             favourites: signal(settings::agent_favourites()),
             scroll: element_ref(),
             recall: signal(None),
             focus_report: signal(None),
+            editor_changes: signal(0),
         }
     }
 }
@@ -241,10 +249,12 @@ impl Agents {
             self.drafts.set(HashMap::new());
             self.choices.set(HashMap::new());
             self.sessions.set(Vec::new());
+            self.starter_tables.set(Vec::new());
             self.installed.set(Vec::new());
             self.accounts.set(Vec::new());
             self.models.set(HashMap::new());
             self.focus_report.set(None);
+            self.summary.set(None);
             self.new_options.set(AgentOptions::default());
             self.kind.set(default_kind());
             self.pending.set(false);
@@ -271,7 +281,49 @@ impl Agents {
         self.catalogue(wb);
     }
 
+    pub(crate) fn refresh_start(&self, wb: &Workbench) {
+        let Some(daemon) = wb.daemon() else { return };
+        let session = wb.bottom.console.current_session();
+        let selected = self.selected.get();
+        if selected.is_some()
+            || !wb
+                .project
+                .with(|p| p.as_ref().is_some_and(|project| project.trusted))
+        {
+            return;
+        }
+        let generation = self.generation.get_untracked();
+        let state = self.clone();
+        let workbench = wb.clone();
+        wb.task(async move {
+            let request = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
+            let variables = session.as_ref().map(|(id, _)| daemon.call_within::<sandhill_proto::Variables>(
+                Call::ListVariables { session: id.clone(), path: Vec::new() },
+                std::time::Duration::from_secs(4),
+            ));
+            let recent = request.await;
+            if state.generation.get_untracked() != generation { return; }
+            if let Ok(recent) = recent { state.sessions.set(recent); }
+            if let (Some(variables), Some((id, language))) = (variables, session)
+                && let Ok(variables) = variables.await
+                && state.generation.get_untracked() == generation
+                && workbench.bottom.console.current_session().as_ref().is_some_and(|(current, _)| current == &id)
+            {
+                state.starter_tables.set(variables.variables.into_iter().filter(|v| v.table).take(2)
+                    .map(|v| json!({"kind":"variable","name":v.name,"session":id,"language":language})).collect());
+            } else if state.generation.get_untracked() == generation {
+                state.starter_tables.set(Vec::new());
+            }
+        });
+    }
+
     pub fn catalogue(&self, wb: &Workbench) {
+        self.preferences.update(|rev| *rev = rev.wrapping_add(1));
+        let kind = self.kind.get_untracked();
+        if turned_off(&kind) && !turned_off(&default_kind()) {
+            self.kind.set(default_kind());
+            self.new_options.set(AgentOptions::default());
+        }
         let Some(daemon) = wb.daemon() else { return };
         let generation = self.generation.get_untracked();
         let devices = daemon.call::<Vec<AgentInfo>>(Call::ListAgents);
@@ -390,6 +442,24 @@ impl Agents {
         {
             self.scroll_to_end();
         }
+        if self.selected.get_untracked().as_deref() == Some(&event.terminal) {
+            if let Some(report) = &event.agent {
+                match report["view_mode"].as_str() {
+                    Some("terminal" | "chat") => {
+                        self.command_line.set(report["view_mode"] == "terminal");
+                        self.switching_view.set(false);
+                    }
+                    Some("switching_chat" | "switching_terminal") => self.switching_view.set(true),
+                    _ => {}
+                }
+                if let Some(error) = report["view_error"].as_str() {
+                    self.problem.set(Some(error.to_owned()));
+                }
+            }
+            if event.exit.is_some() {
+                self.switching_view.set(false);
+            }
+        }
     }
 
     fn scroll_to_end(&self) {
@@ -404,7 +474,15 @@ impl Agents {
             self.problem.set(None);
             self.rename.set(None);
             self.confirm_remove.set(false);
-            self.command_line.set(false);
+            let show_terminal = self.current().is_some_and(|c| {
+                c.info.kind == "posit"
+                    || c.info
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| a["view_mode"] == "terminal")
+            });
+            self.command_line.set(show_terminal);
+            self.switching_view.set(false);
             self.recall.set(None);
         });
         self.scroll_to_end();
@@ -417,6 +495,7 @@ impl Agents {
     }
 
     fn provider(&self) -> String {
+        let _ = self.preferences.get();
         self.current()
             .map_or_else(|| self.kind.get(), |c| c.info.kind)
     }
@@ -478,11 +557,14 @@ impl Agents {
             let result = daemon
                 .call::<Vec<Value>>(Call::AgentModels { kind: kind.clone() })
                 .await;
-            if this.generation.get_untracked() == generation
-                && let Ok(list) = result
-            {
-                this.models.update(|all| {
-                    all.insert(kind, list);
+            if this.generation.get_untracked() == generation {
+                this.models.update(|all| match result {
+                    Ok(list) => {
+                        all.insert(kind, list);
+                    }
+                    Err(_) => {
+                        all.remove(&kind);
+                    }
                 });
             }
         });
@@ -517,18 +599,46 @@ impl Agents {
         change: impl FnOnce(&mut AgentOptions),
         mut command: Value,
     ) {
-        self.menu.set(None);
+        let moving_effort = command.get("effort").is_some()
+            && self.menu.get_untracked() == Some(Menu::Models)
+            && convo
+                .as_ref()
+                .is_none_or(|c| c.info.kind != "claude" || command.get("model").is_none());
+        if !moving_effort {
+            self.menu.set(None);
+        }
         let mut options = self.options(convo.as_ref());
         change(&mut options);
         let Some(c) = convo else {
             self.new_options.set(options);
             return;
         };
+        if turned_off(&c.info.kind)
+            || c.active()
+            || !c.chart().waiting.is_empty()
+            || c.screen.as_ref().is_some_and(AgentTerminal::asks_trust)
+        {
+            return;
+        }
         self.choices.update(|all| {
-            all.insert(c.info.id.clone(), options);
+            all.insert(c.info.id.clone(), options.clone());
         });
-        if c.info.running {
-            command["kind"] = json!("set");
+        if !c.info.running {
+            return;
+        }
+        command["kind"] = json!("set");
+        if c.info.kind == "claude"
+            && (command.get("model").is_some()
+                || command.get("effort").is_some()
+                || command.get("permission").is_some())
+        {
+            self.claude_choice(wb, c, options, command);
+            return;
+        }
+        if command.get("effort").is_some() && command.get("model").is_none() {
+            self.queue_effort(wb, c.info.id, command);
+        } else {
+            self.effort_sequence.update(|n| *n = n.wrapping_add(1));
             self.call(
                 wb,
                 Call::TellTerminal {
@@ -537,6 +647,111 @@ impl Agents {
                 },
             );
         }
+    }
+
+    fn queue_effort(&self, wb: &Workbench, terminal: String, command: Value) {
+        let sequence = self.effort_sequence.get_untracked().wrapping_add(1);
+        self.effort_sequence.set(sequence);
+        let project = self.generation.get_untracked();
+        let workbench = wb.clone();
+        wb.task(async move {
+            timer(std::time::Duration::from_millis(600)).await;
+            let a = &workbench.agents;
+            if a.effort_sequence.get_untracked() == sequence
+                && a.generation.get_untracked() == project
+            {
+                a.call(&workbench, Call::TellTerminal { terminal, command });
+            }
+        });
+    }
+
+    fn claude_choice(
+        &self,
+        wb: &Workbench,
+        c: Conversation,
+        options: AgentOptions,
+        command: Value,
+    ) {
+        if command["permission"] == "full" {
+            if composer::can_resume(&c.info) {
+                self.restart(wb, c.info.id, options, None);
+            } else {
+                self.choices.update(|choices| {
+                    choices.remove(&c.info.id);
+                });
+                self.problem.set(Some(
+                    "Start a new conversation to use Bypass permissions.".into(),
+                ));
+            }
+            return;
+        }
+        let Some(screen) = c.screen else { return };
+        let daemon = wb.daemon();
+        let a = self.clone();
+        let sequence = a.effort_sequence.get_untracked().wrapping_add(1);
+        self.effort_sequence.set(sequence);
+        let generation = a.generation.get_untracked();
+        wb.task(async move {
+            let result = async {
+                if let Some(mode) = command["permission"].as_str() {
+                    for _ in 0..6 {
+                        if screen.mode() == Some(mode) {
+                            if let Some(daemon) = &daemon {
+                                let _: Value = daemon.call_in_order(Call::TellTerminal { terminal: c.info.id.clone(), command }).await?;
+                            }
+                            return Ok(());
+                        }
+                        screen.send_key("\x1b[Z").await?;
+                        timer(std::time::Duration::from_millis(350)).await;
+                    }
+                    anyhow::bail!("Claude Code did not switch modes. Its command line shows the modes available here.");
+                }
+                if command.get("model").is_some() {
+                    let text = command["model"].as_str().map_or_else(|| "/model".into(), |id| format!("/model {id}"));
+                    screen.command(&text).await?;
+                    if command["model"].is_null() && a.selected.get_untracked().as_ref() == Some(&c.info.id) {
+                        a.command_line.set(true);
+                    }
+                } else if let Some(level) = command["effort"].as_str() {
+                    timer(std::time::Duration::from_millis(600)).await;
+                    if a.effort_sequence.get_untracked() == sequence && a.generation.get_untracked() == generation {
+                        screen.command(&format!("/effort {level}")).await?;
+                    }
+                }
+                anyhow::Ok(())
+            }.await;
+            if let Err(err) = result && a.generation.get_untracked() == generation {
+                a.choices.update(|choices| { choices.remove(&c.info.id); });
+                a.problem.set(Some(format!("{err:#}")));
+            }
+        });
+    }
+
+    fn answer_trust(&self, wb: &Workbench, c: &Conversation, trust: bool) {
+        let Some(screen) = c.screen.clone() else {
+            return;
+        };
+        let a = self.clone();
+        wb.task(async move {
+            let answer = async {
+                if !trust {
+                    return screen.send_key("\x1b").await;
+                }
+                for _ in 0..4 {
+                    match screen.trust_answer() {
+                        None => return Ok(()),
+                        Some(true) => return screen.send_key("\r").await,
+                        Some(false) => screen.send_key("\x1b[B").await?,
+                    }
+                    timer(std::time::Duration::from_millis(250)).await;
+                }
+                anyhow::bail!("Claude Code’s Yes choice did not come into view.");
+            }
+            .await;
+            if let Err(err) = answer {
+                a.problem.set(Some(format!("{err:#}")));
+            }
+        });
     }
 
     fn call(&self, wb: &Workbench, call: Call) {
@@ -555,7 +770,12 @@ impl Agents {
     }
 
     fn send(&self, wb: &Workbench) {
-        if !wb.trusted() || self.pending.get_untracked() {
+        if !wb.trusted()
+            || self.pending.get_untracked()
+            || self.summary.get_untracked().is_some()
+            || self.command_line.get_untracked()
+            || self.switching_view.get_untracked()
+        {
             return;
         }
         let c = self.current();
@@ -582,6 +802,7 @@ impl Agents {
         let Some(project) = wb.project_path() else {
             return;
         };
+        let options = self.options(c.as_ref());
         let draft = self.draft();
         let mut prompt = draft.text.trim().to_string();
         let mut refs = draft.refs.clone();
@@ -612,11 +833,7 @@ impl Agents {
                     .await
                     .map(|()| None)
             } else {
-                let mut options = this.options(
-                    this.current()
-                        .filter(|c| Some(&c.info.id) == key.as_ref())
-                        .as_ref(),
-                );
+                let mut options = options;
                 options.refs = refs;
                 let request = match &key {
                     Some(id) => Call::RestartTerminal {
@@ -694,7 +911,7 @@ impl Agents {
     }
 
     pub fn switch_account(&self, wb: &Workbench, account: AgentAccount) {
-        let (Some(daemon), Some(c)) = (wb.daemon(), self.current()) else {
+        let Some(c) = self.current() else {
             return;
         };
         if c.info.kind != account.kind
@@ -708,14 +925,22 @@ impl Agents {
         let mut options = self.options(Some(&c));
         options.account = Some(account.id);
         options.refs.clear();
+        self.restart(wb, c.info.id, options, None);
+    }
+
+    fn restart(&self, wb: &Workbench, id: String, options: AgentOptions, prompt: Option<String>) {
+        let Some(daemon) = wb.daemon() else { return };
+        if self.pending.get_untracked() {
+            return;
+        }
         self.menu.set(None);
         self.pending.set(true);
         let done = daemon.call::<TerminalInfo>(Call::RestartTerminal {
-            terminal: c.info.id,
+            terminal: id,
             options: Some(options),
             cols: Some(100),
             rows: Some(30),
-            prompt: None,
+            prompt,
         });
         let this = self.clone();
         let workbench = wb.clone();
@@ -736,6 +961,193 @@ impl Agents {
                 Err(err) => this
                     .problem
                     .set(Some(format!("Could not switch accounts: {err:#}"))),
+            }
+        });
+    }
+
+    fn summarize(&self, wb: &Workbench, c: &Conversation) {
+        const REQUEST: &str = "Write a summary of this conversation so it can continue in a new one: the goal, the decisions, the current state, the files involved and the next steps. Reply with only the summary.";
+        let Some(daemon) = wb.daemon() else { return };
+        if self.summary.get_untracked().is_some()
+            || !c.info.running
+            || c.active()
+            || !c.chart().waiting.is_empty()
+            || turned_off(&c.info.kind)
+        {
+            return;
+        }
+        let id = c.info.id.clone();
+        let kind = c.info.kind.clone();
+        let title = c.name();
+        let after = c.entries.keys().next_back().copied();
+        let options = self.options(Some(c));
+        let epoch = self.generation.get_untracked();
+        self.menu.set(None);
+        self.summary.set(Some(id.clone()));
+        let wb = wb.clone();
+        wb.clone().task(async move {
+            let a = &wb.agents;
+            let outcome = async {
+                send_existing(&daemon, &kind, id.clone(), REQUEST.into(), Vec::new()).await?;
+                for _ in 0..850 {
+                    timer(std::time::Duration::from_millis(700)).await;
+                    if a.generation.get_untracked() != epoch {
+                        return Ok(None);
+                    }
+                    let c = a
+                        .conversations
+                        .with_untracked(|all| all.iter().find(|c| c.info.id == id).cloned())
+                        .ok_or_else(|| anyhow::anyhow!("The conversation was closed."))?;
+                    let mut entries = c
+                        .entries
+                        .iter()
+                        .filter(|(seq, _)| after.is_none_or(|last| **seq > last))
+                        .map(|(_, entry)| entry)
+                        .peekable();
+                    let prompt = entries.find_map(|entry| {
+                        (entry.event["kind"] == "prompt" && entry.event["text"] == REQUEST)
+                            .then(|| entry.event["turn"].clone())
+                    });
+                    if let Some(turn) = prompt
+                        && c.entries.values().any(|entry| {
+                            entry.event["turn"] == turn && entry.event["kind"] == "stop"
+                        })
+                    {
+                        let chat = c.chart();
+                        let text = chat
+                            .items
+                            .iter()
+                            .rev()
+                            .take_while(|item| !matches!(item, chat::Item::User { .. }))
+                            .find_map(|item| match item {
+                                chat::Item::Reply { text, .. } if !text.trim().is_empty() => {
+                                    Some(text.clone())
+                                }
+                                _ => None,
+                            });
+                        return text
+                            .map(Some)
+                            .ok_or_else(|| anyhow::anyhow!("The agent returned no summary."));
+                    }
+                    anyhow::ensure!(c.info.running, "The agent ended before it wrote a summary.");
+                }
+                anyhow::bail!("The summary took too long.")
+            }
+            .await;
+            if a.generation.get_untracked() != epoch {
+                return;
+            }
+            a.summary.set(None);
+            match outcome {
+                Ok(Some(text)) if a.selected.get_untracked().as_ref() == Some(&id) => {
+                    a.select(None);
+                    a.kind.set(kind);
+                    a.new_options.set(options);
+                    a.attach_summary(&wb, title, text);
+                }
+                Ok(_) => {}
+                Err(err) => a.problem.set(Some(format!(
+                    "Could not summarize the conversation: {err:#}"
+                ))),
+            }
+        });
+    }
+
+    fn fork(&self, wb: &Workbench, c: &Conversation) {
+        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+            return;
+        };
+        if self.pending.get_untracked() || c.active() || turned_off(&c.info.kind) || !wb.trusted() {
+            return;
+        }
+        let mut options = self.options(Some(c));
+        options.fork = Some(c.info.id.clone());
+        self.menu.set(None);
+        self.pending.set(true);
+        let done = daemon.call::<TerminalInfo>(Call::StartTerminal {
+            kind: c.info.kind.clone(),
+            cwd: Some(project.clone()),
+            project: Some(project),
+            cols: Some(100),
+            rows: Some(30),
+            options,
+            prompt: None,
+        });
+        let wb = wb.clone();
+        let epoch = self.generation.get_untracked();
+        let selected = c.info.id.clone();
+        wb.clone().task(async move {
+            let result = done.await;
+            let a = &wb.agents;
+            if a.generation.get_untracked() != epoch {
+                return;
+            }
+            a.pending.set(false);
+            match result {
+                Ok(info) => {
+                    let id = info.id.clone();
+                    a.follow(&wb, info);
+                    if a.selected.get_untracked().as_ref() == Some(&selected) {
+                        a.select(Some(id));
+                    }
+                }
+                Err(err) => a
+                    .problem
+                    .set(Some(format!("Could not start a new conversation: {err:#}"))),
+            }
+        });
+    }
+
+    fn toggle_view(&self, wb: &Workbench) {
+        let Some(c) = self.current() else { return };
+        if self.switching_view.get_untracked()
+            || c.info.kind == "posit"
+            || c.info.kind == "openscience"
+        {
+            return;
+        }
+        let terminal = !self.command_line.get_untracked();
+        self.menu.set(None);
+        if !drives_chat(&c.info.kind) || !c.info.running || turned_off(&c.info.kind) {
+            self.command_line.set(terminal);
+            return;
+        }
+        if c.active() || !c.chart().waiting.is_empty() {
+            self.problem.set(Some(
+                "Wait for the current turn to finish before switching views.".into(),
+            ));
+            return;
+        }
+        let Some(daemon) = wb.daemon() else { return };
+        self.switching_view.set(true);
+        self.problem.set(None);
+        let target = if terminal { "terminal" } else { "chat" };
+        let id = c.info.id;
+        let done = daemon.call::<Value>(Call::TellTerminal {
+            terminal: id.clone(),
+            command: json!({"kind":"view", "mode": target}),
+        });
+        let state = self.clone();
+        wb.task(async move {
+            let result = done.await;
+            if state.selected.get_untracked().as_ref() != Some(&id) {
+                return;
+            }
+            if let Err(err) = result {
+                state.switching_view.set(false);
+                state
+                    .problem
+                    .set(Some(format!("Could not switch views: {err:#}")));
+            } else {
+                timer(std::time::Duration::from_secs(45)).await;
+                if state.selected.get_untracked().as_ref() == Some(&id)
+                    && state.switching_view.get_untracked()
+                {
+                    state.switching_view.set(false);
+                    state
+                        .problem
+                        .set(Some("The agent did not finish switching views.".into()));
+                }
             }
         });
     }
