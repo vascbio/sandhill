@@ -28,7 +28,8 @@
 //! - `window`: Window → New Window (Welcome); `close`: close the
 //!   project (its capsule's ×); `projects`: log the main window's projects,
 //!   the one in front starred;
-//! - `@N command`: the command in window N (in the order they opened);
+//! - `@N command`: the command in window N (the projects still open, in
+//!   the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
 //! - `wait MS`: wait before the next command;
@@ -243,7 +244,16 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "latency"
             | "samples"
     );
-    let found = WINDOWS.with(|w| w.borrow().get(n.saturating_sub(1)).cloned());
+    // Window N among the projects still open: a closed project's
+    // workbench is gone, and a command sent to it would never finish.
+    let found = WINDOWS.with(|w| {
+        let shell = crate::shell::Shell::current_shell();
+        w.borrow()
+            .iter()
+            .filter(|wb| shell.as_ref().is_some_and(|s| s.id_of(wb).is_some()))
+            .nth(n.saturating_sub(1))
+            .cloned()
+    });
     if found.is_none() && needs_window {
         log(dir, &format!("{line}: there is no project window {n}"));
         return;
