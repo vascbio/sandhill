@@ -139,12 +139,10 @@ real click or drag are ⏸.
   no web-search switch** (2026-11-16). live: Codex started in "Default";
   test: composer unit tests (the code is the same as today's).
 - ⏸ **Following the agent's edits is only in Welcome → General**
-  (2026-11-16). Was ❌ (nothing read the switch); fixed with the port of
-  today's `cell_ai.rs` (see "The AI's cell work" below): with it on, the
-  notebook scrolls to the cell the agent added or changed and lights it
-  1.6 seconds. live: the edits arrive and the switch is read; the
-  scrolling and the light last too short for the check aid (For Juanjose,
-  step 9).
+  (2026-11-16). Was ❌ (nothing read the switch). Ported on `main` by
+  another agent (9d62126, `cells::follow_agent`): with it on, the notebook
+  scrolls to the cell the agent added or changed and lights it 1.6
+  seconds. The light lasts too short for the check aid (For Juanjose, step 9).
 - ✅ **How full the conversation is shows as a ring and a percentage, "◔
   42%"** (2026-11-16). Was ⚠️ (a fixed "◔" sign); fixed: a ring drawn to
   the amount (the accent, amber from 70%, red from 90%), as today's.
@@ -287,7 +285,8 @@ real click or drag are ⏸.
 
 Ported in the second round from today's `app/src/agents/cell_ai.rs`,
 `ghost.rs` and `notebook_ai.rs` (`app-next/src/agents/cell_ai.rs`, with
-small hooks in `cells.rs` and `workbench.rs`); the decisions are in
+small hooks in `cells.rs` and `workbench.rs`; following the edits is
+`cells::follow_agent`, ported on `main` by another agent); the decisions are in
 `editor-and-kernels.md` and `window.md` (Settings) as well as here.
 
 - ✅ **The agent's cell changes as a diff with Keep and Undo; a cell it

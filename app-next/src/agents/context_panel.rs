@@ -139,7 +139,7 @@ pub(super) fn percent(status: &Value) -> Option<f64> {
 
 fn heading(label: &str) -> Text {
     text(label.to_owned())
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette().muted)
 }
@@ -155,7 +155,7 @@ fn rule() -> View {
 fn note(label: &str) -> Text {
     text(label.to_owned())
         .pt(px(look::GAP_6))
-        .text_size(px(look::small()))
+        .text_size(move || px(look::small()))
         .text_color(palette().muted)
 }
 
@@ -173,7 +173,7 @@ fn part_row(dot: View, label: &str, value: u64) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::dense_row()))
+        .h(move || px(look::dense_row()))
         .gap(px(look::GAP_8))
         .child(view().w(px(8.)).flex_shrink_0().child(dot))
         .child(text(label.to_owned()).flex_1())
@@ -189,12 +189,12 @@ fn tile(value: View, label: String) -> View {
         .pb(px(look::GAP_8))
         .child(
             value
-                .text_size(px(look::title()))
+                .text_size(move || px(look::title()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
             text(label)
-                .text_size(px(look::small()))
+                .text_size(move || px(look::small()))
                 .text_color(palette().muted),
         )
 }
@@ -283,7 +283,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
         .pb(px(look::GAP_8))
         .child(
             text(used.map_or(format!("{}%", percent.round()), composer::tokens))
-                .text_size(px(look::title()))
+                .text_size(move || px(look::title()))
                 .font_weight(FontWeight::SEMIBOLD),
         );
     if let Some(s) = size {
@@ -424,7 +424,11 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
                         .flex_1()
                         .text_color(if inside.is_some() { p.accent } else { p.text }),
                 )
-                .child(text(place).text_size(px(look::small())).text_color(p.muted));
+                .child(
+                    text(place)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted),
+                );
             if let Some(rel) = inside {
                 let wb = wb.clone();
                 row = row

@@ -286,8 +286,8 @@ pub fn deleted_lines(wb: &Workbench, at: usize) -> AnyElement {
                     .child(
                         widgets::line(first)
                             .flex_1()
-                            .font_family(look::MONO_FONT)
-                            .text_size(px(look::small()))
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::small()))
                             .text_color(p.faint),
                     )
                     .child(
@@ -646,8 +646,8 @@ pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
                             .border_1()
                             .border_dashed()
                             .border_color(p.line)
-                            .font_family(look::MONO_FONT)
-                            .text_size(px(look::code()))
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::code()))
                             .text_color(p.muted)
                             .opacity(0.75)
                             .select_text(),
@@ -675,7 +675,7 @@ pub fn suggest_button(wb: &Workbench) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(px(look::control_row()))
+        .h(move || px(look::control_row()))
         .px(px(look::TAB_PAD))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -694,7 +694,7 @@ pub fn suggest_button(wb: &Workbench) -> View {
         .child(icon("sparkle.ai", look::ICON, p.muted))
         .child(
             text("Suggest")
-                .text_size(px(look::tab_text()))
+                .text_size(move || px(look::tab_text()))
                 .text_color(move || if on.get() { p.text } else { p.muted }),
         )
         .on_press(move || {

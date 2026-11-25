@@ -132,11 +132,12 @@ Pictures: `~/.local/share/ghostex/i/k2-switch-*.png`.
 - ❌ **Missing packages: a bar (Install…, Not Now) when a file opens; an
   Install button beside Fix and Explain on "no package" errors; failed
   installs in plain words with their fix (2026-11-20).** Not built in
-  Sandhill Next (today's `app/src/workbench/missing_packages.rs`, about
-  870 lines; the daemon call exists). More than a few hours. Fix and
-  Explain under a cell's error are built since Agent K3's port of
-  2026-11-25 (`app-next/src/agents/cell_ai.rs`); the Install button beside
-  them waits for this.
+  Sandhill Next when K2 checked (today's
+  `app/src/workbench/missing_packages.rs`, about 870 lines). Since then,
+  `main` has a port (`app-next/src/missing_packages.rs`, the commits from
+  9b6bf34), not yet ticked here. Fix and Explain under a cell's error are
+  built (Agent K3, 2026-11-25, `app-next/src/agents/cell_ai.rs`); under a
+  cell they show in a row below that port's Install button.
 
 ## Plots
 

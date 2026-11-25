@@ -573,7 +573,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 } = starter;
                 let mut row_view = row()
                     .flex_wrap()
-                    .min_h(px(look::row()))
+                    .min_h(move || px(look::row()))
                     .gap(px(look::GAP_4))
                     .px(px(look::GAP_12))
                     .py(px(look::GAP_4))
@@ -607,7 +607,7 @@ fn start(wb: &Workbench) -> AnyElement {
                     let id = c.info.id.clone();
                     rows = rows.child(
                         row()
-                            .h(px(look::row()))
+                            .h(move || px(look::row()))
                             .gap(px(look::GAP_4))
                             .px(px(look::GAP_12))
                             .rounded(px(look::CONTROL_RADIUS))
@@ -618,7 +618,7 @@ fn start(wb: &Workbench) -> AnyElement {
                             .child(widgets::line(c.name()).flex_1().text_color(p.text))
                             .child(
                                 text(time_label(last_active(c)))
-                                    .text_size(px(look::small()))
+                                    .text_size(move || px(look::small()))
                                     .text_color(p.faint),
                             )
                             .on_press(move || a.select(Some(id.clone()))),
