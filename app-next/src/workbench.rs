@@ -183,6 +183,9 @@ pub struct Workbench {
     /// (a live session wins over every other choice).
     pub live_kernel: Signal<Option<String>>,
     pub link: Signal<Link>,
+    /// The system the device's daemon reports ("macos", "linux"), for the
+    /// device capsule's logo (Juanjose, 2026-11-23); empty until it answers.
+    pub system: Signal<String>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
     pub folders: Signal<HashMap<String, Folder>>,
@@ -291,6 +294,7 @@ impl Workbench {
             setup: signal(None),
             live_kernel: signal(None),
             link: signal(Link::Connecting),
+            system: signal(String::new()),
             project: signal(None),
             kernels: signal(Vec::new()),
             folders: signal(HashMap::new()),
@@ -394,11 +398,14 @@ impl Workbench {
             let daemon = Rc::new(daemon);
             *wb.inner.daemon.borrow_mut() = Some(daemon.clone());
             wb.link.set(Link::Ready);
-            daemon.fire(Call::Ping);
+            let ping = daemon.call::<sandhill_proto::PingReply>(Call::Ping);
             let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
             let pending = wb.inner.pending_folder.borrow_mut().take();
             if let Some(folder) = pending.or(folder) {
                 wb.open_project(folder);
+            }
+            if let Ok(about) = ping.await {
+                wb.system.set(about.os);
             }
             if let Ok(k) = kernels.await {
                 wb.kernels.set(k);

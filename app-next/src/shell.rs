@@ -443,11 +443,11 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
     let host = wb.host.clone();
     let open = shell.device_menu;
     let name = host_label(&host);
-    let mark = if host == sandhill_link::LOCAL {
-        "device.mac"
-    } else {
-        "device.server"
-    };
+    // The system the daemon reports, as today's `DeviceSystem::icon`: a
+    // drawn Mac, Tux, else this Mac's own system or a server.
+    let system = wb.system;
+    let mark_host = host.clone();
+    let mark = move || device_mark(&mark_host, &system.get());
     let toggle = shell.clone();
     let menu_shell = shell.clone();
     let menu_wb = wb.clone();
@@ -467,7 +467,7 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
                 .on_press(move || toggle.device_menu.update(|o| *o = !*o))
-                .child(icon(mark, look::ICON_SMALL, p.text))
+                .child(dynamic(move || icon(mark(), look::ICON_SMALL, p.text)))
                 .child(text(name).text_size(px(look::small())).number_of_lines(1))
                 .child(
                     view()
@@ -496,6 +496,22 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
             },
         ))
         .into_element()
+}
+
+/// The device capsule's logo for the system `kind` its daemon reports
+/// (today's `DeviceSystem::icon`, Juanjose, 2026-11-23): never Apple's logo.
+fn device_mark(host: &str, kind: &str) -> &'static str {
+    let kind = if kind.is_empty() && host == sandhill_link::LOCAL {
+        std::env::consts::OS
+    } else {
+        kind
+    };
+    match kind {
+        "macos" => "device.mac",
+        "linux" => "device.linux",
+        _ if host == sandhill_link::LOCAL => "device.laptop",
+        _ => "device.server",
+    }
 }
 
 /// The device capsule's menu: the devices with open projects (the current
@@ -557,11 +573,14 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
     }
     let another = shell.clone();
     let host = wb.host.clone();
+    let device_page = host.clone();
     menu = menu
         .child(
+            // Welcome's Devices, on this device's page, as today's
+            // (`StartMode::Showing`).
             row("Open on Another Device…".into(), Some("add"), String::new()).on_press(move || {
                 another.device_menu.set(false);
-                welcome::show_page(welcome::Page::Projects);
+                welcome::show_device(&device_page);
             }),
         )
         .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line));
@@ -728,7 +747,7 @@ fn tab_close_circle() -> View {
 
 #[cfg(test)]
 mod tests {
-    use super::Entry;
+    use super::{Entry, device_mark};
 
     #[test]
     fn entries_compare_by_value() {
@@ -738,5 +757,13 @@ mod tests {
             folder: Some("/a".into()),
         };
         assert_eq!(a.clone(), a);
+    }
+
+    #[test]
+    fn device_marks_follow_the_reported_system_as_todays() {
+        assert_eq!(device_mark("lab", "linux"), "device.linux");
+        assert_eq!(device_mark("lab", "macos"), "device.mac");
+        assert_eq!(device_mark("lab", ""), "device.server");
+        assert_eq!(device_mark(sandhill_link::LOCAL, ""), "device.mac");
     }
 }
