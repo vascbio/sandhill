@@ -17,10 +17,30 @@ use crate::quick::{
 };
 use crate::workbench::Workbench;
 
-/// Tables added to an explored session join the new conversation's chips.
-/// Not ported yet: the session's tables don't become chips (the user can
-/// still @ them).
-pub fn add_explore_files(_wb: &Workbench, _files: Vec<String>) {}
+/// An explored session's tables, as the new conversation's @ chips: all of
+/// them when the session first loads, then each table added to it
+/// (docs/decisions/agents.md, Juanjose, 2026-11-19; guided analyses too,
+/// 2026-11-21). They are ordinary chips the user can remove, and messages
+/// still carry only what the box holds. A conversation already started
+/// keeps its own.
+pub fn add_explore_files(wb: &Workbench, files: Vec<String>) {
+    if wb.with_quick_untracked(|_| ()).is_none() || files.is_empty() {
+        return;
+    }
+    wb.agents.drafts.update(|all| {
+        let draft = all.entry(None).or_default();
+        for file in files {
+            let chip = super::composer::Mention::file(&file).item;
+            if !draft
+                .refs
+                .iter()
+                .any(|item| super::composer::same_ref(item, &chip))
+            {
+                draft.refs.push(chip);
+            }
+        }
+    });
+}
 
 /// The agent's Explore tools, for the project's session.
 pub fn on_quick_request(wb: &Workbench, tool: QuickAgentTool, request: AppRequest) {

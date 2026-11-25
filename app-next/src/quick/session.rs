@@ -700,6 +700,11 @@ impl Workbench {
         let relinked = matches!(mode, TableLoad::Relinked(..));
         let recovered_counts = matches!(mode, TableLoad::Relinked(_, role) if role.is_counts());
         let new_names: Vec<String> = loaded.iter().map(|(t, _)| t.name.clone()).collect();
+        // The session's tables start the new conversation as @ chips.
+        if matches!(mode, TableLoad::All) {
+            let files = loaded.iter().map(|(t, _)| t.file.clone()).collect();
+            crate::agents::quick::add_explore_files(self, files);
+        }
         let mut shown = None;
         self.update_quick(|quick| {
             quick.busy = None;
