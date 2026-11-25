@@ -4,10 +4,12 @@
 mod emulator;
 mod grid_input;
 mod keys;
+mod links;
 mod native;
 mod view;
 
 pub use emulator::GhosttyEmulator;
+pub use links::Link;
 pub use native::register_native_terminal;
 pub use view::*;
 

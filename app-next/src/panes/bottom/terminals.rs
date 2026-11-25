@@ -21,6 +21,7 @@ const SCROLLBACK: u32 = 10_000;
 #[derive(Clone)]
 pub(super) struct Grid {
     id: String,
+    cwd: String,
     buffer: TerminalBuffer,
     component: ComponentRef<GhosttyTerminal>,
     title: Signal<String>,
@@ -38,6 +39,7 @@ impl Grid {
     pub(super) fn new(info: &TerminalInfo, read_only: bool) -> anyhow::Result<Self> {
         Ok(Self {
             id: info.id.clone(),
+            cwd: info.cwd.clone(),
             buffer: TerminalBuffer::new(SCROLLBACK)?,
             component: component_ref(),
             title: signal(info.name.clone().unwrap_or_else(|| info.title.clone())),
@@ -122,6 +124,7 @@ impl Grid {
     pub(super) fn view(&self, wb: &Workbench, focus: bool) -> View {
         let wb = wb.clone();
         let grid = self.clone();
+        let self_wb = wb.clone();
         if focus {
             let grid = self.clone();
             request_animation_frame(move |_| {
@@ -164,6 +167,16 @@ impl Grid {
                         in_window(wb.bottom.owner, async move {
                             let _ = done.await;
                         });
+                    }
+                })
+                .on_open_link({
+                    let wb = self_wb.clone();
+                    let cwd = self.cwd.clone();
+                    let read_only = self.read_only;
+                    move |link: &sandhill_next_terminal::Link| {
+                        if !read_only {
+                            super::terminal_links::open(&wb, &cwd, link);
+                        }
                     }
                 })
                 .on_title_change({

@@ -54,6 +54,13 @@ pub(crate) fn run(
                     .map_err(|_| "Expected start and end coordinates.")?;
                 grid()?.check_drag((x1, y1), (x2, y2));
             }
+            "terminal-link" => {
+                let (x, y) = arg.split_once(' ').ok_or("Expected grid coordinates.")?;
+                grid()?.check_link(
+                    x.parse().map_err(|_| "Expected a column.")?,
+                    y.parse().map_err(|_| "Expected a row.")?,
+                );
+            }
             "terminal-selection" => {
                 return Ok(Some(format!("selection: {:?}", grid()?.selected_text())));
             }

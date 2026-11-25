@@ -24,6 +24,8 @@ pub enum GhosttyTerminalEvent {
     #[args(title)]
     TitleChange(SharedString),
     Bell,
+    #[args(link)]
+    OpenLink(crate::Link),
 }
 
 #[derive(Clone, Copy, PartialEq, Props)]
@@ -91,6 +93,7 @@ pub struct GhosttyTerminalApi {
     keyboard: ElementRef,
     events: Scope<GhosttyTerminalEvent>,
     read_only: bool,
+    link_down: Rc<std::cell::RefCell<Option<crate::Link>>>,
 }
 
 impl GhosttyTerminalApi {
@@ -151,6 +154,24 @@ impl GhosttyTerminalApi {
                 held: action != Release,
             });
         }
+    }
+
+    /// Sends a Command-click through the same pointer path as AppKit.
+    pub fn check_link(&self, x: f64, y: f64) {
+        let mut pointer = Pointer {
+            action: grid_input::Action::Press,
+            button: Some(ghostty_vt::mouse::Button::Left),
+            x,
+            y,
+            time: 0.0,
+            mods: ghostty_vt::key::Mods::SUPER,
+            delta: 0.0,
+            held: true,
+        };
+        self.pointer(pointer);
+        pointer.action = grid_input::Action::Release;
+        pointer.held = false;
+        self.pointer(pointer);
     }
 
     pub fn selected_text(&self) -> Option<String> {
@@ -242,6 +263,27 @@ impl GhosttyTerminalApi {
         if pointer.action == grid_input::Action::Press {
             self.focus();
         }
+        let get_link = || self.emulator.borrow().link_at(pointer);
+        if pointer.action == grid_input::Action::Release {
+            let down = self.link_down.borrow_mut().take();
+            if let Some(link) = down {
+                if get_link().as_ref() == Some(&link) {
+                    self.events.emit(GhosttyTerminalEvent::OpenLink(link));
+                }
+                return;
+            }
+        }
+        if pointer.action == grid_input::Action::Motion && self.link_down.borrow().is_some() {
+            return;
+        }
+        if pointer.action == grid_input::Action::Press
+            && pointer.button == Some(ghostty_vt::mouse::Button::Left)
+            && pointer.mods.contains(ghostty_vt::key::Mods::SUPER)
+            && let Some(link) = get_link()
+        {
+            self.link_down.replace(Some(link));
+            return;
+        }
         let result = self.emulator.borrow_mut().pointer(pointer);
         match result {
             Ok(bytes) if !bytes.is_empty() && !self.read_only => {
@@ -309,6 +351,7 @@ pub fn GhosttyTerminal(
         keyboard,
         events: cx,
         read_only: props.read_only.get_untracked(),
+        link_down: Rc::default(),
     };
     cx.methods(api.clone());
 

@@ -3,6 +3,7 @@
 pub(crate) mod checks;
 pub mod console;
 pub mod jobs;
+mod terminal_links;
 pub mod terminals;
 
 use nsh_core::prelude::*;

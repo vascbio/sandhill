@@ -87,6 +87,22 @@ impl GhosttyEmulator {
         self.refresh();
     }
 
+    pub(crate) fn link_at(&self, pointer: Pointer) -> Option<crate::Link> {
+        if pointer.x < 0.0
+            || pointer.y < 0.0
+            || pointer.x >= f64::from(self.size.cols)
+            || pointer.y >= f64::from(self.size.rows)
+        {
+            return None;
+        }
+        crate::links::at(
+            &self.terminal,
+            pointer.x as u16,
+            pointer.y as u32,
+            self.size.cols,
+        )
+    }
+
     pub(crate) fn pointer(&mut self, pointer: Pointer) -> crate::VtResult<Vec<u8>> {
         let bytes = self
             .input
