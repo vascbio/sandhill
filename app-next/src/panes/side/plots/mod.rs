@@ -48,12 +48,21 @@ impl Item {
     }
 
     fn filename(&self) -> String {
-        let file = self
-            .plot
-            .cell
-            .as_ref()
-            .and_then(|c| std::path::Path::new(&c.file).file_stem())
-            .and_then(|s| s.to_str())
+        // A saved figure is named after its file (its `run` holds the path).
+        let saved = self.session.is_empty().then(|| {
+            std::path::Path::new(&self.plot.run)
+                .file_stem()
+                .and_then(|s| s.to_str())
+        });
+        let file = saved
+            .flatten()
+            .or_else(|| {
+                self.plot
+                    .cell
+                    .as_ref()
+                    .and_then(|c| std::path::Path::new(&c.file).file_stem())
+                    .and_then(|s| s.to_str())
+            })
             .unwrap_or("plot");
         let name = if self.index == 0 {
             file.to_string()
@@ -79,6 +88,15 @@ impl Item {
     }
 
     fn origin(&self) -> String {
+        if self.session.is_empty() {
+            return self
+                .plot
+                .run
+                .rsplit('/')
+                .next()
+                .unwrap_or("Figure")
+                .to_string();
+        }
         self.plot
             .cell
             .as_ref()

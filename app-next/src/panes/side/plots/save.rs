@@ -248,6 +248,16 @@ impl Save {
             self.replace.set(None);
         });
         let mine = self.operation.get_untracked();
+        // A saved figure (a guided step's PNG) has no session to redraw it:
+        // saved as drawn, as today's says.
+        if item.session.is_empty() {
+            self.can.set(Some(PlotRedraw {
+                can: false,
+                reason: Some("this figure is a saved PNG".into()),
+                png: None,
+            }));
+            return;
+        }
         let view = self.clone();
         let wb = wb.clone();
         let ask = daemon.call_in_order::<PlotRedraw>(redraw(
@@ -340,6 +350,39 @@ impl Save {
         let wb = wb.clone();
         let opt = self.options.get_untracked();
         let mine = self.operation.get_untracked();
+        // A server's folder comes from Sandhill's own chooser, as today's.
+        if wb.host != sandhill_link::LOCAL {
+            let Some(daemon) = wb.daemon() else {
+                return;
+            };
+            let places = wb
+                .project_path()
+                .into_iter()
+                .map(|project| crate::welcome::folder_dialog::Place {
+                    label: project.rsplit('/').next().unwrap_or(&project).to_string(),
+                    path: project,
+                })
+                .collect();
+            let chooser = wb.imports.chooser;
+            let done_wb = wb.clone();
+            let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+                daemon,
+                "Choose a Folder for Plots".into(),
+                "Choose".into(),
+                (!opt.folder.is_empty()).then(|| opt.folder.clone()),
+                places,
+                std::rc::Rc::new(move |picked: Option<String>| {
+                    chooser.set(None);
+                    if let Some(folder) = picked
+                        && mine == view.operation.get_untracked()
+                    {
+                        view.update(&done_wb, |o| o.folder = folder, false);
+                    }
+                }),
+            );
+            chooser.set(Some(dialog));
+            return;
+        }
         let pick = crate::checks::pick_paths(
             nsh_core::file_dialog::OpenDialog::folders().directory(opt.folder),
         );
