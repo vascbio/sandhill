@@ -123,7 +123,8 @@ How each was checked:
   The check aid opens it unmaximized (`SANDHILL_MAIN_NORMAL`).
 - ✅ **Welcome is its own window, 1036 wide and half the display high, at
   least 800×600, never drawn inside the main window** (2026-11-13). live
-  (the window server listed Welcome at 1036×720 on the 2560×1440 display),
+  (the check aid's `frames`: AppKit's frame 1036×720 on a fresh start on
+  the 2560×1440 display),
   code (`welcome/mod.rs:52-58,881,926-952`), unit test.
 - ⏸ **A new Sandhill window opens on the screen of the Sandhill window used
   last** (2026-11-22). code: Sandhill Next doesn't remember the last-used
@@ -180,10 +181,15 @@ How each was checked:
 - ✅ **Closing a project with unsaved files or running kernels asks once:
   Save and Close (kernels keep running), Save, Stop Kernels and Close, or
   Cancel.** live: with an R kernel running, closing the project (its
-  capsule's ×) closed it at once without asking. Fixed in `02c6044` as
+  capsule's ×) closed it at once without asking. Fixed in `02c6044` and
+  `e1d7c92` as
   today's `close_tab` ("Close x?", the same answers; Close and Stop Kernels
   and Close when nothing is unsaved); test (`headless.rs`: Cancel keeps the
-  project, Close closes it); live (the question shows).
+  project, Close closes it); live (the question shows). Welcome's Close
+  Project, Remove from Recent and Delete Folder… ask the same way; after the
+  answer, Remove and Delete need pressing again (today's goes on by
+  itself). An explored table closing after "Keep the plots…?" isn't asked
+  again, as today's.
 - ✅ **Removing an open project from the list asks to close it first.** code
   (`projects.rs:117-142`, "Close and Remove").
 - ✅ **On this Mac folders are chosen in the system's window; folders dragged

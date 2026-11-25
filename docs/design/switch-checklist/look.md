@@ -6,7 +6,7 @@ Every look named in `docs/decisions/look.md`, ticked in Sandhill Next
 are as in [window.md](window.md).
 
 
-**Count** (after this run's fixes): 25 ✅, 5 ⚠️, 1 ❌, 1 ⏸ (and 2 more ⏸ checks at the end).
+**Count** (after this run's fixes): 25 ✅, 5 ⚠️, 1 ❌, 1 ⏸ (and 3 more ⏸ checks at the end).
 
 The Mac's screen was locked for most of the run: pictures were drawn by the
 views themselves, without the desktop's blur behind them, so the glass
@@ -76,8 +76,8 @@ itself was checked in code and by the window's views (`views`), not by eye.
   after its label, on others in the icon's place under the pointer; unsaved
   tabs keep their dot.** code: ✅ in shape and place. Under the pointer the
   cross stayed muted; it now turns to the text colour, as today's (fixed in
-  `370fda1`; not seen with a real pointer). On the picked tab the unsaved
-  dot sits in the close circle, after the label.
+  `370fda1` and `e1d7c92`; not seen with a real pointer, ⏸ below). On the
+  picked tab the unsaved dot sits in the close circle, after the label.
 - ✅ **Consistency: one bar backdrop, `TAB_PAD`, bar icons edge to edge,
   round kernel pickers, 13px labels, row questions in the row** (2026-11-15).
   code, live.
@@ -130,6 +130,11 @@ itself was checked in code and by the window's views (`views`), not by eye.
   (`icons.rs:47-57`), live (Codex's mark in the AI pane).
 
 ## For Juanjose to check
+
+- ⏸ **Close buttons under the pointer**: with two projects open, move the
+  pointer over the other project's capsule: its icon turns into a round ×;
+  over the × itself the cross darkens (light) or brightens (dark). The same
+  over the open file's tab ×.
 
 - ⏸ **Glass over a real desktop**: open Sandhill Next.app over a light and a
   dark wallpaper; the side panes should look as today's app (and about 10%
