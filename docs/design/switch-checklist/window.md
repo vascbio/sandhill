@@ -4,7 +4,7 @@ Every screen and action named in `docs/decisions/window.md`, ticked in
 Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
 "Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0; the second round of fixes on nsh 0.7.1.
 
-**Count** (after the second round of fixes): 85 ✅, 6 ⚠️, 1 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
+**Count** (after the second round of fixes): 85 ✅, 5 ⚠️, 1 ❌, 2 ⏸ (and 3 more ⏸ checks with real keys and clicks at the end), 3 ➖.
 
 Marks: ✅ works as the decision says. ⚠️ works but differs (how is said).
 ❌ missing or broken. ⏸ only Juanjose can check (steps given). ➖ not for the
