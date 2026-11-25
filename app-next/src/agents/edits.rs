@@ -324,38 +324,69 @@ fn make_edit(wb: &Workbench, method: &str, params: &Value) -> anyhow::Result<(St
 }
 
 pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {
-    let insert = wb.clone();
-    let add = wb.clone();
-    let run = wb.clone();
-    let new = wb.clone();
-    let selected = code.clone();
-    let append = code.clone();
-    let to_run = code.clone();
+    let language = language.map(str::to_owned);
+    drop(popup_menu(
+        CODE_ACTIONS
+            .iter()
+            .map(|&label| {
+                let (wb, code, language) = (wb.clone(), code.clone(), language.clone());
+                MenuItem::new(label)
+                    .on_select(move || code_action(&wb, label, &code, language.as_deref()))
+            })
+            .collect(),
+    ));
+}
+
+/// A reply's code block's ⋯ menu (docs/decisions/agents.md, Juanjose, 2026-11-16).
+pub(super) const CODE_ACTIONS: [&str; 4] = [
+    "Insert at Cursor",
+    "Add Cell Below",
+    "Run in Console",
+    "New File",
+];
+
+/// What one of [`CODE_ACTIONS`] does with `code`.
+pub(super) fn code_action(wb: &Workbench, action: &str, code: &str, language: Option<&str>) {
     let language = language.map(sandhill_daemon::cells::normalize_language);
-    let new_lang = language.clone();
-    drop(popup_menu(vec![
-        MenuItem::new("Insert at Cursor").on_select(move || {
-            let at = insert.focused_cell.get_untracked().and_then(|id| {
-                insert.notebook.with_untracked(|nb| nb.as_ref()?.cells.iter().position(|c| c.id == id))
-            }).unwrap_or(0);
-            if let Some((api, _)) = insert.find.editor(at) {
-                api.insert(selected.clone());
+    match action {
+        "Insert at Cursor" => {
+            let at = wb
+                .focused_cell
+                .get_untracked()
+                .and_then(|id| {
+                    wb.notebook
+                        .with_untracked(|nb| nb.as_ref()?.cells.iter().position(|c| c.id == id))
+                })
+                .unwrap_or(0);
+            if let Some((api, _)) = wb.find.editor(at) {
+                api.insert(code.to_owned());
             } else {
-                insert.notice.set(Some("Open a code document to insert this code.".into()));
+                wb.notice
+                    .set(Some("Open a code document to insert this code.".into()));
             }
-        }),
-        MenuItem::new("Add Cell Below").on_select(move || {
-            let Some(file) = add.notebook.with_untracked(|nb| nb.as_ref().map(|n| n.path.clone())) else { return };
-            if let Err(err) = make_edit(&add, "add_cell", &json!({"file":file,"after":add.focused_cell.get_untracked(),"code":append,"language":language})) {
-                add.notice.set(Some(format!("{err:#}")));
+        }
+        "Add Cell Below" => {
+            let Some(file) = wb
+                .notebook
+                .with_untracked(|nb| nb.as_ref().map(|n| n.path.clone()))
+            else {
+                return;
+            };
+            if let Err(err) = make_edit(
+                wb,
+                "add_cell",
+                &json!({"file":file,"after":wb.focused_cell.get_untracked(),"code":code,"language":language}),
+            ) {
+                wb.notice.set(Some(format!("{err:#}")));
             }
-        }),
-        MenuItem::new("Run in Console").on_select(move || {
-            run.bottom.choose(&run, ConsoleTab::Console);
-            run.bottom.console.submit(&run, to_run.clone());
-        }),
-        MenuItem::new("New File").on_select(move || new_file(&new, &code, new_lang.as_deref())),
-    ]));
+        }
+        "Run in Console" => {
+            wb.bottom.choose(wb, ConsoleTab::Console);
+            wb.bottom.console.submit(wb, code.to_owned());
+        }
+        "New File" => new_file(wb, code, language.as_deref()),
+        _ => {}
+    }
 }
 
 fn new_file(wb: &Workbench, code: &str, lang: Option<&str>) {
@@ -473,7 +504,25 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
         )
 }
 
-fn explore_table(wb: &Workbench, csv: &str) {
+/// The code that makes `name` from `csv` in one assignment, leaving no other
+/// names in the user's session, with base R's reader (no extra package) or
+/// pandas, as today's app (`app/src/agents/table_actions.rs`).
+fn table_code(name: &str, csv: &str, python: bool) -> String {
+    // A JSON string is also a valid R and Python string.
+    let text = serde_json::to_string(csv).unwrap_or_default();
+    if python {
+        format!("{name} = __import__(\"pandas\").read_csv(__import__(\"io\").StringIO({text}))")
+    } else {
+        format!(
+            "{name} <- utils::read.csv(text = {text}, check.names = FALSE, stringsAsFactors = FALSE)"
+        )
+    }
+}
+
+/// Puts a reply's table into the Console's session as the first free
+/// `ai_table_N`, in a run shown as "run by Sandhill", and opens it in the
+/// Data Explorer (docs/decisions/agents.md, Juanjose, 2026-11-16).
+pub(super) fn explore_table(wb: &Workbench, csv: &str) {
     let (Some(daemon), Some((session, language))) = (wb.daemon(), wb.bottom.console.kernel())
     else {
         wb.notice.set(Some(
@@ -481,23 +530,30 @@ fn explore_table(wb: &Workbench, csv: &str) {
         ));
         return;
     };
-    let csv = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, csv);
-    let name = format!("ai_table_{}", chrono::Utc::now().timestamp_micros());
-    let code = if language.eq_ignore_ascii_case("r") {
-        format!(
-            "{name} <- utils::read.csv(text = rawToChar(base64enc::base64decode(\"{csv}\")), check.names = FALSE)"
-        )
-    } else {
-        format!(
-            "import pandas as pd, io, base64\n{name} = pd.read_csv(io.BytesIO(base64.b64decode(\"{csv}\")))"
-        )
-    };
+    let python = language.eq_ignore_ascii_case("python");
+    let csv = csv.to_owned();
     let wb = wb.clone();
     wb.clone().task(async move {
+        let names = |vars: Result<Variables, _>| -> Vec<String> {
+            vars.map(|v| v.variables.into_iter().map(|v| v.name).collect())
+                .unwrap_or_default()
+        };
+        let taken = names(
+            daemon
+                .call::<Variables>(Call::ListVariables {
+                    session: session.clone(),
+                    path: Vec::new(),
+                })
+                .await,
+        );
+        let name = (1..)
+            .map(|n| format!("ai_table_{n}"))
+            .find(|n| !taken.contains(n))
+            .unwrap_or_default();
         let run = daemon
             .call::<RunStarted>(Call::Execute {
                 session: session.clone(),
-                code,
+                code: table_code(&name, &csv, python),
                 cell: None,
                 quiet: false,
                 by: Some("Sandhill".into()),
@@ -519,15 +575,16 @@ fn explore_table(wb: &Workbench, csv: &str) {
                     path: Vec::new(),
                 })
                 .await;
-            if vars.is_ok_and(|vars| vars.variables.iter().any(|var| var.name == name)) {
+            if names(vars).contains(&name) {
                 wb.layout.top_tab.set(TopTab::Variables);
                 wb.side.data.open(&wb, session, vec![name]);
                 return;
             }
             timer(std::time::Duration::from_millis(100)).await;
         }
-        wb.notice
-            .set(Some("The Console did not create the table.".into()));
+        wb.notice.set(Some(format!(
+            "Could not make {name}: the Console shows why."
+        )));
     });
 }
 
@@ -543,5 +600,21 @@ pub fn ask_cell(wb: &Workbench, id: &str) {
     if let Some(item) = items.into_iter().find(|item| item.item["cell"] == id) {
         wb.layout.show_agents.set(true);
         wb.agents.add_ref(item.item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::table_code;
+
+    #[test]
+    fn tables_go_in_with_one_assignment_and_no_extra_package() {
+        let csv = "gene,note\nTP53,\"up, \"\"strongly\"\"\"\n";
+        let r = table_code("ai_table_1", csv, false);
+        assert!(r.starts_with("ai_table_1 <- utils::read.csv(text = \"gene,note\\nTP53,"));
+        assert!(!r.contains("base64"));
+        let python = table_code("ai_table_1", csv, true);
+        assert!(python.starts_with("ai_table_1 = __import__(\"pandas\").read_csv("));
+        assert!(!python.contains('\n') && !python.contains(" import "));
     }
 }
