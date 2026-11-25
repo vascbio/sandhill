@@ -5,10 +5,11 @@
 //! `app/src/panes/machine.rs` (`resource_rows`, `read_stats`, the resource
 //! details, the memory warning) and `app/src/shell/meter.rs` (`ring_of`).
 //!
-//! The menu, in today's order: the devices with open projects (how many,
-//! a dot for attention, the current one ticked), Open on Another Device…,
-//! USAGE (a ring each for CPU, memory, GPUs and disk; selecting one opens
-//! its details in the menu's place), the device and its connection, its
+//! The menu, in the decision's order (rings first; today's app put them
+//! after the devices): USAGE (a ring each for CPU, memory, GPUs and disk;
+//! selecting one opens its details in the menu's place), the devices with
+//! open projects (how many, a dot for attention, the current one ticked),
+//! Open on Another Device…, the device and its connection, its
 //! running kernels and the files using them, the connection's actions,
 //! Manage resources and storage…, Open the sandhilld log, and Sandhill's
 //! version. Usage is measured only while the menu or a resource's details
@@ -852,10 +853,14 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         .text_size(move || px(look::small()))
         .test_id("device-menu")
         .on_press(|| {})
+        // The rings first (window.md, Juanjose, 2026-11-23: "The device menu
+        // starts with resource rings"), then the devices and Open on
+        // Another Device…, then the connection; today's app put the rings
+        // after the devices, and the decision wins.
+        .child(usage(shell, wb))
         .child(device_rows(shell, wb))
         .child(open_other(shell, wb))
         .child(separator())
-        .child(usage(shell, wb))
         .child(header(wb))
         .child(kernels(wb))
         .child(separator())

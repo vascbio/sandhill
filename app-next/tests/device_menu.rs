@@ -124,6 +124,23 @@ fn the_device_menu_measures_and_lists_the_device() {
         .unwrap();
     app.wait_for_within("id:device-usage >> text:USAGE", long)
         .unwrap();
+    // The rings come first (window.md, 2026-11-23), above the devices.
+    let top = |screen: &nsh_testing::Screen, id: &str| {
+        screen
+            .layout_nodes()
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some(id))
+            .map(|n| n.bounds.origin.y.0)
+            .unwrap_or_else(|| panic!("no {id}"))
+    };
+    let (usage_y, device_y) = (
+        top(app.screen(), "device-usage"),
+        top(app.screen(), "device-local"),
+    );
+    assert!(
+        usage_y < device_y,
+        "USAGE at {usage_y}, the devices at {device_y}"
+    );
     for ring in ["usage-cpu", "usage-mem", "usage-disk"] {
         app.wait_for_within(&format!("id:{ring}"), long).unwrap();
     }
