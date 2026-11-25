@@ -1,0 +1,46 @@
+[package]
+name = "sandhill-next"
+description = "Sandhill's Mac app, drawn with the Mac's own views through nsh"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+license = "GPL-3.0-or-later"
+publish = false
+
+# Its own workspace, as app/ has: nsh's dependencies stay out of the main
+# build, its Cargo.lock and CI.
+[workspace]
+
+# Inside Sandhill Next.app it is Contents/MacOS/sandhill-next.
+[[bin]]
+name = "sandhill-next"
+path = "src/main.rs"
+
+[dependencies]
+sandhill-proto = { path = "../crates/proto" }
+sandhill-link = { path = "../crates/link" }
+# The output and Quarto chunk rules the daemon and the app share.
+sandhill-daemon = { path = "../crates/daemon" }
+anyhow = "1"
+base64 = "0.23"
+serde = "1"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# The icons drawn in docs/design/ui/icons, put into the binary, as app/ does.
+rust-embed = { version = "8", features = ["include-exclude"] }
+
+# nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`,
+# `shader` or `updater`). Moved to nsh's newest release at the start of each
+# phase (docs/design/nsh-rewrite-plan.md).
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-core = { version = "=0.6.1", default-features = false, features = ["svg"] }
+nsh-base = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term"] }
+nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term", "svg"] }
+
+# `cargo run` builds the dependencies (nsh, its views, syntect...) optimised,
+# so the app draws at a usable speed, as app/ does; Sandhill's own code stays
+# unoptimised, for debugging.
+[profile.dev.package."*"]
+opt-level = 3

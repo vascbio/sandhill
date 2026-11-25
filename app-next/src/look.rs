@@ -1,0 +1,317 @@
+//! Sandhill's look on nsh: the same named values and size functions as
+//! `app/src/look.rs`, and Kit's Default Light/Dark colour values (shadcn
+//! neutral) so nothing shifts in the straight port.
+//!
+//! Sizes are functions because General can change the interface and code
+//! sizes; phase 1 keeps the defaults (15 and 15).
+
+use nsh_core::prelude::*;
+
+// ---- Sizes -------------------------------------------------------------
+
+/// The interface size minus 15, added to every text and row size.
+fn shift() -> f32 {
+    0.0
+}
+
+/// A comfortable line for text of size `s`.
+pub fn line_height(s: f32) -> f32 {
+    (s * 4.0 / 3.0).round()
+}
+/// The root text size of the window.
+pub fn chrome() -> f32 {
+    15.0 + shift()
+}
+pub fn small() -> f32 {
+    13.0 + shift()
+}
+pub fn tab_text() -> f32 {
+    14.0 + shift()
+}
+/// The code size (General's code size, 10 to 24).
+pub fn code() -> f32 {
+    15.0
+}
+pub fn tab_h() -> f32 {
+    20.0 + shift()
+}
+pub fn tab_track() -> f32 {
+    24.0 + shift()
+}
+/// A pane's tab strip.
+pub fn strip() -> f32 {
+    29.0 + shift()
+}
+pub fn control_row() -> f32 {
+    20.0 + shift()
+}
+pub fn control_card() -> f32 {
+    26.0 + shift()
+}
+/// A list row (the file tree).
+pub fn row() -> f32 {
+    28.0 + shift()
+}
+
+pub const TITLE_BAR: f32 = 31.0;
+/// Where the title bar's content starts, clear of the traffic lights.
+pub const TITLE_BAR_LEFT: f32 = 78.0;
+pub const RADIUS: f32 = 12.0;
+pub const CONTROL_RADIUS: f32 = 6.0;
+pub const TAB_PAD: f32 = 8.0;
+/// Between panes.
+pub const GAP: f32 = 3.0;
+/// The room at the window's left, right and bottom.
+pub const EDGE: f32 = 7.0;
+pub const GAP_2: f32 = 2.0;
+pub const GAP_4: f32 = 4.0;
+pub const GAP_6: f32 = 6.0;
+pub const GAP_8: f32 = 8.0;
+pub const GAP_12: f32 = 12.0;
+pub const PANE_PAD_X: f32 = 12.0;
+pub const PANE_PAD_Y: f32 = 8.0;
+pub const ICON_SMALL: f32 = 12.0;
+pub const ICON: f32 = 14.0;
+pub const ICON_LARGE: f32 = 16.0;
+/// Hover tints, as a percentage of the text colour.
+pub const ROW_HOVER: f32 = 6.0;
+pub const BUTTON_HOVER: f32 = 8.0;
+/// Bars float over scrolling content at this opacity.
+pub const BAR_ALPHA: f32 = 0.82;
+/// The widest a plot shows under a cell.
+pub const PLOT_MAX_WIDTH: f32 = 720.0;
+/// A web page under a cell.
+pub const PAGE_HEIGHT: f32 = 420.0;
+
+/// The interface font, the Mac's.
+pub const UI_FONT: &str = ".AppleSystemUIFont";
+/// The code font: SF Mono.
+pub const MONO_FONT: &str = ".AppleSystemUIFontMonospaced";
+
+/// The window's three column widths (left, middle, right) for `width`, as
+/// `app/src/view/layout.rs` divides it: shares of 0.25, 0.5 and 0.25, the left
+/// at least 220, the right at least 300 and the middle at least 360.
+pub fn column_widths(width: f32, left_share: f32, right_share: f32) -> (f32, f32, f32) {
+    let room = (width - 2.0 * EDGE - 2.0 * GAP).max(0.0);
+    let right = (room * right_share).max(300.0);
+    let left = (room * left_share)
+        .max(220.0)
+        .min((room - 360.0 - right).max(220.0));
+    let middle = (room - left - right).max(360.0);
+    (left, middle, right)
+}
+
+// ---- Colours -----------------------------------------------------------
+
+fn hex(c: u32) -> Hsla {
+    rgb(c).to_hsla()
+}
+
+fn both(light: u32, dark: u32) -> AdaptiveColor {
+    AdaptiveColor::new(hex(light), hex(dark))
+}
+
+fn both_a(light: u32, la: f32, dark: u32, da: f32) -> AdaptiveColor {
+    AdaptiveColor::new(hex(light).alpha(la), hex(dark).alpha(da))
+}
+
+/// Sandhill's palette: Kit's Default Light and Dark values, with the glass
+/// alphas of `app/src/look.rs`.
+#[derive(Clone, Copy, Debug)]
+pub struct Palette {
+    pub bg: AdaptiveColor,
+    pub panel: AdaptiveColor,
+    pub line: AdaptiveColor,
+    pub text: AdaptiveColor,
+    pub muted: AdaptiveColor,
+    pub faint: AdaptiveColor,
+    pub accent: AdaptiveColor,
+    pub chunk: AdaptiveColor,
+    pub busy: AdaptiveColor,
+    pub ok: AdaptiveColor,
+    pub err: AdaptiveColor,
+    pub warn: AdaptiveColor,
+    /// What fills the window under the panes.
+    pub wall: AdaptiveColor,
+    /// The side panes' translucent surface.
+    pub glass: AdaptiveColor,
+    pub glass_edge: AdaptiveColor,
+    pub glass_hi: AdaptiveColor,
+    pub cap_bg: AdaptiveColor,
+    pub cap_on: AdaptiveColor,
+    pub shadow: AdaptiveColor,
+    /// `ink(n)`: the text colour at n% opacity.
+    text_rgb: (Hsla, Hsla),
+}
+
+impl Palette {
+    pub fn new(glass: bool) -> Self {
+        let (wall_a, glass_a) = if glass {
+            (166.0 / 255.0, 0.62)
+        } else {
+            (1.0, 1.0)
+        };
+        Palette {
+            bg: both(0xFFFFFF, 0x0A0A0A),
+            panel: both(0xFAFAFA, 0x0A0A0A),
+            line: both(0xE5E5E5, 0x262626),
+            text: both(0x0A0A0A, 0xFAFAFA),
+            muted: both(0x737373, 0xA3A3A3),
+            faint: both_a(0xA3A3A3, 0.9, 0x525252, 0.9),
+            accent: both(0x142844, 0x8DACD5),
+            chunk: both(0xF5F5F5, 0x262626),
+            busy: both(0x06B6D4, 0x22D3EE),
+            ok: both(0x22C55E, 0x4ADE80),
+            err: both(0xEF4444, 0xF87171),
+            warn: both(0xEAB308, 0xFACC15),
+            wall: both_a(0xF8F8F8, wall_a, 0x171717, wall_a),
+            glass: both_a(0xFFFFFF, glass_a, 0x0A0A0A, glass_a),
+            glass_edge: both_a(0xE5E5E5, 26.0 / 255.0, 0x262626, 140.0 / 255.0),
+            glass_hi: both_a(0xFFFFFF, 0.749, 0xFAFAFA, 0.078),
+            cap_bg: both_a(0x0A0A0A, 0.055, 0xFAFAFA, 0.075),
+            cap_on: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.20),
+            shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
+            text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
+        }
+    }
+
+    /// The text colour at `percent`% opacity (hover and selection tints).
+    pub fn ink(&self, percent: f32) -> AdaptiveColor {
+        AdaptiveColor::new(
+            self.text_rgb.0.alpha(percent / 100.0),
+            self.text_rgb.1.alpha(percent / 100.0),
+        )
+    }
+
+    /// The accent at `alpha`.
+    pub fn accent_a(&self, alpha: f32) -> AdaptiveColor {
+        self.accent.opacity(alpha)
+    }
+}
+
+/// The palette for this run of the app (glass is read once at start-up).
+pub fn palette() -> Palette {
+    static GLASS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    Palette::new(*GLASS.get_or_init(crate::settings::glass))
+}
+
+// ---- Surfaces ----------------------------------------------------------
+
+/// A solid pane (the editor): `bg`, a 1 px glass edge, radius 12, and
+/// today's three shadows.
+pub fn pane() -> View {
+    let p = palette();
+    view()
+        .bg(p.bg)
+        .border_1()
+        .border_color(p.glass_edge)
+        .rounded(px(RADIUS))
+        .overflow_hidden()
+        .shadow(pane_shadows(&p, true, false))
+        .dark(move |s| s.shadow(pane_shadows(&p, true, true)))
+}
+
+/// A translucent side pane: the `glass` surface, with the first two shadows.
+pub fn side_pane() -> View {
+    let p = palette();
+    view()
+        .bg(p.glass)
+        .border_1()
+        .border_color(p.glass_edge)
+        .rounded(px(RADIUS))
+        .overflow_hidden()
+        .shadow(pane_shadows(&p, false, false))
+        .dark(move |s| s.shadow(pane_shadows(&p, false, true)))
+}
+
+fn layer(color: Hsla, y: f32, blur: f32, spread: f32, inset: bool) -> BoxShadow {
+    BoxShadow {
+        offset_x: px(0.0),
+        offset_y: px(y),
+        blur: px(blur),
+        spread: px(spread),
+        color: color.into(),
+        inset,
+    }
+}
+
+/// Today's pane shadows for one appearance: an inset highlight, a 1 px
+/// contact shadow and, on a lifted pane, a soft drop shadow.
+fn pane_shadows(p: &Palette, lifted: bool, dark: bool) -> Vec<BoxShadow> {
+    let pick = |c: AdaptiveColor| if dark { c.dark } else { c.light };
+    let shadow = pick(p.shadow);
+    let mut layers = vec![
+        layer(pick(p.glass_hi), 1.0, 0.0, 0.0, true),
+        layer(shadow.alpha(shadow.a * 0.13), 1.0, 2.0, 0.0, false),
+    ];
+    if lifted {
+        layers.push(layer(shadow, 10.0, 26.0, -12.0, false));
+    }
+    layers
+}
+
+/// A pill: fully round, `cap_bg`, `px 2`.
+pub fn capsule(h: f32) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(h))
+        .px(px(2.0))
+        .rounded_full()
+        .bg(palette().cap_bg)
+}
+
+/// A 1×14 divider inside a capsule.
+pub fn capsule_divider() -> View {
+    view()
+        .w(px(1.0))
+        .h(px(14.0))
+        .mx(px(3.0))
+        .bg(palette().ink(16.0))
+}
+
+/// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
+/// raised on `cap_on`.
+pub fn tab(label: &str, picked: bool) -> View {
+    let p = palette();
+    let mut t = view()
+        .flex_row()
+        .items_center()
+        .h(px(tab_h()))
+        .px(px(TAB_PAD))
+        .gap(px(GAP_4))
+        .rounded_full()
+        .child(
+            text(label.to_string())
+                .text_size(px(tab_text()))
+                .text_color(if picked { p.text } else { p.muted })
+                .number_of_lines(1),
+        );
+    if picked {
+        let black = hex(0x0A0A0A);
+        t = t
+            .bg(p.cap_on)
+            .shadow([
+                layer(black.alpha(0.06), 0.0, 0.0, 0.5, false),
+                layer(black.alpha(0.10), 1.0, 3.0, 0.0, false),
+            ])
+            .dark(move |s| s.shadow([layer(black.alpha(0.35), 1.0, 2.0, 0.0, false)]));
+    } else {
+        t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
+    }
+    t
+}
+
+/// A small coloured dot (connection state, kernel state).
+pub fn dot(color: AdaptiveColor) -> View {
+    view().size(px(7.0)).rounded_full().bg(color)
+}
+
+pub fn title() -> f32 {
+    16.0 + shift()
+}
+
+/// Text on the accent (a primary button).
+pub fn primary_text() -> AdaptiveColor {
+    both(0xFFFFFF, 0x142844)
+}

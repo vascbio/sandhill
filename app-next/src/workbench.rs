@@ -1,0 +1,835 @@
+//! One window's state and what it does: its connection to sandhilld, the
+//! open project and its file tree, the open notebook and its cells' runs.
+//! Ported from `app/src/workbench.rs`, `app/src/workbench/tabs.rs` and
+//! `app/src/workbench/runs.rs`, keeping their calls and their order.
+//!
+//! Everything here runs on nsh's engine thread; daemon calls are awaited
+//! there as tokio join handles, and the event stream as a tokio channel.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    BLOB_KEY, Blob, Call, CellRef, DirEntry, EntryKind, FileOutputs, FileText, KernelspecInfo,
+    ProjectInfo, RunStarted, SessionInfo, Subscribed,
+};
+use serde_json::Value;
+
+use crate::daemon::{Arrived, Daemon};
+use crate::notebook::{self, Notebook};
+
+/// Names the file tree never shows (`app/src/panes/tree.rs`).
+pub const HIDDEN: [&str; 4] = [".git", ".DS_Store", ".ipynb_checkpoints", ".Rproj.user"];
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
+    Connecting,
+    Ready,
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Folder {
+    Loading,
+    Ready(Vec<DirEntry>),
+    Failed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Session {
+    None,
+    Starting,
+    Ready(String),
+    Failed(String),
+}
+
+/// What a cell's latest run shows.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct RunView {
+    pub outputs: Vec<Value>,
+    pub finished: bool,
+    pub status: Option<String>,
+    pub execution_count: Option<u64>,
+    pub started_ms: Option<i64>,
+    pub finished_ms: Option<i64>,
+}
+
+/// An image fetched for the screen: a `data:` URL, or why it failed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Picture {
+    Loading,
+    Ready(String),
+    Failed(String),
+}
+
+/// Events of one run, by sequence number, until its outputs are built.
+#[derive(Default)]
+struct RunEvents {
+    events: BTreeMap<i64, (String, Value)>,
+    cell: Option<String>,
+    view: RunView,
+}
+
+/// The time from an event reaching a tokio thread to the screen's signal
+/// being set, for the phase 1 stop point.
+#[derive(Default)]
+pub struct Latency {
+    pub samples_us: Vec<u64>,
+}
+
+impl Latency {
+    pub fn summary(&self) -> Option<String> {
+        if self.samples_us.is_empty() {
+            return None;
+        }
+        let mut s = self.samples_us.clone();
+        s.sort_unstable();
+        let at = |q: f64| s[((s.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+        Some(format!(
+            "{} events: median {:.2} ms, 95% {:.2} ms, worst {:.2} ms",
+            s.len(),
+            at(0.5),
+            at(0.95),
+            at(1.0)
+        ))
+    }
+}
+
+/// One window's workbench. Cheap to copy around: signals are handles and the
+/// rest is shared.
+#[derive(Clone)]
+pub struct Workbench {
+    pub host: String,
+    pub link: Signal<Link>,
+    pub project: Signal<Option<ProjectInfo>>,
+    pub kernels: Signal<Vec<KernelspecInfo>>,
+    pub folders: Signal<HashMap<String, Folder>>,
+    pub open_folders: Signal<HashSet<String>>,
+    /// The open notebook's path relative to the project (the tree's key).
+    pub open_file: Signal<Option<String>>,
+    pub notebook: Signal<Option<Notebook>>,
+    pub doc_error: Signal<Option<String>>,
+    pub session: Signal<Session>,
+    /// The latest run of each cell, by cell id.
+    pub cell_runs: Signal<HashMap<String, RunView>>,
+    /// Cells sent to run whose run hasn't started yet.
+    pub waiting: Signal<Vec<String>>,
+    pub pictures: Signal<HashMap<String, Picture>>,
+    pub pages: Signal<HashMap<String, Picture>>,
+    /// A trust question for the open folder.
+    pub asking_trust: Signal<bool>,
+    pub notice: Signal<Option<String>>,
+    inner: Rc<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    daemon: RefCell<Option<Rc<Daemon>>>,
+    /// Each cell's current text, as its editor last reported it.
+    sources: RefCell<HashMap<String, String>>,
+    runs: RefCell<HashMap<String, RunEvents>>,
+    latency: RefCell<Latency>,
+}
+
+impl Workbench {
+    pub fn new(host: String) -> Self {
+        Workbench {
+            host,
+            link: signal(Link::Connecting),
+            project: signal(None),
+            kernels: signal(Vec::new()),
+            folders: signal(HashMap::new()),
+            open_folders: signal(HashSet::new()),
+            open_file: signal(None),
+            notebook: signal(None),
+            doc_error: signal(None),
+            session: signal(Session::None),
+            cell_runs: signal(HashMap::new()),
+            waiting: signal(Vec::new()),
+            pictures: signal(HashMap::new()),
+            pages: signal(HashMap::new()),
+            asking_trust: signal(false),
+            notice: signal(None),
+            inner: Rc::new(Inner::default()),
+        }
+    }
+
+    pub fn daemon(&self) -> Option<Rc<Daemon>> {
+        self.inner.daemon.borrow().clone()
+    }
+
+    pub fn latency(&self) -> Option<String> {
+        self.inner.latency.borrow().summary()
+    }
+
+    pub fn project_path(&self) -> Option<String> {
+        self.project
+            .with_untracked(|p| p.as_ref().map(|p| p.path.clone()))
+    }
+
+    /// Connects to the daemon, then opens `folder` if one is given.
+    pub fn connect(&self, folder: Option<String>) {
+        let wb = self.clone();
+        let target = match sandhill_link::Target::parse(&self.host) {
+            Ok(t) => t,
+            Err(err) => {
+                self.link.set(Link::Failed(format!("{err:#}")));
+                return;
+            }
+        };
+        spawn(async move {
+            wb.link.set(Link::Connecting);
+            let (daemon, mut events) = match Daemon::connect(target).await {
+                Ok(c) => c,
+                Err(err) => {
+                    wb.link.set(Link::Failed(format!("{err:#}")));
+                    return;
+                }
+            };
+            let daemon = Rc::new(daemon);
+            *wb.inner.daemon.borrow_mut() = Some(daemon.clone());
+            wb.link.set(Link::Ready);
+            daemon.fire(Call::Ping);
+            let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
+            if let Some(folder) = folder {
+                wb.open_project(folder);
+            }
+            if let Ok(k) = kernels.await {
+                wb.kernels.set(k);
+            }
+            // The session events, as they come.
+            while let Some(Arrived { event, at }) = events.recv().await {
+                wb.on_event(event);
+                let us = at.elapsed().as_micros() as u64;
+                wb.inner.latency.borrow_mut().samples_us.push(us);
+            }
+            wb.link
+                .set(Link::Failed("The connection to sandhilld ended".into()));
+        });
+    }
+
+    /// Opens `path` as the window's project (`Call::OpenProject`), then its
+    /// settings' kernels and the tree's root.
+    pub fn open_project(&self, path: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let wb = self.clone();
+        spawn(async move {
+            let info = match daemon.call::<ProjectInfo>(Call::OpenProject { path }).await {
+                Ok(info) => info,
+                Err(err) => {
+                    wb.notice
+                        .set(Some(format!("Could not open the folder: {err:#}")));
+                    return;
+                }
+            };
+            if info.exists
+                && let Ok(k) = daemon
+                    .call::<Vec<KernelspecInfo>>(Call::ListProjectKernelspecs {
+                        path: info.path.clone(),
+                    })
+                    .await
+                && !k.is_empty()
+            {
+                wb.kernels.set(k);
+            }
+            batch(|| {
+                wb.asking_trust.set(!info.trusted);
+                wb.close_notebook();
+                wb.folders.set(HashMap::new());
+                wb.open_folders.set(HashSet::new());
+                wb.project.set(Some(info));
+            });
+            wb.read_folder(String::new());
+        });
+    }
+
+    /// Trusts the open folder, as Juanjose answered its question.
+    pub fn trust(&self) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let wb = self.clone();
+        spawn(async move {
+            match daemon.call::<Value>(Call::TrustFolder { path }).await {
+                Ok(_) => {
+                    wb.asking_trust.set(false);
+                    wb.project.update(|p| {
+                        if let Some(p) = p {
+                            p.trusted = true;
+                        }
+                    });
+                }
+                Err(err) => wb
+                    .notice
+                    .set(Some(format!("Could not trust the folder: {err:#}"))),
+            }
+        });
+    }
+
+    pub fn trusted(&self) -> bool {
+        self.project
+            .with_untracked(|p| p.as_ref().is_some_and(|p| p.trusted))
+    }
+
+    fn join(&self, rel: &str) -> Option<String> {
+        let root = self.project_path()?;
+        Some(if rel.is_empty() {
+            root
+        } else {
+            format!("{}/{rel}", root.trim_end_matches('/'))
+        })
+    }
+
+    /// Lists a folder of the project (`Call::ListDir`), `""` for its root.
+    pub fn read_folder(&self, rel: String) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
+            return;
+        };
+        self.folders.update(|f| {
+            f.insert(rel.clone(), Folder::Loading);
+        });
+        let wb = self.clone();
+        spawn(async move {
+            let listed = daemon
+                .call::<Vec<DirEntry>>(Call::ListDir {
+                    path,
+                    sizes: false,
+                    marks: false,
+                })
+                .await;
+            let folder = match listed {
+                Ok(mut entries) => {
+                    entries.retain(|e| !HIDDEN.contains(&e.name.as_str()));
+                    sort_entries(&mut entries);
+                    Folder::Ready(entries)
+                }
+                Err(err) => Folder::Failed(format!("{err:#}")),
+            };
+            wb.folders.update(|f| {
+                f.insert(rel, folder);
+            });
+        });
+    }
+
+    pub fn toggle_folder(&self, rel: &str) {
+        let opening = !self.open_folders.with_untracked(|o| o.contains(rel));
+        self.open_folders.update(|o| {
+            if opening {
+                o.insert(rel.to_string());
+            } else {
+                o.remove(rel);
+            }
+        });
+        if opening && !self.folders.with_untracked(|f| f.contains_key(rel)) {
+            self.read_folder(rel.to_string());
+        }
+    }
+
+    fn close_notebook(&self) {
+        self.open_file.set(None);
+        self.notebook.set(None);
+        self.doc_error.set(None);
+        self.session.set(Session::None);
+        self.cell_runs.set(HashMap::new());
+        self.waiting.set(Vec::new());
+        self.inner.sources.borrow_mut().clear();
+        self.inner.runs.borrow_mut().clear();
+    }
+
+    /// Opens a notebook: its text (`ReadDocument`, falling back to
+    /// `ReadNotebook`) and its cells' latest runs (`FileOutputs`) together.
+    pub fn open_file(&self, rel: String) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
+            return;
+        };
+        if !rel.ends_with(".ipynb") {
+            self.notice.set(Some(format!(
+                "{rel}: Sandhill Next opens notebooks (.ipynb) in this first phase."
+            )));
+            return;
+        }
+        batch(|| {
+            self.close_notebook();
+            self.open_file.set(Some(rel.clone()));
+        });
+        let wb = self.clone();
+        spawn(async move {
+            let text = daemon.call::<FileText>(Call::ReadDocument {
+                path: path.clone(),
+                max_bytes: None,
+            });
+            let outputs = daemon.call::<FileOutputs>(Call::FileOutputs { file: path.clone() });
+            let text = match text.await {
+                Ok(t) => Ok(t),
+                Err(_) => {
+                    daemon
+                        .call::<FileText>(Call::ReadNotebook { path: path.clone() })
+                        .await
+                }
+            };
+            let nb = text.and_then(|t| notebook::parse_ipynb(&path, &t.text, t.mtime_ms));
+            let nb = match nb {
+                Ok(nb) => nb,
+                Err(err) => {
+                    wb.doc_error.set(Some(format!("{err:#}")));
+                    return;
+                }
+            };
+            if wb
+                .open_file
+                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+            {
+                return;
+            }
+            {
+                let mut sources = wb.inner.sources.borrow_mut();
+                for cell in &nb.cells {
+                    sources.insert(cell.id.clone(), cell.source.clone());
+                }
+            }
+            let ids: HashSet<String> = nb.cells.iter().map(|c| c.id.clone()).collect();
+            wb.notebook.set(Some(nb.clone()));
+            // Saved outputs: each cell's latest run.
+            if let Ok(saved) = outputs.await {
+                let mut views = HashMap::new();
+                for c in saved.cells.into_iter().filter(|c| ids.contains(&c.cell_id)) {
+                    views.insert(
+                        c.cell_id.clone(),
+                        RunView {
+                            outputs: c.outputs,
+                            finished: c.finished_ms.is_some(),
+                            status: c.status,
+                            execution_count: c.execution_count,
+                            started_ms: Some(c.started_ms),
+                            finished_ms: c.finished_ms,
+                        },
+                    );
+                }
+                wb.cell_runs.set(views);
+            }
+            wb.fetch_pictures_for_notebook();
+        });
+    }
+
+    /// A cell's editor changed its text.
+    pub fn edited(&self, cell: &str, text: &str) {
+        self.inner
+            .sources
+            .borrow_mut()
+            .insert(cell.to_string(), text.to_string());
+    }
+
+    /// Runs a code cell, starting the notebook's kernel first if need be.
+    pub fn run_cell(&self, cell: String) {
+        if !self.trusted() {
+            self.asking_trust.set(true);
+            self.notice.set(Some(
+                "Restricted Mode: trust this folder to start R or Python.".into(),
+            ));
+            return;
+        }
+        match self.session.get_untracked() {
+            Session::Ready(session) => self.execute(session, cell),
+            Session::Starting => self.waiting.update(|w| w.push(cell)),
+            Session::None | Session::Failed(_) => {
+                self.waiting.update(|w| w.push(cell));
+                self.start_session();
+            }
+        }
+    }
+
+    /// Starts the notebook's kernel (`StartSession`) and subscribes to it
+    /// before anything runs, so no output is missed.
+    fn start_session(&self) {
+        let (Some(daemon), Some(nb), Some(project)) = (
+            self.daemon(),
+            self.notebook.get_untracked(),
+            self.project_path(),
+        ) else {
+            return;
+        };
+        let Some(kernel) = self
+            .kernels
+            .with_untracked(|k| notebook::pick_kernel(&nb, k))
+        else {
+            self.session
+                .set(Session::Failed("No R or Python kernel is installed".into()));
+            self.waiting.set(Vec::new());
+            return;
+        };
+        self.session.set(Session::Starting);
+        let wb = self.clone();
+        spawn(async move {
+            let started = daemon
+                .call::<SessionInfo>(Call::StartSession {
+                    kernel,
+                    cwd: Some(nb.folder()),
+                    project: Some(project),
+                })
+                .await;
+            let info = match started {
+                Ok(info) => info,
+                Err(err) => {
+                    wb.session.set(Session::Failed(format!("{err:#}")));
+                    wb.waiting.set(Vec::new());
+                    return;
+                }
+            };
+            if let Err(err) = daemon
+                .call::<Subscribed>(Call::Subscribe {
+                    session: info.id.clone(),
+                    since_seq: None,
+                })
+                .await
+            {
+                wb.session.set(Session::Failed(format!("{err:#}")));
+                wb.waiting.set(Vec::new());
+                return;
+            }
+            wb.session.set(Session::Ready(info.id.clone()));
+            let waiting = wb.waiting.get_untracked();
+            wb.waiting.set(Vec::new());
+            for cell in waiting {
+                wb.execute(info.id.clone(), cell);
+            }
+        });
+    }
+
+    fn execute(&self, session: String, cell: String) {
+        let (Some(daemon), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
+            return;
+        };
+        let code = self
+            .inner
+            .sources
+            .borrow()
+            .get(&cell)
+            .cloned()
+            .unwrap_or_default();
+        self.cell_runs.update(|r| {
+            r.insert(cell.clone(), RunView::default());
+        });
+        let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
+            session,
+            code,
+            cell: Some(CellRef {
+                file: nb.path.clone(),
+                cell_id: cell.clone(),
+            }),
+            quiet: false,
+            by: None,
+        });
+        let wb = self.clone();
+        spawn(async move {
+            match reply.await {
+                Ok(started) => {
+                    let mut runs = wb.inner.runs.borrow_mut();
+                    let run = runs.entry(started.run).or_default();
+                    run.cell = Some(cell.clone());
+                    let view = run.view.clone();
+                    drop(runs);
+                    wb.cell_runs.update(|r| {
+                        r.insert(cell, view);
+                    });
+                }
+                Err(err) => wb.cell_runs.update(|r| {
+                    r.insert(
+                        cell,
+                        RunView {
+                            outputs: vec![serde_json::json!({
+                                "output_type": "error", "ename": "Error",
+                                "evalue": format!("{err:#}"), "traceback": []})],
+                            finished: true,
+                            status: Some("error".into()),
+                            ..RunView::default()
+                        },
+                    );
+                }),
+            }
+        });
+    }
+
+    /// A session event: rebuilds the outputs of the run it belongs to with
+    /// the daemon's own output rules (`OutputBuilder`).
+    fn on_event(&self, event: sandhill_proto::Event) {
+        let mine =
+            matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
+        if !mine {
+            return;
+        }
+        if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
+            self.session
+                .set(Session::Failed("The kernel stopped".into()));
+            return;
+        }
+        let Some(run_id) = event.run.clone() else {
+            return;
+        };
+        let mut runs = self.inner.runs.borrow_mut();
+        let run = runs.entry(run_id).or_default();
+        let mut images = false;
+        match event.msg_type.as_str() {
+            sandhill_proto::EVENT_RUN_STARTED => {
+                run.view.started_ms = Some(event.ts_ms);
+                if run.cell.is_none() {
+                    run.cell = event.content["cell"]["cell_id"]
+                        .as_str()
+                        .map(str::to_string);
+                }
+            }
+            sandhill_proto::EVENT_RUN_FINISHED => {
+                run.view.finished = true;
+                run.view.finished_ms = Some(event.ts_ms);
+                run.view.status = event.content["status"].as_str().map(str::to_string);
+                run.view.execution_count = event.content["execution_count"].as_u64();
+            }
+            "status" | "execute_input" => return,
+            other => {
+                images = matches!(
+                    other,
+                    "display_data" | "execute_result" | "update_display_data"
+                );
+                run.events
+                    .insert(event.seq, (other.to_string(), event.content.clone()));
+                let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+                for (msg_type, content) in run.events.values() {
+                    builder.push(msg_type, content);
+                }
+                run.view.outputs = builder.finish();
+            }
+        }
+        let (cell, view) = (run.cell.clone(), run.view.clone());
+        drop(runs);
+        if let Some(cell) = cell {
+            self.cell_runs.update(|r| {
+                r.insert(cell, view.clone());
+            });
+            if images {
+                self.fetch_pictures(&view.outputs);
+            }
+            if view.finished
+                && let Some(summary) = self.latency()
+            {
+                tracing::info!(target: "sandhill::latency", "{summary}");
+            }
+        }
+    }
+
+    /// Fetches the pictures and pages of every cell's outputs.
+    fn fetch_pictures_for_notebook(&self) {
+        let mut outputs: Vec<Value> = self
+            .cell_runs
+            .with_untracked(|r| r.values().flat_map(|v| v.outputs.clone()).collect());
+        if let Some(nb) = self.notebook.get_untracked() {
+            for cell in &nb.cells {
+                if !self.cell_runs.with_untracked(|r| r.contains_key(&cell.id)) {
+                    outputs.extend(cell.outputs.iter().cloned());
+                }
+            }
+        }
+        self.fetch_pictures(&outputs);
+    }
+
+    /// Makes `data:` URLs of the outputs' images and fetches pages kept as
+    /// blobs (`GetBlob`, near the open notebook).
+    fn fetch_pictures(&self, outputs: &[Value]) {
+        for output in outputs {
+            match notebook::show(output) {
+                notebook::Shown::Plot { mime, value } => {
+                    let key = notebook::image_key(&value);
+                    if self.pictures.with_untracked(|p| p.contains_key(&key)) {
+                        continue;
+                    }
+                    self.pictures.update(|p| {
+                        p.insert(key.clone(), Picture::Loading);
+                    });
+                    let wb = self.clone();
+                    let daemon = self.daemon();
+                    let near = self
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
+                    spawn(async move {
+                        let data = match value[BLOB_KEY].as_str() {
+                            Some(hash) => match daemon {
+                                Some(d) => d
+                                    .call::<Blob>(Call::GetBlob {
+                                        hash: hash.to_string(),
+                                        near,
+                                    })
+                                    .await
+                                    .map(|b| b.data),
+                                None => Err(anyhow::anyhow!("not connected")),
+                            },
+                            None => Ok(notebook::multiline(&value)),
+                        };
+                        let picture = match data {
+                            Ok(data) => Picture::Ready(data_url(&mime, &data)),
+                            Err(err) => Picture::Failed(format!("{err:#}")),
+                        };
+                        wb.pictures.update(|p| {
+                            p.insert(key, picture);
+                        });
+                    });
+                }
+                notebook::Shown::Page(notebook::Page::Blob(hash)) => {
+                    if self.pages.with_untracked(|p| p.contains_key(&hash)) {
+                        continue;
+                    }
+                    self.pages.update(|p| {
+                        p.insert(hash.clone(), Picture::Loading);
+                    });
+                    let wb = self.clone();
+                    let daemon = self.daemon();
+                    let near = self
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
+                    spawn(async move {
+                        let got = match daemon {
+                            Some(d) => d
+                                .call::<Blob>(Call::GetBlob {
+                                    hash: hash.clone(),
+                                    near,
+                                })
+                                .await
+                                .map(|b| b.data),
+                            None => Err(anyhow::anyhow!("not connected")),
+                        };
+                        let page = match got {
+                            Ok(html) => Picture::Ready(html),
+                            Err(err) => Picture::Failed(format!("{err:#}")),
+                        };
+                        wb.pages.update(|p| {
+                            p.insert(hash, page);
+                        });
+                    });
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// A `data:` URL for an image value: base64 for bitmaps (whitespace taken
+/// out, as Jupyter wraps it), the SVG text itself for SVG.
+pub fn data_url(mime: &str, data: &str) -> String {
+    if mime == "image/svg+xml" {
+        use std::fmt::Write;
+        let mut uri = String::from("data:image/svg+xml,");
+        for b in data.bytes() {
+            if b.is_ascii_alphanumeric() || b" -._~!$'()*+,;=:@/?".contains(&b) {
+                uri.push(b as char);
+            } else {
+                let _ = write!(uri, "%{b:02X}");
+            }
+        }
+        return uri;
+    }
+    let compact: String = data.chars().filter(|c| !c.is_whitespace()).collect();
+    format!("data:{mime};base64,{compact}")
+}
+
+/// Folders first, then names in Finder's order: case-insensitive, with runs
+/// of digits compared as numbers ("run2" before "run10").
+pub fn sort_entries(entries: &mut [DirEntry]) {
+    entries.sort_by(|a, b| {
+        let dir = |e: &DirEntry| e.kind != EntryKind::Dir;
+        dir(a).cmp(&dir(b)).then_with(|| natural(&a.name, &b.name))
+    });
+}
+
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, _) => return std::cmp::Ordering::Less,
+            (_, None) => return std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut na = String::new();
+                while let Some(c) = a.peek().copied().filter(char::is_ascii_digit) {
+                    na.push(c);
+                    a.next();
+                }
+                let mut nb = String::new();
+                while let Some(c) = b.peek().copied().filter(char::is_ascii_digit) {
+                    nb.push(c);
+                    b.next();
+                }
+                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                let o = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let o = x.to_lowercase().cmp(y.to_lowercase());
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+/// Seconds as today's run line writes them: `0.4s`, `12s`, `3m 05s`.
+pub fn duration(ms: i64) -> String {
+    let secs = ms.max(0) as f64 / 1000.0;
+    if secs < 10. {
+        format!("{secs:.1}s")
+    } else if secs < 60. {
+        format!("{}s", secs.round() as u64)
+    } else {
+        let whole = secs.round() as u64;
+        format!("{}m {:02}s", whole / 60, whole % 60)
+    }
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, dir: bool) -> DirEntry {
+        DirEntry {
+            name: name.into(),
+            kind: if dir { EntryKind::Dir } else { EntryKind::File },
+            size: 0,
+            mtime_ms: 0,
+            git: false,
+            sandhill: false,
+        }
+    }
+
+    #[test]
+    fn folders_come_first_then_names_in_finders_order() {
+        let mut e = vec![
+            entry("run10.txt", false),
+            entry("b", true),
+            entry("Run2.txt", false),
+            entry("A", true),
+        ];
+        sort_entries(&mut e);
+        let names: Vec<&str> = e.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["A", "b", "Run2.txt", "run10.txt"]);
+    }
+
+    #[test]
+    fn durations_read_as_the_run_line_writes_them() {
+        assert_eq!(duration(400), "0.4s");
+        assert_eq!(duration(12_300), "12s");
+        assert_eq!(duration(12_600), "13s");
+        assert_eq!(duration(185_000), "3m 05s");
+    }
+}

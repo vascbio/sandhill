@@ -1,0 +1,177 @@
+//! The connection to sandhilld, through the same `sandhill-link` and
+//! `sandhill-proto` crates the GPUI app uses (a trimmed port of
+//! `app/src/daemon.rs`).
+//!
+//! Those crates run on tokio, and nsh has an engine thread of its own, so the
+//! connection lives on a tokio runtime and each call hands back a future that
+//! an nsh task awaits: tokio's join handles and channels wake any executor.
+//! Nothing here uses tokio's timers or IO from an nsh task.
+
+use std::future::Future;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use sandhill_link::{Options, Target};
+use sandhill_proto::client::Client;
+use sandhill_proto::{Call, Event};
+use serde::de::DeserializeOwned;
+use tokio::process::Child;
+use tokio::runtime::Runtime;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+/// The tokio runtime every connection runs on, made once at start-up.
+static RUNTIME: OnceLock<Arc<Runtime>> = OnceLock::new();
+
+pub fn init_runtime() -> Result<()> {
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let _ = RUNTIME.set(Arc::new(rt));
+    Ok(())
+}
+
+pub fn runtime() -> Arc<Runtime> {
+    RUNTIME
+        .get()
+        .expect("the runtime is made at start-up")
+        .clone()
+}
+
+/// A session event and when it reached this app (on a tokio thread), so the
+/// screen can tell how long it took to get there.
+pub struct Arrived {
+    pub event: Event,
+    pub at: Instant,
+}
+
+/// A call waiting its turn, and where its reply goes.
+type Queued = (
+    Call,
+    tokio::sync::oneshot::Sender<Result<serde_json::Value>>,
+);
+
+pub struct Daemon {
+    rt: Arc<Runtime>,
+    client: Arc<Client>,
+    /// Calls that must reach the daemon in the order they were made.
+    queue: UnboundedSender<Queued>,
+    /// The `sandhilld attach` process; the connection ends with it.
+    _child: Arc<tokio::sync::Mutex<Child>>,
+}
+
+/// The builds of sandhilld to install on servers: `Contents/Resources/daemons`
+/// in the Mac app, or `$SANDHILL_DAEMON_BUILDS`, as the GPUI app has it.
+fn builds_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("SANDHILL_DAEMON_BUILDS")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            let exe = std::env::current_exe().ok()?;
+            let dir = exe.parent()?.parent()?.join("Resources/daemons");
+            dir.is_dir().then_some(dir)
+        })
+}
+
+fn link_options() -> Options {
+    Options {
+        builds: builds_dir(),
+        downloads: crate::settings::home().map(|h| h.join(".sandhill/cache/servers")),
+        proxy: sandhill_daemon::quick::proxy(),
+        ssh: std::env::var_os("SANDHILL_SSH").map(Into::into),
+    }
+}
+
+impl Daemon {
+    /// Connects to the daemon on `target`, starting it if needed. Also
+    /// returns the stream of session events, stamped as they arrive.
+    pub fn connect(
+        target: Target,
+    ) -> impl Future<Output = Result<(Daemon, UnboundedReceiver<Arrived>)>> {
+        let rt = runtime();
+        let task = rt.spawn(async move {
+            let progress = |message: &str| tracing::info!("{message}");
+            let mut conn = sandhill_link::connect(&target, &link_options(), &progress).await?;
+            let mut events = conn.client.take_events().context("no event stream")?;
+            // Stamp each event on the tokio thread it arrives on, then hand it
+            // to the screen's task.
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                while let Some(event) = events.recv().await {
+                    if tx
+                        .send(Arrived {
+                            event,
+                            at: Instant::now(),
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+            anyhow::Ok((conn, rx))
+        });
+        async move {
+            let (conn, events) = task.await??;
+            let client = Arc::new(conn.client);
+            let (queue, mut queued) = tokio::sync::mpsc::unbounded_channel::<Queued>();
+            let sender = client.clone();
+            rt.spawn(async move {
+                while let Some((call, reply)) = queued.recv().await {
+                    let _ = reply.send(
+                        sender
+                            .call::<serde_json::Value>(call)
+                            .await
+                            .map_err(Into::into),
+                    );
+                }
+            });
+            Ok((
+                Daemon {
+                    rt,
+                    client,
+                    queue,
+                    _child: Arc::new(tokio::sync::Mutex::new(conn.child)),
+                },
+                events,
+            ))
+        }
+    }
+
+    /// Sends one request; the reply arrives on the returned future.
+    pub fn call<T>(&self, call: Call) -> impl Future<Output = Result<T>> + 'static
+    where
+        T: DeserializeOwned + Send + 'static,
+    {
+        let client = self.client.clone();
+        let task = self.rt.spawn(async move { client.call::<T>(call).await });
+        async move { Ok(task.await??) }
+    }
+
+    /// Sends a request after every earlier one sent this way, so Run All runs
+    /// the cells in order.
+    pub fn call_in_order<T>(&self, call: Call) -> impl Future<Output = Result<T>> + 'static
+    where
+        T: DeserializeOwned + Send + 'static,
+    {
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        let sent = self.queue.send((call, reply));
+        async move {
+            sent.map_err(|_| anyhow::anyhow!("the connection to sandhilld ended"))?;
+            let value = answer
+                .await
+                .map_err(|_| anyhow::anyhow!("the connection to sandhilld ended"))??;
+            Ok(serde_json::from_value(value)?)
+        }
+    }
+
+    /// Sends a request whose reply nobody waits for.
+    pub fn fire(&self, call: Call) {
+        let client = self.client.clone();
+        self.rt.spawn(async move {
+            if let Err(err) = client.call::<serde_json::Value>(call).await {
+                tracing::warn!("{err:#}");
+            }
+        });
+    }
+}

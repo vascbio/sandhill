@@ -1,0 +1,482 @@
+//! The editor pane with an open notebook: its strip (Run All and the
+//! kernel), then its cells, each an nsh `Editor` with its run line and
+//! outputs under it. A straight port of `app/src/view/cells.rs` and
+//! `app/src/editor/cell_view.rs`.
+
+use nsh_core::prelude::*;
+
+use crate::icons::{icon, picture};
+use crate::look::{self, palette};
+use crate::notebook::{self, CellKind, Shown};
+use crate::workbench::{Picture, RunView, Session, Workbench, duration, now_ms};
+
+pub fn editor_pane(wb: &Workbench) -> View {
+    let wb2 = wb.clone();
+    let wb3 = wb.clone();
+    let p = palette();
+    let nb = wb.notebook;
+    let err = wb.doc_error;
+    let open = wb.open_file;
+    view()
+        .flex_1()
+        .child(action_bar(wb))
+        .child(dynamic(move || {
+            // Rebuilt only when another notebook opens.
+            let loaded = nb.with(|n| n.as_ref().map(|n| n.path.clone()));
+            let opening = open.with(Option::is_some);
+            match (loaded, err.get()) {
+                (_, Some(e)) => {
+                    empty(&format!("The notebook could not be read: {e}"), p.err).into_element()
+                }
+                (Some(_), None) => cell_list(&wb2).into_element(),
+                (None, None) if opening => empty("Opening…", p.faint).into_element(),
+                (None, None) => welcome_note(&wb3).into_element(),
+            }
+        }))
+}
+
+fn empty(note: &str, color: AdaptiveColor) -> View {
+    view().flex_1().items_center().justify_center().child(
+        text(note.to_string())
+            .text_size(px(look::small()))
+            .text_color(color),
+    )
+}
+
+/// With nothing open: how to begin.
+fn welcome_note(wb: &Workbench) -> View {
+    let project = wb.project;
+    let p = palette();
+    view()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(6.0))
+        .child(
+            text(move || {
+                if project.with(Option::is_some) {
+                    "Open a notebook from the Files pane.".to_string()
+                } else {
+                    "File → Open Folder… (⌘O) to open a project.".to_string()
+                }
+            })
+            .text_size(px(look::small()))
+            .text_color(p.faint),
+        )
+}
+
+/// The editor strip's notebook action bar: Run All and the kernel.
+fn action_bar(wb: &Workbench) -> View {
+    let p = palette();
+    let nb = wb.notebook;
+    let session = wb.session;
+    let kernels = wb.kernels;
+    let run_all = wb.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(look::strip()))
+        .px(px(4.0))
+        .gap(px(4.0))
+        .flex_shrink_0()
+        .border_b(px(0.5))
+        .border_b_color(p.glass_edge)
+        .child(when(
+            move || nb.with(Option::is_some),
+            move || {
+                let run_all = run_all.clone();
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(bar_button("run", "Run All").on_press(move || {
+                        if let Some(nb) = run_all.notebook.get_untracked() {
+                            for c in nb.cells.iter().filter(|c| c.kind == CellKind::Code) {
+                                run_all.run_cell(c.id.clone());
+                            }
+                        }
+                    }))
+                    .child(view().flex_1())
+                    .child(kernel_capsule(nb, session, kernels))
+            },
+        ))
+}
+
+/// A bar button: 20 high, `px 8`, round 6, 14 px muted text.
+fn bar_button(symbol: &str, label: &str) -> View {
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(look::control_row()))
+        .px(px(look::TAB_PAD))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .child(icon(symbol, look::ICON, p.muted))
+        .child(
+            text(label.to_string())
+                .text_size(px(look::tab_text()))
+                .text_color(p.muted),
+        )
+}
+
+/// The kernel picker's capsule: language icon, name, state dot.
+fn kernel_capsule(
+    nb: Signal<Option<notebook::Notebook>>,
+    session: Signal<Session>,
+    kernels: Signal<Vec<sandhill_proto::KernelspecInfo>>,
+) -> View {
+    let p = palette();
+    let lang = nb
+        .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
+        .unwrap_or_default();
+    let lang_icon = match lang.as_str() {
+        "python" => "lang/python",
+        _ => "lang/r",
+    };
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(look::control_row()))
+        .pl(px(6.0))
+        .pr(px(8.0))
+        .gap(px(look::GAP_4))
+        .rounded_full()
+        .bg(p.cap_bg)
+        .child(picture(lang_icon, look::ICON))
+        .child(
+            text(move || {
+                let name = nb.with(|n| {
+                    n.as_ref()
+                        .and_then(|n| kernels.with(|k| notebook::pick_kernel(n, k)))
+                });
+                let display = kernels.with(|k| {
+                    k.iter()
+                        .find(|k| Some(&k.name) == name.as_ref())
+                        .map(|k| k.display_name.clone())
+                });
+                display.or(name).unwrap_or_else(|| "No kernel".into())
+            })
+            .text_size(px(look::tab_text())),
+        )
+        .child(
+            view()
+                .size(px(7.0))
+                .rounded_full()
+                .bg(move || match session.get() {
+                    Session::Ready(_) => p.ok,
+                    Session::Starting => p.busy,
+                    Session::Failed(_) => p.err,
+                    Session::None => p.faint,
+                }),
+        )
+        .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+}
+
+fn cell_list(wb: &Workbench) -> impl IntoElement {
+    let nb = wb.notebook.get_untracked().expect("a notebook is open");
+    let language = nb.language.clone().unwrap_or_else(|| "r".into());
+    let mut list = view()
+        .pl(px(6.0))
+        .pr(px(24.0))
+        .pt(px(10.0))
+        .pb(px(200.0))
+        .gap(px(28.0));
+    for (i, cell) in nb.cells.iter().enumerate() {
+        list = list.child(match cell.kind {
+            CellKind::Code => code_cell(wb, i, cell, &language).into_element(),
+            CellKind::Text => text_cell(cell).into_element(),
+        });
+    }
+    scroll().flex_1().test_id("cells").child(list)
+}
+
+fn text_cell(cell: &notebook::Cell) -> View {
+    view()
+        .px(px(8.0))
+        .py(px(2.0))
+        .min_h(px(26.0))
+        .pl(px(18.0))
+        .child(
+            nsh_base::text_view()
+                .markdown(Some(SharedString::from(cell.source.clone())))
+                .selectable(true),
+        )
+}
+
+fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str) -> View {
+    let p = palette();
+    let id = cell.id.clone();
+    let focused = signal(false);
+    let edit_wb = wb.clone();
+    let edit_id = id.clone();
+    let run_wb = wb.clone();
+    let run_id = id.clone();
+    let key_wb = wb.clone();
+    let key_id = id.clone();
+    let lines = cell.source.lines().count().max(1);
+    let code = nsh_base::editor()
+        .default_value(Some(SharedString::from(cell.source.clone())))
+        .language(Some(SharedString::from(language.to_string())))
+        .line_numbers(false)
+        .folding(false)
+        .indent_guides(false)
+        .active_line(false)
+        .min_rows(Some(lines as u32))
+        .font_family(Some(SharedString::from(look::MONO_FONT)))
+        .font_size(px(look::code()))
+        .line_height(px(look::line_height(look::code())))
+        .test_id(&format!("cell-{index}"))
+        .on_change(move |text: &SharedString| edit_wb.edited(&edit_id, text))
+        .on_focus(move || focused.set(true))
+        .on_blur(move || focused.set(false));
+    // Shift+Return runs the cell, as in Jupyter.
+    on_key("shift+enter", move |_| {
+        if focused.get_untracked() {
+            key_wb.run_cell(key_id.clone());
+        }
+    });
+    let runs = wb.cell_runs;
+    let saved = cell.clone();
+    let run_for_frame = id.clone();
+    let frame_color = move || {
+        let run = runs.with(|r| r.get(&run_for_frame).cloned());
+        match run {
+            _ if focused.get() => p.accent,
+            Some(r) if !r.finished => p.busy,
+            Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
+            _ => p.line,
+        }
+    };
+    view()
+        .relative()
+        .group()
+        .pl(px(18.0))
+        .child(
+            view()
+                .bg(p.chunk)
+                .border_1()
+                .border_color(move || if focused.get() { p.accent } else { p.line })
+                .rounded(px(look::RADIUS))
+                .py(px(10.0))
+                .px(px(8.0))
+                .child(code),
+        )
+        .child(
+            view()
+                .mx(px(8.0))
+                .mb(px(2.0))
+                .border_l(px(1.0))
+                .border_r(px(1.0))
+                .border_b(px(1.0))
+                .border_color(frame_color)
+                .rounded_bl(px(look::RADIUS))
+                .rounded_br(px(look::RADIUS))
+                .child(run_line(wb, index, &saved))
+                .child(outputs(wb, &saved)),
+        )
+        .child(
+            // The cell's toolbar, over its top right corner on hover.
+            view()
+                .absolute()
+                .top(px(-12.0))
+                .right(px(6.0))
+                .flex_row()
+                .items_center()
+                .h(px(24.0))
+                .px(px(2.0))
+                .gap(px(2.0))
+                .rounded(px(look::CONTROL_RADIUS))
+                .border(px(0.5))
+                .border_color(p.line)
+                .bg(p.bg)
+                .opacity(0.0)
+                .group_hover(|s| s.opacity(1.0))
+                .child(
+                    view()
+                        .w(px(22.0))
+                        .h(px(20.0))
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                        .test_id(&format!("run-{index}"))
+                        .on_press(move || run_wb.run_cell(run_id.clone()))
+                        .child(icon("run", look::ICON, p.muted)),
+                ),
+        )
+}
+
+/// "#N   Output [n]   1.2s" under the code, in the code font.
+fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
+    let p = palette();
+    let runs = wb.cell_runs;
+    let id = cell.id.clone();
+    let saved_count = cell.execution_count;
+    let tick = signal(0u64);
+    // Running cells count their seconds.
+    set_interval(std::time::Duration::from_secs(1), move || {
+        tick.update(|t| *t += 1)
+    });
+    let id2 = id.clone();
+    let status = move || {
+        tick.get();
+        let run = runs.with(|r| r.get(&id2).cloned());
+        status_text(run.as_ref())
+    };
+    let id3 = id.clone();
+    view()
+        .flex_row()
+        .items_center()
+        .mt(px(3.0))
+        .pl(px(14.0))
+        .gap(px(10.0))
+        .child(
+            text(format!("#{}", index + 1))
+                .font_family(look::MONO_FONT)
+                .text_size(px(look::small()))
+                .text_color(p.faint),
+        )
+        .child(
+            text(move || {
+                let count = runs
+                    .with(|r| r.get(&id).and_then(|r| r.execution_count))
+                    .or(saved_count);
+                match count {
+                    Some(n) => format!("Output [{n}]"),
+                    None => "Output".into(),
+                }
+            })
+            .font_family(look::MONO_FONT)
+            .text_size(px(look::small()))
+            .text_color(p.faint),
+        )
+        .child(
+            text(move || status().0)
+                .font_family(look::MONO_FONT)
+                .text_size(px(look::small()))
+                .text_color(move || {
+                    let run = runs.with(|r| r.get(&id3).cloned());
+                    match status_text(run.as_ref()).1 {
+                        Tone::Busy => p.busy,
+                        Tone::Err => p.err,
+                        Tone::Faint => p.faint,
+                    }
+                }),
+        )
+}
+
+enum Tone {
+    Faint,
+    Busy,
+    Err,
+}
+
+fn status_text(run: Option<&RunView>) -> (String, Tone) {
+    let Some(run) = run else {
+        return (String::new(), Tone::Faint);
+    };
+    match (run.started_ms, run.finished) {
+        (None, false) => ("waiting".into(), Tone::Faint),
+        (Some(start), false) => (
+            format!("running {}", duration(now_ms() - start)),
+            Tone::Busy,
+        ),
+        (start, true) => {
+            let took = start
+                .zip(run.finished_ms)
+                .map(|(s, f)| duration(f - s))
+                .unwrap_or_default();
+            match run.status.as_deref() {
+                Some("ok") | None => (took, Tone::Faint),
+                _ => (format!("failed after {took}"), Tone::Err),
+            }
+        }
+    }
+}
+
+/// The cell's outputs: its latest run's, else those saved in the file.
+fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
+    let runs = wb.cell_runs;
+    let pictures = wb.pictures;
+    let pages = wb.pages;
+    let id = cell.id.clone();
+    let saved = cell.outputs.clone();
+    dynamic(move || {
+        let outs = runs
+            .with(|r| r.get(&id).map(|r| r.outputs.clone()))
+            .unwrap_or_else(|| saved.clone());
+        let mut area = view().px(px(12.0)).pt(px(2.0)).pb(px(8.0)).gap(px(3.75));
+        for output in &outs {
+            area = area.child(render_output(notebook::show(output), pictures, pages));
+        }
+        area
+    })
+}
+
+fn render_output(
+    shown: Shown,
+    pictures: Signal<std::collections::HashMap<String, Picture>>,
+    pages: Signal<std::collections::HashMap<String, Picture>>,
+) -> AnyElement {
+    let p = palette();
+    let mono = |s: String, color: AdaptiveColor| {
+        text(s.trim_end_matches('\n').to_string())
+            .font_family(look::MONO_FONT)
+            .text_size(px(look::code()))
+            .line_height(px(look::line_height(look::code())))
+            .text_color(color)
+            .select_text()
+            .into_element()
+    };
+    match shown {
+        Shown::Text(s) => mono(s, p.text),
+        Shown::Warning(s) => mono(s, p.warn),
+        Shown::Error(s) => mono(s, p.err),
+        Shown::Note(s) => text(s)
+            .text_size(px(look::small()))
+            .text_color(p.faint)
+            .into_element(),
+        Shown::Plot { value, .. } => {
+            let key = notebook::image_key(&value);
+            view()
+                .max_w(px(look::PLOT_MAX_WIDTH))
+                .child(dynamic(move || {
+                    match pictures.with(|p| p.get(&key).cloned()) {
+                        Some(Picture::Ready(url)) => image(url)
+                            .max_w(relative(1.0))
+                            .object_fit(ResizeMode::Contain)
+                            .test_id("plot")
+                            .into_element(),
+                        Some(Picture::Failed(e)) => {
+                            text(format!("The plot could not be shown: {e}"))
+                                .text_size(px(look::small()))
+                                .text_color(p.err)
+                                .into_element()
+                        }
+                        _ => text("Loading the plot…")
+                            .text_size(px(look::small()))
+                            .text_color(p.faint)
+                            .into_element(),
+                    }
+                }))
+                .into_element()
+        }
+        Shown::Page(page) => {
+            let html = move || match &page {
+                notebook::Page::Html(h) => h.clone(),
+                notebook::Page::Blob(hash) => match pages.with(|p| p.get(hash).cloned()) {
+                    Some(Picture::Ready(h)) => h,
+                    _ => String::new(),
+                },
+            };
+            view()
+                .h(px(look::PAGE_HEIGHT))
+                .rounded(px(look::RADIUS))
+                .overflow_hidden()
+                .child(web_view_html(html, None).size_full().test_id("page"))
+                .into_element()
+        }
+    }
+}
