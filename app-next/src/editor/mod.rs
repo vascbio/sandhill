@@ -123,6 +123,16 @@ fn class(look: Look) -> SharedString {
     })
 }
 
+/// `text` coloured as `language`, all at once: for short code that has no
+/// [`Colouring`] of its own (the Console's input and its past runs), so it
+/// is coloured as the editor colours code, not by nsh's built-in
+/// highlighter (left out of the app with syntect).
+pub fn colour_now(language: &str, text: &str) -> Vec<EditorDecoration> {
+    Colourer::new(language)
+        .map(|mut c| decorations(&c.update(text)))
+        .unwrap_or_default()
+}
+
 /// The editor's decorations for coloured pieces.
 pub fn decorations(pieces: &[Piece]) -> Vec<EditorDecoration> {
     pieces
@@ -231,5 +241,15 @@ pub fn code_editor(language: &str, text: &str, changed: impl Fn(&str) + 'static)
         element,
         colouring,
         api,
+    }
+}
+
+#[cfg(test)]
+mod colour_now_tests {
+    #[test]
+    fn short_code_is_coloured_without_nsh_highlighting() {
+        assert!(!super::colour_now("r", "x <- mean(c(1, 2))").is_empty());
+        assert!(!super::colour_now("python", "import os\nprint(1)").is_empty());
+        assert!(super::colour_now("no-such-language", "x").is_empty());
     }
 }

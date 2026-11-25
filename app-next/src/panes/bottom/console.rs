@@ -1238,6 +1238,7 @@ fn prompt(wb: &Workbench) -> View {
             move || {
                 let changed = changed.clone();
                 let draft = draft.clone();
+                let coloured = draft.clone();
                 let event = event.clone();
                 editor()
                     .component_ref(&draft.editor)
@@ -1250,6 +1251,21 @@ fn prompt(wb: &Workbench) -> View {
                                 .find(|s| s.id == id)
                                 .map(|s| SharedString::from(s.language.clone()))
                         })
+                    })
+                    .highlighting(false)
+                    .decorations({
+                        let draft = coloured;
+                        move || {
+                            let Some(id) = current.get() else {
+                                return Vec::new();
+                            };
+                            let language = live.with(|s| {
+                                s.iter().find(|s| s.id == id).map(|s| s.language.clone())
+                            });
+                            language.map_or_else(Vec::new, |l| {
+                                crate::editor::colour_now(&l, &draft.draft())
+                            })
+                        }
                     })
                     .placeholder(move || {
                         Some(SharedString::from(if placeholder.with(Option::is_none) {
@@ -1465,6 +1481,19 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                             .find(|s| s.id == id)
                             .map(|s| SharedString::from(s.language.clone()))
                     })
+                })
+                .highlighting(false)
+                .decorations({
+                    let code = run.code.clone();
+                    move || {
+                        let Some(id) = c.current.get() else {
+                            return Vec::new();
+                        };
+                        let language = c
+                            .live
+                            .with(|s| s.iter().find(|s| s.id == id).map(|s| s.language.clone()));
+                        language.map_or_else(Vec::new, |l| crate::editor::colour_now(&l, &code))
+                    }
                 })
                 .read_only(true)
                 .line_numbers(false)
