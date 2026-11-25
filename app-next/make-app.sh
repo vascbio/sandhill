@@ -3,7 +3,7 @@
 # beside Sandhill.app (CLAUDE.md: the build exception for the move to nsh,
 # Juanjose, 2026-11-24). As .github/workflows/mac-app.yml makes Sandhill.app,
 # without the server builds (Resources/daemons: phase 1 opens folders on this
-# Mac only) or the terminal's notices (no terminal yet).
+# Mac only).
 #
 # Build first, from the repository's root:
 #   (cd app-next && cargo build --release)
@@ -47,6 +47,14 @@ done
 mkdir -p "$app/Contents/Resources/licenses/editor-queries"
 cp app-next/src/editor/queries/LICENSE-APACHE app-next/src/editor/queries/README.md \
     "$app/Contents/Resources/licenses/editor-queries/"
+
+# The terminal: the Ghostty engine's C/C++/Zig libraries (libghostty-vt),
+# and gpui-cn's two licences, which go with the code the terminal adapts from
+# it (app-next/terminal/README.md; docs/decisions/licences.md).
+mkdir -p "$app/Contents/Resources/licenses/libghostty-vt" "$app/Contents/Resources/licenses/gpui-cn"
+cp notices/libghostty-vt/*-LICENSE* "$app/Contents/Resources/licenses/libghostty-vt/"
+cp app-next/terminal/LICENSE-APACHE app-next/terminal/LICENSE-MUXY \
+    "$app/Contents/Resources/licenses/gpui-cn/"
 
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
