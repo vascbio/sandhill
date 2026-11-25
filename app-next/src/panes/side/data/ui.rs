@@ -279,11 +279,18 @@ fn grid_classes() -> DataTableClasses {
     let mut style = DataTableClasses::default();
     style.header_cell = Some(format!("px-[{}px]", look::GAP_4).into());
     style.cell = Some(format!("px-[{}px]", look::GAP_6).into());
+    // Selected cells and rows in the accent; a whole column's in a lighter
+    // tint of it (Juanjose, 2026-11-14; today's `sel` and `accent_soft`).
+    style.cell_selected = Some("bg-[#14284426] dark:bg-[#8dacd540]".into());
+    style.row_selected = Some("bg-[#1428441f] dark:bg-[#8dacd533]".into());
+    style.cell_column_selected = Some("bg-[#14284414] dark:bg-[#8dacd526]".into());
     style
 }
 
 fn toolbar(wb: &Workbench, table: &Table) -> View {
     let p = look::palette();
+    // The buttons whose menus open under them.
+    let (filter_ref, export_ref, gear_ref) = (element_ref(), element_ref(), element_ref());
     let s = &table.0;
     let panel = s.column_panel;
     let s_detached = s.detached;
@@ -352,9 +359,11 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
                 "Filter".into()
             })
             .test_id("data-filter")
+            .element_ref(&filter_ref)
             .on_press(move || {
                 let cols = ctx.1.0.columns.get_untracked();
-                drop(popup_menu(
+                menu_under(
+                    filter_ref,
                     cols.iter()
                         .enumerate()
                         .map(|(i, col)| {
@@ -363,10 +372,14 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
                                 .on_select(move || edit_filter(&table, i as u32, None))
                         })
                         .collect(),
-                ));
+                );
             })
         }))
-        .child(action("Export").on_press(move || export_menu(&export.0, &export.1)))
+        .child(
+            action("Export")
+                .element_ref(&export_ref)
+                .on_press(move || export_menu(&export.0, &export.1, export_ref)),
+        )
         .child(
             icon_action("refresh", "Read again")
                 .test_id("data-refresh")
@@ -377,28 +390,33 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
                 .style_when(move || s_detached.get(), |s| s.hidden())
                 .on_press(move || pop_out(&new_window.0, &new_window.1)),
         )
-        .child(icon_action("settings", "Settings").on_press(move || {
-            let reset = settings.clone();
-            let shown = settings::side_preference("deColumnStats")
-                .as_bool()
-                .unwrap_or(true);
-            drop(popup_menu(vec![
-                MenuItem::new(if shown {
-                    "Hide columns by default"
-                } else {
-                    "Show columns by default"
-                })
-                .on_select(move || {
-                    settings::save_side_preference("deColumnStats", (!shown).into())
+        .child(
+            icon_action("settings", "Settings")
+                .element_ref(&gear_ref)
+                .on_press(move || {
+                    let reset = settings.clone();
+                    let shown = settings::side_preference("deColumnStats")
+                        .as_bool()
+                        .unwrap_or(true);
+                    menu_under(
+                        gear_ref,
+                        vec![
+                            // Today's wording, ticked while on.
+                            MenuItem::new("Show Column Panel by Default")
+                                .checked(shown)
+                                .on_select(move || {
+                                    settings::save_side_preference("deColumnStats", (!shown).into())
+                                }),
+                            MenuItem::new("Reset View").on_select(move || {
+                                reset.1.0.search.set(String::new());
+                                reset
+                                    .1
+                                    .change(&reset.0, true, |view| *view = ViewState::default());
+                            }),
+                        ],
+                    );
                 }),
-                MenuItem::new("Reset View").on_select(move || {
-                    reset.1.0.search.set(String::new());
-                    reset
-                        .1
-                        .change(&reset.0, true, |view| *view = ViewState::default());
-                }),
-            ]));
-        }))
+        )
 }
 
 fn pop_out(wb: &Workbench, table: &Table) {
@@ -448,10 +466,15 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
     let select = table.clone();
     let pins = (wb.clone(), table.clone());
     let add = table.clone();
+    let copy_table = table.clone();
     let clear = (wb.clone(), table.clone());
-    let sort_item = |label: &str, descending, append| {
+    // ⇧ held as the item is chosen adds it to the current sort (today's
+    // "Hold ⇧ to add it to the current sort"; nsh's menus don't say, so
+    // AppKit is asked which keys are down).
+    let sort_item = |label: &str, descending| {
         let (wb, table) = (wb.clone(), table.clone());
         MenuItem::new(label).on_select(move || {
+            let append = shift_down();
             table.change(&wb, true, |view| {
                 if append {
                     view.sort.retain(|key| key.column != col);
@@ -466,8 +489,25 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
         })
     };
     let menu = vec![
-        MenuItem::new("Copy").on_select(move || {
-            drop(set_clipboard(name.clone()));
+        // The column's values as loaded, under its name (today's Copy
+        // Column).
+        MenuItem::new("Copy Column").on_select(move || {
+            let values = copy_table.0.page.with_untracked(|p| {
+                let page = p.as_ref()?;
+                let pos = page.columns.iter().position(|&i| i == col)?;
+                Some(
+                    page.values
+                        .iter()
+                        .filter_map(|row| row.get(pos).map(cell_text))
+                        .collect::<Vec<_>>(),
+                )
+            });
+            let mut text = name.clone();
+            for value in values.unwrap_or_default() {
+                text.push('\n');
+                text.push_str(&value);
+            }
+            drop(set_clipboard(text));
         }),
         MenuItem::new("Select").on_select(move || {
             let Some(index) = select.shown_columns(false).iter().position(|i| *i == col) else {
@@ -487,10 +527,8 @@ fn column_menu(wb: &Workbench, table: &Table, col: u32, at: Option<Point<Points>
             })
         }),
         MenuItem::separator(),
-        sort_item("Sort Ascending", false, false),
-        sort_item("Sort Descending", true, false),
-        sort_item("Add Ascending Sort", false, true),
-        sort_item("Add Descending Sort", true, true),
+        sort_item("Sort Ascending", false),
+        sort_item("Sort Descending", true),
         MenuItem::new("Clear Sorting")
             .on_select(move || clear.1.change(&clear.0, true, |v| v.sort.clear())),
         MenuItem::new("Add Filter").on_select(move || edit_filter(&add, col, None)),
@@ -721,6 +759,7 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
     let style = s.view;
     let query = s.column_query;
     let opening = (wb.clone(), table.clone());
+    let more_ref = element_ref();
     let list = (wb.clone(), table.clone());
     let filtered = computed(move || {
         let needle = query.get().trim().to_lowercase();
@@ -754,20 +793,25 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
                     .text_color(p.muted),
                 )
                 .child(
-                    icon_action("more", "Show or hide columns").on_press(move || {
-                        let show = opening.clone();
-                        let hide = opening.clone();
-                        drop(popup_menu(vec![
-                            MenuItem::new("Show All Columns").on_select(move || {
-                                show.1.change(&show.0, false, |v| v.hidden.clear())
-                            }),
-                            MenuItem::new("Hide All Columns").on_select(move || {
-                                hide.1.change(&hide.0, false, |v| {
-                                    v.hidden.extend(0..cols.with_untracked(Vec::len) as u32)
-                                })
-                            }),
-                        ]));
-                    }),
+                    icon_action("more", "Show or hide columns")
+                        .element_ref(&more_ref)
+                        .on_press(move || {
+                            let show = opening.clone();
+                            let hide = opening.clone();
+                            menu_under(
+                                more_ref,
+                                vec![
+                                    MenuItem::new("Show All Columns").on_select(move || {
+                                        show.1.change(&show.0, false, |v| v.hidden.clear())
+                                    }),
+                                    MenuItem::new("Hide All Columns").on_select(move || {
+                                        hide.1.change(&hide.0, false, |v| {
+                                            v.hidden.extend(0..cols.with_untracked(Vec::len) as u32)
+                                        })
+                                    }),
+                                ],
+                            );
+                        }),
                 ),
         )
         .child(
@@ -925,24 +969,47 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
         ))
 }
 
-fn export_menu(wb: &Workbench, table: &Table) {
+/// Whether ⇧ is held now.
+fn shift_down() -> bool {
+    use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags};
+    NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Shift)
+}
+
+/// A menu under the button `anchor` is on, at its bottom left (today's
+/// `menu_under`); at the pointer when it can't be measured.
+fn menu_under(anchor: ElementRef, items: Vec<MenuItem>) {
+    spawn(async move {
+        match anchor.measure().await {
+            Some(m) => drop(popup_menu_at(
+                items,
+                point(m.page.x, m.page.y + m.frame.size.height + px(2.0)),
+            )),
+            None => drop(popup_menu(items)),
+        }
+    });
+}
+
+fn export_menu(wb: &Workbench, table: &Table, anchor: ElementRef) {
     let code = table.0.code.get_untracked();
     let state = table.0.view.get_untracked();
     let upload = (wb.clone(), table.clone());
     let table_code = table.clone();
-    drop(popup_menu(vec![
-        MenuItem::new("Copy as Code").on_select(move || {
-            drop(set_clipboard(code.clone()));
-        }),
-        MenuItem::new("Copy Filters as Code")
-            .disabled(state.filters.is_empty())
-            .on_select(move || {
-                if let Some(code) = filter_code(&table_code) {
-                    drop(set_clipboard(code));
-                }
+    menu_under(
+        anchor,
+        vec![
+            MenuItem::new("Copy as Code").on_select(move || {
+                drop(set_clipboard(code.clone()));
             }),
-        MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),
-    ]));
+            MenuItem::new("Copy Filters as Code")
+                .disabled(state.filters.is_empty())
+                .on_select(move || {
+                    if let Some(code) = filter_code(&table_code) {
+                        drop(set_clipboard(code));
+                    }
+                }),
+            MenuItem::new("Save as CSV…").on_select(move || export_csv(&upload.0, &upload.1)),
+        ],
+    );
 }
 
 fn filter_code(table: &Table) -> Option<String> {
