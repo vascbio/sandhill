@@ -19,6 +19,7 @@ pub mod layout;
     reason = "the named values of app/src/look.rs, used as screens are ported"
 )]
 pub mod look;
+pub mod md_images;
 pub mod media;
 pub mod menus;
 #[allow(

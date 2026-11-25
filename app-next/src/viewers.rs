@@ -155,6 +155,7 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         crate::editor::run::bind_keys(wb, language.to_string());
     }
     let rendered = wb.markdown_rendered;
+    let (images_wb, folder) = (wb.clone(), nb.folder().to_string());
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
     view()
         .flex_1()
@@ -176,7 +177,17 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                         .py(px(16.0))
                         .child(
                             nsh_base::text_view()
-                                .markdown(Some(SharedString::from(source.get())))
+                                .markdown({
+                                    let (wb, folder) = (images_wb.clone(), folder.clone());
+                                    move || {
+                                        Some(SharedString::from(wb.md_images.rewrite(
+                                            &wb,
+                                            &source.get(),
+                                            &folder,
+                                            None,
+                                        )))
+                                    }
+                                })
                                 .selectable(true),
                         )
                         .test_id("markdown-rendered"),

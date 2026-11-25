@@ -203,6 +203,8 @@ pub struct Workbench {
     pub media: Signal<Option<MediaDoc>>,
     /// The preview's toolbar: what was asked, and what the view reports.
     pub preview: Preview,
+    /// Pictures in rendered Markdown, fetched through the daemon.
+    pub md_images: crate::md_images::MdImages,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
     /// Bumped when the Wrap button changes a file type's choice, so open
@@ -308,6 +310,7 @@ impl Workbench {
             saving: signal(false),
             media: signal(None),
             preview: Preview::default(),
+            md_images: Default::default(),
             markdown_rendered: signal(false),
             wrap_changes: signal(0),
             notebook: signal(None),

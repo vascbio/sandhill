@@ -379,7 +379,24 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
         .pl(px(18.0))
         .child(
             nsh_base::text_view()
-                .markdown(Some(SharedString::from(cell.source.clone())))
+                .markdown({
+                    // Its pictures: the project's, `https://` ones and the
+                    // cell's attachments.
+                    let (wb, source, attachments) =
+                        (wb.clone(), cell.source.clone(), cell.attachments().clone());
+                    let folder = wb
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.folder().to_string()))
+                        .unwrap_or_default();
+                    move || {
+                        Some(SharedString::from(wb.md_images.rewrite(
+                            &wb,
+                            &source,
+                            &folder,
+                            Some(&attachments),
+                        )))
+                    }
+                })
                 .selectable(true),
         )
 }
