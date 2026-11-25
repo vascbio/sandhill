@@ -290,20 +290,21 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
             for (key, files) in groups {
                 let unsaved = files.iter().any(|f| is_dirty(f));
                 let count = (files.len() > 1).then(|| files.len().to_string());
-                row =
-                    row.child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .px(px(5.0))
-                            .gap(px(3.0))
-                            .tooltip(look::tip(&files.join("\n")))
-                            .child(picture(&key, look::ICON_LARGE))
-                            .child(count.map(|c| {
-                                text(c).text_size(px(look::tab_text())).text_color(p.muted)
-                            }))
-                            .child(unsaved.then(|| look::dot(p.muted).size(px(4.0)))),
-                    );
+                row = row.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .px(px(5.0))
+                        .gap(px(3.0))
+                        .tooltip(look::tip(&files.join("\n")))
+                        .child(picture(&key, look::ICON_LARGE))
+                        .child(count.map(|c| {
+                            text(c)
+                                .text_size(move || px(look::tab_text()))
+                                .text_color(p.muted)
+                        }))
+                        .child(unsaved.then(|| look::dot(p.muted).size(px(4.0)))),
+                );
             }
         }
         Some(row)
@@ -513,7 +514,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                         .child(note.map(|n| {
                             text(n)
                                 .pl(px(22.0))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.muted)
                         })),
                 );
@@ -545,7 +546,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                         .child(
                             text(note)
                                 .pl(px(22.0))
-                                .text_size(px(look::small()))
+                                .text_size(move || px(look::small()))
                                 .text_color(p.muted),
                         ),
                 );

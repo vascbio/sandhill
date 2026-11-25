@@ -301,8 +301,8 @@ fn field(piece: &str, colour: Option<AdaptiveColor>) -> View {
     let p = palette();
     view().child(
         text(piece.to_string())
-            .font_family(look::MONO_FONT)
-            .text_size(px(look::code()))
+            .font_family(look::mono_family)
+            .text_size(move || px(look::code()))
             .font_weight(FontWeight::BOLD)
             .text_color(colour.unwrap_or(p.text))
             .number_of_lines(1),
