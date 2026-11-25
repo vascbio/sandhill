@@ -357,7 +357,13 @@ pub fn server_dialog(w: &Welcome) -> AnyElement {
     let card = view()
         .child(widgets::dialog_title("Connect to Server"))
         .child(
-            widgets::field(w.server_text, "lab, or you@server.example.org")
+            widgets::on_escape(
+                widgets::field(w.server_text, "lab, or you@server.example.org"),
+                {
+                    let w = w.clone();
+                    move || w.close_dialog()
+                },
+            )
                 .auto_focus(true)
                 .test_id("server-field")
                 .readonly(move || connecting.get().is_some())
@@ -414,10 +420,13 @@ pub fn rename_dialog(w: &Welcome, host: String) -> AnyElement {
             host_label(&host)
         )))
         .child(
-            widgets::field(w.rename_text, &placeholder)
-                .auto_focus(true)
-                .test_id("rename-field")
-                .on_submit(move |_: &str| submit.save_rename()),
+            widgets::on_escape(widgets::field(w.rename_text, &placeholder), {
+                let w = w.clone();
+                move || w.close_dialog()
+            })
+            .auto_focus(true)
+            .test_id("rename-field")
+            .on_submit(move |_: &str| submit.save_rename()),
         )
         .child(text(detail).text_color(p.muted))
         .child(widgets::dialog_buttons(vec![

@@ -392,6 +392,17 @@ pub fn field(value: Signal<String>, placeholder: &str) -> Input {
         .text_color(p.text)
 }
 
+/// Escape in a field: the field reports it as a key press and leaves the
+/// keyboard, so a dialog's field passes it on to `close` (today's dialogs
+/// close on Escape wherever the keyboard is).
+pub fn on_escape(field: Input, close: impl Fn() + 'static) -> Input {
+    field.on_key_press(move |key: &str| {
+        if key == "Escape" {
+            close();
+        }
+    })
+}
+
 // ---- Dialogs and menus -------------------------------------------------
 
 /// A dialog's card over the window, on a dimmed backdrop: a click on the
@@ -404,6 +415,9 @@ pub fn dialog(card: View, close: impl Fn() + Clone + 'static) -> AnyElement {
 pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'static) -> AnyElement {
     let p = wp();
     let escape = close.clone();
+    // Escape wherever the keyboard is, a text field of the card included
+    // (a field keeps the keys it is sent).
+    on_key("escape", move |_| escape());
     overlay()
         .absolute()
         .inset_0()
@@ -415,11 +429,6 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                 .justify_center()
                 .bg(p.shadow.map(|c| c.alpha(c.a * 0.35)))
                 .on_press(close)
-                .on_key_down(move |e: &KeyEvent| {
-                    if e.key == "Escape" {
-                        escape();
-                    }
-                })
                 .child(
                     card.w(px(width))
                         .max_w(percentage(0.9))
@@ -505,6 +514,7 @@ pub fn popup_menu(
 ) -> AnyElement {
     let p = wp();
     let escape = close.clone();
+    on_key("escape", move |_| escape());
     let mut body = view()
         .min_w(px(210.0))
         .gap(px(look::GAP_2))
@@ -525,11 +535,6 @@ pub fn popup_menu(
         .placement(Placement::Bottom)
         .align(Align::Start)
         .on_press_outside(move |_: &Point<Points>| close())
-        .on_key_down(move |e: &KeyEvent| {
-            if e.key == "Escape" {
-                escape();
-            }
-        })
         .child(body)
         .into_element()
 }

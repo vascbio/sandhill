@@ -885,6 +885,16 @@ pub fn opening_height() -> i32 {
         .unwrap_or(800)
 }
 
+/// Closing Welcome (its red button, Close Window): with a project open it
+/// hides; with none, the app quits, asking first (`docs/decisions/window.md`).
+pub fn close_pressed() {
+    if PROJECTS.with(|p| p.borrow().is_empty()) {
+        crate::quit::request();
+    } else {
+        hide();
+    }
+}
+
 /// Half the display's height, at least 600.
 pub fn welcome_height() -> f32 {
     desktop::displays()
@@ -913,14 +923,7 @@ pub fn welcome_window() -> impl IntoElement {
     // it quits (`docs/decisions/window.md`).
     attributes.close_on_press = Some(false);
     this_window.set(attributes);
-    this_window.on_close_press(|_| {
-        if PROJECTS.with(|p| p.borrow().is_empty()) {
-            // Nothing else open: quitting, with its question.
-            crate::quit::request();
-        } else {
-            hide();
-        }
-    });
+    this_window.on_close_press(|_| close_pressed());
     crate::quit::install();
     // The other Sandhill's warning, as the project windows show it.
     let other_app = signal(false);

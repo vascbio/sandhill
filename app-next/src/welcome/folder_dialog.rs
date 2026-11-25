@@ -364,20 +364,23 @@ impl FolderDialog {
         }
     }
 
+    /// Escape: clears a filter or typed path, else cancels.
+    fn escape(&self) {
+        if self.field.get_untracked().is_empty() {
+            self.cancel();
+        } else {
+            batch(|| {
+                self.field.set(String::new());
+                self.selected.set(None);
+            });
+        }
+    }
+
     fn key_down(&self, e: &KeyEvent) {
         let naming = self.naming.get_untracked();
         match e.key.as_ref() {
             "Escape" if naming => self.cancel_naming(),
-            "Escape" => {
-                if self.field.get_untracked().is_empty() {
-                    self.cancel();
-                } else {
-                    batch(|| {
-                        self.field.set(String::new());
-                        self.selected.set(None);
-                    });
-                }
-            }
+            "Escape" => self.escape(),
             "ArrowUp" if e.modifiers.cmd && !naming => self.go_up(),
             "ArrowDown" if e.modifiers.cmd && !naming => {
                 if let Some(entry) = untracked(|| self.picked()).filter(|e| e.dir) {
@@ -527,7 +530,14 @@ fn card(d: &FolderDialog) -> AnyElement {
             }
             b
         }));
+    let esc_d = d.clone();
     let field = widgets::field(d.field, "Filter, or type a path such as ~/data")
+        // Escape in the field: clear the filter, else cancel.
+        .on_key_press(move |key: &str| {
+            if key == "Escape" {
+                esc_d.escape();
+            }
+        })
         .auto_focus(true)
         .test_id("chooser-field")
         .submit_behavior(SubmitBehavior::Submit)
@@ -597,11 +607,14 @@ fn card(d: &FolderDialog) -> AnyElement {
                     .gap(px(look::GAP_4))
                     .child(picture(&folder_icon(""), look::ICON))
                     .child(
-                        widgets::field(d.naming_text, "")
-                            .auto_focus(true)
-                            .flex_1()
-                            .test_id("chooser-new-name")
-                            .on_submit(move |_: &str| submit.finish_naming()),
+                        widgets::on_escape(widgets::field(d.naming_text, ""), {
+                            let d = d.clone();
+                            move || d.cancel_naming()
+                        })
+                        .auto_focus(true)
+                        .flex_1()
+                        .test_id("chooser-new-name")
+                        .on_submit(move |_: &str| submit.finish_naming()),
                     ),
             );
         }

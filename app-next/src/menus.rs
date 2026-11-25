@@ -69,9 +69,16 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::new("Close Tab")
                     .shortcut("mod+w")
                     .on_select(move || close.close_file()),
-                MenuItem::role(MenuRole::Close)
-                    .label("Close Window")
-                    .shortcut("shift+mod+w"),
+                // An item of Sandhill's own, not AppKit's Close: nsh takes
+                // the first menu with a window action for macOS's Window
+                // menu, so a Close role here put the window list in File.
+                MenuItem::new("Close Window")
+                    .shortcut("shift+mod+w")
+                    .on_select(|| {
+                        if let Some(shell) = crate::shell::Shell::current_shell() {
+                            shell.close_all();
+                        }
+                    }),
             ],
         ),
         MenuItem::submenu(
@@ -182,9 +189,10 @@ fn set_welcome_menus() {
                     }
                 }),
                 MenuItem::separator(),
-                MenuItem::role(MenuRole::Close)
-                    .label("Close Window")
-                    .shortcut("shift+mod+w"),
+                // Sandhill's own, as the main window's (see there).
+                MenuItem::new("Close Window")
+                    .shortcut("shift+mod+w")
+                    .on_select(crate::welcome::close_pressed),
             ],
         ),
         MenuItem::submenu(

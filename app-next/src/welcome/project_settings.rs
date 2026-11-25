@@ -418,7 +418,10 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         )
         .child(
             view().w(px(200.0)).flex_shrink_0().child(
-                widgets::field(card.env, "none")
+                widgets::on_escape(widgets::field(card.env, "none"), {
+                    let c = card.clone();
+                    move || c.close()
+                })
                     .test_id("settings-env")
                     .on_submit(move |_: &str| submit.save()),
             ),

@@ -382,6 +382,8 @@ fn project_body(shell: &Shell, entry: Entry) -> View {
         .absolute()
         .inset_0()
         .style_when(move || current.get() != Some(id), |s| s.hidden())
+        // Projects behind the one in front are not read out either.
+        .accessibility_elements_hidden(move || current.get() != Some(id))
 }
 
 // ---- The title bar's middle ---------------------------------------------
@@ -406,11 +408,14 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
     let toggle = shell.clone();
     let menu_shell = shell.clone();
     let menu_wb = wb.clone();
+    let anchor = element_ref();
+    let menu_anchor = anchor;
     view()
         .relative()
         .flex_shrink_0()
         .child(
             look::capsule(look::control_card())
+                .element_ref(&anchor)
                 .max_w(px(180.0))
                 .px(px(look::GAP_8))
                 .gap(px(look::GAP_4))
@@ -432,9 +437,20 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                         }),
                 ),
         )
+        // Over the panes: an overlay below the capsule, closed by a press
+        // outside it or Escape.
         .child(when(
             move || open.get(),
-            move || device_menu(&menu_shell, &menu_wb),
+            move || {
+                let close = menu_shell.device_menu;
+                overlay()
+                    .anchor(&menu_anchor)
+                    .placement(Placement::Bottom)
+                    .align(Align::Start)
+                    .offset(px(look::GAP_4))
+                    .on_press_outside(move |_: &Point<Points>| close.set(false))
+                    .child(device_menu(&menu_shell, &menu_wb))
+            },
         ))
         .into_element()
 }
@@ -474,9 +490,6 @@ fn device_menu(shell: &Shell, wb: &Workbench) -> View {
             )
     };
     let mut menu = view()
-        .absolute()
-        .top(px(look::control_card() + look::GAP_4))
-        .left(px(0.0))
         .w(px(260.0))
         .p(px(look::GAP_4))
         .rounded(px(look::RADIUS))
