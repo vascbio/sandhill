@@ -11,6 +11,7 @@
 //!   `tab-key N`: Tab there (the list and its documentation at once);
 //! - `hover N LINE COLUMN`: the pointer resting on the name there (the
 //!   explanation box after its pause);
+//! - `run-line`: ⌘↵ in a script (the statement at the caret runs);
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -134,6 +135,17 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             super::language::hover::hovered(wb, source, &event);
             Ok(())
         }
+        "run-line" => match find.editor(0) {
+            Some((api, _)) => {
+                let language = wb
+                    .notebook
+                    .with_untracked(|n| n.as_ref().and_then(|n| n.language.clone()))
+                    .unwrap_or_default();
+                super::run::run_statement(wb, &api, &language);
+                Ok(())
+            }
+            None => Err("no script editor".into()),
+        },
         "outline" => {
             let open = !wb.outline.open.get_untracked();
             wb.outline.open.set(open);

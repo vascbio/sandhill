@@ -12,6 +12,7 @@ pub mod language;
 pub mod outline;
 pub mod popups;
 pub mod rainbow;
+pub mod run;
 pub mod statements;
 
 use std::cell::RefCell;

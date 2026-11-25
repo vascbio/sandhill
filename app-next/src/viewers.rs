@@ -138,6 +138,13 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
         blur.blurred(0);
     });
     let code = wb.find.attach(code, api, 0);
+    // ⌘↵ and ⇧↵ run the statement at the caret in R and Python scripts.
+    if let Some(language) = editor_language(&nb)
+        .as_deref()
+        .and_then(crate::editor::language::code_language)
+    {
+        crate::editor::run::bind_keys(wb, language.to_string());
+    }
     let rendered = wb.markdown_rendered;
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
     view()
@@ -206,6 +213,14 @@ pub fn document_bar(wb: &Workbench) -> View {
     let save = wb.clone();
     let markdown = nb.with_untracked(|n| n.as_ref().is_some_and(|n| n.format == Format::Markdown));
     let job = wb.clone();
+    let line = wb.clone();
+    let run_line = nb.with_untracked(|doc| {
+        doc.as_ref()
+            .filter(|d| d.single_editor())
+            .and_then(|d| d.language.as_deref())
+            .and_then(crate::editor::language::code_language)
+            .map(str::to_string)
+    });
     let is_script = nb.with_untracked(|doc| {
         doc.as_ref()
             .is_some_and(|doc| crate::panes::bottom::jobs::is_job_script(&doc.path))
@@ -227,6 +242,17 @@ pub fn document_bar(wb: &Workbench) -> View {
                 .test_id("markdown-view")
                 .on_press(move || rendered.update(|r| *r = !*r))
             })
+        }))
+        // R and Python scripts: Run line (⌘↵), as today's.
+        .child(run_line.map(|language| {
+            bar_button(Some("run"), "Run line")
+                .test_id("run-line")
+                .tooltip(look::tip("Run the line or selection (⌘↵)"))
+                .on_press(move || {
+                    if let Some((api, _)) = line.find.editor(0) {
+                        crate::editor::run::run_statement(&line, &api, &language);
+                    }
+                })
         }))
         .child(is_script.then(|| {
             bar_button(Some("run"), "Run as job")

@@ -242,6 +242,9 @@ struct Inner {
     mtime_ms: std::cell::Cell<i64>,
     runs: RefCell<HashMap<String, RunEvents>>,
     latency: RefCell<Latency>,
+    /// The next of a script's run slots (`console-N`), as today's app
+    /// journals a script's runs.
+    next_slot: std::cell::Cell<usize>,
 }
 
 impl Workbench {
@@ -295,6 +298,7 @@ impl Workbench {
                 mtime_ms: std::cell::Cell::new(0),
                 runs: RefCell::default(),
                 latency: RefCell::default(),
+                next_slot: std::cell::Cell::new(0),
             }),
         }
     }
@@ -997,6 +1001,19 @@ impl Workbench {
                 self.start_session();
             }
         }
+    }
+
+    /// Runs `code` from the open script in its kernel, starting it if
+    /// needed (the Console follows it): journaled under the script and its
+    /// next slot, as today's `send_script_run`, so it shows in the Console.
+    pub fn run_script_code(&self, code: String) {
+        const SCRIPT_SLOTS: usize = 100;
+        let n = self.inner.next_slot.get();
+        self.inner.next_slot.set((n + 1) % SCRIPT_SLOTS);
+        let slot = format!("console-{n}");
+        self.inner.sources.borrow_mut().insert(slot.clone(), code);
+        self.bottom.tab.set(crate::layout::ConsoleTab::Console);
+        self.run_cell(slot);
     }
 
     /// Starts the notebook's kernel (`StartSession`) and subscribes to it
