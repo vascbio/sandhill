@@ -92,6 +92,16 @@ pub fn hovered(wb: &crate::workbench::Workbench, source: Option<Source>, event: 
     let hover = wb.language.hover.clone();
     hover.generation.set(hover.generation.get() + 1);
     let generation = hover.generation.get();
+    // nsh reports the next character at once rather than ending the hover:
+    // a box shown for another name (or for none) closes now, unless the
+    // pointer went into it (Juanjose, 2026-11-16: leaving the name closes it).
+    if !hover.inside.get_untracked()
+        && hover
+            .shown
+            .with_untracked(|s| s.as_ref().is_some_and(|(_, at)| *at != event.page_bounds))
+    {
+        hover.shown.set(None);
+    }
     let Some(source) = source else {
         return;
     };
