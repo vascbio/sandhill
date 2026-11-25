@@ -34,6 +34,9 @@ struct Entry {
     sandhill: bool,
 }
 
+/// Which file names a file chooser takes (today's `Accepts`).
+type Accepts = Rc<dyn Fn(&str) -> bool>;
+
 /// An open chooser. Cheap to copy: its state is signals.
 #[derive(Clone)]
 pub struct FolderDialog {
@@ -57,6 +60,11 @@ pub struct FolderDialog {
     entered: Signal<Option<String>>,
     generation: Rc<Cell<u64>>,
     done: Rc<dyn Fn(Option<String>)>,
+    /// Choosing a file: the names it takes (today's `files`); none
+    /// chooses a folder.
+    files: Option<Accepts>,
+    /// A folder can still be the answer (always when choosing folders).
+    folders: bool,
 }
 
 impl PartialEq for FolderDialog {
@@ -104,6 +112,8 @@ impl FolderDialog {
             entered: signal(None),
             generation: Rc::new(Cell::new(0)),
             done,
+            files: None,
+            folders: true,
         });
         let ping = dialog.daemon.call::<PingReply>(Call::Ping);
         let d = dialog.clone();
@@ -120,6 +130,23 @@ impl FolderDialog {
             }
         });
         dialog
+    }
+
+    /// Chooses a file `accepts` takes instead of a folder; with `folders`,
+    /// a folder can still be the answer (today's `files`, Juanjose,
+    /// 2026-11-18: files are chosen the same way on servers).
+    pub fn files(mut self, accepts: impl Fn(&str) -> bool + 'static, folders: bool) -> Self {
+        self.files = Some(Rc::new(accepts));
+        self.folders = folders;
+        self
+    }
+
+    fn pickable_file(&self, entry: &Entry) -> bool {
+        !entry.dir
+            && self
+                .files
+                .as_ref()
+                .is_some_and(|accepts| accepts(&entry.name))
     }
 
     /// The text in the field when it filters rather than names a path.
@@ -146,11 +173,12 @@ impl FolderDialog {
             .collect()
     }
 
-    /// What ↑/↓ and a click can pick: folders.
+    /// What ↑/↓ and a click can pick: folders, and files that can be
+    /// chosen.
     fn choices(&self) -> Vec<String> {
         self.shown()
             .into_iter()
-            .filter(|e| e.dir)
+            .filter(|e| e.dir || self.pickable_file(e))
             .map(|e| e.name)
             .collect()
     }
@@ -160,16 +188,17 @@ impl FolderDialog {
         self.shown().into_iter().find(|e| e.name == name)
     }
 
-    /// What the confirm button hands back: the picked folder or the one
-    /// shown.
+    /// What the confirm button hands back: the picked file, else the
+    /// picked folder or the one shown, when a folder can be the answer.
     fn target(&self) -> Option<String> {
         let path = self.path.get()?;
         if !matches!(self.entries.get(), Some(Ok(_))) {
             return None;
         }
         match self.picked() {
-            Some(entry) if entry.dir => Some(join_path(&path, &entry.name)),
-            _ => Some(path),
+            Some(entry) if self.pickable_file(&entry) => Some(join_path(&path, &entry.name)),
+            Some(entry) if entry.dir && self.folders => Some(join_path(&path, &entry.name)),
+            _ => self.folders.then_some(path),
         }
     }
 
@@ -334,6 +363,31 @@ impl FolderDialog {
         });
     }
 
+    /// An entry clicked once, as a row's press: a folder is entered, a file
+    /// that can be chosen is picked (the check aid's `chooser-select`).
+    pub fn click(&self, name: &str) {
+        let entry = untracked(|| self.shown().into_iter().find(|e| e.name == name));
+        match entry {
+            Some(e) if e.dir => self.enter(&e.name),
+            Some(e) if self.pickable_file(&e) => self.selected.set(Some(e.name)),
+            _ => {}
+        }
+    }
+
+    /// For checks: the folder shown, the picked entry, what Open hands back
+    /// and whether New Folder shows.
+    pub fn state(&self) -> String {
+        untracked(|| {
+            format!(
+                "folder {:?}, picked {:?}, open {:?}, new folder {}",
+                self.path.get(),
+                self.selected.get(),
+                self.target(),
+                self.files.is_none()
+            )
+        })
+    }
+
     /// Open (or ⌘Return): hands back the target.
     pub fn choose(&self) {
         if let Some(target) = untracked(|| self.target()) {
@@ -358,6 +412,8 @@ impl FolderDialog {
         } else if let Some(entry) = untracked(|| self.picked()) {
             if entry.dir {
                 self.enter(&entry.name);
+            } else if self.pickable_file(&entry) {
+                self.choose();
             }
         } else if !text.is_empty() {
             self.field.set(text);
@@ -391,7 +447,9 @@ impl FolderDialog {
                 self.move_selection(e.key.as_ref() == "ArrowDown")
             }
             "Enter" if e.modifiers.cmd => self.choose(),
-            "n" | "N" if e.modifiers.cmd && e.modifiers.alt => self.start_naming(),
+            "n" | "N" if e.modifiers.cmd && e.modifiers.alt && self.files.is_none() => {
+                self.start_naming()
+            }
             _ => {}
         }
     }
@@ -509,11 +567,12 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             }
             trail
         }))
-        .child(
+        // No New Folder while choosing a file, as today's.
+        .child(new_d.files.is_none().then(|| {
             widgets::icon_button("folder.new", false)
                 .tip("New Folder  ⌥⌘N")
-                .on_press(move || new_d.start_naming()),
-        )
+                .on_press(move || new_d.start_naming())
+        }))
         .child(dynamic(move || {
             let on = hidden.get();
             let d = hidden_d.clone();
@@ -685,6 +744,22 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         } else {
                             row.hover(move |s| s.bg(hover))
                         };
+                    } else if d.pickable_file(&entry) {
+                        // A file that can be chosen: a click picks it, a
+                        // double click chooses it.
+                        let pick = d.clone();
+                        let name = entry.name.clone();
+                        row = row.cursor_pointer().on_press(move |e: &PressEvent| {
+                            pick.selected.set(Some(name.clone()));
+                            if e.clicks > 1 {
+                                pick.choose();
+                            }
+                        });
+                        row = if selected.as_deref() == Some(entry.name.as_str()) {
+                            row.bg(picked_bg)
+                        } else {
+                            row.hover(move |s| s.bg(hover))
+                        };
                     } else {
                         row = row.opacity(0.45);
                     }
@@ -708,7 +783,13 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             .gap(px(look::GAP_4));
         if let Some(target) = &target {
             let name = target.rsplit('/').next().unwrap_or("");
-            shown = shown.child(picture(&folder_icon(name), look::ICON)).child(
+            let is_file = d.picked().is_some_and(|e| d.pickable_file(&e));
+            let mark = if is_file {
+                file_icon(name)
+            } else {
+                folder_icon(name)
+            };
+            shown = shown.child(picture(&mark, look::ICON)).child(
                 widgets::line(tilde(target, home.as_deref()))
                     .text_color(p.muted)
                     .font_family(look::mono_family)

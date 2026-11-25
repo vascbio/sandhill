@@ -71,7 +71,7 @@ impl Workbench {
     }
 
     /// Locate…: the file or folder in its new place. This Mac's own file
-    /// window; on a server Sandhill's folder chooser, which picks folders.
+    /// window; on a server Sandhill's own chooser (a file in its file mode).
     pub fn guided_locate(&self, file: String) {
         let Some(daemon) = self.daemon() else {
             return;
@@ -112,13 +112,21 @@ impl Workbench {
                     .map(|p| p.to_string_lossy().into_owned());
                 wb.guided_replacement(&project, &file, picked);
             });
-        } else if input.directory {
+        } else {
+            // A server: Sandhill's own chooser, for the folder or, in its
+            // file mode, the file (today's Locate the Folder / the File).
             let start = Some(crate::welcome::parent_of(&input.source));
             let done_wb = wb.clone();
             let done_file = file.clone();
+            let directory = input.directory;
             let dialog = crate::welcome::folder_dialog::FolderDialog::new(
                 daemon,
-                "Locate the Folder".into(),
+                if directory {
+                    "Locate the Folder"
+                } else {
+                    "Locate the File"
+                }
+                .into(),
                 "Locate".into(),
                 start,
                 Vec::new(),
@@ -127,15 +135,12 @@ impl Workbench {
                     done_wb.guided_replacement(&project, &done_file, picked);
                 }),
             );
+            let dialog = if directory {
+                dialog
+            } else {
+                dialog.files(|_| true, false)
+            };
             self.guide.chooser.set(Some(dialog));
-        } else {
-            links.update(|l| {
-                l.locating = None;
-                l.locate_error = Some((
-                    file,
-                    "Locate a file on a server from its folder in the Files pane: Sandhill Next's chooser picks folders only.".into(),
-                ));
-            });
         }
     }
 

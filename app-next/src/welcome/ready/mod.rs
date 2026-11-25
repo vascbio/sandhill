@@ -571,7 +571,7 @@ impl Welcome {
     }
 
     /// The system's chooser for this Mac; the server's own chooser, backed
-    /// by its daemon, for a server (folders only there).
+    /// by its daemon, for a server (a file in its file mode, as today's).
     fn quick_choose_path(&self, title: &str, files: bool, folders: bool) -> Chosen {
         use nsh_core::file_dialog::OpenDialog;
         if self.quick_local() {
@@ -595,13 +595,6 @@ impl Welcome {
         let Some(daemon) = self.quick_daemon() else {
             return Box::pin(async { None });
         };
-        if files {
-            // Sandhill Next's server chooser picks folders only.
-            self.problem.set(Some(
-                "Choosing a file on a server isn't in Sandhill Next yet.".into(),
-            ));
-            return Box::pin(async { None });
-        }
         let host = self.ready.host.get_untracked();
         let (send, chosen) = tokio::sync::oneshot::channel();
         let send = RefCell::new(Some(send));
@@ -619,6 +612,11 @@ impl Welcome {
                 }
             }),
         );
+        let dialog = if files {
+            dialog.files(|_| true, folders)
+        } else {
+            dialog
+        };
         self.folder.set(Some(dialog));
         Box::pin(async move { chosen.await.ok().flatten() })
     }

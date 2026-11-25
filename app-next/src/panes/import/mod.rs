@@ -89,6 +89,10 @@ pub struct Imports {
     pub file: Signal<String>,
     /// A CSV to open as text without asking (the question's answer).
     as_text: Rc<RefCell<Option<String>>>,
+    /// On a server: Sandhill's own chooser over the project window, in its
+    /// file mode asking for the card's file (Juanjose, 2026-11-18), or for the
+    /// folder plots are saved in.
+    pub chooser: Signal<Option<crate::welcome::folder_dialog::FolderDialog>>,
 }
 
 impl Imports {
@@ -99,6 +103,7 @@ impl Imports {
             name: signal(String::new()),
             file: signal(String::new()),
             as_text: Rc::default(),
+            chooser: signal(None),
         }
     }
 }
@@ -396,8 +401,8 @@ fn fits(
 
 /// Variables' Import: one of the session's ways to read a dataset, then
 /// the file asked for as Open Folder asks for a folder (the system's window
-/// on this Mac), then the card. On a server the card takes the file's path,
-/// typed: Sandhill's own chooser picks folders only so far.
+/// on this Mac, Sandhill's own chooser in its file mode on a server), then
+/// the card.
 pub fn choose_file(wb: &Workbench, session: SessionInfo, kind: usize) {
     let language = session.language.to_ascii_lowercase();
     if imports_for(&language).get(kind).is_none() {
@@ -417,11 +422,53 @@ pub fn choose_file(wb: &Workbench, session: SessionInfo, kind: usize) {
 
 /// Asks for the card's file (again, for Choose Another…).
 fn choose_path(wb: &Workbench, card: Card) {
+    let reads = &imports_for(&card.language)[card.kind];
     if wb.host != sandhill_link::LOCAL {
-        show_card(wb, card);
+        let Some(daemon) = wb.daemon() else {
+            show_card(wb, card);
+            return;
+        };
+        // As today's: the file the import reads (or a 10x folder), from the
+        // session's folder, with the project among the places.
+        let title = format!(
+            "{} into {}",
+            reads.label.trim_end_matches('…'),
+            language_name(&card.language)
+        );
+        let start = card.cwd.clone().or_else(|| wb.project_path());
+        let places = wb
+            .project_path()
+            .into_iter()
+            .map(|project| crate::welcome::folder_dialog::Place {
+                label: project.rsplit('/').next().unwrap_or(&project).to_string(),
+                path: project,
+            })
+            .collect();
+        let chooser = wb.imports.chooser;
+        let wb2 = wb.clone();
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            title,
+            "Choose".into(),
+            start,
+            places,
+            Rc::new(move |picked: Option<String>| {
+                chooser.set(None);
+                if let Some(file) = picked {
+                    show_card(
+                        &wb2,
+                        Card {
+                            file,
+                            ..card.clone()
+                        },
+                    );
+                }
+            }),
+        )
+        .files(move |name| importable(reads, name), reads.folder);
+        chooser.set(Some(dialog));
         return;
     }
-    let reads = &imports_for(&card.language)[card.kind];
     let dialog = if reads.folder {
         nsh_core::file_dialog::OpenDialog::files_and_folders()
     } else {
@@ -544,14 +591,24 @@ pub fn run_import(wb: &Workbench) {
 /// The question and the card, over the project when asked.
 pub fn cards(wb: &Workbench) -> AnyElement {
     let (question, card) = (wb.imports.question, wb.imports.card);
+    let chooser = wb.imports.chooser;
     let (q_wb, c_wb) = (wb.clone(), wb.clone());
     view()
         .absolute()
         .inset_0()
         .style_when(
-            move || question.with(Option::is_none) && card.with(Option::is_none),
+            move || {
+                question.with(Option::is_none)
+                    && card.with(Option::is_none)
+                    && chooser.with(Option::is_none)
+            },
             |s| s.hidden(),
         )
+        .child(dynamic(move || {
+            chooser
+                .get()
+                .map(|d| crate::welcome::folder_dialog::card(&d))
+        }))
         .child(when(
             move || question.with(Option::is_some),
             move || backdrop(q_wb.imports.question, question_card(&q_wb)),

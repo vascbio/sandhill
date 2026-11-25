@@ -17,7 +17,10 @@
 //! - `chooser HOST`: Sandhill's folder chooser on HOST (servers' Open
 //!   Folder…); `chooser-go PATH`, `chooser-pick`, `chooser-cancel`,
 //!   `chooser-hidden`, `chooser-new NAME`: its path field, Open, Cancel,
-//!   the hidden-names toggle and New Folder;
+//!   the hidden-names toggle and New Folder; `chooser-files EXT`: the open
+//!   chooser in its file mode (files ending in EXT); `chooser-select NAME`:
+//!   an entry clicked once; `chooser-state`: logs the folder, the picked
+//!   entry and what Open would hand back;
 //! - `untrust HOST PATH`: a trusted folder's ×;
 //! - `theme light|dark|system`: General's theme; `toggle-theme`: the
 //!   title strip's button;
@@ -159,7 +162,8 @@ pub async fn run(line: &str) -> Result<String, String> {
             w.selected_host.set(arg.to_string());
             w.open_server_chooser(arg.to_string());
         }
-        "chooser-go" | "chooser-pick" | "chooser-cancel" | "chooser-hidden" | "chooser-new" => {
+        "chooser-go" | "chooser-pick" | "chooser-cancel" | "chooser-hidden" | "chooser-new"
+        | "chooser-select" | "chooser-files" | "chooser-state" => {
             let dialog = w
                 .folder
                 .get_untracked()
@@ -169,6 +173,20 @@ pub async fn run(line: &str) -> Result<String, String> {
                 "chooser-pick" => dialog.choose(),
                 "chooser-cancel" => dialog.cancel(),
                 "chooser-hidden" => dialog.toggle_hidden(),
+                // An entry clicked once (a folder is entered, a file picked).
+                "chooser-select" => dialog.click(arg),
+                // The open chooser in its file mode: files ending in ARG
+                // (any file without one), the folder no answer.
+                "chooser-files" => {
+                    let ext = arg.to_string();
+                    let files =
+                        dialog.files(move |name| ext.is_empty() || name.ends_with(&ext), false);
+                    // A chooser equals its file-mode copy: cleared first so
+                    // the new one shows.
+                    w.folder.set(None);
+                    w.folder.set(Some(files));
+                }
+                "chooser-state" => return Ok(format!(": {}", dialog.state())),
                 _ => dialog.make_folder(arg.to_string()),
             }
         }
