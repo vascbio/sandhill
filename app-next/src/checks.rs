@@ -51,6 +51,7 @@
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
 //! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
 //!   the AI pane in this project window;
+//! - `quick ...`: Explore a Table's session and Guide (`crate::quick::checks`);
 //! - the editor's commands (`crate::editor::checks`): find, replace,
 //!   placing the caret and typing in an editor, completion and hover.
 //!
@@ -160,6 +161,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "menu"
             | "settings"
             | "agent"
+            | "quick"
             | "pane"
             | "column"
             | "drag"
@@ -195,6 +197,10 @@ async fn run(dir: &std::path::Path, line: &str) {
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
         "settings" => crate::welcome::project_settings::show(&wb()),
+        "quick" => match crate::quick::checks::run(&wb(), &arg) {
+            Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        },
         "agent" => match crate::agents::checks::run(&wb(), &arg) {
             Ok(Some(message)) => log(dir, &message),
             Ok(None) => {}

@@ -641,7 +641,10 @@ fn middle_column(wb: &Workbench) -> View {
                     move || !l.visible(Panel::Editor) || diff_shown.get(),
                     |s| s.hidden(),
                 )
-                .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb))),
+                .relative()
+                .child(panes::side::data::editor(wb, crate::cells::editor_pane(wb)))
+                // The check aid's picture of an explored table's Guide.
+                .child(crate::quick::checks::guide_preview(wb)),
         )
         // A Git diff takes the document's place while its tab is picked.
         .child(

@@ -18,7 +18,7 @@ use crate::look::{self, Palette};
 use crate::welcome::widgets::{self, Kind, Size, Tip as _};
 use crate::workbench::Workbench;
 
-pub use card::symbols_line;
+pub use card::{cutoffs_editor, symbols_line};
 
 /// The width of a fact's name on the card.
 pub const FACT_LABEL: f32 = 92.0;

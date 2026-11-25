@@ -19,6 +19,7 @@ use sandhill_proto::{
 use nsh_core::prelude::*;
 
 pub mod archive;
+pub mod checks;
 pub mod differential;
 pub mod pathways;
 pub mod samples;
