@@ -16,6 +16,7 @@
 //!   version (from 1, newest first); `history-restore`, `history-close`;
 //! - `wrap N`: the Wrap button for editor N's file type;
 //!   `colouring KEY|auto`: the colouring menu's choice;
+//! - `h5ad-load`: an `.h5ad` summary's Load into Python…;
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -191,6 +192,10 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
                 }
                 None => Err("this document doesn't wrap".into()),
             }
+        }
+        "h5ad-load" => {
+            crate::h5ad::load_into_python(wb);
+            Ok(())
         }
         "colouring" => {
             crate::viewers::set_colouring(wb, (arg != "auto").then_some(arg));

@@ -205,6 +205,8 @@ pub struct Workbench {
     pub preview: Preview,
     /// Pictures in rendered Markdown, fetched through the daemon.
     pub md_images: crate::md_images::MdImages,
+    /// The open `.h5ad` file's summary.
+    pub h5ad: Signal<Option<crate::h5ad::H5adDoc>>,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
     /// Bumped when the Wrap button changes a file type's choice, so open
@@ -314,6 +316,7 @@ impl Workbench {
             media: signal(None),
             preview: Preview::default(),
             md_images: Default::default(),
+            h5ad: signal(None),
             markdown_rendered: signal(false),
             wrap_changes: signal(0),
             notebook: signal(None),
@@ -619,7 +622,7 @@ impl Workbench {
         }
     }
 
-    fn close_notebook(&self) {
+    pub(crate) fn close_notebook(&self) {
         self.open_file.set(None);
         self.notebook.set(None);
         self.doc_error.set(None);
@@ -631,6 +634,7 @@ impl Workbench {
         self.selected_cell.set(None);
         self.dirty.set(false);
         self.media.set(None);
+        self.h5ad.set(None);
         self.markdown_rendered.set(false);
         self.preview.reset();
         self.inner.media_file.borrow_mut().take();
@@ -833,6 +837,11 @@ impl Workbench {
         // HTML files show in the Viewer.
         if crate::panes::viewer::is_html(&rel) {
             crate::panes::viewer::open_html(self, path, rel);
+            return;
+        }
+        // AnnData: a read-only summary from the daemon (no kernel).
+        if crate::h5ad::is_h5ad(&rel) {
+            crate::h5ad::open(self, rel, path);
             return;
         }
         // Binary kinds without a preview (Office files among them) go to

@@ -18,6 +18,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let err = wb.doc_error;
     let open = wb.open_file;
     let media = wb.media;
+    let h5ad = wb.h5ad;
     let l = wb.layout;
     let agent_edits = wb.agents.editor_changes;
     // What the pane shows: rebuilt only when another document opens.
@@ -26,6 +27,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
         History(String),
         Error(String),
         Preview(String),
+        H5ad(String),
         Cells(String, u64),
         Document(String),
         Opening,
@@ -41,6 +43,9 @@ pub fn editor_pane(wb: &Workbench) -> View {
         }
         if let Some(m) = media.with(|m| m.as_ref().map(|m| m.rel.clone())) {
             return Shows::Preview(m);
+        }
+        if let Some(h) = h5ad.with(|h| h.as_ref().map(|h| h.rel.clone())) {
+            return Shows::H5ad(h);
         }
         match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
             Some((path, true)) => Shows::Document(path),
@@ -86,6 +91,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                         empty(&format!("The file could not be read: {e}"), p.err).into_element()
                     }
                     Shows::Preview(_) => crate::viewers::media_view(&wb2),
+                    Shows::H5ad(_) => crate::h5ad::summary(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
                     Shows::Cells(_, _) => cell_list(&wb2).into_element(),
                     Shows::Opening => empty("Opening…", p.faint).into_element(),
@@ -136,12 +142,17 @@ fn action_bar(wb: &Workbench) -> View {
     enum Bar {
         None,
         Preview,
+        H5ad,
         Document,
         Notebook,
     }
+    let h5ad = wb.h5ad;
     let bar = computed(move || {
         if media.with(Option::is_some) {
             return Bar::Preview;
+        }
+        if h5ad.with(Option::is_some) {
+            return Bar::H5ad;
         }
         match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
             Some(true) => Bar::Document,
@@ -167,6 +178,7 @@ fn action_bar(wb: &Workbench) -> View {
                     match bar.get() {
                         Bar::None => None,
                         Bar::Preview => Some(crate::viewers::media_bar(&wb).into_element()),
+                        Bar::H5ad => Some(crate::h5ad::toolbar(&wb).into_element()),
                         Bar::Document => Some(crate::viewers::document_bar(&wb).into_element()),
                         Bar::Notebook => {
                             let run_all = wb.clone();
@@ -849,7 +861,7 @@ const COLUMN_CHARS: (usize, usize) = (3, 28);
 /// `cell_view.rs` `render_table`): a grid in the code font, its header on
 /// the chunk colour, every other row faintly shaded, the row index muted,
 /// scrolling sideways when wide; the kernel's note of its size under it.
-fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
+pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
     let p = palette();
     let size = look::small();
     let widths: Vec<f32> = (0..table.columns.len())
