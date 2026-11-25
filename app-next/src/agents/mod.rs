@@ -248,6 +248,23 @@ impl Default for Agents {
 }
 
 impl Agents {
+    /// An agent waits for the user (tracked): its conversation is running
+    /// and it says it waits, or it asks whether to trust the folder
+    /// (today's `Agents::any_waiting`). The device capsule marks it.
+    pub fn any_waiting(&self) -> bool {
+        self.conversations.with(|all| {
+            all.iter().any(|c| {
+                c.info.running
+                    && (c
+                        .info
+                        .agent
+                        .as_ref()
+                        .is_some_and(|a| a["state"] == "waiting")
+                        || c.screen.as_ref().is_some_and(AgentTerminal::asks_trust))
+            })
+        })
+    }
+
     pub fn opened(&self, wb: &Workbench) {
         let Some(daemon) = wb.daemon() else { return };
         let Some(project) = wb.project_path() else {

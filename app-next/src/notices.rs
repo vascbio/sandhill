@@ -166,6 +166,13 @@ impl Notices {
         })
     }
 
+    /// A problem card shows (tracked): the project needs attention, as the
+    /// device capsule and its menu mark it.
+    pub fn has_problem(&self) -> bool {
+        self.items
+            .with(|i| i.iter().any(|i| matches!(i.kind, Kind::Problem(_))))
+    }
+
     pub fn has(&self, id: u64) -> bool {
         self.items.with_untracked(|i| i.iter().any(|i| i.id == id))
     }
