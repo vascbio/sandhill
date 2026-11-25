@@ -54,6 +54,9 @@ static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
+    // The check aid's reader lives with the root, so it outlasts the
+    // windows (inert without SANDHILL_NEXT_CHECKS).
+    checks::start_reader();
     desktop::open_window(shell::window_spec(Some((
         sandhill_link::LOCAL.to_string(),
         folder,
@@ -66,6 +69,7 @@ pub fn App() -> impl IntoElement {
 /// starts (`docs/decisions/window.md`).
 #[component]
 pub fn WelcomeApp() -> impl IntoElement {
+    checks::start_reader();
     desktop::open_window(welcome::window_spec());
     desktop::on_reopen(reopen);
     view()
