@@ -7,6 +7,7 @@
 //!   conversation (`claude`, `codex`);
 //! - `menu mode|context|account|actions`: a pill's or the header's popup;
 //! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
+//! - `trust yes|no`: the pinned folder-trust card's answer;
 //! - `items`: log the open @, # or / list; `pick N`: choose its item N;
 //! - `select N`: conversation N of History (from 1, newest first);
 //! - `code N ACTION`: code block N (from 1) of the latest reply, its ⋯
@@ -70,6 +71,13 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
         }
         "send" => a.send(wb),
+        "trust" => {
+            let c = a.current().ok_or("no conversation")?;
+            if !c.screen.as_ref().is_some_and(|s| s.asks_trust()) {
+                return Err("Claude isn't asking to trust the folder".into());
+            }
+            a.answer_trust(wb, &c, value == "yes");
+        }
         "items" | "pick" => {
             let Some(Menu::Mention { sign, query, .. }) = a.menu.get_untracked() else {
                 return Err("the @, # or / list isn't open".into());

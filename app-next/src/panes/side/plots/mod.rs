@@ -60,7 +60,8 @@ impl Item {
         } else {
             format!("{file}-{}", self.index + 1)
         };
-        name.chars()
+        let mut name: String = name
+            .chars()
             .map(|c| {
                 if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
                     c
@@ -68,7 +69,13 @@ impl Item {
                     '-'
                 }
             })
-            .collect()
+            .collect();
+        // A plot made with the agent's own code says so in its default
+        // export name too (docs/decisions/agents.md, Juanjose, 2026-11-19).
+        if self.plot.by.as_deref() == Some(sandhill_proto::QUICK_AI_CODE) {
+            name.push_str("-made-by-AI-code");
+        }
+        name
     }
 
     fn origin(&self) -> String {
@@ -434,3 +441,25 @@ async fn original(daemon: &crate::daemon::Daemon, item: &Item) -> anyhow::Result
 }
 
 pub use ui::{pane, tools, zoom};
+
+#[cfg(test)]
+mod name_tests {
+    #[test]
+    fn a_plot_made_by_ai_code_says_so_in_its_export_name() {
+        let plot: sandhill_proto::Plot = serde_json::from_value(serde_json::json!({
+            "run": "r1", "seq": 1, "ts_ms": 0, "code": "plot(1)",
+            "data": {}, "metadata": {}, "by": sandhill_proto::QUICK_AI_CODE,
+        }))
+        .unwrap();
+        let mut item = super::Item {
+            session: "s".into(),
+            plot,
+            mime: "image/png".into(),
+            image: serde_json::Value::Null,
+            index: 0,
+        };
+        assert_eq!(item.filename(), "plot-made-by-AI-code");
+        item.plot.by = None;
+        assert_eq!(item.filename(), "plot");
+    }
+}
