@@ -770,6 +770,9 @@ impl Workbench {
             self.quick_fail(
                 "A sample sheet needs a column with sample names and at least one other column for a factor.",
             );
+        } else if relinked {
+            // A relinked count table: the sample table in R follows.
+            self.guided_sync_samples(false);
         }
         if relinked {
             self.side.variables.refresh(self);
@@ -881,8 +884,8 @@ impl Workbench {
             }
             if save {
                 wb.quick_save_card();
-                // Your samples' table (`guided_sync_samples`) hooks in here.
                 wb.sc_conditions_changed();
+                wb.guided_sync_samples(false);
             }
             wb.sc_maybe_read();
         });

@@ -106,6 +106,8 @@ impl Workbench {
                         s.sentence = result.sentence;
                     }
                 });
+                // The samples just read, with their cells and genes, in R.
+                wb.guided_sync_samples(false);
             },
         );
     }
