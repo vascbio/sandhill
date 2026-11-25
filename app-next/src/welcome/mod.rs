@@ -10,10 +10,9 @@
 //! with no project open quits.
 //!
 //! The guided-work pages (Start an Analysis, Explore a Table, R and Python)
-//! come in phase 6 and the agents' pages (Agents, Skills, Connectors,
-//! Usage) with the agents in phase 4: their sidebar rows are here and show
-//! where they will be.
+//! come in phase 6.
 
+mod agent_pages;
 pub mod checks;
 mod devices;
 pub mod folder_dialog;
@@ -107,7 +106,7 @@ impl Page {
 }
 
 /// A device's link from Welcome.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Link {
     Disconnected,
     Connecting,
@@ -207,6 +206,7 @@ pub struct Welcome {
     pub resources: resources::Resources,
     pub footprint: footprint::FootprintPage,
     pub general: general::GeneralState,
+    pub(crate) agent_login: Signal<Option<agent_pages::Login>>,
     pub content_scroll: ElementRef,
     inner: Rc<Inner>,
 }
@@ -253,6 +253,7 @@ impl Welcome {
             resources: resources::Resources::new(),
             footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
+            agent_login: signal(None),
             content_scroll: element_ref(),
             inner: Rc::new(Inner::default()),
         }
@@ -1367,26 +1368,9 @@ fn page_view(w: &Welcome) -> AnyElement {
             "R and Python on each device, and what Sandhill can install.",
             "R and Python comes to Sandhill Next with Explore a Table (phase 6).",
         ),
-        Page::Accounts => later(
-            "Agents",
-            "Choose which agents Sandhill offers, and the accounts they run on.",
-            "Agents come to Sandhill Next with the AI pane (phase 4).",
-        ),
-        Page::Skills => later(
-            "Skills",
-            "Skills the agents can use.",
-            "Skills come to Sandhill Next with the AI pane (phase 4).",
-        ),
-        Page::Connectors => later(
-            "Connectors",
-            "Connectors the agents can use.",
-            "Connectors come to Sandhill Next with the AI pane (phase 4).",
-        ),
-        Page::Usage => later(
-            "Usage",
-            "What the agents in Sandhill's conversations used.",
-            "Usage comes to Sandhill Next with the AI pane (phase 4).",
-        ),
+        page @ (Page::Accounts | Page::Skills | Page::Connectors | Page::Usage) => {
+            agent_pages::page(w, page)
+        }
     }
 }
 

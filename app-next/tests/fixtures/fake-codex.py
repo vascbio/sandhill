@@ -1,0 +1,78 @@
+"""Local Codex stand-in. It only uses the test daemon's own tools."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+THREAD = "019546a0-0000-7000-8000-000000000001"
+MODEL = "test-model"
+
+
+def send(value):
+    print(json.dumps(value), flush=True)
+
+
+def tool(name, arguments):
+    settings = {}
+    for arg in sys.argv[1:]:
+        key, sep, value = arg.partition("=")
+        if sep and key.startswith("mcp_servers.sandhill."):
+            settings[key.rsplit(".", 1)[1]] = json.loads(value)
+    if set(settings) != {"command", "args"}:
+        return None
+    request = {
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }
+    result = subprocess.run(
+        [settings["command"], *settings["args"]], input=json.dumps(request) + "\n",
+        text=True, capture_output=True, check=True, timeout=30,
+    )
+    return json.loads(result.stdout.splitlines()[0])["result"]
+
+
+if "--version" in sys.argv:
+    print("codex-cli 1.0.0")
+elif "--help" in sys.argv:
+    print("codex app-server")
+elif "app-server" in sys.argv:
+    number = 0
+    directory = Path(__file__).parent
+    for line in sys.stdin:
+        request = json.loads(line)
+        method = request.get("method")
+        if "id" not in request:
+            continue
+        params = request.get("params", {})
+        result = {}
+        if method in ("thread/start", "thread/resume"):
+            result = {"thread": {"id": THREAD, "turns": []}, "model": MODEL, "reasoningEffort": "medium"}
+        elif method == "model/list":
+            result = {"data": [{"id": MODEL, "model": MODEL, "displayName": "Test Model",
+                               "isDefault": True, "defaultReasoningEffort": "medium",
+                               "supportedReasoningEfforts": [{"reasoningEffort": "low"},
+                                                             {"reasoningEffort": "medium"}]}]}
+        elif method == "account/read":
+            result = {"account": None, "requiresOpenaiAuth": False}
+        elif method == "turn/start":
+            number += 1
+            text = params["input"][0]["text"]
+            with (directory / "messages.jsonl").open("a") as out:
+                out.write(json.dumps(params["input"]) + "\n")
+            turn = {"id": f"test-turn-{number}", "status": "inProgress", "items": []}
+            send({"id": request["id"], "result": {"turn": turn}})
+            send({"method": "turn/started", "params": {"turn": turn}})
+            if text == "Check the live kernel":
+                reply = tool("run_code", {"language": "python", "code": "print(6 * 7)"})
+                answer = "The live kernel printed 42." if "42" in json.dumps(reply) and not reply["isError"] else f"Kernel problem: {reply}"
+            elif text == "Add to the open notebook":
+                reply = tool("add_cell", {"code": "print('from the agent')", "run": True})
+                answer = "Added a cell." if reply and not reply["isError"] else f"Notebook problem: {reply}"
+            else:
+                answer = "Local agent reply."
+            item = {"type": "agentMessage", "id": f"reply-{number}", "text": answer}
+            send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+            turn["status"] = "completed"
+            send({"method": "turn/completed", "params": {"turn": turn}})
+            continue
+        send({"id": request["id"], "result": result})

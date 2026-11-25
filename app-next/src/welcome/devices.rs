@@ -38,7 +38,7 @@ impl Welcome {
                 return;
             }
             match result {
-                Ok((daemon, events)) => w.connected(host, daemon, events.sessions, generation),
+                Ok((daemon, events)) => w.connected(host, daemon, events, generation),
                 Err(err) => {
                     w.set_machine(&host, Link::Failed(format!("{err:#}")));
                 }
@@ -52,18 +52,33 @@ impl Welcome {
         &self,
         host: String,
         daemon: Daemon,
-        mut events: tokio::sync::mpsc::UnboundedReceiver<crate::daemon::Arrived>,
+        streams: crate::daemon::Streams,
         generation: u64,
     ) {
-        let attempt = self.set_machine(&host, Link::Ready);
+        let attempt = self.next_attempt();
         self.inner
             .daemons
             .borrow_mut()
             .insert(host.clone(), (attempt, std::rc::Rc::new(daemon)));
+        self.machines.update(|machines| {
+            machines.insert(host.clone(), super::Machine::new(Link::Ready, attempt));
+        });
         if let Err(error) = prefs::set_server_uninstalled(&host, false) {
             self.report(generation, error);
         }
         self.fetch(host.clone());
+        let mut terminals = streams.terminals;
+        let terminal_w = self.clone();
+        let terminal_host = host.clone();
+        spawn(async move {
+            while let Some(event) = terminals.recv().await {
+                if terminal_w.machine_attempt(&terminal_host) != Some(attempt) {
+                    break;
+                }
+                super::agent_pages::login_event(&terminal_w, &terminal_host, &event);
+            }
+        });
+        let mut events = streams.sessions;
         let w = self.clone();
         spawn(async move {
             // The link's events; it ends when the attach process does.
@@ -183,7 +198,7 @@ impl Welcome {
                             w.machines.update(|m| {
                                 m.remove(&host);
                             });
-                            w.connected(host.clone(), daemon, events.sessions, generation);
+                            w.connected(host.clone(), daemon, events, generation);
                             batch(|| {
                                 w.servers.set(servers);
                                 w.selected_host.set(host);
