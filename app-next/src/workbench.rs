@@ -634,6 +634,25 @@ impl Workbench {
             return;
         }
         if self.dirty.get_untracked() {
+            // A save under way (⌘S just pressed) decides: once written,
+            // the open document has nothing unsaved to ask about.
+            if self.saving.get_untracked() {
+                let wb = self.clone();
+                self.task(async move {
+                    for _ in 0..100 {
+                        if !wb.saving.get_untracked() {
+                            break;
+                        }
+                        timer(std::time::Duration::from_millis(100)).await;
+                    }
+                    if wb.dirty.get_untracked() {
+                        wb.asking_save.set(Some(rel));
+                    } else {
+                        wb.open_file_now(rel);
+                    }
+                });
+                return;
+            }
             self.asking_save.set(Some(rel));
             return;
         }
