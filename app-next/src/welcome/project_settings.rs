@@ -120,6 +120,14 @@ pub fn show(wb: &Workbench) {
     }
 }
 
+/// Closes `wb`'s project settings, as Not now or Cancel does (the check
+/// aid's `settings close`).
+pub fn close(wb: &Workbench) {
+    if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
+        card.close();
+    }
+}
+
 impl Card {
     /// Reads the project's settings and kernels; with `ask`, offers the
     /// card when the project has none saved yet (once per project).

@@ -50,7 +50,8 @@
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
-//! - `settings`: Project settings… (the title bar menu's);
+//! - `settings`: Project settings… (the title bar menu's); `settings
+//!   close`: its Not now or Cancel;
 //! - `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
 //!   `samples combine`, `samples new`, `samples done`, `samples state`:
 //!   Your samples' menus and panels (`quick::samples::view::check`);
@@ -277,6 +278,7 @@ async fn run(dir: &std::path::Path, line: &str) {
         "restricted" => wb().asking_trust.set(false),
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
+        "settings" if arg == "close" => crate::welcome::project_settings::close(&wb()),
         "settings" => crate::welcome::project_settings::show(&wb()),
         "quick" => match crate::quick::checks::run(&wb(), &arg) {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
