@@ -80,6 +80,8 @@ pub const BUTTON_HOVER: f32 = 8.0;
 pub const BAR_ALPHA: f32 = 0.82;
 /// The widest a plot shows under a cell.
 pub const PLOT_MAX_WIDTH: f32 = 720.0;
+/// Outputs taller than this scroll under their cell.
+pub const OUTPUT_MAX_HEIGHT: f32 = 480.0;
 /// A web page under a cell.
 pub const PAGE_HEIGHT: f32 = 420.0;
 
@@ -273,6 +275,11 @@ pub fn capsule_divider() -> View {
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
 /// raised on `cap_on`.
 pub fn tab(label: &str, picked: bool) -> View {
+    tab_with_icon(label, picked, None)
+}
+
+/// A tab led by an icon (a document's, in the title bar).
+pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> View {
     let p = palette();
     let mut t = view()
         .flex_row()
@@ -281,6 +288,7 @@ pub fn tab(label: &str, picked: bool) -> View {
         .px(px(TAB_PAD))
         .gap(px(GAP_4))
         .rounded_full()
+        .child(lead)
         .child(
             text(label.to_string())
                 .text_size(px(tab_text()))
@@ -314,4 +322,22 @@ pub fn title() -> f32 {
 /// Text on the accent (a primary button).
 pub fn primary_text() -> AdaptiveColor {
     both(0xFFFFFF, 0x142844)
+}
+
+/// A pane bar's backdrop: its surface's colour (`bg` for the editor, the
+/// glass for side panes) at 82%, so scrolling content shows through without
+/// tinting text. The surface's own alpha is replaced, not multiplied.
+pub fn bar_bg(solid: bool) -> AdaptiveColor {
+    let p = palette();
+    let surface = if solid { p.bg } else { p.glass };
+    surface.map(|c| c.alpha(BAR_ALPHA))
+}
+
+/// A bar floating over its pane's scrolling content, at its top.
+pub fn floating(bar: View, solid: bool) -> View {
+    bar.absolute()
+        .top(px(0.0))
+        .left(px(0.0))
+        .right(px(0.0))
+        .bg(bar_bg(solid))
 }

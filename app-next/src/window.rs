@@ -33,14 +33,28 @@ pub fn project_window(start: Start) -> impl IntoElement {
     let mut attributes = WindowAttributes::default();
     attributes.title_bar = Some(bar);
     attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
-    desktop::current_window().set(attributes);
+    let this_window = desktop::current_window();
+    this_window.set(attributes);
+    *wb.window.borrow_mut() = Some(this_window);
 
     wb.connect(start.folder);
     crate::menus::bind_window_keys(&wb);
+    crate::checks::start(&wb);
 
     let p = palette();
+    // Glass: the Mac's blur of what is behind the window, as today's
+    // (`UnderWindowBackground`, behind the window, always active), with the
+    // `wall` colour over it; glass off leaves the window solid.
+    let glass = crate::settings::glass().then(|| {
+        let mut b = MacOsBackdrop::default();
+        b.material = MacOsBackdropMaterial::UnderWindowBackground;
+        b.blending = MacOsBackdropBlending::BehindWindow;
+        b.state = MacOsBackdropState::Active;
+        b
+    });
     view()
         .size_full()
+        .macos_backdrop(glass)
         .bg(p.wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
@@ -261,6 +275,7 @@ pub fn strip(tabs: &[&str], picked: usize) -> View {
         .flex_shrink_0()
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
+        .bg(look::bar_bg(false))
         .child(track)
 }
 

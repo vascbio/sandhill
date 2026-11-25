@@ -60,7 +60,8 @@ pub struct RunView {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Picture {
     Loading,
-    Ready(String),
+    /// A `data:` URL (or a page's HTML), and an image's size in pixels.
+    Ready(String, Option<(u32, u32)>),
     Failed(String),
 }
 
@@ -121,6 +122,10 @@ pub struct Workbench {
     /// A trust question for the open folder.
     pub asking_trust: Signal<bool>,
     pub notice: Signal<Option<String>>,
+    /// The cells' scroll view.
+    pub cells_scroll: ElementRef,
+    /// The window it is in.
+    pub window: Rc<RefCell<Option<nsh_core::element::desktop::WindowRef>>>,
     inner: Rc<Inner>,
 }
 
@@ -152,6 +157,8 @@ impl Workbench {
             pages: signal(HashMap::new()),
             asking_trust: signal(false),
             notice: signal(None),
+            cells_scroll: element_ref(),
+            window: Rc::default(),
             inner: Rc::new(Inner::default()),
         }
     }
@@ -566,6 +573,14 @@ impl Workbench {
                 .set(Session::Failed("The kernel stopped".into()));
             return;
         }
+        tracing::debug!(
+            target: "sandhill::events",
+            "{} {} run={:?} keys={:?}",
+            event.seq,
+            event.msg_type,
+            event.run,
+            event.content.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>())
+        );
         let Some(run_id) = event.run.clone() else {
             return;
         };
@@ -667,7 +682,9 @@ impl Workbench {
                             None => Ok(notebook::multiline(&value)),
                         };
                         let picture = match data {
-                            Ok(data) => Picture::Ready(data_url(&mime, &data)),
+                            Ok(data) => {
+                                Picture::Ready(data_url(&mime, &data), pixel_size(&mime, &data))
+                            }
                             Err(err) => Picture::Failed(format!("{err:#}")),
                         };
                         wb.pictures.update(|p| {
@@ -699,7 +716,7 @@ impl Workbench {
                             None => Err(anyhow::anyhow!("not connected")),
                         };
                         let page = match got {
-                            Ok(html) => Picture::Ready(html),
+                            Ok(html) => Picture::Ready(html, None),
                             Err(err) => Picture::Failed(format!("{err:#}")),
                         };
                         wb.pages.update(|p| {
@@ -730,6 +747,29 @@ pub fn data_url(mime: &str, data: &str) -> String {
     }
     let compact: String = data.chars().filter(|c| !c.is_whitespace()).collect();
     format!("data:{mime};base64,{compact}")
+}
+
+/// A bitmap's size in pixels, from its header (PNG's IHDR, a GIF's screen
+/// descriptor); `None` for SVG and JPEG, which lay out once decoded.
+pub fn pixel_size(mime: &str, data: &str) -> Option<(u32, u32)> {
+    let compact: String = data
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(64)
+        .collect();
+    let bytes = sandhill_proto::decode_base64(&compact[..compact.len() / 4 * 4]).ok()?;
+    match mime {
+        "image/png" if bytes.len() >= 24 && &bytes[1..4] == b"PNG" => {
+            let be =
+                |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+            Some((be(16), be(20)))
+        }
+        "image/gif" if bytes.len() >= 10 => Some((
+            u16::from_le_bytes([bytes[6], bytes[7]]) as u32,
+            u16::from_le_bytes([bytes[8], bytes[9]]) as u32,
+        )),
+        _ => None,
+    }
 }
 
 /// Folders first, then names in Finder's order: case-insensitive, with runs

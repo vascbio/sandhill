@@ -38,6 +38,11 @@ rust-embed = { version = "8", features = ["include-exclude"] }
 nsh-core = { version = "=0.6.1", default-features = false, features = ["svg"] }
 nsh-base = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term"] }
 nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term", "svg"] }
+# The check aid's pictures of the app's own windows (src/checks.rs); the
+# versions nsh already uses.
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary"] }
 
 # `cargo run` builds the dependencies (nsh, its views, syntect...) optimised,
 # so the app draws at a usable speed, as app/ does; Sandhill's own code stays

@@ -6,6 +6,7 @@
 //! Usage: `sandhill-next [PROJECT_FOLDER]`.
 
 mod cells;
+mod checks;
 mod daemon;
 mod icons;
 #[allow(

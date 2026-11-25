@@ -19,7 +19,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let open = wb.open_file;
     view()
         .flex_1()
-        .child(action_bar(wb))
+        .relative()
         .child(dynamic(move || {
             // Rebuilt only when another notebook opens.
             let loaded = nb.with(|n| n.as_ref().map(|n| n.path.clone()));
@@ -33,6 +33,8 @@ pub fn editor_pane(wb: &Workbench) -> View {
                 (None, None) => welcome_note(&wb3).into_element(),
             }
         }))
+        // The strip floats over the cells at 82%, as today's does.
+        .child(look::floating(action_bar(wb), true))
 }
 
 fn empty(note: &str, color: AdaptiveColor) -> View {
@@ -78,7 +80,6 @@ fn action_bar(wb: &Workbench) -> View {
         .h(px(look::strip()))
         .px(px(4.0))
         .gap(px(4.0))
-        .flex_shrink_0()
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
         .child(when(
@@ -180,7 +181,7 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
     let mut list = view()
         .pl(px(6.0))
         .pr(px(24.0))
-        .pt(px(10.0))
+        .pt(px(look::strip() + 10.0))
         .pb(px(200.0))
         .gap(px(28.0));
     for (i, cell) in nb.cells.iter().enumerate() {
@@ -189,7 +190,11 @@ fn cell_list(wb: &Workbench) -> impl IntoElement {
             CellKind::Text => text_cell(cell).into_element(),
         });
     }
-    scroll().flex_1().test_id("cells").child(list)
+    scroll()
+        .flex_1()
+        .test_id("cells")
+        .element_ref(&wb.cells_scroll)
+        .child(list)
 }
 
 fn text_cell(cell: &notebook::Cell) -> View {
@@ -403,16 +408,37 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
     let pages = wb.pages;
     let id = cell.id.clone();
     let saved = cell.outputs.clone();
-    dynamic(move || {
-        let outs = runs
-            .with(|r| r.get(&id).map(|r| r.outputs.clone()))
-            .unwrap_or_else(|| saved.clone());
-        let mut area = view().px(px(12.0)).pt(px(2.0)).pb(px(8.0)).gap(px(3.75));
-        for output in &outs {
-            area = area.child(render_output(notebook::show(output), pictures, pages));
-        }
-        area
-    })
+    // Only this cell's outputs: another cell's run leaves them alone.
+    let outs = computed(move || {
+        runs.with(|r| r.get(&id).map(|r| r.outputs.clone()))
+            .unwrap_or_else(|| saved.clone())
+            .into_iter()
+            .enumerate()
+            .collect::<Vec<_>>()
+    });
+    // Past 480 points the outputs scroll on their own, as today's.
+    scroll()
+        .max_h(px(look::OUTPUT_MAX_HEIGHT))
+        .child(
+            view()
+                .px(px(12.0))
+                .pt(px(2.0))
+                .pb(px(8.0))
+                .gap(px(3.75))
+                .child(each(
+                    move || outs.get(),
+                    // An output keeps its views (a web page keeps its page) while
+                    // it stays the same kind at the same place.
+                    |(i, o): &(usize, serde_json::Value)| {
+                        (*i, o["output_type"].as_str().unwrap_or("").to_string())
+                    },
+                    move |item, _| {
+                        let shown = computed(move || notebook::show(&item.get().1));
+                        dynamic(move || render_output(shown.get(), pictures, pages))
+                    },
+                )),
+        )
+        .into_element()
 }
 
 fn render_output(
@@ -444,11 +470,18 @@ fn render_output(
                 .max_w(px(look::PLOT_MAX_WIDTH))
                 .child(dynamic(move || {
                     match pictures.with(|p| p.get(&key).cloned()) {
-                        Some(Picture::Ready(url)) => image(url)
-                            .max_w(relative(1.0))
-                            .object_fit(ResizeMode::Contain)
-                            .test_id("plot")
-                            .into_element(),
+                        // At its pixel size in points, as GPUI drew it, no
+                        // wider than the outputs.
+                        Some(Picture::Ready(url, size)) => {
+                            let (w, h) = size.unwrap_or((600, 400));
+                            image(url)
+                                .w(px(w as f32))
+                                .max_w(relative(1.0))
+                                .aspect_ratio(w as f32 / h.max(1) as f32)
+                                .object_fit(ResizeMode::Contain)
+                                .test_id("plot")
+                                .into_element()
+                        }
                         Some(Picture::Failed(e)) => {
                             text(format!("The plot could not be shown: {e}"))
                                 .text_size(px(look::small()))
@@ -467,7 +500,7 @@ fn render_output(
             let html = move || match &page {
                 notebook::Page::Html(h) => h.clone(),
                 notebook::Page::Blob(hash) => match pages.with(|p| p.get(hash).cloned()) {
-                    Some(Picture::Ready(h)) => h,
+                    Some(Picture::Ready(h, _)) => h,
                     _ => String::new(),
                 },
             };
@@ -475,7 +508,13 @@ fn render_output(
                 .h(px(look::PAGE_HEIGHT))
                 .rounded(px(look::RADIUS))
                 .overflow_hidden()
-                .child(web_view_html(html, None).size_full().test_id("page"))
+                .child(
+                    web_view_html(html, None)
+                        .size_full()
+                        .test_id("page")
+                        .on_load(|_: &WebNavigation| tracing::info!("page under a cell loaded"))
+                        .on_error(|e: &str| tracing::warn!("page under a cell: {e}")),
+                )
                 .into_element()
         }
     }

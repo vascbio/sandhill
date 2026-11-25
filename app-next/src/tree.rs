@@ -104,6 +104,11 @@ pub fn files_pane(wb: &Workbench) -> View {
                     })),
             ),
         )
+        // The strip floats over the tree at 82%.
+        .child(look::floating(
+            crate::window::strip(&["Files", "Git", "Plots", "Viewer"], 0),
+            false,
+        ))
 }
 
 fn tree_row(wb: &Workbench, row: ReadSignal<Row>) -> View {

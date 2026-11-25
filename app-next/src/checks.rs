@@ -1,0 +1,256 @@
+//! A check aid for the phase 1 stop points and their screenshots, inert
+//! unless `SANDHILL_NEXT_CHECKS` names a folder.
+//!
+//! Then the window reads commands from `<folder>/commands` (one per line,
+//! each run once, in order) and appends what it did to `<folder>/log`:
+//!
+//! - `folder PATH`: open PATH as the project (as File → Open Folder… does
+//!   once its dialog answers);
+//! - `open REL`: open a file of the project, as a click in the tree does;
+//! - `toggle REL`: open or close a folder of the tree;
+//! - `run N`: run code cell N (from 1), as its Run button does;
+//! - `trust`: answer the trust question with Trust Folder;
+//! - `scroll Y`: scroll the cells to Y points from their top;
+//! - `window`: Window → New Window; `close`: close the window;
+//! - `@N command`: the command in window N (in the order they opened);
+//! - `shot NAME`: save a picture of each of the app's windows as
+//!   `<folder>/NAME-<n>.png`, as the window server composites it;
+//! - `wait MS`: wait before the next command;
+//! - `latency`: log the daemon-to-screen times measured so far;
+//! - `front` / `back`: put the app's windows in front of every other app's
+//!   (without taking the keyboard), or behind them again;
+//! - `quit`.
+//!
+//! It exists because the Macs these checks run on may not let a terminal
+//! record the screen or send clicks; the app can always picture its own
+//! windows.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+
+use crate::workbench::Workbench;
+
+pub fn folder() -> Option<PathBuf> {
+    std::env::var_os("SANDHILL_NEXT_CHECKS").map(PathBuf::from)
+}
+
+fn log(dir: &std::path::Path, line: &str) {
+    use std::io::Write;
+    tracing::info!(target: "sandhill::checks", "{line}");
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("log"))
+    {
+        let _ = writeln!(f, "{line}");
+    }
+}
+
+thread_local! {
+    /// Every project window's workbench, in the order they opened: `@N`
+    /// before a command sends it to window N.
+    static WINDOWS: std::cell::RefCell<Vec<Workbench>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Starts reading commands for `wb`'s window, when checks are on. Only the
+/// first window reads them, so a `window` command does not run twice.
+pub fn start(wb: &Workbench) {
+    if folder().is_none() {
+        return;
+    }
+    WINDOWS.with(|w| w.borrow_mut().push(wb.clone()));
+    let first = WINDOWS.with(|w| w.borrow().len() == 1);
+    let Some(dir) = folder() else {
+        return;
+    };
+    if !first {
+        return;
+    }
+    let wb = wb.clone();
+    let done = std::rc::Rc::new(std::cell::Cell::new(0usize));
+    log(&dir, "checks: reading commands");
+    let busy = std::rc::Rc::new(std::cell::Cell::new(false));
+    set_interval(Duration::from_millis(250), move || {
+        if busy.get() {
+            return;
+        }
+        let text = std::fs::read_to_string(dir.join("commands")).unwrap_or_default();
+        let lines: Vec<String> = text.lines().map(str::to_string).collect();
+        if lines.len() <= done.get() {
+            return;
+        }
+        let line = lines[done.get()].trim().to_string();
+        done.set(done.get() + 1);
+        busy.set(true);
+        let (wb, dir, busy) = (wb.clone(), dir.clone(), busy.clone());
+        spawn(async move {
+            run(&wb, &dir, &line).await;
+            busy.set(false);
+        });
+    });
+}
+
+async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
+    // `@N command`: window N (from 1).
+    let (wb, line) = match line.strip_prefix('@').and_then(|l| l.split_once(' ')) {
+        Some((n, rest)) => {
+            let n: usize = n.parse().unwrap_or(1);
+            match WINDOWS.with(|w| w.borrow().get(n.saturating_sub(1)).cloned()) {
+                Some(wb) => (wb, rest),
+                None => {
+                    log(dir, &format!("{line}: there is no window {n}"));
+                    return;
+                }
+            }
+        }
+        None => (first.clone(), line),
+    };
+    let wb = &wb;
+    let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+    let arg = arg.trim().to_string();
+    match cmd {
+        "" => return,
+        "wait" => {
+            let ms: u64 = arg.parse().unwrap_or(1000);
+            timer(Duration::from_millis(ms)).await;
+        }
+        "folder" => wb.open_project(arg.clone()),
+        "open" => wb.open_file(arg.clone()),
+        "toggle" => wb.toggle_folder(&arg),
+        "trust" => wb.trust(),
+        "run" => {
+            let n: usize = arg.parse().unwrap_or(1);
+            let id = wb.notebook.with_untracked(|nb| {
+                nb.as_ref().and_then(|nb| {
+                    nb.cells
+                        .iter()
+                        .filter(|c| c.kind == crate::notebook::CellKind::Code)
+                        .nth(n.saturating_sub(1))
+                        .map(|c| c.id.clone())
+                })
+            });
+            match id {
+                Some(id) => wb.run_cell(id),
+                None => log(dir, &format!("run {n}: no such code cell")),
+            }
+        }
+        "scroll" => {
+            let y: f32 = arg.parse().unwrap_or(0.0);
+            wb.cells_scroll.scroll_to(point(px(0.0), px(y)), false);
+        }
+        "window" => crate::menus::new_window(),
+        "close" => {
+            let window = wb.window.borrow().clone();
+            if let Some(w) = window {
+                w.close();
+            }
+        }
+        "windows" => {
+            let n = WINDOWS.with(|w| w.borrow().len());
+            log(dir, &format!("windows: {n} opened"));
+        }
+        "latency" => log(
+            dir,
+            &format!(
+                "latency: {}",
+                wb.latency().unwrap_or_else(|| "no events yet".into())
+            ),
+        ),
+        "shot" => {
+            let out = dir.to_path_buf();
+            let name = arg.clone();
+            let saved = run_on_main_thread(move || shoot(&out, &name)).await;
+            match saved {
+                Ok(Ok(files)) => log(dir, &format!("shot: {}", files.join(", "))),
+                Ok(Err(err)) => log(dir, &format!("shot {arg}: {err}")),
+                Err(err) => log(dir, &format!("shot {arg}: {err:?}")),
+            }
+            return;
+        }
+        "front" | "back" => {
+            let front = cmd == "front";
+            let _ = run_on_main_thread(move || order(front)).await;
+        }
+        "quit" => nsh_core::element::desktop::quit(),
+        other => {
+            log(dir, &format!("unknown command {other:?}"));
+            return;
+        }
+    }
+    log(dir, &format!("did: {line}"));
+}
+
+/// Puts the app's windows in front of other apps' (not taking the keyboard)
+/// or behind them.
+fn order(front: bool) {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::NSApplication;
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    for window in NSApplication::sharedApplication(mtm).windows().iter() {
+        if window.isVisible() || front {
+            if front {
+                window.orderFrontRegardless();
+            } else {
+                window.orderBack(None);
+            }
+        }
+    }
+}
+
+/// Pictures each of the app's windows, as the window server composites them
+/// (glass included), into `<dir>/<name>-<n>.png`.
+fn shoot(dir: &std::path::Path, name: &str) -> Result<Vec<String>, String> {
+    use nsh_platform_macos::objc2::AnyThread;
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{
+        NSApplication, NSBitmapImageFileType, NSBitmapImageRep,
+    };
+    use nsh_platform_macos::objc2_foundation::NSDictionary;
+    use nsh_platform_macos::objc2_foundation::NSRect as CGRect;
+    #[allow(
+        deprecated,
+        reason = "the one call that pictures a window without asking to record the screen"
+    )]
+    use objc2_core_graphics::CGWindowListCreateImage;
+    use objc2_core_graphics::{CGWindowImageOption, CGWindowListOption};
+    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
+    let app = NSApplication::sharedApplication(mtm);
+    let mut files = Vec::new();
+    for (n, window) in app.windows().iter().enumerate() {
+        if !window.isVisible() {
+            continue;
+        }
+        let number = window.windowNumber() as u32;
+        // Windows the server has no picture of (helpers off screen) are
+        // left out.
+        #[allow(deprecated)]
+        let Some(image) = CGWindowListCreateImage(
+            CGRect::new(
+                nsh_platform_macos::objc2_foundation::NSPoint::new(f64::INFINITY, f64::INFINITY),
+                nsh_platform_macos::objc2_foundation::NSSize::new(0.0, 0.0),
+            ),
+            CGWindowListOption::OptionIncludingWindow,
+            number,
+            CGWindowImageOption::BestResolution,
+        ) else {
+            continue;
+        };
+        let rep = NSBitmapImageRep::initWithCGImage(NSBitmapImageRep::alloc(), &image);
+        // SAFETY: an empty properties dictionary.
+        let png = unsafe {
+            rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+        }
+        .ok_or("could not make a PNG")?;
+        let path = dir.join(format!("{name}-{}.png", n + 1));
+        std::fs::write(&path, png.to_vec()).map_err(|e| e.to_string())?;
+        files.push(path.display().to_string());
+    }
+    if files.is_empty() {
+        return Err("the window server gave no picture of any window".into());
+    }
+    Ok(files)
+}
