@@ -331,28 +331,36 @@ impl Help {
         let Some(d) = wb.daemon() else {
             return;
         };
-        let state = self.clone();
         if code {
+            // A vignette's R code shows in the Viewer as text, as today's
+            // (`panes::viewer::show_text`).
             let Some(path) = vignette.code.clone() else {
                 return;
             };
+            let title = format!("{} · R code", vignette.name);
+            let key = format!("code:{path}");
             let read = d.call::<FileText>(Call::ReadFile { path });
+            let shown = wb.clone();
             wb.task(async move {
-                let result = read.await.map(|f| f.text).map_err(|err| format!("{err:#}"));
-                batch(|| {
-                    state.page.set(None);
-                    state.source.set(Some(result));
-                    state.showing_source.set(true);
-                    state.folded.set(true);
-                });
+                match read.await {
+                    Ok(file) => crate::panes::viewer::show_text(&shown, key, title, &file.text),
+                    Err(err) => shown
+                        .notice
+                        .set(Some(format!("Could not read the vignette's code: {err:#}"))),
+                }
             });
         } else {
             // The vignette's page shows in the Viewer, as today's
             // (`panes::viewer::open_html`).
+            let title = if vignette.title.is_empty() {
+                &vignette.name
+            } else {
+                &vignette.title
+            };
             crate::panes::viewer::open_html(
                 wb,
                 vignette.file.clone(),
-                format!("{} · vignette", vignette.title),
+                format!("{title} · vignette"),
             );
         }
     }
