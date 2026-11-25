@@ -41,6 +41,28 @@ fn note(s: impl Into<String>) -> Text {
     line(s, gp().muted)
 }
 
+/// A panel's card: its bold title with Done beside it.
+fn panel_card(title: &str, done: View) -> View {
+    let p = gp();
+    view()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.ink(look::ROW_HOVER))
+        .child(
+            row_of()
+                .child(
+                    text(title.to_string())
+                        .text_size(px(look::small()))
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(done),
+        )
+}
+
 /// A card beside the table: a bold title over its contents.
 fn sample_card(title: &str) -> View {
     let p = gp();
@@ -599,10 +621,9 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
             let factor = factors(&q.card).iter().find(|f| f.name == *name)?;
             let counts = level_counts(factor, kept.iter().copied());
             let len = factor.levels.len();
-            let mut panel = sample_card(&format!("Levels of {name}"))
+            let mut panel = panel_card(&format!("Levels of {name}"), done_button(wb, busy))
                 .w_full()
-                .test_id("quick-levels")
-                .child(row_of().child(done_button(wb, busy)));
+                .test_id("quick-levels");
             for (index, level) in factor.levels.iter().enumerate() {
                 let count = counts.get(level.as_str()).copied().unwrap_or(0);
                 let unused =
@@ -777,10 +798,9 @@ fn combine_panel(
         })
         .test_id("quick-add-combined-factor")
     };
-    sample_card("Combine factors")
+    panel_card("Combine factors", done_button(wb, busy))
         .w_full()
         .test_id("quick-combine")
-        .child(row_of().child(done_button(wb, busy)))
         .child(ticks)
         .child(groups)
         .child(add)
@@ -902,4 +922,47 @@ fn sample_sheet_card(wb: &Workbench, q: &Quick, busy: bool) -> View {
         })
         .test_id("quick-import-sheet"),
     )
+}
+
+/// The check aid's hands on Your samples (`samples …`): what its menus
+/// and ticks do. Returns the text logged after `did: …`.
+pub fn check(wb: &Workbench, arg: &str) -> Result<String, String> {
+    let (cmd, rest) = arg.split_once(' ').unwrap_or((arg, ""));
+    match cmd {
+        "levels" => show_edit(wb, SampleEdit::Levels(rest.to_string())),
+        "rename" => show_edit(wb, SampleEdit::RenameFactor(rest.to_string())),
+        "new" => show_edit(wb, SampleEdit::AddFactor),
+        "combine" => {
+            let choices = wb.with_quick_untracked(factor_choices).ok_or("no Guide")?;
+            show_edit(wb, SampleEdit::Combine(choices));
+        }
+        "keep" => {
+            let (sample, on) = rest.rsplit_once(' ').ok_or("expected SAMPLE on|off")?;
+            keep_samples(wb, vec![sample.to_string()], on == "on");
+        }
+        "done" => {
+            finish_reason(wb);
+            wb.update_quick(|q| q.sample_edit = None);
+        }
+        "state" => {
+            return Ok(wb
+                .with_quick_untracked(|q| {
+                    format!(
+                        ": factors {:?}, left out {:?}, panel {:?}",
+                        factors(&q.card)
+                            .iter()
+                            .map(|f| (f.name.clone(), f.levels.clone()))
+                            .collect::<Vec<_>>(),
+                        left_out(q)
+                            .iter()
+                            .map(|l| (l.sample.clone(), l.reason.clone()))
+                            .collect::<Vec<_>>(),
+                        q.sample_edit
+                    )
+                })
+                .unwrap_or_default());
+        }
+        other => return Err(format!("no samples command {other:?}")),
+    }
+    Ok(String::new())
 }

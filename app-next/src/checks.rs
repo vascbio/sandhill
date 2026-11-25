@@ -47,6 +47,9 @@
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
 //! - `settings`: Project settings… (the title bar menu's);
+//! - `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
+//!   `samples combine`, `samples new`, `samples done`, `samples state`:
+//!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`);
 //! - `agent new|history|models|dismiss|draft|attach|mention|send|status`:
@@ -177,6 +180,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "scroll"
             | "close"
             | "latency"
+            | "samples"
     );
     let found = WINDOWS.with(|w| w.borrow().get(n.saturating_sub(1)).cloned());
     if found.is_none() && needs_window {
@@ -200,6 +204,10 @@ async fn run(dir: &std::path::Path, line: &str) {
         "menu" => wb().main_menu.update(|m| *m = !*m),
         "settings" => crate::welcome::project_settings::show(&wb()),
         "quick" => match crate::quick::checks::run(&wb(), &arg) {
+            Ok(said) => log(dir, &format!("did: {line}{said}")),
+            Err(err) => log(dir, &format!("{line}: {err}")),
+        },
+        "samples" => match crate::quick::samples::view::check(&wb(), &arg) {
             Ok(said) => log(dir, &format!("did: {line}{said}")),
             Err(err) => log(dir, &format!("{line}: {err}")),
         },

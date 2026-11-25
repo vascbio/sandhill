@@ -32,6 +32,10 @@ fn on_off(arg: &str) -> Result<(String, bool), String> {
 /// Runs one command; the text it returns follows `did: …` in the log.
 pub fn run(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
     let geo = w.geo;
+    // Each command is a click elsewhere: an open menu closes.
+    if cmd != "geo-menu" {
+        geo.menu.set(None);
+    }
     match cmd {
         "geo-start" => {
             w.show_page(super::super::super::Page::Analysis);

@@ -734,17 +734,18 @@ fn match_table(w: &Welcome, preview: &AuthorPreview, samples: &[GeoSample]) -> V
         let selected = link
             .selection
             .sample()
-            .map(|sample| detail(sample_label(&samples[sample])));
+            .map(|sample| detail(sample_label(&samples[sample])).min_w(px(0.0)));
         let token = preview.token.id.clone();
         let suggestion = |sample: usize, method, label: &str, action: &str, id: &str| {
             let w = w.clone();
             let token = token.clone();
             row()
                 .gap(px(look::GAP_6))
-                .child(detail(format!(
-                    "{label}: {}",
-                    sample_label(&samples[sample])
-                )))
+                .child(
+                    detail(format!("{label}: {}", sample_label(&samples[sample])))
+                        .flex_shrink(1.0)
+                        .min_w(px(0.0)),
+                )
                 .child(
                     small_button(action, Kind::Plain, true, &format!("{id}-{ix}")).on_press(
                         move || {
