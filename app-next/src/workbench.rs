@@ -523,6 +523,7 @@ impl Workbench {
         if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
             daemon.close();
         }
+        self.language.forget_transport();
         self.device.forget();
     }
 

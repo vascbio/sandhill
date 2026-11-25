@@ -138,6 +138,12 @@ impl Language {
         Some(transport)
     }
 
+    /// The connection has gone (the device menu's Reconnect, Disconnect,
+    /// Restart sandhilld): the next connection's link is made afresh.
+    pub(crate) fn forget_transport(&self) {
+        self.inner.borrow_mut().transport = None;
+    }
+
     /// The item of the list shown that nsh's `item` is.
     pub fn shown(&self, item: &EditorCompletionItem) -> Option<Shown> {
         let key = (

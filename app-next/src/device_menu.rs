@@ -525,8 +525,12 @@ fn measuring(wb: &Workbench) -> bool {
 }
 
 /// Reads the device's usage and its sessions now (today's `read_stats`):
-/// kept only while still measuring.
+/// kept only while still measuring. Only the project in front is asked:
+/// every project's capsule draws the menu, but its device is the one.
 fn measure(wb: &Workbench) {
+    if !measuring(wb) {
+        return;
+    }
     let Some(daemon) = wb.daemon() else {
         return;
     };
@@ -558,6 +562,9 @@ fn measure(wb: &Workbench) {
 /// Measures now, then every few seconds for as long as the menu or the
 /// details show; one loop at a time.
 fn watch(wb: &Workbench) {
+    if !measuring(wb) {
+        return;
+    }
     measure(wb);
     if wb.device.polling.get_untracked() {
         return;
