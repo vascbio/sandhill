@@ -100,6 +100,7 @@ pub struct Language {
     pub docs: super::super::popups::Docs,
     pub hover: super::hover::HoverBox,
     pub diagnostics: super::diagnostics::Diagnostics,
+    pub signature: super::signature::SignatureHint,
 }
 
 #[derive(Default)]
@@ -494,7 +495,11 @@ pub fn complete(
     // Its problems, as squiggles.
     let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
     let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));
+    let (sig_wb, sig_source) = (wb.clone(), source.clone());
     editor
+        .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
+            super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
+        })
         .diagnostics(move || match key() {
             Some((path, cell)) => marks.of(&path, cell),
             None => Vec::new(),

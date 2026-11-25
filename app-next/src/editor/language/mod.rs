@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod doc;
 pub mod hover;
 pub mod items;
+pub mod signature;
 pub mod transport;
 
 use crate::notebook::CellKind;

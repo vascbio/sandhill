@@ -1,0 +1,717 @@
+//! The signature hint: after `(` or `,` in a call, the called function's
+//! parameters above the caret line, the one being typed in bold
+//! (`app/src/editor/language/signature.rs`; the finding of the call and the
+//! reading of the answers are its own, unchanged, with their tests).
+
+use std::ops::Range;
+
+use lsp_types::{ParameterLabel, SignatureHelp};
+use serde_json::Value;
+
+/// The call around the cursor, from the text before the cursor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CallSite {
+    /// Byte offset of the call's `(`.
+    pub open: usize,
+    /// The callee as written: `getKEGG`, `np.mean`, `stats::lm`.
+    pub name: String,
+    /// Byte offset just after the callee, where the kernel inspects it.
+    pub name_end: usize,
+    /// The argument the cursor is in, counted from zero.
+    pub index: usize,
+    /// The argument's name once it reads `name =`.
+    pub named: Option<String>,
+}
+
+/// Bracketed words that are syntax, not calls.
+const KEYWORDS: &[&str] = &[
+    "if", "elif", "while", "for", "function", "in", "not", "and", "or", "return", "yield",
+    "lambda", "assert", "del", "with", "except", "import", "from", "repeat", "else",
+];
+
+/// The innermost call whose parentheses hold the end of `before`. Strings
+/// keep their call (`library("gg`); a comment or a bracket has none.
+pub fn call_site(before: &str, r: bool) -> Option<CallSite> {
+    // (bracket, its byte, commas so far, where the current argument starts)
+    let mut stack: Vec<(char, usize, usize, usize)> = Vec::new();
+    let mut quote: Option<(char, bool)> = None;
+    let mut comment = false;
+    let mut chars = before.char_indices().peekable();
+    while let Some((at, ch)) = chars.next() {
+        if comment {
+            comment = ch != '\n';
+            continue;
+        }
+        if let Some((close, triple)) = quote {
+            if ch == '\\' {
+                chars.next();
+            } else if ch == close {
+                if !triple {
+                    quote = None;
+                } else if before[at..].starts_with(&close.to_string().repeat(3)) {
+                    chars.next();
+                    chars.next();
+                    quote = None;
+                }
+            } else if ch == '\n' && !r && !triple {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '#' => comment = true,
+            '"' | '\'' => {
+                let triple = !r && before[at..].starts_with(&ch.to_string().repeat(3));
+                if triple {
+                    chars.next();
+                    chars.next();
+                }
+                quote = Some((ch, triple));
+            }
+            '`' if r => quote = Some(('`', false)),
+            '(' | '[' | '{' => stack.push((ch, at, 0, at + 1)),
+            ')' | ']' | '}' => {
+                stack.pop();
+            }
+            ',' => {
+                if let Some(top) = stack.last_mut() {
+                    top.2 += 1;
+                    top.3 = at + 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    if comment {
+        return None;
+    }
+    let &('(', open, index, start) = stack.last()? else {
+        return None;
+    };
+    let head = before[..open].trim_end_matches([' ', '\t']);
+    let callee = |ch: char| {
+        ch.is_alphanumeric() || matches!(ch, '_' | '.') || (r && matches!(ch, ':' | '$' | '@'))
+    };
+    let name_start = head
+        .char_indices()
+        .rev()
+        .take_while(|(_, ch)| callee(*ch))
+        .last()
+        .map(|(at, _)| at)?;
+    let name = &head[name_start..];
+    // `def f(` and `class C(` define rather than call.
+    let defines = !r
+        && head[..name_start]
+            .trim_end()
+            .rsplit(char::is_whitespace)
+            .next()
+            .is_some_and(|word| matches!(word, "def" | "class"));
+    if defines || name.starts_with(|ch: char| ch.is_ascii_digit()) || KEYWORDS.contains(&name) {
+        return None;
+    }
+    Some(CallSite {
+        open,
+        name: name.to_string(),
+        name_end: head.len(),
+        index,
+        named: argument_name(&before[start..]),
+    })
+}
+
+/// `organism = "hsa"` → `organism`; `x == 1` and `f(` → none.
+fn argument_name(argument: &str) -> Option<String> {
+    let argument = argument.trim_start();
+    let end = argument
+        .find(|ch: char| !(ch.is_alphanumeric() || matches!(ch, '_' | '.')))
+        .unwrap_or(argument.len());
+    let rest = argument[end..].trim_start();
+    (end > 0 && rest.starts_with('=') && !rest.starts_with("=="))
+        .then(|| argument[..end].to_string())
+}
+
+/// A signature with its parameters as byte ranges of `label`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub label: String,
+    pub params: Vec<Range<usize>>,
+    pub active: Option<usize>,
+}
+
+impl Hint {
+    /// Whether the hint helps: a call with no parameters, or only R's
+    /// `...` (`c(...)`), shows none (Juanjose, 2026-11-16).
+    fn useful(self) -> Option<Self> {
+        self.params
+            .iter()
+            .any(|range| self.label[range.clone()].trim() != "...")
+            .then_some(self)
+    }
+}
+
+/// `textDocument/signatureHelp`'s answer, if it has a signature.
+pub fn from_lsp(value: Value, call: &CallSite) -> Option<Hint> {
+    let help = serde_json::from_value::<Option<SignatureHelp>>(value).ok()??;
+    let chosen = help.active_signature.unwrap_or(0) as usize;
+    let signature = help
+        .signatures
+        .get(chosen)
+        .or(help.signatures.first())?
+        .clone();
+    let label = signature.label;
+    let mut params = Vec::new();
+    let mut from = label.find('(').map_or(0, |at| at + 1);
+    for parameter in signature.parameters.unwrap_or_default() {
+        let range = match parameter.label {
+            ParameterLabel::Simple(text) => label[from..]
+                .find(&text)
+                .map(|at| from + at..from + at + text.len()),
+            ParameterLabel::LabelOffsets([start, end]) => {
+                let byte = |units: u32| {
+                    let mut seen = 0;
+                    label
+                        .char_indices()
+                        .find(|(_, ch)| {
+                            let past = seen >= units as usize;
+                            seen += ch.len_utf16();
+                            past
+                        })
+                        .map_or(label.len(), |(at, _)| at)
+                };
+                Some(byte(start)..byte(end))
+            }
+        };
+        if let Some(range) = range.filter(|range| range.start <= range.end) {
+            from = range.end;
+            params.push(range);
+        }
+    }
+    let server = signature
+        .active_parameter
+        .or(help.active_parameter)
+        .map(|active| active as usize);
+    let active = active_parameter(&label, &params, call, server);
+    Hint {
+        label,
+        params,
+        active,
+    }
+    .useful()
+}
+
+/// A kernel's `inspect_reply` text: IPython's `Signature:` line, or an R
+/// function's `function (…)` header.
+pub fn from_inspect(text: &str, call: &CallSite) -> Option<Hint> {
+    let text = strip_ansi(text);
+    let label = if text.trim_start().starts_with("function") {
+        let open = text.find('(')?;
+        let close = open + matching(&text[open..])?;
+        format!("{}{}", call.name, &text[open..=close])
+    } else {
+        let mut lines = text.lines();
+        let first = lines.find_map(|line| {
+            ["Signature:", "Init signature:", "Call signature:"]
+                .iter()
+                .find_map(|key| line.strip_prefix(key))
+        })?;
+        // IPython breaks a long signature over lines, one parameter each.
+        let mut label = first.trim().to_string();
+        let closed = |label: &str| {
+            label
+                .find('(')
+                .is_some_and(|at| matching(&label[at..]).is_some())
+        };
+        for line in lines {
+            if closed(&label) {
+                break;
+            }
+            if !label.is_empty() && !label.ends_with('(') {
+                label.push(' ');
+            }
+            label.push_str(line.trim());
+        }
+        label.replace(",)", ")").replace(", )", ")")
+    };
+    let open = label.find('(')?;
+    let close = open + matching(&label[open..])?;
+    let mut params = Vec::new();
+    let mut depth = 0;
+    let mut quote = None;
+    let mut start = open + 1;
+    for (at, ch) in label[open + 1..close]
+        .char_indices()
+        .map(|(i, c)| (open + 1 + i, c))
+    {
+        match (quote, ch) {
+            (Some(q), _) if ch == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, '(' | '[' | '{') => depth += 1,
+            (None, ')' | ']' | '}') => depth -= 1,
+            (None, ',') if depth == 0 => {
+                push_param(&label, start..at, &mut params);
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    push_param(&label, start..close, &mut params);
+    let active = active_parameter(&label, &params, call, None);
+    Hint {
+        label,
+        params,
+        active,
+    }
+    .useful()
+}
+
+fn push_param(label: &str, range: Range<usize>, params: &mut Vec<Range<usize>>) {
+    let text = &label[range.clone()];
+    let start = range.start + (text.len() - text.trim_start().len());
+    let end = range.end - (text.len() - text.trim_end().len());
+    // Python's bare `/` and `*` only mark how the others may be passed.
+    if start < end && !matches!(&label[start..end], "/" | "*") {
+        params.push(start..end);
+    }
+}
+
+/// Bytes from an opening `(` to its `)`.
+fn matching(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (at, ch) in text.char_indices() {
+        match ch {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\u{1b}' && chars.peek() == Some(&'[') {
+            chars.next();
+            for next in chars.by_ref() {
+                if ('@'..='~').contains(&next) {
+                    break;
+                }
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// A named argument picks its parameter; otherwise the server's choice or
+/// the position, with extra arguments falling to a trailing `...`/`*args`.
+fn active_parameter(
+    label: &str,
+    params: &[Range<usize>],
+    call: &CallSite,
+    server: Option<usize>,
+) -> Option<usize> {
+    if let Some(name) = &call.named
+        && let Some(found) = params.iter().position(|range| {
+            let text = label[range.clone()].trim_start_matches('*');
+            text.strip_prefix(name.as_str()).is_some_and(|rest| {
+                !rest.starts_with(|ch: char| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
+            })
+        })
+    {
+        return Some(found);
+    }
+    let index = server.unwrap_or(call.index);
+    if index < params.len() {
+        return Some(index);
+    }
+    params
+        .iter()
+        .rposition(|range| {
+            let text = &label[range.clone()];
+            text.starts_with("...") || (text.starts_with('*') && !text.starts_with("**"))
+        })
+        .filter(|_| call.named.is_none())
+}
+
+// ---- Following the caret, and the hint --------------------------------
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_base::{Editor, EditorApi, EditorSelection};
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, InspectReply};
+use serde_json::json;
+
+use super::Source;
+use super::doc::position_byte;
+use crate::look::{self, palette};
+use crate::workbench::Workbench;
+
+/// The longest a hint is before it wraps.
+const MAX_HINT_WIDTH: f32 = 640.0;
+
+/// What a hint was asked for: the document, the cell, the call's `(`, the
+/// argument and its name.
+type Asked = (String, usize, usize, usize, Option<String>);
+
+/// One window's signature hint.
+#[derive(Clone)]
+pub struct SignatureHint {
+    /// The hint shown, and the caret line's box it sits above.
+    pub shown: Signal<Option<(Hint, Bounds<Points>)>>,
+    /// What was last asked: the document, the call's `(`, the argument.
+    asked: Rc<RefCell<Option<Asked>>>,
+}
+
+impl Default for SignatureHint {
+    fn default() -> Self {
+        SignatureHint {
+            shown: signal(None),
+            asked: Rc::default(),
+        }
+    }
+}
+
+impl SignatureHint {
+    pub fn hide(&self) {
+        self.asked.replace(None);
+        self.shown.set(None);
+    }
+}
+
+/// The caret moved or the text changed in an editor whose text is
+/// `source`'s: after `(` or `,` the call's signature is asked for; moving
+/// within the call updates it; leaving the call, `)`, or a selection hides
+/// it (`follow_signature`).
+pub fn follow(
+    wb: &Workbench,
+    api: ComponentRef<Editor>,
+    source: Option<Source>,
+    at: &[EditorSelection],
+) {
+    let hint = wb.language.signature.clone();
+    let Some(source) = source else {
+        return;
+    };
+    let r = source.language == "r";
+    let Some(sel) = at.last().copied() else {
+        return;
+    };
+    let mine = hint
+        .asked
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.0 == source.path && a.1 == source.cell);
+    if sel.anchor != sel.head {
+        if mine {
+            hint.hide();
+        }
+        return;
+    }
+    // The editor's own text: its change may not have reached the
+    // workbench yet.
+    let Some(text) = api.api::<EditorApi>().map(|a| a.value()) else {
+        return;
+    };
+    let mut source = source;
+    if let Some((_, t)) = source.cells.iter_mut().find(|(c, _)| *c == source.cell) {
+        t.clone_from(&text);
+    }
+    let cursor = position_byte(
+        &text,
+        lsp_types::Position::new(sel.head.line, sel.head.column),
+    );
+    let trigger = text[..cursor]
+        .chars()
+        .rev()
+        .find(|c| !c.is_whitespace())
+        .is_some_and(|c| matches!(c, '(' | ','));
+    if !mine && !trigger {
+        return;
+    }
+    let Some(call) = call_site(&text[..cursor], r) else {
+        if mine {
+            hint.hide();
+        }
+        return;
+    };
+    let same_call = hint
+        .asked
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.0 == source.path && a.1 == source.cell && a.2 == call.open);
+    if !same_call && !trigger {
+        if mine {
+            hint.hide();
+        }
+        return;
+    }
+    let key = (
+        source.path.clone(),
+        source.cell,
+        call.open,
+        call.index,
+        call.named.clone(),
+    );
+    if hint.asked.borrow().as_ref() == Some(&key) {
+        return;
+    }
+    hint.asked.replace(Some(key.clone()));
+    let wb = wb.clone();
+    spawn(async move {
+        let found = ask(&wb, &source, &text, cursor, &call).await;
+        if hint.asked.borrow().as_ref() != Some(&key) {
+            return;
+        }
+        let Some(api) = api.api::<EditorApi>() else {
+            return;
+        };
+        let Some(line) = api.caret_bounds().map(|b| b.page_bounds) else {
+            return;
+        };
+        match found {
+            Some(found) => hint.shown.set(Some((found, line))),
+            // Keep the last answer for this call rather than flicker.
+            None if same_call => {}
+            None => hint.shown.set(None),
+        }
+    });
+}
+
+/// The call's signature: from the language server, else from the
+/// kernel's `inspect` (retried while the kernel is busy).
+async fn ask(
+    wb: &Workbench,
+    source: &Source,
+    text: &str,
+    cursor: usize,
+    call: &CallSite,
+) -> Option<Hint> {
+    let daemon = wb.daemon()?;
+    let document = source.document();
+    if let (Some(transport), Some(position)) = (
+        wb.language.transport(wb, &daemon),
+        document.position(source.cell, cursor),
+    ) {
+        let project = source.project.clone();
+        let job = crate::daemon::runtime().spawn(async move {
+            transport
+                .request(
+                    project,
+                    document,
+                    "textDocument/signatureHelp",
+                    json!({"position": position}),
+                )
+                .await
+        });
+        if let Ok(Ok(value)) = job.await
+            && let Some(hint) = from_lsp(value, call)
+        {
+            return Some(hint);
+        }
+    }
+    let session = source
+        .kernel_session
+        .clone()
+        .or_else(|| source.lsp_session.clone())?;
+    let cursor_pos = text[..call.name_end].chars().count();
+    for attempt in 0..4 {
+        let reply = daemon
+            .call::<InspectReply>(Call::Inspect {
+                session: session.clone(),
+                code: text.to_string(),
+                cursor_pos,
+            })
+            .await;
+        match reply {
+            Ok(reply) => {
+                return reply
+                    .found
+                    .then(|| reply.data["text/plain"].as_str().map(str::to_string))
+                    .flatten()
+                    .and_then(|t| from_inspect(&t, call));
+            }
+            Err(err) if attempt < 3 && format!("{err:#}").contains("kernel_busy") => {
+                timer(Duration::from_millis(150)).await;
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+/// The hint over the caret line: the signature in the code font at the
+/// popups' size, the parameter being typed in bold; above the line when it
+/// fits under the title bar, else below.
+pub fn hint_box(wb: &Workbench) -> AnyElement {
+    let shown = wb.language.signature.shown;
+    when(
+        move || shown.with(Option::is_some),
+        move || {
+            let p = palette();
+            let line = move || shown.with(|s| s.as_ref().map(|(_, b)| *b).unwrap_or_default());
+            let spans = move || {
+                let Some((hint, _)) = shown.get() else {
+                    return Vec::new();
+                };
+                let active = hint.active.and_then(|i| hint.params.get(i).cloned());
+                let mut out = Vec::new();
+                let mut at = 0;
+                if let Some(range) = active.filter(|r| r.end <= hint.label.len()) {
+                    out.push(text(hint.label[..range.start].to_string()).into_element());
+                    out.push(
+                        text(hint.label[range.clone()].to_string())
+                            .font_weight(FontWeight::BOLD)
+                            .into_element(),
+                    );
+                    at = range.end;
+                }
+                out.push(text(hint.label[at..].to_string()).into_element());
+                out
+            };
+            overlay()
+                .anchor_bounds(line)
+                .placement(move || {
+                    if line().origin.y.0 - look::TITLE_BAR - 4.0 > 40.0 {
+                        nsh_core::overlay::Placement::Top
+                    } else {
+                        nsh_core::overlay::Placement::Bottom
+                    }
+                })
+                .align(nsh_core::overlay::Align::Start)
+                .offset(px(4.0))
+                .child(
+                    view()
+                        .max_w(px(MAX_HINT_WIDTH))
+                        .px(px(8.0))
+                        .py(px(4.0))
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .rounded(px(look::RADIUS))
+                        .shadow_md()
+                        .test_id("signature-hint")
+                        .child(
+                            text("")
+                                .font_family(look::MONO_FONT)
+                                .text_size(px(look::small()))
+                                .text_color(p.text)
+                                .child(dynamic(spans)),
+                        ),
+                )
+        },
+    )
+    .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CallSite, call_site, from_inspect};
+
+    fn call(before: &str, r: bool) -> Option<(String, usize, Option<String>)> {
+        call_site(before, r).map(|call| (call.name, call.index, call.named))
+    }
+
+    #[test]
+    fn finds_the_innermost_call_and_argument() {
+        assert_eq!(call("getKEGG(", true), Some(("getKEGG".into(), 0, None)));
+        assert_eq!(call("getKEGG(org", true), Some(("getKEGG".into(), 0, None)));
+        assert_eq!(
+            call("f(x, g(1, 2), organism = \"h", true),
+            Some(("f".into(), 2, Some("organism".into())))
+        );
+        assert_eq!(
+            call("np.mean(a, axis=", false),
+            Some(("np.mean".into(), 1, Some("axis".into())))
+        );
+        assert_eq!(
+            call("stats::lm(y ~ x, ", true),
+            Some(("stats::lm".into(), 1, None))
+        );
+        assert_eq!(call("f(a, \"x, (y\", ", true), Some(("f".into(), 2, None)));
+        assert_eq!(
+            call("print('''a,\n(''', ", false),
+            Some(("print".into(), 1, None))
+        );
+        assert_eq!(call("f(x == ", true), Some(("f".into(), 0, None)));
+        let site = call_site("x <- getKEGG (", true).unwrap();
+        assert_eq!(site.open, 13);
+        assert_eq!(site.name_end, 12);
+    }
+
+    #[test]
+    fn closed_calls_brackets_and_syntax_are_not_calls() {
+        assert_eq!(call("f(x)", true), None);
+        assert_eq!(call("f(x) + g(1)", true), None);
+        assert_eq!(call("x[1, ", true), None);
+        assert_eq!(call("f([1, ", false), None);
+        assert_eq!(call("(a + ", true), None);
+        assert_eq!(call("if (x > ", true), None);
+        assert_eq!(call("function(x, ", true), None);
+        assert_eq!(call("def f(a, ", false), None);
+        assert_eq!(
+            call("x = undef(a, ", false),
+            Some(("undef".into(), 1, None))
+        );
+        assert_eq!(call("f(x, # note (a, ", true), None);
+        assert_eq!(call("f(x, # note\n", true), Some(("f".into(), 1, None)));
+        assert_eq!(call("f(x)\ng(", true), Some(("g".into(), 0, None)));
+    }
+
+    #[test]
+    fn kernel_signatures_mark_the_current_parameter() {
+        let site = |index, named: Option<&str>| CallSite {
+            open: 0,
+            name: "f".into(),
+            name_end: 0,
+            index,
+            named: named.map(str::to_string),
+        };
+        let text = "\u{1b}[31mSignature:\u{1b}[39m f(alpha, beta=\u{1b}[32m2\u{1b}[39m, *args, gamma=None)\n\u{1b}[31mDocstring:\u{1b}[39m x";
+        let hint = from_inspect(text, &site(1, None)).unwrap();
+        assert_eq!(hint.label, "f(alpha, beta=2, *args, gamma=None)");
+        let param = |hint: &super::Hint| {
+            hint.active
+                .map(|i| hint.label[hint.params[i].clone()].to_string())
+        };
+        assert_eq!(param(&hint).as_deref(), Some("beta=2"));
+        assert_eq!(
+            param(&from_inspect(text, &site(5, None)).unwrap()).as_deref(),
+            Some("*args")
+        );
+        assert_eq!(
+            param(&from_inspect(text, &site(0, Some("gamma"))).unwrap()).as_deref(),
+            Some("gamma=None")
+        );
+        // IPython puts a long signature one parameter per line.
+        let long = "Signature:\nnp.mean(\n    a,\n    axis=None,\n    *,\n    where=<no value>,\n)\nDocstring: x";
+        let hint = from_inspect(long, &site(1, None)).unwrap();
+        assert_eq!(hint.label, "np.mean(a, axis=None, *, where=<no value>)");
+        assert_eq!(hint.params.len(), 3);
+        assert_eq!(param(&hint).as_deref(), Some("axis=None"));
+        let r = from_inspect(
+            "function (x, trim = 0, na.rm = FALSE, ...) \nNULL",
+            &site(1, Some("na.rm")),
+        )
+        .unwrap();
+        assert_eq!(r.label, "f(x, trim = 0, na.rm = FALSE, ...)");
+        assert_eq!(param(&r).as_deref(), Some("na.rm = FALSE"));
+        // `c(...)` and `f()` say nothing worth showing.
+        assert_eq!(from_inspect("function (...) \nNULL", &site(0, None)), None);
+        assert_eq!(from_inspect("function () \nNULL", &site(0, None)), None);
+        assert_eq!(
+            from_inspect("Signature: f()\nDocstring: x", &site(0, None)),
+            None
+        );
+    }
+}
