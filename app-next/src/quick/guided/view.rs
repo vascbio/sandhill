@@ -1675,31 +1675,23 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     bar
 }
 
-/// The samples and their groups. Your samples' port (`quick::samples`)
-/// draws today's table here, with its menus, Levels… and Keep; until then
-/// each sample is listed with its groups.
+/// The samples and their groups: Your samples' table, with its menus,
+/// Levels…, Keep and the cards beside it (`quick::samples::view`).
 pub fn samples_table(s: &Shown) -> View {
-    let p = gp();
-    let names = sample_names(&s.q).unwrap_or_default();
-    let factors = crate::quick::factors(&s.q.card);
-    let mut list = view().gap(px(look::GAP_2)).test_id("guided-samples");
-    for name in names {
-        let groups: Vec<String> = factors
-            .iter()
-            .map(|f| {
-                f.assignments
-                    .iter()
-                    .find(|(sample, _)| *sample == name)
-                    .map_or_else(|| "–".to_string(), |(_, l)| l.clone())
-            })
-            .collect();
-        list = list.child(
-            row()
-                .child(t(name).w(px(160.0)))
-                .child(line(groups.join(" · "), p.muted)),
-        );
-    }
-    list
+    let rows: Vec<_> = sample_names(&s.q)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|name| (name, None))
+        .collect();
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    crate::quick::samples::view::your_samples(
+        &s.wb,
+        &s.q,
+        &rows,
+        super::counts_table(&s.q),
+        s.busy(),
+        s.editor - 2.0 * look::PANE_PAD_X - rail,
+    )
 }
 
 /// What stops the first step (`guided_samples_problem`): files being
@@ -1850,9 +1842,14 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
         GuidedStepId::Samples => b(
             "Change...",
             Box::new(move || {
-                let import = wb.clone();
+                let (import, add) = (wb.clone(), wb.clone());
                 drop(popup_menu(vec![
-                    MenuItem::new("Add Factor").on_select(|| {}),
+                    MenuItem::new("Add Factor").on_select(move || {
+                        crate::quick::samples::view::show_edit(
+                            &add,
+                            crate::quick::samples::SampleEdit::AddFactor,
+                        )
+                    }),
                     MenuItem::new("Import a Sample Sheet...")
                         .on_select(move || import.quick_import_sheet()),
                 ]));

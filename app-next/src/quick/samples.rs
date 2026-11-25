@@ -1,32 +1,57 @@
-//! Your samples (`app/src/quick/samples.rs`): the parts the card's edits
-//! need. The rest of Your samples (the sample sheet, its table and edits)
-//! joins this file with the guided analyses.
+//! Your samples (`app/src/quick/samples.rs`; `docs/design/your-samples-plan.md`):
+//! the factors each sample is in, their levels and reference, the samples
+//! kept, factors combined, and the sample sheet shared with the project's R
+//! session. Its drawing is [`view`]; the guided analysis (`quick::guided`)
+//! gives it the samples, their checks and what keeping one does.
 
-use sandhill_proto::{QuickCard, QuickFactor};
+#[path = "samples_view.rs"]
+pub mod view;
 
-use super::factors;
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use sandhill_proto::{
+    GuidedLeftOut, GuidedStepId, QuickCard, QuickColumn, QuickFactor, QuickRequest,
+};
+
+use super::{Edit, Quick, factors};
+use crate::workbench::Workbench;
 
 /// The R variable Your samples shows the sample sheet as.
 pub const TABLE: &str = "samples";
+
+/// The panel open below the samples table.
+#[derive(Clone, Debug)]
+pub enum SampleEdit {
+    AddFactor,
+    RenameFactor(String),
+    AddLevel(String),
+    Levels(String),
+    Combine(Vec<FactorChoice>),
+    /// Samples just left out, waiting for an optional reason.
+    Reason(Vec<String>),
+}
 
 pub fn available_factor_name(card: &QuickCard, name: &str) -> bool {
     !name.is_empty() && name != "." && factors(card).iter().all(|f| f.name != name)
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct SheetColumn {
     pub table: String,
     pub key: String,
     pub name: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub enum FactorPart {
     Existing(String),
     Sheet(SheetColumn, Option<QuickFactor>),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct FactorChoice {
     pub part: FactorPart,
     pub selected: bool,
@@ -41,6 +66,34 @@ impl FactorChoice {
     }
 }
 
+/// Combine Factors…'s ticks: every factor, then each sample sheet column
+/// that could be one.
+pub fn factor_choices(quick: &Quick) -> Vec<FactorChoice> {
+    let mut choices: Vec<_> = factors(&quick.card)
+        .iter()
+        .map(|factor| FactorChoice {
+            part: FactorPart::Existing(factor.name.clone()),
+            selected: false,
+        })
+        .collect();
+    for (sheet, key) in super::sheet_columns(quick) {
+        for name in sheet_factor_columns(&sheet.columns, &key, &quick.card) {
+            choices.push(FactorChoice {
+                part: FactorPart::Sheet(
+                    SheetColumn {
+                        table: sheet.name.clone(),
+                        key: key.clone(),
+                        name: name.to_owned(),
+                    },
+                    None,
+                ),
+                selected: false,
+            });
+        }
+    }
+    choices
+}
+
 pub fn combined_factor(card: &QuickCard, choices: &[FactorChoice]) -> Option<QuickFactor> {
     let parts = choices
         .iter()
@@ -51,4 +104,569 @@ pub fn combined_factor(card: &QuickCard, choices: &[FactorChoice]) -> Option<Qui
         })
         .collect::<Option<Vec<_>>>()?;
     QuickFactor::combine(&parts)
+}
+
+/// The samples left out in Your samples, with their reasons.
+pub fn left_out(quick: &Quick) -> &[GuidedLeftOut] {
+    quick
+        .analysis
+        .as_ref()
+        .and_then(|analysis| {
+            analysis
+                .steps
+                .iter()
+                .find(|step| step.id == GuidedStepId::Samples)
+        })
+        .map_or(&[], |step| step.left_out.as_slice())
+}
+
+/// The sheet's columns + Factor offers: varying, not the sample key or an
+/// ID, and not already a factor.
+pub fn sheet_factor_columns<'a>(
+    columns: &'a [QuickColumn],
+    key: &str,
+    card: &QuickCard,
+) -> impl Iterator<Item = &'a str> {
+    columns.iter().filter_map(move |column| {
+        let name = column.name.as_str();
+        (column.distinct > 1
+            && name != key
+            && !name.eq_ignore_ascii_case("sample")
+            && !name.eq_ignore_ascii_case("GSM")
+            && available_factor_name(card, name))
+        .then_some(name)
+    })
+}
+
+impl SampleEdit {
+    /// The name field's button, for the panels that type a name.
+    pub fn label(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::AddFactor => "Add Factor",
+            Self::RenameFactor(_) => "Rename Factor",
+            Self::AddLevel(_) => "Add Level",
+            _ => return None,
+        })
+    }
+
+    pub fn valid(&self, card: &QuickCard, name: &str) -> bool {
+        match self {
+            Self::AddFactor => available_factor_name(card, name),
+            Self::RenameFactor(factor) => {
+                available_factor_name(card, name) && factors(card).iter().any(|f| f.name == *factor)
+            }
+            Self::AddLevel(factor) => {
+                !name.is_empty()
+                    && factors(card)
+                        .iter()
+                        .find(|f| f.name == *factor)
+                        .is_some_and(|f| f.levels.iter().all(|level| level != name))
+            }
+            _ => false,
+        }
+    }
+
+    pub fn into_edit(self, name: String) -> Option<Edit> {
+        Some(match self {
+            Self::AddFactor => Edit::AddFactor(QuickFactor::from_pairs(name, Vec::new())),
+            Self::RenameFactor(factor) => Edit::RenameFactor(factor, name),
+            Self::AddLevel(factor) => Edit::AddLevel(factor, name),
+            _ => return None,
+        })
+    }
+}
+
+pub fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
+    factor
+        .assignments
+        .iter()
+        .filter(|(_, level)| !level.trim().is_empty())
+        .map(|(sample, level)| (sample.as_str(), level.as_str()))
+        .collect()
+}
+
+pub fn level_counts<'a, 'b>(
+    factor: &'a QuickFactor,
+    samples: impl Iterator<Item = &'b str>,
+) -> HashMap<&'a str, usize> {
+    let assigned = assignments(factor);
+    let mut counts = HashMap::new();
+    for sample in samples {
+        if let Some(&level) = assigned.get(sample) {
+            *counts.entry(level).or_default() += 1;
+        }
+    }
+    counts
+}
+
+/// "18 samples · 2 conditions (No treatment 9, Mechanical strain 9)".
+pub fn summary_text<'a>(
+    samples: impl ExactSizeIterator<Item = &'a str>,
+    condition: Option<&QuickFactor>,
+) -> String {
+    let n = samples.len();
+    let mut summary = format!("{n} {}", if n == 1 { "sample" } else { "samples" });
+    if let Some(condition) = condition {
+        let assigned = assignments(condition);
+        let mut counts = HashMap::new();
+        for level in samples.filter_map(|sample| assigned.get(sample)) {
+            *counts.entry(*level).or_insert(0) += 1;
+        }
+        let sizes = condition
+            .levels
+            .iter()
+            .filter_map(|level| Some((level, counts.get(level.as_str())?)));
+        let k = sizes.clone().count();
+        if k > 0 {
+            let noun = if k == 1 { "condition" } else { "conditions" };
+            write!(summary, " · {k} {noun} (").expect("writing to a string cannot fail");
+            for (ix, (level, count)) in sizes.enumerate() {
+                if ix > 0 {
+                    summary.push_str(", ");
+                }
+                write!(summary, "{level} {count}").expect("writing to a string cannot fail");
+            }
+            summary.push(')');
+        }
+    }
+    summary
+}
+
+/// Like Quick Run's R string literals, JSON string quoting handles quotes,
+/// backslashes and newlines without treating a sample's name as R code.
+fn r_string(code: &mut Vec<u8>, text: &str) {
+    serde_json::to_writer(code, text).expect("a string always serializes");
+}
+
+fn vector<T>(code: &mut Vec<u8>, values: impl Iterator<Item = T>, push: impl Fn(&mut Vec<u8>, T)) {
+    code.extend_from_slice(b"base::c(");
+    for (ix, value) in values.enumerate() {
+        if ix > 0 {
+            code.extend_from_slice(b", ");
+        }
+        push(code, value);
+    }
+    code.push(b')');
+}
+
+/// The R code that makes `samples`: a column per factor (with its levels
+/// in order) and, for single-cell, each sample's cells and genes.
+pub fn table_code<'a>(
+    samples: impl ExactSizeIterator<Item = &'a str> + Clone,
+    factors: &[QuickFactor],
+    metrics: &[(u64, u64)],
+) -> Option<String> {
+    if samples.len() == 0 {
+        return None;
+    }
+    let mut code = b"samples <- base::list2DF(base::structure(base::list(".to_vec();
+    vector(&mut code, samples.clone(), r_string);
+    for factor in factors {
+        let assigned = assignments(factor);
+        code.extend_from_slice(b", base::factor(");
+        vector(&mut code, samples.clone(), |code, sample| {
+            if let Some(level) = assigned.get(sample) {
+                r_string(code, level);
+            } else {
+                code.extend_from_slice(b"NA_character_");
+            }
+        });
+        code.extend_from_slice(b", levels = ");
+        vector(
+            &mut code,
+            factor.levels.iter().map(String::as_str),
+            r_string,
+        );
+        code.push(b')');
+    }
+    let names_of_metrics = if metrics.is_empty() {
+        &[][..]
+    } else {
+        for field in [|m: &(u64, u64)| m.0, |m: &(u64, u64)| m.1] {
+            code.extend_from_slice(b", ");
+            vector(&mut code, metrics.iter().map(field), |code, n| {
+                write!(code, "{n}").expect("writing to a vector cannot fail");
+            });
+        }
+        &["cells", "genes"][..]
+    };
+    // Give the fixed fields their names even if the imported sheet has a
+    // factor called sample, cells or genes.
+    let mut names = Vec::with_capacity(1 + names_of_metrics.len() + factors.len());
+    names.push(Cow::Borrowed("sample"));
+    names.extend(names_of_metrics.iter().copied().map(Cow::Borrowed));
+    for factor in factors {
+        let mut name = Cow::Borrowed(factor.name.as_str());
+        let mut suffix = 2;
+        while names.contains(&name) {
+            name = Cow::Owned(format!("{}_{suffix}", factor.name));
+            suffix += 1;
+        }
+        names.push(name);
+    }
+    code.extend_from_slice(b"), names = ");
+    vector(
+        &mut code,
+        std::iter::once("sample")
+            .chain(names[1 + names_of_metrics.len()..].iter().map(Cow::as_ref))
+            .chain(names_of_metrics.iter().copied()),
+        r_string,
+    );
+    code.extend_from_slice(b"))");
+    Some(String::from_utf8(code).expect("R code is UTF-8"))
+}
+
+impl Workbench {
+    /// Opens a panel below the samples table, finishing a reason first.
+    pub fn show_sample_edit(
+        &self,
+        edit: SampleEdit,
+        finish_reason: impl FnOnce(Vec<String>, String),
+    ) {
+        self.quick_finish_sample_reason(finish_reason);
+        let start = match &edit {
+            SampleEdit::RenameFactor(name) => name.clone(),
+            _ => String::new(),
+        };
+        self.update_quick(|q| {
+            if let Some(inputs) = q.inputs {
+                if matches!(edit, SampleEdit::Reason(_)) {
+                    inputs.reason.set(String::new());
+                } else if edit.label().is_some() {
+                    inputs.factor.set(start);
+                }
+            }
+            q.sample_edit = Some(edit);
+        });
+    }
+
+    /// Closes a Reason panel, handing its samples and the reason typed (if
+    /// any) to `save`.
+    pub fn quick_finish_sample_reason(&self, save: impl FnOnce(Vec<String>, String)) {
+        let reason = self.with_quick_untracked(|q| match &q.sample_edit {
+            Some(SampleEdit::Reason(samples)) => Some((
+                samples.clone(),
+                q.inputs
+                    .map(|i| i.reason.get_untracked())
+                    .unwrap_or_default(),
+            )),
+            _ => None,
+        });
+        let Some(Some((samples, reason))) = reason else {
+            return;
+        };
+        self.update_quick(|q| q.sample_edit = None);
+        let reason = reason.trim().to_owned();
+        if !reason.is_empty() {
+            save(samples, reason);
+        }
+    }
+
+    /// + Factor → a sample sheet column: its values become a factor.
+    pub fn quick_add_sheet_factor(&self, table: String, key: String, column: String) {
+        self.quick_read_sheet_factor(
+            SheetColumn {
+                table,
+                key,
+                name: column,
+            },
+            |wb, factor| wb.quick_edit(Edit::AddFactor(factor)),
+        );
+    }
+
+    /// A Combine Factors… tick; a sheet column's values are read the first
+    /// time it is ticked.
+    pub fn quick_toggle_combine_factor(&self, index: usize, selected: bool) {
+        let read = self
+            .with_quick_untracked(|q| match &q.sample_edit {
+                Some(SampleEdit::Combine(choices)) => match choices.get(index) {
+                    Some(FactorChoice {
+                        part: FactorPart::Sheet(column, None),
+                        ..
+                    }) if selected => Some(column.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten();
+        if let Some(column) = read {
+            self.quick_read_sheet_factor(column, move |wb, factor| {
+                wb.update_quick(|q| {
+                    if let Some(SampleEdit::Combine(choices)) = &mut q.sample_edit
+                        && let Some(choice) = choices.get_mut(index)
+                        && let FactorPart::Sheet(_, cached) = &mut choice.part
+                    {
+                        *cached = Some(factor);
+                        choice.selected = true;
+                    }
+                });
+            });
+            return;
+        }
+        self.update_quick(|q| {
+            if let Some(SampleEdit::Combine(choices)) = &mut q.sample_edit
+                && let Some(choice) = choices.get_mut(index)
+            {
+                choice.selected = selected;
+            }
+        });
+    }
+
+    /// Combine Factors…'s Add Factor: the combined factor joins the others,
+    /// which stay.
+    pub fn quick_add_combined_factor(&self) {
+        let mut choices = None;
+        self.update_quick(|q| {
+            if let Some(SampleEdit::Combine(c)) = q.sample_edit.take() {
+                choices = Some(c);
+            }
+        });
+        if let Some(choices) = choices {
+            self.quick_edit(Edit::CombineFactors(choices));
+        }
+    }
+
+    fn quick_read_sheet_factor(
+        &self,
+        SheetColumn { table, key, name }: SheetColumn,
+        done: impl FnOnce(&Workbench, QuickFactor) + 'static,
+    ) {
+        let ok = self
+            .with_quick_untracked(|q| q.busy.is_none() && available_factor_name(&q.card, &name))
+            .unwrap_or(false);
+        if !ok {
+            return;
+        }
+        self.quick_run(
+            "Reading the sample sheet...",
+            vec![QuickRequest::Pairs {
+                table,
+                key,
+                value: name.clone(),
+            }],
+            move |wb, _, results| match results.into_iter().next() {
+                Some(result) if !result.pairs.is_empty() => {
+                    done(wb, QuickFactor::from_pairs(name, result.pairs));
+                }
+                _ => wb.quick_fail("The sample sheet has no values for this factor."),
+            },
+        );
+    }
+
+    /// Makes `samples` in the project's R session from the samples and
+    /// their factors, without starting a kernel; `open` shows it in the
+    /// Data Explorer (Open as Table), also in Variables.
+    pub fn guided_sync_samples(&self, open: bool) {
+        let Some(daemon) = self.daemon() else { return };
+        let made = self
+            .with_quick_untracked(|q| {
+                let session = q.loaded_in.clone()?;
+                let analysis = q.analysis.as_ref()?;
+                let factors = factors(&q.card);
+                let code = if analysis.kind == sandhill_proto::GuidedKind::SingleCell {
+                    let step = analysis
+                        .steps
+                        .iter()
+                        .find(|step| step.id == GuidedStepId::Samples)?;
+                    let read = super::single_cell::read_samples(step);
+                    let metrics: Vec<_> = read.iter().map(|r| (r.cells, r.genes)).collect();
+                    table_code(read.iter().map(|r| r.sample.as_str()), factors, &metrics)
+                } else {
+                    let samples = super::guided::counts_table(q)?
+                        .samples
+                        .as_ref()
+                        .and_then(sandhill_proto::Known::usable)?;
+                    table_code(samples.iter().map(String::as_str), factors, &[])
+                }?;
+                Some((session, code))
+            })
+            .flatten();
+        let Some((session, code)) = made else { return };
+        let started =
+            daemon.call_in_order::<sandhill_proto::RunStarted>(sandhill_proto::Call::Execute {
+                session,
+                code,
+                cell: None,
+                quiet: false,
+                by: Some("Sandhill".into()),
+            });
+        let wb = self.clone();
+        self.task(async move {
+            match started.await {
+                Ok(_) if open => wb.quick_view_output(TABLE.into()),
+                Ok(_) => {}
+                Err(err) => wb.quick_fail(&format!("The sample table couldn't be made: {err:#}")),
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        FactorChoice, FactorPart, SheetColumn, combined_factor, level_counts, sheet_factor_columns,
+        summary_text, table_code,
+    };
+    use sandhill_proto::{Known, QuickCard, QuickColumn, QuickColumnKind, QuickFactor};
+
+    use crate::quick::{Edit, apply, factors};
+
+    #[test]
+    fn offers_varying_sheet_columns_that_are_not_ids_or_existing_factors() {
+        let columns = [
+            ("sample", 13),
+            ("GSM", 13),
+            ("barcode", 13),
+            ("Sex", 2),
+            ("cell type", 1),
+            ("source name", 3),
+            ("tissue source", 4),
+            ("condition", 3),
+            ("empty", 0),
+        ]
+        .map(|(name, distinct)| QuickColumn {
+            name: name.into(),
+            kind: QuickColumnKind::Text,
+            missing: 0,
+            distinct,
+            whole: false,
+            min: None,
+            max: None,
+            examples: Vec::new(),
+            patterns: Default::default(),
+        });
+        let card = QuickCard {
+            factors: Some(Known::told(vec![QuickFactor::from_pairs(
+                "condition".into(),
+                Vec::new(),
+            )])),
+            ..QuickCard::default()
+        };
+        assert_eq!(
+            sheet_factor_columns(&columns, "barcode", &card).collect::<Vec<_>>(),
+            ["Sex", "source name", "tissue source"],
+        );
+    }
+
+    #[test]
+    fn choosing_a_reference_moves_it_first_without_shuffling_other_levels() {
+        let assignments = vec![("s1".into(), "treated".into())];
+        let factor = QuickFactor {
+            name: "condition".into(),
+            levels: ["control", "mild", "treated", "unused"]
+                .map(str::to_owned)
+                .to_vec(),
+            assignments: assignments.clone(),
+        };
+        let mut card = QuickCard {
+            factors: Some(Known::told(vec![factor])),
+            ..QuickCard::default()
+        };
+        apply(&mut card, None, Edit::ReferenceLevel("condition".into(), 2));
+        assert_eq!(
+            factors(&card)[0].levels,
+            ["treated", "control", "mild", "unused"]
+        );
+        apply(&mut card, None, Edit::MoveLevel("condition".into(), 3, 2));
+        assert_eq!(
+            factors(&card)[0].levels,
+            ["treated", "control", "unused", "mild"]
+        );
+        apply(&mut card, None, Edit::MoveLevel("condition".into(), 0, 1));
+        assert_eq!(
+            factors(&card)[0].levels,
+            ["control", "treated", "unused", "mild"]
+        );
+        assert_eq!(factors(&card)[0].assignments, assignments);
+    }
+
+    #[test]
+    fn adding_the_previewed_combination_keeps_existing_factors_and_uses_sheet_values() {
+        let genotype = QuickFactor::from_pairs(
+            "genotype".into(),
+            [("s1", "WT"), ("s2", "mutant"), ("s3", "WT"), ("s4", "WT")]
+                .map(|(sample, value)| (sample.into(), value.into()))
+                .to_vec(),
+        );
+        let treatment = QuickFactor::from_pairs(
+            "treatment".into(),
+            [("s1", "untreated"), ("s2", "drug"), ("s3", "untreated")]
+                .map(|(sample, value)| (sample.into(), value.into()))
+                .to_vec(),
+        );
+        let mut card = QuickCard {
+            factors: Some(Known::told(vec![genotype.clone()])),
+            ..QuickCard::default()
+        };
+        let choices = vec![
+            FactorChoice {
+                part: FactorPart::Existing("genotype".into()),
+                selected: true,
+            },
+            FactorChoice {
+                part: FactorPart::Sheet(
+                    SheetColumn {
+                        table: "sheet".into(),
+                        key: "sample".into(),
+                        name: "treatment".into(),
+                    },
+                    Some(treatment),
+                ),
+                selected: true,
+            },
+        ];
+        assert!(combined_factor(&card, &choices[..1]).is_none());
+        let preview = combined_factor(&card, &choices).unwrap();
+        assert_eq!(preview.name, "genotype / treatment");
+        assert_eq!(preview.levels, ["WT / untreated", "mutant / drug"]);
+        assert_eq!(preview.assignments.len(), 3);
+        let counts = level_counts(&preview, ["s1", "s2", "s3", "s4"].into_iter());
+        assert_eq!((counts["WT / untreated"], counts["mutant / drug"]), (2, 1));
+        apply(&mut card, None, Edit::CombineFactors(choices));
+        assert_eq!(factors(&card), [genotype, preview]);
+    }
+
+    #[test]
+    fn sample_summary_counts_only_assigned_samples_in_the_step() {
+        let factor = QuickFactor {
+            name: "condition".into(),
+            levels: ["ctrl", "stim", "unused"].map(str::to_owned).to_vec(),
+            assignments: [
+                ("s1", "ctrl"),
+                ("s2", "stim"),
+                ("s3", "ctrl"),
+                ("other", "unused"),
+            ]
+            .map(|(sample, level)| (sample.into(), level.into()))
+            .to_vec(),
+        };
+        assert_eq!(
+            summary_text(["s2", "s1", "s3", "s4"].into_iter(), Some(&factor)),
+            "4 samples · 2 conditions (ctrl 2, stim 1)"
+        );
+        assert_eq!(
+            summary_text(["s1"].into_iter(), Some(&factor)),
+            "1 sample · 1 condition (ctrl 1)"
+        );
+        assert_eq!(summary_text(["s4"].into_iter(), Some(&factor)), "1 sample");
+        assert_eq!(summary_text(["s1", "s2"].into_iter(), None), "2 samples");
+    }
+
+    #[test]
+    fn the_sample_table_code_quotes_names_and_keeps_level_order() {
+        let factor = QuickFactor {
+            name: "sample".into(),
+            levels: ["b\"q", "a"].map(str::to_owned).to_vec(),
+            assignments: vec![("s1".into(), "a".into())],
+        };
+        let code = table_code(["s1", "s2"].into_iter(), &[factor], &[(10, 20), (30, 40)]).unwrap();
+        assert_eq!(
+            code,
+            "samples <- base::list2DF(base::structure(base::list(base::c(\"s1\", \"s2\"), \
+             base::factor(base::c(\"a\", NA_character_), levels = base::c(\"b\\\"q\", \"a\")), \
+             base::c(10, 30), base::c(20, 40)), names = base::c(\"sample\", \"sample_2\", \
+             \"cells\", \"genes\")))"
+        );
+        assert!(table_code([].into_iter(), &[], &[]).is_none());
+    }
 }

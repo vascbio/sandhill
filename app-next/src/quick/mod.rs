@@ -259,6 +259,8 @@ pub struct Quick {
     /// Explore's Find Enriched Pathways runs in this session, for their
     /// plots.
     pub enriched: Vec<QuickRequest>,
+    /// The panel open below Your samples' table (`samples`).
+    pub sample_edit: Option<samples::SampleEdit>,
 }
 
 #[derive(Clone)]

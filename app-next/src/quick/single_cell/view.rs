@@ -221,27 +221,25 @@ pub fn samples(s: &Shown, step: &GuidedStep, busy: bool) -> View {
     if !checks.is_empty() {
         body = body.child(sample_checks(&checks));
     }
-    // Your samples' port (`quick::samples`) draws today's table of samples
-    // and conditions here; until then each sample's cells and genes.
-    let conditions = super::sample_condition_factor(crate::quick::factors(&s.q.card)).cloned();
-    let mut list = view().gap(px(look::GAP_2)).test_id("sc-samples");
-    for r in &read {
-        let condition = conditions.as_ref().and_then(|f| {
-            f.assignments
-                .iter()
-                .find(|(sample, _)| *sample == r.sample)
-                .map(|(_, l)| l.clone())
-        });
-        list = list.child(
-            row()
-                .child(t(r.sample.clone()).w(px(160.0)))
-                .child(line(
-                    format!("{} cells · {} genes", count(r.cells), count(r.genes)),
-                    p.muted,
-                ))
-                .children(condition.map(|c| line(c, p.text))),
-        );
-    }
+    // Your samples' table: each sample's cells and genes and its
+    // conditions (`quick::samples::view`).
+    let rows: Vec<_> = read
+        .iter()
+        .map(|r| (r.sample.clone(), Some((r.cells, r.genes))))
+        .collect();
+    let rail = if s.editor < crate::quick::view::GUIDE_FOLD {
+        0.0
+    } else {
+        crate::quick::guided::view::GUIDE_RAIL
+    };
+    let list = crate::quick::samples::view::your_samples(
+        &s.wb,
+        &s.q,
+        &rows,
+        None,
+        busy,
+        s.editor - 2.0 * look::PANE_PAD_X - rail,
+    );
     body.child(list)
         .child(line(organism(step, &read, &s.q.card), p.muted))
 }

@@ -1,0 +1,904 @@
+//! Your samples as today's Guide draws it (`app/src/view/quick/differential.rs`,
+//! `render_guided_samples` and the sample table; `docs/decisions/window.md`,
+//! Your samples): a summary line, the table with a Keep tick per sample
+//! and a column per factor (its menu renames it, opens Levels… and removes
+//! it; each cell picks the sample's level), + Factor (the sheet's columns,
+//! Combine Factors…, New Factor…), the panel below the table, and the
+//! cards for the sample sheet, gene symbols and Open as Table.
+
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{QuickCardTable, QuickFactor, QuickFrom};
+
+use super::{
+    FactorChoice, SampleEdit, assignments, combined_factor, factor_choices, left_out, level_counts,
+    sheet_factor_columns, summary_text,
+};
+use crate::icons::icon;
+use crate::look;
+use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button, tiny};
+use crate::quick::{Edit, Quick, factors, sheet_columns};
+use crate::welcome::widgets::{self, Kind, Size, Tip as _};
+use crate::workbench::Workbench;
+
+/// The rows the table shows at least, in a short window.
+const MIN_GUIDED_SAMPLE_ROWS: usize = 3;
+/// An explored table's sample list scrolls after this many.
+const VISIBLE_EXPLORED_SAMPLE_ROWS: usize = 12;
+
+/// A sample, and for single-cell its cells and genes.
+pub type SampleRow = (String, Option<(u64, u64)>);
+
+fn sample_count(count: usize) -> String {
+    if count == 1 {
+        "1 sample".into()
+    } else {
+        format!("{count} samples")
+    }
+}
+
+fn note(s: impl Into<String>) -> Text {
+    line(s, gp().muted)
+}
+
+/// A card beside the table: a bold title over its contents.
+fn sample_card(title: &str) -> View {
+    let p = gp();
+    view()
+        .items_start()
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.ink(look::ROW_HOVER))
+        .child(
+            text(title.to_string())
+                .text_size(px(look::small()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+}
+
+fn cell(width: f32) -> View {
+    view()
+        .w(px(width))
+        .flex_none()
+        .pr(px(look::GAP_6))
+        .justify_center()
+        .overflow_hidden()
+}
+
+fn cell_text(s: impl Into<String>) -> Text {
+    widgets::line(s).text_size(px(look::small()))
+}
+
+/// A small button with a caret that opens a menu.
+fn caret_button(label: &str, on: bool, max_w: f32, id: &str, open: impl Fn() + 'static) -> View {
+    let p = gp();
+    let b = widgets::button(label, None, Kind::Plain, Size::Row)
+        .max_w(px(max_w))
+        .child(icon("chevron.down", look::ICON_SMALL, p.muted))
+        .test_id(id);
+    if on {
+        b.on_press(open)
+    } else {
+        widgets::enabled(b, false)
+    }
+}
+
+/// A tick box with no words beside it, named for the screen reader; a
+/// dash when only some are ticked.
+fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+    let p = gp();
+    let bx = view()
+        .size(px(14.0))
+        .flex_shrink_0()
+        .rounded(px(4.0))
+        .border_1()
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Checkbox)
+        .label(label.to_string());
+    let bx = match on {
+        Some(true) => {
+            bx.bg(p.accent)
+                .border_color(p.accent)
+                .child(icon("check", 10.0, look::primary_text()))
+        }
+        None => bx
+            .bg(p.accent)
+            .border_color(p.accent)
+            .child(view().w(px(8.0)).h(px(2.0)).bg(look::primary_text())),
+        Some(false) => bx.border_color(p.ink(40.0)),
+    };
+    if usable {
+        let next = on != Some(true);
+        bx.cursor_pointer().on_press(move || change(next))
+    } else {
+        bx.opacity(0.5)
+    }
+}
+
+/// A round choice: the reference among a factor's levels.
+fn radio(on: bool, usable: bool, label: &str, pick: impl Fn() + 'static) -> View {
+    let p = gp();
+    let r = view()
+        .size(px(14.0))
+        .flex_shrink_0()
+        .rounded_full()
+        .border_1()
+        .border_color(if on { p.accent } else { p.ink(40.0) })
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Radio)
+        .label(label.to_string())
+        .child(on.then(|| view().size(px(6.0)).rounded_full().bg(p.accent)));
+    if usable {
+        r.cursor_pointer().on_press(pick)
+    } else {
+        r.opacity(0.5)
+    }
+}
+
+/// The table's text measured in the small size, bold or not.
+fn measure(text: &str, bold: bool, size: f32) -> f32 {
+    let font = format!("{}{size}px system-ui", if bold { "600 " } else { "" });
+    text.split('\n')
+        .map(|line| measure_text(&font, line).0)
+        .fold(0.0, f32::max)
+        .ceil()
+}
+
+/// Ends a Reason panel, saving its reason for the samples left out.
+fn finish_reason(wb: &Workbench) {
+    let save = wb.clone();
+    wb.quick_finish_sample_reason(move |samples, reason| save.guided_set_reason(&samples, &reason));
+}
+
+/// Opens a panel below the table.
+pub fn show_edit(wb: &Workbench, edit: SampleEdit) {
+    let save = wb.clone();
+    wb.show_sample_edit(edit, move |samples, reason| {
+        save.guided_set_reason(&samples, &reason)
+    });
+}
+
+/// Keep's ticks: unticked samples leave every step from the Quality check
+/// on; the panel then asks why, which can be left empty.
+fn keep_samples(wb: &Workbench, samples: Vec<String>, keep: bool) {
+    finish_reason(wb);
+    let excluded = wb.guided_set_samples_kept(samples, keep);
+    if !excluded.is_empty() {
+        show_edit(wb, SampleEdit::Reason(excluded));
+    }
+}
+
+// ---- Your samples ----------------------------------------------------------
+
+/// A guided analysis's Your samples: its summary, the table, and the cards
+/// (`render_guided_samples`). `counts` is the bulk count table (Keep shows
+/// for bulk only); `step_width` is the width the step has.
+pub fn your_samples(
+    wb: &Workbench,
+    q: &Quick,
+    rows: &[SampleRow],
+    counts: Option<&QuickCardTable>,
+    busy: bool,
+    step_width: f32,
+) -> View {
+    let p = gp();
+    let row_count = rows.len();
+    let left = left_out(q);
+    let summary = if counts.is_some() && !left.is_empty() {
+        let kept = rows
+            .iter()
+            .filter(|(sample, _)| !left.iter().any(|l| l.sample == *sample))
+            .count();
+        format!("{kept} of {row_count} samples kept")
+    } else {
+        let condition = condition(q);
+        summary_text(rows.iter().map(|(s, _)| s.as_str()), condition)
+    };
+    let open = wb.clone();
+    let assignments = small_button(
+        "Open as Table",
+        Kind::Plain,
+        !busy && row_count > 0 && q.loaded_in.is_some(),
+        move || open.guided_sync_samples(true),
+    )
+    .test_id("guided-open-samples-table");
+    let card_width = look::row() * 7.0;
+    let stacked = step_width < look::row() * 11.0 + card_width + look::GAP_8;
+    let cards = view()
+        .w(px(card_width))
+        .max_w(relative(1.0))
+        .flex_none()
+        .self_start()
+        .gap(px(look::GAP_8))
+        .child(sample_sheet_card(wb, q, busy))
+        .child(counts.map(|table| {
+            sample_card("Gene symbols").child(crate::quick::view::symbols_line(wb, q, table, false))
+        }))
+        .child(
+            sample_card("View assignments")
+                .child(note("Open the sample data frame in the Data Explorer."))
+                .child(assignments),
+        );
+    let table = sample_table(wb, q, rows, counts.is_none(), busy, true);
+    let layout = if stacked {
+        view().gap(px(look::GAP_8))
+    } else {
+        view().flex_row().items_stretch().gap(px(look::GAP_8))
+    };
+    view()
+        .w_full()
+        .gap(px(look::GAP_6))
+        .test_id("your-samples")
+        .child(
+            text(summary)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .test_id("your-samples-summary"),
+        )
+        .child(layout.child(table).child(cards))
+}
+
+/// An explored table's sample factors: the table without Keep, beside the
+/// sample sheet's card (`render_sample_factors`).
+pub fn sample_factors(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
+    let rows: Vec<SampleRow> = table
+        .samples
+        .as_ref()
+        .and_then(sandhill_proto::Known::usable)
+        .map(|names| names.iter().map(|n| (n.clone(), None)).collect())
+        .unwrap_or_default();
+    let busy = q.busy.is_some() || q.loaded_in.is_none();
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .child(sample_table(wb, q, &rows, false, busy, false))
+        .child(
+            view()
+                .w(px(look::row() * 7.0))
+                .max_w(relative(1.0))
+                .child(sample_sheet_card(wb, q, busy)),
+        )
+}
+
+/// The factor compared: single-cell's condition, else the first.
+fn condition(q: &Quick) -> Option<&QuickFactor> {
+    let factors = factors(&q.card);
+    if q.analysis
+        .as_ref()
+        .is_some_and(|a| a.kind == sandhill_proto::GuidedKind::SingleCell)
+    {
+        crate::quick::single_cell::sample_condition_factor(factors)
+    } else {
+        factors.first()
+    }
+}
+
+/// The samples and their factors. `guided` shows Keep (bulk) and fills the
+/// step's height; an explored table's list scrolls after twelve rows.
+fn sample_table(
+    wb: &Workbench,
+    q: &Quick,
+    rows: &[SampleRow],
+    single_cell: bool,
+    busy: bool,
+    guided: bool,
+) -> View {
+    let p = gp();
+    let factor_list = factors(&q.card).to_vec();
+    let row_count = rows.len();
+    let show_keep = guided && !single_cell;
+    let left = left_out(q);
+    let kept = |sample: &str| !show_keep || !left.iter().any(|l| l.sample == sample);
+    let keep_count = rows.iter().filter(|(s, _)| kept(s)).count();
+    let small = look::small();
+    let chrome = look::chrome();
+    // Room for the button's padding and caret, and the cell's gap.
+    let chooser_chrome = look::row() + look::ICON_LARGE + look::GAP_6;
+    let sample_w = rows
+        .iter()
+        .map(|(name, _)| measure(name, false, small))
+        .fold(measure("Sample", true, small), f32::max)
+        .max(look::row() * 3.0 - look::GAP_6)
+        + look::GAP_6;
+    let factor_min = (look::row() * 3.5).max(measure("Unassigned", false, chrome) + chooser_chrome);
+    let columns: Vec<f32> = factor_list
+        .iter()
+        .map(|factor| {
+            let widest = factor
+                .levels
+                .iter()
+                .map(|level| measure(level, false, chrome))
+                .fold(measure(&factor.name, true, chrome), f32::max);
+            factor_min.max(widest + chooser_chrome)
+        })
+        .collect();
+    let keep_w = look::row() * 2.5;
+    let metric_w = look::row() * 2.0;
+    let add_w = look::row() * 3.5;
+    let inset = look::GAP_8;
+    let width = sample_w
+        + if show_keep { keep_w } else { 0.0 }
+        + columns.iter().sum::<f32>()
+        + add_w
+        + inset * 2.0
+        + if single_cell { metric_w * 2.0 } else { 0.0 };
+    let line_row = || {
+        view()
+            .flex_row()
+            .items_center()
+            .h(px(look::row()))
+            .flex_shrink_0()
+            .px(px(inset))
+            .border_b_1()
+            .border_b_color(p.line)
+    };
+    let bold = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut header = line_row().bg(p.ink(look::ROW_HOVER));
+    if show_keep {
+        let all: Vec<String> = rows.iter().map(|(s, _)| s.clone()).collect();
+        let state = if keep_count == row_count && row_count > 0 {
+            Some(true)
+        } else if keep_count == 0 {
+            Some(false)
+        } else {
+            None
+        };
+        let wb2 = wb.clone();
+        header = header.child(
+            cell(keep_w).child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(
+                        tick(
+                            state,
+                            !busy && row_count > 0,
+                            "Keep all samples",
+                            move |keep| keep_samples(&wb2, all.clone(), keep),
+                        )
+                        .test_id("quick-keep-all-samples"),
+                    )
+                    .child(bold("Keep")),
+            ),
+        );
+    }
+    header = header.child(cell(sample_w).child(bold("Sample")));
+    for (factor, &w) in factor_list.iter().zip(&columns) {
+        header = header.child(cell(w).child(factor_menu(wb, factor, w, busy)));
+    }
+    if single_cell {
+        header = header
+            .child(cell(metric_w).child(bold("Cells")))
+            .child(cell(metric_w).child(bold("Genes")));
+    }
+    header = header.child(cell(add_w).child(add_factor_menu(wb, q, busy || q.inputs.is_none())));
+    let mut list = view();
+    for (ix, (sample, metrics)) in rows.iter().enumerate() {
+        let is_kept = kept(sample);
+        let mut r = line_row();
+        if ix % 2 == 1 {
+            r = r.bg(p.ink(look::ROW_HOVER / 2.0));
+        }
+        let colour = if is_kept { p.text } else { p.muted };
+        if show_keep {
+            let wb2 = wb.clone();
+            let key = sample.clone();
+            r = r.child(
+                cell(keep_w).child(
+                    tick(
+                        Some(is_kept),
+                        !busy,
+                        &format!("Keep {sample}"),
+                        move |keep| keep_samples(&wb2, vec![key.clone()], keep),
+                    )
+                    .test_id(&format!("quick-keep-{sample}")),
+                ),
+            );
+        }
+        r = r.child(cell(sample_w).child(cell_text(sample.clone()).text_color(colour)));
+        for (column, (factor, &w)) in factor_list.iter().zip(&columns).enumerate() {
+            let current = assignments(factor)
+                .get(sample.as_str())
+                .map(|s| s.to_string());
+            let (wb2, name, key, levels) = (
+                wb.clone(),
+                factor.name.clone(),
+                sample.clone(),
+                factor.levels.clone(),
+            );
+            r = r.child(cell(w).child(caret_button(
+                current.as_deref().unwrap_or("Unassigned"),
+                !busy && is_kept,
+                w - look::GAP_6,
+                &format!("quick-factor-{column}-{sample}"),
+                move || {
+                    let mut items: Vec<MenuItem> = levels
+                        .iter()
+                        .map(|level| {
+                            let (wb, name, key, level) =
+                                (wb2.clone(), name.clone(), key.clone(), level.clone());
+                            MenuItem::new(level.clone()).on_select(move || {
+                                wb.quick_edit(Edit::Group(
+                                    name.clone(),
+                                    key.clone(),
+                                    Some(level.clone()),
+                                ))
+                            })
+                        })
+                        .collect();
+                    let (wb, name, key) = (wb2.clone(), name.clone(), key.clone());
+                    items.push(MenuItem::new("Unassigned").on_select(move || {
+                        wb.quick_edit(Edit::Group(name.clone(), key.clone(), None))
+                    }));
+                    drop(popup_menu(items));
+                },
+            )));
+        }
+        if let Some((cells, genes)) = metrics {
+            for n in [cells, genes] {
+                r = r.child(cell(metric_w).child(cell_text(count(*n)).text_color(colour)));
+            }
+        }
+        list = list.child(r);
+    }
+    let table_height = |rows: usize| look::row() * (1 + rows) as f32 + 2.0;
+    let body = if guided {
+        scroll()
+            .max_h(px(
+                table_height(row_count.max(MIN_GUIDED_SAMPLE_ROWS) + 6) - look::row()
+            ))
+            .child(list)
+    } else {
+        scroll()
+            .max_h(px(look::row() * VISIBLE_EXPLORED_SAMPLE_ROWS as f32))
+            .child(list)
+    };
+    let viewport = view()
+        .w_full()
+        .min_w(px(0.0))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .overflow_hidden()
+        .test_id("guide-samples-table")
+        .child(
+            scroll()
+                .horizontal()
+                .child(view().w(px(width)).child(header).child(body)),
+        );
+    let kept_names: Vec<&str> = rows
+        .iter()
+        .filter(|(s, _)| kept(s))
+        .map(|(s, _)| s.as_str())
+        .collect();
+    let mut table = view()
+        .max_w(px(width + 2.0))
+        .gap(px(look::GAP_6))
+        .child(viewport)
+        .child(edit_panel(wb, q, &kept_names, busy));
+    table = if guided {
+        table.flex_auto().min_w(px(0.0))
+    } else {
+        table.flex_1().min_w(px(width.min(look::row() * 11.0)))
+    };
+    table
+}
+
+/// A whole number with thousands separated.
+fn count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (ix, c) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// + Factor: the sample sheet's columns, Combine Factors…, New Factor….
+fn add_factor_menu(wb: &Workbench, q: &Quick, disabled: bool) -> View {
+    let columns: Vec<(String, String, String)> = sheet_columns(q)
+        .into_iter()
+        .flat_map(|(sheet, key)| {
+            sheet_factor_columns(&sheet.columns, &key, &q.card)
+                .map(|name| (sheet.name.clone(), key.clone(), name.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let choices = factor_choices(q);
+    let wb = wb.clone();
+    caret_button(
+        "+ Factor",
+        !disabled,
+        look::row() * 3.5,
+        "quick-add-factor",
+        move || {
+            let mut items: Vec<MenuItem> = columns
+                .iter()
+                .map(|(table, key, column)| {
+                    let (wb, table, key, column) =
+                        (wb.clone(), table.clone(), key.clone(), column.clone());
+                    MenuItem::new(column.clone()).on_select(move || {
+                        wb.quick_add_sheet_factor(table.clone(), key.clone(), column.clone())
+                    })
+                })
+                .collect();
+            if !items.is_empty() {
+                items.push(MenuItem::separator());
+            }
+            let (combine, new) = (wb.clone(), wb.clone());
+            let choices = choices.clone();
+            items.push(
+                MenuItem::new("Combine Factors…")
+                    .on_select(move || show_edit(&combine, SampleEdit::Combine(choices.clone()))),
+            );
+            items.push(
+                MenuItem::new("New Factor…")
+                    .on_select(move || show_edit(&new, SampleEdit::AddFactor)),
+            );
+            drop(popup_menu(items));
+        },
+    )
+}
+
+/// A factor's column header: Rename…, Levels…, Remove Factor.
+fn factor_menu(wb: &Workbench, factor: &QuickFactor, width: f32, busy: bool) -> View {
+    let name = factor.name.clone();
+    let wb = wb.clone();
+    caret_button(
+        &factor.name,
+        !busy,
+        width - look::GAP_6,
+        &format!("quick-factor-menu-{}", factor.name),
+        move || {
+            let (rename, levels, remove) = (wb.clone(), wb.clone(), wb.clone());
+            let (n1, n2, n3) = (name.clone(), name.clone(), name.clone());
+            drop(popup_menu(vec![
+                MenuItem::new("Rename…")
+                    .on_select(move || show_edit(&rename, SampleEdit::RenameFactor(n1.clone()))),
+                MenuItem::new("Levels…")
+                    .on_select(move || show_edit(&levels, SampleEdit::Levels(n2.clone()))),
+                MenuItem::separator(),
+                MenuItem::new("Remove Factor")
+                    .on_select(move || remove.quick_edit(Edit::RemoveFactor(n3.clone()))),
+            ]));
+        },
+    )
+    .font_weight(FontWeight::SEMIBOLD)
+}
+
+// ---- The panel below the table ----------------------------------------------
+
+fn done_button(wb: &Workbench, busy: bool) -> View {
+    let wb = wb.clone();
+    small_button("Done", Kind::Plain, !busy, move || {
+        finish_reason(&wb);
+        wb.update_quick(|q| q.sample_edit = None);
+    })
+    .test_id("quick-sample-panel-done")
+}
+
+/// Levels…, Combine Factors…, the reason a sample was left out, or a name
+/// to type (New Factor…, Rename…, Add Level…).
+fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<View> {
+    let edit = q.sample_edit.as_ref()?;
+    let p = gp();
+    Some(match edit {
+        SampleEdit::Levels(name) | SampleEdit::AddLevel(name) => {
+            let factor = factors(&q.card).iter().find(|f| f.name == *name)?;
+            let counts = level_counts(factor, kept.iter().copied());
+            let len = factor.levels.len();
+            let mut panel = sample_card(&format!("Levels of {name}"))
+                .w_full()
+                .test_id("quick-levels")
+                .child(row_of().child(done_button(wb, busy)));
+            for (index, level) in factor.levels.iter().enumerate() {
+                let count = counts.get(level.as_str()).copied().unwrap_or(0);
+                let unused =
+                    count == 0 && !factor.assignments.iter().any(|(_, value)| value == level);
+                let arrow = |glyph: &str, label: &str, to: usize, at_end: bool| {
+                    let (wb, name) = (wb.clone(), name.clone());
+                    small_button(glyph, Kind::Plain, !busy && !at_end, move || {
+                        wb.quick_edit(Edit::MoveLevel(name.clone(), index, to))
+                    })
+                    .label(label.to_string())
+                    .tip(label)
+                    .test_id(&format!("quick-level-{glyph}-{index}"))
+                };
+                let reference = {
+                    let (wb, name) = (wb.clone(), name.clone());
+                    radio(
+                        index == 0,
+                        !busy,
+                        &format!("Use {level} as the reference"),
+                        move || {
+                            if index != 0 {
+                                wb.quick_edit(Edit::ReferenceLevel(name.clone(), index))
+                            }
+                        },
+                    )
+                    .test_id(&format!("quick-level-reference-{index}"))
+                };
+                let remove = unused.then(|| {
+                    let (wb, name) = (wb.clone(), name.clone());
+                    small_button("Remove", Kind::Plain, !busy, move || {
+                        wb.quick_edit(Edit::RemoveLevel(name.clone(), index))
+                    })
+                    .test_id(&format!("quick-remove-level-{index}"))
+                });
+                panel = panel.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .w_full()
+                        .gap(px(look::GAP_6))
+                        .child(reference)
+                        .child(
+                            widgets::line(level.clone())
+                                .text_size(px(look::small()))
+                                .flex_1(),
+                        )
+                        .child((index == 0).then(|| {
+                            view()
+                                .rounded_full()
+                                .bg(p.ink(look::ROW_HOVER))
+                                .px(px(look::GAP_6))
+                                .child(line("Reference", p.muted).text_size(px(tiny())))
+                        }))
+                        .child(note(sample_count(count)))
+                        .child(arrow("↑", "Move up", index.saturating_sub(1), index == 0))
+                        .child(arrow("↓", "Move down", index + 1, index + 1 == len))
+                        .child(remove),
+                );
+            }
+            panel = panel.child(note(
+                "The reference is the group the others are compared with: a positive fold change means higher than in the reference. The order is the order in plots.",
+            ));
+            if let SampleEdit::AddLevel(_) = edit {
+                panel.child(name_field(wb, q, edit, busy)?)
+            } else {
+                let (wb, name) = (wb.clone(), name.clone());
+                panel.child(
+                    small_button("Add Level…", Kind::Plain, !busy, move || {
+                        show_edit(&wb, SampleEdit::AddLevel(name.clone()))
+                    })
+                    .test_id("quick-add-level"),
+                )
+            }
+        }
+        SampleEdit::Combine(choices) => combine_panel(wb, q, choices, kept, busy),
+        SampleEdit::Reason(samples) => {
+            let input = q.inputs.as_ref()?.reason;
+            let title = if let [sample] = samples.as_slice() {
+                format!("Leave out {sample}")
+            } else {
+                format!("Leave out {} samples", samples.len())
+            };
+            let save = wb.clone();
+            sample_card(&title)
+                .w_full()
+                .test_id("quick-reason")
+                .child(note("Why leave it out? The report gives the reason."))
+                .child(
+                    row_of()
+                        .child(
+                            crate::quick::view::field(input, "")
+                                .w(px(GUIDE_FORM_FIELD))
+                                .max_w(relative(1.0))
+                                .readonly(busy)
+                                .test_id("quick-reason-field")
+                                .on_submit(move |_: &str| {
+                                    finish_reason(&save);
+                                }),
+                        )
+                        .child(done_button(wb, busy)),
+                )
+        }
+        _ => name_field(wb, q, edit, busy)?,
+    })
+}
+
+fn row_of() -> View {
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_6))
+}
+
+/// Combine Factors…: a tick per factor and sheet column; two or more show
+/// the groups they make and their sizes, then Add Factor.
+fn combine_panel(
+    wb: &Workbench,
+    q: &Quick,
+    choices: &[FactorChoice],
+    kept: &[&str],
+    busy: bool,
+) -> View {
+    let p = gp();
+    let combined = combined_factor(&q.card, choices);
+    let available = combined.as_ref().is_some_and(|factor| {
+        factors(&q.card)
+            .iter()
+            .all(|other| other.name != factor.name)
+    });
+    let mut ticks = row_of().gap(px(look::GAP_8));
+    for (index, choice) in choices.iter().enumerate() {
+        let wb = wb.clone();
+        let selected = choice.selected;
+        ticks = ticks.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(
+                    tick(Some(selected), !busy, choice.name(), move |on| {
+                        wb.quick_toggle_combine_factor(index, on)
+                    })
+                    .test_id(&format!("quick-combine-factor-{}", choice.name())),
+                )
+                .child(cell_text(choice.name().to_owned())),
+        );
+    }
+    let groups = combined.map(|factor| {
+        let counts = level_counts(&factor, kept.iter().copied());
+        let mut list = view().gap(px(look::GAP_4)).child(
+            text(format!("Makes {} groups:", factor.levels.len())).text_size(px(look::small())),
+        );
+        for level in &factor.levels {
+            let count = counts.get(level.as_str()).copied().unwrap_or(0);
+            list = list.child(
+                row_of()
+                    .gap(px(look::GAP_4))
+                    .child(cell_text(level.clone()))
+                    .child(line(
+                        format!("({})", sample_count(count)),
+                        if count == 1 { p.muted } else { p.text },
+                    )),
+            );
+        }
+        list
+    });
+    let add = {
+        let wb = wb.clone();
+        small_button("Add Factor", Kind::Primary, !busy && available, move || {
+            wb.quick_add_combined_factor()
+        })
+        .test_id("quick-add-combined-factor")
+    };
+    sample_card("Combine factors")
+        .w_full()
+        .test_id("quick-combine")
+        .child(row_of().child(done_button(wb, busy)))
+        .child(ticks)
+        .child(groups)
+        .child(add)
+}
+
+/// A name to type, with its button and Cancel.
+fn name_field(wb: &Workbench, q: &Quick, edit: &SampleEdit, busy: bool) -> Option<View> {
+    let input = q.inputs.as_ref()?.factor;
+    let label = edit.label()?;
+    let rename = match edit {
+        SampleEdit::RenameFactor(name) => Some(note(format!("{label}: {name}"))),
+        _ => None,
+    };
+    let save = {
+        let wb = wb.clone();
+        move || {
+            let name = input.get_untracked().trim().to_owned();
+            let mut made = None;
+            wb.update_quick(|q| {
+                if q.sample_edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.valid(&q.card, &name))
+                    && let Some(edit) = q.sample_edit.take()
+                {
+                    if let SampleEdit::AddLevel(factor) = &edit {
+                        q.sample_edit = Some(SampleEdit::Levels(factor.clone()));
+                    }
+                    made = edit.into_edit(name.clone());
+                }
+            });
+            if let Some(edit) = made {
+                wb.quick_edit(edit);
+            }
+        }
+    };
+    let submit = save.clone();
+    let card = q.card.clone();
+    let checked = edit.clone();
+    let button = dynamic(move || {
+        let valid = checked.valid(&card, input.with(|v| v.trim().to_owned()).as_str());
+        let save = save.clone();
+        small_button(label, Kind::Plain, !busy && valid, save).test_id("quick-save-factor-edit")
+    });
+    let cancel = {
+        let wb = wb.clone();
+        small_button("Cancel", Kind::Plain, true, move || {
+            wb.update_quick(|q| {
+                q.sample_edit = match q.sample_edit.take() {
+                    Some(SampleEdit::AddLevel(factor)) => Some(SampleEdit::Levels(factor)),
+                    _ => None,
+                }
+            })
+        })
+        .test_id("quick-cancel-factor-edit")
+    };
+    Some(
+        view()
+            .items_start()
+            .gap(px(look::GAP_4))
+            .child(rename)
+            .child(
+                row_of()
+                    .gap(px(look::GAP_4))
+                    .child(
+                        crate::quick::view::field(input, "")
+                            .w(px(look::row() * 5.0))
+                            .readonly(busy)
+                            .test_id("quick-factor-field")
+                            .on_submit(move |_: &str| submit()),
+                    )
+                    .child(button)
+                    .child(cancel),
+            ),
+    )
+}
+
+// ---- The sample sheet ---------------------------------------------------------
+
+/// The sample sheet's card: each sheet by its file name with Take Factors
+/// From It, and Import a Sample Sheet….
+fn sample_sheet_card(wb: &Workbench, q: &Quick, busy: bool) -> View {
+    let p = gp();
+    let sheets = sheet_columns(q);
+    let mut card = sample_card("Sample sheet").test_id("quick-sample-sheet");
+    if sheets.is_empty() {
+        card = card.child(note("No sample sheet loaded."));
+    }
+    for (ix, (sheet, key)) in sheets.into_iter().enumerate() {
+        let file = crate::welcome::base_name(&sheet.file).to_owned();
+        let (wb, name) = (wb.clone(), sheet.name.clone());
+        card = card.child(
+            view()
+                .min_w(px(0.0))
+                .max_w(relative(1.0))
+                .items_start()
+                .gap(px(look::GAP_4))
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .min_w(px(0.0))
+                        .max_w(relative(1.0))
+                        .gap(px(look::GAP_4))
+                        .child(icon("table", look::ICON_SMALL, p.muted))
+                        .child(cell_text(file)),
+                )
+                .child(
+                    small_button("Take Factors From It", Kind::Plain, !busy, move || {
+                        wb.quick_factors_from(name.clone(), key.clone(), QuickFrom::Told)
+                    })
+                    .test_id(&format!("quick-factor-sheet-{ix}")),
+                ),
+        );
+    }
+    let import = wb.clone();
+    card.child(
+        small_button("Import a Sample Sheet...", Kind::Plain, !busy, move || {
+            import.quick_import_sheet()
+        })
+        .test_id("quick-import-sheet"),
+    )
+}

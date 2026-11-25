@@ -231,9 +231,9 @@ impl Workbench {
             }
         });
         self.quick_save_card();
-        // A factor changed: Your samples' table (`guided_sync_samples`)
-        // hooks in here.
+        // A factor changed: the sample table in R follows.
         self.sc_conditions_changed();
+        self.guided_sync_samples(false);
     }
 
     /// Opens or closes a fact on the card.

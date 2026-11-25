@@ -437,7 +437,7 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
                 ),
             ])
         }
-        Item::Groups => sample_factors(wb, q, &table),
+        Item::Groups => crate::quick::samples::view::sample_factors(wb, q, &table),
         Item::Comparison => {
             let names =
                 colour_factor(&q.card, &table, None).map_or(&[][..], |f| f.levels.as_slice());
@@ -497,50 +497,6 @@ fn choices(wb: &Workbench, q: &Quick, item: Item) -> View {
         .py(px(look::GAP_4))
         .items_start()
         .child(body)
-}
-
-/// The sample factors under "Sample factors": which factor each sample
-/// is in. Your samples' table (T3) takes this place when it is wired in;
-/// until then the factors are listed with Import a Sample Sheet….
-fn sample_factors(wb: &Workbench, q: &Quick, table: &QuickCardTable) -> View {
-    let p = gp();
-    let samples = table
-        .samples
-        .as_ref()
-        .and_then(Known::usable)
-        .cloned()
-        .unwrap_or_default();
-    let busy = q.busy.is_some() || q.loaded_in.is_none();
-    let mut list = view().gap(px(look::GAP_2));
-    for factor in crate::quick::factors(&q.card) {
-        let used: Vec<String> = factor
-            .levels
-            .iter()
-            .map(|level| {
-                let n = factor
-                    .assignments
-                    .iter()
-                    .filter(|(s, l)| l == level && samples.contains(s))
-                    .count();
-                format!("{level} ({n})")
-            })
-            .collect();
-        list = list.child(line(
-            format!("{}: {}", factor.name, used.join(", ")),
-            p.text,
-        ));
-    }
-    let sheet = wb.clone();
-    view()
-        .gap(px(look::GAP_4))
-        .items_start()
-        .child(list)
-        .child(small_button(
-            "Import a Sample Sheet…",
-            Kind::Plain,
-            !busy,
-            move || sheet.quick_import_sheet(),
-        ))
 }
 
 /// The two cutoffs to type, and Save, which hands them to `save`
