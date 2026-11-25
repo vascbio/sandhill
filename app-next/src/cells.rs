@@ -452,6 +452,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         focused.set(true);
         key_wb.find.focused(index);
         key_wb.focused_cell.set(Some(key_id.clone()));
+        key_wb.selected_cell.set(Some(key_id.clone()));
         // After the editor binds its own keys for the focus.
         let focuses = key_wb.focuses;
         spawn(async move {
@@ -474,10 +475,17 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let runs = wb.cell_runs;
     let saved = cell.clone();
     let run_for_frame = id.clone();
+    // Clicked (code or output): both frames stronger, same width, no
+    // stripe (Juanjose, 2026-11-16); it stays until another cell is clicked.
+    let selected_cell = wb.selected_cell;
+    let selected_id = id.clone();
+    let selected =
+        computed(move || selected_cell.with(|s| s.as_deref() == Some(selected_id.as_str())));
+    let select_id = id.clone();
     let frame_color = move || {
         let run = runs.with(|r| r.get(&run_for_frame).cloned());
         match run {
-            _ if focused.get() => p.accent,
+            _ if selected.get() || focused.get() => p.accent,
             Some(r) if !r.finished => p.busy,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
             _ => p.line,
@@ -491,7 +499,13 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
             view()
                 .bg(p.chunk)
                 .border_1()
-                .border_color(move || if focused.get() { p.accent } else { p.line })
+                .border_color(move || {
+                    if selected.get() || focused.get() {
+                        p.accent
+                    } else {
+                        p.line
+                    }
+                })
                 .rounded(px(look::RADIUS))
                 .py(px(10.0))
                 .px(px(8.0))
@@ -507,6 +521,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                 .border_color(frame_color)
                 .rounded_bl(px(look::RADIUS))
                 .rounded_br(px(look::RADIUS))
+                .on_mouse_up(move |_: &MouseEvent| selected_cell.set(Some(select_id.clone())))
                 .child(run_line(wb, index, &saved, current))
                 .child(outputs(wb, &saved)),
         )

@@ -234,6 +234,9 @@ pub struct Workbench {
     pub notice: Signal<Option<String>>,
     /// The cell whose editor last took the keyboard focus.
     pub focused_cell: Signal<Option<String>>,
+    /// The cell last clicked (its code or its output): both its frames
+    /// are drawn stronger (Juanjose, 2026-11-16).
+    pub selected_cell: Signal<Option<String>>,
     /// Counts the times a cell's editor took the focus.
     pub focuses: Signal<u64>,
     /// Find and replace in the open document.
@@ -329,6 +332,7 @@ impl Workbench {
             other_app_dismissed: signal(false),
             notice: signal(None),
             focused_cell: signal(None),
+            selected_cell: signal(None),
             focuses: signal(0),
             find: crate::editor::find::Find::new(),
             language: crate::editor::language::Language::default(),
@@ -624,6 +628,7 @@ impl Workbench {
         self.cell_runs.set(HashMap::new());
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
+        self.selected_cell.set(None);
         self.dirty.set(false);
         self.media.set(None);
         self.markdown_rendered.set(false);
