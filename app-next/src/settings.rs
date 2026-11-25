@@ -415,19 +415,26 @@ pub struct Typography {
 
 pub const DEFAULT_SIZE: f32 = 15.0;
 pub const CODE_SIZES: std::ops::RangeInclusive<f32> = 10.0..=24.0;
-pub const UI_SIZES: std::ops::RangeInclusive<f32> = 12.0..=20.0;
+pub const UI_SIZES: std::ops::RangeInclusive<f32> = 12.0..=18.0;
 
 pub fn typography() -> Typography {
     let all = read();
     let fonts = &all["fonts"];
-    let size = |key: &str| fonts[key].as_f64().map_or(DEFAULT_SIZE, |s| s as f32);
+    // A saved size out of range (an interface size of 19 or 20 an earlier
+    // Sandhill Next allowed) is clamped, as today's app does.
+    let size = |key: &str, range: &std::ops::RangeInclusive<f32>| {
+        fonts[key]
+            .as_f64()
+            .map_or(DEFAULT_SIZE, |s| s as f32)
+            .clamp(*range.start(), *range.end())
+    };
     Typography {
         code_font: fonts["code"]
             .as_str()
             .filter(|f| !f.is_empty())
             .map(str::to_string),
-        code_size: size("codeSize"),
-        ui_size: size("interfaceSize"),
+        code_size: size("codeSize", &CODE_SIZES),
+        ui_size: size("interfaceSize", &UI_SIZES),
     }
 }
 
