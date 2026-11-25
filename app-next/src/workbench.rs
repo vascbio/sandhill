@@ -968,6 +968,53 @@ impl Workbench {
         });
     }
 
+    /// Where Insert into Document puts code (today's `insertion_editor`):
+    /// the shown script, or the notebook's current code cell; none for a
+    /// text file, a preview, a summary, the Guide, a diff or history.
+    pub fn insertion_editor(&self) -> Option<Rc<nsh_base::EditorApi>> {
+        if self.media.with_untracked(Option::is_some)
+            || self.h5ad.with_untracked(Option::is_some)
+            || self.history.file.with_untracked(Option::is_some)
+            || self.git.diff_shown.get_untracked()
+            || self.guide.selected.get_untracked()
+        {
+            return None;
+        }
+        let nb = self.notebook.get_untracked()?;
+        if !nb.can_run() {
+            return None;
+        }
+        let ix = if nb.single_editor() {
+            0
+        } else {
+            let current = self
+                .focused_cell
+                .get_untracked()
+                .or_else(|| self.selected_cell.get_untracked())?;
+            nb.cells.iter().position(|c| c.id == current)?
+        };
+        if nb.cells.get(ix)?.kind != notebook::CellKind::Code {
+            return None;
+        }
+        self.find.editor(ix).map(|(api, _)| api)
+    }
+
+    /// Inserts `code` at the caret of [`Self::insertion_editor`]; whether
+    /// it could.
+    pub fn insert_into_document(&self, code: &str) -> bool {
+        let Some(api) = self.insertion_editor() else {
+            return false;
+        };
+        api.focus();
+        // Its own lines: what followed the caret stays on the next one.
+        let mut code = code.to_string();
+        if !code.ends_with('\n') {
+            code.push('\n');
+        }
+        api.insert(code);
+        true
+    }
+
     /// The open document (shown or parked) whose kernel is `session`.
     pub fn session_file(&self, session: &str) -> Option<String> {
         if matches!(self.session.get_untracked(), Session::Ready(ref s) if s == session) {
