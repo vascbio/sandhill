@@ -124,14 +124,11 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
             event.range = range;
             event.page_bounds = bounds;
             event.page_position = bounds.center();
-            let source = match wb.script.get_untracked() {
-                Some(_) => super::language::script_source(wb),
-                None => wb
-                    .notebook
-                    .get_untracked()
-                    .and_then(|nb| nb.cells.get(order).map(|c| c.id.clone()))
-                    .and_then(|id| super::language::cell_source(wb, &id)),
-            };
+            let source = wb
+                .notebook
+                .get_untracked()
+                .and_then(|nb| nb.cells.get(order).map(|c| c.id.clone()))
+                .and_then(|id| super::language::cell_source(wb, &id));
             super::language::hover::hovered(wb, source, &event);
             Ok(())
         }

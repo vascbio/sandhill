@@ -77,22 +77,37 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     let wraps = matches!(nb.format, Format::Markdown | Format::Text)
         && matches!(nb.language.as_deref(), Some("markdown" | "text") | None);
     let source = signal(cell.source.clone());
-    let code = nsh_base::editor()
-        .default_value(Some(SharedString::from(cell.source.clone())))
-        .language(editor_language(&nb).map(SharedString::from))
-        .read_only(nb.truncated)
-        .line_numbers(true)
-        .soft_wrap(wraps)
-        .font_family(Some(SharedString::from(look::MONO_FONT)))
-        .font_size(px(look::code()))
-        .line_height(px(look::line_height(look::code())))
-        .test_id("document")
-        .flex_1()
-        .min_h(px(0.0))
-        .on_change(move |text: &SharedString| {
-            source.set(text.to_string());
-            edit_wb.edited(&id, text);
+    // The code editor of scripts and cells (src/editor): Sandhill's
+    // colouring, completion, hover and find.
+    let language = editor_language(&nb).unwrap_or_default();
+    let editor = crate::editor::code_editor(&language, &cell.source, move |text| {
+        source.set(text.to_string());
+        edit_wb.edited(&id, text);
+        edit_wb.find.refresh();
+    });
+    let api = editor.api;
+    let (source_wb, source_id) = (wb.clone(), cell.id.clone());
+    let (focus, blur) = (wb.clone(), wb.find.clone());
+    let code = crate::editor::language::completion::complete(wb, editor.element, api, move || {
+        crate::editor::language::cell_source(&source_wb, &source_id)
+    })
+    .read_only(nb.truncated)
+    .line_numbers(true)
+    .soft_wrap(wraps)
+    .test_id("document")
+    .flex_1()
+    .min_h(px(0.0))
+    .on_focus(move || {
+        focus.find.focused(0);
+        // After the editor binds its own keys for the focus (Tab).
+        let focuses = focus.focuses;
+        spawn(async move {
+            timer(Duration::ZERO).await;
+            focuses.update(|n| *n += 1);
         });
+    })
+    .on_blur(move || blur.blurred(0));
+    let code = wb.find.attach(code, api, 0);
     let rendered = wb.markdown_rendered;
     let truncated = nb.truncated.then(|| truncated_note(wb, nb.path.clone()));
     view()
