@@ -670,7 +670,18 @@ pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
 /// same choice as General's, kept beside what it changes).
 pub fn suggest_button(wb: &Workbench) -> View {
     let ghost = wb.agents.cell_ai.ghost;
-    let on = signal(crate::settings::general().ghost_cells);
+    // General's "Suggest the next cell after each run", live: a change
+    // there (or in another project's switch) shows here at once, and
+    // turning it off takes a shown suggestion away, as today's choices.rs.
+    let on = move || {
+        let _ = crate::settings::changed();
+        crate::settings::general().ghost_cells
+    };
+    effect(move || {
+        if !on() {
+            ghost.set(None);
+        }
+    });
     let p = palette();
     view()
         .flex_row()
@@ -680,7 +691,7 @@ pub fn suggest_button(wb: &Workbench) -> View {
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(move || {
-            if on.get() {
+            if on() {
                 p.ink(look::BUTTON_HOVER)
             } else {
                 p.ink(0.0)
@@ -695,15 +706,11 @@ pub fn suggest_button(wb: &Workbench) -> View {
         .child(
             text("Suggest")
                 .text_size(move || px(look::tab_text()))
-                .text_color(move || if on.get() { p.text } else { p.muted }),
+                .text_color(move || if on() { p.text } else { p.muted }),
         )
         .on_press(move || {
-            let now = !on.get_untracked();
+            let now = !untracked(on);
             crate::settings::save_flag("ghostCells", now);
-            on.set(now);
-            if !now {
-                ghost.set(None);
-            }
         })
 }
 

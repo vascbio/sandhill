@@ -24,6 +24,7 @@
 //! - `untrust HOST PATH`: a trusted folder's ×;
 //! - `theme light|dark|system`: General's theme; `toggle-theme`: the
 //!   title strip's button;
+//! - `flag KEY on|off`: one of General's switches;
 //! - `fonts`: General's code font list; `glass on|off`; `sizes UI CODE`:
 //!   General's interface and code sizes;
 //! - `resources-host HOST`, `resources-select CATEGORY`,
@@ -207,6 +208,13 @@ pub async fn run(line: &str) -> Result<String, String> {
         }
         "glass" => {
             prefs::save_glass(arg == "on");
+            w.bump();
+        }
+        // `flag KEY on|off`: one of General's switches (`ghostCells`,
+        // `notebookConsole`...), as its row sets it.
+        "flag" => {
+            let (key, on) = two(arg)?;
+            prefs::save_flag(&key, on == "on");
             w.bump();
         }
         // `sizes UI CODE`: General's interface and code sizes, as its
