@@ -342,6 +342,8 @@ struct Parked {
     cell_runs: HashMap<String, RunView>,
     runs: HashMap<String, RunEvents>,
     markdown_rendered: bool,
+    /// Cells sent to run while its kernel was starting.
+    waiting: Vec<String>,
 }
 
 impl Workbench {
@@ -845,6 +847,7 @@ impl Workbench {
             cell_runs: self.cell_runs.get_untracked(),
             runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
             markdown_rendered: self.markdown_rendered.get_untracked(),
+            waiting: self.waiting.get_untracked(),
         };
         if parked.dirty {
             self.parked_dirty.update(|d| {
@@ -877,12 +880,10 @@ impl Workbench {
         batch(|| {
             self.open_file.set(Some(rel));
             self.dirty.set(parked.dirty);
-            self.session.set(match &session {
-                // A start under way when it was parked: started again on
-                // its next run.
-                Session::Starting => Session::None,
-                other => other.clone(),
-            });
+            // A start still under way finishes for it (its queued cells
+            // then run).
+            self.session.set(session.clone());
+            self.waiting.set(parked.waiting);
             self.live_kernel.set(parked.live_kernel);
             self.cell_runs.set(parked.cell_runs);
             self.markdown_rendered.set(parked.markdown_rendered);
@@ -1904,11 +1905,29 @@ impl Workbench {
                     project: Some(project),
                 })
                 .await;
+            // A failed start is the document's that asked, shown or parked
+            // by now; its queued cells are dropped.
+            let failed = |wb: &Workbench, reason: String| {
+                if wb.open_file.get_untracked() == rel {
+                    wb.session.set(Session::Failed(reason));
+                    wb.waiting.set(Vec::new());
+                } else if let Some(doc) = rel.as_ref().and_then(|r| {
+                    wb.inner
+                        .parked
+                        .borrow_mut()
+                        .remove(r)
+                        .map(|d| (r.clone(), d))
+                }) {
+                    let (r, mut doc) = doc;
+                    doc.session = Session::Failed(reason);
+                    doc.waiting.clear();
+                    wb.inner.parked.borrow_mut().insert(r, doc);
+                }
+            };
             let info = match started {
                 Ok(info) => info,
                 Err(err) => {
-                    wb.session.set(Session::Failed(format!("{err:#}")));
-                    wb.waiting.set(Vec::new());
+                    failed(&wb, format!("{err:#}"));
                     return;
                 }
             };
@@ -1919,23 +1938,28 @@ impl Workbench {
                 })
                 .await
             {
-                wb.session.set(Session::Failed(format!("{err:#}")));
-                wb.waiting.set(Vec::new());
+                failed(&wb, format!("{err:#}"));
                 return;
             }
             if wb.open_file.get_untracked() != rel {
                 // Its tab was left while it started: the kernel is the
-                // parked document's, for its next run.
-                if let Some(doc) = rel.as_ref().and_then(|r| {
-                    wb.inner
-                        .parked
-                        .borrow_mut()
-                        .remove(r)
-                        .map(|d| (r.clone(), d))
-                }) {
-                    let (r, mut doc) = doc;
-                    doc.session = Session::Ready(info.id.clone());
-                    wb.inner.parked.borrow_mut().insert(r, doc);
+                // parked document's, and the cells it queued run now, their
+                // runs kept in its tab.
+                let Some(r) = rel.clone() else {
+                    return;
+                };
+                let queued = {
+                    let mut parked = wb.inner.parked.borrow_mut();
+                    match parked.get_mut(&r) {
+                        Some(doc) => {
+                            doc.session = Session::Ready(info.id.clone());
+                            std::mem::take(&mut doc.waiting)
+                        }
+                        None => return,
+                    }
+                };
+                for cell in queued {
+                    wb.execute_parked(&r, info.id.clone(), cell);
                 }
                 return;
             }
@@ -1950,7 +1974,7 @@ impl Workbench {
     }
 
     fn execute(&self, session: String, cell: String) {
-        let (Some(daemon), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
+        let Some(nb) = self.notebook.get_untracked() else {
             return;
         };
         let code = self
@@ -1971,13 +1995,47 @@ impl Workbench {
                 },
             );
         });
+        self.send_run(session, cell, nb.path, code);
+    }
+
+    /// A cell queued in a parked tab, run once its kernel has started: its
+    /// text and its run kept in the tab (shown as they are when it is
+    /// picked again).
+    fn execute_parked(&self, rel: &str, session: String, cell: String) {
+        let path_code = {
+            let mut parked = self.inner.parked.borrow_mut();
+            parked.get_mut(rel).and_then(|doc| {
+                let path = doc.notebook.as_ref()?.path.clone();
+                let code = doc.sources.get(&cell).cloned().unwrap_or_default();
+                doc.cell_runs.insert(
+                    cell.clone(),
+                    RunView {
+                        code: Some(code.clone()),
+                        session: session.clone(),
+                        ..RunView::default()
+                    },
+                );
+                Some((path, code))
+            })
+        };
+        if let Some((path, code)) = path_code {
+            self.send_run(session, cell, path, code);
+        }
+    }
+
+    /// Asks the daemon to run `code` as `cell` of the document at `path`;
+    /// the run is kept with that document, shown or parked by then.
+    fn send_run(&self, session: String, cell: String, path: String, code: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
         let ran = code.clone();
         let ran_in = session.clone();
         let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
             session,
             code,
             cell: Some(CellRef {
-                file: nb.path.clone(),
+                file: path.clone(),
                 cell_id: cell.clone(),
             }),
             quiet: false,
@@ -1985,24 +2043,25 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            match reply.await {
-                Ok(started)
-                    if wb
-                        .notebook
-                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
-                        != Some(nb.path.clone()) =>
-                {
+            let shown = wb
+                .notebook
+                .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+                == Some(path.clone());
+            let view = match reply.await {
+                Ok(started) if !shown => {
                     // Its tab was left: the run is the parked document's.
                     let mut parked = wb.inner.parked.borrow_mut();
                     if let Some(doc) = parked
                         .values_mut()
-                        .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == nb.path))
+                        .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == path))
                     {
                         let run = doc.runs.entry(started.run).or_default();
                         run.cell = Some(cell.clone());
                         run.view.code = Some(ran);
+                        run.view.session = ran_in;
                         doc.cell_runs.insert(cell, run.view.clone());
                     }
+                    return;
                 }
                 Ok(started) => {
                     let mut runs = wb.inner.runs.borrow_mut();
@@ -2010,25 +2069,29 @@ impl Workbench {
                     run.cell = Some(cell.clone());
                     run.view.code = Some(ran);
                     run.view.session = ran_in;
-                    let view = run.view.clone();
-                    drop(runs);
-                    wb.cell_runs.update(|r| {
-                        r.insert(cell, view);
-                    });
+                    run.view.clone()
                 }
-                Err(err) => wb.cell_runs.update(|r| {
-                    r.insert(
-                        cell,
-                        RunView {
-                            outputs: vec![serde_json::json!({
-                                "output_type": "error", "ename": "Error",
-                                "evalue": format!("{err:#}"), "traceback": []})],
-                            finished: true,
-                            status: Some("error".into()),
-                            ..RunView::default()
-                        },
-                    );
-                }),
+                Err(err) => RunView {
+                    outputs: vec![serde_json::json!({
+                        "output_type": "error", "ename": "Error",
+                        "evalue": format!("{err:#}"), "traceback": []})],
+                    finished: true,
+                    status: Some("error".into()),
+                    ..RunView::default()
+                },
+            };
+            if shown {
+                wb.cell_runs.update(|r| {
+                    r.insert(cell, view);
+                });
+            } else if let Some(doc) = wb
+                .inner
+                .parked
+                .borrow_mut()
+                .values_mut()
+                .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == path))
+            {
+                doc.cell_runs.insert(cell, view);
             }
         });
     }
