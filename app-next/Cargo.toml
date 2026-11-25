@@ -39,6 +39,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Only for src/bin/syntax-licences.rs: the licences of the syntaxes syntect
 # carries, as nsh-base uses it (no Oniguruma).
 two-face = { version = "=0.4.5", default-features = false, features = ["syntect-fancy"] }
+# SVG files drawn into pictures for their previews (src/media); the version
+# nsh's `svg` feature already uses.
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 # The icons drawn in docs/design/ui/icons, put into the binary, as app/ does.
 rust-embed = { version = "8", features = ["include-exclude"] }
 
@@ -55,6 +58,8 @@ nsh-platform-macos = { version = "=0.6.1", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder", "NSView", "NSVisualEffectView", "NSColor", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSArray", "NSString", "NSIndexSet", "NSRange"] }
+# The preview cache's private files (src/media/cache.rs), as app/ has.
+libc = "0.2"
 # The glass's blur view (src/glass.rs), a class of Sandhill's own; the
 # version nsh already uses.
 objc2 = "0.6"
@@ -65,7 +70,6 @@ objc2 = "0.6"
 nsh-testing = { version = "=0.6.1", default-features = false }
 nsh-engine = { version = "=0.6.1", default-features = false }
 tempfile = "3"
-libc = "0.2"
 
 # `cargo run` builds the dependencies (nsh, its views, syntect...) optimised,
 # so the app draws at a usable speed, as app/ does; Sandhill's own code stays

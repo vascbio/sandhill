@@ -141,6 +141,8 @@ pub struct Palette {
     pub warn: AdaptiveColor,
     /// What fills the window under the panes.
     pub wall: AdaptiveColor,
+    /// Kit's title bar colour: notes over a document, around a PDF.
+    pub chrome: AdaptiveColor,
     /// The side panes' translucent surface.
     pub glass: AdaptiveColor,
     pub glass_edge: AdaptiveColor,
@@ -173,6 +175,7 @@ impl Palette {
             err: both(0xEF4444, 0xF87171),
             warn: both(0xEAB308, 0xFACC15),
             wall: both_a(0xF8F8F8, wall_a, 0x171717, wall_a),
+            chrome: both(0xF8F8F8, 0x171717),
             glass: both_a(0xFFFFFF, glass_a, 0x0A0A0A, glass_a),
             glass_edge: both_a(0xE5E5E5, 26.0 / 255.0, 0x262626, 140.0 / 255.0),
             glass_hi: both_a(0xFFFFFF, 0.749, 0xFAFAFA, 0.078),

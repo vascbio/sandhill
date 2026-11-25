@@ -7,6 +7,7 @@
 pub mod cells;
 pub mod checks;
 pub mod daemon;
+pub mod documents;
 pub mod glass;
 pub mod icons;
 pub mod layout;
@@ -15,6 +16,7 @@ pub mod layout;
     reason = "the named values of app/src/look.rs, used as screens are ported"
 )]
 pub mod look;
+pub mod media;
 pub mod menus;
 #[allow(
     dead_code,
@@ -25,6 +27,7 @@ pub mod other_app;
 pub mod panes;
 pub mod settings;
 pub mod tree;
+pub mod viewers;
 pub mod window;
 pub mod workbench;
 
@@ -84,5 +87,7 @@ pub fn run() -> std::process::ExitCode {
         Some("dark") => Appearance::Dark,
         _ => Appearance::System,
     };
+    // The PDF and picture previews (PDFKit), a view of Sandhill's own.
+    media::native::register(&options.components);
     run_app(AppSource::Rust(Root::of::<App>()), options)
 }

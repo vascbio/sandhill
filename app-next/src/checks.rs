@@ -20,6 +20,10 @@
 //! - `tab NAME`: a pane's tab (variables, kernels, help, packages, files,
 //!   git, plots, viewer, console, terminal, jobs);
 //! - `menu`: the title bar's menu, opened or closed;
+//! - `rendered`: a Markdown document's Rendered view, on or off;
+//! - `zoom fit|X`: a preview fitted, or at scale X (1 = actual size);
+//!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
+//! - `save`: File → Save;
 //! - `scroll Y`: scroll the cells to Y points from their top;
 //! - `window`: Window → New Window; `close`: close the window;
 //! - `@N command`: the command in window N (in the order they opened);
@@ -137,6 +141,14 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         "restricted" => wb.asking_trust.set(false),
         "ask" => wb.asking_trust.set(true),
         "menu" => wb.main_menu.update(|m| *m = !*m),
+        "rendered" => wb.markdown_rendered.update(|r| *r = !*r),
+        "zoom" => wb.preview.zoom.set(arg.parse::<f64>().ok()),
+        "page" => wb
+            .preview
+            .page
+            .set(arg.parse::<usize>().unwrap_or(1).saturating_sub(1)),
+        "hand" => wb.preview.hand.update(|h| *h = !*h),
+        "save" => wb.save(),
         "pane" => {
             use crate::layout::Panel;
             let mut parts = arg.split_whitespace();

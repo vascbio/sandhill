@@ -45,6 +45,55 @@ pub enum Session {
     Failed(String),
 }
 
+/// A picture or PDF open as a preview.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaDoc {
+    /// Its path in the project.
+    pub rel: String,
+    pub pdf: bool,
+    pub state: MediaState,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaState {
+    Loading,
+    /// The cached copy's path.
+    Ready(String),
+    Failed(String),
+}
+
+/// A preview's toolbar (`app/src/editor/media.rs`): the zoom asked for
+/// (`None` fits), the page, the hand tool, and what the view reports.
+#[derive(Clone, Copy)]
+pub struct Preview {
+    pub zoom: Signal<Option<f64>>,
+    pub page: Signal<usize>,
+    pub hand: Signal<bool>,
+    pub shown: Signal<crate::media::native::State>,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Preview {
+            zoom: signal(None),
+            page: signal(0),
+            hand: signal(false),
+            shown: signal(crate::media::native::State::default()),
+        }
+    }
+}
+
+impl Preview {
+    fn reset(&self) {
+        batch(|| {
+            self.zoom.set(None);
+            self.page.set(0);
+            self.hand.set(false);
+            self.shown.set(crate::media::native::State::default());
+        });
+    }
+}
+
 /// The answers to "Save changes to …?".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SaveAnswer {
@@ -125,6 +174,12 @@ pub struct Workbench {
     pub asking_save: Signal<Option<String>>,
     /// A save is under way.
     pub saving: Signal<bool>,
+    /// The picture or PDF open as a preview, instead of a notebook.
+    pub media: Signal<Option<MediaDoc>>,
+    /// The preview's toolbar: what was asked, and what the view reports.
+    pub preview: Preview,
+    /// Markdown shows rendered rather than as source.
+    pub markdown_rendered: Signal<bool>,
     pub notebook: Signal<Option<Notebook>>,
     pub doc_error: Signal<Option<String>>,
     pub session: Signal<Session>,
@@ -170,6 +225,8 @@ struct Inner {
     sources: RefCell<HashMap<String, String>>,
     /// The cells' text as last read or saved, in order.
     saved: RefCell<Vec<String>>,
+    /// The open preview's cached copy, kept while it shows.
+    media_file: RefCell<Option<crate::media::cache::MediaFile>>,
     /// The file's modification time as last read or saved: a save fails if
     /// it changed on disk since.
     mtime_ms: std::cell::Cell<i64>,
@@ -190,6 +247,9 @@ impl Workbench {
             dirty: signal(false),
             asking_save: signal(None),
             saving: signal(false),
+            media: signal(None),
+            preview: Preview::default(),
+            markdown_rendered: signal(false),
             notebook: signal(None),
             doc_error: signal(None),
             session: signal(Session::None),
@@ -215,6 +275,7 @@ impl Workbench {
                 pending_folder: RefCell::default(),
                 sources: RefCell::default(),
                 saved: RefCell::default(),
+                media_file: RefCell::default(),
                 mtime_ms: std::cell::Cell::new(0),
                 runs: RefCell::default(),
                 latency: RefCell::default(),
@@ -436,6 +497,10 @@ impl Workbench {
         self.waiting.set(Vec::new());
         self.focused_cell.set(None);
         self.dirty.set(false);
+        self.media.set(None);
+        self.markdown_rendered.set(false);
+        self.preview.reset();
+        self.inner.media_file.borrow_mut().take();
         self.inner.sources.borrow_mut().clear();
         self.inner.saved.borrow_mut().clear();
         self.inner.runs.borrow_mut().clear();
@@ -467,6 +532,79 @@ impl Workbench {
             return;
         }
         self.close_notebook();
+    }
+
+    /// Opens a picture or a PDF as a preview: a copy through the daemon,
+    /// shown by PDFKit (`media/`).
+    fn open_media(&self, rel: String, path: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        batch(|| {
+            self.close_notebook();
+            self.open_file.set(Some(rel.clone()));
+            self.media.set(Some(MediaDoc {
+                rel: rel.clone(),
+                pdf: crate::media::is_pdf(&rel),
+                state: MediaState::Loading,
+            }));
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let loaded = crate::media::load(&daemon, path).await;
+            if wb
+                .open_file
+                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+            {
+                return;
+            }
+            let state = match loaded {
+                Ok(file) => {
+                    let at = file.path().to_string_lossy().into_owned();
+                    *wb.inner.media_file.borrow_mut() = Some(file);
+                    MediaState::Ready(at)
+                }
+                Err(err) => MediaState::Failed(format!("{err:#}")),
+            };
+            wb.media.update(|m| {
+                if let Some(m) = m {
+                    m.state = state;
+                }
+            });
+        });
+    }
+
+    /// "Open x with its default app?" (today's `offer_external`), then
+    /// the Mac's default app for it.
+    pub fn offer_external(&self, path: String) {
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        let wb = self.clone();
+        self.task(async move {
+            let answer = nsh_base::alert_dialog()
+                .title(format!("Open “{name}” with its default app?"))
+                .description(
+                    "This file is not supported by the editor. Open it with this Mac's default application?",
+                )
+                .action("open", "Open with Default App")
+                .cancel("cancel", "Cancel")
+                .show()
+                .await;
+            if answer.ok().and_then(|a| a.action).as_deref() == Some("open") {
+                wb.open_external(path);
+            }
+        });
+    }
+
+    /// Opens `path` (on this Mac) in its default app.
+    pub fn open_external(&self, path: String) {
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = open_path(std::path::PathBuf::from(&path)).await {
+                wb.notice.set(Some(format!(
+                    "Could not open it with its default app: {err}"
+                )));
+            }
+        });
     }
 
     /// Opens `next` after the save question, or only closes for `""`.
@@ -509,49 +647,90 @@ impl Workbench {
         let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
             return;
         };
-        let format = notebook::format_of(&rel);
-        if !matches!(
-            format,
-            Some(notebook::Format::Ipynb | notebook::Format::Quarto)
-        ) {
-            self.notice.set(Some(format!(
-                "{rel}: Sandhill Next opens notebooks, Quarto and R Markdown so far."
-            )));
+        // Pictures and PDFs open as previews.
+        if crate::media::is_media(&rel) {
+            self.open_media(rel, path);
             return;
         }
+        // Binary kinds without a preview (Office files among them) go to
+        // the default app, if Juanjose says so.
+        if notebook::is_binary(&rel) {
+            self.offer_external(path);
+            return;
+        }
+        let format = notebook::format_of(&rel);
+        let is_notebook = matches!(
+            format,
+            Some(notebook::Format::Ipynb | notebook::Format::Quarto)
+        );
         batch(|| {
             self.close_notebook();
             self.open_file.set(Some(rel.clone()));
         });
         let wb = self.clone();
+        let project = self.project_path();
         self.task(async move {
-            let text = daemon.call::<FileText>(Call::ReadDocument {
-                path: path.clone(),
-                max_bytes: None,
-            });
-            let outputs = daemon.call::<FileOutputs>(Call::FileOutputs { file: path.clone() });
-            let text = match text.await {
-                Ok(t) => Ok(t),
-                Err(_) if format == Some(notebook::Format::Ipynb) => {
-                    daemon
-                        .call::<FileText>(Call::ReadNotebook { path: path.clone() })
-                        .await
+            // Every other file reads as text: a notebook whole, any other
+            // file at most its first 5 MB, after its first bytes are looked
+            // at when its kind is unknown or shared with a binary one.
+            if !is_notebook {
+                let known = format.is_some();
+                if !known || notebook::shared_with_binary(&path) {
+                    match crate::documents::sniff(&daemon, &path, known).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            wb.close_notebook();
+                            wb.offer_external(path);
+                            return;
+                        }
+                        Err(err) => {
+                            wb.doc_error.set(Some(format!("{err:#}")));
+                            return;
+                        }
+                    }
                 }
-                Err(_) => {
-                    daemon
-                        .call::<FileText>(Call::ReadFile { path: path.clone() })
-                        .await
+            }
+            let outputs = is_notebook
+                .then(|| daemon.call::<FileOutputs>(Call::FileOutputs { file: path.clone() }));
+            let (text, truncated) = if is_notebook {
+                let text = match daemon
+                    .call::<FileText>(Call::ReadDocument {
+                        path: path.clone(),
+                        max_bytes: None,
+                    })
+                    .await
+                {
+                    Ok(t) => Ok(t),
+                    Err(_) if format == Some(notebook::Format::Ipynb) => {
+                        daemon
+                            .call::<FileText>(Call::ReadNotebook { path: path.clone() })
+                            .await
+                    }
+                    Err(_) => {
+                        daemon
+                            .call::<FileText>(Call::ReadFile { path: path.clone() })
+                            .await
+                    }
+                };
+                (text, false)
+            } else {
+                match crate::documents::read_text_preview(daemon.clone(), path.clone(), project)
+                    .await
+                {
+                    Ok((t, truncated)) => (Ok(t), truncated),
+                    Err(err) => (Err(err), false),
                 }
             };
             let mtime = text.as_ref().map(|t| t.mtime_ms).unwrap_or(0);
             let nb = text.and_then(|t| notebook::parse(&path, &t.text));
-            let nb = match nb {
+            let mut nb = match nb {
                 Ok(nb) => nb,
                 Err(err) => {
                     wb.doc_error.set(Some(format!("{err:#}")));
                     return;
                 }
             };
+            nb.truncated = truncated;
             if wb
                 .open_file
                 .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
@@ -569,7 +748,11 @@ impl Workbench {
             let ids: HashSet<String> = nb.cells.iter().map(|c| c.id.clone()).collect();
             wb.notebook.set(Some(nb.clone()));
             // Saved outputs: each cell's latest run.
-            if let Ok(saved) = outputs.await {
+            let saved = match outputs {
+                Some(outputs) => outputs.await.ok(),
+                None => None,
+            };
+            if let Some(saved) = saved {
                 // The kernel the notebook last ran in, if it still runs: it is
                 // the notebook's again, with its variables, as today's app
                 // adopts it (`show_saved_outputs`).

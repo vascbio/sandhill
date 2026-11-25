@@ -17,34 +17,66 @@ pub fn editor_pane(wb: &Workbench) -> View {
     let nb = wb.notebook;
     let err = wb.doc_error;
     let open = wb.open_file;
+    let media = wb.media;
     let l = wb.layout;
+    // What the pane shows: rebuilt only when another document opens.
+    #[derive(Clone, PartialEq)]
+    enum Shows {
+        Error(String),
+        Preview(String),
+        Cells(String),
+        Document(String),
+        Opening,
+        Nothing,
+    }
+    let shows = computed(move || {
+        if let Some(e) = err.get() {
+            return Shows::Error(e);
+        }
+        if let Some(m) = media.with(|m| m.as_ref().map(|m| m.rel.clone())) {
+            return Shows::Preview(m);
+        }
+        match nb.with(|n| n.as_ref().map(|n| (n.path.clone(), n.single_editor()))) {
+            Some((path, true)) => Shows::Document(path),
+            Some((path, false)) => Shows::Cells(path),
+            None if open.with(Option::is_some) => Shows::Opening,
+            None => Shows::Nothing,
+        }
+    });
+    // Notebooks' strip floats over their cells at 82%, as today's does;
+    // code editors and previews keep a stacked one (look.md).
+    let floating = computed(move || {
+        matches!(
+            shows.get(),
+            Shows::Cells(_) | Shows::Nothing | Shows::Opening
+        )
+    });
     view()
         .flex_1()
         .relative()
+        .child(action_bar(wb).z_index(1).bg(look::bar_bg(true)).style_when(
+            move || floating.get(),
+            |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
+        ))
         .child(
             view()
                 .flex_1()
+                .min_h(px(0.0))
                 .style_when(
                     move || l.collapsed(crate::layout::Panel::Editor),
                     |s| s.hidden(),
                 )
-                .child(dynamic(move || {
-                    // Rebuilt only when another notebook opens.
-                    let loaded = nb.with(|n| n.as_ref().map(|n| n.path.clone()));
-                    let opening = open.with(Option::is_some);
-                    match (loaded, err.get()) {
-                        (_, Some(e)) => {
-                            empty(&format!("The notebook could not be read: {e}"), p.err)
-                                .into_element()
-                        }
-                        (Some(_), None) => cell_list(&wb2).into_element(),
-                        (None, None) if opening => empty("Opening…", p.faint).into_element(),
-                        (None, None) => welcome_note(&wb3).into_element(),
+                .child(dynamic(move || match shows.get() {
+                    Shows::Error(e) => {
+                        empty(&format!("The file could not be read: {e}"), p.err).into_element()
                     }
+                    Shows::Preview(_) => crate::viewers::media_view(&wb2),
+                    Shows::Document(_) => crate::viewers::document_view(&wb2),
+                    Shows::Cells(_) => cell_list(&wb2).into_element(),
+                    Shows::Opening => empty("Opening…", p.faint).into_element(),
+                    Shows::Nothing => welcome_note(&wb3).into_element(),
                 })),
         )
-        // The strip floats over the cells at 82%, as today's does.
-        .child(look::floating(action_bar(wb), true))
 }
 
 fn empty(note: &str, color: AdaptiveColor) -> View {
@@ -77,13 +109,32 @@ fn welcome_note(wb: &Workbench) -> View {
         )
 }
 
-/// The editor strip's notebook action bar: Run All and the kernel.
+/// The editor strip: a preview's toolbar, a text document's actions, or
+/// a notebook's (Run All, the kernel, Save); then the pane's buttons.
 fn action_bar(wb: &Workbench) -> View {
     let p = palette();
     let nb = wb.notebook;
+    let media = wb.media;
     let session = wb.session;
     let kernels = wb.kernels;
-    let run_all = wb.clone();
+    let wb2 = wb.clone();
+    #[derive(Clone, Copy, PartialEq)]
+    enum Bar {
+        None,
+        Preview,
+        Document,
+        Notebook,
+    }
+    let bar = computed(move || {
+        if media.with(Option::is_some) {
+            return Bar::Preview;
+        }
+        match nb.with(|n| n.as_ref().map(|n| n.single_editor())) {
+            Some(true) => Bar::Document,
+            Some(false) => Bar::Notebook,
+            None => Bar::None,
+        }
+    });
     view()
         .flex_row()
         .items_center()
@@ -92,25 +143,46 @@ fn action_bar(wb: &Workbench) -> View {
         .gap(px(4.0))
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
-        .child(view().flex_1().flex_row().items_center().child(when(
-            move || nb.with(Option::is_some),
-            move || {
-                let run_all = run_all.clone();
-                view()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(bar_button("run", "Run All").on_press(move || {
-                        if let Some(nb) = run_all.notebook.get_untracked() {
-                            for c in nb.cells.iter().filter(|c| c.kind == CellKind::Code) {
-                                run_all.run_cell(c.id.clone());
-                            }
+        .child(
+            view()
+                .flex_1()
+                .flex_row()
+                .items_center()
+                .child(dynamic(move || {
+                    let wb = wb2.clone();
+                    match bar.get() {
+                        Bar::None => None,
+                        Bar::Preview => Some(crate::viewers::media_bar(&wb).into_element()),
+                        Bar::Document => Some(crate::viewers::document_bar(&wb).into_element()),
+                        Bar::Notebook => {
+                            let run_all = wb.clone();
+                            let save = wb.clone();
+                            Some(
+                                view()
+                                    .flex_1()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(bar_button("run", "Run All").on_press(move || {
+                                        if let Some(nb) = run_all.notebook.get_untracked() {
+                                            for c in
+                                                nb.cells.iter().filter(|c| c.kind == CellKind::Code)
+                                            {
+                                                run_all.run_cell(c.id.clone());
+                                            }
+                                        }
+                                    }))
+                                    .child(kernel_capsule(nb, session, kernels))
+                                    .child(view().flex_1())
+                                    .child(crate::viewers::save_button(wb.dirty, move || {
+                                        save.save()
+                                    }))
+                                    .into_element(),
+                            )
                         }
-                    }))
-                    .child(view().flex_1())
-                    .child(kernel_capsule(nb, session, kernels))
-            },
-        )))
+                    }
+                })),
+        )
         .child(crate::window::panel_buttons(
             wb,
             crate::layout::Panel::Editor,

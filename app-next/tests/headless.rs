@@ -91,6 +91,13 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         "---\ntitle: A Quarto report\n---\n\n# A Quarto report\n\nSome words.\n\n```{python}\nprint('quarto', 3 + 4)\n```\n\nSome closing words.\n",
     )
     .unwrap();
+    std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
+    std::fs::write(project.join("notes.md"), "# Notes\n\nSome *words*.\n").unwrap();
+    std::fs::write(
+        project.join("table.xlsx"),
+        b"PK\x03\x04 not really a workbook",
+    )
+    .unwrap();
     // A daemon of the test's own, in its own state folder.
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
@@ -242,6 +249,41 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     // The chunks kept their ids: later saves go on from the file as saved.
     assert!(!app.shows("Saved. The cells changed shape; reopen the file to edit further."));
     assert!(text.ends_with("Some closing words.\n"));
+
+    // Other kinds of file: a script in one editor, edited and saved;
+    // Markdown with its rendered view; a binary file offered to its
+    // default app (the question answered Cancel).
+    app.press("text:analysis.R").unwrap();
+    app.wait_for_within("id:document", long).unwrap();
+    app.type_text("id:document", "y <- 2\n").unwrap();
+    app.press("id:save").unwrap();
+    let script = project.join("analysis.R");
+    app.wait_until("the script saved", long, |_| {
+        std::fs::read_to_string(&script).is_ok_and(|t| t == "y <- 2\nx <- 1\n")
+    })
+    .unwrap();
+    app.press("text:notes.md").unwrap();
+    app.wait_for_within("id:markdown-view", long).unwrap();
+    app.press("id:markdown-view").unwrap();
+    app.wait_for_within("id:markdown-rendered", long).unwrap();
+    app.wait_for_within("text:Edit source", long).unwrap();
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    app.on_dialog(move |d| {
+        seen.lock()
+            .unwrap()
+            .push(d.title.clone().unwrap_or_default());
+        nsh_testing::DialogAnswer::Press("Cancel".into())
+    });
+    app.press("text:table.xlsx").unwrap();
+    app.wait_until("the default app question", long, |_| {
+        !asked.lock().unwrap().is_empty()
+    })
+    .unwrap();
+    assert_eq!(
+        asked.lock().unwrap()[0],
+        "Open “table.xlsx” with its default app?"
+    );
 
     // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
     // each brought back.
