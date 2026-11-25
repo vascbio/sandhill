@@ -1221,7 +1221,6 @@ fn composer_box(wb: &Workbench) -> View {
         .border_color(palette().ink(24.0))
         .focus_within(|s| s.border_color(palette().accent_a(0.6)))
         .rounded(px(look::RADIUS))
-        .bg(palette().chunk)
         .child(grip)
         .child(dynamic(move || {
             let refs = chips.draft().refs;
