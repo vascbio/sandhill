@@ -164,6 +164,12 @@ pub struct Workbench {
     pub host: String,
     pub bottom: crate::panes::bottom::Bottom,
     pub side: crate::panes::side::Side,
+    /// The Files pane's actions, the Viewer, Git and Packages
+    /// (`panes/files.rs`, `viewer.rs`, `git.rs`, `packages.rs`).
+    pub files: crate::panes::files::Files,
+    pub viewer: crate::panes::viewer::Viewer,
+    pub git: crate::panes::git::Git,
+    pub packages: crate::panes::packages::Packages,
     pub link: Signal<Link>,
     pub project: Signal<Option<ProjectInfo>>,
     pub kernels: Signal<Vec<KernelspecInfo>>,
@@ -256,6 +262,10 @@ impl Workbench {
             host,
             bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
             side: crate::panes::side::Side::default(),
+            files: crate::panes::files::Files::new(),
+            viewer: crate::panes::viewer::Viewer::new(),
+            git: crate::panes::git::Git::new(),
+            packages: crate::panes::packages::Packages::new(),
             link: signal(Link::Connecting),
             project: signal(None),
             kernels: signal(Vec::new()),

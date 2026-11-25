@@ -7,7 +7,11 @@
 //! (so the body starts `strip()` lower) is [`floats`].
 
 pub mod bottom;
+pub mod files;
+pub mod git;
+pub mod packages;
 pub mod side;
+pub mod viewer;
 
 use nsh_core::prelude::*;
 
@@ -49,7 +53,7 @@ pub fn top_body(wb: &Workbench, tab: TopTab) -> AnyElement {
         TopTab::Variables => side::variables::pane(&body).into_element(),
         TopTab::Kernels => empty_note("Kernels come in phase 3.", true),
         TopTab::Help => side::help::pane(&body).into_element(),
-        TopTab::Packages => empty_note("Packages come in phase 3.", true),
+        TopTab::Packages => packages::pane(&body),
     })
 }
 
@@ -57,11 +61,12 @@ pub fn top_body(wb: &Workbench, tab: TopTab) -> AnyElement {
 pub fn bottom_body(wb: &Workbench, tab: BottomTab) -> AnyElement {
     match tab {
         BottomTab::Files => crate::tree::files_pane(wb).into_element(),
-        BottomTab::Git => crate::window::restricted_or(wb, "use Git", true, || {
-            empty_note("Git comes in phase 3.", true)
-        }),
+        BottomTab::Git => {
+            let wb_in = wb.clone();
+            crate::window::restricted_or(wb, "use Git", true, move || git::pane(&wb_in))
+        }
         BottomTab::Plots => side::plots::pane(wb).into_element(),
-        BottomTab::Viewer => side::help::vignette_view(wb).into_element(),
+        BottomTab::Viewer => viewer::pane(wb),
     }
 }
 
@@ -91,6 +96,36 @@ pub fn console_body(wb: &Workbench, tab: ConsoleTab) -> AnyElement {
         )
         .into_element()
     })
+}
+
+/// The buttons a tab puts in its pane's strip, between its tabs and the
+/// pane buttons (a flexible space when it has none). A collapsed pane
+/// shows none.
+pub fn strip_tools(wb: &Workbench, tab: Tab) -> View {
+    match tab {
+        Tab::Console(ConsoleTab::Console) => bottom::console_tools(wb),
+        Tab::Bottom(BottomTab::Files) => files::tools(wb),
+        Tab::Bottom(BottomTab::Git) => git::tools(wb),
+        Tab::Bottom(BottomTab::Viewer) => viewer::tools(wb),
+        Tab::Bottom(BottomTab::Plots) => side::plots::tools(wb),
+        Tab::Top(TopTab::Packages) => packages::tools(wb),
+        _ => view().flex_1(),
+    }
+}
+
+/// The check aid's commands of the side panes (`src/checks.rs`): `None`
+/// when `command` is none of theirs.
+pub(crate) fn checks(
+    wb: &Workbench,
+    command: &str,
+    arg: &str,
+) -> Option<Result<Option<String>, String>> {
+    bottom::checks::run(wb, command, arg)
+        .or_else(|| side::checks::run(wb, command, arg))
+        .or_else(|| files::checks(wb, command, arg))
+        .or_else(|| viewer::checks(wb, command, arg))
+        .or_else(|| git::checks(wb, command, arg))
+        .or_else(|| packages::checks(wb, command, arg))
 }
 
 /// The AI pane.

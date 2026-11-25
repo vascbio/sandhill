@@ -356,9 +356,7 @@ async fn run(dir: &std::path::Path, line: &str) {
                 log(dir, &format!("{line}: there is no project window {n}"));
                 return;
             };
-            match crate::panes::bottom::checks::run(&wb, other, &arg)
-                .or_else(|| crate::panes::side::checks::run(&wb, other, &arg))
-            {
+            match crate::panes::checks(&wb, other, &arg) {
                 Some(Ok(Some(message))) => log(dir, &message),
                 Some(Ok(None)) => {}
                 Some(Err(err)) => log(dir, &format!("{other}: {err}")),

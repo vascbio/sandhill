@@ -695,18 +695,15 @@ fn side_frame(
             |s| s.absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)),
         )
         .child(track)
-        .child(if matches!(panel, Panel::Console | Panel::LeftBottom) {
+        .child({
             let wb = wb.clone();
-            dynamic(move || match picked.get() {
-                Tab::Console(ConsoleTab::Console) if !collapsed.get() => {
-                    panes::bottom::console_tools(&wb)
+            dynamic(move || {
+                if collapsed.get() {
+                    view().flex_1()
+                } else {
+                    panes::strip_tools(&wb, picked.get())
                 }
-                Tab::Bottom(BottomTab::Plots) if !collapsed.get() => panes::side::plots::tools(&wb),
-                _ => view().flex_1(),
             })
-            .into_element()
-        } else {
-            view().flex_1().into_element()
         })
         .child(panel_buttons(wb, panel));
     let mut body = view()
