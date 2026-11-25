@@ -3,6 +3,8 @@
 //! Packages…" writes what R or Python has into a file (renv.lock,
 //! requirements.txt...), and each package file found gets "Set Up This
 //! Project's Packages…", which shows what it will do, then runs as a job.
+//! The missing-packages bar offers the same setup for the document it is
+//! over, shown in the bar (`crate::missing_packages`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -42,6 +44,8 @@ enum Stage {
 struct Action {
     /// A late answer can't attach to a newer action.
     id: u64,
+    /// The document whose missing-packages bar asked for it, if one did.
+    document: Option<String>,
     stage: Stage,
 }
 
@@ -79,11 +83,12 @@ impl ProjectPackages {
         })
     }
 
-    /// The card closed: a review not yet run goes with it.
+    /// The card closed: a review it asked for, not yet run, goes with it.
     pub fn card_closed(&self) {
         if self.action.with_untracked(|a| {
-            a.as_ref()
-                .is_some_and(|a| matches!(a.stage, Stage::Save { .. } | Stage::Setup { .. }))
+            a.as_ref().is_some_and(|a| {
+                a.document.is_none() && matches!(a.stage, Stage::Save { .. } | Stage::Setup { .. })
+            })
         }) {
             self.action.set(None);
         }
@@ -97,15 +102,49 @@ impl ProjectPackages {
         });
     }
 
-    fn begin(&self, stage: Stage) -> Option<u64> {
+    fn begin(&self, stage: Stage, document: Option<String>) -> Option<u64> {
         if self.action.with_untracked(Option::is_some) {
             return None;
         }
         self.next.set(self.next.get() + 1);
         let id = self.next.get();
-        self.action.set(Some(Action { id, stage }));
+        self.action.set(Some(Action {
+            id,
+            document,
+            stage,
+        }));
         Some(id)
     }
+}
+
+/// Whether `path` is in the open project.
+fn carries_document(wb: &Workbench, path: &str) -> bool {
+    wb.project_path()
+        .is_some_and(|project| std::path::Path::new(path).starts_with(project))
+}
+
+/// Whether the project's package files are still being looked for, for a
+/// document in it (tracked).
+pub fn files_loading(wb: &Workbench, path: &str) -> bool {
+    let pp = &wb.packages.project;
+    carries_document(wb, path) && pp.files.with(Option::is_none) && pp.reading.get()
+}
+
+/// The package file for `language` the project carries and hasn't set up,
+/// for a document in it (tracked).
+pub fn file_for(wb: &Workbench, path: &str, language: &str) -> Option<String> {
+    if !carries_document(wb, path) {
+        return None;
+    }
+    wb.packages.project.files.with(|files| {
+        files
+            .as_ref()?
+            .as_ref()
+            .ok()?
+            .iter()
+            .find(|file| file.language == language && !file.set_up)
+            .map(|file| file.file.clone())
+    })
 }
 
 impl Default for ProjectPackages {
@@ -165,10 +204,13 @@ fn ask_save(wb: &Workbench, language: &'static str) {
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
-    let Some(id) = pp.begin(Stage::Save {
-        plan: Review::Planning,
-        expanded: false,
-    }) else {
+    let Some(id) = pp.begin(
+        Stage::Save {
+            plan: Review::Planning,
+            expanded: false,
+        },
+        None,
+    ) else {
         return;
     };
     let request = daemon.call::<ProjectFilePlan>(Call::PlanProjectFile {
@@ -185,15 +227,19 @@ fn ask_save(wb: &Workbench, language: &'static str) {
     });
 }
 
-/// Works out setting the project up from `file`, shown before it runs.
-pub fn ask_setup(wb: &Workbench, file: String) {
+/// Works out setting the project up from `file`, shown before it runs: in
+/// the settings card, or in `document`'s missing-packages bar.
+pub fn ask_setup(wb: &Workbench, file: String, document: Option<String>) {
     let pp = wb.packages.project.clone();
     let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
         return;
     };
-    let Some(id) = pp.begin(Stage::Setup {
-        plan: Review::Planning,
-    }) else {
+    let Some(id) = pp.begin(
+        Stage::Setup {
+            plan: Review::Planning,
+        },
+        document,
+    ) else {
         return;
     };
     let request = daemon.call::<ProjectSetupPlan>(Call::PlanProjectSetup { project, file });
@@ -313,6 +359,7 @@ fn run_setup(wb: &Workbench, id: u64) {
                     if worked {
                         refresh_context(&wb3, true);
                         wb3.read_folder(String::new());
+                        crate::missing_packages::installed(&wb3);
                     }
                     found
                 })
@@ -399,7 +446,7 @@ fn group(wb: &Workbench) -> View {
                         .child(widgets::enabled(
                             widgets::button(SET_UP_PACKAGES, None, Kind::Plain, Size::Card)
                                 .test_id(&format!("project-packages-setup-{}", file.file))
-                                .on_press(move || ask_setup(&w, name.clone())),
+                                .on_press(move || ask_setup(&w, name.clone(), None)),
                             !busy,
                         ))
                         .into_element(),
@@ -420,6 +467,27 @@ fn group(wb: &Workbench) -> View {
         rows.push(action_view(wb, &action).into_element());
     }
     widgets::settings_group("This project's packages", rows)
+}
+
+/// Whether `path`'s missing-packages bar shows a setup (tracked).
+pub fn document_shown(wb: &Workbench, path: &str) -> bool {
+    wb.packages.project.action.with(|action| {
+        action
+            .as_ref()
+            .is_some_and(|action| action.document.as_deref() == Some(path))
+    })
+}
+
+/// The setup `path`'s missing-packages bar asked for, while it shows or
+/// runs (tracked).
+pub fn document_view(wb: &Workbench, path: &str) -> Option<View> {
+    let action = wb
+        .packages
+        .project
+        .action
+        .get()
+        .filter(|action| action.document.as_deref() == Some(path))?;
+    Some(action_view(wb, &action))
 }
 
 fn action_view(wb: &Workbench, action: &Action) -> View {

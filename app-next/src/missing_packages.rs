@@ -1,0 +1,1052 @@
+//! Missing packages at the top of a document and under the run that needs
+//! them (`app/src/workbench/missing_packages.rs`). The bar over a notebook,
+//! Quarto file or script names the packages its code uses that aren't
+//! installed, and offers to install them, or the project's own setup when
+//! it carries a package file (renv.lock, environment.yml,
+//! requirements.txt). A finished run whose error says a package is missing
+//! gets Install under it. Either asks first: the review shows what, which
+//! tool, which folder and the command, then Cancel or the verb.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, FailureFix, InstallPrefs, MissingPackages, PackageAction, PackageChange, PackagePlan,
+    QuickInstalling,
+};
+use serde_json::Value;
+
+use crate::look::{self, palette};
+use crate::notebook::Format;
+use crate::panes::packages::project::{self, SET_UP_PACKAGES};
+use crate::welcome::install_confirm::{self as review, Actions, Review};
+use crate::welcome::install_job::{self, Job};
+use crate::welcome::widgets::{self, Kind, Size};
+use crate::workbench::{Link, Session, Workbench};
+
+/// The window's missing packages: the open document's bar, the installs
+/// asked for under errors, and whether Sandhill's own R and Python are
+/// chosen (for the lock's note, `crate::locked`).
+#[derive(Clone)]
+pub struct Missing {
+    bar: Signal<Bar>,
+    errors: Signal<HashMap<Place, Attempt>>,
+    pub own_mode: Signal<bool>,
+    next: Rc<Cell<u64>>,
+}
+
+impl Missing {
+    pub fn new() -> Self {
+        Self {
+            bar: signal(Bar::default()),
+            errors: signal(HashMap::new()),
+            own_mode: signal(false),
+            next: Rc::default(),
+        }
+    }
+
+    fn next_id(&self) -> u64 {
+        self.next.set(self.next.get() + 1);
+        self.next.get()
+    }
+}
+
+impl Default for Missing {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The open document's bar.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Bar {
+    /// The document it is for.
+    path: Option<String>,
+    dismissed: bool,
+    scan: u64,
+    kernel: Option<String>,
+    session: Option<String>,
+    found: Option<Offer>,
+    install: Option<Attempt>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Offer {
+    change: PackageChange,
+    prompt: String,
+}
+
+impl Offer {
+    fn new(found: MissingPackages, format: Format) -> Option<Self> {
+        if found.missing.is_empty() {
+            return None;
+        }
+        let mut change = change_for(found, String::new());
+        let kind = document_kind(format);
+        let names = review::names(&change.packages);
+        let (reason, question) = if change.packages.len() == 1 {
+            ("it", "isn't installed. Install it?")
+        } else {
+            ("them", "aren't installed. Install them?")
+        };
+        change.reason = format!("This {kind} uses {reason}");
+        Some(Self {
+            change,
+            prompt: format!("This {kind} uses {names}, which {question}"),
+        })
+    }
+}
+
+/// Where an install was asked for: the document's bar, a cell's error, or
+/// a Console run's error.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Place {
+    Document(String),
+    Cell(String),
+    Run(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Attempt {
+    id: u64,
+    stage: Stage,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Stage {
+    Checking,
+    Review(Review<PackagePlan>),
+    Starting,
+    /// The job, and what to say once it ends (Install Without Asking).
+    Job(Job, Option<String>),
+    Installed,
+    Message(&'static str),
+}
+
+/// A finished run's error that names a missing package: its name and the
+/// line that says so. Only error outputs qualify, and only from a run with
+/// a session; the daemon parses the name and checks whether it is actually
+/// missing before any plan is made.
+pub fn missing_error<'a>(
+    outputs: &'a [Value],
+    finished: bool,
+    session: &str,
+) -> Option<(&'a str, &'a str)> {
+    if !finished || session.is_empty() {
+        return None;
+    }
+    outputs.iter().rev().find_map(|out| {
+        if out["output_type"] != "error" {
+            return None;
+        }
+        let name = out["ename"].as_str().unwrap_or_default();
+        let value = out["evalue"].as_str().unwrap_or_default();
+        if (name == "ModuleNotFoundError" && !value.is_empty())
+            || missing_message(name)
+            || missing_message(value)
+        {
+            return Some((name, value));
+        }
+        out["traceback"]
+            .as_array()?
+            .iter()
+            .rev()
+            .filter_map(Value::as_str)
+            .find(|line| missing_message(line))
+            .map(|line| (name, line))
+    })
+}
+
+fn missing_message(text: &str) -> bool {
+    text.contains("there is no package called")
+        || text.contains("ModuleNotFoundError")
+        || text.contains("No module named")
+        || (text.contains("package ") && text.contains(" required by"))
+}
+
+fn document_kind(format: Format) -> &'static str {
+    match format {
+        Format::Script => "script",
+        Format::Quarto => "Quarto file",
+        _ => "notebook",
+    }
+}
+
+fn change_for(found: MissingPackages, reason: String) -> PackageChange {
+    let mut packages = Vec::new();
+    for item in found.missing {
+        if !packages.contains(&item.package) {
+            packages.push(item.package);
+        }
+    }
+    PackageChange {
+        action: PackageAction::Install,
+        target: found.target,
+        packages,
+        tool: None,
+        reason,
+    }
+}
+
+fn kernel_busy(error: &str) -> bool {
+    error.contains("the session is busy running code")
+}
+
+/// Whether the open project waits for trust.
+fn restricted(wb: &Workbench) -> bool {
+    wb.project
+        .with_untracked(|p| p.as_ref().is_some_and(|p| !p.trusted))
+}
+
+/// In Restricted Mode nothing installs: says so, and returns true.
+fn held_back(wb: &Workbench) -> bool {
+    if !restricted(wb) {
+        return false;
+    }
+    wb.notice
+        .set(Some(crate::window::restricted_text("install packages")));
+    true
+}
+
+// ---- Feeding the bar -------------------------------------------------------
+
+/// Follows the open document, its kernel and session, and trust: the bar
+/// looks again when one changes. Reads which R and Python are chosen once
+/// the daemon is reached and a project opens.
+pub fn watch(wb: &Workbench) {
+    let w = wb.clone();
+    let key = computed(move || {
+        let doc = w
+            .notebook
+            .with(|n| n.as_ref().map(|n| (n.path.clone(), n.format)));
+        let kernel = if doc.is_some() {
+            w.document_kernel()
+        } else {
+            None
+        };
+        let session = match w.session.get() {
+            Session::Ready(id) => Some(id),
+            _ => None,
+        };
+        let restricted = w.project.with(|p| p.as_ref().is_some_and(|p| !p.trusted));
+        let ready = w.link.with(|l| *l == Link::Ready);
+        (doc, kernel, session, restricted, ready)
+    });
+    let w = wb.clone();
+    effect(move || {
+        key.get();
+        untracked(|| refresh(&w, false));
+    });
+    let w = wb.clone();
+    let reached = computed(move || {
+        (
+            w.link.with(|l| *l == Link::Ready),
+            w.project.with(|p| p.as_ref().map(|p| p.path.clone())),
+        )
+    });
+    let w = wb.clone();
+    effect(move || {
+        if reached.get().0 {
+            untracked(|| crate::locked::read_env_mode(&w));
+        }
+    });
+}
+
+/// A session event: a run that finished may free a kernel that was busy
+/// when the bar looked.
+pub fn event(wb: &Workbench, event: &sandhill_proto::Event) {
+    if event.msg_type == sandhill_proto::EVENT_RUN_FINISHED
+        || event.msg_type == sandhill_proto::EVENT_SESSION_ENDED
+    {
+        refresh(wb, false);
+    }
+}
+
+/// A cell runs again: what was asked under its last error goes.
+pub fn cell_ran(wb: &Workbench, cell: &str) {
+    let place = Place::Cell(cell.to_string());
+    if wb.missing.errors.with_untracked(|e| e.contains_key(&place)) {
+        wb.missing.errors.update(|e| {
+            e.remove(&place);
+        });
+    }
+}
+
+/// Packages were installed (here, from the Packages pane or a project's
+/// setup): the package files, the lock and the bar are read again.
+pub fn installed(wb: &Workbench) {
+    crate::locked::read_env_mode(wb);
+    project::read_files(wb, true);
+    refresh(wb, true);
+}
+
+/// Asks the daemon which packages the open document uses that its kernel
+/// doesn't have, when the document, its kernel or session changed since
+/// the last look (or with `force`).
+pub fn refresh(wb: &Workbench, force: bool) {
+    let m = wb.missing.clone();
+    let Some((path, format)) = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().map(|n| (n.path.clone(), n.format)))
+    else {
+        return;
+    };
+    if m.bar.with_untracked(|b| b.path.as_deref() != Some(&path)) {
+        batch(|| {
+            m.bar.set(Bar {
+                path: Some(path.clone()),
+                ..Bar::default()
+            });
+            m.errors
+                .update(|e| e.retain(|place, _| matches!(place, Place::Run(_))));
+        });
+    }
+    if !matches!(format, Format::Ipynb | Format::Quarto | Format::Script) {
+        return;
+    }
+    project::read_files(wb, false);
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    let kernel = untracked(|| wb.document_kernel());
+    let session = match wb.session.get_untracked() {
+        Session::Ready(id) if !restricted(wb) => Some(id),
+        _ => None,
+    };
+    let needed = m.bar.with_untracked(|b| {
+        !b.dismissed && (force || b.scan == 0 || b.kernel != kernel || b.session != session)
+    });
+    if !needed {
+        return;
+    }
+    let id = m.next_id();
+    m.bar.update(|b| {
+        if b.kernel != kernel {
+            b.install = None;
+            b.found = None;
+        }
+        b.scan = id;
+        b.kernel.clone_from(&kernel);
+        b.session.clone_from(&session);
+    });
+    let check = daemon.call::<MissingPackages>(Call::MissingPackages {
+        path: path.clone(),
+        kernel,
+        session,
+        project: wb.project_path(),
+    });
+    wb.task(async move {
+        let found = check.await;
+        let current = m
+            .bar
+            .with_untracked(|b| b.path.as_deref() == Some(&path) && b.scan == id && !b.dismissed);
+        if !current {
+            return;
+        }
+        m.bar.update(|b| {
+            if found
+                .as_ref()
+                .is_err_and(|error| kernel_busy(&format!("{error:#}")))
+            {
+                // Wait for the run's finish event instead of losing a
+                // still-valid offer for this kernel.
+                b.scan = 0;
+                return;
+            }
+            b.found = found.ok().and_then(|found| Offer::new(found, format));
+            if matches!(b.install.as_ref().map(|a| &a.stage), Some(Stage::Installed)) {
+                b.install = None;
+            }
+        });
+    });
+}
+
+// ---- Asking and installing ---------------------------------------------
+
+/// Changes the attempt at `place` while it is still attempt `id`.
+fn with_attempt(wb: &Workbench, place: &Place, id: u64, f: impl FnOnce(&mut Attempt)) -> bool {
+    let m = &wb.missing;
+    let mut found = false;
+    match place {
+        Place::Document(path) => m.bar.update(|b| {
+            if b.path.as_deref() == Some(path)
+                && let Some(a) = b.install.as_mut().filter(|a| a.id == id)
+            {
+                f(a);
+                found = true;
+            }
+        }),
+        _ => m.errors.update(|e| {
+            if let Some(a) = e.get_mut(place).filter(|a| a.id == id) {
+                f(a);
+                found = true;
+            }
+        }),
+    }
+    found
+}
+
+fn attempt(wb: &Workbench, place: &Place, id: u64) -> Option<Attempt> {
+    let m = &wb.missing;
+    match place {
+        Place::Document(path) => m.bar.with_untracked(|b| {
+            b.install
+                .clone()
+                .filter(|a| a.id == id && b.path.as_deref() == Some(path))
+        }),
+        _ => m
+            .errors
+            .with_untracked(|e| e.get(place).filter(|a| a.id == id).cloned()),
+    }
+}
+
+/// Starts an attempt at `place`, unless one is there.
+fn start_attempt(wb: &Workbench, place: &Place) -> Option<u64> {
+    let m = wb.missing.clone();
+    let id = m.next_id();
+    let fresh = Attempt {
+        id,
+        stage: Stage::Checking,
+    };
+    let mut started = false;
+    match place {
+        Place::Document(path) => m.bar.update(|b| {
+            if b.path.as_deref() == Some(path) && b.install.is_none() {
+                b.install = Some(fresh);
+                started = true;
+            }
+        }),
+        _ => m.errors.update(|e| {
+            if !e.contains_key(place) {
+                e.insert(place.clone(), fresh);
+                started = true;
+            }
+        }),
+    }
+    started.then_some(id)
+}
+
+/// Cancel or Done: the attempt goes.
+fn drop_attempt(wb: &Workbench, place: &Place, id: u64) {
+    let m = &wb.missing;
+    match place {
+        Place::Document(_) => {
+            if m.bar
+                .with_untracked(|b| b.install.as_ref().is_some_and(|a| a.id == id))
+            {
+                m.bar.update(|b| b.install = None);
+            }
+        }
+        _ => {
+            if m.errors
+                .with_untracked(|e| e.get(place).is_some_and(|a| a.id == id))
+            {
+                m.errors.update(|e| {
+                    e.remove(place);
+                });
+            }
+        }
+    }
+}
+
+/// The bar's Install… (or the project's setup).
+fn ask_document_install(wb: &Workbench, path: String) {
+    let change = wb.missing.bar.with_untracked(|b| {
+        b.found
+            .as_ref()
+            .filter(|_| b.path.as_deref() == Some(&path) && !b.dismissed)
+            .map(|offer| offer.change.clone())
+    });
+    let Some(change) = change else {
+        return;
+    };
+    if untracked(|| project::files_loading(wb, &path)) {
+        return;
+    }
+    if let Some(file) = untracked(|| project::file_for(wb, &path, change.target.language())) {
+        project::ask_setup(wb, file, Some(path));
+        return;
+    }
+    if held_back(wb) {
+        return;
+    }
+    let place = Place::Document(path);
+    if let Some(id) = start_attempt(wb, &place) {
+        plan_install(wb, place, id, change, true);
+    }
+}
+
+/// Install under an error: the daemon finds the package the error names.
+fn ask_error_install(wb: &Workbench, place: Place, session: String, error: String) {
+    if held_back(wb) {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    let Some(id) = start_attempt(wb, &place) else {
+        return;
+    };
+    let check = daemon.call::<MissingPackages>(Call::MissingInError { session, error });
+    let w = wb.clone();
+    wb.task(async move {
+        let checked = check.await;
+        if attempt(&w, &place, id).is_none() {
+            return;
+        }
+        let message = match checked {
+            Ok(found) if !found.missing.is_empty() => {
+                plan_install(
+                    &w,
+                    place,
+                    id,
+                    change_for(found, "Needed to run this code".into()),
+                    true,
+                );
+                return;
+            }
+            Ok(_) => "Sandhill couldn't find a missing package in this error.",
+            Err(error) if kernel_busy(&format!("{error:#}")) => {
+                "Wait for the current run to finish, then try installing again."
+            }
+            Err(_) => "Sandhill couldn't check which package this run needs.",
+        };
+        with_attempt(&w, &place, id, |a| a.stage = Stage::Message(message));
+    });
+}
+
+/// Works out the install, shown before it runs; it runs at once when
+/// Install Without Asking applies (`with_saved_choice`).
+fn plan_install(
+    wb: &Workbench,
+    place: Place,
+    id: u64,
+    mut change: PackageChange,
+    with_saved_choice: bool,
+) {
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    if !with_attempt(wb, &place, id, |a| {
+        a.stage = Stage::Review(Review::Planning)
+    }) {
+        return;
+    }
+    let w = wb.clone();
+    wb.task(async move {
+        let automatic = if with_saved_choice {
+            let prefs = daemon
+                .call::<InstallPrefs>(Call::InstallPrefs)
+                .await
+                .unwrap_or_default();
+            review::automatic_tool(&change, &prefs)
+        } else {
+            None
+        };
+        if automatic.is_some() {
+            change.tool = automatic;
+        }
+        let target = automatic.map(|_| change.target.clone());
+        let planned = daemon
+            .call::<PackagePlan>(Call::PlanPackages { change })
+            .await;
+        if attempt(&w, &place, id).is_none() {
+            return;
+        }
+        if let (Some(tool), Ok(plan)) = (automatic, &planned)
+            && plan.change.tool == Some(tool)
+            && target.as_ref() == Some(&plan.change.target)
+            && review::runnable(plan)
+        {
+            run_install(&w, place, id, plan.clone(), true);
+            return;
+        }
+        with_attempt(&w, &place, id, |a| a.stage = Stage::Review(planned.into()));
+    });
+}
+
+/// Runs the reviewed install as a job, followed under the bar or error.
+fn run_install(wb: &Workbench, place: Place, id: u64, plan: PackagePlan, automatic: bool) {
+    if held_back(wb) {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    if !with_attempt(wb, &place, id, |a| a.stage = Stage::Starting) {
+        return;
+    }
+    let change = plan.change.clone();
+    let title = review::progress_title(&change);
+    let notice = automatic.then(|| review::auto_notice(&plan));
+    let started = daemon.call::<QuickInstalling>(Call::RunPackages {
+        change: change.clone(),
+    });
+    let w = wb.clone();
+    wb.task(async move {
+        let started = match started.await {
+            Ok(started) => started,
+            Err(_) => {
+                with_attempt(&w, &place, id, |a| {
+                    a.stage = Stage::Message("Couldn't start the install.")
+                });
+                return;
+            }
+        };
+        let mut job = Job::new(started.job, Some(started.log), title);
+        job.change = Some(change);
+        if !with_attempt(&w, &place, id, |a| {
+            a.stage = Stage::Job(job.clone(), notice)
+        }) {
+            return;
+        }
+        let (follow, job_id) = (w.clone(), job.id.clone());
+        install_job::watch(daemon, &job, move |status| {
+            let mut worked = None;
+            let found = with_attempt(&follow, &place, id, |a| {
+                let Stage::Job(job, notice) = &mut a.stage else {
+                    return;
+                };
+                if job.id != job_id {
+                    return;
+                }
+                job.update(status);
+                if job.finished == Some(true) {
+                    worked = Some(notice.take());
+                    a.stage = Stage::Installed;
+                }
+            });
+            if let Some(notice) = worked {
+                if let Some(notice) = notice {
+                    follow.notice.set(Some(notice));
+                }
+                crate::panes::packages::refresh(&follow);
+                installed(&follow);
+            }
+            found
+        })
+        .await;
+    });
+}
+
+/// The fix a failed job offers.
+fn job_fix(wb: &Workbench, place: Place, id: u64, fix: FailureFix) {
+    match fix {
+        FailureFix::InstallDeveloperTools => {
+            let Some(daemon) = wb.daemon() else {
+                return;
+            };
+            let w = wb.clone();
+            wb.task(install_job::request_developer_tools(daemon, move |state| {
+                with_attempt(&w, &place, id, |a| {
+                    if let Stage::Job(job, _) = &mut a.stage {
+                        job.developer_tools = Some(state);
+                    }
+                });
+            }));
+        }
+        FailureFix::OtherTool { tool, change } => {
+            let alternative = attempt(wb, &place, id).and_then(|a| match a.stage {
+                Stage::Job(job, _) => job.alternative(tool, change),
+                _ => None,
+            });
+            if let Some(change) = alternative {
+                plan_install(wb, place, id, change, false);
+            }
+        }
+        FailureFix::FreeUpSpace => crate::welcome::show_device_resources(&wb.host),
+    }
+}
+
+// ---- Drawing ---------------------------------------------------------------
+
+fn inline_line(s: &str, color: AdaptiveColor) -> View {
+    view()
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .min_w(px(0.0))
+        .child(
+            text(s.to_string())
+                .text_size(px(look::small()))
+                .text_color(color),
+        )
+}
+
+fn done_button(wb: &Workbench, place: &Place, id: u64) -> View {
+    let (w, place) = (wb.clone(), place.clone());
+    widgets::button("Done", None, Kind::Plain, Size::Row)
+        .test_id("missing-done")
+        .on_press(move || drop_attempt(&w, &place, id))
+}
+
+/// An attempt as it goes: checking, the review, the job, and its end.
+fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
+    let p = palette();
+    let id = a.id;
+    match &a.stage {
+        Stage::Checking => inline_line("Checking which package is missing…", p.muted),
+        Stage::Starting => inline_line("Starting the install…", p.muted),
+        Stage::Message(message) => view().child(inline_line(message, p.err)).child(
+            view()
+                .flex_row()
+                .px(px(look::PANE_PAD_X))
+                .pb(px(look::PANE_PAD_Y))
+                .child(done_button(wb, place, id)),
+        ),
+        Stage::Review(planned) => {
+            let (cancel, run, pick) = (
+                (wb.clone(), place.clone()),
+                (wb.clone(), place.clone()),
+                (wb.clone(), place.clone()),
+            );
+            let space = wb.host.clone();
+            let actions = Actions {
+                cancel: Rc::new(move || drop_attempt(&cancel.0, &cancel.1, id)),
+                run: Rc::new(move || {
+                    if let Some(Attempt {
+                        stage: Stage::Review(Review::Ready(plan)),
+                        ..
+                    }) = attempt(&run.0, &run.1, id)
+                        && review::runnable(&plan)
+                    {
+                        run_install(&run.0, run.1.clone(), id, plan, false);
+                    }
+                }),
+                space: Rc::new(move || crate::welcome::show_device_resources(&space)),
+                pick: Rc::new(move |_, choice| {
+                    if let Some(Attempt {
+                        stage: Stage::Review(Review::Ready(plan)),
+                        ..
+                    }) = attempt(&pick.0, &pick.1, id)
+                    {
+                        let mut change = plan.change.clone();
+                        choice.apply(&mut change);
+                        if change != plan.change {
+                            plan_install(&pick.0, pick.1.clone(), id, change, false);
+                        }
+                    }
+                }),
+            };
+            review::packages(std::slice::from_ref(planned), &[], &[], &actions)
+                .test_id("missing-review")
+        }
+        Stage::Installed => inline_line(
+            match place {
+                Place::Document(_) => "Installed.",
+                Place::Cell(_) => "Installed. Run the cell again.",
+                Place::Run(_) => "Installed. Run it again.",
+            },
+            p.text,
+        ),
+        Stage::Job(job, _) => {
+            let toggle_at = (wb.clone(), place.clone());
+            let toggle: Rc<dyn Fn()> = Rc::new(move || {
+                with_attempt(&toggle_at.0, &toggle_at.1, id, |a| {
+                    if let Stage::Job(job, _) = &mut a.stage {
+                        job.details = !job.details;
+                    }
+                });
+            });
+            let fix_at = (wb.clone(), place.clone());
+            let fix = install_job::fix_button(
+                job,
+                job.fix(),
+                Rc::new(move |fix| job_fix(&fix_at.0, fix_at.1.clone(), id, fix)),
+            );
+            let mut v = install_job::job_view(job, toggle, fix);
+            if job.finished == Some(false) {
+                v = v.child(
+                    view()
+                        .flex_row()
+                        .justify_end()
+                        .child(done_button(wb, place, id)),
+                );
+            }
+            v
+        }
+    }
+}
+
+/// The bar at the top of the open document: what its code uses that isn't
+/// installed, with Not Now and Install… (or the project's setup).
+pub fn bar(wb: &Workbench) -> AnyElement {
+    let w = wb.clone();
+    dynamic(move || bar_view(&w)).into_element()
+}
+
+/// Whether the bar shows over the open document (tracked).
+pub fn bar_shown(wb: &Workbench) -> bool {
+    let Some(path) = wb.notebook.with(|n| n.as_ref().map(|n| n.path.clone())) else {
+        return false;
+    };
+    project::document_shown(wb, &path)
+        || wb.missing.bar.with(|b| {
+            b.path.as_deref() == Some(&path)
+                && !b.dismissed
+                && (b.found.is_some() || b.install.is_some())
+        })
+}
+
+fn bar_view(wb: &Workbench) -> Option<View> {
+    let p = palette();
+    let path = wb.notebook.with(|n| n.as_ref().map(|n| n.path.clone()))?;
+    let setup = project::document_view(wb, &path);
+    let bar = wb.missing.bar.get();
+    let visible = bar.path.as_deref() == Some(&path)
+        && !bar.dismissed
+        && (bar.found.is_some() || bar.install.is_some());
+    if setup.is_none() && !visible {
+        return None;
+    }
+    let content = if let Some(setup) = setup {
+        setup
+    } else if let Some(a) = &bar.install {
+        inline_install(wb, &Place::Document(path.clone()), a)
+    } else {
+        let offer = bar.found.as_ref()?;
+        offer_row(wb, &path, offer)
+    };
+    Some(
+        view().child(
+            scroll()
+                .max_h(relative(0.6))
+                .test_id("document-missing-packages")
+                .child(content),
+        ),
+    )
+    .map(|v| v.border_b(px(0.5)).border_b_color(p.glass_edge))
+}
+
+fn offer_row(wb: &Workbench, path: &str, offer: &Offer) -> View {
+    let p = palette();
+    let file = project::file_for(wb, path, offer.change.target.language());
+    let checking = project::files_loading(wb, path);
+    let busy = wb.packages.project.active();
+    let prompt = match &file {
+        Some(file) => format!(
+            "Some packages this document needs are missing. Set up the versions saved in {file}?"
+        ),
+        None if checking => "Checking whether this project carries a package file…".into(),
+        None => offer.prompt.clone(),
+    };
+    let (dismiss, install) = (
+        (wb.clone(), path.to_string()),
+        (wb.clone(), path.to_string()),
+    );
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .child(
+            text(prompt)
+                .min_w(px(0.0))
+                .text_size(px(look::small()))
+                .text_color(p.text),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_shrink_0()
+                .gap(px(look::GAP_6))
+                .child(
+                    widgets::button("Not Now", None, Kind::Plain, Size::Row)
+                        .test_id("missing-not-now")
+                        .on_press(move || {
+                            let (w, path) = &dismiss;
+                            w.missing.bar.update(|b| {
+                                if b.path.as_deref() == Some(path.as_str()) {
+                                    b.dismissed = true;
+                                    b.found = None;
+                                }
+                            });
+                        }),
+                )
+                .child(widgets::enabled(
+                    widgets::button(
+                        if file.is_some() {
+                            SET_UP_PACKAGES
+                        } else {
+                            "Install…"
+                        },
+                        None,
+                        Kind::Primary,
+                        Size::Row,
+                    )
+                    .test_id("missing-install")
+                    .on_press(move || ask_document_install(&install.0, install.1.clone())),
+                    !(checking || (file.is_some() && busy)),
+                )),
+        )
+}
+
+/// Under a finished run's error: the install asked for, the lock's note, or
+/// Install when the error names a missing package (tracked). `place` is
+/// the cell or the Console run.
+fn error_actions(wb: &Workbench, place: &Place, state: &ErrorState) -> Option<View> {
+    let attempt = wb.missing.errors.with(|e| e.get(place).cloned());
+    if let Some(a) = attempt {
+        return Some(inline_install(wb, place, &a));
+    }
+    if state.locked && wb.missing.own_mode.get() {
+        return Some(crate::locked::note(wb));
+    }
+    let (session, error) = state.missing.clone()?;
+    if wb.project.with(|p| p.as_ref().is_some_and(|p| !p.trusted)) {
+        return None;
+    }
+    let (w, place) = (wb.clone(), place.clone());
+    let cell = matches!(place, Place::Cell(_));
+    let mut row = view().flex_row().gap(px(look::GAP_6));
+    if cell {
+        row = row.px(px(look::PANE_PAD_X)).pb(px(look::PANE_PAD_Y));
+    }
+    Some(
+        row.child(
+            widgets::button("Install", None, Kind::Plain, Size::Row)
+                .test_id("install-error-package")
+                .on_press(move || {
+                    ask_error_install(&w, place.clone(), session.clone(), error.clone())
+                }),
+        ),
+    )
+}
+
+/// What a run's outputs say, worked out once per change.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct ErrorState {
+    /// The session and "name: message" of a missing package's error.
+    missing: Option<(String, String)>,
+    locked: bool,
+}
+
+fn error_state(outputs: &[Value], finished: bool, session: &str) -> ErrorState {
+    ErrorState {
+        missing: missing_error(outputs, finished, session)
+            .map(|(name, value)| (session.to_string(), format!("{name}: {value}"))),
+        locked: crate::locked::locked_error(outputs, finished),
+    }
+}
+
+/// Under a notebook cell's outputs.
+pub fn cell_error(wb: &Workbench, cell: &str) -> AnyElement {
+    let runs = wb.cell_runs;
+    let id = cell.to_string();
+    let state = computed(move || {
+        runs.with(|r| {
+            r.get(&id)
+                .map(|run| error_state(&run.outputs, run.finished, &run.session))
+                .unwrap_or_default()
+        })
+    });
+    let (w, place) = (wb.clone(), Place::Cell(cell.to_string()));
+    dynamic(move || error_actions(&w, &place, &state.get())).into_element()
+}
+
+/// Under a Console run's outputs: `run` reads whether it finished and its
+/// outputs (tracked); `session` is the Console's.
+pub fn console_error(
+    wb: &Workbench,
+    run_id: &str,
+    session: Option<String>,
+    run: impl Fn() -> (bool, Vec<Value>) + 'static,
+) -> AnyElement {
+    let session = session.unwrap_or_default();
+    let state = computed(move || {
+        let (finished, outputs) = run();
+        error_state(&outputs, finished, &session)
+    });
+    let (w, place) = (wb.clone(), Place::Run(run_id.to_string()));
+    dynamic(move || error_actions(&w, &place, &state.get())).into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Format, Offer, missing_error};
+    use sandhill_proto::{InstallTarget, MissingPackage, MissingPackages};
+    use serde_json::json;
+
+    #[test]
+    fn document_prompt_names_installable_packages_in_order() {
+        let offer = |names: &[(&str, &str)], format| {
+            Offer::new(
+                MissingPackages {
+                    language: "python".into(),
+                    target: InstallTarget::Python {
+                        prefix: "/example".into(),
+                        python: "/example/bin/python".into(),
+                    },
+                    kernel: "python".into(),
+                    missing: names
+                        .iter()
+                        .map(|(import, package)| MissingPackage {
+                            import: (*import).into(),
+                            package: (*package).into(),
+                        })
+                        .collect(),
+                },
+                format,
+            )
+        };
+        let one = offer(&[("sklearn", "scikit-learn")], Format::Script).unwrap();
+        assert_eq!(
+            one.prompt,
+            "This script uses scikit-learn, which isn't installed. Install it?"
+        );
+        assert_eq!(one.change.reason, "This script uses it");
+
+        let many = offer(
+            &[
+                ("sklearn", "scikit-learn"),
+                ("other", "scikit-learn"),
+                ("PIL", "pillow"),
+            ],
+            Format::Quarto,
+        )
+        .unwrap();
+        assert_eq!(many.change.packages, ["scikit-learn", "pillow"]);
+        assert_eq!(
+            many.prompt,
+            "This Quarto file uses scikit-learn and pillow, which aren't installed. Install them?"
+        );
+        assert!(offer(&[], Format::Ipynb).is_none());
+    }
+
+    #[test]
+    fn only_finished_errors_with_a_session_offer_install() {
+        let python = json!({
+            "output_type": "error", "ename": "ModuleNotFoundError",
+            "evalue": "No module named 'sklearn.metrics'",
+        });
+        let r = json!({
+            "output_type": "error", "ename": "Error", "evalue": "",
+            "traceback": ["Error in library(Seurat): there is no package called ‘Seurat’"],
+        });
+        let mut outputs = vec![python];
+        assert_eq!(
+            missing_error(&outputs, true, "kernel"),
+            Some(("ModuleNotFoundError", "No module named 'sklearn.metrics'"))
+        );
+        outputs = vec![r];
+        assert!(
+            missing_error(&outputs, true, "kernel")
+                .unwrap()
+                .1
+                .contains("Seurat")
+        );
+        outputs = vec![json!({
+            "output_type": "stream", "name": "stderr",
+            "text": "ModuleNotFoundError: No module named 'sklearn'",
+        })];
+        assert!(missing_error(&outputs, true, "kernel").is_none());
+        outputs = vec![json!({"output_type": "error", "ename": "KeyError", "evalue": "x"})];
+        assert!(missing_error(&outputs, true, "kernel").is_none());
+        outputs[0]["ename"] = json!("ModuleNotFoundError");
+        assert!(missing_error(&outputs, false, "kernel").is_none());
+        assert!(missing_error(&outputs, true, "").is_none());
+    }
+}

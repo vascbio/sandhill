@@ -113,6 +113,8 @@ pub struct RunView {
     pub finished_ms: Option<i64>,
     /// The code that made these outputs, when known ("edited since run").
     pub code: Option<String>,
+    /// The session it ran in (the missing-packages check asks it).
+    pub session: String,
 }
 
 /// An image fetched for the screen: a `data:` URL, or why it failed.
@@ -171,6 +173,9 @@ pub struct Workbench {
     pub viewer: crate::panes::viewer::Viewer,
     pub git: crate::panes::git::Git,
     pub packages: crate::panes::packages::Packages,
+    /// The missing-packages bar, installs under errors and the lock's note
+    /// (`missing_packages.rs`, `locked.rs`).
+    pub missing: crate::missing_packages::Missing,
     /// The CSV question and the import card (`panes/import`).
     pub imports: crate::panes::import::Imports,
     /// The project's running kernels (the Kernels tab) and the document's
@@ -300,6 +305,7 @@ impl Workbench {
             viewer: crate::panes::viewer::Viewer::new(),
             git: crate::panes::git::Git::new(),
             packages: crate::panes::packages::Packages::new(),
+            missing: crate::missing_packages::Missing::new(),
             imports: crate::panes::import::Imports::new(),
             kernels_pane: crate::panes::kernels::Kernels::new(),
             setup: signal(None),
@@ -391,6 +397,7 @@ impl Workbench {
     pub fn connect(&self, folder: Option<String>) {
         crate::agents::watch_focus(self);
         self.watch_guide();
+        crate::missing_packages::watch(self);
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
         let wb = self.clone();
@@ -977,6 +984,7 @@ impl Workbench {
                             code: c.code,
                             started_ms: Some(c.started_ms),
                             finished_ms: c.finished_ms,
+                            session: c.session,
                         },
                     );
                 }
@@ -1445,16 +1453,19 @@ impl Workbench {
             .get(&cell)
             .cloned()
             .unwrap_or_default();
+        crate::missing_packages::cell_ran(self, &cell);
         self.cell_runs.update(|r| {
             r.insert(
                 cell.clone(),
                 RunView {
                     code: Some(code.clone()),
+                    session: session.clone(),
                     ..RunView::default()
                 },
             );
         });
         let ran = code.clone();
+        let ran_in = session.clone();
         let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
             session,
             code,
@@ -1473,6 +1484,7 @@ impl Workbench {
                     let run = runs.entry(started.run).or_default();
                     run.cell = Some(cell.clone());
                     run.view.code = Some(ran);
+                    run.view.session = ran_in;
                     let view = run.view.clone();
                     drop(runs);
                     wb.cell_runs.update(|r| {
@@ -1501,6 +1513,7 @@ impl Workbench {
     fn on_event(&self, event: sandhill_proto::Event) {
         self.bottom.session_event(self, &event);
         self.side.event(self, &event);
+        crate::missing_packages::event(self, &event);
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {
@@ -1528,6 +1541,7 @@ impl Workbench {
         match event.msg_type.as_str() {
             sandhill_proto::EVENT_RUN_STARTED => {
                 run.view.started_ms = Some(event.ts_ms);
+                run.view.session.clone_from(&event.session);
                 if run.cell.is_none() {
                     run.cell = event.content["cell"]["cell_id"]
                         .as_str()

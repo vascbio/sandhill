@@ -849,6 +849,8 @@ fn job_status(wb: &Workbench, pk: &Packages, id: &str, status: install_job::JobS
         }
         Some(true) => {
             pk.stale.set(true);
+            // The missing-packages bar and errors look again.
+            crate::missing_packages::installed(wb);
             let next = {
                 let mut queue = pk.queue.borrow_mut();
                 (!queue.is_empty()).then(|| queue.remove(0))

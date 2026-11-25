@@ -15,6 +15,7 @@ pub mod guide;
 pub mod h5ad;
 pub mod icons;
 pub mod layout;
+pub mod locked;
 #[allow(
     dead_code,
     reason = "the named values of app/src/look.rs, used as screens are ported"
@@ -23,6 +24,7 @@ pub mod look;
 pub mod md_images;
 pub mod media;
 pub mod menus;
+pub mod missing_packages;
 #[allow(
     dead_code,
     reason = "today's notebook model, carried over whole and used as screens are ported"
