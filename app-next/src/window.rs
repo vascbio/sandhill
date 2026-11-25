@@ -183,10 +183,7 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
-/// A project capsule's documents, after a divider: for the project in
-/// front, the open document's tab, led by its icon, its close button after
-/// the label (unsaved, a dot that turns into the cross under the pointer);
-/// for the others, the document's icon alone.
+/// A project capsule's documents, after a divider (`document_tab`).
 pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
     view()
         .flex_row()
@@ -199,49 +196,123 @@ pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
         .into_element()
 }
 
+/// The project's open documents (today's `top_bar.rs`). In the project in
+/// front, one tab each: its icon and name; the shown one, or one with
+/// unsaved changes, has its close button after the name (a dot that turns
+/// into the cross under the pointer when unsaved), the others show it
+/// over their icon under the pointer. In the other projects, one icon per
+/// kind of file, with how many when several and a dot when unsaved.
 fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
     let wb = wb.clone();
-    let open = wb.open_file;
+    let (tabs, open, parked_dirty, dirty) = (wb.tabs, wb.open_file, wb.parked_dirty, wb.dirty);
     let diff_shown = wb.git.diff_shown;
     let guide = wb.guide;
+    let p = palette();
     dynamic(move || {
-        let close_wb = wb.clone();
-        let dirty = wb.dirty;
-        open.get().map(|file| {
-            let label = file.rsplit('/').next().unwrap_or(&file).to_string();
-            let lead = picture(&crate::icons::file_icon(&file), look::ICON_LARGE);
-            let tab = if picked {
-                look::tab_with_icon(
-                    &label,
-                    !diff_shown.get() && !guide.selected.get(),
-                    Some(lead.into_element()),
-                )
-                .on_press(move || {
-                    diff_shown.set(false);
-                    guide.selected.set(false);
-                })
-                .pr(px(3.0))
-                .child(tab_close(dirty).on_press(move || close_wb.close_file()))
+        let list = tabs.get();
+        if list.is_empty() {
+            return None;
+        }
+        let shown = open.get();
+        let is_dirty = move |rel: &str| {
+            if shown_is(open, rel) {
+                dirty.get()
             } else {
-                view()
-                    .flex_row()
-                    .items_center()
-                    .px(px(5.0))
-                    .gap(px(3.0))
-                    .child(lead)
-                    .child(
-                        dirty
-                            .get()
-                            .then(|| look::dot(palette().muted).size(px(4.0))),
-                    )
-            };
-            view()
-                .flex_row()
-                .items_center()
-                .child(look::capsule_divider())
-                .child(tab)
-        })
+                parked_dirty.with(|d| d.contains(rel))
+            }
+        };
+        let mut row = view()
+            .flex_row()
+            .items_center()
+            .child(look::capsule_divider());
+        if picked {
+            for rel in list {
+                let label = rel.rsplit('/').next().unwrap_or(&rel).to_string();
+                let front = shown.as_deref() == Some(rel.as_str())
+                    && !diff_shown.get()
+                    && !guide.selected.get();
+                let unsaved = is_dirty(&rel);
+                let (show, close) = (wb.clone(), wb.clone());
+                let (show_rel, close_rel) = (rel.clone(), rel.clone());
+                let unsaved_signal = signal(unsaved);
+                let close_button = tab_close(unsaved_signal)
+                    .test_id(&format!("close-{rel}"))
+                    .on_press(move || {
+                        close.close_tab(close_rel.clone());
+                    });
+                let icon_pic = picture(&crate::icons::file_icon(&rel), look::ICON_LARGE);
+                let trailing = front || unsaved;
+                let lead = if trailing {
+                    icon_pic.into_element()
+                } else {
+                    // The close button over the icon, under the pointer.
+                    view()
+                        .relative()
+                        .size(px(16.0))
+                        .items_center()
+                        .justify_center()
+                        .child(view().group_hover(|s| s.opacity(0.0)).child(icon_pic))
+                        .child(
+                            close_button
+                                .clone()
+                                .absolute()
+                                .top(px(0.0))
+                                .left(px(0.0))
+                                .opacity(0.0)
+                                .group_hover(|s| s.opacity(1.0)),
+                        )
+                        .into_element()
+                };
+                let mut tab = look::tab_with_icon(&label, front, Some(lead))
+                    .group()
+                    .test_id(&format!("file-tab-{rel}"))
+                    .tooltip(look::tip(&rel))
+                    .on_press(move || {
+                        diff_shown.set(false);
+                        guide.selected.set(false);
+                        show.open_file(show_rel.clone());
+                    });
+                if trailing {
+                    tab = tab.pr(px(3.0)).child(close_button);
+                }
+                row = row.child(tab);
+            }
+        } else {
+            // One icon per kind, as today's `collapsed_file_groups`.
+            let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+            for rel in list {
+                let key = crate::icons::file_icon(&rel);
+                match groups.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, files)) => files.push(rel),
+                    None => groups.push((key, vec![rel])),
+                }
+            }
+            for (key, files) in groups {
+                let unsaved = files.iter().any(|f| is_dirty(f));
+                let count = (files.len() > 1).then(|| files.len().to_string());
+                row =
+                    row.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .px(px(5.0))
+                            .gap(px(3.0))
+                            .tooltip(look::tip(&files.join("\n")))
+                            .child(picture(&key, look::ICON_LARGE))
+                            .child(count.map(|c| {
+                                text(c).text_size(px(look::tab_text())).text_color(p.muted)
+                            }))
+                            .child(unsaved.then(|| look::dot(p.muted).size(px(4.0)))),
+                    );
+            }
+        }
+        Some(row)
     })
+    .into_element()
+}
+
+fn shown_is(open: Signal<Option<String>>, rel: &str) -> bool {
+    open.with(|o| o.as_deref() == Some(rel))
 }
 
 /// A tab's close button (`app/src/look.rs` `close_circle`): a 16 px
@@ -276,9 +347,74 @@ fn tab_close(dirty: Signal<bool>) -> View {
         )
 }
 
-/// "Save changes to x?" before a document with unsaved changes closes, in
-/// the style of today's close card: Cancel first, then Don't Save and the
-/// primary Save. Escape cancels.
+/// The shown document's kernel, when it runs: its id, its name, whether
+/// it is running code, and what else uses it (the Console).
+fn shown_kernel(wb: &Workbench) -> Option<(String, String, bool, Vec<String>)> {
+    let crate::workbench::Session::Ready(id) = wb.session.get_untracked() else {
+        return None;
+    };
+    let info = wb.kernels_pane.sessions.with_untracked(|all| {
+        all.iter()
+            .find(|s| s.id == id && s.status != sandhill_proto::SessionStatus::Ended)
+            .cloned()
+    });
+    let busy = info.as_ref().is_some_and(|s| s.pending_runs > 0);
+    let name = wb.document_kernel().unwrap_or_default();
+    let label = wb
+        .kernels
+        .with_untracked(|k| {
+            k.iter()
+                .find(|k| k.name == name)
+                .map(|k| k.display_name.clone())
+        })
+        .or_else(|| info.map(|s| s.kernel))
+        .unwrap_or_else(|| "its kernel".into());
+    let mut others = Vec::new();
+    if wb
+        .bottom
+        .console
+        .kernel()
+        .is_some_and(|(console, _)| console == id)
+    {
+        others.push("Console".to_string());
+    }
+    Some((id, label, busy, others))
+}
+
+/// The open file's names an AI conversation may use: relative to the
+/// project, and in full.
+fn file_names(wb: &Workbench, rel: &str) -> Vec<String> {
+    let mut names = vec![rel.to_string()];
+    if let Some(full) = wb.join(rel) {
+        names.push(full);
+    }
+    names
+}
+
+/// Whether running AI conversations are about open file `rel`.
+pub fn conversations_about(wb: &Workbench, rel: &str) -> bool {
+    let names = file_names(wb, rel);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    !wb.agents.running_about(&names).is_empty()
+}
+
+/// Whether closing the shown file asks: its kernel runs, or AI
+/// conversations about it do (Juanjose, 2026-11-15).
+pub fn close_asks(wb: &Workbench) -> bool {
+    shown_kernel(wb).is_some()
+        || wb
+            .open_file
+            .get_untracked()
+            .is_some_and(|rel| conversations_about(wb, &rel))
+}
+
+/// The card shown before the shown document closes (today's close card,
+/// Juanjose 2026-11-15, `docs/design/done/close-file-plan.md`): "Close x?",
+/// what still runs, a tick to shut its kernel down and one per AI
+/// conversation about it to stop (none ticked, so closing keeps
+/// background work), then Cancel, Don't Save (with unsaved changes) and
+/// Save and Close (or Close). Opening another file while one has unsaved
+/// changes asks "Save changes to x?" the same way. Escape cancels.
 fn save_card(wb: &Workbench) -> AnyElement {
     let p = palette();
     let asking = wb.asking_save;
@@ -291,12 +427,124 @@ fn save_card(wb: &Workbench) -> AnyElement {
             let cancel_button = wb.clone();
             let saving = wb.saving;
             on_key("escape", move |_| esc.answer_save(SaveAnswer::Cancel));
+            let closing = asking.with_untracked(|a| a.as_deref() == Some(""));
+            let dirty = wb.dirty.get_untracked();
             let name = wb
                 .open_file
                 .get_untracked()
                 .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
                 .unwrap_or_default();
             let file = wb.open_file.get_untracked().unwrap_or_default();
+            let kernel = closing.then(|| shown_kernel(&wb)).flatten();
+            let conversations = if closing {
+                let names = file_names(&wb, &file);
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                wb.agents.running_about(&names)
+            } else {
+                Vec::new()
+            };
+            let kernel_ticked = signal(false);
+            let stop_ticked = signal(std::collections::HashSet::<String>::new());
+            // What was ticked stops as the file closes.
+            let stop = {
+                let wb = wb.clone();
+                let kernel = kernel.as_ref().map(|k| k.0.clone());
+                move || {
+                    let Some(daemon) = wb.daemon() else {
+                        return;
+                    };
+                    if kernel_ticked.get_untracked()
+                        && let Some(session) = kernel.clone()
+                    {
+                        daemon.fire(sandhill_proto::Call::Shutdown { session });
+                    }
+                    for terminal in stop_ticked.get_untracked() {
+                        // Stopped, not forgotten: it stays in the AI pane.
+                        daemon.fire(sandhill_proto::Call::StopTerminal { terminal });
+                    }
+                }
+            };
+            let (stop_save, stop_discard) = (stop.clone(), stop);
+            let title = if closing {
+                format!("Close {name}?")
+            } else {
+                format!("Save changes to {name}?")
+            };
+            let reason = match (kernel.is_some(), conversations.len()) {
+                (false, 0) => "Your changes are lost if you don't save them.".to_string(),
+                (true, 0) => "Its kernel is still running.".to_string(),
+                (false, 1) => "An AI conversation about it is still running.".to_string(),
+                (false, n) => format!("{n} AI conversations about it are still running."),
+                (true, 1) => {
+                    "Its kernel and an AI conversation about it are still running.".to_string()
+                }
+                (true, n) => {
+                    format!("Its kernel and {n} AI conversations about it are still running.")
+                }
+            };
+            let mut ticks = view().gap(px(look::GAP_8));
+            if let Some((_, label, busy, others)) = &kernel {
+                let note = match (busy, others.is_empty()) {
+                    (true, true) => Some("Running code now".to_string()),
+                    (true, false) => Some(format!(
+                        "Running code now · also used by {}",
+                        others.join(", ")
+                    )),
+                    (false, false) => Some(format!("Also used by {}", others.join(", "))),
+                    (false, true) => None,
+                };
+                let label = format!("Shut down {label}");
+                ticks = ticks.child(
+                    view()
+                        .gap(px(2.0))
+                        .test_id("close-kernel")
+                        .child(dynamic(move || {
+                            crate::welcome::widgets::checkbox(
+                                kernel_ticked.get(),
+                                &label,
+                                move |on| kernel_ticked.set(on),
+                            )
+                        }))
+                        .child(note.map(|n| {
+                            text(n)
+                                .pl(px(22.0))
+                                .text_size(px(look::small()))
+                                .text_color(p.muted)
+                        })),
+                );
+            }
+            for c in conversations {
+                let label = format!("Stop \u{201c}{}\u{201d}", c.title);
+                let note = format!(
+                    "{} · {}",
+                    c.agent,
+                    if c.working { "working" } else { "waiting" }
+                );
+                let id = c.id.clone();
+                ticks = ticks.child(
+                    view()
+                        .gap(px(2.0))
+                        .child(dynamic(move || {
+                            let id = id.clone();
+                            let on = stop_ticked.with(|t| t.contains(&id));
+                            crate::welcome::widgets::checkbox(on, &label, move |on| {
+                                stop_ticked.update(|t| {
+                                    if on {
+                                        t.insert(id.clone());
+                                    } else {
+                                        t.remove(&id);
+                                    }
+                                })
+                            })
+                        }))
+                        .child(
+                            text(note)
+                                .pl(px(22.0))
+                                .text_size(px(look::small()))
+                                .text_color(p.muted),
+                        ),
+                );
+            }
             view()
                 .absolute()
                 .inset_0()
@@ -315,6 +563,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                         .border_1()
                         .border_color(p.glass_edge)
                         .shadow_lg()
+                        .test_id("close-card")
                         .on_press(|| {})
                         .child(
                             view()
@@ -323,16 +572,14 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                 .gap(px(look::GAP_12))
                                 .child(picture(&crate::icons::file_icon(&file), look::ICON_LARGE))
                                 .child(
-                                    text(format!("Save changes to {name}?"))
+                                    text(title)
                                         .flex_1()
                                         .text_size(move || px(look::title()))
                                         .font_weight(FontWeight::SEMIBOLD),
                                 ),
                         )
-                        .child(
-                            text("Your changes are lost if you don't save them.")
-                                .text_color(p.muted),
-                        )
+                        .child(text(reason).text_color(p.muted))
+                        .child(ticks)
                         .child(
                             view()
                                 .flex_row()
@@ -341,16 +588,32 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                 .child(button("Cancel", false).test_id("save-cancel").on_press(
                                     move || cancel_button.answer_save(SaveAnswer::Cancel),
                                 ))
-                                .child(
+                                .child(dirty.then(|| {
+                                    let stop = stop_discard.clone();
                                     button("Don't Save", false)
                                         .test_id("save-discard")
-                                        .on_press(move || discard.answer_save(SaveAnswer::Discard)),
-                                )
+                                        .on_press(move || {
+                                            stop();
+                                            discard.answer_save(SaveAnswer::Discard)
+                                        })
+                                }))
                                 .child(dynamic(move || {
                                     let s = save.clone();
-                                    button(if saving.get() { "Saving…" } else { "Save" }, true)
-                                        .test_id("save-save")
-                                        .on_press(move || s.answer_save(SaveAnswer::Save))
+                                    let stop = stop_save.clone();
+                                    let label = match (saving.get(), dirty, closing) {
+                                        (true, ..) => "Saving…",
+                                        (false, true, true) => "Save and Close",
+                                        (false, true, false) => "Save",
+                                        (false, false, _) => "Close",
+                                    };
+                                    button(label, true).test_id("save-save").on_press(move || {
+                                        stop();
+                                        s.answer_save(if dirty {
+                                            SaveAnswer::Save
+                                        } else {
+                                            SaveAnswer::Discard
+                                        })
+                                    })
                                 })),
                         ),
                 )

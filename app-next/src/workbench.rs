@@ -197,8 +197,13 @@ pub struct Workbench {
     pub kernels: Signal<Vec<KernelspecInfo>>,
     pub folders: Signal<HashMap<String, Folder>>,
     pub open_folders: Signal<HashSet<String>>,
-    /// The open notebook's path relative to the project (the tree's key).
+    /// The shown document's path relative to the project (the tree's key).
     pub open_file: Signal<Option<String>>,
+    /// The project's open documents, in their title bar order (today's
+    /// `tabs`); the shown one is `open_file`, the others are parked.
+    pub tabs: Signal<Vec<String>>,
+    /// The parked tabs with unsaved changes (their tabs' dots).
+    pub parked_dirty: Signal<HashSet<String>>,
     /// The open document has changes not yet saved.
     pub dirty: Signal<bool>,
     /// A document to open once the save question about the open one is
@@ -301,6 +306,26 @@ struct Inner {
     /// the window once a newer one (Reconnect) or none (Disconnect) took
     /// its place.
     generation: std::cell::Cell<u64>,
+    /// The open documents not shown now, by path relative to the project:
+    /// what each holds (its text with unsaved edits, its kernel, its
+    /// outputs) until its tab is picked again.
+    parked: RefCell<HashMap<String, Parked>>,
+}
+
+/// A document open in a tab while another shows. Its kernel keeps
+/// running; its outputs are read again from the daemon when it shows.
+struct Parked {
+    /// `None` for a preview or a summary: it is opened again.
+    notebook: Option<Notebook>,
+    sources: HashMap<String, String>,
+    saved: Vec<String>,
+    mtime_ms: i64,
+    dirty: bool,
+    session: Session,
+    live_kernel: Option<String>,
+    cell_runs: HashMap<String, RunView>,
+    runs: HashMap<String, RunEvents>,
+    markdown_rendered: bool,
 }
 
 impl Workbench {
@@ -328,6 +353,8 @@ impl Workbench {
             folders: signal(HashMap::new()),
             open_folders: signal(HashSet::new()),
             open_file: signal(None),
+            tabs: signal(Vec::new()),
+            parked_dirty: signal(HashSet::new()),
             dirty: signal(false),
             asking_save: signal(None),
             saving: signal(false),
@@ -377,6 +404,7 @@ impl Workbench {
                 latency: RefCell::default(),
                 next_slot: std::cell::Cell::new(0),
                 generation: std::cell::Cell::new(0),
+                parked: RefCell::default(),
             }),
         }
     }
@@ -581,6 +609,9 @@ impl Workbench {
                 wb.setup.set(None);
                 wb.viewer.reset();
                 wb.close_notebook();
+                wb.tabs.set(Vec::new());
+                wb.parked_dirty.set(HashSet::new());
+                wb.inner.parked.borrow_mut().clear();
                 wb.folders.set(HashMap::new());
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
@@ -733,53 +764,239 @@ impl Workbench {
         self.inner.runs.borrow_mut().clear();
     }
 
-    /// Opens a document from the tree. With unsaved changes in the open one,
-    /// asks first (`asking_save`), as today's close card does.
+    /// Opens a document from the tree, or shows its tab when it is open:
+    /// the shown one stays open in its tab, unsaved edits and kernel kept
+    /// (today's `tabs`).
     pub fn open_file(&self, rel: String) {
         self.layout.reveal_middle();
         self.side.data.document();
-        let current = self.open_file.get_untracked();
-        if current.as_deref() == Some(rel.as_str()) {
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() == Some(rel.as_str()))
+        {
             return;
         }
-        if self.dirty.get_untracked() {
-            // A save under way (⌘S just pressed) decides: once written,
-            // the open document has nothing unsaved to ask about.
-            if self.saving.get_untracked() {
-                let wb = self.clone();
-                self.task(async move {
-                    for _ in 0..100 {
-                        if !wb.saving.get_untracked() {
-                            break;
-                        }
-                        timer(std::time::Duration::from_millis(100)).await;
-                    }
-                    if wb.dirty.get_untracked() {
-                        wb.asking_save.set(Some(rel));
-                    } else {
-                        wb.open_file_now(rel);
-                    }
-                });
-                return;
-            }
-            self.asking_save.set(Some(rel));
+        if self.tabs.with_untracked(|t| t.contains(&rel)) {
+            self.show_tab(rel);
             return;
         }
         self.open_file_now(rel);
     }
 
-    /// File → Close Tab (⌘W), or the title bar tab's close button: closes
-    /// the open document, asking first about unsaved changes.
+    /// The tab `rel` shown: the shown document parked, `rel`'s taken back.
+    pub fn show_tab(&self, rel: String) {
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() == Some(rel.as_str()))
+        {
+            return;
+        }
+        let parked = self.inner.parked.borrow_mut().remove(&rel);
+        match parked {
+            Some(parked) if parked.notebook.is_some() => {
+                self.park();
+                self.unpark(rel, parked);
+            }
+            // A preview, a summary or a tab still opening: read again.
+            _ => self.open_file_now(rel),
+        }
+    }
+
+    /// Before another document shows: the shown one's state, kept in its
+    /// tab, then the editor emptied.
+    fn park(&self) {
+        let Some(rel) = self.open_file.get_untracked() else {
+            return;
+        };
+        let parked = Parked {
+            notebook: self.notebook.get_untracked(),
+            sources: self.inner.sources.borrow().clone(),
+            saved: self.inner.saved.borrow().clone(),
+            mtime_ms: self.inner.mtime_ms.get(),
+            dirty: self.dirty.get_untracked(),
+            session: self.session.get_untracked(),
+            live_kernel: self.live_kernel.get_untracked(),
+            cell_runs: self.cell_runs.get_untracked(),
+            runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
+            markdown_rendered: self.markdown_rendered.get_untracked(),
+        };
+        if parked.dirty {
+            self.parked_dirty.update(|d| {
+                d.insert(rel.clone());
+            });
+        }
+        self.inner.parked.borrow_mut().insert(rel, parked);
+        self.close_notebook();
+    }
+
+    /// Shows parked document `rel` as it was left, its unsaved edits in
+    /// its editors and its outputs as its kernel's events left them.
+    fn unpark(&self, rel: String, parked: Parked) {
+        self.parked_dirty.update(|d| {
+            d.remove(&rel);
+        });
+        let Some(mut nb) = parked.notebook else {
+            return;
+        };
+        for cell in &mut nb.cells {
+            if let Some(source) = parked.sources.get(&cell.id) {
+                cell.source = source.clone();
+            }
+        }
+        *self.inner.sources.borrow_mut() = parked.sources;
+        *self.inner.saved.borrow_mut() = parked.saved;
+        self.inner.mtime_ms.set(parked.mtime_ms);
+        *self.inner.runs.borrow_mut() = parked.runs;
+        let session = parked.session.clone();
+        batch(|| {
+            self.open_file.set(Some(rel));
+            self.dirty.set(parked.dirty);
+            self.session.set(match &session {
+                // A start under way when it was parked: started again on
+                // its next run.
+                Session::Starting => Session::None,
+                other => other.clone(),
+            });
+            self.live_kernel.set(parked.live_kernel);
+            self.cell_runs.set(parked.cell_runs);
+            self.markdown_rendered.set(parked.markdown_rendered);
+            self.notebook.set(Some(nb.clone()));
+        });
+        // Its kernel's events went on gathering while it was parked.
+        self.fetch_pictures_for_notebook();
+    }
+
+    /// Where a document opens: the shown one parked (unless it is `rel`),
+    /// the editor emptied, and `rel`'s tab added after the shown one.
+    pub(crate) fn begin_document(&self, rel: &str) {
+        let shown = self.open_file.get_untracked();
+        if shown.as_deref() != Some(rel) {
+            self.park();
+        }
+        self.close_notebook();
+        self.inner.parked.borrow_mut().remove(rel);
+        self.tabs.update(|tabs| {
+            if !tabs.iter().any(|t| t == rel) {
+                tabs.push(rel.to_string());
+            }
+        });
+        self.open_file.set(Some(rel.to_string()));
+    }
+
+    /// File → Close Tab (⌘W), or a title bar tab's close button: closes the
+    /// shown document, asking first about unsaved changes, its running
+    /// kernel and AI conversations about it (`window::close_card`).
     pub fn close_file(&self) {
         if self.open_file.with_untracked(Option::is_none) {
             return;
         }
-        if self.dirty.get_untracked() {
+        if self.dirty.get_untracked() || crate::window::close_asks(self) {
             // No document to open next: only close.
             self.asking_save.set(Some(String::new()));
             return;
         }
+        self.close_shown();
+    }
+
+    /// Closes tab `rel`: shown first, then closed as [`Self::close_file`].
+    pub fn close_tab(&self, rel: String) {
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+        {
+            let parked_clean = self
+                .inner
+                .parked
+                .borrow()
+                .get(&rel)
+                .is_none_or(|p| !p.dirty && !matches!(p.session, Session::Ready(_)));
+            if parked_clean && !crate::window::conversations_about(self, &rel) {
+                // Nothing to ask: it goes without showing.
+                self.inner.parked.borrow_mut().remove(&rel);
+                self.parked_dirty.update(|d| {
+                    d.remove(&rel);
+                });
+                self.tabs.update(|t| t.retain(|r| *r != rel));
+                return;
+            }
+            self.show_tab(rel);
+        }
+        self.close_file();
+    }
+
+    /// Unsaved changes in any open document, shown or parked.
+    pub fn any_unsaved(&self) -> bool {
+        self.dirty.get_untracked() || self.inner.parked.borrow().values().any(|p| p.dirty)
+    }
+
+    /// The open documents with unsaved changes, by path relative to the
+    /// project: the shown one first.
+    pub fn unsaved_tabs(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .open_file
+            .get_untracked()
+            .filter(|_| self.dirty.get_untracked())
+            .into_iter()
+            .collect();
+        out.extend(
+            self.inner
+                .parked
+                .borrow()
+                .iter()
+                .filter(|(_, p)| p.dirty)
+                .map(|(rel, _)| rel.clone()),
+        );
+        out
+    }
+
+    /// Saves every open document with unsaved changes, one tab after
+    /// another (each shown to be saved); `done(true)` once all are written.
+    pub fn save_all_then(&self, done: impl FnOnce(bool) + 'static) {
+        let Some(next) = self.unsaved_tabs().into_iter().next() else {
+            done(true);
+            return;
+        };
+        self.show_tab(next);
+        let wb = self.clone();
+        self.save_then(move |written| {
+            if written {
+                wb.save_all_then(done);
+            } else {
+                done(false);
+            }
+        });
+    }
+
+    /// The kernels of the open documents that are parked.
+    pub(crate) fn parked_sessions(&self) -> Vec<String> {
+        self.inner
+            .parked
+            .borrow()
+            .values()
+            .filter_map(|p| match &p.session {
+                Session::Ready(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The shown document's tab closed (its kernel keeps running), and the
+    /// tab beside it shown, as browsers do.
+    pub(crate) fn close_shown(&self) {
+        let Some(rel) = self.open_file.get_untracked() else {
+            return;
+        };
+        let mut next = None;
+        self.tabs.update(|tabs| {
+            if let Some(ix) = tabs.iter().position(|t| *t == rel) {
+                tabs.remove(ix);
+                next = tabs.get(ix.min(tabs.len().saturating_sub(1))).cloned();
+            }
+        });
         self.close_notebook();
+        if let Some(next) = next {
+            self.show_tab(next);
+        }
     }
 
     /// Opens a picture or a PDF as a preview: a copy through the daemon,
@@ -789,8 +1006,7 @@ impl Workbench {
             return;
         };
         batch(|| {
-            self.close_notebook();
-            self.open_file.set(Some(rel.clone()));
+            self.begin_document(&rel);
             self.media.set(Some(MediaDoc {
                 rel: rel.clone(),
                 pdf: crate::media::is_pdf(&rel),
@@ -869,7 +1085,7 @@ impl Workbench {
     /// Opens `next` after the save question, or only closes for `""`.
     fn go_on(&self, next: String) {
         if next.is_empty() {
-            self.close_notebook();
+            self.close_shown();
         } else {
             self.open_file_now(next);
         }
@@ -939,10 +1155,7 @@ impl Workbench {
             format,
             Some(notebook::Format::Ipynb | notebook::Format::Quarto)
         );
-        batch(|| {
-            self.close_notebook();
-            self.open_file.set(Some(rel.clone()));
-        });
+        batch(|| self.begin_document(&rel));
         let wb = self.clone();
         let project = self.project_path();
         self.task(async move {
@@ -955,7 +1168,7 @@ impl Workbench {
                     match crate::documents::sniff(&daemon, &path, known).await {
                         Ok(true) => {}
                         Ok(false) => {
-                            wb.close_notebook();
+                            wb.close_shown();
                             wb.offer_external(path);
                             return;
                         }
@@ -1405,6 +1618,7 @@ impl Workbench {
         if let Session::Ready(id) = self.session.get_untracked() {
             ids.push(id);
         }
+        ids.extend(self.parked_sessions());
         ids.extend(self.bottom.console.live_ids());
         ids.sort();
         ids.dedup();
@@ -1482,6 +1696,7 @@ impl Workbench {
         };
         self.session.set(Session::Starting);
         let wb = self.clone();
+        let rel = self.open_file.get_untracked();
         self.task(async move {
             let started = daemon
                 .call::<SessionInfo>(Call::StartSession {
@@ -1507,6 +1722,22 @@ impl Workbench {
             {
                 wb.session.set(Session::Failed(format!("{err:#}")));
                 wb.waiting.set(Vec::new());
+                return;
+            }
+            if wb.open_file.get_untracked() != rel {
+                // Its tab was left while it started: the kernel is the
+                // parked document's, for its next run.
+                if let Some(doc) = rel.as_ref().and_then(|r| {
+                    wb.inner
+                        .parked
+                        .borrow_mut()
+                        .remove(r)
+                        .map(|d| (r.clone(), d))
+                }) {
+                    let (r, mut doc) = doc;
+                    doc.session = Session::Ready(info.id.clone());
+                    wb.inner.parked.borrow_mut().insert(r, doc);
+                }
                 return;
             }
             wb.session.set(Session::Ready(info.id.clone()));
@@ -1556,6 +1787,24 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             match reply.await {
+                Ok(started)
+                    if wb
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+                        != Some(nb.path.clone()) =>
+                {
+                    // Its tab was left: the run is the parked document's.
+                    let mut parked = wb.inner.parked.borrow_mut();
+                    if let Some(doc) = parked
+                        .values_mut()
+                        .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == nb.path))
+                    {
+                        let run = doc.runs.entry(started.run).or_default();
+                        run.cell = Some(cell.clone());
+                        run.view.code = Some(ran);
+                        doc.cell_runs.insert(cell, run.view.clone());
+                    }
+                }
                 Ok(started) => {
                     let mut runs = wb.inner.runs.borrow_mut();
                     let run = runs.entry(started.run).or_default();
@@ -1594,6 +1843,19 @@ impl Workbench {
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {
+            // A parked document's kernel: its outputs go on gathering in
+            // its tab, so they show as they are when it is picked again.
+            let mut parked = self.inner.parked.borrow_mut();
+            if let Some(doc) = parked
+                .values_mut()
+                .find(|d| matches!(&d.session, Session::Ready(s) if *s == event.session))
+            {
+                if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
+                    doc.session = Session::Failed("The kernel stopped".into());
+                } else if let Some((cell, view, _)) = apply_event(&mut doc.runs, &event) {
+                    doc.cell_runs.insert(cell, view);
+                }
+            }
             return;
         }
         if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
@@ -1609,47 +1871,9 @@ impl Workbench {
             event.run,
             event.content.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>())
         );
-        let Some(run_id) = event.run.clone() else {
-            return;
-        };
-        let mut runs = self.inner.runs.borrow_mut();
-        let run = runs.entry(run_id).or_default();
-        let mut images = false;
-        match event.msg_type.as_str() {
-            sandhill_proto::EVENT_RUN_STARTED => {
-                run.view.started_ms = Some(event.ts_ms);
-                run.view.session.clone_from(&event.session);
-                if run.cell.is_none() {
-                    run.cell = event.content["cell"]["cell_id"]
-                        .as_str()
-                        .map(str::to_string);
-                }
-            }
-            sandhill_proto::EVENT_RUN_FINISHED => {
-                run.view.finished = true;
-                run.view.finished_ms = Some(event.ts_ms);
-                run.view.status = event.content["status"].as_str().map(str::to_string);
-                run.view.execution_count = event.content["execution_count"].as_u64();
-            }
-            "status" | "execute_input" => return,
-            other => {
-                images = matches!(
-                    other,
-                    "display_data" | "execute_result" | "update_display_data"
-                );
-                run.events
-                    .insert(event.seq, (other.to_string(), event.content.clone()));
-                let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
-                for (msg_type, content) in run.events.values() {
-                    builder.push(msg_type, content);
-                }
-                run.view.outputs = builder.finish();
-            }
-        }
         let finished_now = event.msg_type == sandhill_proto::EVENT_RUN_FINISHED;
-        let (cell, view) = (run.cell.clone(), run.view.clone());
-        drop(runs);
-        if let Some(cell) = cell {
+        let applied = apply_event(&mut self.inner.runs.borrow_mut(), &event);
+        if let Some((cell, view, images)) = applied {
             self.cell_runs.update(|r| {
                 r.insert(cell.clone(), view.clone());
             });
@@ -1790,6 +2014,49 @@ impl Workbench {
 }
 
 /// The key a fetched page is kept under in `Workbench::pages`.
+/// One kernel event added to the runs it belongs to: the cell it ran for,
+/// its run as it now reads, and whether pictures came.
+fn apply_event(
+    runs: &mut HashMap<String, RunEvents>,
+    event: &sandhill_proto::Event,
+) -> Option<(String, RunView, bool)> {
+    let run_id = event.run.clone()?;
+    let run = runs.entry(run_id).or_default();
+    let mut images = false;
+    match event.msg_type.as_str() {
+        sandhill_proto::EVENT_RUN_STARTED => {
+            run.view.started_ms = Some(event.ts_ms);
+            run.view.session.clone_from(&event.session);
+            if run.cell.is_none() {
+                run.cell = event.content["cell"]["cell_id"]
+                    .as_str()
+                    .map(str::to_string);
+            }
+        }
+        sandhill_proto::EVENT_RUN_FINISHED => {
+            run.view.finished = true;
+            run.view.finished_ms = Some(event.ts_ms);
+            run.view.status = event.content["status"].as_str().map(str::to_string);
+            run.view.execution_count = event.content["execution_count"].as_u64();
+        }
+        "status" | "execute_input" => return None,
+        other => {
+            images = matches!(
+                other,
+                "display_data" | "execute_result" | "update_display_data"
+            );
+            run.events
+                .insert(event.seq, (other.to_string(), event.content.clone()));
+            let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+            for (msg_type, content) in run.events.values() {
+                builder.push(msg_type, content);
+            }
+            run.view.outputs = builder.finish();
+        }
+    }
+    Some((run.cell.clone()?, run.view.clone(), images))
+}
+
 pub fn page_key(page: &notebook::Page) -> String {
     match page {
         notebook::Page::Blob(hash) => hash.clone(),

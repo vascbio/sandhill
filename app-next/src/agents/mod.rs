@@ -80,6 +80,42 @@ pub const KINDS: &[Kind] = &[
     },
 ];
 
+/// A running AI conversation about a file, for the close card.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AboutFile {
+    pub id: String,
+    pub title: String,
+    /// "Codex".
+    pub agent: String,
+    /// Working now (not waiting for a message).
+    pub working: bool,
+}
+
+/// Whether a conversation is about the file: pinned to it, given it at the
+/// start, working in it now, or with it @-mentioned in any message
+/// (today's `close_file.rs` `mentions`). `names` are the file's path
+/// relative to the project and in full.
+fn mentions(c: &Conversation, names: &[&str]) -> bool {
+    let is = |v: &serde_json::Value| v.as_str().is_some_and(|s| names.contains(&s));
+    let t = &c.info;
+    let report = t.agent.as_ref();
+    let pinned = report.is_some_and(|a| is(&a["pin"]))
+        || t.options.pin.as_deref().is_some_and(|p| names.contains(&p));
+    let working_in = report.is_some_and(|a| is(&a["document"]));
+    let given = t
+        .options
+        .refs
+        .iter()
+        .any(|r| r["kind"] == "file" && is(&r["path"]));
+    let mentioned = c.entries.values().any(|e| {
+        e.event["kind"] == "prompt"
+            && e.event["place"]["refs"]
+                .as_array()
+                .is_some_and(|refs| refs.iter().any(is))
+    });
+    pinned || working_in || given || mentioned
+}
+
 pub fn kind_of(kind: &str) -> Option<&'static Kind> {
     KINDS.iter().find(|k| k.kind == kind)
 }
@@ -1238,6 +1274,23 @@ impl Agents {
                 }
             }
         });
+    }
+
+    /// The running conversations about a file (`names`: its path relative
+    /// to the project and in full).
+    pub fn running_about(&self, names: &[&str]) -> Vec<AboutFile> {
+        self.conversations.with_untracked(|all| {
+            all.iter()
+                .filter(|c| c.info.running && mentions(c, names))
+                .map(|c| AboutFile {
+                    id: c.info.id.clone(),
+                    title: c.name(),
+                    agent: kind_of(&c.info.kind)
+                        .map_or_else(|| c.info.kind.clone(), |k| k.name.to_string()),
+                    working: c.active(),
+                })
+                .collect()
+        })
     }
 
     pub fn can_switch(&self, kind: &str) -> bool {

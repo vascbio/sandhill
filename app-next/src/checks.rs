@@ -7,6 +7,10 @@
 //! - `folder PATH`: open PATH as the project (as File → Open Folder… does
 //!   once its dialog answers);
 //! - `open REL`: open a file of the project, as a click in the tree does;
+//!   `show-tab REL`, `close-tab REL`: a title bar file tab and its close
+//!   button; `close-current`: File → Close Tab; `close-answer
+//!   save|discard|cancel`: the close card's buttons; `file-tabs`: log the
+//!   tabs (the shown one starred), the question and the kernel;
 //! - `toggle REL`: open or close a folder of the tree;
 //! - `run N`: run code cell N (from 1), as its Run button does;
 //! - `trust`: answer the trust question with Trust Folder; `restricted`:
@@ -226,6 +230,11 @@ async fn run(dir: &std::path::Path, line: &str) {
         cmd,
         "folder"
             | "open"
+            | "show-tab"
+            | "close-tab"
+            | "close-current"
+            | "close-answer"
+            | "file-tabs"
             | "toggle"
             | "trust"
             | "restricted"
@@ -279,6 +288,45 @@ async fn run(dir: &std::path::Path, line: &str) {
         }
         "folder" => wb().open_project(arg.clone()),
         "open" => wb().open_file(arg.clone()),
+        "show-tab" => wb().open_file(arg.clone()),
+        "close-tab" => wb().close_tab(arg.clone()),
+        "close-current" => wb().close_file(),
+        "close-answer" => wb().answer_save(match arg.as_str() {
+            "save" => crate::workbench::SaveAnswer::Save,
+            "discard" | "close" => crate::workbench::SaveAnswer::Discard,
+            _ => crate::workbench::SaveAnswer::Cancel,
+        }),
+        "file-tabs" => {
+            let wb = wb();
+            let shown = wb.open_file.get_untracked();
+            let dirty = wb.unsaved_tabs();
+            let tabs: Vec<String> = wb
+                .tabs
+                .get_untracked()
+                .into_iter()
+                .map(|t| {
+                    format!(
+                        "{}{}{}",
+                        if shown.as_deref() == Some(t.as_str()) {
+                            "*"
+                        } else {
+                            ""
+                        },
+                        t,
+                        if dirty.contains(&t) { " (unsaved)" } else { "" }
+                    )
+                })
+                .collect();
+            log(
+                dir,
+                &format!(
+                    "file-tabs: {} · asking={:?} · session={:?}",
+                    tabs.join(" | "),
+                    wb.asking_save.get_untracked(),
+                    wb.session.get_untracked()
+                ),
+            );
+        }
         "toggle" => wb().toggle_folder(&arg),
         "trust" => wb().trust(),
         "restricted" => wb().asking_trust.set(false),

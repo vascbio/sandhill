@@ -39,8 +39,7 @@ pub fn open(wb: &Workbench, rel: String, path: String) {
         return;
     };
     batch(|| {
-        wb.close_notebook();
-        wb.open_file.set(Some(rel.clone()));
+        wb.begin_document(&rel);
         wb.h5ad.set(Some(H5adDoc {
             rel: rel.clone(),
             path: path.clone(),
