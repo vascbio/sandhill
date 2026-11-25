@@ -708,8 +708,12 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                             Link::Connecting => p.busy,
                             Link::Failed(_) => p.err,
                         }),
-                ),
+                )
+                .relative()
+                .child(crate::device_menu::attention_dot(&shell, &host)),
         )
+        // A resource's details, in the menu's place.
+        .child(crate::device_menu::details(wb, anchor))
         // Over the panes: an overlay below the capsule, closed by a press
         // outside it or Escape.
         .child(when(
@@ -730,7 +734,7 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
 
 /// The device capsule's logo for the system `kind` its daemon reports
 /// (today's `DeviceSystem::icon`, Juanjose, 2026-11-23): never Apple's logo.
-fn device_mark(host: &str, kind: &str) -> &'static str {
+pub(crate) fn device_mark(host: &str, kind: &str) -> &'static str {
     let kind = if kind.is_empty() && host == sandhill_link::LOCAL {
         std::env::consts::OS
     } else {
@@ -744,96 +748,11 @@ fn device_mark(host: &str, kind: &str) -> &'static str {
     }
 }
 
-/// The device capsule's menu: the devices with open projects (the current
-/// one ticked, each with how many), Open on Another Device…, then this
-/// device's connection.
+/// The device capsule's menu (`device_menu.rs`): the devices with open
+/// projects, Open on Another Device…, this device's usage, connection and
+/// kernels, and its actions.
 fn device_menu(shell: &Shell, wb: &Workbench) -> View {
-    let p = palette();
-    let close = shell.device_menu;
-    on_key("escape", move |_| close.set(false));
-    let row = |label: String, lead: Option<&str>, detail: String| {
-        view()
-            .flex_row()
-            .items_center()
-            .h(px(look::row() - 4.0))
-            .px(px(look::GAP_8))
-            .gap(px(look::GAP_8))
-            .rounded(px(look::CONTROL_RADIUS))
-            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-            .child(
-                view()
-                    .w(px(look::ICON))
-                    .flex_none()
-                    .child(lead.map(|s| icon(s, look::ICON, p.muted))),
-            )
-            .child(
-                text(label)
-                    .flex_1()
-                    .number_of_lines(1)
-                    .text_size(move || px(look::small())),
-            )
-            .child(
-                text(detail)
-                    .text_size(move || px(look::small()))
-                    .text_color(p.faint),
-            )
-    };
-    let mut menu = view()
-        .w(px(260.0))
-        .p(px(look::GAP_4))
-        .rounded(px(look::RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.glass_edge)
-        .shadow_lg()
-        .on_press(|| {});
-    for (host, count) in shell.open_devices() {
-        let picked = host == wb.host;
-        let s = shell.clone();
-        let h = host.clone();
-        menu = menu.child(
-            row(
-                host_label(&host),
-                picked.then_some("check"),
-                format!("{count} project{}", if count == 1 { "" } else { "s" }),
-            )
-            .test_id(&format!("device-{host}"))
-            .on_press(move || s.show_device(&h)),
-        );
-    }
-    let another = shell.clone();
-    let host = wb.host.clone();
-    let device_page = host.clone();
-    menu = menu
-        .child(
-            // Welcome's Devices, on this device's page, as today's
-            // (`StartMode::Showing`).
-            row("Open on Another Device…".into(), Some("add"), String::new()).on_press(move || {
-                another.device_menu.set(false);
-                welcome::show_device(&device_page);
-            }),
-        )
-        .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line));
-    let link = wb.link;
-    menu = menu.child(dynamic(move || {
-        let state = match link.get() {
-            Link::Ready => "Connected".to_string(),
-            Link::Connecting => "Connecting…".to_string(),
-            Link::Failed(e) => format!("Connection failed: {e}"),
-        };
-        view().px(px(look::GAP_8)).py(px(look::GAP_4)).child(
-            text(state)
-                .text_size(move || px(look::small()))
-                .text_color(p.muted),
-        )
-    }));
-    let resources = shell.clone();
-    menu.child(
-        row("Resources and Storage…".into(), Some("cpu"), String::new()).on_press(move || {
-            resources.device_menu.set(false);
-            welcome::show_device_resources(&host);
-        }),
-    )
+    crate::device_menu::menu(shell, wb)
 }
 
 /// The project capsules of the device in front, then the + that opens

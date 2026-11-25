@@ -40,6 +40,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(save_card(wb))
         .child(crate::welcome::project_settings::card(wb))
         .child(crate::panes::packages::irkernel::card(wb))
+        .child(crate::device_menu::log_dialog(wb))
         .child(crate::notices::stack(wb))
 }
 

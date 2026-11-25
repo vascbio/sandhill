@@ -1,0 +1,1708 @@
+//! The device capsule's menu, its resource details and the sandhilld log:
+//! a straight port of today's `app/src/connection.rs`
+//! (`render_connection_menu`, `render_log_dialog`, `reconnect`,
+//! `disconnect`, `restart_daemon`, `read_log`) and of the measuring in
+//! `app/src/panes/machine.rs` (`resource_rows`, `read_stats`, the resource
+//! details, the memory warning) and `app/src/shell/meter.rs` (`ring_of`).
+//!
+//! The menu, in today's order: the devices with open projects (how many,
+//! a dot for attention, the current one ticked), Open on Another Device…,
+//! USAGE (a ring each for CPU, memory, GPUs and disk; selecting one opens
+//! its details in the menu's place), the device and its connection, its
+//! running kernels and the files using them, the connection's actions,
+//! Manage resources and storage…, Open the sandhilld log, and Sandhill's
+//! version. Usage is measured only while the menu or a resource's details
+//! are open (`docs/decisions/window.md`, Juanjose, 2026-11-23).
+
+use std::time::Duration;
+
+use nsh_core::element::{ImageSrc, svg};
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, GpuStatus, KernelspecInfo, LogTail, PingReply, SessionInfo, SessionStatus, SystemStats,
+};
+
+use crate::icons::icon;
+use crate::look::{self, palette};
+use crate::shell::Shell;
+use crate::welcome::host_label;
+use crate::workbench::{Link, Session, Workbench};
+
+/// How often usage is measured while the menu or details are open.
+const POLL: Duration = Duration::from_secs(5);
+/// How many kernels the menu lists before "and N more".
+const SHOWN_KERNELS: usize = 5;
+const MEMORY_WARNING: &str = "Kernels are using more than 80% of this device's memory. Shut down kernels you no longer need.";
+
+/// The sandhilld log dialog's state.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LogState {
+    Loading,
+    Failed(String),
+    Ready(LogTail),
+}
+
+/// What the device menu keeps for one project window (`wb.device`).
+#[derive(Clone, Copy)]
+pub struct Device {
+    /// The daemon's Ping reply: its system, user, version and start.
+    pub about: Signal<Option<PingReply>>,
+    /// When this connection was made, for a server's uptime.
+    pub connected_ms: Signal<Option<i64>>,
+    /// The device's usage, as last measured while the menu showed.
+    pub stats: Signal<Option<SystemStats>>,
+    /// The resource whose details are open beneath the device capsule.
+    pub resource: Signal<Option<&'static str>>,
+    /// The sandhilld log dialog, while it is open.
+    pub log: Signal<Option<LogState>>,
+    /// Counts Reconnect, Connect and Disconnect: a document waiting to
+    /// reopen stops waiting once another one is pressed.
+    attempt: Signal<u64>,
+    /// The measuring loop runs.
+    polling: Signal<bool>,
+    log_scroll: ElementRef,
+}
+
+impl Default for Device {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Device {
+    pub fn new() -> Self {
+        Device {
+            about: signal(None),
+            connected_ms: signal(None),
+            stats: signal(None),
+            resource: signal(None),
+            log: signal(None),
+            attempt: signal(0),
+            polling: signal(false),
+            log_scroll: element_ref(),
+        }
+    }
+
+    /// The connection has gone: what it said goes with it.
+    pub fn forget(&self) {
+        batch(|| {
+            self.about.set(None);
+            self.connected_ms.set(None);
+            self.stats.set(None);
+        });
+    }
+}
+
+// ---- Words ----------------------------------------------------------------
+
+/// "2 h 5 min", "3 min", "12 s" (today's `connection::duration`).
+pub fn duration(ms: i64) -> String {
+    let s = (ms / 1000).max(0);
+    if s < 60 {
+        format!("{s} s")
+    } else if s < 3600 {
+        format!("{} min", s / 60)
+    } else if s < 86_400 {
+        format!("{} h {} min", s / 3600, s % 3600 / 60)
+    } else {
+        format!("{} d {} h", s / 86_400, s % 86_400 / 3600)
+    }
+}
+
+/// The text without terminal colour codes.
+pub fn strip_ansi(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if c.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The system `kind` the daemon reports, else this Mac's own for this Mac.
+fn system_kind<'a>(host: &str, kind: &'a str) -> &'a str {
+    if kind.is_empty() && host == sandhill_link::LOCAL {
+        std::env::consts::OS
+    } else {
+        kind
+    }
+}
+
+/// The system's name as the header says it (today's `DeviceSystem::name`):
+/// the daemon's readable name, else one for its kind.
+pub fn system_name(host: &str, kind: &str, os_name: Option<&str>) -> String {
+    if let Some(name) = os_name.filter(|n| !n.is_empty()) {
+        return name.to_string();
+    }
+    match system_kind(host, kind) {
+        "macos" => "macOS".into(),
+        "linux" => "Linux".into(),
+        "" => "Unknown system".into(),
+        kind => kind.into(),
+    }
+}
+
+/// The header's grey line: the system, `user@address over ssh` for a
+/// server, the daemon's version, and how long it has been up (this Mac's
+/// daemon since it started; a server's connection since it was made).
+pub fn about_line(
+    system: &str,
+    host: &str,
+    about: Option<&PingReply>,
+    ready: bool,
+    connected_ms: Option<i64>,
+    now_ms: i64,
+) -> String {
+    let local = host == sandhill_link::LOCAL;
+    let mut parts = vec![system.to_string()];
+    if !local {
+        let (user, address) = match host.split_once('@') {
+            Some((user, address)) => (Some(user.to_string()), address.to_string()),
+            None => (None, host.to_string()),
+        };
+        let as_user = about
+            .map(|a| a.user.clone())
+            .filter(|u| !u.is_empty())
+            .or(user)
+            .map_or_else(String::new, |u| format!("{u}@"));
+        parts.push(format!("{as_user}{address} over ssh"));
+    }
+    if let Some(about) = about {
+        parts.push(format!("sandhilld {}", about.daemon_version));
+    }
+    if ready {
+        let since = if local {
+            about.map(|a| a.started_ms).filter(|ms| *ms > 0)
+        } else {
+            connected_ms
+        };
+        if let Some(since) = since {
+            parts.push(format!("up {}", duration(now_ms - since)));
+        }
+    }
+    parts.join(" · ")
+}
+
+/// The connection's actions under the kernels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Restart,
+    Connect,
+    Reconnect,
+    Disconnect,
+}
+
+/// Restart sandhilld for this Mac's running daemon, Connect after a
+/// failure, else Reconnect and Disconnect (today's order and rules).
+pub fn actions(local: bool, link: &Link) -> Vec<Action> {
+    match link {
+        Link::Ready if local => vec![Action::Restart],
+        Link::Failed(_) => vec![Action::Connect],
+        _ => vec![Action::Reconnect, Action::Disconnect],
+    }
+}
+
+/// Sandhill's version line: "Sandhill 0.1.0 · 1a2b3c4".
+pub fn version_line() -> String {
+    format!(
+        "Sandhill {}{}",
+        env!("CARGO_PKG_VERSION"),
+        option_env!("SANDHILL_COMMIT")
+            .map(|c| format!(" · {}", &c[..c.len().min(7)]))
+            .unwrap_or_default()
+    )
+}
+
+// ---- Resources (today's `panes/machine.rs`) -------------------------------
+
+fn format_bytes(bytes: u64) -> String {
+    crate::tree::format_bytes(bytes)
+}
+
+fn percent_of(part: u64, whole: u64) -> Option<u32> {
+    (whole > 0).then(|| (part as f64 / whole as f64 * 100.).round().clamp(0., 100.) as u32)
+}
+
+fn known_percent(value: Option<f64>) -> Option<u32> {
+    value
+        .filter(|p| p.is_finite() && (0.0..=100.0).contains(p))
+        .map(|p| p.round() as u32)
+}
+
+fn temperature_label(value: Option<f64>) -> String {
+    value.filter(|v| v.is_finite()).map_or_else(
+        || "Temperature unavailable".into(),
+        |v| format!("Temperature {v:.0} °C"),
+    )
+}
+
+/// One host resource, including explicitly unavailable measurements.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resource {
+    pub key: &'static str,
+    pub icon: &'static str,
+    pub name: String,
+    pub percent: Option<u32>,
+    pub main: String,
+    pub detail: String,
+}
+
+/// What the machine's CPU, memory, GPUs and disk are doing.
+pub fn resource_rows(
+    stats: &SystemStats,
+    sessions: &[SessionInfo],
+    specs: &[KernelspecInfo],
+) -> Vec<Resource> {
+    let mut rows = Vec::new();
+    let cpu = &stats.cpu;
+    rows.push(Resource {
+        key: "cpu",
+        icon: "cpu",
+        name: "CPU".into(),
+        percent: known_percent(cpu.percent),
+        main: if cpu.model.is_empty() {
+            format!("{} cores", cpu.cores)
+        } else {
+            format!("{} · {} cores", cpu.model, cpu.cores)
+        },
+        detail: format!(
+            "{} · {}",
+            cpu.load.map_or_else(
+                || "Load unavailable".into(),
+                |load| format!("Load {load:.1}")
+            ),
+            temperature_label(cpu.temperature_celsius)
+        ),
+    });
+    let kernels: Vec<String> = stats
+        .sessions
+        .iter()
+        .filter_map(|m| {
+            let s = sessions.iter().find(|s| s.id == m.session)?;
+            Some(format!(
+                "{} {}",
+                crate::panes::import::session_label(s, specs),
+                format_bytes(m.rss)
+            ))
+        })
+        .collect();
+    rows.push(Resource {
+        key: "mem",
+        icon: "memory",
+        name: "Memory".into(),
+        percent: stats
+            .memory
+            .as_ref()
+            .and_then(|m| percent_of(m.used, m.total)),
+        main: stats.memory.as_ref().filter(|m| m.total > 0).map_or_else(
+            || "Memory unavailable".into(),
+            |m| format!("{} of {} used", format_bytes(m.used), format_bytes(m.total)),
+        ),
+        detail: if kernels.is_empty() {
+            "No kernels running".into()
+        } else {
+            format!("Kernels: {}", kernels.join(" · "))
+        },
+    });
+    if !stats.gpus.is_empty() || stats.gpu_status != GpuStatus::Absent {
+        // Only available measurements participate. An unknown device never
+        // wins over a measured device, nor becomes a fabricated zero.
+        let busiest = stats
+            .gpus
+            .iter()
+            .filter_map(|g| known_percent(g.percent))
+            .max();
+        let n = stats.gpus.len();
+        let mut details: Vec<String> = stats
+            .gpus
+            .iter()
+            .map(|g| {
+                let busy = known_percent(g.percent).map_or_else(
+                    || "Utilization unavailable".into(),
+                    |p| format!("{p}% busy"),
+                );
+                let memory = match (g.memory_used, g.memory_total) {
+                    (Some(used), Some(total)) => {
+                        format!("VRAM {} of {}", format_bytes(used), format_bytes(total))
+                    }
+                    (Some(used), None) => {
+                        format!("GPU memory {} · capacity unavailable", format_bytes(used))
+                    }
+                    _ => "VRAM unavailable".into(),
+                };
+                format!(
+                    "{}: {busy}\n{memory} · {}",
+                    g.name,
+                    temperature_label(g.temperature_celsius)
+                )
+            })
+            .collect();
+        if let Some(error) = &stats.gpu_error {
+            details.push(error.clone());
+        }
+        if details.is_empty() {
+            details.push("GPU discovery unavailable".into());
+        }
+        rows.push(Resource {
+            key: "gpu",
+            icon: "gpu",
+            name: if n > 1 {
+                format!("GPU ({n})")
+            } else {
+                "GPU".into()
+            },
+            percent: busiest,
+            main: if n > 1 {
+                format!("{n} devices · busiest measured utilization")
+            } else if let Some(device) = stats.gpus.first() {
+                device.name.clone()
+            } else {
+                "GPU availability unknown".into()
+            },
+            detail: details.join("\n\n"),
+        });
+    }
+    if let Some(disk) = &stats.disk {
+        rows.push(Resource {
+            key: "disk",
+            icon: "disk",
+            name: "Disk".into(),
+            percent: percent_of(disk.used, disk.used + disk.available),
+            main: format!(
+                "{} of {} used",
+                format_bytes(disk.used),
+                format_bytes(disk.total)
+            ),
+            detail: format!("{} free for {}", format_bytes(disk.available), disk.path),
+        });
+    } else {
+        rows.push(Resource {
+            key: "disk",
+            icon: "disk",
+            name: "Disk".into(),
+            percent: None,
+            main: "Disk unavailable".into(),
+            detail: "The daemon could not read the project's filesystem capacity.".into(),
+        });
+    }
+    rows
+}
+
+/// Whether the running kernels use more than 80% of the device's memory.
+fn kernel_memory_high(stats: &SystemStats, sessions: &[SessionInfo]) -> Option<bool> {
+    let total = stats.memory.as_ref()?.total;
+    if total == 0 {
+        return None;
+    }
+    let used: u128 = stats
+        .sessions
+        .iter()
+        .filter(|memory| {
+            sessions.iter().any(|session| {
+                session.id == memory.session && session.status == SessionStatus::Running
+            })
+        })
+        .map(|memory| u128::from(memory.rss))
+        .sum();
+    Some(used * 5 > u128::from(total) * 4)
+}
+
+/// The memory warning is said once each time a device's kernels go over
+/// the line, per device.
+#[derive(Default)]
+struct MemoryWarnings(std::collections::HashMap<String, bool>);
+
+impl MemoryWarnings {
+    fn update(&mut self, host: &str, high: bool) -> bool {
+        let previous = self.0.insert(host.to_string(), high).unwrap_or(false);
+        high && !previous
+    }
+}
+
+thread_local! {
+    static MEMORY_WARNINGS: std::cell::RefCell<MemoryWarnings> = Default::default();
+}
+
+// ---- Attention --------------------------------------------------------------
+
+/// A project needs attention: an agent waits for the user, or a problem
+/// shows (today's `TabInfo::needs_attention`). Tracked.
+pub fn needs_attention(wb: &Workbench) -> bool {
+    wb.agents.any_waiting() || wb.notice.has_problem()
+}
+
+/// A row of the menu's device list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenDevice {
+    pub host: String,
+    pub projects: usize,
+    pub attention: bool,
+}
+
+/// The devices of `projects` (each a device and whether it needs
+/// attention), in the order first opened.
+pub fn group_devices(projects: &[(String, bool)]) -> Vec<OpenDevice> {
+    let mut devices: Vec<OpenDevice> = Vec::new();
+    for (host, attention) in projects {
+        if let Some(device) = devices.iter_mut().find(|d| d.host == *host) {
+            device.projects += 1;
+            device.attention |= attention;
+        } else {
+            devices.push(OpenDevice {
+                host: host.clone(),
+                projects: 1,
+                attention: *attention,
+            });
+        }
+    }
+    devices
+}
+
+/// A project on a device other than `host` needs attention: the capsule's
+/// dot.
+pub fn hidden_attention(projects: &[(String, bool)], host: &str) -> bool {
+    projects
+        .iter()
+        .any(|(h, attention)| h != host && *attention)
+}
+
+/// The open projects' devices and whether each needs attention. Tracked.
+fn projects(shell: &Shell) -> Vec<(String, bool)> {
+    let _ = shell.tick.get();
+    shell
+        .entries
+        .get()
+        .into_iter()
+        .map(|e| {
+            let attention = shell.workbench(e.id).is_some_and(|wb| needs_attention(&wb));
+            (e.host, attention)
+        })
+        .collect()
+}
+
+/// The device capsule's dot: a project on another device needs
+/// attention.
+pub fn attention_dot(shell: &Shell, host: &str) -> AnyElement {
+    let p = palette();
+    let (shell, host) = (shell.clone(), host.to_string());
+    when(
+        move || hidden_attention(&projects(&shell), &host),
+        move || {
+            look::dot(p.accent)
+                .absolute()
+                .top(px(look::GAP_2))
+                .right(px(look::GAP_4))
+                .test_id("device-attention")
+        },
+    )
+    .into_element()
+}
+
+// ---- Measuring --------------------------------------------------------------
+
+/// This window is in front and its device menu or a resource's details
+/// show.
+fn measuring(wb: &Workbench) -> bool {
+    if wb.device.resource.get_untracked().is_some() {
+        return true;
+    }
+    Shell::current_shell().is_some_and(|shell| {
+        shell.device_menu.get_untracked()
+            && shell.current.get_untracked().is_some()
+            && shell.id_of(wb) == shell.current.get_untracked()
+    })
+}
+
+/// Reads the device's usage and its sessions now (today's `read_stats`):
+/// kept only while still measuring.
+fn measure(wb: &Workbench) {
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    crate::panes::kernels::refresh(wb);
+    let stats = daemon.call::<SystemStats>(Call::SystemStats {
+        path: wb.project_path(),
+    });
+    let wb2 = wb.clone();
+    wb.task(async move {
+        let Ok(stats) = stats.await else {
+            return;
+        };
+        if !measuring(&wb2) {
+            return;
+        }
+        let high = wb2
+            .kernels_pane
+            .sessions
+            .with_untracked(|sessions| kernel_memory_high(&stats, sessions));
+        wb2.device.stats.set(Some(stats));
+        if let Some(high) = high
+            && MEMORY_WARNINGS.with(|w| w.borrow_mut().update(&wb2.host, high))
+        {
+            wb2.notice.notice(MEMORY_WARNING);
+        }
+    });
+}
+
+/// Measures now, then every few seconds for as long as the menu or the
+/// details show; one loop at a time.
+fn watch(wb: &Workbench) {
+    measure(wb);
+    if wb.device.polling.get_untracked() {
+        return;
+    }
+    wb.device.polling.set(true);
+    let wb2 = wb.clone();
+    wb.task(async move {
+        loop {
+            timer(POLL).await;
+            if !measuring(&wb2) {
+                break;
+            }
+            measure(&wb2);
+        }
+        wb2.device.polling.set(false);
+    });
+}
+
+// ---- The connection's actions -------------------------------------------------
+
+/// Whether a device may be reached now: not while quitting, nor while
+/// Resources and Storage stops it.
+fn may_connect(host: &str) -> bool {
+    !crate::quit::quitting()
+        && crate::welcome::Welcome::current().is_none_or(|w| w.resources.allow(host))
+}
+
+fn blocked(host: &str) -> bool {
+    crate::welcome::Welcome::current().is_some_and(|w| w.resources.blocked(host))
+}
+
+/// `then` once the open document is saved, when it has unsaved changes
+/// and can be (today's `forget_connection` saves them first).
+fn after_saving(wb: &Workbench, then: impl FnOnce() + 'static) {
+    if wb.dirty.get_untracked() && wb.link.get_untracked() == Link::Ready {
+        wb.save_then(move |_| then());
+    } else {
+        then();
+    }
+}
+
+/// Connects again, reopening the project and the document open now.
+pub fn reconnect(wb: &Workbench) {
+    if !may_connect(&wb.host) {
+        return;
+    }
+    let project = wb.project_path();
+    let file = wb.open_file.get_untracked();
+    let wb = wb.clone();
+    after_saving(&wb.clone(), move || {
+        wb.device.attempt.update(|a| *a += 1);
+        let attempt = wb.device.attempt.get_untracked();
+        wb.drop_connection();
+        wb.link_up(project.clone());
+        let (Some(project), Some(file)) = (project, file) else {
+            return;
+        };
+        // Once the project has opened again (which closes the document),
+        // the document comes back.
+        let again = wb.clone();
+        wb.task(async move {
+            for _ in 0..600 {
+                timer(Duration::from_millis(100)).await;
+                if again.device.attempt.get_untracked() != attempt
+                    || matches!(again.link.get_untracked(), Link::Failed(_))
+                {
+                    return;
+                }
+                if again.link.get_untracked() == Link::Ready
+                    && again.project_path().as_deref() == Some(project.as_str())
+                    && again.open_file.get_untracked().as_deref() != Some(file.as_str())
+                {
+                    again.open_file(file);
+                    return;
+                }
+            }
+        });
+    });
+}
+
+/// Leaves the daemon. Kernels keep running there; Connect comes back.
+pub fn disconnect(wb: &Workbench) {
+    let wb = wb.clone();
+    after_saving(&wb.clone(), move || {
+        wb.device.attempt.update(|a| *a += 1);
+        wb.drop_connection();
+        wb.link.set(Link::Failed("Disconnected".into()));
+    });
+}
+
+/// Stops this Mac's daemon and connects again, which starts a new one;
+/// kernels and agents keep running.
+pub fn restart_daemon(wb: &Workbench) {
+    if crate::quit::quitting() || blocked(&wb.host) {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    let stopped = daemon.stop_confirmed();
+    let wb2 = wb.clone();
+    wb.task(async move {
+        match stopped.await {
+            Ok(()) if !blocked(&wb2.host) => reconnect(&wb2),
+            Ok(()) => {}
+            Err(err) => wb2
+                .notice
+                .problem(format!("Could not restart sandhilld: {err:#}")),
+        }
+    });
+}
+
+/// Reads the end of the daemon's log into its dialog.
+pub fn read_log(wb: &Workbench) {
+    let Some(daemon) = wb.daemon() else {
+        return;
+    };
+    wb.device.log.set(Some(LogState::Loading));
+    let tail = daemon.call::<LogTail>(Call::ReadLog {
+        bytes: Some(256 * 1024),
+    });
+    let device = wb.device;
+    wb.task(async move {
+        let tail = tail.await;
+        if device.log.with_untracked(Option::is_none) {
+            return;
+        }
+        device.log.set(Some(match tail {
+            Ok(tail) => LogState::Ready(tail),
+            Err(err) => LogState::Failed(format!("{err:#}")),
+        }));
+        let scroll = device.log_scroll;
+        request_animation_frame(move |_| scroll.scroll_to_end(false));
+    });
+}
+
+// ---- Drawing ----------------------------------------------------------------
+
+fn css(c: Hsla) -> (String, f32) {
+    let rgb = c.to_rgb();
+    (
+        format!(
+            "#{:02x}{:02x}{:02x}",
+            (rgb.r * 255.0).round() as u8,
+            (rgb.g * 255.0).round() as u8,
+            (rgb.b * 255.0).round() as u8
+        ),
+        c.a,
+    )
+}
+
+/// A static ring meter as SVG (today's `meter::ring_of`): `value` is a
+/// fraction, 0..=1. Missing data has a dashed, slashed track, visually
+/// different from a known zero.
+pub fn ring_svg(value: Option<f32>, color: Hsla, track: Hsla, size: f32) -> String {
+    let value = value.filter(|v| v.is_finite()).map(|v| v.clamp(0., 1.));
+    let stroke = (size / 9.).max(1.5);
+    let radius = size / 2. - stroke;
+    let c = size / 2.;
+    let (track, track_a) = css(track);
+    let (color, color_a) = css(color);
+    let mut out = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">"
+    );
+    let dash = if value.is_none() {
+        " stroke-dasharray=\"1.5 1.5\""
+    } else {
+        ""
+    };
+    out.push_str(&format!(
+        "<circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{track}\" stroke-opacity=\"{track_a}\" stroke-width=\"{stroke}\"{dash}/>"
+    ));
+    match value {
+        Some(value) if value > 0. => {
+            let round = std::f32::consts::TAU * radius;
+            out.push_str(&format!(
+                "<circle cx=\"{c}\" cy=\"{c}\" r=\"{radius}\" fill=\"none\" stroke=\"{color}\" stroke-opacity=\"{color_a}\" stroke-width=\"{stroke}\" stroke-dasharray=\"{} {round}\" transform=\"rotate(-90 {c} {c})\"/>",
+                round * value
+            ));
+        }
+        Some(_) => {}
+        None => out.push_str(&format!(
+            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{track}\" stroke-opacity=\"{track_a}\" stroke-width=\"1\"/>",
+            c - 2.,
+            c + 2.,
+            c + 2.,
+            c - 2.
+        )),
+    }
+    out.push_str("</svg>");
+    out
+}
+
+/// A ring in the current appearance.
+fn ring(value: Option<f32>, color: AdaptiveColor, track: AdaptiveColor, size: f32) -> View {
+    let markup = move || {
+        let dark = nsh_core::element::dark();
+        let pick = |c: AdaptiveColor| if dark { c.dark } else { c.light };
+        ImageSrc::svg_markup(&ring_svg(value, pick(color), pick(track), size))
+    };
+    view()
+        .size(px(size))
+        .flex_none()
+        .child(svg(markup).size(px(size)))
+}
+
+fn heading(label: &str) -> Text {
+    text(label.to_string())
+        .px(px(look::GAP_8))
+        .pt(px(look::GAP_6))
+        .pb(px(look::GAP_2))
+        .text_size(move || px(look::small()))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(palette().faint)
+}
+
+fn separator() -> View {
+    view().h(px(1.0)).my(px(look::GAP_4)).bg(palette().line)
+}
+
+/// A row of the menu: a muted icon and a label; a disabled one is faded.
+fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
+    let p = palette();
+    let row = view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::row()))
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .test_id(id)
+        .child(icon(icon_name, look::ICON, p.muted))
+        .child(text(label.to_string()).number_of_lines(1));
+    if enabled {
+        row.cursor_pointer()
+            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+    } else {
+        row.opacity(0.45).disabled(true)
+    }
+}
+
+/// The open document and the Console, when they use `session`.
+fn used_by(wb: &Workbench, session: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if matches!(wb.session.get(), Session::Ready(ref s) if s == session)
+        && let Some(nb) = wb.notebook.get()
+    {
+        names.push(crate::panes::files::names::base_name(&nb.path).to_string());
+    }
+    if wb
+        .bottom
+        .console
+        .kernel()
+        .is_some_and(|(id, _)| id == session)
+    {
+        names.push("Console".into());
+    }
+    names
+}
+
+// ---- The menu -----------------------------------------------------------------
+
+/// Under the device capsule: switch devices, then inspect and manage this
+/// device's resources, connection and running kernels.
+pub fn menu(shell: &Shell, wb: &Workbench) -> View {
+    let p = palette();
+    let close = shell.device_menu;
+    on_key("escape", move |_| close.set(false));
+    // Opening: the details and the title bar's menu close, and usage is
+    // measured from now on while the menu shows (from when the device
+    // answers, if it hasn't yet).
+    untracked(|| {
+        wb.device.resource.set(None);
+        wb.main_menu.set(false);
+        watch(wb);
+    });
+    view()
+        .w(px(340.0))
+        .p(px(look::GAP_4))
+        .rounded(px(look::RADIUS))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.glass_edge)
+        .shadow_lg()
+        .text_size(move || px(look::small()))
+        .test_id("device-menu")
+        .on_press(|| {})
+        .child(device_rows(shell, wb))
+        .child(open_other(shell, wb))
+        .child(separator())
+        .child(usage(shell, wb))
+        .child(header(wb))
+        .child(kernels(wb))
+        .child(separator())
+        .child(actions_view(shell, wb))
+        .child(
+            text(version_line())
+                .px(px(look::GAP_8))
+                .pt(px(look::GAP_4))
+                .text_size(move || px(look::small()))
+                .text_color(p.faint),
+        )
+}
+
+/// The devices with open projects: how many, a dot for attention, the
+/// current one ticked.
+fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let (shell, here) = (shell.clone(), wb.host.clone());
+    dynamic(move || {
+        let mut list = view();
+        for device in group_devices(&projects(&shell)) {
+            let current = device.host == here;
+            let count = device.projects;
+            let label = format!(
+                "{} · {count} {}",
+                host_label(&device.host),
+                if count == 1 { "project" } else { "projects" },
+            );
+            // The device's logo, from the system its daemon reports.
+            let kind = shell
+                .entries
+                .get_untracked()
+                .iter()
+                .find(|e| e.host == device.host)
+                .and_then(|e| shell.workbench(e.id))
+                .map(|wb| wb.system.get())
+                .unwrap_or_default();
+            let mark = crate::shell::device_mark(&device.host, &kind);
+            let (s, host) = (shell.clone(), device.host.clone());
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .h(move || px(look::row()))
+                .px(px(look::GAP_8))
+                .gap(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .cursor_pointer()
+                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                .test_id(&format!("device-{}", device.host))
+                .child(icon(mark, look::ICON, p.muted))
+                .child(text(label).flex_1().number_of_lines(1));
+            if current {
+                row = row.bg(p.ink(look::ROW_HOVER));
+            }
+            if device.attention {
+                row = row.child(look::dot(p.accent));
+            }
+            if current {
+                row = row.child(icon("check", look::ICON, p.text));
+            }
+            list = list.child(row.on_press(move || {
+                s.device_menu.set(false);
+                if !current {
+                    s.show_device(&host);
+                }
+            }));
+        }
+        list
+    })
+    .into_element()
+}
+
+/// Welcome's Devices, on this device's page (today's
+/// `StartMode::Showing`).
+fn open_other(shell: &Shell, wb: &Workbench) -> View {
+    let p = palette();
+    let (close, host) = (shell.device_menu, wb.host.clone());
+    let label = "Open on Another Device…";
+    view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::row()))
+        .px(px(look::GAP_8))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .test_id("open-other-device")
+        .child(icon("add", look::ICON, p.muted))
+        .child(text(label))
+        .on_press(move || {
+            close.set(false);
+            crate::welcome::show_device(&host);
+        })
+}
+
+/// Usage: a ring each, with the memory under them; while connected.
+fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let (link, stats, sessions, specs) = (
+        wb.link,
+        wb.device.stats,
+        wb.kernels_pane.sessions,
+        wb.kernels,
+    );
+    let (close, resource) = (shell.device_menu, wb.device.resource);
+    dynamic(move || {
+        if link.get() != Link::Ready {
+            return view();
+        }
+        let body = match stats.get() {
+            None => view().child(text("Measuring…").px(px(look::GAP_8)).text_color(p.faint)),
+            Some(stats) => {
+                let rows = sessions.with(|s| specs.with(|k| resource_rows(&stats, s, k)));
+                let memory = rows
+                    .iter()
+                    .find(|r| r.key == "mem")
+                    .map(|r| format!("Memory: {}", r.main));
+                let mut tiles = view().flex_row().flex_wrap();
+                for r in rows {
+                    let key = r.key;
+                    let high = r.percent.is_some_and(|v| v >= 80);
+                    tiles = tiles.child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .w(relative(0.5))
+                            .gap(px(look::GAP_4))
+                            .px(px(look::GAP_8))
+                            .py(px(look::GAP_4))
+                            .rounded(px(look::CONTROL_RADIUS))
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                            .test_id(&format!("usage-{key}"))
+                            .tooltip(look::tip(&r.main))
+                            .child(ring(
+                                r.percent.map(|v| v as f32 / 100.),
+                                if high { p.err } else { p.accent },
+                                p.ink(18.),
+                                26.,
+                            ))
+                            .child(
+                                view()
+                                    .min_w(px(0.0))
+                                    .child(text(r.name.clone()).text_color(p.muted))
+                                    .child(
+                                        text(
+                                            r.percent
+                                                .map_or("–".to_string(), |v| format!("{v}%")),
+                                        )
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(if high { p.err } else { p.text }),
+                                    ),
+                            )
+                            // Open the selected resource's full details.
+                            .on_press(move || {
+                                batch(|| {
+                                    close.set(false);
+                                    resource.set(Some(key));
+                                });
+                            }),
+                    );
+                }
+                let mut body = view().child(tiles);
+                if let Some(memory) = memory {
+                    body = body.child(
+                        text(memory)
+                            .px(px(look::GAP_8))
+                            .pt(px(look::GAP_2))
+                            .text_color(p.faint),
+                    );
+                }
+                body
+            }
+        };
+        view()
+            .test_id("device-usage")
+            .child(heading("USAGE"))
+            .child(body)
+            .child(separator())
+    })
+    .into_element()
+}
+
+/// The device, its state, and one grey line of what it runs.
+fn header(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let wb = wb.clone();
+    dynamic(move || {
+        let link = wb.link.get();
+        let about = wb.device.about.get();
+        let kind = wb.system.get();
+        let connected = wb.device.connected_ms.get();
+        // Redrawn as usage is measured, so the uptime moves on.
+        wb.device.stats.with(|_| ());
+        let local = wb.host == sandhill_link::LOCAL;
+        let ready = link == Link::Ready;
+        let name = system_name(&wb.host, &kind, about.as_ref().map(|a| a.os_name.as_str()));
+        let line = about_line(
+            &name,
+            &wb.host,
+            about.as_ref(),
+            ready,
+            connected,
+            crate::workbench::now_ms(),
+        );
+        let (dot, state) = match &link {
+            Link::Ready => (p.ok, if local { "Running" } else { "Connected" }),
+            Link::Connecting => (p.busy, "Connecting"),
+            Link::Failed(_) => (p.err, "Disconnected"),
+        };
+        let mark = crate::shell::device_mark(&wb.host, &kind);
+        let mut header = view()
+            .px(px(look::GAP_8))
+            .pt(px(look::GAP_4))
+            .pb(px(look::GAP_6))
+            .gap(px(look::GAP_2))
+            .test_id("device-header")
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(icon(mark, look::ICON_LARGE, p.text))
+                    .child(
+                        text(host_label(&wb.host))
+                            .flex_1()
+                            .number_of_lines(1)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(move || px(look::tab_text())),
+                    )
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .flex_none()
+                            .gap(px(look::GAP_4))
+                            .child(look::dot(dot).size(px(6.0)))
+                            .child(text(state).text_color(p.muted)),
+                    ),
+            )
+            .child(
+                text(line)
+                    .pl(px(look::ICON_LARGE + look::GAP_4))
+                    .text_color(p.faint),
+            );
+        if let Link::Failed(err) = link {
+            header = header.child(
+                text(err)
+                    .pl(px(look::ICON_LARGE + look::GAP_4))
+                    .text_color(p.err),
+            );
+        }
+        header
+    })
+    .into_element()
+}
+
+/// The device's running kernels, and this window's files using them.
+fn kernels(wb: &Workbench) -> AnyElement {
+    let p = palette();
+    let wb = wb.clone();
+    dynamic(move || {
+        let ready = wb.link.get() == Link::Ready;
+        let sessions: Vec<SessionInfo> = wb.kernels_pane.sessions.with(|all| {
+            all.iter()
+                .filter(|s| s.status != SessionStatus::Ended)
+                .cloned()
+                .collect()
+        });
+        if !ready || sessions.is_empty() {
+            return view();
+        }
+        let specs = wb.kernels.get();
+        let mut list = view()
+            .gap(px(look::GAP_2))
+            .test_id("device-kernels")
+            .child(heading("KERNELS"));
+        for s in sessions.iter().take(SHOWN_KERNELS) {
+            let files = used_by(&wb, &s.id).join(", ");
+            list = list.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .h(move || px(look::dense_row()))
+                    .px(px(look::GAP_8))
+                    .gap(px(look::GAP_8))
+                    .child(text(crate::panes::import::session_label(s, &specs)).flex_none())
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .items_end()
+                            .child(text(files).number_of_lines(1).text_color(p.faint)),
+                    ),
+            );
+        }
+        if sessions.len() > SHOWN_KERNELS {
+            list = list.child(
+                text(format!("and {} more", sessions.len() - SHOWN_KERNELS))
+                    .px(px(look::GAP_8))
+                    .text_color(p.faint),
+            );
+        }
+        list
+    })
+    .into_element()
+}
+
+/// The connection's actions, Manage resources and storage…, and the log.
+fn actions_view(shell: &Shell, wb: &Workbench) -> AnyElement {
+    let (shell, wb) = (shell.clone(), wb.clone());
+    dynamic(move || {
+        let link = wb.link.get();
+        let local = wb.host == sandhill_link::LOCAL;
+        let ready = link == Link::Ready;
+        let close = shell.device_menu;
+        let mut list = view();
+        for action in actions(local, &link) {
+            let (id, name, label) = match action {
+                Action::Restart => ("c-restart", "refresh", "Restart sandhilld"),
+                Action::Connect => (
+                    "c-connect",
+                    if local { "refresh" } else { "device.cloud" },
+                    "Connect",
+                ),
+                Action::Reconnect => ("c-reconnect", "refresh", "Reconnect"),
+                Action::Disconnect => ("c-disconnect", "close", "Disconnect"),
+            };
+            let wb = wb.clone();
+            list = list.child(item(id, name, label, true).on_press(move || {
+                close.set(false);
+                match action {
+                    Action::Restart => restart_daemon(&wb),
+                    Action::Connect | Action::Reconnect => reconnect(&wb),
+                    Action::Disconnect => disconnect(&wb),
+                }
+            }));
+        }
+        let host = wb.host.clone();
+        list = list.child(
+            item(
+                "c-resources",
+                "device.server",
+                "Manage resources and storage…",
+                true,
+            )
+            .on_press(move || {
+                close.set(false);
+                crate::welcome::show_device_resources(&host);
+            }),
+        );
+        let log_wb = wb.clone();
+        list.child(
+            item("c-log", "file.new", "Open the sandhilld log", ready).on_press(move || {
+                if log_wb.link.get_untracked() == Link::Ready {
+                    close.set(false);
+                    read_log(&log_wb);
+                }
+            }),
+        )
+    })
+    .into_element()
+}
+
+// ---- The resource details -----------------------------------------------------
+
+/// The selected resource's details, in the menu's place under the device
+/// capsule; measured while they show.
+pub fn details(wb: &Workbench, anchor: ElementRef) -> AnyElement {
+    let (resource, stats) = (wb.device.resource, wb.device.stats);
+    let wb = wb.clone();
+    when(
+        move || resource.with(Option::is_some) && stats.with(Option::is_some),
+        move || {
+            let close = wb.device.resource;
+            overlay()
+                .anchor(&anchor)
+                .placement(Placement::Bottom)
+                .align(Align::Start)
+                .offset(px(look::GAP_4))
+                .on_press_outside(move |_: &Point<Points>| close.set(None))
+                .child(details_card(&wb))
+        },
+    )
+    .into_element()
+}
+
+fn details_card(wb: &Workbench) -> View {
+    let p = palette();
+    let close = wb.device.resource;
+    on_key("escape", move |_| close.set(None));
+    untracked(|| watch(wb));
+    let wb = wb.clone();
+    view()
+        .w(px(260.0))
+        .max_h(px(420.0))
+        .p(px(10.0))
+        .rounded(px(look::RADIUS))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.glass_edge)
+        .shadow_lg()
+        .text_size(move || px(look::small()))
+        .test_id("res-pop")
+        .on_press(|| {})
+        .child(dynamic(move || {
+            let (Some(picked), Some(stats)) = (wb.device.resource.get(), wb.device.stats.get())
+            else {
+                return view();
+            };
+            let rows = wb
+                .kernels_pane
+                .sessions
+                .with(|s| wb.kernels.with(|k| resource_rows(&stats, s, k)));
+            let Some(r) = rows.into_iter().find(|r| r.key == picked) else {
+                return view();
+            };
+            let high = r.percent.is_some_and(|v| v >= 80);
+            view().child(
+                scroll().child(
+                    view()
+                        .gap(px(look::GAP_6))
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .justify_between()
+                                .child(
+                                    view()
+                                        .flex_row()
+                                        .items_center()
+                                        .gap(px(look::GAP_6))
+                                        .child(icon(r.icon, look::ICON, p.text))
+                                        .child(
+                                            text(r.name.clone()).font_weight(FontWeight::SEMIBOLD),
+                                        ),
+                                )
+                                .child(text(host_label(&wb.host)).text_color(p.faint)),
+                        )
+                        .child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(look::GAP_8))
+                                .child(
+                                    text(
+                                        r.percent.map_or_else(
+                                            || "Unavailable".into(),
+                                            |v| format!("{v}%"),
+                                        ),
+                                    )
+                                    .text_size(move || px(look::title()))
+                                    .font_weight(FontWeight::BOLD),
+                                )
+                                .child(ring(
+                                    r.percent.map(|v| v as f32 / 100.),
+                                    if high { p.err } else { p.accent },
+                                    p.ink(24.),
+                                    14.,
+                                )),
+                        )
+                        .child(text(r.main.clone()))
+                        .child(text(r.detail.clone()).text_color(p.muted)),
+                ),
+            )
+        }))
+}
+
+// ---- The log dialog -------------------------------------------------------------
+
+/// The end of the daemon's log, scrolled to its last line.
+pub fn log_dialog(wb: &Workbench) -> AnyElement {
+    let log = wb.device.log;
+    let wb = wb.clone();
+    when(move || log.with(Option::is_some), move || log_card(&wb)).into_element()
+}
+
+fn log_card(wb: &Workbench) -> View {
+    let p = palette();
+    let log = wb.device.log;
+    on_key("escape", move |_| log.set(None));
+    let host = host_label(&wb.host);
+    let scroller = wb.device.log_scroll;
+    let refresh = wb.clone();
+    let button = |label: &str, kind| {
+        crate::welcome::widgets::button(label, None, kind, crate::welcome::widgets::Size::Row)
+    };
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .z_index(30)
+        .bg(p.shadow.opacity(0.35))
+        .test_id("log-backdrop")
+        .on_press(move || log.set(None))
+        .child(
+            view()
+                .w(px(760.0))
+                .max_w(relative(0.9))
+                .p(px(16.0))
+                .gap(px(look::GAP_12))
+                .bg(p.bg)
+                .border_1()
+                .border_color(p.glass_edge)
+                .rounded(px(look::RADIUS))
+                .test_id("log-card")
+                .on_press(|| {})
+                .child(text(format!("sandhilld log on {host}")).font_weight(FontWeight::SEMIBOLD))
+                .child(dynamic(move || {
+                    let (detail, body) = match log.get() {
+                        None | Some(LogState::Loading) => ("Loading…".to_string(), String::new()),
+                        Some(LogState::Failed(err)) => (err, String::new()),
+                        Some(LogState::Ready(tail)) => (
+                            tail.path.clone(),
+                            if tail.text.is_empty() {
+                                "The log is empty.".into()
+                            } else {
+                                // The log's colours are for a terminal.
+                                strip_ansi(&tail.text)
+                            },
+                        ),
+                    };
+                    view()
+                        .gap(px(look::GAP_12))
+                        .child(text(detail).text_color(p.muted))
+                        .child(
+                            scroll()
+                                .element_ref(&scroller)
+                                .h(px(420.0))
+                                .p(px(look::GAP_8))
+                                .bg(p.chunk)
+                                .rounded(px(look::CODE_RADIUS))
+                                .test_id("log-text")
+                                .child(
+                                    text(body)
+                                        .font_family(look::mono_family)
+                                        .text_size(move || px(look::small()))
+                                        .selectable(true),
+                                ),
+                        )
+                }))
+                .child(
+                    view()
+                        .flex_row()
+                        .justify_end()
+                        .gap(px(look::GAP_8))
+                        .child(
+                            button("Refresh", crate::welcome::widgets::Kind::Plain)
+                                .test_id("log-refresh")
+                                .on_press(move || read_log(&refresh)),
+                        )
+                        .child(
+                            button("Close", crate::welcome::widgets::Kind::Primary)
+                                .test_id("log-close")
+                                .on_press(move || log.set(None)),
+                        ),
+                ),
+        )
+}
+
+// ---- The check aid --------------------------------------------------------------
+
+/// `device-menu` toggles the menu; `device-menu cpu|mem|gpu|disk` opens a
+/// resource's details; `device-menu log` opens the sandhilld log;
+/// `device-menu disconnect|reconnect` are the menu's Disconnect and
+/// Reconnect.
+pub fn check(wb: &Workbench, arg: &str) -> Result<(), String> {
+    let shell = Shell::current_shell().ok_or("there is no main window")?;
+    match arg {
+        "" => shell.device_menu.update(|o| *o = !*o),
+        "log" => read_log(wb),
+        // The menu's Disconnect and Reconnect, which it offers this Mac
+        // only while connecting.
+        "disconnect" => disconnect(wb),
+        "reconnect" => reconnect(wb),
+        "cpu" | "mem" | "gpu" | "disk" => {
+            let key = match arg {
+                "cpu" => "cpu",
+                "mem" => "mem",
+                "gpu" => "gpu",
+                _ => "disk",
+            };
+            shell.device_menu.set(false);
+            wb.device.resource.set(Some(key));
+            watch(wb);
+        }
+        other => return Err(format!("unknown device-menu command {other:?}")),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ping(user: &str, started_ms: i64) -> PingReply {
+        serde_json::from_value(serde_json::json!({
+            "protocol_version": 1, "daemon_version": "0.1.0",
+            "user": user, "started_ms": started_ms,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn says_durations_and_strips_colours() {
+        assert_eq!(duration(12_000), "12 s");
+        assert_eq!(duration(185_000), "3 min");
+        assert_eq!(duration(7_500_000), "2 h 5 min");
+        assert_eq!(duration(90_000_000), "1 d 1 h");
+        assert_eq!(strip_ansi("\u{1b}[2mtime\u{1b}[0m ok"), "time ok");
+    }
+
+    #[test]
+    fn actions_follow_the_connection_as_todays() {
+        assert_eq!(actions(true, &Link::Ready), vec![Action::Restart]);
+        assert_eq!(
+            actions(true, &Link::Failed("x".into())),
+            vec![Action::Connect]
+        );
+        assert_eq!(
+            actions(true, &Link::Connecting),
+            vec![Action::Reconnect, Action::Disconnect]
+        );
+        assert_eq!(
+            actions(false, &Link::Ready),
+            vec![Action::Reconnect, Action::Disconnect]
+        );
+        assert_eq!(
+            actions(false, &Link::Failed("x".into())),
+            vec![Action::Connect]
+        );
+    }
+
+    #[test]
+    fn the_header_line_names_the_system_user_version_and_uptime() {
+        let now = 10_000_000;
+        // This Mac: its daemon's own start.
+        let local = ping("juanjose", now - 185_000);
+        assert_eq!(
+            about_line(
+                "macOS 26.1",
+                sandhill_link::LOCAL,
+                Some(&local),
+                true,
+                Some(now),
+                now
+            ),
+            "macOS 26.1 · sandhilld 0.1.0 · up 3 min"
+        );
+        // A server: the daemon's user wins over the one in the address;
+        // the connection's time.
+        let remote = ping("lab", 0);
+        assert_eq!(
+            about_line(
+                "Ubuntu 24.04",
+                "me@gpu1",
+                Some(&remote),
+                true,
+                Some(now - 12_000),
+                now
+            ),
+            "Ubuntu 24.04 · lab@gpu1 over ssh · sandhilld 0.1.0 · up 12 s"
+        );
+        // Not yet answered, and not connected: no version, no uptime.
+        assert_eq!(
+            about_line("Linux", "me@gpu1", None, false, None, now),
+            "Linux · me@gpu1 over ssh"
+        );
+        assert_eq!(
+            about_line("Linux", "gpu1", None, true, None, now),
+            "Linux · gpu1 over ssh"
+        );
+        assert_eq!(system_name("gpu1", "linux", Some("")), "Linux");
+        assert_eq!(system_name("gpu1", "", None), "Unknown system");
+        assert_eq!(
+            system_name("gpu1", "linux", Some("Ubuntu 24.04.1 LTS")),
+            "Ubuntu 24.04.1 LTS"
+        );
+    }
+
+    #[test]
+    fn devices_are_grouped_with_their_attention() {
+        let projects = vec![
+            ("local".to_string(), false),
+            ("lab".to_string(), false),
+            ("local".to_string(), true),
+            ("lab".to_string(), false),
+            ("gpu".to_string(), false),
+        ];
+        let devices = group_devices(&projects);
+        assert_eq!(
+            devices,
+            vec![
+                OpenDevice {
+                    host: "local".into(),
+                    projects: 2,
+                    attention: true
+                },
+                OpenDevice {
+                    host: "lab".into(),
+                    projects: 2,
+                    attention: false
+                },
+                OpenDevice {
+                    host: "gpu".into(),
+                    projects: 1,
+                    attention: false
+                },
+            ]
+        );
+        // The capsule's dot is for other devices only.
+        assert!(!hidden_attention(&projects, "local"));
+        assert!(hidden_attention(&projects, "lab"));
+        assert!(hidden_attention(&projects, "gpu"));
+        assert!(!hidden_attention(&[], "local"));
+    }
+
+    fn session(id: &str, language: &str, version: &str) -> SessionInfo {
+        SessionInfo {
+            id: id.into(),
+            kernel: "k".into(),
+            language: language.into(),
+            cwd: "/".into(),
+            pid: None,
+            status: SessionStatus::Running,
+            created_ms: 0,
+            ended_ms: None,
+            last_seq: 0,
+            project: None,
+            pending_runs: 0,
+            language_version: Some(version.into()),
+        }
+    }
+
+    #[test]
+    fn memory_threshold_is_strict_device_scoped_and_rearms() {
+        let mut stats: SystemStats = serde_json::from_value(serde_json::json!({
+            "cpu": {"cores": 8}, "memory": {"total": 100, "used": 99},
+            "sessions": [{"session": "s", "rss": 80}, {"session": "ended", "rss": 999}]
+        }))
+        .unwrap();
+        let live = vec![session("s", "R", "4.6")];
+        assert_eq!(kernel_memory_high(&stats, &live), Some(false));
+        stats.sessions[0].rss = 81;
+        assert_eq!(kernel_memory_high(&stats, &live), Some(true));
+        let mut warnings = MemoryWarnings::default();
+        assert!(warnings.update("local", true));
+        assert!(!warnings.update("local", true));
+        assert!(warnings.update("remote", true));
+        assert!(!warnings.update("local", false));
+        assert!(warnings.update("local", true));
+        stats.memory = None;
+        assert_eq!(kernel_memory_high(&stats, &live), None);
+    }
+
+    #[test]
+    fn resources_read_as_todays() {
+        let stats: SystemStats = serde_json::from_value(serde_json::json!({
+            "cpu": {"cores": 8, "model": "Apple M3", "percent": 12.4, "load": 2.25},
+            "memory": {"total": 17_179_869_184u64, "used": 8_589_934_592u64},
+            "disk": {"path": "/Users/me", "total": 1_000_000_000_000u64,
+                     "used": 400_000_000_000u64, "available": 600_000_000_000u64},
+            "sessions": [{"session": "s", "rss": 432_013_312u64}],
+            "gpu_status": "absent"
+        }))
+        .unwrap();
+        let rows = resource_rows(&stats, &[session("s", "python", "3.12.4")], &[]);
+        let keys: Vec<_> = rows.iter().map(|r| r.key).collect();
+        assert_eq!(keys, ["cpu", "mem", "disk"], "no GPU row without GPUs");
+        assert_eq!(rows[0].percent, Some(12));
+        assert_eq!(rows[0].main, "Apple M3 · 8 cores");
+        assert_eq!(rows[0].detail, "Load 2.2 · Temperature unavailable");
+        assert_eq!(rows[1].percent, Some(50));
+        assert_eq!(rows[1].main, "8.0 GB of 16 GB used");
+        assert_eq!(rows[1].detail, "Kernels: Python 3.12 412 MB");
+        assert_eq!(rows[2].percent, Some(40));
+        assert_eq!(rows[2].detail, "559 GB free for /Users/me");
+    }
+
+    #[test]
+    fn unavailable_resources_and_mixed_gpu_capabilities_remain_truthful() {
+        let mut stats: SystemStats = serde_json::from_value(serde_json::json!({
+            "cpu": {"cores":8}, "memory":null,
+            "gpu_status":"unavailable", "gpu_error":"NVIDIA driver mismatch",
+            "gpus":[
+                {"name":"Unknown NVIDIA", "percent":null},
+                {"name":"AMD", "percent":32.0, "memory_used":100, "memory_total":200, "temperature_celsius":51.0},
+                {"name":"Idle Intel", "percent":0.0}
+            ]
+        }))
+        .unwrap();
+        let rows = resource_rows(&stats, &[], &[]);
+        assert_eq!(rows.iter().find(|r| r.key == "cpu").unwrap().percent, None);
+        let memory = rows.iter().find(|r| r.key == "mem").unwrap();
+        assert_eq!(memory.percent, None);
+        assert_eq!(memory.main, "Memory unavailable");
+        assert_eq!(memory.detail, "No kernels running");
+        let disk = rows.iter().find(|r| r.key == "disk").unwrap();
+        assert_eq!(disk.percent, None);
+        assert_eq!(disk.main, "Disk unavailable");
+        let gpu = rows.iter().find(|r| r.key == "gpu").unwrap();
+        assert_eq!(gpu.percent, Some(32));
+        assert_eq!(gpu.name, "GPU (3)");
+        assert_eq!(gpu.main, "3 devices · busiest measured utilization");
+        assert!(
+            gpu.detail
+                .contains("Unknown NVIDIA: Utilization unavailable")
+        );
+        assert!(gpu.detail.contains("Idle Intel: 0% busy"));
+        assert!(gpu.detail.contains("Temperature 51 °C"));
+        assert!(gpu.detail.contains("NVIDIA driver mismatch"));
+        stats.gpus.clear();
+        stats.gpu_status = GpuStatus::Absent;
+        stats.gpu_error = None;
+        assert!(
+            !resource_rows(&stats, &[], &[])
+                .iter()
+                .any(|r| r.key == "gpu")
+        );
+        stats.gpu_status = GpuStatus::Unavailable;
+        let gpu = resource_rows(&stats, &[], &[])
+            .into_iter()
+            .find(|r| r.key == "gpu")
+            .unwrap();
+        assert_eq!(gpu.percent, None);
+        assert_eq!(gpu.main, "GPU availability unknown");
+        assert_eq!(gpu.detail, "GPU discovery unavailable");
+    }
+
+    #[test]
+    fn rings_show_a_known_zero_apart_from_missing_data() {
+        let black = rgb(0x000000).to_hsla();
+        let half = ring_svg(Some(0.5), black, black, 26.);
+        assert!(half.contains("rotate(-90"), "{half}");
+        assert!(!half.contains("<line"), "{half}");
+        let zero = ring_svg(Some(0.), black, black, 26.);
+        assert_eq!(zero.matches("<circle").count(), 1, "{zero}");
+        assert!(!zero.contains("stroke-dasharray"), "{zero}");
+        let missing = ring_svg(None, black, black, 26.);
+        assert!(
+            missing.contains("stroke-dasharray=\"1.5 1.5\""),
+            "{missing}"
+        );
+        assert!(missing.contains("<line"), "{missing}");
+        // Out of range values are clamped.
+        let full = ring_svg(Some(3.0), black, black, 26.);
+        let round = std::f32::consts::TAU * (13. - 26. / 9.);
+        assert!(full.contains(&format!("stroke-dasharray=\"{round} {round}\"")));
+    }
+
+    #[test]
+    fn the_version_line_names_sandhill() {
+        assert!(version_line().starts_with(&format!("Sandhill {}", env!("CARGO_PKG_VERSION"))));
+    }
+}

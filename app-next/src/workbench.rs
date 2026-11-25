@@ -181,6 +181,8 @@ pub struct Workbench {
     /// The project's running kernels (the Kernels tab) and the document's
     /// kernel list (`panes/kernels`).
     pub kernels_pane: crate::panes::kernels::Kernels,
+    /// The device menu's daemon details, usage and log (`device_menu.rs`).
+    pub device: crate::device_menu::Device,
     /// The project's settings as last read or saved: the kernels it runs R
     /// and Python in, and where documents run.
     pub setup: Signal<Option<sandhill_proto::ProjectSetup>>,
@@ -295,6 +297,10 @@ struct Inner {
     /// The next of a script's run slots (`console-N`), as today's app
     /// journals a script's runs.
     next_slot: std::cell::Cell<usize>,
+    /// Counts the connections made: an older one's work stops touching
+    /// the window once a newer one (Reconnect) or none (Disconnect) took
+    /// its place.
+    generation: std::cell::Cell<u64>,
 }
 
 impl Workbench {
@@ -312,6 +318,7 @@ impl Workbench {
             missing: crate::missing_packages::Missing::new(),
             imports: crate::panes::import::Imports::new(),
             kernels_pane: crate::panes::kernels::Kernels::new(),
+            device: crate::device_menu::Device::new(),
             setup: signal(None),
             live_kernel: signal(None),
             link: signal(Link::Connecting),
@@ -369,6 +376,7 @@ impl Workbench {
                 runs: RefCell::default(),
                 latency: RefCell::default(),
                 next_slot: std::cell::Cell::new(0),
+                generation: std::cell::Cell::new(0),
             }),
         }
     }
@@ -406,6 +414,14 @@ impl Workbench {
         crate::missing_packages::watch(self);
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
+        self.link_up(folder);
+    }
+
+    /// The connection itself, made again by the device menu's Reconnect
+    /// and Connect (`device_menu.rs`) after [`Self::drop_connection`].
+    pub(crate) fn link_up(&self, folder: Option<String>) {
+        let generation = self.inner.generation.get() + 1;
+        self.inner.generation.set(generation);
         let wb = self.clone();
         let target = match sandhill_link::Target::parse(&self.host) {
             Ok(t) => t,
@@ -415,8 +431,16 @@ impl Workbench {
             }
         };
         self.task(async move {
+            let current = move |wb: &Workbench| wb.inner.generation.get() == generation;
             wb.link.set(Link::Connecting);
-            let (daemon, streams) = match Daemon::connect(target).await {
+            let connected = Daemon::connect(target).await;
+            if !current(&wb) {
+                if let Ok((daemon, _)) = connected {
+                    daemon.close();
+                }
+                return;
+            }
+            let (daemon, streams) = match connected {
                 Ok(c) => c,
                 Err(err) => {
                     wb.link.set(Link::Failed(format!("{err:#}")));
@@ -425,23 +449,33 @@ impl Workbench {
             };
             let daemon = Rc::new(daemon);
             *wb.inner.daemon.borrow_mut() = Some(daemon.clone());
+            wb.device.connected_ms.set(Some(now_ms()));
             wb.link.set(Link::Ready);
             let ping = daemon.call::<sandhill_proto::PingReply>(Call::Ping);
             let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
+            drop(daemon);
             let pending = wb.inner.pending_folder.borrow_mut().take();
             if let Some(folder) = pending.or(folder) {
                 wb.open_project(folder);
             }
-            if let Ok(about) = ping.await {
-                wb.system.set(about.os);
+            if let Ok(about) = ping.await
+                && current(&wb)
+            {
+                wb.system.set(about.os.clone());
+                wb.device.about.set(Some(about));
             }
-            if let Ok(k) = kernels.await {
+            if let Ok(k) = kernels.await
+                && current(&wb)
+            {
                 wb.kernels.set(k);
             }
             let terminal_wb = wb.clone();
             let mut terminals = streams.terminals;
             wb.task(async move {
                 while let Some(event) = terminals.recv().await {
+                    if !current(&terminal_wb) {
+                        break;
+                    }
                     terminal_wb.agents.event(&event);
                     terminal_wb.bottom.terminal_event(&terminal_wb, event);
                 }
@@ -451,6 +485,9 @@ impl Workbench {
                 let request_wb = wb.clone();
                 wb.task(async move {
                     while let Some(request) = requests.recv().await {
+                        if !current(&request_wb) {
+                            break;
+                        }
                         if request.method == "git_credential"
                             && request_wb.project_path().as_deref() == Some(&request.project)
                         {
@@ -464,13 +501,29 @@ impl Workbench {
             let mut events = streams.sessions;
             // The session events, as they come.
             while let Some(Arrived { event, at }) = events.recv().await {
+                if !current(&wb) {
+                    return;
+                }
                 wb.on_event(event);
                 let us = at.elapsed().as_micros() as u64;
                 wb.inner.latency.borrow_mut().samples_us.push(us);
             }
-            wb.link
-                .set(Link::Failed("The connection to sandhilld ended".into()));
+            if current(&wb) {
+                wb.link
+                    .set(Link::Failed("The connection to sandhilld ended".into()));
+            }
         });
+    }
+
+    /// Leaves the connection (Reconnect, Disconnect, Restart sandhilld):
+    /// its work stops touching the window, and the link to the daemon
+    /// closes. Kernels and the daemon keep running.
+    pub(crate) fn drop_connection(&self) {
+        self.inner.generation.set(self.inner.generation.get() + 1);
+        if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
+            daemon.close();
+        }
+        self.device.forget();
     }
 
     /// Opens `path` as the window's project (`Call::OpenProject`), then its

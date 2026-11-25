@@ -277,6 +277,16 @@ impl Daemon {
         async move { task.await? }
     }
 
+    /// Ends the connection now (the device menu's Disconnect and
+    /// Reconnect): the `sandhilld attach` process is stopped, so the link
+    /// closes whoever still holds it. The daemon and its kernels go on.
+    pub fn close(&self) {
+        let child = self._child.clone();
+        self.rt.spawn(async move {
+            let _ = child.lock().await.start_kill();
+        });
+    }
+
     /// Sends a request whose reply nobody waits for.
     pub fn fire(&self, call: Call) {
         let client = self.client.clone();
