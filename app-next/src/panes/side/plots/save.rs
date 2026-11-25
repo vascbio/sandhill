@@ -26,6 +26,14 @@ impl Unit {
         }
     }
 
+    fn pref(self) -> &'static str {
+        match self {
+            Self::Pixels => "pixels",
+            Self::Inches => "inches",
+            Self::Centimetres => "centimetres",
+        }
+    }
+
     fn scale(self, dpi: u32) -> f64 {
         match self {
             Self::Pixels => dpi.into(),
@@ -74,7 +82,7 @@ impl Options {
             .trim()
             .parse::<u32>()
             .ok()
-            .filter(|d| (1..=30_000).contains(d))
+            .filter(|d| (36..=2_400).contains(d))
     }
 
     fn size(&self, room: (f32, f32)) -> Option<(f64, f64, u32)> {
@@ -94,8 +102,8 @@ impl Options {
         } else {
             (read(&self.width)?, read(&self.height)?)
         };
-        (w <= 250.0
-            && h <= 250.0
+        ((0.5..=100.0).contains(&w)
+            && (0.5..=100.0).contains(&h)
             && w * f64::from(dpi) <= 30_000.0
             && h * f64::from(dpi) <= 30_000.0)
             .then_some((w, h, dpi))
@@ -194,9 +202,9 @@ impl Save {
             );
             self.room.set((w - 260.0, h - 70.0));
             opt.unit = match saved["unit"].as_str() {
-                Some("in") | Some("inches") => Unit::Inches,
+                Some("px") | Some("pixels") => Unit::Pixels,
                 Some("cm") | Some("centimetres") => Unit::Centimetres,
-                _ => Unit::Pixels,
+                _ => Unit::Inches,
             };
             opt.dpi = saved["exportDpi"]
                 .as_u64()
@@ -288,7 +296,7 @@ impl Save {
         let Some((w, h, _)) = opt.size(self.room.get_untracked()) else {
             return;
         };
-        let dpi = (1200.0 / w.max(h)).clamp(1.0, 144.0) as u32;
+        let dpi = (1200.0 / w.max(h)).clamp(36.0, 144.0) as u32;
         let view = self.clone();
         let generation = self.revision.get_untracked();
         wb.task(async move {
@@ -544,7 +552,7 @@ fn persist(opt: &Options, host: &str, project: &str, folder: &str, size: Option<
             .cloned()
             .unwrap_or_default();
         entry.extend(
-            json!({"unit":opt.unit.label(), "exportDpi":dpi, "rasterize":opt.rasterize,
+            json!({"unit":opt.unit.pref(), "exportDpi":dpi, "rasterize":opt.rasterize,
             "mode":if opt.follow {"fit"} else {"fixed"}, "widthIn":width, "heightIn":height})
             .as_object()
             .unwrap()

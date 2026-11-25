@@ -492,6 +492,22 @@ impl Console {
         request_animation_frame(move |_| scroll.scroll_to_end(false));
     }
 
+    pub(crate) fn import(&self, wb: &Workbench, session: &str, code: String) -> bool {
+        if self.active_id().as_deref() != Some(session)
+            || self
+                .active()
+                .is_some_and(|c| c.question.with_untracked(Option::is_some))
+        {
+            wb.notice.set(Some(
+                "Finish the Console’s current input before importing.".into(),
+            ));
+            return false;
+        }
+        wb.bottom.choose(wb, crate::layout::ConsoleTab::Console);
+        self.submit(wb, code);
+        true
+    }
+
     /// Submits typed code or the response to a kernel's outstanding question.
     pub fn submit(&self, wb: &Workbench, value: String) {
         if !require_trust(wb, "run R or Python") {
@@ -1405,7 +1421,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                                         );
                                     }))
                                     .child(
-                                        icon_button("export", "Send plot to Plots")
+                                        icon_button("share", "Send plot to Plots")
                                             .test_id("console-send-plot")
                                             .on_press(move || {
                                                 send.0.side.plots.send(

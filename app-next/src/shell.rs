@@ -180,6 +180,9 @@ impl Shell {
             wb.close_file();
             return false;
         }
+        if let Some(wb) = self.workbench(id) {
+            wb.side.data.close_all();
+        }
         let host = self
             .entries
             .with_untracked(|e| e.iter().find(|e| e.id == id).map(|e| e.host.clone()));

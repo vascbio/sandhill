@@ -1,8 +1,8 @@
 use std::time::Duration;
 
 use nsh_base::{
-    DataTableApi, DataTableContextMenu, DataTableHeaderCell, DataTableRange, DataTableSelection,
-    data_table,
+    DataTableApi, DataTableClasses, DataTableContextMenu, DataTableHeaderCell, DataTableRange,
+    DataTableSelection, data_table,
 };
 use nsh_core::element::desktop::{self, MenuItem, popup_menu, popup_menu_at};
 
@@ -157,6 +157,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                             })
                             .row_header(Some(false))
                             .stripe(true)
+                            .classes(grid_classes())
                             .movable_columns(false)
                             .render_header_cell(move |item: &DataTableHeaderCell| {
                                 let id = item.key.parse::<u32>().ok();
@@ -272,6 +273,13 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                 .my(px(look::GAP_4))
                 .test_id("data-shape")
         }))
+}
+
+fn grid_classes() -> DataTableClasses {
+    let mut style = DataTableClasses::default();
+    style.header_cell = Some(format!("px-[{}px]", look::GAP_4).into());
+    style.cell = Some(format!("px-[{}px]", look::GAP_6).into());
+    style
 }
 
 fn toolbar(wb: &Workbench, table: &Table) -> View {
@@ -407,11 +415,16 @@ fn pop_out(wb: &Workbench, table: &Table) {
     static IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = IDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let host = table.clone();
+    let owner = wb.side.data.owner;
     let window = desktop::window()
         .id(format!("data-explorer-{id}"))
         .title(title)
         .default_size(size(px(1040.0), px(680.0)))
-        .on_open_change(move |_| open.set(false))
+        .on_open_change(move |_| {
+            if owner.as_ref().is_some_and(Owner::is_live) {
+                open.set(false);
+            }
+        })
         .content(move || {
             view()
                 .size_full()
@@ -719,6 +732,7 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
     });
     view()
         .w(px(226.0))
+        .max_w(relative(0.40))
         .flex_none()
         .min_h(px(0.0))
         .bg(p.panel)

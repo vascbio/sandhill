@@ -1,3 +1,6 @@
+mod import;
+mod import_code;
+
 use std::collections::{BTreeSet, HashMap};
 
 use nsh_core::prelude::*;
@@ -17,6 +20,7 @@ pub struct VariablesPane {
     request: Signal<u64>,
     loading: Signal<bool>,
     error: Signal<Option<String>>,
+    import: Signal<Option<import::Draft>>,
 }
 
 impl Default for VariablesPane {
@@ -29,6 +33,7 @@ impl Default for VariablesPane {
             request: signal(Default::default()),
             loading: signal(Default::default()),
             error: signal(Default::default()),
+            import: signal(None),
         }
     }
 }
@@ -41,6 +46,7 @@ impl VariablesPane {
                 self.rows.update(HashMap::clear);
                 self.expanded.update(BTreeSet::clear);
                 self.error.set(None);
+                self.import.set(None);
                 self.loading.set(false);
                 self.request.update(|n| *n += 1);
             });
@@ -111,6 +117,7 @@ pub fn pane(wb: &Workbench) -> View {
     let session = vars.session;
     let filter = vars.filter;
     let tools = wb.clone();
+    let import = wb.clone();
     let body = wb.clone();
     let contents = scroll().flex_1().min_h(px(0.0)).child(
         view()
@@ -165,6 +172,7 @@ pub fn pane(wb: &Workbench) -> View {
             move || session.with(Option::is_some),
             move || {
                 let wb = tools.clone();
+                let importer = wb.clone();
                 tool_row()
                     .absolute()
                     .top(px(look::strip()))
@@ -181,12 +189,18 @@ pub fn pane(wb: &Workbench) -> View {
                             .on_change(move |s: &str| filter.set(s.to_string())),
                     )
                     .child(
+                        icon_action("data.import", "Import a dataset")
+                            .test_id("variables-import")
+                            .on_press(move || import::menu(&importer)),
+                    )
+                    .child(
                         icon_action("refresh", "Refresh variables")
                             .test_id("variables-refresh")
                             .on_press(move || wb.side.variables.refresh(&wb)),
                     )
             },
         ))
+        .child(import::card(&import))
 }
 
 fn status(s: impl Into<String>) -> Text {

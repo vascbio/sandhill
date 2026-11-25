@@ -397,6 +397,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("id:view-df").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
+        app.press("id:data-toggle-columns").unwrap();
         app.wait_for_within("id:data-column-0", long).unwrap();
         app.press("id:data-column-0").unwrap();
         app.choose_menu_item("Pin").unwrap();
@@ -414,7 +415,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("text:Clear all").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
-        app.scroll("id:data-grid", px(880_000.0)).unwrap();
+        app.wheel("id:data-grid", point(px(0.0), px(880_000.0)))
+            .unwrap();
         app.wait_until("a far-off row was fetched", long, |screen| {
             screen
                 .texts()
@@ -476,6 +478,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("text:Running", long).unwrap();
     app.wait_for_within("text:Finished", long).unwrap();
 
+    app.press("id:tab-files").unwrap();
     app.press("text:run.sh").unwrap();
     app.wait_for_within("id:run-as-job", long).unwrap();
     app.press("id:run-as-job").unwrap();

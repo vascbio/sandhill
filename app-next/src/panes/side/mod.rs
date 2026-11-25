@@ -6,10 +6,14 @@ pub mod help;
 pub mod plots;
 pub mod variables;
 
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
+
 use nsh_base::{ButtonElement, button};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
-use sandhill_proto::{EVENT_RUN_FINISHED, EVENT_SESSION_ENDED, EVENT_VIEW, Event};
+use sandhill_proto::{
+    EVENT_RUN_FINISHED, EVENT_RUN_STARTED, EVENT_SESSION_ENDED, EVENT_VIEW, Event,
+};
 
 use crate::{layout::TopTab, look, workbench::Workbench};
 
@@ -20,6 +24,7 @@ pub struct Side {
     pub help: help::Help,
     pub plots: plots::Plots,
     pub editor_link: Signal<Option<(String, u32, u32)>>,
+    runs: Rc<RefCell<HashMap<(String, String), bool>>>,
 }
 
 impl Default for Side {
@@ -30,6 +35,7 @@ impl Default for Side {
             help: Default::default(),
             plots: Default::default(),
             editor_link: signal(None),
+            runs: Rc::default(),
         }
     }
 }
@@ -60,16 +66,44 @@ impl Side {
     pub fn reset(&self) {
         self.data.close_all();
         self.editor_link.set(None);
+        self.runs.borrow_mut().clear();
         self.plots.reset();
     }
 
     pub fn event(&self, wb: &Workbench, event: &Event) {
+        let key = || {
+            event
+                .run
+                .as_ref()
+                .map(|run| (event.session.clone(), run.clone()))
+        };
         match event.msg_type.as_str() {
-            EVENT_RUN_FINISHED if !event.content["quiet"].as_bool().unwrap_or(false) => {
-                self.variables.finished(wb, &event.session);
-                self.data.finished(wb, &event.session);
-                self.plots
-                    .finished(wb, &event.session, event.run.as_deref());
+            EVENT_RUN_STARTED if event.content["quiet"].as_bool() != Some(true) => {
+                if let Some(key) = key() {
+                    self.runs.borrow_mut().entry(key).or_insert(false);
+                }
+            }
+            "display_data" | "execute_result" | "update_display_data" => {
+                if plots::contains_image(&event.content["data"])
+                    && let Some(key) = key()
+                    && let Some(has_plot) = self.runs.borrow_mut().get_mut(&key)
+                {
+                    *has_plot = true;
+                }
+            }
+            EVENT_RUN_FINISHED => {
+                // Only the start event carries `quiet`. Reading Variables
+                // or Help emits its own run and must not trigger another read.
+                let Some(key) = key() else { return };
+                let had_plot = self.runs.borrow_mut().remove(&key);
+                if let Some(had_plot) = had_plot {
+                    self.variables.finished(wb, &event.session);
+                    self.data.finished(wb, &event.session);
+                    if had_plot {
+                        self.plots
+                            .finished(wb, &event.session, event.run.as_deref());
+                    }
+                }
             }
             EVENT_VIEW => {
                 let title = event.content["title"].as_str().unwrap_or_default();
@@ -80,7 +114,12 @@ impl Side {
                     .unwrap_or_default();
                 data::open_from_code(wb, &event.session, &language, title);
             }
-            EVENT_SESSION_ENDED => self.data.ended(&event.session),
+            EVENT_SESSION_ENDED => {
+                self.runs
+                    .borrow_mut()
+                    .retain(|(id, _), _| *id != event.session);
+                self.data.ended(&event.session);
+            }
             _ => {}
         }
     }

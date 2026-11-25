@@ -16,6 +16,10 @@ use crate::{
 const LIMIT: u32 = 100;
 const MIMES: [&str; 4] = ["image/png", "image/svg+xml", "image/jpeg", "image/gif"];
 
+pub(super) fn contains_image(data: &Value) -> bool {
+    MIMES.iter().any(|mime| data.get(mime).is_some())
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct Item {
     session: String,
@@ -28,6 +32,18 @@ struct Item {
 impl Item {
     fn key(&self) -> String {
         format!("{}:{}", self.plot.run, notebook::image_key(&self.image))
+    }
+
+    fn preference_key(&self) -> String {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let key = if let Some(hash) = self.image[sandhill_proto::BLOB_KEY].as_str() {
+            hash.to_string()
+        } else {
+            let mut hash = DefaultHasher::new();
+            self.image.to_string().hash(&mut hash);
+            format!("inline-{:x}", hash.finish())
+        };
+        format!("{}:{key}", self.plot.run)
     }
 
     fn filename(&self) -> String {
@@ -215,7 +231,9 @@ impl Plots {
                 *n += 1;
                 let was_sent = old.as_array().is_some_and(|all| {
                     all.iter().any(|known| {
-                        known[0] == wb.host && known[1] == item.session && known[2] == item.key()
+                        known[0] == wb.host
+                            && known[1] == item.session
+                            && known[2] == item.preference_key()
                     })
                 });
                 let normal = if item.notebook() {
@@ -300,7 +318,7 @@ impl Plots {
             .cloned()
             .unwrap_or_default();
         for item in plots.iter().filter(|item| !item.notebook()) {
-            let key = json!([host, item.session, item.key()]);
+            let key = json!([host, item.session, item.preference_key()]);
             if !seen.contains(&key) {
                 seen.push(key);
             }

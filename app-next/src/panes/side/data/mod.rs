@@ -353,8 +353,10 @@ impl Table {
             path: s.path.clone(),
             offset: request.offset.into(),
             limit: Some(request.limit),
-            sort: view.sort,
-            filters: view.filters,
+            // Read fresh headings before applying filters saved by column
+            // name. A run can replace the table with fewer columns.
+            sort: if headers { Vec::new() } else { view.sort },
+            filters: if headers { Vec::new() } else { view.filters },
             search: s.search.get_untracked(),
             columns: (!headers).then(|| request.columns.clone()),
             column_offset: 0,
@@ -396,8 +398,7 @@ impl Table {
                 };
                 if let Some(saved) = saved {
                     let restored = saved.to_live(&page.columns);
-                    restore = restored.sort != s.view.get_untracked().sort
-                        || restored.filters != s.view.get_untracked().filters;
+                    restore = !restored.sort.is_empty() || !restored.filters.is_empty();
                     s.view.set(restored);
                 }
                 s.columns.set(page.columns.clone());
@@ -494,7 +495,8 @@ impl Table {
         let mut index = DataTableColumn::default();
         index.key = "_index".into();
         index.title = Some("#".into());
-        index.width = Some(px(52.0));
+        // Room for a million-row index and the padding used in each cell.
+        index.width = Some(px(7.0 * look::small() * 0.66 + 2.0 * look::GAP_8));
         index.resizable = Some(false);
         index.selectable = Some(false);
         index.fixed = true.into();
