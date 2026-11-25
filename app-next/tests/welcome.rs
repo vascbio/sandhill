@@ -91,6 +91,9 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_DAEMON", &exe);
+        // Today's Sandhill.app open on this Mac must not cover the test's
+        // window with "Sandhill is open too" (other_app.rs).
+        std::env::set_var("SANDHILL_OTHER_BUNDLE", "dev.sandhill.test.never-running");
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
