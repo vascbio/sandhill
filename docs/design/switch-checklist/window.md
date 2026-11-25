@@ -33,14 +33,15 @@ How each was checked:
   `panes`). The left top tabs read Variables, Kernels, Help, Packages, as in
   today's app (the decision lists Kernels last; both apps put it second).
 - ✅ **No status bar; the panes reach the bottom** (2026-11-23). live.
-- ❌ **A popup stack over the bottom right: problems until ×, notices for a
+- ✅ **A popup stack over the bottom right: problems until ×, notices for a
   few seconds, compress or extract progress until done, newest at the
-  bottom** (2026-11-23). code: Sandhill Next has one notice card at the
-  bottom centre, cleared only by ×, with no timer and no difference between
-  problems and notices (`app-next/src/window.rs:1098-1130`); archive
-  progress cards are separate (`panes/files/archive.rs:164-187`). Today's
-  app has the real stack (`app/src/view/notices.rs`). Needs a port of that
-  stack (about half a day).
+  bottom** (2026-11-23). Sandhill Next had one notice card at the bottom
+  centre, cleared only by ×. Ported from `app/src/view/notices.rs` in
+  `e15891e` (`app-next/src/notices.rs`: 340 wide, notices go after 5 s,
+  problems stay until ×, archive progress in the same stack; every message
+  sorted into problem or notice as today's sorts it); test (`files.rs`: a
+  problem and a notice, newest at the bottom, the notice goes by itself, ×
+  dismisses the problem, the stack only as tall as its cards).
 - ❌ **The device menu starts with resource rings (CPU and memory first);
   selecting a ring opens its details; then the device and connection, its
   running kernels and the files using them, and the connection actions;
@@ -127,17 +128,21 @@ How each was checked:
   the 2560×1440 display),
   code (`welcome/mod.rs:52-58,881,926-952`), unit test.
 - ⏸ **A new Sandhill window opens on the screen of the Sandhill window used
-  last** (2026-11-22). code: Sandhill Next doesn't remember the last-used
-  screen (today's app: `Windows.display`, `app/src/shell/app_window.rs:196,345`);
-  likely ❌. Juanjose: open Sandhill Next.app on the Studio Display, move the
-  main window to the U28H75x, press the house button: Welcome should open on
-  the U28H75x.
-- ❌ **Sandhill starts with the projects open at the last quit, else with
-  Welcome alone** (2026-11-12). live: with a project open, ⌘Q → Keep Running
-  and Quit, then starting again showed Welcome alone. Sandhill Next never
-  writes or reads the window list (`settings.rs:5-6`, `gpui-windows.json`).
-  Needs Juanjose's choice (see the report): share today's app's list, or keep
-  its own until the switch.
+  last** (2026-11-22). Sandhill Next didn't remember it; built in `1a6a987`
+  as today's `Windows.display` (`app-next/src/screens.rs`: the screen of
+  the window in front is noted; the main window, Welcome and a Data
+  Explorer of its own open there; Welcome is half that screen's height).
+  Not checkable here (one screen allowed). Juanjose: open Sandhill Next.app on
+  the Studio Display, move the main window to the U28H75x, press the house
+  button: Welcome should open on the U28H75x.
+- ✅ **Sandhill starts with the projects open at the last quit, else with
+  Welcome alone** (2026-11-12). Sandhill Next never wrote or read the window
+  list. Since `7184cef` it shares today's `~/.sandhill/app/gpui-windows.json`
+  in the same shape, so whichever app quit last decides what reopens
+  (decided by the coordinator for Juanjose, 2026-11-25). live: two projects
+  open, Keep Running and Quit, start again: both reopened, the front one in
+  front; closing both, then starting: Welcome alone. Unit test of today's
+  file shape.
 - ✅ **`+` and the house button bring Welcome up beside the main window; the
   project chosen opens there, closing Welcome** (2026-11-13). live (`welcome
   show`, `welcome open`), test (`welcome.rs`). Welcome hides rather than
@@ -186,10 +191,11 @@ How each was checked:
   today's `close_tab` ("Close x?", the same answers; Close and Stop Kernels
   and Close when nothing is unsaved); test (`headless.rs`: Cancel keeps the
   project, Close closes it); live (the question shows). Welcome's Close
-  Project, Remove from Recent and Delete Folder… ask the same way; after the
-  answer, Remove and Delete need pressing again (today's goes on by
-  itself). An explored table closing after "Keep the plots…?" isn't asked
-  again, as today's.
+  Project, Remove from Recent and Delete Folder… ask the same way and,
+  since `eaf4a07`, carry on by themselves once it is answered, as today's
+  (not covered by a test: the headless driver doesn't see an alert raised
+  from Welcome). An explored table closing after "Keep the plots…?" isn't
+  asked again, as today's.
 - ✅ **Removing an open project from the list asks to close it first.** code
   (`projects.rs:117-142`, "Close and Remove").
 - ✅ **On this Mac folders are chosen in the system's window; folders dragged
@@ -209,18 +215,23 @@ How each was checked:
   suggesting the next cell, following the AI's edits, wrapping per kind of
   file, Files sort, the plot windows' settings column, the Data Explorer's
   column panel** (2026-11-15). live (picture `wel-general`): every choice is
-  listed. code: several are saved but not used: runs in the Console, the
-  next cell, following the AI's edits (read nowhere outside General),
-  wrapping (fixed to Markdown and text, `viewers.rs:77`), and the font and
-  size choices (see `look.md`).
+  listed. Runs in the Console, wrapping and the sizes and font now take
+  effect (`9d62126`, `28de1cf`, `6b544a2`), and "Follow the AI's edits"
+  scrolls to and lights up a cell an agent changed (`9d62126`). Still
+  missing: "Suggest the next cell after each run" does nothing, as
+  Sandhill Next has no notebook Suggest yet (today's `app/src/agents/ghost.rs`,
+  with the AI features).
 - ✅ **⌘, and Sandhill → Settings… open General; no settings window.** code
   (`menus.rs:176-182`). The key itself: ⏸ below.
-- ❌ **Each choice also beside what it changes; changing it anywhere applies
-  to every open project at once.** code: the Files sort, plot settings
-  column, Data Explorer panel and notebook plots are read once when a pane
-  is built (`panes/files/mod.rs:83`, `plots/save.rs:199`, `data/mod.rs:151`,
-  `plots/mod.rs:220`), and there is no wrap button beside the editor.
-  Today's app passes each change to every project (`app/src/shell/choices.rs`).
+- ✅ **Each choice also beside what it changes; changing it anywhere applies
+  to every open project at once.** Settings now announce every change
+  (`settings::changed`, `6b544a2`) and what shows a choice follows it: the
+  sizes, code font and Glass, the Files sort (`9d62126`; live: sorting by
+  size in one project re-sorted the other), Console runs, wrapping
+  (`28de1cf`; the Wrap button sits beside the editor). Notebook plots are
+  read on each plot; the plot window's settings column and the Data
+  Explorer's panel are "at first" choices, read when one opens, and each
+  has its toggle beside it.
 - ✅ **Project settings card: Kernels, Running and AI groups, the round
   kernel picker, capsule tabs, a Save button** (2026-11-15). live (shown on
   the first trust, picture `main1`).
@@ -346,15 +357,23 @@ How each was checked:
   test (`packages.rs`).
 - ✅ **Sandhill's own R and Python: the three first-run steps, Set up later**
   (2026-11-20). live (picture `w0`, then Set up later), code.
-- ⚠️ **Switching to Sandhill's own (copy table, report); Project Settings
+- ✅ **Switching to Sandhill's own (copy table, report); Project Settings
   Save/Set Up This Project's Packages; the missing-packages bar offers the
   set-up** (2026-11-20). code and live: the copy and the two Project
-  Settings buttons ✅ (picture `main1`); the missing-packages bar isn't in
-  Sandhill Next (today's: `app/src/workbench/missing_packages.rs`).
-- ⚠️ **The lock: kernels, Terminal, jobs and agents sandboxed while
+  Settings buttons ✅ (picture `main1`). The missing-packages bar was
+  missing; ported in `9b6bf34`..`e8cb4c7` (`app-next/src/missing_packages.rs`:
+  the bar over documents with today's texts, its project set-up offer,
+  Install under a failed run, every install through today's review);
+  tests (`missing_packages.rs`, `missing_project_setup.rs`, three ported
+  unit tests). An install made from Welcome's R and Python page doesn't
+  make an open bar look again (it does from the bar, errors, the Packages
+  pane and a project's set-up).
+- ✅ **The lock: kernels, Terminal, jobs and agents sandboxed while
   Sandhill's own R and Python are chosen; a refused write says so in plain
-  words** (2026-11-20, 2026-11-21). daemon ✅; the hint under a run error the
-  lock caused isn't in Sandhill Next (today's: `app/src/workbench/locked.rs`).
+  words** (2026-11-20, 2026-11-21). daemon ✅. The note under a run error the
+  lock caused was missing; ported in `9b6bf34`/`a473ed3`
+  (`app-next/src/locked.rs`, today's `says_locked`: under cell and Console
+  errors and over a failed job's log, with Open R and Python), unit test.
 - ✅ **Advanced: sources, suggested tool, Bioconductor release, Install
   Without Asking, Open Terminal Here; finish or undo cut-off installs;
   reinstall after an R upgrade** (2026-11-20). code.

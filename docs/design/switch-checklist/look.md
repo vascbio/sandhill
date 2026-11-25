@@ -54,11 +54,11 @@ itself was checked in code and by the window's views (`views`), not by eye.
   (plan, "Must change at the switch").
 - ✅ **Accents in the crane's navy `#142844`, a lighter blue in dark**
   (2026-11-08). code (`look.rs:171`), live (pictures `light`, `main3`).
-- ⚠️ **Glass off on Welcome → General: the window solid, the panes opaque**
-  (2026-11-16). live (picture `wel-general`: the switch, on by default),
-  code: off makes the wall and panes opaque ✅, but only from the next start
-  (`look.rs:204` reads it once); today's app changes at once
-  (`app/src/shell/choices.rs:43-53`).
+- ✅ **Glass off on Welcome → General: the window solid, the panes opaque**
+  (2026-11-16). It took effect only at the next start; since `6b544a2` at
+  once in every window (`glass.rs` apply: the blur hidden, the window
+  opaque; `look::wall`/`glass_surface` solid). live: off hid the blur in
+  both windows and made the wall solid, on brought both back.
 - ✅ **Sandhill Next's glass stays as it is** (2026-11-24). code: unchanged.
 - ✅ **File and folder icons in Sandhill's palette, others in their own.**
   code (`icons.rs`, the same generated icons), live (pictures: `qc` with its
@@ -116,15 +116,16 @@ itself was checked in code and by the window's views (`views`), not by eye.
   release build. Juanjose: with a built Sandhill Next.app in the Dock, switch
   System Settings → Appearance between Light and Dark: the Dock tile turns
   from white with a navy crane to navy with a white crane.
-- ❌ **Fonts: the system font for the interface; SF Mono by default; General
+- ⚠️ **Fonts: the system font for the interface; SF Mono by default; General
   picks any monospaced font, the code size (10 to 24) and the interface
   size (12 to 18), both 15; sizes and row heights move together**
-  (2026-11-18). live (picture `wel-general`) and code: the rows are there,
-  but no choice takes effect: `look::shift()` is always 0, the code size is
-  fixed at 15 and the font is fixed (`look.rs:13,32,97`;
-  `welcome/general.rs:5-8` says so). The interface size went up to 20; it is
-  12 to 18 now, a saved 19 or 20 clamped (fixed in `b5e5155`). Making the
-  sizes and font follow everywhere is more than a few hours.
+  (2026-11-18). None of these took effect; since `6b544a2` they do, at once
+  in every window: the size functions and the code font read the live
+  setting, and the 350+ sizes given straight to a view follow it. live:
+  interface 18 and code 20, then back to 15, changed the open project's
+  text and editor at once (picture `k1-size18`). Differs: sizes worked out
+  in code elsewhere (some row heights inside lists and helpers) follow only
+  when their view is next made. The range is 12 to 18 (`b5e5155`).
 - ✅ **Maple Mono NF isn't bundled.** code.
 - ✅ **Agent marks without a background** (2026-11-12). code
   (`icons.rs:47-57`), live (Codex's mark in the AI pane).
