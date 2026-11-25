@@ -34,7 +34,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
   Glass can be turned off on Welcome → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the
-  translucent panes opaque. Preserve glass opacity and fonts; file/folder icons use Sandhill's palette
+  translucent panes opaque. Sandhill Next's glass stays as it is (Juanjose,
+  2026-11-24): it matches today's app over light desktops and is about 10%
+  lighter over dark ones, because GPUI blended see-through colours
+  differently; it is not darkened to match.
+  Preserve glass opacity and fonts; file/folder icons use Sandhill's palette
   below, other icons their source colours. Code syntax keeps
   Xcode's Default colours and italic rules. Kit widgets and custom UI share
   the same brand palette; do not tint all surfaces blue or cream.
