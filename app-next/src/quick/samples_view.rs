@@ -22,6 +22,8 @@ use crate::welcome::widgets::{self, Kind, Size, Tip as _};
 use crate::workbench::Workbench;
 
 /// The rows the table shows at least, in a short window.
+/// Your samples' rows shown before they scroll (window.md: about 8).
+const GUIDED_SAMPLE_ROWS: usize = 8;
 const MIN_GUIDED_SAMPLE_ROWS: usize = 3;
 /// An explored table's sample list scrolls after this many.
 const VISIBLE_EXPLORED_SAMPLE_ROWS: usize = 12;
@@ -474,10 +476,12 @@ fn sample_table(
     }
     let table_height = |rows: usize| look::row() * (1 + rows) as f32 + 2.0;
     let body = if guided {
+        // The sample rows scroll on their own after about 8 (window.md,
+        // Juanjose, 2026-11-23), at least 3 rows tall; the box was always
+        // taller than its rows, so they never scrolled.
+        let shown = row_count.clamp(MIN_GUIDED_SAMPLE_ROWS, GUIDED_SAMPLE_ROWS);
         scroll()
-            .max_h(px(
-                table_height(row_count.max(MIN_GUIDED_SAMPLE_ROWS) + 6) - look::row()
-            ))
+            .max_h(move || px(table_height(shown) - look::row()))
             .child(list)
     } else {
         scroll()
