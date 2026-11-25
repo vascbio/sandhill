@@ -45,6 +45,7 @@
 //!   `terminal-scroll LINES` (negative goes back), `terminal-screen`,
 //!   `terminal-select X1 Y1 X2 Y2` (in grid cells), `terminal-selection`;
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
+//! - `settings`: Project settings… (the title bar menu's);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
 //! - `welcome COMMAND`: one of Welcome's (`src/welcome/checks.rs`).
 //!
@@ -152,6 +153,7 @@ async fn run(dir: &std::path::Path, line: &str) {
             | "restricted"
             | "ask"
             | "menu"
+            | "settings"
             | "pane"
             | "column"
             | "drag"
@@ -186,6 +188,7 @@ async fn run(dir: &std::path::Path, line: &str) {
         "restricted" => wb().asking_trust.set(false),
         "ask" => wb().asking_trust.set(true),
         "menu" => wb().main_menu.update(|m| *m = !*m),
+        "settings" => crate::welcome::project_settings::show(&wb()),
         "rendered" => wb().markdown_rendered.update(|r| *r = !*r),
         "zoom" => wb().preview.zoom.set(arg.parse::<f64>().ok()),
         "page" => wb()

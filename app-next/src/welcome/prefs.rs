@@ -205,6 +205,24 @@ pub fn quick_sessions() -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whether a project's settings were asked about on opening (once each).
+pub fn settings_asked(project: &str) -> bool {
+    read()["settingsAsked"]
+        .as_array()
+        .is_some_and(|list| list.iter().any(|p| p.as_str() == Some(project)))
+}
+
+pub fn save_settings_asked(project: &str) {
+    let mut list: Vec<Value> = read()["settingsAsked"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if !list.iter().any(|p| p.as_str() == Some(project)) {
+        list.push(json!(project));
+    }
+    write("settingsAsked", Value::Array(list));
+}
+
 // ---- General -----------------------------------------------------------
 
 /// "light", "dark", or `None` to follow the system.

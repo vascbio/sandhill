@@ -33,6 +33,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .child(main_menu(wb))
         .child(trust_card(wb))
         .child(save_card(wb))
+        .child(crate::welcome::project_settings::card(wb))
         .child(notice(wb))
 }
 
@@ -341,6 +342,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
         move || {
             let l = wb.layout;
             let folder = wb.clone();
+            let project_wb = wb.clone();
             on_key("escape", move |_| open.set(false));
             let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
                 let p = palette();
@@ -413,6 +415,38 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                             .on_press(move || {
                                 open.set(false);
                                 toggle_console(l);
+                            })
+                        }))
+                        // The project's own: its settings, and closing it.
+                        .child(dynamic(move || {
+                            let settings_wb = project_wb.clone();
+                            let close_wb = project_wb.clone();
+                            project_wb.project.with(Option::is_some).then(|| {
+                                view()
+                                    .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line))
+                                    .child(
+                                        row(
+                                            "mm-settings",
+                                            Some("settings"),
+                                            "Project settings…",
+                                            "",
+                                        )
+                                        .on_press(
+                                            move || {
+                                                open.set(false);
+                                                crate::welcome::project_settings::show(
+                                                    &settings_wb,
+                                                );
+                                            },
+                                        ),
+                                    )
+                                    .child(
+                                        row("mm-close", Some("close"), "Close project", "")
+                                            .on_press(move || {
+                                                open.set(false);
+                                                crate::shell::close_project(&close_wb);
+                                            }),
+                                    )
                             })
                         })),
                 )

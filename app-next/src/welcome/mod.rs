@@ -21,6 +21,7 @@ mod footprint;
 mod general;
 pub mod install_confirm;
 pub mod prefs;
+pub mod project_settings;
 mod projects;
 mod resources;
 mod trusted;
