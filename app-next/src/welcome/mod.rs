@@ -17,6 +17,7 @@
 pub mod checks;
 mod devices;
 pub mod folder_dialog;
+mod footprint;
 mod general;
 pub mod install_confirm;
 pub mod prefs;
@@ -201,6 +202,7 @@ pub struct Welcome {
     /// Server folder dialog, when one is open.
     pub folder: Signal<Option<folder_dialog::FolderDialog>>,
     pub resources: resources::Resources,
+    pub footprint: footprint::FootprintPage,
     pub general: general::GeneralState,
     pub content_scroll: ElementRef,
     inner: Rc<Inner>,
@@ -246,6 +248,7 @@ impl Welcome {
             open: signal(open_projects()),
             folder: signal(None),
             resources: resources::Resources::new(),
+            footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
             content_scroll: element_ref(),
             inner: Rc::new(Inner::default()),
@@ -341,6 +344,10 @@ impl Welcome {
     /// Shows a page, with each connected device's projects, kernels and
     /// conversations read again (`show_page`).
     pub fn show_page(&self, page: Page) {
+        // An uninstall keeps Welcome on its report.
+        if self.footprint.running() && page != Page::Footprint {
+            return;
+        }
         if self.page.get_untracked() != page {
             self.content_scroll
                 .scroll_to(point(px(0.0), px(0.0)), false);
@@ -1330,11 +1337,7 @@ fn page_view(w: &Welcome) -> AnyElement {
         Page::Trusted => trusted::page(w),
         Page::General => general::page(w),
         Page::Resources => resources::page(w),
-        Page::Footprint => later(
-            "On This Computer",
-            "What Sandhill has put on this computer, and uninstalling it.",
-            "This page isn't in Sandhill Next yet.",
-        ),
+        Page::Footprint => footprint::page(w),
         Page::Analysis => later(
             "Start an Analysis",
             "What you have, then a guided analysis's kind, files, name and place.",

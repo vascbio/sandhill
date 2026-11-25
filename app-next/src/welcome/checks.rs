@@ -25,6 +25,8 @@
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
+//! - `footprint-review`: On This Computer's Review… (planning only; the
+//!   check aid never presses Uninstall);
 //! - `install-sample`: the install confirmation with a made-up plan;
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
@@ -76,6 +78,8 @@ pub async fn run(line: &str) -> Result<String, String> {
             w.save_rename();
         }
         "server-dialog" => w.ask_server(),
+        // On This Computer's Review… (it only plans; nothing is removed).
+        "footprint-review" => w.footprint_review(),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
         "server" => {
             w.ask_server();

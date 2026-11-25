@@ -134,6 +134,21 @@ impl Resources {
         true
     }
 
+    /// An action or inventory read is under way.
+    pub fn busy(&self) -> bool {
+        self.busy.get_untracked()
+    }
+
+    /// Holds a device for maintenance (an uninstall): Welcome doesn't
+    /// reconnect it by itself. False when another is maintaining it.
+    pub fn hold_device(&self, host: &str) -> bool {
+        self.hold(host)
+    }
+
+    pub fn release_device(&self, host: &str) {
+        self.release(host)
+    }
+
     fn release(&self, host: &str) {
         self.maintenance.borrow_mut().active.remove(host);
     }
