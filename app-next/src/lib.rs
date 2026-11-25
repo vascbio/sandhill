@@ -7,6 +7,7 @@
 pub mod cells;
 pub mod checks;
 pub mod daemon;
+pub mod glass;
 pub mod icons;
 pub mod layout;
 #[allow(
@@ -16,6 +17,7 @@ pub mod layout;
 pub mod look;
 pub mod menus;
 pub mod notebook;
+pub mod other_app;
 pub mod panes;
 pub mod settings;
 pub mod tree;

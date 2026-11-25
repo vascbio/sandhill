@@ -128,6 +128,9 @@ pub struct Workbench {
     pub layout: crate::layout::Layout,
     /// The title bar's menu is open.
     pub main_menu: Signal<bool>,
+    /// Today's Sandhill.app is open too, and its warning was closed.
+    pub other_app: Signal<bool>,
+    pub other_app_dismissed: Signal<bool>,
     pub notice: Signal<Option<String>>,
     /// The cell whose editor last took the keyboard focus.
     pub focused_cell: Signal<Option<String>>,
@@ -176,6 +179,8 @@ impl Workbench {
             trust_error: signal(None),
             layout: crate::layout::Layout::new(),
             main_menu: signal(false),
+            other_app: signal(false),
+            other_app_dismissed: signal(false),
             notice: signal(None),
             focused_cell: signal(None),
             focuses: signal(0),

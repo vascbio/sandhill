@@ -31,6 +31,8 @@
 //!   reports are at least 1650 × 962);
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
+//! - `views`: log the views under each window's content view (the glass
+//!   is a `SandhillGlass`), with their layers' filters;
 //! - `quit`.
 //!
 //! It exists because the Macs these checks run on may not let a terminal
@@ -158,8 +160,7 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
                 "editor" => Panel::Editor,
                 _ => Panel::Agents,
             };
-            let width = window().width.0;
-            wb.layout.toggle_column(panel, width);
+            wb.layout.toggle_column(panel);
         }
         "drag" => {
             use crate::layout::Split;
@@ -171,9 +172,8 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
                 _ => Split::Console,
             };
             let by: f32 = parts.next().and_then(|b| b.parse().ok()).unwrap_or(0.0);
-            let w = window();
-            wb.layout.drag_start(split, w.width.0, w.height.0);
-            wb.layout.drag_move(split, by, w.width.0, w.height.0);
+            wb.layout.drag_start(split);
+            wb.layout.drag_move(split, by);
             wb.layout.drag_end();
         }
         "tab" => {
@@ -250,6 +250,11 @@ async fn run(first: &Workbench, dir: &std::path::Path, line: &str) {
         "front" | "back" => {
             let front = cmd == "front";
             let _ = run_on_main_thread(move || order(front)).await;
+        }
+        "views" => {
+            let listed = run_on_main_thread(crate::glass::describe).await;
+            log(dir, &format!("views: {}", listed.unwrap_or_default()));
+            return;
         }
         "quit" => nsh_core::element::desktop::quit(),
         other => {

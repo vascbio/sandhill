@@ -195,6 +195,8 @@ pub struct Layout {
     pub top_tab: Signal<TopTab>,
     pub bottom_tab: Signal<BottomTab>,
     pub console_tab: Signal<ConsoleTab>,
+    /// The window's size in points, kept by `window.rs`.
+    pub window: Signal<(f32, f32)>,
     /// The gap being dragged, and what it started from.
     pub dragging: Signal<Option<Split>>,
     drag_from: Signal<f32>,
@@ -223,6 +225,7 @@ impl Layout {
             top_tab: signal(TopTab::default()),
             bottom_tab: signal(BottomTab::default()),
             console_tab: signal(ConsoleTab::default()),
+            window: signal((1200., 800.)),
             dragging: signal(None),
             drag_from: signal(0.),
         }
@@ -307,7 +310,8 @@ impl Layout {
 
     /// The title bar's column buttons: a column is hidden only while another
     /// stays, and shown again whenever.
-    pub fn toggle_column(&self, panel: Panel, window_width: f32) {
+    pub fn toggle_column(&self, panel: Panel) {
+        let window_width = self.window.get_untracked().0;
         let (files, middle, agents) = (
             self.show_files.get_untracked(),
             self.show_middle.get_untracked(),
@@ -362,7 +366,8 @@ impl Layout {
     }
 
     /// A drag of `split` starts: what it moves from.
-    pub fn drag_start(&self, split: Split, width: f32, height: f32) {
+    pub fn drag_start(&self, split: Split) {
+        let (width, height) = self.window.get_untracked();
         let from = match split {
             Split::Files => self.widths(width).0,
             Split::Agents => self.widths(width).2,
@@ -374,9 +379,10 @@ impl Layout {
     }
 
     /// The drag of `split` has moved `by` points (right and down positive)
-    /// since it started, in a window `width` × `height`: the panes beside it
+    /// since it started: the panes beside it
     /// resize to the pointer, within today's limits.
-    pub fn drag_move(&self, split: Split, by: f32, width: f32, height: f32) {
+    pub fn drag_move(&self, split: Split, by: f32) {
+        let (width, height) = self.window.get_untracked();
         let from = self.drag_from.get_untracked();
         let shown = (
             self.show_files.get_untracked(),

@@ -49,11 +49,15 @@ rust-embed = { version = "8", features = ["include-exclude"] }
 nsh-core = { version = "=0.6.1", default-features = false, features = ["svg"] }
 nsh-base = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term"] }
 nsh-platform-macos = { version = "=0.6.1", default-features = false, features = ["editor", "highlight", "rich-editor", "term", "svg"] }
-# The check aid's pictures of the app's own windows (src/checks.rs); the
+# The check aid's pictures of the app's own windows (src/checks.rs), the
+# glass (src/glass.rs) and the other app's warning (src/other_app.rs); the
 # versions nsh already uses.
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder", "NSView", "NSVisualEffectView", "NSColor", "NSRunningApplication"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary", "NSArray", "NSString", "NSIndexSet", "NSRange"] }
+# The glass's blur view (src/glass.rs), a class of Sandhill's own; the
+# version nsh already uses.
+objc2 = "0.6"
 
 # nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
 # asks for the `shader` feature, so test builds have it; the app does not.

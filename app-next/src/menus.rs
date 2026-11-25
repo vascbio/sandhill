@@ -9,6 +9,7 @@ use nsh_core::element::desktop::{self, MenuItem};
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
+use crate::layout::Panel;
 use crate::window::{Start, project_window};
 use crate::workbench::Workbench;
 
@@ -26,6 +27,7 @@ pub fn bind_window_keys(wb: &Workbench) {
 fn set_menus(wb: &Workbench) {
     let open = wb.clone();
     let run_all = wb.clone();
+    let l = wb.layout;
     desktop::set_application_menu(vec![
         MenuItem::submenu(
             "Sandhill Next",
@@ -61,6 +63,20 @@ fn set_menus(wb: &Workbench) {
                 MenuItem::role(MenuRole::Copy),
                 MenuItem::role(MenuRole::Paste),
                 MenuItem::role(MenuRole::SelectAll),
+            ],
+        ),
+        MenuItem::submenu(
+            "View",
+            vec![
+                MenuItem::new("Left Panel")
+                    .shortcut("mod+b")
+                    .on_select(move || l.toggle_column(Panel::LeftTop)),
+                MenuItem::new("AI Panel")
+                    .shortcut("mod+i")
+                    .on_select(move || l.toggle_column(Panel::Agents)),
+                MenuItem::new("Console")
+                    .shortcut("mod+j")
+                    .on_select(move || crate::window::toggle_console(l)),
             ],
         ),
         MenuItem::submenu(

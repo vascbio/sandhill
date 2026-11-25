@@ -45,27 +45,22 @@ pub fn project_window(start: Start) -> impl IntoElement {
     wb.connect(start.folder);
     crate::menus::bind_window_keys(&wb);
     crate::checks::start(&wb);
+    crate::other_app::watch(&wb);
 
     let p = palette();
-    // Glass: the Mac's blur of what is behind the window, as today's
-    // (`UnderWindowBackground`, behind the window, always active), with the
-    // `wall` colour over it; glass off leaves the window solid.
-    let glass = crate::settings::glass().then(|| {
-        let mut b = MacOsBackdrop::default();
-        b.material = MacOsBackdropMaterial::UnderWindowBackground;
-        b.blending = MacOsBackdropBlending::BehindWindow;
-        b.state = MacOsBackdropState::Active;
-        b
-    });
+    // Glass: the Mac's blur of what is behind the window, stripped as
+    // today's (`glass.rs`), with the `wall` colour over it; glass off
+    // leaves the window solid.
+    crate::glass::follow();
     view()
         .size_full()
-        .macos_backdrop(glass)
         .bg(p.wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(px(look::chrome()))
         .child(title_bar(&wb))
         .child(columns(&wb))
+        .child(crate::other_app::warning(&wb))
         .child(main_menu(&wb))
         .child(trust_card(&wb))
         .child(notice(&wb))
@@ -75,7 +70,6 @@ pub fn project_window(start: Start) -> impl IntoElement {
 
 fn title_bar(wb: &Workbench) -> View {
     let l = wb.layout;
-    let dims = computed(window);
     let welcome = wb.clone();
     let search = wb.clone();
     let menu = wb.main_menu;
@@ -124,25 +118,19 @@ fn title_bar(wb: &Workbench) -> View {
                     look::icon_button("sidebar.left", true, move || l.show_files.get())
                         .test_id("toggle-files")
                         .tooltip(look::tip("Show or hide the left panes"))
-                        .on_press(move || {
-                            l.toggle_column(Panel::LeftTop, dims.get_untracked().width.0)
-                        }),
+                        .on_press(move || l.toggle_column(Panel::LeftTop)),
                 )
                 .child(
                     look::icon_button("sidebar.middle", true, move || l.show_middle.get())
                         .test_id("toggle-editor")
                         .tooltip(look::tip("Show or hide the editor"))
-                        .on_press(move || {
-                            l.toggle_column(Panel::Editor, dims.get_untracked().width.0)
-                        }),
+                        .on_press(move || l.toggle_column(Panel::Editor)),
                 )
                 .child(
                     look::icon_button("chat", true, move || l.show_agents.get())
                         .test_id("toggle-agents")
                         .tooltip(look::tip("Show or hide the AI pane"))
-                        .on_press(move || {
-                            l.toggle_column(Panel::Agents, dims.get_untracked().width.0)
-                        }),
+                        .on_press(move || l.toggle_column(Panel::Agents)),
                 )
                 .child(look::capsule_divider())
                 .child(
@@ -373,7 +361,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                             row("mm-middle", check(l.show_middle.get()), "Show editor", "")
                                 .on_press(move || {
                                     open.set(false);
-                                    l.toggle_column(Panel::Editor, window().width.0);
+                                    l.toggle_column(Panel::Editor);
                                 })
                         }))
                         .child(dynamic(move || {
@@ -409,6 +397,10 @@ pub fn toggle_console(l: Layout) {
 
 fn columns(wb: &Workbench) -> View {
     let l = wb.layout;
+    effect(move || {
+        let w = window();
+        l.window.set((w.width.0, w.height.0));
+    });
     let widths = computed(move || l.widths(window().width.0));
     view()
         .flex_1()
@@ -716,7 +708,6 @@ pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
 fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View {
     let p = palette();
     let across = matches!(split, Split::Variables | Split::Console);
-    let dims = computed(window);
     let line = view()
         .rounded(px(1.0))
         .bg(p.accent)
@@ -740,14 +731,8 @@ fn splitter(l: Layout, split: Split, shown: impl Fn() -> bool + 'static) -> View
             Split::Variables => "Variables' height",
             Split::Console => "Console's height",
         })
-        .on_drag_start(move || {
-            let d = dims.get_untracked();
-            l.drag_start(split, d.width.0, d.height.0);
-        })
-        .on_drag_move(move |by: &Points| {
-            let d = dims.get_untracked();
-            l.drag_move(split, by.0, d.width.0, d.height.0);
-        })
+        .on_drag_start(move || l.drag_start(split))
+        .on_drag_move(move |by: &Points| l.drag_move(split, by.0))
         .on_drag_end(move |_: &Points| l.drag_end())
         .child(line);
     // The handle straddles its holder's leading edge: the holder sits in
