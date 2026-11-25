@@ -244,14 +244,22 @@ pub fn watch_memory(wb: &Workbench) {
             let Some(daemon) = wb2.daemon() else {
                 continue;
             };
-            let stats =
-                daemon.call::<sandhill_proto::SystemStats>(Call::SystemStats { path: None });
-            let listed = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
-            let (Ok(stats), Ok(sessions)) = (stats.await, listed.await) else {
+            let Ok(sessions) = daemon.call::<Vec<SessionInfo>>(Call::ListSessions).await else {
                 continue;
             };
             // The device's sessions, fresh for the Console's list too.
             wb2.kernels_pane.sessions.set(sessions.clone());
+            // The device's memory only while kernels run.
+            if !sessions.iter().any(|s| s.status == SessionStatus::Running) {
+                crossed(&wb2.host, false);
+                continue;
+            }
+            let Ok(stats) = daemon
+                .call::<sandhill_proto::SystemStats>(Call::SystemStats { path: None })
+                .await
+            else {
+                continue;
+            };
             if let Some(high) = kernel_memory_high(&stats, &sessions)
                 && crossed(&wb2.host, high)
             {
