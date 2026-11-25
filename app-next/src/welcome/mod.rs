@@ -850,15 +850,24 @@ pub fn show() {
             }
         }
         None => {
-            desktop::open_window(
-                desktop::window()
-                    .id("welcome")
-                    .title("Welcome to Sandhill")
-                    .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
-                    .content(welcome_window),
-            );
+            desktop::open_window(window_spec());
         }
     }
+}
+
+/// Welcome's window as it opens: at launch without a folder (`lib.rs`) and
+/// whenever it is brought up while it isn't open. nsh 0.7 shows only windows
+/// the app opens itself, so the launch window is opened this way too, with
+/// the glass the app's options gave it before.
+pub fn window_spec() -> desktop::Window {
+    let mut attributes = WindowAttributes::default();
+    attributes.transparent = Some(prefs::glass());
+    desktop::window()
+        .id("welcome")
+        .title("Welcome to Sandhill")
+        .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
+        .attributes(attributes)
+        .content(welcome_window)
 }
 
 /// Brings Welcome up on a page (⌘, opens General).

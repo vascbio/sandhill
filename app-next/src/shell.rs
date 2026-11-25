@@ -244,14 +244,37 @@ pub fn open_project(host: &str, folder: &str) {
                 p.borrow_mut()
                     .push((host.to_string(), Some(folder.to_string())))
             });
-            desktop::open_window(
-                desktop::window()
-                    .id("main")
-                    .title("Sandhill Next")
-                    .default_size(size(px(1200.0), px(800.0)))
-                    .content(|| main_window(None)),
-            );
+            desktop::open_window(window_spec(None));
         }
+    }
+}
+
+/// The main window as it opens: at launch with a folder (`lib.rs`) and
+/// whenever a project opens while it isn't open. `first` is the project it
+/// opens with (`main_window`). nsh 0.7 shows only windows the app opens
+/// itself, so the launch window is opened this way too, with the glass the
+/// app's options gave it before.
+pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
+    let mut attributes = WindowAttributes::default();
+    attributes.transparent = Some(crate::settings::glass());
+    desktop::window()
+        .id("main")
+        .title("Sandhill Next")
+        .default_size(size(px(1200.0), px(800.0)))
+        .attributes(attributes)
+        .content(move || main_window(first.clone()))
+}
+
+/// Brings the main window forward, un-minimized, when it is open (a Dock
+/// click, `lib.rs`). Whether it was.
+pub fn focus_main() -> bool {
+    let window = Shell::current_shell().and_then(|shell| shell.window.borrow().clone());
+    match window {
+        Some(window) => {
+            window.focus();
+            true
+        }
+        None => false,
     }
 }
 

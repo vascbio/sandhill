@@ -38,26 +38,46 @@ pub mod workbench;
 
 use std::sync::OnceLock;
 
-use nsh_core::{element::Root, prelude::*};
+use nsh_core::{
+    element::{Root, desktop},
+    prelude::*,
+};
 use nsh_platform_macos::{AppOptions, AppSource, Appearance, run_app};
 use tracing_subscriber::EnvFilter;
 
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
-/// The app's root when a folder is given: the main window, on that folder
-/// (an empty project without one).
+/// The app's root when a folder is given: it opens the main window, on that
+/// folder (an empty project without one). Since nsh 0.7 the root itself is
+/// an invisible host: only windows the app opens show.
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
-    shell::main_window(Some((sandhill_link::LOCAL.to_string(), folder)))
+    desktop::open_window(shell::window_spec(Some((
+        sandhill_link::LOCAL.to_string(),
+        folder,
+    ))));
+    desktop::on_reopen(reopen);
+    view()
 }
 
-/// The app's root when no folder is given: Welcome, as today's app starts
-/// (`docs/decisions/window.md`).
+/// The app's root when no folder is given: it opens Welcome, as today's app
+/// starts (`docs/decisions/window.md`).
 #[component]
 pub fn WelcomeApp() -> impl IntoElement {
-    welcome::welcome_window()
+    desktop::open_window(welcome::window_spec());
+    desktop::on_reopen(reopen);
+    view()
+}
+
+/// A click on the Dock icon: the main window comes forward if it is open,
+/// else Welcome. nsh 0.6 brought its launch window forward itself; nsh 0.7
+/// leaves it to the app.
+fn reopen() {
+    if !shell::focus_main() {
+        welcome::show();
+    }
 }
 
 /// Makes what every window needs before the first one opens: the tokio
