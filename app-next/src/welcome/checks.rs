@@ -39,7 +39,11 @@
 //!   `ready-runtime cran|brew|miniforge` (its review only); `ready-cancel`;
 //!   `ready-advanced`; `ready-record`; `ready-change`; `ready-setup`,
 //!   `ready-setup-mode own|existing`, `ready-setup-continue` (never past
-//!   the review), `ready-setup-back`, `ready-later`. None presses Install,
+//!   the review), `ready-setup-back`, `ready-later`;
+//!   `ready-setup-kit ID on|off` and `ready-setup-lang r|python on|off`
+//!   tick the set-up's kits and languages; `ready-setup-run` presses Set Up
+//!   at the review, but only in a test home (`checks::may_install`).
+//!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`);
 //! - `geo-…`: its GEO stages (`start_analysis::geo::checks`);

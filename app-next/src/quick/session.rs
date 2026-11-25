@@ -1479,7 +1479,7 @@ impl Workbench {
             let dialog = nsh_core::file_dialog::OpenDialog::files()
                 .multiple(!sample_sheet)
                 .button_label(if sample_sheet { "Import" } else { "Open" });
-            let Ok(Some(paths)) = pick_paths(dialog).await else {
+            let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };
             let paths: Vec<String> = paths
@@ -1572,7 +1572,7 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             let dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Keep It Here");
-            let Ok(Some(paths)) = pick_paths(dialog).await else {
+            let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };
             let Some(folder) = paths.into_iter().next() else {

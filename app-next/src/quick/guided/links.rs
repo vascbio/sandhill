@@ -6,7 +6,6 @@ use sandhill_proto::{Call, GuidedInputRole, GuidedInputsStatus};
 
 use crate::daemon::Daemon;
 use crate::workbench::Workbench;
-use nsh_core::prelude::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Links {
@@ -103,7 +102,7 @@ impl Workbench {
             } else {
                 nsh_core::file_dialog::OpenDialog::files()
             };
-            let picked = pick_paths(dialog.button_label("Locate"));
+            let picked = crate::checks::pick_paths(dialog.button_label("Locate"));
             self.task(async move {
                 let picked = picked
                     .await

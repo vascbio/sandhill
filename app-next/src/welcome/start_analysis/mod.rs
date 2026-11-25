@@ -320,7 +320,9 @@ fn sample_folder(path: &Path) -> &Path {
 impl Welcome {
     /// The count table or the sample sheet, from this Mac's file window.
     pub fn analysis_choose(&self, sheet: bool) {
-        let picked = pick_paths(nsh_core::file_dialog::OpenDialog::files().button_label("Choose"));
+        let picked = crate::checks::pick_paths(
+            nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
+        );
         let s = setup();
         task(async move {
             match picked.await {
@@ -339,7 +341,7 @@ impl Welcome {
 
     /// Add Samples…: folders or `.h5` files, several at once.
     pub fn analysis_add_samples(&self) {
-        let picked = pick_paths(
+        let picked = crate::checks::pick_paths(
             nsh_core::file_dialog::OpenDialog::files_and_folders()
                 .multiple(true)
                 .button_label("Add Samples"),
@@ -363,8 +365,9 @@ impl Welcome {
 
     /// Change…: the folder the analysis goes in.
     pub fn analysis_choose_parent(&self) {
-        let picked =
-            pick_paths(nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here"));
+        let picked = crate::checks::pick_paths(
+            nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here"),
+        );
         let s = setup();
         task(async move {
             if let Ok(Some(paths)) = picked.await

@@ -340,7 +340,9 @@ impl Save {
         let wb = wb.clone();
         let opt = self.options.get_untracked();
         let mine = self.operation.get_untracked();
-        let pick = pick_paths(nsh_core::file_dialog::OpenDialog::folders().directory(opt.folder));
+        let pick = crate::checks::pick_paths(
+            nsh_core::file_dialog::OpenDialog::folders().directory(opt.folder),
+        );
         wb.clone().task(async move {
             if let Ok(Some(paths)) = pick.await
                 && let Some(path) = paths.first()

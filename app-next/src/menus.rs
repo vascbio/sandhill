@@ -259,7 +259,7 @@ fn set_welcome_menus() {
 pub fn open_folder(wb: &Workbench) {
     let wb = wb.clone();
     spawn(async move {
-        let picked = pick_paths(OpenDialog::folders().button_label("Open")).await;
+        let picked = crate::checks::pick_paths(OpenDialog::folders().button_label("Open")).await;
         match picked {
             Ok(Some(paths)) => {
                 if let Some(path) = paths.into_iter().next() {

@@ -427,7 +427,7 @@ impl Workbench {
         let wb = self.clone();
         self.task(async move {
             let dialog = nsh_core::file_dialog::OpenDialog::files().button_label("Choose");
-            let Ok(Some(paths)) = nsh_core::prelude::pick_paths(dialog).await else {
+            let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {

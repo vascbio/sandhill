@@ -32,6 +32,8 @@
 //! - `shot NAME`: save a picture of each of the app's windows as
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
 //! - `wait MS`: wait before the next command;
+//! - `pick PATH|PATH…`: the next file or folder chooser answers with
+//!   these paths instead of showing the Mac's open panel;
 //! - `latency`: log the daemon-to-screen times measured so far;
 //! - `size W H`: make the app's windows W × H points (pictures for
 //!   reports are at least 1650 × 962);
@@ -72,6 +74,64 @@ use crate::workbench::Workbench;
 
 pub fn folder() -> Option<PathBuf> {
     std::env::var_os("SANDHILL_NEXT_CHECKS").map(PathBuf::from)
+}
+
+/// Whether the check aid may press a button that installs or writes
+/// outside a project (Set Up, Install…): only in a test home, never in this
+/// account's real one, and only for a folder inside that test home.
+pub fn may_install(folder: &std::path::Path) -> Result<(), String> {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .and_then(|h| h.canonicalize().ok())
+        .ok_or("HOME isn't set")?;
+    // SAFETY: getpwuid returns this process's own account entry or null.
+    let real = unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        (!pw.is_null()).then(|| {
+            PathBuf::from(
+                std::ffi::CStr::from_ptr((*pw).pw_dir)
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        })
+    }
+    .and_then(|h| h.canonicalize().ok())
+    .ok_or("couldn't read this account's home")?;
+    if home == real || real.starts_with(&home) {
+        return Err("the check aid installs only in a test home, not this account's".into());
+    }
+    let inside = folder
+        .ancestors()
+        .find(|p| p.exists())
+        .and_then(|p| p.canonicalize().ok())
+        .is_some_and(|p| p.starts_with(&home));
+    if !inside {
+        return Err(format!("{} isn't inside the test home", folder.display()));
+    }
+    Ok(())
+}
+
+thread_local! {
+    /// The paths the next file or folder chooser answers with (`pick`).
+    static PICK: std::cell::RefCell<Option<Vec<PathBuf>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The app's file and folder choosers: the Mac's open panel, or, with
+/// checks on, the paths a `pick` command queued for the next one.
+pub fn pick_paths(
+    dialog: nsh_core::file_dialog::OpenDialog,
+) -> impl std::future::Future<Output = Result<Option<Vec<PathBuf>>, String>> + 'static {
+    let queued = folder().and_then(|_| PICK.with(|p| p.borrow_mut().take()));
+    let shown = queued
+        .is_none()
+        .then(|| nsh_core::prelude::pick_paths(dialog));
+    async move {
+        match (queued, shown) {
+            (Some(paths), _) => Ok(Some(paths)),
+            (None, Some(answer)) => answer.await,
+            (None, None) => Ok(None),
+        }
+    }
 }
 
 fn log(dir: &std::path::Path, line: &str) {
@@ -191,6 +251,10 @@ async fn run(dir: &std::path::Path, line: &str) {
     let wb = || found.clone().expect("a project window");
     match cmd {
         "" => return,
+        "pick" => {
+            let paths: Vec<PathBuf> = arg.split('|').map(PathBuf::from).collect();
+            PICK.with(|p| *p.borrow_mut() = Some(paths));
+        }
         "wait" => {
             let ms: u64 = arg.parse().unwrap_or(1000);
             timer(Duration::from_millis(ms)).await;

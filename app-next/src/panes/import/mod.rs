@@ -439,7 +439,7 @@ fn choose_path(wb: &Workbench, card: Card) {
             reads.label,
             reads.exts.iter().copied(),
         ));
-    let answer = pick_paths(dialog);
+    let answer = crate::checks::pick_paths(dialog);
     let wb2 = wb.clone();
     wb.task(async move {
         if let Ok(Some(paths)) = answer.await

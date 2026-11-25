@@ -905,7 +905,7 @@ fn choose_parent(w: &Welcome) {
             if let Some(parent) = parent {
                 dialog = dialog.directory(parent);
             }
-            match pick_paths(dialog).await {
+            match crate::checks::pick_paths(dialog).await {
                 Ok(Some(paths)) => {
                     if let Some(path) = paths.into_iter().next() {
                         set_parent(&w, LOCAL, path.to_string_lossy().into_owned());

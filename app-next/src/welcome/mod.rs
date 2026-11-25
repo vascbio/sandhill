@@ -566,9 +566,10 @@ impl Welcome {
         if host == sandhill_link::LOCAL {
             let w = self.clone();
             spawn(async move {
-                let picked =
-                    pick_paths(nsh_core::file_dialog::OpenDialog::folders().button_label("Open"))
-                        .await;
+                let picked = crate::checks::pick_paths(
+                    nsh_core::file_dialog::OpenDialog::folders().button_label("Open"),
+                )
+                .await;
                 match picked {
                     Ok(Some(paths)) => {
                         let paths: Vec<String> = paths

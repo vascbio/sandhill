@@ -582,7 +582,7 @@ impl Welcome {
             }
             .title(title.to_string())
             .button_label("Choose");
-            let picked = pick_paths(dialog);
+            let picked = crate::checks::pick_paths(dialog);
             return Box::pin(async move {
                 picked
                     .await
@@ -2313,6 +2313,30 @@ pub fn command(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
                 return Err("the check aid never presses Set Up".into());
             }
             w.quick_continue_setup();
+        }
+        "ready-setup-kit" | "ready-setup-lang" => {
+            let (name, state) = arg
+                .rsplit_once(' ')
+                .ok_or(format!("expected NAME on|off: {arg:?}"))?;
+            let on = state == "on";
+            if cmd == "ready-setup-kit" {
+                w.ready.environment.tick_kit(name, on);
+            } else {
+                w.ready.environment.tick_language(name == "r", on);
+            }
+        }
+        // Set Up at the review, only in a test home (`checks::may_install`).
+        "ready-setup-run" => {
+            if !w.ready.environment.at_review() {
+                return Err("the set-up isn't at its review".into());
+            }
+            let folder = w
+                .ready
+                .environment
+                .reviewed_folder()
+                .ok_or("the review isn't ready")?;
+            crate::checks::may_install(std::path::Path::new(&folder))?;
+            w.quick_run_setup();
         }
         "ready-setup-back" => w.quick_back_setup(),
         "ready-later" => w.quick_leave_setup(false),

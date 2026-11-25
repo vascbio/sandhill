@@ -145,6 +145,41 @@ impl State {
         self.edit(|flow| flow.mode = mode);
     }
 
+    /// A kit's tick on the Kits step (the check aid's `ready-setup-kit`).
+    pub(super) fn tick_kit(&self, id: &str, on: bool) {
+        self.edit(|flow| {
+            flow.setup.kits.retain(|k| k != id);
+            if on {
+                flow.setup.kits.push(id.into());
+            }
+        });
+    }
+
+    /// The R or Python tick (the check aid's `ready-setup-lang`).
+    pub(super) fn tick_language(&self, r: bool, on: bool) {
+        self.edit(|flow| {
+            let prefix = if r {
+                flow.setup.r = on;
+                "r:"
+            } else {
+                flow.setup.python = on;
+                "python:"
+            };
+            if !on {
+                flow.setup.copy_from.retain(|id| !id.starts_with(prefix));
+            }
+        });
+    }
+
+    /// The folder the reviewed set-up goes in, when its review is ready.
+    pub(super) fn reviewed_folder(&self) -> Option<String> {
+        self.flow
+            .with_untracked(|f| match f.as_ref().and_then(|f| f.plan.as_ref()) {
+                Some(SetupReview::Own(Review::Ready(plan))) => Some(plan.setup.folder.clone()),
+                _ => None,
+            })
+    }
+
     /// The setup is at its review, where Continue would set it up.
     pub(super) fn at_review(&self) -> bool {
         self.flow
@@ -696,7 +731,7 @@ impl Welcome {
         });
     }
 
-    fn quick_run_setup(&self) {
+    pub(super) fn quick_run_setup(&self) {
         let q = &self.ready;
         if q.busy_now()
             || q.checking.get_untracked()

@@ -192,7 +192,7 @@ fn choose_tables(w: &Welcome) {
         let dialog = nsh_core::file_dialog::OpenDialog::files()
             .multiple(true)
             .button_label("Open");
-        let Ok(Some(paths)) = pick_paths(dialog).await else {
+        let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
             return;
         };
         let tables = paths
