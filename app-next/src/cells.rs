@@ -94,10 +94,53 @@ pub fn editor_pane(wb: &Workbench) -> View {
                     Shows::H5ad(_) => crate::h5ad::summary(&wb2),
                     Shows::Document(_) => crate::viewers::document_view(&wb2),
                     Shows::Cells(_, _) => cell_list(&wb2).into_element(),
-                    Shows::Opening => empty("Opening…", p.faint).into_element(),
+                    Shows::Opening => opening(&wb2).into_element(),
                     Shows::Nothing => welcome_note(&wb3).into_element(),
                 })),
         )
+}
+
+/// While a document opens: a thin bar moving along the pane's top and
+/// "Opening…"; the pointer never changes (Juanjose, 2026-11-11).
+fn opening(wb: &Workbench) -> View {
+    let p = palette();
+    let at = signal(0.0_f32);
+    let (nb, open, err) = (wb.notebook, wb.open_file, wb.doc_error);
+    spawn(async move {
+        // At most a minute; it stops once the document shows or fails.
+        for step in 0..1200_u32 {
+            timer(std::time::Duration::from_millis(50)).await;
+            if nb.with_untracked(Option::is_some)
+                || open.with_untracked(Option::is_none)
+                || err.with_untracked(Option::is_some)
+            {
+                break;
+            }
+            at.set((step % 40) as f32 / 40.0);
+        }
+    });
+    view()
+        .flex_1()
+        .child(
+            view()
+                // Under the action row, which floats over this pane.
+                .mt(px(look::strip()))
+                .h(px(2.0))
+                .w_full()
+                .relative()
+                .overflow_hidden()
+                .test_id("opening-bar")
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .h(px(2.0))
+                        .w(relative(0.3))
+                        .left(move || relative(at.get() * 1.3 - 0.3))
+                        .bg(p.accent),
+                ),
+        )
+        .child(empty("Opening…", p.faint))
 }
 
 fn empty(note: &str, color: AdaptiveColor) -> View {
