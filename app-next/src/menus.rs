@@ -1,8 +1,7 @@
-//! The menu bar and the window's keys. Each project window puts its own
-//! menus up while it has the focus, so File → Open Folder… acts on it.
+//! The menu bar and the window's keys. The main window puts its menus up
+//! while it has the focus, acting on the project in front; Welcome puts up
+//! its own.
 //! Labels and keys follow `app/src/shell/main_menu.rs` and `app/src/main.rs`.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use nsh_core::desktop::MenuRole;
 use nsh_core::element::desktop::{self, MenuItem};
@@ -10,17 +9,28 @@ use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 
 use crate::layout::Panel;
-use crate::window::{Start, project_window};
 use crate::workbench::Workbench;
 
-/// Sets the menus for `wb`'s window now and whenever it takes the focus.
-pub fn bind_window_keys(wb: &Workbench) {
-    set_menus(wb);
-    let wb = wb.clone();
-    desktop::current_window().on_focus_change(move |focused| {
-        if focused {
+/// The main window's menus: for the project in front, now, whenever the
+/// window takes the focus, and whenever another project comes to the front.
+pub fn bind_main_keys(shell: &crate::shell::Shell) {
+    let window = desktop::current_window();
+    let focus_shell = shell.clone();
+    window.on_focus_change(move |focused| {
+        if focused && let Some(wb) = focus_shell.front() {
             set_menus(&wb);
         }
+    });
+    let current = shell.current;
+    let front_shell = shell.clone();
+    effect(move || {
+        let _ = current.get();
+        let _ = front_shell.tick.get();
+        untracked(|| {
+            if let Some(wb) = front_shell.front() {
+                set_menus(&wb);
+            }
+        })
     });
 }
 
@@ -201,8 +211,8 @@ fn set_welcome_menus() {
     ]);
 }
 
-/// File → Open Folder…: the system's folder dialog, then the folder as the
-/// window's project.
+/// File → Open Folder…: the system's folder dialog, then the folder as a
+/// project of the main window (into the empty project in front, if any).
 pub fn open_folder(wb: &Workbench) {
     let wb = wb.clone();
     spawn(async move {
@@ -210,7 +220,7 @@ pub fn open_folder(wb: &Workbench) {
         match picked {
             Ok(Some(paths)) => {
                 if let Some(path) = paths.into_iter().next() {
-                    wb.open_project(path.to_string_lossy().into_owned());
+                    crate::shell::open_from_menu(&wb, path.to_string_lossy().into_owned());
                 }
             }
             Ok(None) => {}
@@ -221,15 +231,8 @@ pub fn open_folder(wb: &Workbench) {
     });
 }
 
-/// Window → New Window: another project window, empty until a folder opens.
+/// Window → New Window: Welcome, as today's (`show_welcome`); projects
+/// open in the one main window.
 pub fn new_window() {
-    static NEXT: AtomicU64 = AtomicU64::new(2);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    desktop::open_window(
-        desktop::window()
-            .id(format!("project-{n}"))
-            .title("Sandhill Next")
-            .default_size(size(px(1200.0), px(800.0)))
-            .content(|| project_window(Start::default())),
-    );
+    crate::welcome::show();
 }

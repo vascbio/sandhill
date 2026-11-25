@@ -7,7 +7,6 @@
 //! The frames, strips, sizes and pane buttons are here; what each side
 //! pane shows is `panes.rs`'s, and the editor's `cells.rs`'s.
 
-use nsh_core::desktop::{TitleBarOptions, TitleBarStyle, WindowAttributes};
 use nsh_core::element::desktop;
 use nsh_core::geometry::{Axis, Points};
 use nsh_core::prelude::*;
@@ -16,63 +15,25 @@ use crate::icons::{icon, picture};
 use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
 use crate::look::{self, palette};
 use crate::panes::{self, Tab};
-use crate::workbench::{Link, SaveAnswer, Workbench};
+use crate::workbench::{SaveAnswer, Workbench};
 
-/// What the window was opened with: a folder to open as its project.
-#[derive(Clone, Default)]
-pub struct Start {
-    pub folder: Option<String>,
-    /// The device the folder is on (`local` when none is given).
-    pub host: Option<String>,
-}
-
-/// The project window's root.
-pub fn project_window(start: Start) -> impl IntoElement {
-    let host = start
-        .host
-        .clone()
-        .unwrap_or_else(|| sandhill_link::LOCAL.to_string());
-    let wb = Workbench::new(host);
-    provide_context(wb.clone());
-    crate::welcome::project_window_opened(&wb);
-
-    // The title bar is Sandhill's own: AppKit's is hidden, the traffic
-    // lights placed as today's (12 from the left, 10 from the top).
-    let mut bar = TitleBarOptions::default();
-    bar.style = TitleBarStyle::Hidden;
-    bar.height = Some(px(look::TITLE_BAR));
-    bar.controls_offset = Some(point(px(12.0), px(10.0)));
-    let mut attributes = WindowAttributes::default();
-    attributes.title_bar = Some(bar);
-    attributes.min_size = Some(Some(size(px(720.0), px(480.0))));
-    let this_window = desktop::current_window();
-    this_window.set(attributes);
-    *wb.window.borrow_mut() = Some(this_window);
-
-    wb.bottom.bind(&wb);
-    wb.connect(start.folder);
-    crate::menus::bind_window_keys(&wb);
-    crate::checks::start(&wb);
-    crate::other_app::watch(&wb);
-
+/// One project's view in the main window (`shell.rs`): its title bar, its
+/// columns and its cards. The window itself, its glass and its menus are
+/// the shell's.
+pub fn project_view(wb: &Workbench) -> View {
     let p = palette();
-    // Glass: the Mac's blur of what is behind the window, stripped as
-    // today's (`glass.rs`), with the `wall` colour over it; glass off
-    // leaves the window solid.
-    crate::glass::follow();
     view()
-        .size_full()
         .bg(p.wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(px(look::chrome()))
-        .child(title_bar(&wb))
-        .child(columns(&wb))
-        .child(crate::other_app::warning(&wb))
-        .child(main_menu(&wb))
-        .child(trust_card(&wb))
-        .child(save_card(&wb))
-        .child(notice(&wb))
+        .child(title_bar(wb))
+        .child(columns(wb))
+        .child(crate::other_app::warning(wb))
+        .child(main_menu(wb))
+        .child(trust_card(wb))
+        .child(save_card(wb))
+        .child(notice(wb))
 }
 
 // ---- Title bar ---------------------------------------------------------
@@ -91,9 +52,9 @@ fn title_bar(wb: &Workbench) -> View {
         .pr(px(look::GAP_6))
         .gap(px(look::GAP_6))
         .window_drag(true)
-        .child(device_capsule(wb))
+        .child(crate::shell::device_capsule(wb))
         .child(restricted_chip(wb))
-        .child(project_capsule(wb))
+        .child(crate::shell::project_capsules(wb))
         .child(view().flex_1())
         .child(
             view()
@@ -179,42 +140,6 @@ pub fn show_welcome(_wb: &Workbench) {
     crate::welcome::show();
 }
 
-/// This Mac's name, its system and the connection's state.
-fn device_capsule(wb: &Workbench) -> View {
-    let p = palette();
-    let link = wb.link;
-    let name = host_name();
-    look::capsule(look::control_card())
-        .max_w(px(180.0))
-        .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon("device.mac", look::ICON_SMALL, p.text))
-        .child(text(name).text_size(px(look::small())).number_of_lines(1))
-        .child(
-            view()
-                .size(px(7.0))
-                .rounded_full()
-                .bg(move || match link.get() {
-                    Link::Ready => p.ok,
-                    Link::Connecting => p.busy,
-                    Link::Failed(_) => p.err,
-                }),
-        )
-}
-
-/// The Mac's name, as the title bar shows it.
-fn host_name() -> String {
-    std::process::Command::new("scutil")
-        .args(["--get", "ComputerName"])
-        .output()
-        .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "This Mac".into())
-}
-
 /// The title bar's mark of Restricted Mode; it asks again.
 fn restricted_chip(wb: &Workbench) -> AnyElement {
     let p = palette();
@@ -250,60 +175,43 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
-/// The open project: its icon and name, then its documents' tabs.
-fn project_capsule(wb: &Workbench) -> AnyElement {
+/// A project capsule's documents, after a divider: for the project in
+/// front, the open document's tab, led by its icon, its close button after
+/// the label (unsaved, a dot that turns into the cross under the pointer);
+/// for the others, the document's icon alone.
+pub fn document_tabs(wb: &Workbench, picked: bool) -> AnyElement {
     let wb = wb.clone();
-    when(
-        move || wb.project.with(Option::is_some),
-        move || {
-            let wb = wb.clone();
-            let name = wb.project;
-            let open = wb.open_file;
-            look::capsule(look::control_card())
-                .gap(px(look::GAP_2))
-                .pl(px(look::EDGE))
-                .pr(px(look::GAP))
-                .child(picture("folders/project", look::ICON_LARGE))
-                .child(
-                    text(move || {
-                        name.with(|p| p.as_ref().map(|p| p.name.clone()).unwrap_or_default())
-                    })
-                    .text_size(px(look::small()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .pl(px(4.0))
-                    .max_w(px(180.0))
-                    .number_of_lines(1),
-                )
-                // The open document's tab, led by its icon, its close
-                // button after the label (unsaved, a dot that turns into
-                // the cross under the pointer); it follows the document
-                // that is open.
-                .child(dynamic(move || {
-                    let close_wb = wb.clone();
-                    let dirty = wb.dirty;
-                    open.get().map(|file| {
-                        let label = file.rsplit('/').next().unwrap_or(&file).to_string();
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .child(look::capsule_divider())
-                            .child(
-                                look::tab_with_icon(
-                                    &label,
-                                    true,
-                                    Some(
-                                        picture(&crate::icons::file_icon(&file), look::ICON_LARGE)
-                                            .into_element(),
-                                    ),
-                                )
-                                .pr(px(3.0))
-                                .child(tab_close(dirty).on_press(move || close_wb.close_file())),
-                            )
-                    })
-                }))
-        },
-    )
-    .into_element()
+    let open = wb.open_file;
+    dynamic(move || {
+        let close_wb = wb.clone();
+        let dirty = wb.dirty;
+        open.get().map(|file| {
+            let label = file.rsplit('/').next().unwrap_or(&file).to_string();
+            let lead = picture(&crate::icons::file_icon(&file), look::ICON_LARGE);
+            let tab = if picked {
+                look::tab_with_icon(&label, true, Some(lead.into_element()))
+                    .pr(px(3.0))
+                    .child(tab_close(dirty).on_press(move || close_wb.close_file()))
+            } else {
+                view()
+                    .flex_row()
+                    .items_center()
+                    .px(px(5.0))
+                    .gap(px(3.0))
+                    .child(lead)
+                    .child(
+                        dirty
+                            .get()
+                            .then(|| look::dot(palette().muted).size(px(4.0))),
+                    )
+            };
+            view()
+                .flex_row()
+                .items_center()
+                .child(look::capsule_divider())
+                .child(tab)
+        })
+    })
 }
 
 /// A tab's close button (`app/src/look.rs` `close_circle`): a 16 px

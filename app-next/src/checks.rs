@@ -25,7 +25,9 @@
 //!   `page N`: a PDF's page N (from 1); `hand`: the hand tool on or off;
 //! - `save`: File → Save;
 //! - `scroll Y`: scroll the cells to Y points from their top;
-//! - `window`: Window → New Window; `close`: close the window;
+//! - `window`: Window → New Window (Welcome); `close`: close the
+//!   project (its capsule's ×); `projects`: log the main window's projects,
+//!   the one in front starred;
 //! - `@N command`: the command in window N (in the order they opened);
 //! - `shot NAME`: save a picture of each of the app's windows as
 //!   `<folder>/NAME-<n>.png`, as the window server composites it;
@@ -269,11 +271,32 @@ async fn run(dir: &std::path::Path, line: &str) {
             wb().cells_scroll.scroll_to(point(px(0.0), px(y)), false);
         }
         "window" => crate::menus::new_window(),
+        // Closes window N's project (its capsule's ×).
         "close" => {
-            let window = wb().window.borrow().clone();
-            if let Some(w) = window {
-                w.close();
-            }
+            crate::shell::close_project(&wb());
+        }
+        "projects" => {
+            let listed = crate::shell::Shell::current_shell()
+                .map(|s| {
+                    let current = s.current.get_untracked();
+                    s.entries
+                        .get_untracked()
+                        .iter()
+                        .map(|e| {
+                            let mark = if Some(e.id) == current { "*" } else { "" };
+                            let path = s
+                                .workbench(e.id)
+                                .and_then(|w| w.project_path())
+                                .or_else(|| e.folder.clone())
+                                .unwrap_or_default();
+                            format!("{mark}{}:{path}", e.host)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .unwrap_or_else(|| "no main window".into());
+            log(dir, &format!("projects: {listed}"));
+            return;
         }
         "windows" => {
             let n = WINDOWS.with(|w| w.borrow().len());

@@ -65,6 +65,9 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&project).unwrap();
     std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
+    let second = root.join("projects/atac");
+    std::fs::create_dir_all(&second).unwrap();
+    std::fs::write(second.join("peaks.bed"), "chr1\t1\t2\n").unwrap();
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
@@ -89,12 +92,15 @@ fn welcome_opens_projects_and_keeps_its_settings() {
         std::env::remove_var("SANDHILL_DAEMON_BUILDS");
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
+        // The main window keeps its own size: the headless screen has no
+        // display for it to fill.
+        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
     }
     sandhill_next::init().unwrap();
 
     let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::WelcomeApp>());
     config.environment.os = Os::MacOs;
-    config.viewport = size(px(1036.0), px(800.0));
+    config.viewport = size(px(1400.0), px(900.0));
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
@@ -125,6 +131,28 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let path = project.to_string_lossy().into_owned();
     app.wait_for_within(&format!("id:project-{path}"), long)
         .unwrap();
+
+    // A second project opens in the same main window, as a second capsule
+    // on This Mac; each capsule brings its project to the front.
+    app.press("id:device-local").unwrap();
+    app.on_pick_paths(vec![second.clone()]).unwrap();
+    app.press("id:open-folder").unwrap();
+    app.wait_for_within("text:Trust atac?", long).unwrap();
+    app.press("text:Open in Restricted Mode").unwrap();
+    app.wait_for_within("text:peaks.bed", long).unwrap();
+    app.wait_for_within("id:project-capsule-gbm", long).unwrap();
+    app.wait_for_within("id:project-capsule-atac", long)
+        .unwrap();
+    app.press("id:project-capsule-gbm").unwrap();
+    app.wait_for_within("text:analysis.R", long).unwrap();
+    app.wait_for_gone("text:peaks.bed", long).unwrap();
+    // Its ×: the other project comes to the front.
+    app.press("id:close-project-gbm").unwrap();
+    app.wait_for_gone("id:project-capsule-gbm", long).unwrap();
+    app.wait_for_within("text:peaks.bed", long).unwrap();
+    app.press("id:welcome").unwrap();
+    app.wait_for_within("text:Recent", long).unwrap();
+    app.press("text:Recent").unwrap();
 
     // Its star pins it, in this Mac's settings, in the GPUI app's shape.
     app.press(&format!("id:pin-{path}")).unwrap();

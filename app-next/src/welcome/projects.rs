@@ -71,30 +71,26 @@ impl Welcome {
             .map(|(wb, ..)| wb)
     }
 
-    /// Closes a project's window. With unsaved changes it doesn't: its
-    /// window comes forward with its own save question, and Welcome says
-    /// why (closing asks, as today's does). Whether it closed (or wasn't
-    /// open).
+    /// Closes a project in the main window. With unsaved changes it
+    /// doesn't: the main window comes forward on it with its save question,
+    /// and Welcome says why (closing asks, as today's does). Whether it
+    /// closed (or wasn't open).
     fn close_window_of(&self, host: &str, path: &str) -> bool {
         let Some(wb) = self.open_window_of(host, path) else {
             return true;
         };
-        let window = wb.window.borrow().clone();
-        if wb.dirty.get_untracked() {
-            if let Some(window) = &window {
-                window.focus();
-            }
-            wb.close_file();
+        let dirty = wb.dirty.get_untracked();
+        if dirty && let Some(window) = wb.window.borrow().clone() {
+            window.focus();
+        }
+        let closed = crate::shell::close_project(&wb);
+        if !closed {
             self.problem.set(Some(format!(
-                "{} has unsaved changes. Save or discard them in its window first.",
+                "{} has unsaved changes. Save or discard them in the main window first.",
                 base_name(path)
             )));
-            return false;
         }
-        if let Some(window) = window {
-            window.close();
-        }
-        true
+        closed
     }
 
     fn forget_project(&self, host: String, path: String, generation: u64) {

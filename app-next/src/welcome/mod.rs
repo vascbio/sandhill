@@ -797,45 +797,32 @@ pub fn project_window_opened(wb: &Workbench) {
     });
 }
 
-/// Opens a project in a project window, or brings forward the one that
-/// shows it; Welcome then hides (`open_place`).
+/// Opens a project in the main window, or brings it forward; Welcome then
+/// hides (`open_place`).
 pub fn open_project_window(host: &str, path: &str) {
-    let existing = PROJECTS.with(|p| {
-        p.borrow()
-            .iter()
-            .find(|wb| wb.host == host && wb.project_path().as_deref() == Some(path))
-            .cloned()
-    });
-    if let Some(wb) = existing {
-        if let Some(window) = wb.window.borrow().clone() {
-            window.focus();
-        }
-    } else {
-        let start = crate::window::Start {
-            folder: Some(path.to_string()),
-            host: Some(host.to_string()),
-        };
-        let id = format!("project-{}", next_window());
-        desktop::open_window(
-            desktop::window()
-                .id(id)
-                .title("Sandhill Next")
-                .default_size(size(px(1200.0), px(800.0)))
-                .content(move || crate::window::project_window(start.clone())),
-        );
-    }
+    crate::shell::open_project(host, path);
     hide();
 }
 
-fn next_window() -> u64 {
-    thread_local! {
-        static NEXT: Cell<u64> = const { Cell::new(100) };
+/// Brings Welcome up on a device's page (the title bar's +).
+pub fn show_device(host: &str) {
+    show();
+    if let Some(w) = Welcome::current() {
+        w.show_device(host);
     }
-    NEXT.with(|n| {
-        n.set(n.get() + 1);
-        n.get()
-    })
 }
+
+/// Brings Welcome up on Resources and Storage for a device (the device
+/// capsule's menu).
+pub fn show_device_resources(host: &str) {
+    show();
+    if let Some(w) = Welcome::current() {
+        w.selected_host.set(host.to_string());
+        w.show_page(Page::Resources);
+    }
+}
+
+pub use projects::project_icon;
 
 /// Brings Welcome up (the house button, ⌘,, the last project closing),
 /// opening its window when it isn't open.

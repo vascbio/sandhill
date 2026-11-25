@@ -26,6 +26,7 @@ pub mod notebook;
 pub mod other_app;
 pub mod panes;
 pub mod settings;
+pub mod shell;
 pub mod tree;
 pub mod viewers;
 pub mod welcome;
@@ -41,11 +42,12 @@ use tracing_subscriber::EnvFilter;
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
-/// The app's root: a project window, on the folder given to [`run`] if any.
+/// The app's root when a folder is given: the main window, on that folder
+/// (an empty project without one).
 #[component]
 pub fn App() -> impl IntoElement {
     let folder = FOLDER.get().cloned().flatten();
-    window::project_window(window::Start { folder, host: None })
+    shell::main_window(Some((sandhill_link::LOCAL.to_string(), folder)))
 }
 
 /// The app's root when no folder is given: Welcome, as today's app starts
