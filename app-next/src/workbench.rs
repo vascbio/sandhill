@@ -575,6 +575,10 @@ impl Workbench {
             self.setup.set(None);
             self.viewer.reset();
             self.close_notebook();
+            // Every open tab goes too; Connect opens the shown one again.
+            self.tabs.set(Vec::new());
+            self.parked_dirty.set(HashSet::new());
+            self.inner.parked.borrow_mut().clear();
             self.folders.set(HashMap::new());
             self.open_folders.set(HashSet::new());
             self.kernels.set(Vec::new());
