@@ -71,7 +71,7 @@ enum Edit {
 }
 
 #[derive(Clone)]
-struct Accounts {
+pub(super) struct Accounts {
     device: Device,
     agents: Signal<Option<Vec<AgentInfo>>>,
     accounts: Signal<Vec<AgentAccount>>,
@@ -198,6 +198,27 @@ impl Accounts {
                 Err(err) => this.problem.set(Some(format!("{err:#}"))),
             }
         });
+    }
+
+    /// Starts `account`'s sign-in from elsewhere on Welcome (a quota card's
+    /// Sign In), then shows the Agents page, where the sign-in runs.
+    pub(super) fn sign_in_from(
+        device: Device,
+        account: AgentAccount,
+        problem: Signal<Option<String>>,
+    ) {
+        let state = Accounts {
+            device,
+            agents: signal(None),
+            accounts: signal(Vec::new()),
+            edit: signal(None),
+            name: signal(String::new()),
+            problem,
+            busy: signal(false),
+            installed_order: signal(Vec::new()),
+        };
+        state.sign_in(account);
+        state.device.w.show_page(crate::welcome::Page::Accounts);
     }
 
     fn sign_in(&self, account: AgentAccount) {

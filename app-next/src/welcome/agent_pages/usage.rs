@@ -273,9 +273,26 @@ fn quota(s: &Usage) -> View {
 }
 
 fn quota_account(s: &Usage, account: &AgentAccount, now: i64) -> View {
-    let mut box_ = super::card()
-        .child(caption(&account.name))
-        .child(account.identity.as_ref().map(|id| muted(id.clone())));
+    let mut head = row().child(
+        column()
+            .flex_1()
+            .min_w(px(0.0))
+            .child(caption(&account.name))
+            .child(account.identity.as_ref().map(|id| muted(id.clone()))),
+    );
+    // A signed-out login account offers Sign In on its card, as today's app.
+    if account.method == "login" && account.signed_in != Some(true) {
+        let device = s.device.clone();
+        let problem = s.problem;
+        let account = account.clone();
+        head = head.child(
+            button("Sign In", move || {
+                super::accounts::Accounts::sign_in_from(device.clone(), account.clone(), problem)
+            })
+            .test_id("quota-sign-in"),
+        );
+    }
+    let mut box_ = super::card().child(head);
     for window in windows(account) {
         let left = window.remaining(now);
         let suffix = match (left, window.reset) {
