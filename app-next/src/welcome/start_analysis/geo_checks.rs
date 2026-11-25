@@ -19,7 +19,6 @@
 //!
 //! Never Suggest Matches with AI: that sends the labels to an AI service.
 
-
 use super::super::super::Welcome;
 use super::*;
 
@@ -65,7 +64,9 @@ pub fn run(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             "none" => geo.write(|d| d.choose_group(None)),
             label => geo.write(|d| d.choose_group(Some(label.to_string()))),
         },
-        "geo-menu" => geo.menu.set(Some(GeoMenu::Group(point(px(420.0), px(420.0))))),
+        "geo-menu" => geo
+            .menu
+            .set(Some(GeoMenu::Group(point(px(420.0), px(420.0))))),
         "geo-tick" => {
             let (label, on) = on_off(arg)?;
             geo.write(|d| d.tick_label(&label, on));

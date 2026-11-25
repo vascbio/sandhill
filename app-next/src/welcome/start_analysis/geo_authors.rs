@@ -10,8 +10,8 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    AgentAccount, AgentInfo, Call, GeoAuthorChoice, GeoAuthorColumn, GeoAuthorFile,
-    GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict, GeoCountSource, GeoMatchMethod, GeoSample,
+    AgentAccount, AgentInfo, Call, GeoAuthorChoice, GeoAuthorColumn, GeoAuthorFile, GeoAuthorMatch,
+    GeoAuthorPreview, GeoAuthorVerdict, GeoCountSource, GeoMatchMethod, GeoSample,
 };
 
 use super::super::super::Welcome;
@@ -384,13 +384,11 @@ pub(super) fn authors_page(w: &Welcome) -> View {
             let preview = w.clone();
             files = files.child(
                 list_row()
-                    .child(
-                        view().flex_1().child(text(if alternatives {
-                            format!("Choose one file for each of the {samples_with_files} samples.")
-                        } else {
-                            format!("Join the files by gene ({samples_with_files} samples)")
-                        })),
-                    )
+                    .child(view().flex_1().child(text(if alternatives {
+                        format!("Choose one file for each of the {samples_with_files} samples.")
+                    } else {
+                        format!("Join the files by gene ({samples_with_files} samples)")
+                    })))
                     .child(
                         small_button(
                             "Preview Per-Sample Files",
@@ -743,7 +741,10 @@ fn match_table(w: &Welcome, preview: &AuthorPreview, samples: &[GeoSample]) -> V
             let token = token.clone();
             row()
                 .gap(px(look::GAP_6))
-                .child(detail(format!("{label}: {}", sample_label(&samples[sample]))))
+                .child(detail(format!(
+                    "{label}: {}",
+                    sample_label(&samples[sample])
+                )))
                 .child(
                     small_button(action, Kind::Plain, true, &format!("{id}-{ix}")).on_press(
                         move || {
@@ -874,12 +875,27 @@ fn match_all(w: &Welcome, preview: &AuthorPreview) -> Option<View> {
         let token = preview.token.id.clone();
         let w = w.clone();
         (n > 1).then(|| {
-            small_button(&format!("{verb} {} {noun}", count(n as u64)), Kind::Plain, true, id)
-                .on_press(move || confirm_all(&w, &token, method))
+            small_button(
+                &format!("{verb} {} {noun}", count(n as u64)),
+                Kind::Plain,
+                true,
+                id,
+            )
+            .on_press(move || confirm_all(&w, &token, method))
         })
     };
-    let guesses = button(GeoMatchMethod::Guess, "geo-confirm-guesses", "Confirm", "Guesses");
-    let ai = button(GeoMatchMethod::Ai, "geo-use-ai-all", "Use", "AI Suggestions");
+    let guesses = button(
+        GeoMatchMethod::Guess,
+        "geo-confirm-guesses",
+        "Confirm",
+        "Guesses",
+    );
+    let ai = button(
+        GeoMatchMethod::Ai,
+        "geo-use-ai-all",
+        "Use",
+        "AI Suggestions",
+    );
     (guesses.is_some() || ai.is_some()).then(|| row().child(guesses).child(ai))
 }
 

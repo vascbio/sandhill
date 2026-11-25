@@ -665,7 +665,7 @@ fn count(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (ix, c) in digits.chars().enumerate() {
-        if ix > 0 && (digits.len() - ix) % 3 == 0 {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -697,8 +697,7 @@ pub fn active() -> bool {
 /// Whether the GEO part works on a server, where this Mac's R and Python
 /// don't matter.
 pub fn on_server() -> bool {
-    Welcome::current()
-        .is_some_and(|w| w.geo.read(|d| d.stage != Stage::Off && !d.is_local()))
+    Welcome::current().is_some_and(|w| w.geo.read(|d| d.stage != Stage::Off && !d.is_local()))
 }
 
 /// The GEO stages, drawn under Start an Analysis's title.
@@ -901,7 +900,8 @@ fn choose_parent(w: &Welcome) {
     if local {
         let (w, geo) = (w.clone(), w.geo);
         geo.spawn(async move {
-            let mut dialog = nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here");
+            let mut dialog =
+                nsh_core::file_dialog::OpenDialog::folders().button_label("Put It Here");
             if let Some(parent) = parent {
                 dialog = dialog.directory(parent);
             }
@@ -940,7 +940,9 @@ fn choose_parent(w: &Welcome) {
 }
 
 fn set_parent(w: &Welcome, host: &str, path: String) {
-    let ok = w.geo.peek(|d| d.stage == Stage::Place && d.host == host && d.job.is_none());
+    let ok = w
+        .geo
+        .peek(|d| d.stage == Stage::Place && d.host == host && d.job.is_none());
     if ok {
         w.geo.write(|d| {
             d.parent = Some(path);

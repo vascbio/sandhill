@@ -206,8 +206,11 @@ fn a_geo_study_becomes_a_guided_analysis() {
         .unwrap();
     app.wait_for_within("text:/with brain control \\(reference, /", long)
         .unwrap();
-    app.wait_for_within("text:/^Find changed genes compares glioblastoma multiforme/", long)
-        .unwrap();
+    app.wait_for_within(
+        "text:/^Find changed genes compares glioblastoma multiforme/",
+        long,
+    )
+    .unwrap();
     app.press("id:geo-keep-GSM4848463").unwrap();
     app.wait_for_within("text:12 of 13 samples kept for GSE159851.", long)
         .unwrap();
@@ -257,13 +260,16 @@ fn a_geo_study_becomes_a_guided_analysis() {
         app.screen().texts()
     );
     let sheet = std::fs::read_to_string(&sheet).unwrap();
-    assert!(!sheet.contains("GSM4848463"), "the unticked sample stays out");
+    assert!(
+        !sheet.contains("GSM4848463"),
+        "the unticked sample stays out"
+    );
     assert!(sheet.contains("GSM4848464"));
     app.wait_for_within(
         "id:project-capsule-GSE159851 Blood-brain barrier alterations in human brain",
         long,
     )
-        .unwrap();
+    .unwrap();
 
     drop(app);
     let _ = serve.kill();

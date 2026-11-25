@@ -81,7 +81,12 @@ pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 
 }
 
 /// A tick box with its words after it (Kit's checkbox).
-pub(super) fn tick_with(on: bool, label: View, name: &str, change: impl Fn(bool) + 'static) -> View {
+pub(super) fn tick_with(
+    on: bool,
+    label: View,
+    name: &str,
+    change: impl Fn(bool) + 'static,
+) -> View {
     view()
         .flex_row()
         .items_center()
@@ -472,7 +477,10 @@ fn measure_table(d: &mut GeoData) {
         })
     };
     let mut widths = vec![measure("Keep", true)];
-    widths.push(column("Title", &mut d.sample_rows().map(|s| s.title.as_str())));
+    widths.push(column(
+        "Title",
+        &mut d.sample_rows().map(|s| s.title.as_str()),
+    ));
     widths.push(column("GSM", &mut d.sample_rows().map(|s| s.gsm.as_str())));
     for label in &d.labels {
         widths.push(column(
@@ -483,9 +491,12 @@ fn measure_table(d: &mut GeoData) {
         ));
     }
     if let (Some(study), SampleSource::Tenx(rows)) = (d.study(), &d.source) {
-        widths.push(rows.iter().fold(measure(DOWNLOAD_COLUMN, true), |width, row| {
-            width.max(measure(&row.download_text(study), false))
-        }));
+        widths.push(
+            rows.iter()
+                .fold(measure(DOWNLOAD_COLUMN, true), |width, row| {
+                    width.max(measure(&row.download_text(study), false))
+                }),
+        );
     }
     d.widths = widths;
     d.width_size = size;
@@ -509,21 +520,32 @@ fn samples_page(w: &Welcome) -> View {
         let names = d.names();
         let continue_button = {
             let w = w.clone();
-            small_button("Continue", Kind::Primary, d.samples_ready(), "geo-name-and-place")
-                .on_press(move || to_place(&w))
+            small_button(
+                "Continue",
+                Kind::Primary,
+                d.samples_ready(),
+                "geo-name-and-place",
+            )
+            .on_press(move || to_place(&w))
         };
         view()
             .w_full()
             .gap(px(look::GAP_8))
             .child(heading("Choose samples"))
-            .child(text(format!(
-                "{kept} of {} samples kept for {}.",
-                d.kept.len(),
-                study.accession
-            ))
-            .text_color(p.muted))
+            .child(
+                text(format!(
+                    "{kept} of {} samples kept for {}.",
+                    d.kept.len(),
+                    study.accession
+                ))
+                .text_color(p.muted),
+            )
             .child(sample_table(w, d, study, &names))
-            .child(d.source.is_tenx().then(|| download_detail(d, &d.kept_download())))
+            .child(
+                d.source
+                    .is_tenx()
+                    .then(|| download_detail(d, &d.kept_download())),
+            )
             .child(comparison_section(w, d, &names))
             .child(study.biosample_unavailable.then(|| {
                 detail("Couldn't read SRA's sample details, so the groups use GEO's labels.")
@@ -552,12 +574,7 @@ fn cell_text(s: impl Into<String>) -> Text {
 
 /// Keep, Title, GSM, [Download], [Group], then every label; the rows
 /// scroll after about eight and the table sideways through the labels.
-fn sample_table(
-    w: &Welcome,
-    d: &GeoData,
-    study: &GeoStudy,
-    names: &HashMap<&str, &str>,
-) -> View {
+fn sample_table(w: &Welcome, d: &GeoData, study: &GeoStudy, names: &HashMap<&str, &str>) -> View {
     let p = wp();
     let group = d.group.as_deref();
     let widths = &d.widths;
@@ -586,15 +603,18 @@ fn sample_table(
         .child(sample_cell(widths[1]).child(cell_text("Title").font_weight(FontWeight::SEMIBOLD)))
         .child(sample_cell(widths[2]).child(cell_text("GSM").font_weight(FontWeight::SEMIBOLD)));
     if let Some((w, _)) = download {
-        header = header
-            .child(sample_cell(w).child(cell_text(DOWNLOAD_COLUMN).font_weight(FontWeight::SEMIBOLD)));
+        header = header.child(
+            sample_cell(w).child(cell_text(DOWNLOAD_COLUMN).font_weight(FontWeight::SEMIBOLD)),
+        );
     }
     if let Some(w) = group_width {
-        header = header.child(sample_cell(w).child(cell_text("Group").font_weight(FontWeight::SEMIBOLD)));
+        header = header
+            .child(sample_cell(w).child(cell_text("Group").font_weight(FontWeight::SEMIBOLD)));
     }
     for (label, &w) in d.labels.iter().zip(&widths[3..3 + n_labels]) {
-        header =
-            header.child(sample_cell(w).child(cell_text(label.clone()).font_weight(FontWeight::SEMIBOLD)));
+        header = header.child(
+            sample_cell(w).child(cell_text(label.clone()).font_weight(FontWeight::SEMIBOLD)),
+        );
     }
     let mut body = view();
     for (ix, sample) in d.sample_rows().enumerate() {
@@ -621,17 +641,19 @@ fn sample_table(
             .child(sample_cell(widths[1]).child(cell_text(sample.title.clone()).text_color(colour)))
             .child(sample_cell(widths[2]).child(cell_text(sample.gsm.clone()).text_color(p.muted)));
         if let Some((w, rows)) = download {
-            r = r.child(
-                sample_cell(w)
-                    .child(cell_text(rows[ix].download_text(study).into_owned()).text_color(colour)),
-            );
+            r =
+                r.child(sample_cell(w).child(
+                    cell_text(rows[ix].download_text(study).into_owned()).text_color(colour),
+                ));
         }
         if let Some(w) = group_width {
             let name = group
                 .filter(|_| d.kept[ix])
                 .and_then(|label| sample.group_value(label))
                 .map(|value| names.get(value).copied().unwrap_or(value));
-            r = r.child(sample_cell(w).child(name.map(|n| cell_text(n.to_owned()).text_color(colour))));
+            r = r.child(
+                sample_cell(w).child(name.map(|n| cell_text(n.to_owned()).text_color(colour))),
+            );
         }
         for (label, &w) in d.labels.iter().zip(&widths[3..3 + n_labels]) {
             r = r.child(
@@ -723,13 +745,14 @@ fn comparison_section(w: &Welcome, d: &GeoData, names: &HashMap<&str, &str>) -> 
         );
     }
     let geo = w.geo;
-    let compare = view().gap(px(look::GAP_4)).child(
-        row()
-            .child(text("Compare:"))
-            .child(menu_button(current, true, "geo-group", move |at| {
-                geo.menu.set(Some(GeoMenu::Group(at)))
-            })),
-    );
+    let compare = view()
+        .gap(px(look::GAP_4))
+        .child(row().child(text("Compare:")).child(menu_button(
+            current,
+            true,
+            "geo-group",
+            move |at| geo.menu.set(Some(GeoMenu::Group(at))),
+        )));
     let section = view()
         .w_full()
         .gap(px(look::GAP_8))
@@ -831,8 +854,13 @@ fn place_page(w: &Welcome) -> View {
             .test_id("geo-name");
         let change = {
             let w = w.clone();
-            small_button("Change…", Kind::Plain, !creating && connected, "geo-change-parent")
-                .on_press(move || choose_parent(&w))
+            small_button(
+                "Change…",
+                Kind::Plain,
+                !creating && connected,
+                "geo-change-parent",
+            )
+            .on_press(move || choose_parent(&w))
         };
         let mut page = view()
             .w_full()
@@ -934,9 +962,7 @@ pub(super) fn progress(w: &Welcome, job: &Job) -> View {
             } else {
                 format!("{percent:.0}%")
             };
-            r = r
-                .child(bar(share, &p))
-                .child(detail(words));
+            r = r.child(bar(share, &p)).child(detail(words));
         } else if progress.done > 0 {
             r = r.child(detail(format_bytes(progress.done)));
         }
@@ -965,5 +991,11 @@ fn bar(share: f32, p: &Palette) -> View {
         .rounded_full()
         .overflow_hidden()
         .bg(p.ink(look::ROW_HOVER))
-        .child(view().h_full().w(relative(share)).rounded_full().bg(p.accent))
+        .child(
+            view()
+                .h_full()
+                .w(relative(share))
+                .rounded_full()
+                .bg(p.accent),
+        )
 }
