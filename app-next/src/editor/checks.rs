@@ -14,6 +14,8 @@
 //! - `run-line`: ⌘↵ in a script (the statement at the caret runs);
 //! - `history REL`: File History… for REL; `history-pick N`: its Nth
 //!   version (from 1, newest first); `history-restore`, `history-close`;
+//! - `wrap N`: the Wrap button for editor N's file type;
+//!   `colouring KEY|auto`: the colouring menu's choice;
 //! - `outline`: the outline button pressed; `outline-pick TITLE`: its row
 //!   titled TITLE pressed.
 
@@ -172,6 +174,26 @@ pub fn run(wb: &Workbench, cmd: &str, arg: &str) -> Option<Result<(), String>> {
         }
         "history-close" => {
             wb.history.close();
+            Ok(())
+        }
+        "wrap" => {
+            let ix: usize = arg.parse().unwrap_or(0);
+            match wb
+                .notebook
+                .with_untracked(|n| n.as_ref().and_then(|n| crate::viewers::wrap_kind(n, ix)))
+            {
+                Some(kind) => {
+                    let on = !crate::settings::editor_soft_wrap(kind);
+                    crate::settings::save_editor_soft_wrap(kind, on);
+                    wb.wrap_changes.update(|n| *n += 1);
+                    tracing::info!("wrap: {kind} {on}");
+                    Ok(())
+                }
+                None => Err("this document doesn't wrap".into()),
+            }
+        }
+        "colouring" => {
+            crate::viewers::set_colouring(wb, (arg != "auto").then_some(arg));
             Ok(())
         }
         "outline" => {

@@ -466,6 +466,41 @@ pub fn save_windows(windows: &[Places]) {
     }
 }
 
+/// How a text file is coloured, chosen in its editor's action row (Juanjose,
+/// 2026-11-14): per device and file on this Mac, as today's
+/// `prefs::text_colouring`. `None`: its type's own.
+pub fn text_colouring(host: &str, path: &str) -> Option<String> {
+    read()["textColourings"][host][path]
+        .as_str()
+        .map(str::to_string)
+}
+
+pub fn save_text_colouring(host: &str, path: &str, choice: Option<&str>) {
+    let mut all = read()["textColourings"].clone();
+    if !all.is_object() {
+        all = json!({});
+    }
+    if !all[host].is_object() {
+        all[host] = json!({});
+    }
+    if let Some(device) = all[host].as_object_mut() {
+        match choice {
+            Some(choice) => {
+                device.insert(path.to_string(), json!(choice));
+            }
+            None => {
+                device.remove(path);
+            }
+        }
+        if device.is_empty()
+            && let Some(all) = all.as_object_mut()
+        {
+            all.remove(host);
+        }
+    }
+    write("textColourings", all);
+}
+
 /// The code font and the two text sizes (Juanjose, 2026-11-18).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Typography {

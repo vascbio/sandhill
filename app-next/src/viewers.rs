@@ -74,8 +74,14 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     };
     let id = cell.id.clone();
     let edit_wb = wb.clone();
-    let wraps = matches!(nb.format, Format::Markdown | Format::Text)
-        && matches!(nb.language.as_deref(), Some("markdown" | "text") | None);
+    // Long lines wrap as the file type's saved choice says (the Wrap
+    // button; Markdown and plain text by default).
+    let wrap_kind = wrap_kind(&nb, 0);
+    let wrap_changes = wb.wrap_changes;
+    let wraps = Prop::bind(move || {
+        wrap_changes.get();
+        wrap_kind.is_some_and(crate::settings::editor_soft_wrap)
+    });
     let source = signal(cell.source.clone());
     // The code editor of scripts and cells (src/editor): Sandhill's
     // colouring, completion, hover and find.
@@ -140,7 +146,9 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
     });
     let code = wb.find.attach(code, api, 0);
     // ⌘↵ and ⇧↵ run the statement at the caret in R and Python scripts.
+    // A text file only coloured as R or Python doesn't run.
     if let Some(language) = editor_language(&nb)
+        .filter(|_| !nb.can_recolour())
         .as_deref()
         .and_then(crate::editor::language::code_language)
     {
@@ -225,6 +233,8 @@ pub fn document_bar(wb: &Workbench) -> View {
     let run_line = nb.with_untracked(|doc| {
         doc.as_ref()
             .filter(|d| d.single_editor())
+            // A text file coloured as code is colour only: it doesn't run.
+            .filter(|d| !d.can_recolour())
             .and_then(|d| d.language.as_deref())
             .and_then(crate::editor::language::code_language)
             .map(str::to_string)
@@ -267,7 +277,185 @@ pub fn document_bar(wb: &Workbench) -> View {
                 .test_id("run-as-job")
                 .on_press(move || job.bottom.jobs.run_open_script(&job))
         }))
+        .child(colouring_button(wb))
+        .child(wrap_button(wb, 0))
         .child(save_button(dirty, move || save.save()))
+}
+
+/// The file type a document's cell `ix` wraps by (today's
+/// `editor_wrap_type`): Markdown and text cells by "markdown", plain text
+/// by its colouring, code by its language; CSV and TSV never wrap.
+pub(crate) fn wrap_kind(nb: &notebook::Notebook, ix: usize) -> Option<&'static str> {
+    if nb.format == Format::Delimited {
+        return None;
+    }
+    let cell = nb.cells.get(ix)?;
+    if cell.kind == notebook::CellKind::Text || nb.format == Format::Markdown {
+        return Some("markdown");
+    }
+    let language = if nb.format == Format::Text {
+        nb.language.as_deref()
+    } else {
+        nb.cell_language(ix).or(nb.language.as_deref())
+    };
+    Some(match language {
+        Some("fasta") => "fasta",
+        Some("fastq") => "fastq",
+        Some("bio-table") => "bio-table",
+        Some("tree") => "tree",
+        Some("nextflow") => "nextflow",
+        Some("wdl") => "wdl",
+        Some("bibtex") => "bibtex",
+        Some("r") => "r",
+        Some("python") => "python",
+        Some("markdown") => "markdown",
+        Some("bash" | "sh" | "shell") => "bash",
+        Some("json") => "json",
+        Some("yaml") => "yaml",
+        Some("toml") => "toml",
+        _ if nb.format == Format::Text => "text",
+        _ => "code",
+    })
+}
+
+/// The action row's Wrap button (Juanjose, 2026-11-13): long lines wrap or
+/// not for every file of the open document's type, remembered on this Mac.
+pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
+    let p = palette();
+    let kind = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().and_then(|n| wrap_kind(n, ix)))?;
+    let changes = wb.wrap_changes;
+    let on = move || {
+        changes.get();
+        crate::settings::editor_soft_wrap(kind)
+    };
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .justify_center()
+            .flex_none()
+            .size(px(look::control_row()))
+            .rounded(px(look::CONTROL_RADIUS))
+            .cursor_pointer()
+            .bg(move || {
+                if on() {
+                    p.accent_a(0.16)
+                } else {
+                    p.accent_a(0.0)
+                }
+            })
+            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+            .test_id("editor-wrap")
+            .tooltip(look::tip("Wrap long lines"))
+            .child(dynamic(move || {
+                icon(
+                    "editor.wrap",
+                    look::ICON,
+                    if on() { p.accent } else { p.muted },
+                )
+            }))
+            .on_press(move || {
+                crate::settings::save_editor_soft_wrap(
+                    kind,
+                    !crate::settings::editor_soft_wrap(kind),
+                );
+                changes.update(|n| *n += 1);
+            }),
+    )
+}
+
+/// The colouring menu beside Wrap (Juanjose, 2026-11-14): what a plain or
+/// delimited text file is coloured as, remembered for the file on this
+/// Mac; colour only.
+fn colouring_button(wb: &Workbench) -> Option<View> {
+    let (current, recolourable) = wb.notebook.with_untracked(|n| {
+        n.as_ref()
+            .map(|n| {
+                (
+                    n.language.clone().unwrap_or_else(|| "text".into()),
+                    n.can_recolour(),
+                )
+            })
+            .unwrap_or_default()
+    });
+    if !recolourable {
+        return None;
+    }
+    let label = notebook::COLOURINGS
+        .iter()
+        .find(|(key, _)| *key == current)
+        .map_or("Plain text", |(_, label)| label);
+    let menu = wb.clone();
+    Some(
+        bar_button(None, label)
+            .child(icon("chevron.down", look::ICON_SMALL, palette().faint))
+            .test_id("text-colouring")
+            .tooltip(look::tip("Colour this file as"))
+            .on_press(move || colouring_menu(&menu)),
+    )
+}
+
+fn colouring_menu(wb: &Workbench) {
+    use nsh_core::element::desktop::{MenuItem, popup_menu};
+    let Some(path) = wb
+        .notebook
+        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+    else {
+        return;
+    };
+    let chosen = crate::settings::text_colouring(&wb.host, &path);
+    let auto = wb.clone();
+    let mut items = vec![
+        MenuItem::new("Automatic")
+            .checked(chosen.is_none())
+            .on_select(move || set_colouring(&auto, None)),
+        MenuItem::separator(),
+    ];
+    for (key, label) in notebook::COLOURINGS {
+        let pick = wb.clone();
+        items.push(
+            MenuItem::new(label)
+                .checked(chosen.as_deref() == Some(key))
+                .on_select(move || set_colouring(&pick, Some(key))),
+        );
+    }
+    drop(popup_menu(items));
+}
+
+/// Colours the open text file as `choice` (`None`: its type's own) and
+/// remembers it; unsaved edits stay, and the editor is made again.
+pub(crate) fn set_colouring(wb: &Workbench, choice: Option<&str>) {
+    let Some(nb) = wb.notebook.get_untracked().filter(|n| n.can_recolour()) else {
+        return;
+    };
+    let text = nb
+        .cells
+        .first()
+        .and_then(|c| wb.cell_source(&c.id))
+        .unwrap_or_default();
+    crate::settings::save_text_colouring(&wb.host, &nb.path, choice);
+    let Ok(mut again) = notebook::parse(&nb.path, &text) else {
+        return;
+    };
+    again.truncated = nb.truncated;
+    let again = match choice {
+        Some(choice) => again.recoloured(choice),
+        None => again,
+    };
+    let dirty = wb.dirty.get_untracked();
+    for cell in &again.cells {
+        wb.edited(&cell.id, &cell.source);
+    }
+    let target = wb.notebook;
+    let flag = wb.dirty;
+    target.set(None);
+    spawn(async move {
+        timer(Duration::ZERO).await;
+        target.set(Some(again));
+        flag.set(dirty);
+    });
 }
 
 /// Save, dimmed while there is nothing to save.
@@ -450,4 +638,23 @@ pub fn media_bar(wb: &Workbench) -> View {
                     }))
             },
         ))
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::wrap_kind;
+    use crate::notebook::parse;
+
+    #[test]
+    fn files_wrap_by_their_type_and_tables_never() {
+        let kind = |path: &str, text: &str| wrap_kind(&parse(path, text).unwrap(), 0);
+        assert_eq!(kind("a.R", "x <- 1\n"), Some("r"));
+        assert_eq!(kind("a.py", "x = 1\n"), Some("python"));
+        assert_eq!(kind("notes.md", "# Hi\n"), Some("markdown"));
+        assert_eq!(kind("plain.txt", "words\n"), Some("text"));
+        assert_eq!(kind("seq.fasta", ">a\nACGT\n"), Some("fasta"));
+        assert_eq!(kind("data.csv", "a,b\n1,2\n"), None);
+        // A .txt whose lines share their tab count is a table.
+        assert_eq!(kind("tabs.txt", "g\ta\nx\t1\ny\t2\n"), None);
+    }
 }

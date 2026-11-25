@@ -188,6 +188,18 @@ fn action_bar(wb: &Workbench) -> View {
                                     }))
                                     .child(kernel_capsule(&wb, nb, session))
                                     .child(view().flex_1())
+                                    // Wrap for the notebook's code cells.
+                                    .child({
+                                        let first_code = nb.with_untracked(|n| {
+                                            n.as_ref().and_then(|n| {
+                                                n.cells
+                                                    .iter()
+                                                    .position(|c| c.kind == CellKind::Code)
+                                            })
+                                        });
+                                        first_code
+                                            .and_then(|ix| crate::viewers::wrap_button(&wb, ix))
+                                    })
                                     .child(crate::viewers::save_button(wb.dirty, move || {
                                         save.save()
                                     }))
@@ -402,6 +414,18 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         crate::editor::language::cell_source(&source_wb, &source_id)
     })
     .line_numbers(false)
+    .soft_wrap({
+        // Code cells wrap as their language's saved choice says (the Wrap
+        // button), as today's notebook editors do.
+        let kind = wb
+            .notebook
+            .with_untracked(|n| n.as_ref().and_then(|n| crate::viewers::wrap_kind(n, index)));
+        let changes = wb.wrap_changes;
+        Prop::bind(move || {
+            changes.get();
+            kind.is_some_and(crate::settings::editor_soft_wrap)
+        })
+    })
     .folding(false)
     .indent_guides(false)
     .active_line(false)

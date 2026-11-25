@@ -205,6 +205,9 @@ pub struct Workbench {
     pub preview: Preview,
     /// Markdown shows rendered rather than as source.
     pub markdown_rendered: Signal<bool>,
+    /// Bumped when the Wrap button changes a file type's choice, so open
+    /// editors read it again.
+    pub wrap_changes: Signal<u64>,
     pub notebook: Signal<Option<Notebook>>,
     pub doc_error: Signal<Option<String>>,
     pub session: Signal<Session>,
@@ -306,6 +309,7 @@ impl Workbench {
             media: signal(None),
             preview: Preview::default(),
             markdown_rendered: signal(false),
+            wrap_changes: signal(0),
             notebook: signal(None),
             doc_error: signal(None),
             session: signal(Session::None),
@@ -902,6 +906,12 @@ impl Workbench {
                 }
             };
             nb.truncated = truncated;
+            // A colouring chosen for this file on this Mac wins over its
+            // type's (today's `show_notebook`).
+            let nb = match crate::settings::text_colouring(&wb.host, &nb.path) {
+                Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
+                _ => nb,
+            };
             if wb
                 .open_file
                 .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
