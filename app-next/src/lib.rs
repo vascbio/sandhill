@@ -50,6 +50,10 @@ use tracing_subscriber::EnvFilter;
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
+/// Without a folder: the projects open at the last quit, when there were
+/// some (`docs/decisions/window.md`, Juanjose, 2026-11-12).
+static RESTORE: OnceLock<Option<settings::Places>> = OnceLock::new();
+
 /// The app's root when a folder is given: it opens the main window, on that
 /// folder (an empty project without one). Since nsh 0.7 the root itself is
 /// an invisible host: only windows the app opens show.
@@ -59,10 +63,17 @@ pub fn App() -> impl IntoElement {
     // The check aid's reader lives with the root, so it outlasts the
     // windows (inert without SANDHILL_NEXT_CHECKS).
     checks::start_reader();
-    desktop::open_window(shell::window_spec(Some((
-        sandhill_link::LOCAL.to_string(),
-        folder,
-    ))));
+    match RESTORE.get().cloned().flatten() {
+        Some(places) if folder.is_none() => {
+            desktop::open_window(shell::restore_spec(places));
+        }
+        _ => {
+            desktop::open_window(shell::window_spec(Some((
+                sandhill_link::LOCAL.to_string(),
+                folder,
+            ))));
+        }
+    }
     desktop::on_reopen(reopen);
     view()
 }
@@ -114,7 +125,14 @@ pub fn run() -> std::process::ExitCode {
     });
     let _ = FOLDER.set(folder);
 
-    let starts_on_welcome = FOLDER.get().is_some_and(Option::is_none);
+    // Without a folder, the projects of the last quit, else Welcome alone.
+    let restore = FOLDER
+        .get()
+        .is_some_and(Option::is_none)
+        .then(|| settings::windows().into_iter().find(|w| !w.tabs.is_empty()))
+        .flatten();
+    let _ = RESTORE.set(restore.clone());
+    let starts_on_welcome = FOLDER.get().is_some_and(Option::is_none) && restore.is_none();
     let mut options = AppOptions::default();
     options.app_id = "dev.sandhill.ide.next".into();
     options.title = "Sandhill Next".into();

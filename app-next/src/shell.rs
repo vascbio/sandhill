@@ -55,6 +55,9 @@ thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// Projects asked for before the main window was made.
     static PENDING: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
+    /// The project to bring to the front once the projects of the last
+    /// quit have opened (`restore_spec`).
+    static RESTORE_FRONT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 fn next_id() -> u64 {
@@ -169,6 +172,34 @@ impl Shell {
             })
         });
         self.show(id);
+    }
+
+    /// The projects and the one in front, as saved for the next start
+    /// (today's `places`): each project's folder, explored tables still
+    /// only in Sandhill's storage left out. Tracked.
+    fn places(&self) -> crate::settings::Places {
+        let current = self.current.get();
+        let mut places = crate::settings::Places::default();
+        for entry in self.entries.get() {
+            let wb = self.workbench(entry.id);
+            let path = wb
+                .as_ref()
+                .and_then(|wb| wb.project.with(|p| p.as_ref().map(|p| p.path.clone())))
+                .or_else(|| entry.folder.clone())
+                .unwrap_or_default();
+            if path.is_empty() || wb.as_ref().is_some_and(|wb| wb.quick_unkept()) {
+                continue;
+            }
+            let place = crate::settings::Place {
+                host: entry.host.clone(),
+                path,
+            };
+            if current == Some(entry.id) {
+                places.current = Some(place.clone());
+            }
+            places.tabs.push(place);
+        }
+        places
     }
 
     /// Closes project `id`. With unsaved changes it doesn't: the project
@@ -361,6 +392,21 @@ pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
         .content(move || main_window(first.clone()))
 }
 
+/// The main window at launch with the projects open at the last quit
+/// (`gpui-windows.json`, either app's), the one in front last shown.
+pub fn restore_spec(places: crate::settings::Places) -> desktop::Window {
+    PENDING.with(|p| {
+        p.borrow_mut().extend(
+            places
+                .tabs
+                .into_iter()
+                .map(|place| (place.host, Some(place.path))),
+        )
+    });
+    RESTORE_FRONT.with(|f| *f.borrow_mut() = places.current.map(|p| (p.host, p.path)));
+    window_spec(None)
+}
+
 /// Brings the main window forward, un-minimized, when it is open (a Dock
 /// click, `lib.rs`). Whether it was.
 pub fn focus_main() -> bool {
@@ -433,12 +479,37 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     if pending.is_empty() {
         pending.push((sandhill_link::LOCAL.to_string(), None));
     }
+    let front = RESTORE_FRONT.with(|f| f.borrow_mut().take());
+    let mut front_id = None;
     for (host, folder) in pending {
         let id = next_id();
+        if front
+            .as_ref()
+            .is_some_and(|(h, p)| *h == host && Some(p) == folder.as_ref())
+        {
+            front_id = Some(id);
+        }
         shell.entries.update(|e| e.push(Entry { id, host, folder }));
         shell.show(id);
     }
+    if let Some(id) = front_id {
+        shell.show(id);
+    }
     SHELL.with(|s| *s.borrow_mut() = Some(shell.clone()));
+    // The projects are saved as they change, for the next start (today's
+    // `Windows::save`, shared with today's app); not while quitting, so the
+    // projects open at the quit reopen.
+    let saver = shell.clone();
+    let saved: Rc<RefCell<Option<crate::settings::Places>>> = Rc::default();
+    effect(move || {
+        let _ = saver.tick.get();
+        let places = saver.places();
+        if crate::quit::quitting() || saved.borrow().as_ref() == Some(&places) {
+            return;
+        }
+        crate::settings::save_windows(std::slice::from_ref(&places));
+        *saved.borrow_mut() = Some(places);
+    });
     provide_context(shell.clone());
     // Code blocks in rendered Markdown take the editor's colours.
     provide_context(crate::editor::code_highlighter());

@@ -182,7 +182,19 @@ pub fn request() {
     }
 }
 
+thread_local! {
+    /// The app is quitting: the main window's projects are not saved as it
+    /// closes, so they reopen next time (today's `Windows.quitting`).
+    static QUITTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the app is quitting.
+pub fn quitting() -> bool {
+    QUITTING.with(std::cell::Cell::get)
+}
+
 fn finish() {
+    QUITTING.with(|q| q.set(true));
     // Explored tables end their sessions; other projects ignore this.
     for (wb, ..) in welcome::Welcome::current()
         .map(|w| w.projects_open())

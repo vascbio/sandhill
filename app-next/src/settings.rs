@@ -2,8 +2,9 @@
 //! (nsh rewrite plan, Juanjose's answer 1): `~/.sandhill/app/gpui.json` (one
 //! JSON object) and `~/.sandhill/app/servers.json` (a pretty-printed
 //! array), read and written as `app/src/prefs.rs` does, with the same keys
-//! and shapes. The window list the GPUI app restores (`gpui-windows.json`)
-//! is never written.
+//! and shapes; and the main window's projects (`gpui-windows.json`), so
+//! whichever app quit last decides what reopens (the coordinator for Juanjose,
+//! 2026-11-25, as the plan shares settings).
 //!
 //! The one writer of those files: it reads the whole object, changes one
 //! key, keeps every other (keys only the GPUI app knows stay), and puts the
@@ -405,6 +406,66 @@ pub fn save_editor_soft_wrap(kind: &str, on: bool) {
     write("editorSoftWrap", all);
 }
 
+/// A project the main window holds (today's `Place`).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Place {
+    pub host: String,
+    pub path: String,
+}
+
+/// The main window's projects and the one in front, as today's app saves
+/// them in `gpui-windows.json` (`app/src/prefs.rs`, `Places`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Places {
+    pub tabs: Vec<Place>,
+    pub current: Option<Place>,
+}
+
+/// The projects open at the last quit, from either app; none when the file
+/// is missing or unreadable.
+pub fn windows() -> Vec<Places> {
+    file("gpui-windows.json")
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .map(|v| windows_from(&v))
+        .unwrap_or_default()
+}
+
+fn windows_from(v: &Value) -> Vec<Places> {
+    v["windows"]
+        .as_array()
+        .map(|all| {
+            all.iter()
+                .map(|w| {
+                    let tabs: Vec<Place> =
+                        serde_json::from_value(w["tabs"].clone()).unwrap_or_default();
+                    // `current` is a project, or (older files) a device name.
+                    let current = match &w["current"] {
+                        Value::String(host) => tabs.iter().find(|p| &p.host == host).cloned(),
+                        other => serde_json::from_value(other.clone()).ok(),
+                    };
+                    Places { tabs, current }
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Saves the main window's projects, as today's app writes them.
+pub fn save_windows(windows: &[Places]) {
+    let list: Vec<Value> = windows
+        .iter()
+        .filter(|w| !w.tabs.is_empty())
+        .map(|w| json!({ "tabs": w.tabs, "current": w.current }))
+        .collect();
+    if let Err(err) = write_file(
+        "gpui-windows.json",
+        json!({ "windows": list }).to_string().as_bytes(),
+    ) {
+        tracing::warn!(%err, "could not save the open projects");
+    }
+}
+
 /// The code font and the two text sizes (Juanjose, 2026-11-18).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Typography {
@@ -662,6 +723,19 @@ pub(crate) fn set_agent_favourites(favourites: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_list_reads_as_todays_app_writes_it() {
+        let v = json!({"windows": [{"tabs": [{"host": "local", "path": "/a"},
+            {"host": "lab", "path": "/b"}], "current": {"host": "lab", "path": "/b"}},
+            {"tabs": [{"host": "local", "path": "/c"}], "current": "local"}]});
+        let w = windows_from(&v);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0].tabs.len(), 2);
+        assert_eq!(w[0].current.as_ref().map(|p| p.path.as_str()), Some("/b"));
+        assert_eq!(w[1].current.as_ref().map(|p| p.path.as_str()), Some("/c"));
+        assert!(windows_from(&json!({})).is_empty());
+    }
 
     /// Runs `f` with `HOME` at a new temporary folder. Tests in this
     /// module share the process's `HOME`, so they run one at a time.
