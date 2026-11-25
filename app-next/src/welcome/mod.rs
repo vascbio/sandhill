@@ -922,6 +922,10 @@ pub fn welcome_window() -> impl IntoElement {
         }
     });
     crate::quit::install();
+    // The other Sandhill's warning, as the project windows show it.
+    let other_app = signal(false);
+    let other_dismissed = signal(false);
+    spawn(crate::other_app::watching(other_app, other_dismissed));
     cleanup(|| WINDOW.with(|cell| *cell.borrow_mut() = None));
 
     crate::menus::bind_welcome_keys();
@@ -964,6 +968,15 @@ pub fn welcome_window() -> impl IntoElement {
         .child(menus(&w))
         .child(dialogs(&w))
         .child(folder_dialog::render(&w))
+        // Over the page column, clear of the sidebar.
+        .child(
+            view()
+                .absolute()
+                .top(px(0.0))
+                .left(px(SIDEBAR_WIDTH))
+                .right(px(0.0))
+                .child(crate::other_app::warning_for(other_app, other_dismissed)),
+        )
         // The quit question, here while no main window is open.
         .child(crate::quit::card(|| {
             crate::shell::Shell::current_shell().is_none()

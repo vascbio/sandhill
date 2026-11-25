@@ -3,7 +3,7 @@
 //! when the other is open). Both apps read and write the same settings and
 //! reach the same sandhilld, so a change made in one shows in the other.
 //!
-//! Each window asks the Mac every few seconds whether an app with today's
+//! Welcome and each project ask the Mac every few seconds whether an app with today's
 //! bundle id (`dev.sandhill.ide`) runs. The warning stays until it is
 //! closed, and comes back when the other app opens again.
 
@@ -30,11 +30,18 @@ pub fn running(bundle: &str) -> bool {
 
 /// Starts watching for the other app in `wb`'s window.
 pub fn watch(wb: &Workbench) {
-    let other = wb.other_app;
-    let dismissed = wb.other_app_dismissed;
+    wb.task(watching(wb.other_app, wb.other_app_dismissed));
+}
+
+/// Watches for the other app, setting `other` (and clearing `dismissed`
+/// when it quits): Welcome's and each project's.
+pub fn watching(
+    other: Signal<bool>,
+    dismissed: Signal<bool>,
+) -> impl std::future::Future<Output = ()> + 'static {
     // A check can name another bundle id (its own fake "other app").
     let bundle = std::env::var("SANDHILL_OTHER_BUNDLE").unwrap_or_else(|_| OTHER_BUNDLE.into());
-    wb.task(async move {
+    async move {
         loop {
             let b = bundle.clone();
             let open = run_on_main_thread(move || running(&b))
@@ -50,14 +57,17 @@ pub fn watch(wb: &Workbench) {
             }
             timer(Duration::from_secs(3)).await;
         }
-    });
+    }
 }
 
 /// The warning card, at the top of the window under the title bar.
 pub fn warning(wb: &Workbench) -> AnyElement {
+    warning_for(wb.other_app, wb.other_app_dismissed)
+}
+
+/// The warning card for `other`, until it is `dismissed`.
+pub fn warning_for(other: Signal<bool>, dismissed: Signal<bool>) -> AnyElement {
     let p = palette();
-    let other = wb.other_app;
-    let dismissed = wb.other_app_dismissed;
     when(
         move || other.get() && !dismissed.get(),
         move || {
