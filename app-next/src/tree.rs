@@ -428,6 +428,9 @@ fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
                         errors.set(None);
                     }
                 })
+                // Return keeps the keyboard here, so a name that can't be
+                // used can be typed again.
+                .submit_behavior(nsh_core::SubmitBehavior::Submit)
                 .on_submit(move |_: &str| files::commit_name(&submit))
                 .on_key_press(move |key: &str| {
                     if key == "Escape" {

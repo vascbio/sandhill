@@ -1,0 +1,204 @@
+//! The Files pane's actions, the Viewer and the CSV question on nsh's
+//! headless driver, with a test-owned sandhilld and a home folder of the
+//! test's own: New File and New Folder (a bad name refused in the pane),
+//! Rename and Duplicate from the right-click menu, Compress to .zip, an
+//! HTML file shown in the Viewer, and a CSV asking how to open it, answered
+//! View as text. Move to Trash is left out: it would use this Mac's Trash.
+//!
+//! Skips (with a message) when sandhilld isn't built.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+#[test]
+fn files_actions_the_viewer_and_the_csv_question() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(project.join("data")).unwrap();
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(project.join("data/counts.csv"), "gene,count\nCD3E,12\n").unwrap();
+    std::fs::write(project.join("a.txt"), "some words\n").unwrap();
+    std::fs::write(
+        project.join("report.html"),
+        "<!doctype html><title>Report</title><h1>A report</h1>",
+    )
+    .unwrap();
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        // Settings (the tree's sort, questions asked) go to the test's home.
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    sandhill_next::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1400.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", long)
+        .unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("text:a.txt", long).unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    // The project settings question, if this Mac's kernels make it worth
+    // asking, is put off.
+    if app
+        .wait_for_within("text:Not now", Duration::from_secs(5))
+        .is_ok()
+    {
+        app.press("text:Not now").unwrap();
+        app.wait_for_gone("text:Not now", long).unwrap();
+    }
+
+    // New File from the strip's + menu: named in the tree, made on disk.
+    app.press("id:new-item").unwrap();
+    app.wait_for_within("id:nm-File", long).unwrap();
+    app.press("id:nm-File").unwrap();
+    app.wait_for_within("id:name-field", long).unwrap();
+    app.type_text("id:name-field", "notes.txt\n").unwrap();
+    app.wait_until("the new file made", long, |_| {
+        project.join("notes.txt").exists()
+    })
+    .unwrap();
+    app.wait_for_gone("id:name-field", long).unwrap();
+    app.wait_for_within("text:notes.txt", long).unwrap();
+
+    // A name that can't be used is said in the pane and the field stays.
+    app.press("id:new-item").unwrap();
+    app.press("id:nm-Folder").unwrap();
+    app.wait_for_within("id:name-field", long).unwrap();
+    app.type_text("id:name-field", "a:b\n").unwrap();
+    app.wait_for_within("id:files-problem", long).unwrap();
+    assert!(app.shows("A name can't contain \\ : * ? \" < > |"));
+    app.clear("id:name-field").unwrap();
+    app.wait_for_gone("id:files-problem", long).unwrap();
+    app.type_text("id:name-field", "results\n").unwrap();
+    app.wait_until("the new folder made", long, |_| {
+        project.join("results").is_dir()
+    })
+    .unwrap();
+
+    // Rename from the right-click menu.
+    app.right_click("id:file-a.txt").unwrap();
+    app.wait_for_within("id:tm-rename", long).unwrap();
+    assert!(app.shows("Move to Trash"));
+    assert!(app.shows("Compress to .gz (bgzip)"));
+    app.press("id:tm-rename").unwrap();
+    app.wait_for_within("id:name-field", long).unwrap();
+    app.clear("id:name-field").unwrap();
+    app.type_text("id:name-field", "b.txt\n").unwrap();
+    app.wait_until("the file renamed", long, |_| {
+        project.join("b.txt").exists() && !project.join("a.txt").exists()
+    })
+    .unwrap();
+    app.wait_for_within("text:b.txt", long).unwrap();
+
+    // Duplicate, then Compress to .zip, beside the original.
+    app.right_click("id:file-b.txt").unwrap();
+    app.press("id:tm-dup").unwrap();
+    app.wait_until("the copy made", long, |_| {
+        project.join("b copy.txt").exists()
+    })
+    .unwrap();
+    app.right_click("id:file-b.txt").unwrap();
+    app.press("id:tm-zip").unwrap();
+    app.wait_until("the zip made", long, |_| {
+        std::fs::read_dir(&project)
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().ends_with(".zip"))
+    })
+    .unwrap();
+    assert!(project.join("b.txt").exists(), "the original stays");
+
+    // An HTML file opens in the Viewer.
+    app.press("text:report.html").unwrap();
+    app.wait_for_within("id:viewer-title", long).unwrap();
+    app.wait_for_within("text:1 of 1", long).unwrap();
+    app.wait_for_within("id:viewer-page", long).unwrap();
+    app.press("id:viewer-close").unwrap();
+    app.wait_for_within(
+        "text:Web pages shown from the Console (plotly, DT, leaflet, Shiny…), Quarto previews and HTML files appear here.",
+        long,
+    )
+    .unwrap();
+
+    // A CSV asks how to open it; View as text opens it in the editor.
+    app.press("id:tab-files").unwrap();
+    app.press("text:data").unwrap();
+    app.wait_for_within("text:counts.csv", long).unwrap();
+    app.press("text:counts.csv").unwrap();
+    app.wait_for_within("id:csv-question", long).unwrap();
+    app.wait_for_within("text:View as text", long).unwrap();
+    app.wait_for_within("text:Import into a live session", long)
+        .unwrap();
+    app.wait_for_within("text:data · 19 B · Comma-separated", long)
+        .unwrap();
+    app.press("id:csv-open").unwrap();
+    app.wait_for_gone("id:csv-question", long).unwrap();
+    app.wait_until("the CSV open as text", long, |screen| {
+        screen
+            .texts()
+            .iter()
+            .filter(|t| **t == "counts.csv")
+            .count()
+            >= 2
+    })
+    .unwrap();
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}
