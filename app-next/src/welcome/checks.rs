@@ -42,7 +42,9 @@
 //!   the review), `ready-setup-back`, `ready-later`;
 //!   `ready-setup-kit ID on|off` and `ready-setup-lang r|python on|off`
 //!   tick the set-up's kits and languages; `ready-setup-run` presses Set Up
-//!   at the review, but only in a test home (`checks::may_install`).
+//!   at the review, but only in a test home (`checks::may_install`);
+//!   `ready-review-run` presses a package review's Install, only for
+//!   Sandhill's own R and Python in a test home.
 //!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `explore-choose`: Explore a Table's Choose Tables… (after `pick`);

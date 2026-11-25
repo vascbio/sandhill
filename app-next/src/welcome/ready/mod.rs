@@ -2338,6 +2338,28 @@ pub fn command(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
             crate::checks::may_install(std::path::Path::new(&folder))?;
             w.quick_run_setup();
         }
+        // A package review's Install, only for Sandhill's own R and Python
+        // in a test home (`checks::may_install`).
+        "ready-review-run" => {
+            let found = w
+                .ready
+                .found_now()
+                .ok_or("R and Python aren't checked yet")?;
+            let own = found
+                .own
+                .as_ref()
+                .filter(|_| found.prefs.mode == Some(sandhill_proto::EnvMode::Own))
+                .ok_or("the check aid installs only into Sandhill's own R and Python")?;
+            crate::checks::may_install(std::path::Path::new(&own.folder))?;
+            if !w
+                .ready
+                .reviewing
+                .with_untracked(|r| matches!(r, Some(QuickReview::Packages(..))))
+            {
+                return Err("no package review is open".into());
+            }
+            w.quick_run_review();
+        }
         "ready-setup-back" => w.quick_back_setup(),
         "ready-later" => w.quick_leave_setup(false),
         "ready-host" => {

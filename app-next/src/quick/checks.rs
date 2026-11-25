@@ -22,7 +22,7 @@
 //! organism human|mouse`, `quick de-method deseq2|edger|limma`, `quick
 //! de-first FACTOR`, `quick analyze` (Find Changed Genes), `quick
 //! enrich-method M`, `quick enrich-sets S`, `quick enrich` (Find Enriched
-//! Pathways) and `quick keep-now` (the Keep card's Keep).
+//! Pathways), `quick symbols TABLE` (Add Gene Symbols) and `quick keep-now` (the Keep card's Keep).
 
 use sandhill_proto::{
     GeneIds, Known, QuickArchiveMember, QuickCard, QuickColumn, QuickColumnKind, QuickComparison,
@@ -382,6 +382,10 @@ pub fn run(wb: &Workbench, arg: &str) -> Result<String, String> {
         }
         "enrich" => {
             wb.quick_enrich();
+            Ok(String::new())
+        }
+        "symbols" => {
+            wb.quick_add_symbols(rest.to_string());
             Ok(String::new())
         }
         "keep-now" => {
