@@ -242,7 +242,7 @@ impl Console {
     }
 
     /// The session the Console shows.
-    pub fn current_session(&self) -> Option<String> {
+    pub fn shown_session(&self) -> Option<String> {
         self.current.get_untracked()
     }
 

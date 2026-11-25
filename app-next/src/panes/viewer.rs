@@ -126,7 +126,7 @@ fn add_extra(wb: &Workbench, extra: Extra) {
 /// A run of the Console in front showed a web page: the Viewer comes
 /// forward on it.
 pub fn page_shown(wb: &Workbench, session: &str) {
-    if wb.bottom.console.current_session().as_deref() == Some(session) {
+    if wb.bottom.console.shown_session().as_deref() == Some(session) {
         show_newest(wb);
     }
 }
