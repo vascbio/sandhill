@@ -4,6 +4,7 @@
 pub mod chat;
 pub mod checks;
 pub mod composer;
+mod context_panel;
 mod edits;
 mod mentions;
 pub mod quick;
@@ -186,6 +187,10 @@ pub struct Agents {
     effort_fill: nsh_core::element::AnimatedValue,
     effort_target: Signal<f32>,
     summary: Signal<Option<String>>,
+    /// The context panel's "Keep in mind" for Compact.
+    compact_note: Signal<String>,
+    /// The message box's dragged height, if it was dragged.
+    box_height: Signal<Option<f32>>,
     preferences: Signal<u64>,
     confirm_remove: Signal<bool>,
     rename: Signal<Option<String>>,
@@ -224,6 +229,8 @@ impl Default for Agents {
             effort_fill: animated_value(0.0),
             effort_target: signal(0.0),
             summary: signal(None),
+            compact_note: signal(String::new()),
+            box_height: signal(settings::agent_input_height()),
             preferences: signal(0),
             confirm_remove: signal(false),
             rename: signal(None),

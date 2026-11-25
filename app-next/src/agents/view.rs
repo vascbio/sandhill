@@ -414,6 +414,66 @@ fn trust_card(wb: &Workbench) -> Option<View> {
     )
 }
 
+/// A way to start (today's `app/src/agents/start.rs`): words around the
+/// chip of what it attaches, and what it puts in the message box.
+struct Starter {
+    before: String,
+    after: String,
+    text: String,
+    refs: Vec<Value>,
+}
+
+/// Explain the project, always; then look over the open file and summarise
+/// a live table, or, with neither, suggest what to do next.
+fn starters(file: Option<&str>, table: Option<&Value>) -> Vec<Starter> {
+    let mut starters = vec![Starter {
+        before: "Explain what this project does".into(),
+        after: String::new(),
+        text: "Explain what this project does: its data, its analysis and where it stands.".into(),
+        refs: Vec::new(),
+    }];
+    if let Some(file) = file {
+        let name = welcome::base_name(file).to_string();
+        starters.push(Starter {
+            before: "Look over".into(),
+            after: "for problems".into(),
+            text: format!("Look over {name} for problems."),
+            refs: vec![composer::Mention::file(file).item],
+        });
+    }
+    if let Some(table) = table {
+        let name = table["name"].as_str().unwrap_or_default().to_string();
+        starters.push(Starter {
+            before: "Summarise".into(),
+            after: String::new(),
+            text: format!("Summarise {name}: its columns, missing values and anything odd."),
+            refs: vec![table.clone()],
+        });
+    }
+    if starters.len() == 1 {
+        starters.push(Starter {
+            before: "Suggest what to do next in this analysis".into(),
+            after: String::new(),
+            text: "Suggest what to do next in this analysis.".into(),
+            refs: Vec::new(),
+        });
+    }
+    starters
+}
+
+/// "14:05" today, else "Nov 24".
+fn time_label(ms: i64) -> String {
+    use chrono::TimeZone as _;
+    let Some(at) = chrono::Local.timestamp_millis_opt(ms).single() else {
+        return String::new();
+    };
+    if at.date_naive() == chrono::Local::now().date_naive() {
+        at.format("%H:%M").to_string()
+    } else {
+        at.format("%b %-d").to_string()
+    }
+}
+
 fn start(wb: &Workbench) -> AnyElement {
     let wb = wb.clone();
     view()
@@ -422,6 +482,7 @@ fn start(wb: &Workbench) -> AnyElement {
         .test_id("agent-start")
         .child(dynamic(move || {
             let a = &wb.agents;
+            let p = palette();
             let kind = a.kind.get();
             let who = kind_of(&kind).expect("known agent");
             let options = a.options(None);
@@ -430,12 +491,27 @@ fn start(wb: &Workbench) -> AnyElement {
             let account = options
                 .account
                 .or_else(|| crate::settings::agent_account(&wb.host, &kind));
-            let account = a.accounts.with(|all| {
-                all.iter()
-                    .find(|cur| cur.id == account.as_deref().unwrap_or(&kind))
-                    .map(|cur| cur.name.clone())
-            });
+            // The account as a few words: an added one by name, else the
+            // agent's own plan.
+            let account = a
+                .accounts
+                .with(|all| {
+                    all.iter()
+                        .find(|cur| Some(cur.id.as_str()) == account.as_deref() && !cur.default)
+                        .map(|cur| format!("{} account", cur.name))
+                })
+                .unwrap_or_else(|| {
+                    who.plan
+                        .rsplit(" · ")
+                        .next()
+                        .unwrap_or(who.plan)
+                        .to_string()
+                });
             let project = wb.project_path();
+            let project_name = project
+                .as_deref()
+                .map(|p| welcome::base_name(p).to_string())
+                .unwrap_or_default();
             let sessions = a.sessions.with(|all| {
                 all.iter()
                     .filter(|session| {
@@ -444,64 +520,109 @@ fn start(wb: &Workbench) -> AnyElement {
                     .cloned()
                     .collect::<Vec<_>>()
             });
+            let works = if sessions.is_empty() {
+                format!("Works on all of {project_name}.")
+            } else {
+                format!("Works on all of {project_name} and its live sessions.")
+            };
             let mut center = view()
                 .flex_1()
                 .min_h(px(130.0))
                 .items_center()
                 .justify_center()
                 .gap(px(look::GAP_6))
-                .child(agent_mark(&kind, 36.0, palette().text))
+                .child(agent_mark(&kind, 36.0, p.text))
                 .child(
                     text(who.name)
-                        .text_color(palette().text)
+                        .text_color(p.text)
                         .text_size(move || px(look::title())),
                 )
-                .child(small(format!(
-                    "{} · {}",
-                    model.label,
-                    account.as_deref().unwrap_or("Default")
-                )));
-            let mut chips = row().flex_wrap().justify_center();
-            for session in sessions {
-                chips = chips.child(
-                    look::capsule(look::tab_track())
-                        .px(px(look::GAP_6))
-                        .child(small(session.language)),
-                );
+                .child(small(format!("{} · {account}", model.label)))
+                .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));
+            // The project's live sessions, each with a dot: busy or ready.
+            if !sessions.is_empty() {
+                let specs = wb.kernels.get();
+                let mut chips = row().flex_wrap().justify_center().gap(px(look::GAP_6));
+                for session in sessions {
+                    let busy = session.pending_runs > 0;
+                    chips = chips.child(
+                        look::capsule(look::control_row())
+                            .px(px(look::GAP_8))
+                            .gap(px(look::GAP_4))
+                            .bg(p.cap_bg)
+                            .child(look::dot(if busy { p.busy } else { p.ok }))
+                            .child(
+                                small(crate::panes::import::session_label(&session, &specs))
+                                    .text_color(p.text),
+                            ),
+                    );
+                }
+                center = center.child(chips);
             }
-            center = center.child(chips);
-            let mut starters = view().gap(px(look::GAP_4));
+            let mut rows = view().gap(px(look::GAP_4));
             let open = wb.open_file.get().filter(|file| !file.starts_with('/'));
             let tables = a.starter_tables.get();
-            if open.is_some() || !tables.is_empty() {
-                starters = starters.child(heading("Start with"));
-            }
-            if let Some(file) = open {
+            rows = rows.child(heading("Start with"));
+            for starter in starters(open.as_deref(), tables.first()) {
                 let a = a.clone();
-                let label = format!("Explain {}", welcome::base_name(&file));
-                starters = starters.child(menu_row(&label, move || {
-                    a.add_ref(composer::Mention::file(&file).item);
-                    a.update_draft(|draft| draft.text = "Explain this file.".into());
-                }));
-            }
-            for table in tables {
-                let a = a.clone();
-                let label = format!("Explore {}", composer::ref_name(&table));
-                starters = starters.child(menu_row(&label, move || {
-                    a.add_ref(table.clone());
-                    a.update_draft(|draft| draft.text = "Help me explore this table.".into());
+                let Starter {
+                    before,
+                    after,
+                    text: words,
+                    refs,
+                } = starter;
+                let mut row_view = row()
+                    .flex_wrap()
+                    .min_h(px(look::row()))
+                    .gap(px(look::GAP_4))
+                    .px(px(look::GAP_12))
+                    .py(px(look::GAP_4))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .bg(p.ink(4.0))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+                    .test_id("agent-starter")
+                    .child(text(before).text_color(p.text));
+                if let Some(item) = refs.first() {
+                    row_view = row_view.child(chip(composer::ref_name(item)));
+                }
+                if !after.is_empty() {
+                    row_view = row_view.child(text(after).text_color(p.text));
+                }
+                rows = rows.child(row_view.on_press(move || {
+                    // It fills the box, chips and all; nothing is sent.
+                    a.update_draft(|draft| {
+                        draft.refs = refs.clone();
+                        draft.text = words.clone();
+                    });
                 }));
             }
             // The latest active first, as today's app (`start.rs`).
             let mut past = a.conversations.get();
             past.sort_by_key(|c| std::cmp::Reverse(last_active(c)));
             if !past.is_empty() {
-                starters = starters.child(heading("Continue"));
+                rows = rows.child(heading("Continue"));
                 for c in past.iter().take(3) {
                     let a = a.clone();
                     let id = c.info.id.clone();
-                    starters =
-                        starters.child(menu_row(&c.name(), move || a.select(Some(id.clone()))));
+                    rows = rows.child(
+                        row()
+                            .h(px(look::row()))
+                            .gap(px(look::GAP_4))
+                            .px(px(look::GAP_12))
+                            .rounded(px(look::CONTROL_RADIUS))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+                            .test_id("agent-continue")
+                            .child(agent_mark(&c.info.kind, look::ICON, p.text))
+                            .child(widgets::line(c.name()).flex_1().text_color(p.text))
+                            .child(
+                                text(time_label(last_active(c)))
+                                    .text_size(px(look::small()))
+                                    .text_color(p.faint),
+                            )
+                            .on_press(move || a.select(Some(id.clone()))),
+                    );
                 }
             }
             view()
@@ -509,7 +630,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 .gap(px(look::GAP_8))
                 .p(px(look::PANE_PAD_X))
                 .child(center)
-                .child(starters)
+                .child(rows)
                 .child(explore_notice(&wb, &kind))
                 .child(small(
                     "@ Files and variables   # Notebook cells   / Commands and skills   Enter Send",
@@ -1002,6 +1123,11 @@ fn message_box(wb: &Workbench) -> AnyElement {
     .into_element()
 }
 
+/// The message text's own least and most heights; dragging the box's top
+/// edge can make it taller than the most.
+const BOX_LEAST: f32 = 44.0;
+const BOX_MOST: f32 = 196.0;
+
 fn composer_box(wb: &Workbench) -> View {
     let a = wb.agents.clone();
     let reference = component_ref::<RichEditor>();
@@ -1029,6 +1155,59 @@ fn composer_box(wb: &Workbench) -> View {
         handle_keys(&key_wb, reference, event)
     }));
     let hint = a.clone();
+    // The text's height: its own (44 to 196 points), or taller when the
+    // box was dragged up by its top edge, kept across launches
+    // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
+    let dragged = a.box_height;
+    let drag_from = std::rc::Rc::new(std::cell::Cell::new(0.0f32));
+    let last_click = std::cell::Cell::new(None::<std::time::Instant>);
+    let text_frame = signal(0.0f32);
+    let grip = view()
+        .absolute()
+        .top(px(-look::GAP_2))
+        .left(px(look::GAP_8))
+        .right(px(look::GAP_8))
+        .z_index(1)
+        .child(
+            nsh_base::resize_handle()
+                .axis(nsh_core::geometry::Axis::Vertical)
+                .accessibility_label("Message box height")
+                .test_id("agent-box-grip")
+                .on_drag_start({
+                    let drag_from = drag_from.clone();
+                    move || drag_from.set(text_frame.get_untracked())
+                })
+                .on_drag_move(move |delta: &Points| {
+                    if delta.0.abs() > 1.0 {
+                        let most = (window().height.0 * 0.6).max(BOX_LEAST);
+                        dragged.set(Some((drag_from.get() - delta.0).clamp(BOX_LEAST, most)));
+                    }
+                })
+                .on_drag_end(move |delta: &Points| {
+                    if delta.0.abs() > 1.0 {
+                        last_click.set(None);
+                        crate::settings::save_agent_input_height(dragged.get_untracked());
+                    } else if last_click
+                        .replace(Some(std::time::Instant::now()))
+                        .is_some_and(|at| at.elapsed().as_millis() <= 500)
+                    {
+                        // A double click gives the box its own size back.
+                        last_click.set(None);
+                        dragged.set(None);
+                        crate::settings::save_agent_input_height(None);
+                    }
+                })
+                .child(
+                    view()
+                        .w(relative(0.35))
+                        .h(px(look::GAP_2))
+                        .rounded_full()
+                        .bg(palette().accent)
+                        .opacity(0.0)
+                        .group_hover(|s| s.opacity(0.75))
+                        .group_active(|s| s.opacity(0.75)),
+                ),
+        );
     view()
         .element_ref(&anchor)
         .on_layout(move |frame: &Bounds<Points>| box_frame.set(*frame))
@@ -1037,9 +1216,13 @@ fn composer_box(wb: &Workbench) -> View {
         .mx(px(look::GAP_6))
         .mb(px(look::GAP_6))
         .border_1()
-        .border_color(palette().line)
+        // A slightly stronger neutral edge, the accent while typing in it
+        // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
+        .border_color(palette().ink(24.0))
+        .focus_within(|s| s.border_color(palette().accent_a(0.6)))
         .rounded(px(look::RADIUS))
         .bg(palette().chunk)
+        .child(grip)
         .child(dynamic(move || {
             let refs = chips.draft().refs;
             if refs.is_empty() {
@@ -1066,8 +1249,9 @@ fn composer_box(wb: &Workbench) -> View {
         .child(
             view()
                 .px(px(look::GAP_8))
-                .min_h(px(44.0))
-                .max_h(px(196.0))
+                .on_layout(move |frame: &Bounds<Points>| text_frame.set(frame.size.height.0))
+                .min_h(move || px(dragged.get().unwrap_or(BOX_LEAST).max(BOX_LEAST)))
+                .max_h(move || px(dragged.get().unwrap_or(BOX_MOST).max(BOX_LEAST)))
                 .child(
                     rich_editor()
                         .component_ref(&reference)
@@ -1342,7 +1526,10 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     let on = !turned_off(&kind) && !a.command_line.get();
     let pending = a.pending.get();
     let active = c.as_ref().is_some_and(Conversation::active);
-    let mut actions = row().flex_wrap().p(px(look::GAP_4));
+    // One row, as today's app: +, the mode and Code File at the left; the
+    // ring, the model and send at the right; the model's name shortens
+    // first when the pane is narrow.
+    let mut actions = row().p(px(look::GAP_4));
     let mention_wb = wb.clone();
     let add = icon_button("add", "Add context", "agent-add", move || {
         let a = &mention_wb.agents;
@@ -1358,25 +1545,42 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     }
     let console = options.code.as_deref() == Some("console");
     let code_wb = wb.clone();
-    actions = actions.child(pill(
-        if console { "Console" } else { "Code File" },
-        "agent-code-target",
-        move || {
-            let a = &code_wb.agents;
-            let code = if console { "file" } else { "console" };
-            a.set_choice(
-                &code_wb,
-                a.current(),
-                |o| o.code = (!console).then(|| code.into()),
-                json!({"code":code}),
-            );
-        },
-    ));
-    actions = actions.child(pill(
-        &percent.map_or_else(|| "◔".into(), |p| format!("◔ {p:.0}%")),
-        "agent-context",
-        toggle(a, Menu::Context),
-    ));
+    // Explore has no editor to put code in.
+    if wb.with_quick_untracked(|_| ()).is_none() {
+        actions = actions.child(pill(
+            if console { "Console" } else { "Code File" },
+            "agent-code-target",
+            move || {
+                let a = &code_wb.agents;
+                let code = if console { "file" } else { "console" };
+                a.set_choice(
+                    &code_wb,
+                    a.current(),
+                    |o| o.code = (!console).then(|| code.into()),
+                    json!({"code":code}),
+                );
+            },
+        ));
+    }
+    actions = actions.child(view().flex_1().min_w(px(0.0)));
+    // How full the conversation is, once the agent has said: a ring drawn
+    // to the amount and the percentage (Juanjose, 2026-11-16).
+    if let Some(percent) = percent {
+        actions = actions.child(
+            look::capsule(look::control_row())
+                .px(px(look::GAP_6))
+                .gap(px(look::GAP_4))
+                .flex_shrink_0()
+                .cursor_pointer()
+                .role(AccessibilityRole::Button)
+                .label("Context")
+                .test_id("agent-context")
+                .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+                .child(super::context_panel::ring(percent))
+                .child(small(format!("{percent:.0}%")).text_color(palette().muted))
+                .on_press(toggle(a, Menu::Context)),
+        );
+    }
     let model_wb = wb.clone();
     let tab = kind.clone();
     actions = actions.child(
@@ -1387,8 +1591,13 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             .role(AccessibilityRole::Button)
             .label("Model and effort")
             .test_id("agent-model")
+            .min_w(px(0.0))
             .child(agent_mark(&kind, look::ICON_SMALL, palette().text))
-            .child(small(composer::short_model(&model.label)))
+            .child(
+                small(composer::short_model(&model.label))
+                    .number_of_lines(1)
+                    .min_w(px(0.0)),
+            )
             .child(icon("chevron.down", look::ICON_SMALL, palette().muted))
             .on_press(move || {
                 let a = &model_wb.agents;
@@ -1849,132 +2058,15 @@ fn effort_bar(
 }
 
 fn context_percent(status: &Value) -> Option<f64> {
-    let ctx = &status["context"];
-    ctx.as_f64()
-        .or_else(|| ctx["used_percentage"].as_f64())
-        .or_else(|| {
-            let size = ctx["context_window_size"]
-                .as_f64()
-                .filter(|size| *size > 0.0)?;
-            let total = ctx["used"].as_f64()?;
-            Some(total * 100.0 / size)
-        })
-        .map(|p| p.clamp(0.0, 100.0))
+    super::context_panel::percent(status)
 }
 
 fn context_popup(wb: &Workbench) -> AnyElement {
-    let a = &wb.agents;
-    let current = a.current();
-    let mut body = view()
-        .gap(px(look::GAP_6))
-        .child(heading("Conversation context"));
-    let Some(c) = current else {
-        return body
-            .child(small("Context appears after the first request."))
-            .into_element();
-    };
-    if let Some(status) = c.info.agent.as_ref().map(|json| &json["status"]) {
-        if let Some(used) = context_percent(status) {
-            body = body
-                .child(small(format!(
-                    "{used:.0}% used · {:.0}% left",
-                    100.0 - used
-                )))
-                .child(
-                    view()
-                        .w_full()
-                        .h(px(look::GAP_6))
-                        .rounded(px(look::GAP_4))
-                        .bg(palette().ink(look::ROW_HOVER))
-                        .child(
-                            view()
-                                .w(relative(used as f32 / 100.0))
-                                .h_full()
-                                .rounded(px(look::GAP_4))
-                                .bg(palette().accent),
-                        ),
-                );
-        }
-        for (title, key) in [("Last request", "last"), ("Conversation totals", "total")] {
-            if let Some(values) = status[key].as_object() {
-                body = body.child(heading(title));
-                for (label, value) in values.iter().filter(|(_, value)| value.is_number()) {
-                    body = body.child(small(format!("{}  {}", label.replace('_', " "), value)));
-                }
-            }
-        }
+    if super::context_panel::has_panel(&wb.agents.provider()) {
+        super::context_panel::panel(wb)
+    } else {
+        super::context_panel::plain(wb)
     }
-    if c.info.running && !c.active() && !turned_off(&c.info.kind) {
-        let compact = wb.clone();
-        let remember = signal(String::new());
-        let info = c.info.clone();
-        let mode = wb.clone();
-        if c.info.kind == "claude" {
-            let full = wb.clone();
-            let terminal = c.screen.clone();
-            body = body
-                .child(widgets::field(remember, "Keep in mind (optional)"))
-                .child(button("Claude Code’s full breakdown", move || {
-                    let Some(terminal) = terminal.clone() else {
-                        return;
-                    };
-                    let state = full.agents.clone();
-                    state.menu.set(None);
-                    state.command_line.set(true);
-                    full.task(async move {
-                        if let Err(err) = terminal.command("/context").await {
-                            state.problem.set(Some(format!("{err:#}")));
-                        }
-                    });
-                }));
-        }
-        let screen = c.screen.clone();
-        body = body.child(button("Compact", move || {
-            compact.agents.menu.set(None);
-            let emphasis = remember.get_untracked();
-            if info.kind == "claude"
-                && !emphasis.trim().is_empty()
-                && let Some(screen) = screen.clone()
-            {
-                let state = compact.agents.clone();
-                let command = format!("/compact {}", emphasis.replace(['\r', '\n', '\x1b'], " "));
-                compact.task(async move {
-                    if let Err(err) = screen.command(&command).await {
-                        state.problem.set(Some(format!("{err:#}")));
-                    }
-                });
-            } else {
-                compact.agents.compact(&compact);
-            }
-        }));
-        if c.info.kind == "codex" {
-            let undo = wb.clone();
-            let c_fork = c.clone();
-            let id = c.info.id.clone();
-            body = body
-                .child(button("Undo last exchange", move || {
-                    undo.agents.menu.set(None);
-                    undo.agents.call(
-                        &undo,
-                        Call::TellTerminal {
-                            terminal: id.clone(),
-                            command: json!({"kind":"undo"}),
-                        },
-                    );
-                }))
-                .child(button("Continue as new", move || {
-                    mode.agents.fork(&mode, &c_fork)
-                }));
-        }
-        let state = wb.clone();
-        body = body.child(widgets::enabled(
-            button("New conversation with a summary", move || {
-                state.agents.summarize(&state, &c)
-            }),
-            a.summary.get().is_none(),
-        ));
-    }
-    scroll().max_h(px(320.0)).child(body).into_element()
 }
 
 fn account_popup(wb: &Workbench) -> AnyElement {
