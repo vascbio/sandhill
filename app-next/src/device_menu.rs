@@ -61,6 +61,9 @@ pub struct Device {
     attempt: Signal<u64>,
     /// The measuring loop runs.
     polling: Signal<bool>,
+    /// After Disconnect: the project and document that were open, which
+    /// Connect opens again (today's `last_project` and `reopen`).
+    last: Signal<Option<(String, Option<String>)>>,
     log_scroll: ElementRef,
 }
 
@@ -80,6 +83,7 @@ impl Device {
             log: signal(None),
             attempt: signal(0),
             polling: signal(false),
+            last: signal(None),
             log_scroll: element_ref(),
         }
     }
@@ -612,8 +616,16 @@ pub fn reconnect(wb: &Workbench) {
     if !may_connect(&wb.host) {
         return;
     }
-    let project = wb.project_path();
-    let file = wb.open_file.get_untracked();
+    // After Disconnect the window is empty: what was open comes back.
+    let last = wb.device.last.get_untracked();
+    let project = wb
+        .project_path()
+        .or_else(|| last.as_ref().map(|(p, _)| p.clone()));
+    let file = wb
+        .open_file
+        .get_untracked()
+        .or_else(|| last.and_then(|(_, f)| f));
+    wb.device.last.set(None);
     let wb = wb.clone();
     after_saving(&wb.clone(), move || {
         wb.device.attempt.update(|a| *a += 1);
@@ -651,7 +663,15 @@ pub fn disconnect(wb: &Workbench) {
     let wb = wb.clone();
     after_saving(&wb.clone(), move || {
         wb.device.attempt.update(|a| *a += 1);
+        if let Some(project) = wb.project_path() {
+            wb.device
+                .last
+                .set(Some((project, wb.open_file.get_untracked())));
+        }
         wb.drop_connection();
+        // The window empties, as today's (`forget_connection`); Connect
+        // brings the project and its document back.
+        wb.empty_window();
         wb.link.set(Link::Failed("Disconnected".into()));
     });
 }

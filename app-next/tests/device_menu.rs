@@ -242,6 +242,11 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.wait_for_gone("id:device-usage", long).unwrap();
     app.wait_for_gone("id:c-restart", long).unwrap();
     assert!(serve.try_wait().unwrap().is_none(), "the daemon goes on");
+    // The window empties, as today's: no document, no files.
+    if python {
+        app.wait_for_gone("id:run-0", long).unwrap();
+    }
+    app.wait_for_gone("text:first.ipynb", long).unwrap();
 
     // Connect: running again, the project and its document back.
     app.press("id:c-connect").unwrap();

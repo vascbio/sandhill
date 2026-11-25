@@ -518,6 +518,23 @@ impl Workbench {
     /// Leaves the connection (Reconnect, Disconnect, Restart sandhilld):
     /// its work stops touching the window, and the link to the daemon
     /// closes. Kernels and the daemon keep running.
+    /// Empties the window after Disconnect, as today's `forget_connection`:
+    /// no project, document, tree, kernels or pane contents until Connect.
+    pub(crate) fn empty_window(&self) {
+        batch(|| {
+            self.bottom.reset(self);
+            self.side.reset();
+            self.files.reset();
+            self.setup.set(None);
+            self.viewer.reset();
+            self.close_notebook();
+            self.folders.set(HashMap::new());
+            self.open_folders.set(HashSet::new());
+            self.kernels.set(Vec::new());
+            self.project.set(None);
+        });
+    }
+
     pub(crate) fn drop_connection(&self) {
         self.inner.generation.set(self.inner.generation.get() + 1);
         if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
