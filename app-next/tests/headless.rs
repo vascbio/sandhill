@@ -1,0 +1,128 @@
+//! The phase 1 path on nsh's headless driver, with no window: File → Open
+//! Folder… (the dialog answered with a project), Trust Folder, a notebook
+//! opened from the tree, its first cell run in a real Python kernel by a
+//! test-owned sandhilld, and the cell's text output shown.
+//!
+//! Skips (with a message) when sandhilld isn't built or no Python kernel is
+//! installed, as the workspace's kernel tests do.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+
+/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn has_python_kernel() -> bool {
+    std::process::Command::new("jupyter")
+        .args(["kernelspec", "list"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
+}
+
+#[test]
+fn open_a_folder_open_a_notebook_and_run_a_cell() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    if !has_python_kernel() {
+        eprintln!("skipping: no Python kernel (python3) is installed");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(
+        project.join("first.ipynb"),
+        serde_json::json!({
+            "cells": [
+                {"cell_type": "markdown", "id": "intro", "metadata": {}, "source": "# A check"},
+                {"cell_type": "code", "id": "hello", "metadata": {}, "outputs": [],
+                 "execution_count": null, "source": "print('hello from nsh')\n6 * 7"}
+            ],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
+    // A daemon of the test's own, in its own state folder.
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        // Glass and appearance as the defaults, whatever this Mac has set.
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    sandhill_next::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill_next::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1400.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", long)
+        .unwrap();
+    // File → Open Folder…, its dialog answered with the project.
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("text:first.ipynb", long).unwrap();
+    app.wait_for_within("text:Trust Folder", long).unwrap();
+    app.press("text:Trust Folder").unwrap();
+    app.wait_for_gone("text:Trust Folder", long).unwrap();
+
+    // The notebook, from the tree.
+    app.press("text:first.ipynb").unwrap();
+    app.wait_for_within("text:A check", long).unwrap();
+    app.wait_for_within("id:run-1", long).unwrap();
+
+    // Its code cell, run.
+    app.press("id:run-1").unwrap();
+    app.wait_for_within("text:hello from nsh", Duration::from_secs(120))
+        .unwrap();
+    app.wait_for_within("text:42", long).unwrap();
+    // The run line counts the run once it has finished.
+    app.wait_for_within("text:Output [1]", long).unwrap();
+
+    drop(app);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

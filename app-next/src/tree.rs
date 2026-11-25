@@ -71,15 +71,12 @@ pub fn files_pane(wb: &Workbench) -> View {
     let root = wb.folders;
     view()
         .flex_1()
-        .child(crate::window::strip(
-            &["Files", "Git", "Plots", "Viewer"],
-            0,
-        ))
+        .relative()
         .child(
             scroll().flex_1().child(
                 view()
                     .px(px(4.0))
-                    .pt(px(look::PANE_PAD_Y))
+                    .pt(px(look::strip() + look::PANE_PAD_Y))
                     .pb(px(8.0))
                     .child(each(
                         move || rows(&rows_wb),

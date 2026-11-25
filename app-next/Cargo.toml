@@ -11,6 +11,10 @@ publish = false
 # build, its Cargo.lock and CI.
 [workspace]
 
+[lib]
+name = "sandhill_next"
+path = "src/lib.rs"
+
 # Inside Sandhill Next.app it is Contents/MacOS/sandhill-next.
 [[bin]]
 name = "sandhill-next"
@@ -43,6 +47,14 @@ nsh-platform-macos = { version = "=0.6.1", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSData", "NSDictionary"] }
+
+# nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
+# asks for the `shader` feature, so test builds have it; the app does not.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+nsh-testing = { version = "=0.6.1", default-features = false }
+nsh-engine = { version = "=0.6.1", default-features = false }
+tempfile = "3"
+libc = "0.2"
 
 # `cargo run` builds the dependencies (nsh, its views, syntect...) optimised,
 # so the app draws at a usable speed, as app/ does; Sandhill's own code stays

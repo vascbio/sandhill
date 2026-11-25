@@ -132,6 +132,8 @@ pub struct Workbench {
 #[derive(Default)]
 struct Inner {
     daemon: RefCell<Option<Rc<Daemon>>>,
+    /// A folder chosen before the daemon was reached.
+    pending_folder: RefCell<Option<String>>,
     /// Each cell's current text, as its editor last reported it.
     sources: RefCell<HashMap<String, String>>,
     runs: RefCell<HashMap<String, RunEvents>>,
@@ -200,7 +202,8 @@ impl Workbench {
             wb.link.set(Link::Ready);
             daemon.fire(Call::Ping);
             let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
-            if let Some(folder) = folder {
+            let pending = wb.inner.pending_folder.borrow_mut().take();
+            if let Some(folder) = pending.or(folder) {
                 wb.open_project(folder);
             }
             if let Ok(k) = kernels.await {
@@ -218,9 +221,11 @@ impl Workbench {
     }
 
     /// Opens `path` as the window's project (`Call::OpenProject`), then its
-    /// settings' kernels and the tree's root.
+    /// settings' kernels and the tree's root. Chosen while the daemon is
+    /// still being reached, it opens once it is.
     pub fn open_project(&self, path: String) {
         let Some(daemon) = self.daemon() else {
+            *self.inner.pending_folder.borrow_mut() = Some(path);
             return;
         };
         let wb = self.clone();

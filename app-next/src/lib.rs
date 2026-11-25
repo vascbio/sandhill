@@ -1,0 +1,80 @@
+//! Sandhill drawn with the Mac's own views, on nsh (Native Shell): the
+//! rewrite of the GPUI app in `app/`, phase 1 of
+//! `docs/design/nsh-rewrite-plan.md`. It reaches sandhilld as the GPUI app
+//! does, so kernels, saved outputs and projects are the same in both.
+//!
+
+pub mod cells;
+pub mod checks;
+pub mod daemon;
+pub mod icons;
+#[allow(
+    dead_code,
+    reason = "the named values of app/src/look.rs, used as screens are ported"
+)]
+pub mod look;
+pub mod menus;
+pub mod notebook;
+pub mod settings;
+pub mod tree;
+pub mod window;
+pub mod workbench;
+
+use std::sync::OnceLock;
+
+use nsh_core::{element::Root, prelude::*};
+use nsh_platform_macos::{AppOptions, AppSource, Appearance, run_app};
+use tracing_subscriber::EnvFilter;
+
+/// The folder named on the command line.
+static FOLDER: OnceLock<Option<String>> = OnceLock::new();
+
+/// The app's root: a project window, on the folder given to [`run`] if any.
+#[component]
+pub fn App() -> impl IntoElement {
+    let folder = FOLDER.get().cloned().flatten();
+    window::project_window(window::Start { folder })
+}
+
+/// Makes what every window needs before the first one opens: the tokio
+/// runtime of the daemon link.
+pub fn init() -> anyhow::Result<()> {
+    daemon::init_runtime()
+}
+
+/// Runs the app (the program's `main`): `sandhill-next [PROJECT_FOLDER]`.
+// `AppOptions` is non-exhaustive: its fields are set after `default()`.
+#[allow(clippy::field_reassign_with_default)]
+pub fn run() -> std::process::ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+    if let Err(err) = init() {
+        eprintln!("sandhill-next: {err:#}");
+        return std::process::ExitCode::FAILURE;
+    }
+    // A folder on this Mac can be given relative to here.
+    let folder = std::env::args().nth(1).map(|p| {
+        std::fs::canonicalize(&p)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or(p)
+    });
+    let _ = FOLDER.set(folder);
+
+    let mut options = AppOptions::default();
+    options.app_id = "dev.sandhill.ide.next".into();
+    options.title = "Sandhill Next".into();
+    options.size = (1200, 800);
+    // Glass: the window is see-through and the app's root fills it with the
+    // `wall` colour over the blur of the desktop.
+    options.transparent = settings::glass();
+    options.appearance = match settings::appearance().as_deref() {
+        Some("light") => Appearance::Light,
+        Some("dark") => Appearance::Dark,
+        _ => Appearance::System,
+    };
+    run_app(AppSource::Rust(Root::of::<App>()), options)
+}
