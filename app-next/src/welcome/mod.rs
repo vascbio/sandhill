@@ -209,6 +209,8 @@ pub struct Welcome {
     pub general: general::GeneralState,
     /// Start → R and Python.
     pub ready: ready::Ready,
+    /// Start an Analysis → A study in GEO.
+    pub geo: start_analysis::geo::Geo,
     pub(crate) agent_login: Signal<Option<agent_pages::Login>>,
     /// Start an Analysis → Explore a Table (`crate::quick::welcome`).
     pub explore: crate::quick::welcome::ExploreState,
@@ -260,6 +262,7 @@ impl Welcome {
             footprint: footprint::FootprintPage::new(),
             general: general::GeneralState::new(),
             ready: ready::Ready::new(),
+            geo: start_analysis::geo::Geo::new(),
             agent_login: signal(None),
             explore: crate::quick::welcome::ExploreState::new(),
             content_scroll: element_ref(),
@@ -366,6 +369,9 @@ impl Welcome {
         }
         if page != Page::Resources {
             self.resources.leave();
+        }
+        if page != Page::Analysis {
+            start_analysis::geo::leave(self);
         }
         if matches!(page, Page::Projects | Page::Device) {
             self.refresh();

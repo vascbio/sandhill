@@ -42,6 +42,7 @@
 //!   the review), `ready-setup-back`, `ready-later`. None presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`);
+//! - `geo-…`: its GEO stages (`start_analysis::geo::checks`);
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
 
@@ -96,6 +97,9 @@ pub async fn run(line: &str) -> Result<String, String> {
         "footprint-review" => w.footprint_review(),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
         cmd if cmd.starts_with("analysis-") => super::start_analysis::check(&w, cmd, arg)?,
+        cmd if cmd.starts_with("geo-") => {
+            return super::start_analysis::geo::checks::run(&w, cmd, arg);
+        }
         "server" => {
             w.ask_server();
             timer(std::time::Duration::from_millis(300)).await;
