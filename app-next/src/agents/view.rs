@@ -552,12 +552,18 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                     .child(icon("check", look::ICON_SMALL, palette().faint))
                     .child(small(stamps.join(" · "))),
             );
-            for suggestion in next {
-                let a = a.clone();
-                let picked = suggestion.clone();
-                box_ = box_.child(menu_row(&suggestion, move || {
-                    a.update_draft(|draft| draft.text = picked.clone())
-                }));
+            // The latest reply's suggestions, as chips: a click only fills
+            // the box (docs/decisions/agents.md, Juanjose, 2026-11-16).
+            if !next.is_empty() {
+                let mut chips = row().flex_wrap().gap(px(look::GAP_4));
+                for (i, suggestion) in next.into_iter().enumerate() {
+                    let a = a.clone();
+                    let picked = suggestion.clone();
+                    chips = chips.child(pill(&suggestion, &format!("agent-next-{i}"), move || {
+                        pick_next(&a, &picked)
+                    }));
+                }
+                box_ = box_.child(chips);
             }
             box_.into_element()
         }
@@ -618,6 +624,23 @@ fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
     }
 }
 
+/// A reply's suggestion, picked: it fills the box and sends nothing.
+pub(super) fn pick_next(a: &Agents, suggestion: &str) {
+    a.update_draft(|draft| draft.text = suggestion.to_owned());
+}
+
+/// Send to Message Box: the selection, else the whole message, added to
+/// what the box holds on a line of its own; nothing is sent.
+pub(super) fn send_to_box(a: &Agents, text: &str) {
+    a.update_draft(|draft| {
+        if draft.text.trim().is_empty() {
+            draft.text = text.to_owned();
+        } else {
+            draft.text = format!("{}\n{text}", draft.text.trim_end());
+        }
+    });
+}
+
 fn message_menu(
     a: Agents,
     selected: Signal<String>,
@@ -632,14 +655,14 @@ fn message_menu(
             selected
         };
         let composer = a.clone();
-        let fill = full;
+        let fill = value.clone();
         drop(popup_menu_at(
             vec![
                 MenuItem::new("Copy").on_select(move || {
                     drop(set_clipboard(value.clone()));
                 }),
                 MenuItem::new("Send to Message Box")
-                    .on_select(move || composer.update_draft(|draft| draft.text = fill.clone())),
+                    .on_select(move || send_to_box(&composer, &fill)),
             ],
             event.page_position,
         ));
@@ -1183,7 +1206,7 @@ fn handle_keys(
     false
 }
 
-fn recall(a: &Agents, older: bool, text: String) -> bool {
+pub(super) fn recall(a: &Agents, older: bool, text: String) -> bool {
     let Some(c) = a.current() else { return false };
     let mut prompts = c
         .entries
