@@ -706,7 +706,10 @@ apps opened the same small project folder; the GPUI app was not rebuilt.
   While the window is fully covered by other windows, WebKit does not paint
   the part scrolled into view until the window shows again (macOS's own
   behaviour, seen in pictures taken while covered).
-- **The Ghostty terminal:** built and checked separately (another agent).
+- **The Ghostty terminal:** passes with the plan's fallback, a native Mac
+  view drawing Ghostty's screen (`app-next/terminal/`, built separately and
+  not yet in the window): 60 frames a second, about 5.5 ms a frame, with
+  heavy output. nsh's own row drawing managed 26–31 frames a second.
 - **Several windows:** three project windows opened, one closed, the others
   went on running cells, and Quit ended the app cleanly. Typing in two
   windows was not checked (no keyboard access on the test Mac).
