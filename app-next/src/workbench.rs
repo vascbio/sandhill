@@ -257,6 +257,10 @@ pub struct Workbench {
     pub history: crate::editor::history::History,
     /// The cells' scroll view.
     pub cells_scroll: ElementRef,
+    /// Each code cell's view, by cell id, for following the AI's edits.
+    pub cell_refs: Rc<RefCell<HashMap<String, ElementRef>>>,
+    /// The cell an agent just added or changed, lit up for a moment.
+    pub lit_cell: Signal<Option<String>>,
     /// The window it is in.
     pub window: Rc<RefCell<Option<nsh_core::element::desktop::WindowRef>>>,
     /// The project's Explore a Table session or guided analysis, when it
@@ -349,6 +353,8 @@ impl Workbench {
             outline: crate::editor::outline::Outline::default(),
             history: crate::editor::history::History::default(),
             cells_scroll: element_ref(),
+            cell_refs: Rc::default(),
+            lit_cell: signal(None),
             window: Rc::default(),
             quick: signal_with(None, SignalEquals::Never),
             guide: crate::guide::Guide::new(),

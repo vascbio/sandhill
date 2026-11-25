@@ -105,6 +105,9 @@ pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
                     (None, Some("Sandhill could not save the edit".into()))
                 };
                 daemon.fire(Call::Answer { id, result, error });
+                if saved {
+                    crate::cells::follow_agent(&wb, &cell_id);
+                }
                 if saved
                     && run
                     && wb

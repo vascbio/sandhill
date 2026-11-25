@@ -114,6 +114,16 @@ impl Default for Files {
 
 /// The Files tab's sort, new and refresh buttons, in its pane's strip.
 pub fn tools(wb: &Workbench) -> View {
+    // General's Files sort, or another project's sort menu: every open
+    // project follows at once (window.md, 2026-11-15).
+    let follow = wb.clone();
+    effect(move || {
+        let _ = crate::settings::changed();
+        let by = SortBy::from_key(&crate::settings::general().tree_sort);
+        if untracked(|| follow.files.sort.get()) != by {
+            set_sort(&follow, by);
+        }
+    });
     menus::tools(wb)
 }
 

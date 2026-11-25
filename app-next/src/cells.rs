@@ -558,16 +558,25 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
     let selected =
         computed(move || selected_cell.with(|s| s.as_deref() == Some(selected_id.as_str())));
     let select_id = id.clone();
+    let cell_ref = element_ref();
+    wb.cell_refs.borrow_mut().insert(id.clone(), cell_ref);
+    let (lit, lit_id) = (wb.lit_cell, id.clone());
     let frame_color = move || {
         let run = runs.with(|r| r.get(&run_for_frame).cloned());
         match run {
-            _ if selected.get() || focused.get() => p.accent,
+            _ if selected.get()
+                || focused.get()
+                || lit.with(|l| l.as_deref() == Some(lit_id.as_str())) =>
+            {
+                p.accent
+            }
             Some(r) if !r.finished => p.busy,
             Some(r) if matches!(r.status.as_deref(), Some(s) if s != "ok") => p.err,
             _ => p.line,
         }
     };
     view()
+        .element_ref(&cell_ref)
         .relative()
         .group()
         .pl(px(18.0))
@@ -1016,4 +1025,25 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
                 .select_text()
         }))
         .into_element()
+}
+
+/// After an agent added or changed cell `id`: scrolls to it and lights it
+/// up for a moment, unless General's "Follow the AI's edits" is off
+/// (today's `follow_agent`, 1.6 s).
+pub fn follow_agent(wb: &Workbench, id: &str) {
+    if !crate::settings::general().follow_agent {
+        return;
+    }
+    let Some(cell) = wb.cell_refs.borrow().get(id).copied() else {
+        return;
+    };
+    cell.reveal(nsh_core::RevealOptions::default());
+    wb.lit_cell.set(Some(id.to_string()));
+    let (lit, id) = (wb.lit_cell, id.to_string());
+    spawn(async move {
+        timer(std::time::Duration::from_millis(1600)).await;
+        if lit.with_untracked(|l| l.as_deref() == Some(id.as_str())) {
+            lit.set(None);
+        }
+    });
 }

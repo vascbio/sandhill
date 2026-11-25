@@ -216,7 +216,6 @@ pub struct Console {
     input_height: Signal<Option<f32>>,
     focused: Signal<bool>,
     walk: Rc<RefCell<Option<(usize, String)>>>,
-    notebook_runs: bool,
 }
 
 impl Console {
@@ -237,7 +236,6 @@ impl Console {
             input_height: signal(crate::settings::console_input_height()),
             focused: signal(false),
             walk: Rc::default(),
-            notebook_runs: crate::settings::notebook_console(),
         }
     }
 
@@ -1053,6 +1051,9 @@ pub(super) fn pane(wb: &Workbench) -> View {
                     .child(dynamic(move || error.get().map(|e| note(e, p.err))))
                     .child(each(
                         move || {
+                            // General's "Show their runs in the Console", live.
+                            let _ = crate::settings::changed();
+                            let notebook_runs = crate::settings::notebook_console();
                             transcript
                                 .active()
                                 .map(|t| {
@@ -1061,7 +1062,7 @@ pub(super) fn pane(wb: &Workbench) -> View {
                                         runs.iter()
                                             .filter(|r| {
                                                 !cleared.contains(&r.id)
-                                                    && (transcript.notebook_runs
+                                                    && (notebook_runs
                                                         || r.cell.as_ref().is_none_or(|c| {
                                                             !notebook_path(&c.file)
                                                         }))
