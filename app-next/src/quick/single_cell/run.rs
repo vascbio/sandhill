@@ -404,6 +404,18 @@ impl Workbench {
         });
     }
 
+    /// A cluster's name typed in its field (the check aid's `guide sc-name`).
+    pub fn sc_type_name(&self, cluster: &str, name: &str) -> Result<(), String> {
+        let field = self
+            .sc()
+            .names
+            .get(cluster)
+            .map(|f| f.input)
+            .ok_or(format!("no name field for cluster {cluster}"))?;
+        field.set(name.to_string());
+        Ok(())
+    }
+
     pub fn sc_run_names(&self) {
         let Some(clusters) = self
             .with_quick_untracked(|q| analysis(q).map(clusters))

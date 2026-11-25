@@ -7,7 +7,8 @@
 //! - `step N`: a step's line in the rail (from 1);
 //! - `run`, `continue`, `change`: the open step's footer buttons (Run,
 //!   Continue, and Change… where it shows or hides the choices); `render`:
-//!   the report made into HTML with Quarto;
+//!   the report made into HTML with Quarto; `sc-integrate on|off`: Correct
+//!   for Sample Differences; `sc-name CLUSTER NAME`: a cluster's name typed;
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem.
@@ -56,6 +57,11 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             }
         }
         "render" => wb.guided_report(true),
+        "sc-integrate" => wb.sc_set_integration(arg == "on"),
+        "sc-name" => {
+            let (cluster, name) = arg.split_once(' ').ok_or("sc-name CLUSTER NAME")?;
+            wb.sc_type_name(cluster, name.trim())?;
+        }
         "continue" => {
             let id = open()?;
             let single_cell = wb
