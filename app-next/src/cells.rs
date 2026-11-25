@@ -356,6 +356,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
         current.set(text.to_string());
         edit_wb.edited(&edit_id, text);
         edit_wb.find.refresh();
+        crate::editor::language::edited(&edit_wb, &edit_id);
     });
     let api = editor.api;
     crate::panes::side::help::bind_editor(wb, api, focused, language.to_string());

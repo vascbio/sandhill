@@ -99,6 +99,7 @@ pub struct Language {
     inner: Rc<RefCell<Inner>>,
     pub docs: super::super::popups::Docs,
     pub hover: super::hover::HoverBox,
+    pub diagnostics: super::diagnostics::Diagnostics,
 }
 
 #[derive(Default)]
@@ -114,15 +115,24 @@ struct Inner {
 
 impl Language {
     /// The language servers' link, made once the daemon is reached.
-    pub(crate) fn transport(&self, daemon: &crate::daemon::Daemon) -> Option<Arc<Transport>> {
+    pub(crate) fn transport(
+        &self,
+        wb: &crate::workbench::Workbench,
+        daemon: &crate::daemon::Daemon,
+    ) -> Option<Arc<Transport>> {
         if let Some(t) = &self.inner.borrow().transport {
             return Some(t.clone());
         }
         let messages = daemon.take_lsp_messages()?;
         let rt = crate::daemon::runtime();
         let (transport, mut rest) = Transport::new(daemon.client(), messages, &rt);
-        // Diagnostics and the rest are not shown yet: read and dropped.
-        rt.spawn(async move { while rest.recv().await.is_some() {} });
+        // The servers' other messages: their problems (diagnostics).
+        let diagnostics = self.diagnostics.clone();
+        wb.task(async move {
+            while let Some(message) = rest.recv().await {
+                diagnostics.message(message);
+            }
+        });
         self.inner.borrow_mut().transport = Some(transport.clone());
         Some(transport)
     }
@@ -170,7 +180,7 @@ impl Language {
                 .ok()
                 .and_then(|page| items::help_markdown(&page))
         } else {
-            let transport = self.transport(&daemon)?;
+            let transport = self.transport(wb, &daemon)?;
             let source = shown.source.clone();
             let params = serde_json::to_value(&shown.item).ok()?;
             let rt = crate::daemon::runtime();
@@ -317,7 +327,7 @@ async fn fetch(
     let text = source.text().to_string();
     let document = source.document();
     let position = document.position(source.cell, byte);
-    let transport = lang.transport(&daemon);
+    let transport = lang.transport(wb, &daemon);
     let rt = crate::daemon::runtime();
     // The kernel, at once, beside the language server.
     let kernel = source.kernel_session.clone().map(|session| {
@@ -474,7 +484,21 @@ pub fn complete(
     let accept_lang = lang.clone();
     let (hover_wb, hover_source) = (wb.clone(), source.clone());
     let end_lang = lang.clone();
+    // The language server learns of the text once the editor shows.
+    let (sync_wb, sync_source) = (wb.clone(), source.clone());
+    spawn(async move {
+        if let Some(source) = untracked(|| sync_source()) {
+            sync_wb.language.diagnostics.edited(&sync_wb, source, true);
+        }
+    });
+    // Its problems, as squiggles.
+    let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
+    let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));
     editor
+        .diagnostics(move || match key() {
+            Some((path, cell)) => marks.of(&path, cell),
+            None => Vec::new(),
+        })
         .on_hover(move |event: &nsh_base::EditorHoverEvent| {
             super::hover::hovered(&hover_wb, hover_source(), event)
         })

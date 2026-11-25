@@ -96,7 +96,14 @@ pub fn hovered(wb: &crate::workbench::Workbench, source: Option<Source>, event: 
         return;
     };
     if !event.diagnostics.is_empty() {
-        // A problem's own message owns the place.
+        // A problem's own message, at once (today's diagnostic bubble).
+        let text = event
+            .diagnostics
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        hover.shown.set(Some((text, event.page_bounds)));
         return;
     }
     let text = source
@@ -140,7 +147,7 @@ pub fn hovered(wb: &crate::workbench::Workbench, source: Option<Source>, event: 
         let Some(daemon) = wb.daemon() else {
             return;
         };
-        let Some(transport) = wb.language.transport(&daemon) else {
+        let Some(transport) = wb.language.transport(&wb, &daemon) else {
             return;
         };
         let document = source.document();

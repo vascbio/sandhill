@@ -3,6 +3,7 @@
 //! Python server) and the kernels, as `app/src/editor/language/` gets them.
 
 pub mod completion;
+pub mod diagnostics;
 pub mod doc;
 pub mod hover;
 pub mod items;
@@ -79,6 +80,14 @@ pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
         lsp_session,
         kernel_session,
     })
+}
+
+/// Cell (or script) `id`'s text changed: its document goes to the
+/// language server once typing stops.
+pub fn edited(wb: &Workbench, id: &str) {
+    if let Some(source) = cell_source(wb, id) {
+        wb.language.diagnostics.edited(wb, source, false);
+    }
 }
 
 /// Whether the open document is R or Python code (where Tab completes).
