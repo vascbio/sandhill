@@ -67,7 +67,13 @@ fn packages_list_filter_and_the_install_review() {
         std::thread::sleep(Duration::from_millis(50));
     }
     // SAFETY: this test is the only one in its process that reads them.
+    // The app's settings (questions asked, choices) go to a home of the
+    // test's own, never this Mac's user's; the daemon, already started,
+    // keeps the real one, so it finds the installed kernels.
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
     unsafe {
+        std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_DAEMON", &exe);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
