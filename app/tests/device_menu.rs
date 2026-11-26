@@ -277,7 +277,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.wait_for_within("id:device-header >> text:Running", long)
         .unwrap();
     // A new daemon: up for seconds only.
-    app.wait_for_within("id:device-header >> text:/· up \\d+ s$/", long)
+    app.wait_for_within("id:device-header >> text:/· up (\\d+\\.\\d|\\d+)s$/", long)
         .unwrap();
     app.wait_for_within("id:usage-cpu", long).unwrap();
     app.press_key("escape").unwrap();
