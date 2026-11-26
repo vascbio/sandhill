@@ -56,9 +56,6 @@ pub struct Device {
     pub resource: Signal<Option<&'static str>>,
     /// The sandhilld log dialog, while it is open.
     pub log: Signal<Option<LogState>>,
-    /// Counts Reconnect, Connect and Disconnect: a document waiting to
-    /// reopen stops waiting once another one is pressed.
-    attempt: Signal<u64>,
     /// The measuring loop runs.
     polling: Signal<bool>,
     /// After Disconnect: the project and document that were open, which
@@ -81,7 +78,6 @@ impl Device {
             stats: signal(None),
             resource: signal(None),
             log: signal(None),
-            attempt: signal(0),
             polling: signal(false),
             last: signal(None),
             log_scroll: element_ref(),
@@ -95,6 +91,10 @@ impl Device {
             self.connected_ms.set(None);
             self.stats.set(None);
         });
+    }
+
+    pub(crate) fn project_opened(&self) {
+        self.last.set(None);
     }
 }
 
@@ -624,36 +624,17 @@ pub fn reconnect(wb: &Workbench) {
         .open_file
         .get_untracked()
         .or_else(|| last.and_then(|(_, f)| f));
-    wb.device.last.set(None);
     let wb = wb.clone();
     after_saving(&wb.clone(), move || {
-        wb.device.attempt.update(|a| *a += 1);
-        let attempt = wb.device.attempt.get_untracked();
+        // A failed reconnection can be retried from the empty window.
+        wb.device
+            .last
+            .set(project.as_ref().map(|p| (p.clone(), file.clone())));
         wb.drop_connection();
-        wb.link_up(project.clone());
-        let (Some(project), Some(file)) = (project, file) else {
-            return;
-        };
-        // Once the project has opened again (which closes the document),
-        // the document comes back.
-        let again = wb.clone();
-        wb.task(async move {
-            for _ in 0..600 {
-                timer(Duration::from_millis(100)).await;
-                if again.device.attempt.get_untracked() != attempt
-                    || matches!(again.link.get_untracked(), Link::Failed(_))
-                {
-                    return;
-                }
-                if again.link.get_untracked() == Link::Ready
-                    && again.project_path().as_deref() == Some(project.as_str())
-                    && again.open_file.get_untracked().as_deref() != Some(file.as_str())
-                {
-                    again.open_file(file);
-                    return;
-                }
-            }
-        });
+        // The previous document belonged to the previous connection. It
+        // reopens once the project is ready on the new one.
+        wb.empty_window();
+        wb.link_up(project, file);
     });
 }
 
@@ -661,7 +642,6 @@ pub fn reconnect(wb: &Workbench) {
 pub fn disconnect(wb: &Workbench) {
     let wb = wb.clone();
     after_saving(&wb.clone(), move || {
-        wb.device.attempt.update(|a| *a += 1);
         if let Some(project) = wb.project_path() {
             wb.device
                 .last
@@ -684,17 +664,34 @@ pub fn restart_daemon(wb: &Workbench) {
     let Some(daemon) = wb.daemon() else {
         return;
     };
-    let stopped = daemon.stop_confirmed();
     let wb2 = wb.clone();
-    wb.task(async move {
-        match stopped.await {
-            Ok(()) if !blocked(&wb2.host) => reconnect(&wb2),
-            Ok(()) => {}
-            Err(err) => wb2
-                .notice
-                .problem(format!("Could not restart sandhilld: {err:#}")),
-        }
-    });
+    let restart = move || {
+        wb2.link.set(Link::Connecting);
+        let stopped = daemon.stop_confirmed();
+        let wb = wb2.clone();
+        wb2.task(async move {
+            match stopped.await {
+                Ok(()) if !blocked(&wb.host) => reconnect(&wb),
+                Ok(()) => {}
+                Err(err) => {
+                    if wb.link.get_untracked() == Link::Connecting {
+                        wb.link.set(Link::Ready);
+                    }
+                    wb.notice
+                        .problem(format!("Could not restart sandhilld: {err:#}"));
+                }
+            }
+        });
+    };
+    if wb.dirty.get_untracked() {
+        wb.save_then(move |saved| {
+            if saved {
+                restart();
+            }
+        });
+    } else {
+        restart();
+    }
 }
 
 /// Reads the end of the daemon's log into its dialog.

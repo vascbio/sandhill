@@ -280,15 +280,10 @@ fn action_bar(wb: &Workbench) -> View {
                                     .flex_row()
                                     .items_center()
                                     .gap(px(4.0))
-                                    .child(bar_button("run", "Run All").on_press(move || {
-                                        if let Some(nb) = run_all.notebook.get_untracked() {
-                                            for c in
-                                                nb.cells.iter().filter(|c| c.kind == CellKind::Code)
-                                            {
-                                                run_all.run_cell(c.id.clone());
-                                            }
-                                        }
-                                    }))
+                                    .child(
+                                        bar_button("run", "Run All")
+                                            .on_press(move || run_all.run_all()),
+                                    )
                                     .child(kernel_capsule(&wb, nb, session))
                                     .child(crate::agents::cell_ai::notebook_button(&wb))
                                     .child(crate::agents::cell_ai::suggest_button(&wb))

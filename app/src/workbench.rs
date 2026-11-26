@@ -303,6 +303,8 @@ struct Inner {
     /// the window once a newer one (Reconnect) or none (Disconnect) took
     /// its place.
     generation: std::cell::Cell<u64>,
+    /// Changes when the editor is cleared, even if the same file opens again.
+    document_load: std::cell::Cell<u64>,
     /// The open documents not shown now, by path relative to the project:
     /// what each holds (its text with unsaved edits, its kernel, its
     /// outputs) until its tab is picked again.
@@ -417,6 +419,7 @@ impl Workbench {
                 latency: RefCell::default(),
                 next_slot: std::cell::Cell::new(0),
                 generation: std::cell::Cell::new(0),
+                document_load: std::cell::Cell::new(0),
                 parked: RefCell::default(),
                 restore_undo: RefCell::default(),
                 restore_redo: RefCell::default(),
@@ -458,12 +461,12 @@ impl Workbench {
         crate::missing_packages::watch(self);
         let live = self.clone();
         effect(move || live.agents.refresh_start(&live));
-        self.link_up(folder);
+        self.link_up(folder, None);
     }
 
     /// The connection itself, made again by the device menu's Reconnect
     /// and Connect (`device_menu.rs`) after [`Self::drop_connection`].
-    pub(crate) fn link_up(&self, folder: Option<String>) {
+    pub(crate) fn link_up(&self, folder: Option<String>, reopen: Option<String>) {
         let generation = self.inner.generation.get() + 1;
         self.inner.generation.set(generation);
         let wb = self.clone();
@@ -499,8 +502,10 @@ impl Workbench {
             let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
             drop(daemon);
             let pending = wb.inner.pending_folder.borrow_mut().take();
-            if let Some(folder) = pending.or(folder) {
+            if let Some(folder) = pending {
                 wb.open_project(folder);
+            } else if let Some(folder) = folder {
+                wb.open_project_with_file(folder, reopen);
             }
             if let Ok(about) = ping.await
                 && current(&wb)
@@ -596,13 +601,22 @@ impl Workbench {
     /// settings' kernels and the tree's root. Chosen while the daemon is
     /// still being reached, it opens once it is.
     pub fn open_project(&self, path: String) {
+        self.open_project_with_file(path, None);
+    }
+
+    fn open_project_with_file(&self, path: String, reopen: Option<String>) {
         let Some(daemon) = self.daemon() else {
             *self.inner.pending_folder.borrow_mut() = Some(path);
             return;
         };
         let wb = self.clone();
+        let generation = self.inner.generation.get();
         self.task(async move {
-            let info = match daemon.call::<ProjectInfo>(Call::OpenProject { path }).await {
+            let opened = daemon.call::<ProjectInfo>(Call::OpenProject { path }).await;
+            if wb.inner.generation.get() != generation {
+                return;
+            }
+            let info = match opened {
                 Ok(info) => info,
                 Err(err) => {
                     wb.notice
@@ -610,15 +624,20 @@ impl Workbench {
                     return;
                 }
             };
-            if info.exists
-                && let Ok(k) = daemon
+            if info.exists {
+                let kernels = daemon
                     .call::<Vec<KernelspecInfo>>(Call::ListProjectKernelspecs {
                         path: info.path.clone(),
                     })
-                    .await
-                && !k.is_empty()
-            {
-                wb.kernels.set(k);
+                    .await;
+                if wb.inner.generation.get() != generation {
+                    return;
+                }
+                if let Ok(k) = kernels
+                    && !k.is_empty()
+                {
+                    wb.kernels.set(k);
+                }
             }
             batch(|| {
                 wb.asking_trust.set(!info.trusted);
@@ -636,6 +655,7 @@ impl Workbench {
                 wb.open_folders.set(HashSet::new());
                 wb.project.set(Some(info));
             });
+            wb.device.project_opened();
             wb.agents.opened(&wb);
             crate::panes::kernels::watch_memory(&wb);
             wb.read_folder(String::new());
@@ -643,6 +663,9 @@ impl Workbench {
             wb.bottom.opened(&wb);
             // An explored table or a guided analysis has a Guide.
             wb.quick_opened();
+            if let Some(file) = reopen {
+                wb.open_file(file);
+            }
         });
     }
 
@@ -760,6 +783,9 @@ impl Workbench {
     }
 
     pub(crate) fn close_notebook(&self) {
+        self.inner
+            .document_load
+            .set(self.inner.document_load.get() + 1);
         self.open_file.set(None);
         self.notebook.set(None);
         self.doc_error.set(None);
@@ -1353,7 +1379,11 @@ impl Workbench {
         batch(|| self.begin_document(&rel));
         let wb = self.clone();
         let project = self.project_path();
+        let load = self.inner.document_load.get();
+        let generation = self.inner.generation.get();
         self.task(async move {
+            let current =
+                || wb.inner.document_load.get() == load && wb.inner.generation.get() == generation;
             // Every other file reads as text: a notebook whole, any other
             // file at most its first 5 MB, after its first bytes are looked
             // at when its kind is unknown or shared with a binary one.
@@ -1406,6 +1436,9 @@ impl Workbench {
                 }
             };
             let mtime = text.as_ref().map(|t| t.mtime_ms).unwrap_or(0);
+            if !current() {
+                return;
+            }
             let nb = text.and_then(|t| notebook::parse(&path, &t.text));
             let mut nb = match nb {
                 Ok(nb) => nb,
@@ -1421,12 +1454,6 @@ impl Workbench {
                 Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
                 _ => nb,
             };
-            if wb
-                .open_file
-                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
-            {
-                return;
-            }
             {
                 let mut sources = wb.inner.sources.borrow_mut();
                 for cell in &nb.cells {
@@ -1436,12 +1463,19 @@ impl Workbench {
                 wb.inner.mtime_ms.set(mtime);
             }
             let ids: HashSet<String> = nb.cells.iter().map(|c| c.id.clone()).collect();
-            wb.notebook.set(Some(nb.clone()));
+            // Keep the notebook in its opening state until its old kernel
+            // and outputs have been found. A Run must use that kernel.
+            if is_notebook {
+                crate::checks::hold_notebook_restore().await;
+            }
             // Saved outputs: each cell's latest run.
             let saved = match outputs {
                 Some(outputs) => outputs.await.ok(),
                 None => None,
             };
+            if !current() {
+                return;
+            }
             if let Some(saved) = saved {
                 // The kernel the notebook last ran in, if it still runs: it is
                 // the notebook's again, with its variables, as today's app
@@ -1452,11 +1486,6 @@ impl Workbench {
                     .filter(|c| !c.session.is_empty())
                     .max_by_key(|c| c.started_ms)
                     .map(|c| c.session.clone());
-                if let Some(latest) = latest
-                    && wb.trusted()
-                {
-                    wb.adopt(&daemon, latest, saved.seq).await;
-                }
                 let mut views = HashMap::new();
                 for c in saved.cells.into_iter().filter(|c| ids.contains(&c.cell_id)) {
                     views.insert(
@@ -1474,14 +1503,30 @@ impl Workbench {
                     );
                 }
                 wb.cell_runs.set(views);
+                if let Some(latest) = latest
+                    && wb.trusted()
+                {
+                    wb.adopt(&daemon, &nb.path, latest, saved.seq, &current)
+                        .await;
+                }
             }
-            wb.fetch_pictures_for_notebook();
+            if current() {
+                wb.notebook.set(Some(nb));
+                wb.fetch_pictures_for_notebook();
+            }
         });
     }
 
     /// Makes `session` the notebook's kernel when it is still running,
     /// subscribed from `since` so no output after the saved ones is missed.
-    async fn adopt(&self, daemon: &Daemon, session: String, since: i64) {
+    async fn adopt(
+        &self,
+        daemon: &Daemon,
+        path: &str,
+        session: String,
+        since: i64,
+        current: &impl Fn() -> bool,
+    ) {
         let running = daemon
             .call::<Vec<SessionInfo>>(Call::ListSessions)
             .await
@@ -1493,25 +1538,29 @@ impl Workbench {
         let Some(running) = running else {
             return;
         };
-        if !matches!(self.session.get_untracked(), Session::None) {
+        if !current() {
             return;
         }
+        // Replay can arrive as soon as Subscribe answers. Route it to the
+        // notebook now, before the Run button can send any new work.
+        self.session.set(Session::Ready(session.clone()));
         let subscribed = daemon
             .call::<Subscribed>(Call::Subscribe {
                 session: session.clone(),
                 since_seq: Some(since),
             })
             .await;
-        if subscribed.is_ok() {
+        if !current() {
+            return;
+        }
+        if let Err(err) = subscribed {
+            self.session.set(Session::Failed(format!(
+                "Could not follow the kernel: {err:#}"
+            )));
+        } else if self.session.get_untracked() == Session::Ready(session.clone()) {
             // The document's kernel is the one running for it, remembered.
             self.live_kernel.set(Some(running.kernel.clone()));
-            if let Some(path) = self
-                .notebook
-                .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
-            {
-                self.remember_kernel(&path, &running.kernel);
-            }
-            self.session.set(Session::Ready(session.clone()));
+            self.remember_kernel(path, &running.kernel);
             self.bottom.console.follow_document(self, session);
         }
     }
@@ -1853,14 +1902,28 @@ impl Workbench {
         ids
     }
 
+    pub fn run_all(&self) {
+        if !self.can_run_code() {
+            return;
+        }
+        let Some(notebook) = self.notebook.get_untracked() else {
+            self.notice
+                .notice("Wait for the notebook to open before running its cells.");
+            return;
+        };
+        for cell in notebook
+            .cells
+            .iter()
+            .filter(|cell| cell.kind == notebook::CellKind::Code)
+        {
+            self.run_cell(cell.id.clone());
+        }
+    }
+
     /// Runs a code cell, starting the notebook's kernel first if need be.
     pub fn run_cell(&self, cell: String) {
         self.layout.reveal_middle();
-        if !self.trusted() {
-            // In Restricted Mode nothing starts: it says so (today's
-            // `held_back`); the title bar's chip asks again.
-            self.notice
-                .notice(crate::window::restricted_text("run code"));
+        if !self.can_run_code() {
             return;
         }
         match self.session.get_untracked() {
@@ -1876,6 +1939,31 @@ impl Workbench {
                 self.start_session();
             }
         }
+    }
+
+    fn can_run_code(&self) -> bool {
+        match self.link.get_untracked() {
+            Link::Connecting => {
+                self.notice
+                    .notice("Sandhill is reconnecting. Run the cell again once it is connected.");
+                return false;
+            }
+            Link::Failed(_) => {
+                self.notice.problem(
+                    "Sandhill is disconnected. Connect to the device before running code.",
+                );
+                return false;
+            }
+            Link::Ready => {}
+        }
+        if !self.trusted() {
+            // In Restricted Mode nothing starts: it says so (today's
+            // `held_back`); the title bar's chip asks again.
+            self.notice
+                .notice(crate::window::restricted_text("run code"));
+            return false;
+        }
+        true
     }
 
     /// Runs `code` from the open script in its kernel, starting it if

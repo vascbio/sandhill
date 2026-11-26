@@ -154,17 +154,7 @@ fn set_menus(wb: &Workbench) {
             vec![
                 MenuItem::new("Run All")
                     .shortcut("alt+mod+r")
-                    .on_select(move || {
-                        if let Some(nb) = run_all.notebook.get_untracked() {
-                            for c in nb
-                                .cells
-                                .iter()
-                                .filter(|c| c.kind == crate::notebook::CellKind::Code)
-                            {
-                                run_all.run_cell(c.id.clone());
-                            }
-                        }
-                    }),
+                    .on_select(move || run_all.run_all()),
             ],
         ),
         MenuItem::submenu(

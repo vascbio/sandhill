@@ -92,6 +92,22 @@ pub fn folder() -> Option<PathBuf> {
     std::env::var_os("SANDHILL_CHECKS").map(PathBuf::from)
 }
 
+/// Lets the headless device test inspect a notebook mid-reopen.
+pub(crate) async fn hold_notebook_restore() {
+    let Some(hold) = folder().map(|dir| dir.join("hold-notebook-restore")) else {
+        return;
+    };
+    if hold.is_file() {
+        let _ = std::fs::write(hold.with_extension("waiting"), "");
+        for _ in 0..200 {
+            timer(Duration::from_millis(50)).await;
+            if !hold.is_file() {
+                break;
+            }
+        }
+    }
+}
+
 /// Whether the check aid may press a button that installs or writes
 /// outside a project (Set Up, Install…): only in a test home, never in this
 /// account's real one, and only for a folder inside that test home.
