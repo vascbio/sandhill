@@ -218,8 +218,8 @@ pub struct Welcome {
     inner: Rc<Inner>,
 }
 
-#[derive(Default)]
 struct Inner {
+    owner: Owner,
     daemons: RefCell<HashMap<String, (u64, Rc<Daemon>)>>,
     attempt: Cell<u64>,
     server_attempt: Cell<u64>,
@@ -266,8 +266,22 @@ impl Welcome {
             agent_login: signal(None),
             explore: crate::quick::welcome::ExploreState::new(),
             content_scroll: element_ref(),
-            inner: Rc::new(Inner::default()),
+            inner: Rc::new(Inner {
+                owner: Owner::current(),
+                daemons: RefCell::default(),
+                attempt: Cell::default(),
+                server_attempt: Cell::default(),
+                problem_generation: Cell::default(),
+                page_chosen: Cell::default(),
+                opening: Cell::default(),
+            }),
         }
+    }
+
+    /// Runs work for the lifetime of Welcome, including after a row or
+    /// menu that started it has been redrawn.
+    fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.inner.owner.run(|| spawn(future));
     }
 
     /// The Welcome of this app, while its window is open.

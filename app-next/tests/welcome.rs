@@ -212,6 +212,35 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let all = settings(&home);
     assert!(all.is_object());
 
+    // Recent's × removes a closed project, including its pin, and leaves
+    // its folder alone. The other project remains open.
+    app.press("text:Recent").unwrap();
+    let first_row = format!("id:project-{path}");
+    app.wait_for_within(&first_row, long).unwrap();
+    app.hover(&first_row).unwrap();
+    app.press(&format!("id:forget-{path}")).unwrap();
+    app.wait_for_gone(&first_row, Duration::from_secs(10))
+        .unwrap();
+    assert!(project.join("analysis.R").is_file());
+    assert!(
+        !settings(&home)["pinnedProjects"]["local"]
+            .as_array()
+            .is_some_and(|pins| pins.iter().any(|p| p == path.as_str()))
+    );
+
+    // Confirm Delete Folder… for the open project. A folder that went
+    // away after the menu was opened is already gone on the device, so
+    // this exercises the action without writing to the Mac account's Trash.
+    let second_row = format!("id:project-{}", second.display());
+    app.right_click(&second_row).unwrap();
+    app.press("text:Delete Folder…").unwrap();
+    app.wait_for_within("text:Delete atac?", long).unwrap();
+    std::fs::rename(&second, root.join("moved-atac")).unwrap();
+    app.press("id:project-delete").unwrap();
+    app.wait_for_gone(&second_row, Duration::from_secs(10))
+        .unwrap();
+    app.wait_for_gone("id:project-capsule-atac", long).unwrap();
+
     drop(app);
     support::stop_app_daemons(&state);
     let _ = serve.kill();

@@ -327,9 +327,12 @@ impl Shell {
             dialog = dialog.action("stop", stop);
         }
         let dialog = dialog.cancel("cancel", "Cancel");
-        let (shell, wb) = (self.clone(), wb.clone());
+        let (shell, project) = (self.clone(), wb.clone());
         self.close_asking.borrow_mut().insert(id);
-        spawn(async move {
+        // The close request can come from a Welcome row that redraws
+        // while the question is open.
+        wb.task(async move {
+            let wb = project;
             let answer = dialog.show().await.ok().and_then(|a| a.action);
             shell.close_asking.borrow_mut().remove(&id);
             let stop = match answer.as_deref() {

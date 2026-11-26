@@ -111,7 +111,7 @@ impl Welcome {
         let forgotten =
             daemon.call::<serde_json::Value>(Call::ForgetProject { path: path.clone() });
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             match forgotten.await {
                 Ok(_) => w.set_pin(&host, &path, false),
                 Err(err) => w.report(
@@ -134,7 +134,7 @@ impl Welcome {
         }
         let name = base_name(&path).to_string();
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             let answer = nsh_base::alert_dialog()
                 .title(format!("Close {name} and remove it from the list?"))
                 .description(
@@ -166,7 +166,7 @@ impl Welcome {
             format!("{} kernels", ids.len())
         };
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             let answer = nsh_base::alert_dialog()
                 .title(format!("Stop {what} in {name}?"))
                 .description("Variables in them are lost. Agents keep running.")
@@ -211,9 +211,14 @@ impl Welcome {
             trash: true,
         });
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             match deleted.await {
-                Ok(_) => w.forget_project(host, path, generation),
+                Ok(_) => {
+                    if host == sandhill_link::LOCAL {
+                        prefs::forget_quick_session(&path);
+                    }
+                    w.forget_project(host, path, generation);
+                }
                 Err(err) => w.report(generation, format!("Could not delete {path}: {err:#}")),
             }
         });
@@ -336,7 +341,6 @@ fn delete_confirm(w: &Welcome, host: &str, path: &str) -> Option<View> {
 /// device's page), status, pin, ⋯ and ×.
 fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View {
     let p = wp();
-    let running = e.kernels + e.agents > 0;
     let name_color = if e.exists { p.text } else { p.muted };
     let lead = if e.exists || !on_device_page {
         view()
@@ -396,11 +400,9 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         .on_press(move |ev: &PressEvent| {
             more_w.show_project_menu(more_host.clone(), more_path.clone(), ev.page_position)
         });
-    let forget = (!running || on_device_page).then(|| {
-        row_button("close", p.muted, !e.exists, "Remove from this list", true)
-            .test_id(&format!("forget-{}", e.path))
-            .on_press(move || forget_w.ask_forget_project(forget_host.clone(), forget_path.clone()))
-    });
+    let forget = row_button("close", p.muted, !e.exists, "Remove from this list", true)
+        .test_id(&format!("forget-{}", e.path))
+        .on_press(move || forget_w.ask_forget_project(forget_host.clone(), forget_path.clone()));
     let mut row = view()
         .flex_row()
         .items_center()
