@@ -1,8 +1,8 @@
 # Look and feel refresh (Sandhill Next)
 
-Juanjose, 2026-11-26. Status: **Juanjose answered questions 1 to 14 on
-2026-11-26** (see "Juanjose's answers" at the end); questions 15 to 17
-(Icons) are open; building starts after the switch.
+Juanjose, 2026-11-26. Status: **Juanjose answered questions 1 to 17 on
+2026-11-26** (see "Juanjose's answers" at the end); questions 18 and 19
+(file and folder colours) are open; building starts after the switch.
 Design only: nothing is built yet, and `docs/decisions/` changes with
 each step as it is built. It covers every surface, not only the main window (Juanjose,
 2026-11-26: see "Every other surface"). Drawings in light and dark, with
@@ -1176,22 +1176,12 @@ accent is never an icon's colour.
 | The AI pane's favourite star never fills | `star.filled` when it is a favourite |
 | The Data Explorer's group chevron never turns down | Turns down when open |
 
-**File and folder icons: quieter, same art** (recommended; question
-15). Every shape stays, so FASTQ, BAM, VCF, h5ad, Quarto and the rest
-stay recognisable, and each family keeps its colour (blue for code and
-documents, green for tables, orange for reads…). The generator softens
-the colours: about 60% of today's colourfulness at the same lightness in
-both themes (OKLCH chroma × 0.6), so they sit beside the text instead of
-shouting over it; folder bodies a little darker and greyer in the dark
-theme, their emblems off-white, and a little lighter and greyer in the
-light theme. The light versions keep today's 4.5:1 against the pane
-(folder emblems 3:1, as today): softening leaves three colours just
-short (4.41 to 4.45), and those are darkened a little, as `for_light`
-does today. They stay 14 in Files and
-become 14 in file tabs and project capsules (today 16), the size of the
-text beside them. Drawn beside two other ways: as today, and one colour
-(everything grey like the controls, colour only on the folders'
-emblems; R's ring and letter then merge, and Python's two snakes).
+**File and folder icons: one colour per family.** Juanjose first picked
+"quieter" (question 15: today's colours at 60% of their colourfulness),
+then asked for the colours to be optimized; "File and folder colours"
+below is the answer and replaces chroma × 0.6. The pictures stay 14 in
+Files and become 14 in file tabs and project capsules (today 16), the
+size of the text beside them.
 
 **Apple's SF Symbols or today's set: today's set, tuned.**
 
@@ -1237,12 +1227,8 @@ never to the generated files by hand. Made in step 23.
   `sidebar.left` and `sidebar.middle` (all their uses are replaced);
   `chat` stays for the AI pane's header. The Linux window buttons
   (`titlebar.*`) stay.
-- **Quieter file and folder colours**: a `QUIET` factor (chroma × 0.6)
-  applied after the repaint; `FOLDER_BODY` moves from lightness 0.6,
-  chroma 0.12 to 0.55 and 0.07 in the dark theme, and from 0.43 and
-  0.075 to 0.52 and 0.05 in the light; `FOLDER_EMBLEM` from `#f4f6f9`
-  to `#e6e8ee`; light versions darkened where needed to keep 4.5:1
-  (emblems 3:1), as today.
+- **File and folder colours**: see "File and folder colours" below
+  (step 29); the `QUIET` factor once planned here is dropped.
 - `catalog.json`, `MAPPING.md`, `README.md` and `preview.html` follow.
 
 ### What nsh 0.7.1 can do
@@ -1272,12 +1258,8 @@ Each changes only once Juanjose approves; the new wording:
   when pointed at, pressed, on or picked, faint when disabled; the
   accent only for keyboard focus (the title bar's layout toggles show
   "on" in their shape). One icon, one meaning."
-- **`look.md`, file and folder colours (2026-11-14, 2026-11-16)**, if
-  question 15 is answered "quieter": "… repainted in the matching Xcode
-  Default/Apple colour, then softened to 60% of its chroma; the light
-  theme's versions still reach 4.5:1 on `#efefef` (folder emblems 3:1).
-  Folders … in the dark theme that colour, darker and greyer, with an
-  off-white emblem; in the light theme a lighter, greyer tint."
+- **`look.md`, file and folder colours (2026-11-14, 2026-11-16)**: the
+  new wording is under "File and folder colours" below.
 - **`look.md`, Tabs and capsules (2026-11-14)**: "Close buttons are one
   16px circle with a muted (not faint) cross" becomes "One close button
   everywhere something closes (tabs, cards, notices, banners, Welcome's
@@ -1313,8 +1295,6 @@ Each changes only once Juanjose approves; the new wording:
 - **New pane-button icons** replace the ones Juanjose chose from
   RStudio-like references (2026-11-14); the page shows them side by
   side.
-- **Softer colours** could bring neighbouring families closer (teal and
-  green); the page shows a real project in both themes.
 - **File pictures at 14 in tabs and capsules** (today 16) are drawn
   from a 32-dot picture and shrunk to 28 on a Retina screen, the same
   softening as today's 14-point control icons; Files already shows them
@@ -1323,13 +1303,278 @@ Each changes only once Juanjose approves; the new wording:
 - **Linux, later**: half-point lines blur on ordinary (1×) screens; the
   Linux plan rounds them to whole pixels.
 
+### File and folder colours
+
+Juanjose, 2026-11-26, after picking "quieter" for question 15: "Can the file
+or folder icon colors be optimized?" Quieter only turned today's colours
+down; this rethinks them, and replaces chroma × 0.6 as the answer to
+question 15 (now questions 18 and 19). Drawn today, quieter and
+optimized side by side, in dark and light, on the approved text and
+icon designs: `docs/design/ui/look-refresh/file-colours-page.html`.
+
+**What today's colours do** (from `build.py`, `catalog.json` and the
+generated SVGs):
+- Seven Xcode colours, shared with code syntax (2026-11-14), at uneven
+  strength: OKLCH chroma from 0.08 (teal `#67b7a4`) to 0.20 (pink
+  `#fc5fa3`), lightness from 0.67 (blue) to 0.80 (yellow). The pink and
+  orange icons shout; the teal ones fade.
+- The colour does not follow the kind. The catalog already sorts files
+  into families, but the colours ignore them: the seven genomic formats
+  use six colours (BAM blue, VCF red, GFF pink, BED teal, bigWig pink,
+  index grey, tree green); tables are green but Parquet is blue; the four
+  workflow languages have four colours; settings files are red, yellow
+  and grey.
+- Fourteen folders each have their own colour (2026-11-16), so a Files
+  pane shows up to fourteen colours before its first file.
+- The light versions are today's colours darkened until they reach
+  4.5:1 on `#efefef`, not colours designed for light.
+
+**The design: seven families and a grey.** Each kind of file belongs to
+one family a bioinformatician can learn, and each family has one colour:
+
+| Family | What it holds |
+| --- | --- |
+| Code and workflows | R, Python, shell; Nextflow, Snakemake, WDL, CWL |
+| Documents and notebooks | Quarto, R Markdown, Jupyter, Markdown, README, agent notes, Word, PowerPoint, BibTeX |
+| Tables | CSV, TSV, Parquet, Excel |
+| Reads and sequences | FASTA, FASTQ, BAM, SAM, CRAM |
+| Variants and annotations | VCF, BCF, GFF, GTF, BED, bigWig, Newick and Nexus trees |
+| Matrices and single-cell | h5ad, mtx, HDF5, RDS and RData |
+| Figures and images | PNG, JPEG and other images, SVG, PDF |
+| Grey: settings, archives and other | YAML, JSON, TOML, lock files, licences, `.gitignore`, zip and tar, indexes (BAI, FAI, TBI), any other file |
+
+The hues follow habits where they exist: tables green as in
+spreadsheets, code blue like the R and Python logos, reads amber (FASTQ
+was orange), figures pink. Things that only configure or bundle other
+files are grey, so the data and the analysis stand out.
+
+| Family | Dark: colour, OKLCH (L, C, H) | Light: colour, OKLCH | Contrast, dark: side pane / worst | Contrast, light: side pane / worst |
+| --- | --- | --- | --- | --- |
+| Code and workflows | `#81cffc` 0.82, 0.10, 235 | `#06658e` 0.48, 0.10, 235 | 10.4 / 4.4 | 6.1 / 4.1 |
+| Documents and notebooks | `#aaa0e6` 0.74, 0.10, 290 | `#746aab` 0.56, 0.10, 290 | 7.5 / 3.2 | 4.5 / 3.0 |
+| Tables | `#a8db9d` 0.84, 0.10, 140 | `#37652d` 0.46, 0.10, 140 | 11.2 / 4.8 | 6.5 / 4.4 |
+| Reads and sequences | `#d3aa64` 0.76, 0.10, 80 | `#8d671d` 0.54, 0.10, 80 | 8.2 / 3.5 | 4.9 / 3.3 |
+| Variants and annotations | `#e3928b` 0.74, 0.10, 25 | `#a75c56` 0.56, 0.10, 25 | 7.4 / 3.2 | 4.6 / 3.1 |
+| Matrices and single-cell | `#5fc6b3` 0.76, 0.10, 180 | `#008171` 0.54, 0.10, 180 | 8.6 / 3.7 | 4.6 / 3.0 |
+| Figures and images | `#f0abd9` 0.82, 0.10, 340 | `#82456f` 0.48, 0.10, 340 | 9.8 / 4.2 | 6.6 / 4.4 |
+| Settings, archives and other (grey) | `#a4a4a4` 0.72, 0.00, 255 | `#525252` 0.44, 0.00, 255 | 7.1 / 3.0 | 7.4 / 5.0 |
+
+As seen with each colour-vision difference (simulated, full strength):
+
+| Family | Dark: protan, deutan, tritan | Light: protan, deutan, tritan |
+| --- | --- | --- |
+| Code and workflows | `#bacdfe` `#a9c0fb` `#42dbde` | `#516590` `#40598d` `#007073` |
+| Documents and notebooks | `#8eaae9` `#8ea7e4` `#9dacb9` | `#5774ae` `#5771a9` `#677682` |
+| Tables | `#dfd199` `#d7cca0` `#a5d7cb` | `#685d28` `#615931` `#336258` |
+| Reads and sequences | `#bbaa5e` `#c5b466` `#e29e99` | `#766810` `#7f7120` `#9a5c59` |
+| Variants and annotations | `#a39e8a` `#b7ae8a` `#f38890` | `#6d6855` `#7f7755` `#b5515b` |
+| Matrices and single-cell | `#bfbcb2` `#aeb0b5` `#26c9c0` | `#7b7870` `#6c6e72` `#00837c` |
+| Figures and images | `#adbadb` `#bec4d7` `#f8acbb` | `#485470` `#585d6d` `#884655` |
+| Settings, archives and other (grey) | `#a4a4a4` `#a4a4a4` `#a4a4a4` | `#525252` `#525252` `#525252` |
+
+
+**How the colours were chosen** (OKLCH, so lightness and colourfulness
+are what the eye sees):
+- **One colourfulness, chroma 0.10, for every family** (between today's
+  0.08 and 0.20, and a little above quieter's average of 0.08), and a
+  **lightness within 0.06 of one base**: 0.78 in dark, 0.50 in light.
+  So no icon is much brighter or more colourful than another, and none
+  outshines a 14-point file name (text is 0.98 in dark, 0.15 in light).
+- **The small lightness steps are what keeps families apart for
+  colour-blind readers.** At one shared lightness, variants (rose) and
+  tables (green) come out 0.6 apart with deuteranopia, which is the same
+  colour. The hues and steps were found by a search that made the
+  smallest difference between any two families as large as possible
+  with normal vision and with protan, deutan and tritan vision (the
+  three common differences, simulated with Machado, Oliveira and
+  Fernandes, 2009, at full strength), while every colour keeps its
+  contrast.
+- **A designed pair.** The light colours mirror the dark ones: a family
+  that is a step brighter in dark is a step darker in light, so it has
+  the same weight in both. They are chosen, not darkened.
+- **Logos take their family's colour in two shades.** Kept in their own
+  colours, Jupyter's orange sat 4.9 from reads amber, Python's yellow
+  3.7 from reads and Quarto's blue 3.1 to 4.7 from code: closer than any
+  two families (9.3). A Jupyter notebook would read as a FASTQ. So
+  Jupyter and Quarto are lavender (documents), Python and R blue (code),
+  each in two shades of it; their shapes stay. R's grey ring stays grey.
+- **A second colour in an icon becomes a second shade** of its family,
+  no more than 0.08 lighter or darker than the icon's main colour.
+- **The grey.** In dark it is the control icons' own muted grey
+  (`#a4a4a4`, lightness 0.72). In light it sits a step darker than the
+  families (`#525252`, 0.44): at the families' lightness it came out
+  0.8 from teal (matrices) with deuteranopia, and at 0.44 it stays at
+  least 5.0 from every family. So the grey is the quietest colour in
+  dark and one of the heaviest in light; it is still grey, and reads as
+  "not data".
+
+**The checks.**
+- **Contrast** (the table above) on the real side pane: its glass
+  flattened over the desktop is `#181818` in dark and `#f9f9f9` in light
+  on Juanjose's usual desktop, `#0c0c0c` to `#2a2a2a` and `#dddddd` to
+  `#fcfcfc` over a black or a white desktop. Every colour reaches 7:1 on
+  the dark pane and 4.5:1 on the light one, and at least 3:1 (the
+  minimum for a graphic) on the worst surface: glass over the opposite
+  desktop, a hovered row (ink 7%) and a selected row (raised: ink 20% in
+  dark, white in light).
+- **Told apart** (OKLab distance × 100; about 2 is just noticeable on
+  large swatches): the smallest difference between two families is 9.4
+  with normal vision in dark (variants and reads) and 9.3 in light; with
+  colour-blind vision it is 6.3 (protan), 5.5 (deutan) and 5.4 (tritan)
+  in dark, and 4.7 (protan, reads and tables), 5.4 (deutan) and 5.1
+  (tritan) in light. The grey against its nearest family: 3.6, 3.9 and
+  3.1 in dark, 5.0, 5.0 and 5.8 in light. These are measured on flat
+  swatches; at 14 points a difference of about 5 is two or three
+  noticeable steps, not a sure difference. Colour never carries the
+  meaning alone: every kind keeps its own shape, and Files shows the
+  name.
+
+**Folders: one quiet folder, the emblem in the family colour**
+(recommended; question 18). Folders come first in Files and are the
+largest shapes, so they decide how loud a pane is. Every folder has the
+same neutral body (dark `#494d54`, lightness 0.42; light `#d6dbe3`,
+0.89); its small emblem takes its family's colour: fastq, bam and qc
+amber; outs and other 10x folders teal; results green; figures pink;
+scripts and tests blue; notebooks lavender; data, the project, cache,
+`.sandhill` and any other folder grey. The alternative, B, paints each
+folder in its family's colour (dark body at lightness 0.55, chroma 0.07,
+off-white emblem; light body a pale tint, 0.89 and 0.04, emblem in the
+family colour). The emblem carries the family, so it is the part that
+must reach 3:1:
+
+| | Emblem on its body | Emblem on the worst surface | The folder's shape on the pane |
+| --- | --- | --- | --- |
+| A, dark | 3.4 to 5.4:1 | 3.0:1 | 2.1:1 |
+| A, light | 3.4 to 5.6:1 | 3.0:1 | 1.3:1 |
+| B, dark | 3.8 to 4.1:1 | 6.2:1 | 3.5 to 3.8:1 |
+| B, light | 3.4 to 5.6:1 | 3.0:1 | 1.3:1 |
+
+In light, a family-coloured emblem can't also sit on a dark folder, so
+both options draw pale folders there (as Finder does); today's dark
+light-theme folders go.
+
+**Every icon and its family** (all 43 file and 14 folder icons in
+`catalog.json`):
+- **Code and workflows**: `file.r`, `file.python`, `file.shell`,
+  `file.nextflow`, `file.snakemake`, `file.wdl`, `file.cwl`;
+  folders `folder.scripts`, `folder.tests`.
+- **Documents and notebooks**: `file.quarto`, `file.rmarkdown`,
+  `file.notebook`, `file.markdown`, `file.readme`, `file.agent-notes`,
+  `file.word`, `file.powerpoint`, `file.bibliography`; folder
+  `folder.notebooks`.
+- **Tables**: `file.table`, `file.parquet`, `file.excel`; folder
+  `folder.results`.
+- **Reads and sequences**: `file.fasta`, `file.fastq`, `file.alignment`;
+  folders `folder.fastq`, `folder.bam`, `folder.qc`.
+- **Variants and annotations**: `file.variants`, `file.annotation`,
+  `file.intervals`, `file.signal`, `file.tree`.
+- **Matrices and single-cell**: `file.anndata`, `file.sparse-matrix`,
+  `file.hdf5`, `file.r-object`; folder `folder.tenx`.
+- **Figures and images**: `file.image`, `file.svg`, `file.pdf`; folder
+  `folder.figures`.
+- **Grey**: `file.yaml`, `file.json`, `file.toml`, `file.lock`,
+  `file.license`, `file.git`, `file.archive`, `file.index`, `file.file`;
+  folders `folder.data`, `folder.project`, `folder.other`,
+  `folder.cache`, `folder.sandhill`.
+- Unchanged: the four language marks (`lang/`, the kernel pickers) and
+  the agents' marks are other projects' logos and keep their own
+  colours.
+
+**How loud.** Today's colours average chroma 0.14 (0.08 to 0.20);
+quieter's 0.08 (0.05 to 0.12); these are all 0.10. So they are a little
+stronger than quieter on average but even: the loud pink and orange come
+down, and the faint teal comes up. Together with the quiet folders, a
+Files pane is calmer than with quieter, because its largest shapes are
+grey.
+
+**Generator changes** (in step 29; the generated SVGs are never edited
+by hand):
+- **`catalog.json`**: every file and folder icon gets one `family` from
+  the eight above (`code`, `documents`, `tables`, `reads`, `features`,
+  `matrices`, `figures`, `neutral`). Today's eleven file families
+  (`code`, `docs`, `notebook`, `sequence`, `genomic`, `data`, `table`,
+  `workflow`, `config`, `media`, `other`) and the folders' `hue` and
+  `quiet` go. No code in `app-next/src` or `app/src` reads these values
+  (checked), and `project_icon_choices()` lists icons by folder, not
+  family.
+- **`build.py`**: a `FAMILIES` table (each family's OKLCH colour in
+  both themes) replaces `PALETTE`, `NEUTRALS` and `in_palette()`; the
+  repaint gives every colour in an icon its family's colour, a second
+  colour a shade of it (at most 0.08 lighter or darker), and greys the
+  grey. Folders get the neutral body and a family emblem in place of
+  `FOLDER_BODY`, `FOLDER_EMBLEM` and `theme_folder()`. The light
+  versions are painted from the light column, not darkened by
+  `for_light()` and `light_variant()`. The icon design's `QUIET` factor
+  is dropped. The two-colour notes for Jupyter, Quarto and R in
+  `content-sources.json` go.
+- **Checks that fail the build**: an icon without a family; a family
+  colour under 4.5:1 on the side pane or 3:1 on any surface listed
+  above; two families closer than 4.5 with any of the three
+  colour-vision differences; a folder emblem under 3:1 on its body.
+- **Provenance and licences**: the shapes are still Gruvbox Material's
+  (MIT) and Sandhill's drawings in its style; the vendored originals,
+  `vendor/gruvbox/LICENSE` and the notices don't change. The notes in
+  `vendor/libraries.json`, `MAPPING.md` and `README.md` say that colour
+  now comes from the family.
+- `app/` embeds the same folder of generated icons (`app/src/look.rs`),
+  so this step waits until `app/` is gone at the switch.
+
+**Decisions this replaces** (each changes only once Juanjose approves):
+- **`look.md`, Icons (2026-11-14)**: "File and folder icons keep
+  Gruvbox's shapes but not its colours: `build.py` repaints each
+  Gruvbox hue in the matching Xcode Default/Apple colour …, so icons and
+  code share one palette. The light theme uses generated `*.light.svg`
+  versions darkened in OKLCH …" becomes "File and folder icons keep
+  Gruvbox's shapes; their colour says their family (Juanjose, 2026-11-26):
+  code and workflows blue, documents and notebooks lavender, tables
+  green, reads and sequences amber, variants and annotations rose,
+  matrices and single-cell teal, figures and images pink; settings,
+  archives and everything else grey. One chroma (0.10) and lightness
+  within 0.06 of a base, designed as a pair for dark and light, at least
+  4.5:1 on the side pane and 3:1 on any row; the colours are in
+  `build.py`, each icon's family in `catalog.json`. Icons no longer
+  share the code editor's colours."
+- **`look.md`, Folders (2026-11-16)**: "each have their own colour
+  (`hue` in `catalog.json` …): in the dark theme the folder is that
+  colour with a white emblem, in the light theme a dark tint of it with
+  the emblem in its own colour" becomes "share one neutral body; the
+  emblem is in the folder's family colour (fastq, bam and qc amber, 10x
+  output teal, results green, figures pink, scripts and tests blue,
+  notebooks lavender; data, the project and other folders grey)", or,
+  if question 18 is answered B, "are in their family's colour". The
+  special QC, FASTQ, BAM and 10x folder icons stay.
+- **`look.md`, the same entry**: "Jupyter, Quarto and R icons have two
+  colours (Jupyter's orange and grey, Quarto's two blues, R's grey ring
+  and blue R)" becomes "Logos are drawn in two shades of their family's
+  colour (Jupyter and Quarto lavender, Python and R blue; R's ring
+  grey)".
+- **`look.md`, Glass, colours and tabs**: "file/folder icons use
+  Sandhill's palette below" becomes "file/folder icons use their
+  families' colours (Icons, below)".
+- **The icon design's "quieter"** (question 15, answered on 2026-11-26)
+  is replaced by these colours.
+
+**Risks.**
+- **Icons no longer match code syntax colours**, which Juanjose chose on
+  2026-11-14 so the two would share one palette.
+- **Logos lose their own colours**: Jupyter's orange, Python's yellow
+  and Quarto's two blues become shades of lavender and blue. Their
+  shapes are unchanged.
+- **Pale folders in light**: the folder shape is 1.3:1 on the light
+  pane, and project pictures in the title bar and Recent turn pale with
+  them. The name, the chevron and the emblem still show a folder.
+- **Colour-blind readers** get two or three noticeable steps between
+  families, not certainty; shape carries the meaning.
+- **New kinds of file need a family**: the build fails until one is
+  given, so the scheme stays whole.
+
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
 Sandhill Next (built only when Juanjose asks). Every step is a commit of its
 own and needs only the steps before it. The main window comes first
 (1 to 9), then every other surface (10 to 17), then text (18 to 22),
-then icons (23 to 28).
+then icons (23 to 29).
 
 1. **Pane buttons on reach** (D). Check: move the pointer over each bar;
    collapse, fill and maximize a pane and see its buttons stay.
@@ -1408,10 +1653,9 @@ then icons (23 to 28).
     with SF Mono and another installed font.
 23. **The icon generator**: how each icon is painted in
     `registry.json` and the check that fails on mixed line widths; the
-    new and redrawn icons; the file and folder colours as question 15
-    decides; their light versions. Nothing in the app changes yet but
-    the colours of file and folder pictures. Check: `preview.html` in
-    both themes; Files in a real project.
+    new and redrawn icons (the file and folder colours are step 29).
+    Nothing in the app changes yet. Check: `preview.html` in both
+    themes.
 24. **Vector control icons and their sizes**: `icons.rs` draws control
     icons with `svg()`, the line written for each size; the icon roles,
     `icon_gap()` and the line in `look.rs`; every `ICON`,
@@ -1432,6 +1676,14 @@ then icons (23 to 28).
     each place it lists.
 28. **File pictures beside text**: 14 in file tabs and project capsules,
     6 from their names. Check: the title bar with several projects open.
+29. **File and folder colours** (after `app/` is gone, since it embeds
+    the same icons): the families in `catalog.json`, the `FAMILIES`
+    table and its checks in `build.py`, logos in two shades, folders as
+    question 18 decides, the light versions painted from the light
+    column; `MAPPING.md`, `README.md` and `vendor/libraries.json` say
+    colour comes from the family. Check: Files with a bulk RNA-seq, a
+    single-cell and a mixed project, Git's changes and Welcome's Recent,
+    in dark and light, over a dark and a light desktop.
 
 ## How each is tested
 
@@ -1474,6 +1726,13 @@ then icons (23 to 28).
   icon a number for its size; and headless screen tests that the title
   bar's buttons come in their three groups and each pane's buttons show
   the right icons when it is split, collapsed, filled and maximized.
+- File and folder colours (step 29): in `build.py`, the checks listed
+  under "File and folder colours" (every icon has a family; contrast on
+  every surface; families apart with each colour-vision difference;
+  emblems on their bodies), run on every build; and a test that the
+  generated files' colours are exactly the family colours and their
+  shades. In `app-next`, `files_and_folders_get_todays_icons` still
+  passes (each kind keeps its icon).
 - Then on Juanjose's screen, the checks listed under each step above.
 
 ## Things noticed along the way (not changed by this plan)
@@ -1497,6 +1756,9 @@ setting … Optimize all the fonts"). Questions 13 and 14 (Text) are on
 `docs/design/ui/look-refresh/text-page.html`, tagged Q-A and Q-B there.
 Questions 15 to 17 (Icons) are on
 `docs/design/ui/look-refresh/icons-page.html`, tagged Q-A to Q-C there.
+Questions 18 and 19 (file and folder colours) are on
+`docs/design/ui/look-refresh/file-colours-page.html`, tagged Q-A and Q-B
+there; they replace question 15's answer.
 
 1. **Floating panes or one sheet (F)?**
    1. **Recommended:** keep the floating glass panes, and get the calm
@@ -1547,7 +1809,8 @@ Questions 15 to 17 (Icons) are on
 14. **The text design**:
     1. **Recommended:** build it as drawn.
     2. Change something (say what in a note).
-15. **How loud file and folder icons are**:
+15. **How loud file and folder icons are** (answered "quieter", then
+    superseded by questions 18 and 19):
     1. **Recommended:** quieter, same art: every shape and colour family
        kept, the colours softened to about 60%.
     2. As today.
@@ -1560,6 +1823,13 @@ Questions 15 to 17 (Icons) are on
     2. Seven, in three groups: the theme stays, beside Home.
 17. **The icon design**:
     1. **Recommended:** build it as drawn.
+    2. Change something (say what in a note).
+18. **How folders are coloured**:
+    1. **Recommended:** one quiet folder for all, its emblem in the
+       family's colour; data, project and other folders grey.
+    2. Each folder in its family's colour.
+19. **The file and folder colours**:
+    1. **Recommended:** build them as drawn.
     2. Change something (say what in a note).
 
 ## Juanjose's answers (2026-11-26)
@@ -1593,7 +1863,8 @@ Given on the plan page.
 14. **The text design:** build it as drawn.
 15. **File and folder icons:** quieter (the same drawings, softer colours).
     Juanjose also asked "Can the file or folder icon colors be optimized?"
-    (2026-11-26): see the note under "Icons" when that part is added.
+    (2026-11-26): superseded by questions 18 and 19 ("File and folder
+    colours" under "Icons").
 16. **The title bar's right end:** six buttons, the theme switch in the ☰
     menu.
 17. **The icon design:** build it as drawn.
