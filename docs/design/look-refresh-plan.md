@@ -1,7 +1,8 @@
 # Look and feel refresh (Sandhill Next)
 
-Juanjose, 2026-11-26. Status: **Juanjose answered the questions on 2026-11-26**
-(see "Juanjose's answers" at the end); building starts after the switch.
+Juanjose, 2026-11-26. Status: **Juanjose answered questions 1 to 14 on
+2026-11-26** (see "Juanjose's answers" at the end); questions 15 to 17
+(Icons) are open; building starts after the switch.
 Design only: nothing is built yet, and `docs/decisions/` changes with
 each step as it is built. It covers every surface, not only the main window (Juanjose,
 2026-11-26: see "Every other surface"). Drawings in light and dark, with
@@ -926,12 +927,391 @@ Each changes only once Juanjose approves; the new wording:
 - Notebook text cells set no text colour of their own, unlike replies
   and Help.
 
+## Icons
+
+Juanjose, 2026-11-26: "Can icons be optimized?" They are consistent (one
+library for controls, one style for files) but not tuned. Below: what
+the code and the SVGs show today, then one recommended design, made the
+same way as the text design and drawn on top of it, so icons are the
+only difference. Drawings, today against the design, in dark and light,
+at real size: `docs/design/ui/look-refresh/icons-page.html`. The crane,
+the app icon and other vendors' logos are not part of this.
+
+### What the code and the SVGs show today
+
+Read from `app-next/src`, `docs/design/ui/icons` and the pinned nsh
+crates; nothing was run.
+
+**The set.** 112 control icons (`system/`): 111 are Lucide's or drawn
+for Sandhill in Lucide's style, a 2-unit line on a 24-unit grid, scaled
+into a 16-unit box by `build.py` (two of them, `git.tag` and
+`star.filled`, also partly filled); one is a filled shape
+(`device.linux`, Tux). 43 file icons (`bio/`) and 14 folder icons
+(`folders/`), each with a light version: Gruvbox's solid shapes and
+Sandhill's drawings in that style, repainted in Xcode's colours. Four
+language marks (`lang/`) and eight agent marks (`agents/`). In all,
+about 157 KB of SVG and a 56 KB `registry.json`, put into the app.
+
+**How they are drawn.** A control icon is a picture of the SVG, tinted
+one colour (`icons.rs`, `icon()`: `image(…).tint_color(…)`). nsh draws
+the picture once at a fixed set of pixel sizes (`nsh-core`,
+`image/decoded.rs`: …16, 23, 32, 45, 64… pixels) and shrinks it to fit.
+On a Retina screen 12-, 14- and 16-point icons all come from one
+32-pixel drawing: only 16 points is drawn at its own size; 14 is shrunk
+to 28 pixels and 12 to 24, which softens their lines. File and folder
+icons are full-colour pictures, their light version in the light theme.
+
+**The line changes with the size.** The line is a twelfth of the icon:
+1.0 point at 12, 1.17 at 14, 1.33 at 16, 2.0 at 24. So the title bar's
+16-point icons are a third heavier than the 12-point ones beside them,
+and none of these is a whole point. (The Mac's own text, SF Pro regular,
+measured from its font file: stems of 1.10 points at 13, 1.19 at 14,
+1.36 at 16, 1.53 at 18.) The context ring draws its own line, 1.56 at
+14.
+
+**Sizes.**
+- Three constants, `look::ICON` 14 (106 uses, about 22 of them widths
+  and indents), `ICON_SMALL` 12 (37) and `ICON_LARGE` 16 (17), plus the
+  icon buttons (`look::icon_button`, 67 uses; `icon_action`, 28) that
+  pick 14 or 16 themselves. None follow General's Interface size: text
+  and row heights grow from 12 to 18, icons and button widths stay.
+- About 16 sizes written as numbers: checkbox ticks at 10 (and one at
+  12), Changed-by and Deleted-by marks at 12, the agent's empty-state
+  mark at 36, agent cards at 24, the project-icon picker at 24, the cell
+  toolbar's run button 22 × 20 in a fixed 24-point bar, and five
+  hand-made 22-wide buttons.
+- The title bar mixes 12 (device, lock), 14 (the Guide, a diff tab, the
+  + button) and 16 (file tabs, project pictures, the buttons at the
+  right).
+
+**Where icons are, and how they sit** (the full list is the audit in
+this plan's history; the places that matter for the design):
+
+| Place | Icons | Size | Hit area | Gap to the label |
+| --- | --- | --- | --- | --- |
+| Title bar, right | theme, Home, left panes, middle column, AI pane, divider, search, menu | 16, muted; text colour when on | 28 × 19 round, touching | – |
+| Title bar, left | device mark, lock, project pictures, file tabs, + | 12, 12, 16, 16, 14 | + is 22 wide (the others 28) | 4 to 6 |
+| Pane bars | collapse, fill, maximize; the strips' own tools | 14, muted | 22 × 19, touching | – |
+| Files | chevrons, folder and file pictures | 14; chevrons faint | row 27 | 4 |
+| Variables | a chevron that is a 22-wide button; leaves have a 12-wide space | 14 | 22 | 4 (names 10 points out of line) |
+| ☰ menu, device menu, Files menus | a leading icon per item | 14 | row | **8** in ☰, 4 elsewhere |
+| Message box | +, the context ring, the agent's mark, send or stop | 14 | 22 × 19 | 4 |
+| Welcome's sidebar | one per page | 14 | row | 4 |
+| Welcome's projects | picture 14, device 12, star, ⋯, × | 14 | **20 × 20** | 8 |
+
+**Colours and states.**
+- At rest most icons are muted; chevrons are faint (Welcome changes
+  "faint" to near-white in dark, so its chevrons are bright while the
+  tree's are dark grey).
+- Pointing at a button changes only the wash behind it (8%); the icon
+  stays muted, though `look.rs` says "muted until pointed at". Only the
+  close cross brightens.
+- No pressed state, except Welcome's rows (0.8 opacity).
+- "On" is shown six ways: the text colour; accent icon on an accent wash;
+  a 10% wash; a 6% wash; an accent wash under a muted icon; white on an
+  accent fill (Welcome).
+- Disabled takes four opacities (0.35, 0.4, 0.45, 0.5), and some
+  "disabled" buttons still take presses.
+- A picked item's check is muted (☰ menu, General), the text colour
+  (device menu, Kernels) or the accent (the AI pane's models).
+
+**Look-alikes and mixed meanings.**
+- **The three pane buttons are three small rectangles**: collapse (a
+  short box with a line), fill (a tall box with a line) and restore (two
+  boxes), beside the full-window corners. Stop is an empty rounded
+  square, the same box as the sidebar icons.
+- The title bar's three layout toggles don't look like one family: a
+  panel, three columns, and a speech bubble.
+- One icon, several meanings: `history` (Recent, Usage, conversations,
+  the Console's history, a file's history); `window.restore` (restore
+  pane heights, and open in a new window); `sidebar.left` (the left
+  panes, and the Data Explorer's columns); `file.new` (the daemon's
+  log); `device.server` (a server, and Manage Resources).
+- One meaning, several icons: shutting down a kernel (`power`, `delete`);
+  showing columns (`sidebar.left`, `more`); next and previous match
+  (`arrow.up`, `chevron.down`); move down (a turned `arrow.up`); done and
+  failed (`check` and `close`, or `step.done` and `step.failed`); this
+  Mac (`device.mac`, `device.laptop`); the favourite star never fills.
+- **Close buttons come in five forms**; chevrons in four sizes and
+  colours; checkbox ticks in two sizes; indents of 16 and 14 per level.
+- 21 control icons are drawn but unused; four of them are the Linux
+  window buttons (`titlebar.*`, Juanjose, 2026-11-18), which stay.
+
+### The design
+
+One recommended design. Drawn against today on the approved text design
+(Interface size 14).
+
+**What it is measured against.**
+- **Apple** (Human Interface Guidelines, "SF Symbols", read from Apple's
+  page data on 2026-11-26): each symbol weight "corresponds to a weight
+  of the San Francisco system font, helping you achieve precise weight
+  matching between symbols and adjacent text"; symbols come in three
+  scales "defined relative to the cap height" of the text beside them.
+  In short: an icon is as heavy as the text beside it, and as large as
+  that text.
+- **Lucide's own rules** (`docs/contribute/icons/design-principles.md`):
+  a 24 × 24 grid, a 2-unit line, round ends and joins, one line width,
+  never mixed. Its guide offers a line that stays the same width at any
+  size (`absoluteStrokeWidth`).
+- **Monocode** (`crates/monocode-gpui/src/theme.rs`, `explorer.rs`,
+  `file_icons.rs`): Hugeicons with a 1.75 line on 24, drawn at 14 (a
+  line of about 1.0 point) in 24-point buttons; muted at rest (half the
+  text colour), the icon itself brightening under the pointer, a quarter
+  when disabled. Files: colourful Material icons at 16 beside 13-point
+  names in 30-point rows.
+- **Stardust** (`apps/web/src/index.css`,
+  `components/chat/PierreEntryIcon.tsx`): Lucide, thinned from 2 to 1.75
+  ("Lighter default icon stroke"), at 16 (about 1.17 points); file icons
+  are one-colour shapes tinted per type, with one value for dark and one
+  for light.
+
+**How icons are drawn: as vectors.** Control icons move from pictures
+to nsh's vector drawing (`nsh_core::element::svg`, whose `svg` feature
+is already on in `app-next/Cargo.toml`): the shapes are drawn at the
+screen's own pixels, sharp at every size, and painted in the text
+colour, so the hover and pressed colours below are a colour change.
+File and folder pictures stay pictures: nsh's vector drawing leaves out
+masks (`svg/drawing.rs`: "Masks and filters are left out"), and 20 of
+Sandhill's file and folder drawings cut their emblems with a mask.
+
+**One line, at every size.** Every control icon is drawn with the same
+line, whatever its size: the stem of the interface text, rounded to half
+a point. **1 point at Interface sizes 12 to 14** (the default), **1.5
+from 15 to 18**. So a 12-point chevron, a 14-point pane button and a
+16-point title-bar button have the same line, close to the text's
+(1.10 at 13, 1.19 at 14), as on the Mac and in both reference apps
+(about 1.0 and 1.17). Half points make a line a whole number of dots on
+a Retina screen (2 or 3). That keeps the weight even; it does not make
+every line sharp, because Lucide's 24-unit grid falls between dots at
+14 and 16. There is one visible step, between Interface 14 and 15
+(1 to 1.5), where the text's stem passes 1.25. The app writes the line
+into the SVG for each size before drawing it (in Lucide's units,
+`line × 24 ÷ size`), one cached drawing per icon and size; filled icons
+are left alone.
+
+**Sizes, as roles that follow the Interface size.** `n` is General's
+Interface size, 14 by default. An icon is the size of the text beside
+it; whole points; nothing under 10.
+
+| Role | `look.rs` | Size | For |
+| --- | --- | --- | --- |
+| Tick | `icon_tick()` | n − 4 = **10** | The tick inside a checkbox (an `n` box) |
+| Small | `icon_small()` | n − 2 = **12** | Chevrons, close crosses, icons beside small text (the Restricted chip, statuses) |
+| Icon | `icon()` | n = **14** | Every icon beside body or label text: pane bars, menus, buttons, the message box, rows (Files, Variables, Welcome's sidebar), file pictures in tabs and project capsules, the device mark |
+| Title bar | `icon_large()` | n + 2 = **16** | The title bar's buttons only (no label beside them) |
+| Card | `icon_card()` | n + 10 = **24** | Agent cards, the project-icon picker |
+| Empty | `icon_empty()` | n + 22 = **36** | The mark of an empty page or pane |
+
+**Spacing and reach.**
+- **Gap between an icon and its label: 6** at the default
+  (`icon_gap()`, about three sevenths of `n`: 5 at 12, 8 at 18), in
+  rows, menus, tabs, capsules, buttons and cards alike (today 3, 4, 6 or
+  8).
+- **One icon button**: a square `tab_track()` high and wide (23 at the
+  default), corner 6, in every bar and row, so it lines up with the tabs
+  beside it; buttons in a bar touch, as today. The title bar's buttons
+  are round, `control_card()` across (25), as tall as the project
+  capsules. Nothing to press is smaller than 20.
+- **One close button**: an `n + 2` circle (16) with a 12-point cross,
+  for everything that closes: tabs, cards, notices, banners, Welcome's
+  rows, the Terminal's and the Data Explorer's tabs.
+- **Chevrons**: 12, muted, in a fixed slot, so names line up whether a
+  row opens or not; indents of `n + 2` per level everywhere.
+
+**One rule for states**, in both themes, from the palette in `look.rs`:
+
+| State | The icon | Behind it |
+| --- | --- | --- |
+| At rest | muted | nothing |
+| Pointed at | text colour | ink 8% |
+| Pressed | text colour | ink 14% |
+| On (a toggle that is on, its menu open) | text colour | ink 10% (14% when pointed at) |
+| Picked (the check of a chosen item) | text colour | – |
+| Disabled | faint; takes no presses | nothing |
+| Keyboard focus | as above | an accent ring, the accent's only use on icons |
+
+The colour change takes E's quick fade (none with Reduce Motion). The
+accent is never an icon's colour.
+
+**Clearer icons.**
+- **The pane buttons**, each a different gesture instead of three small
+  rectangles:
+  - Collapse to the title row: an arrow up to a line (Lucide
+    `arrow-up-to-line`).
+  - Fill the column: an up-and-down arrow (`move-vertical`).
+  - Restore the heights: a box split in two (`rows-2`): the split it
+    returns to.
+  - Maximize to the window and back: the corners out and in, as today.
+- **The title bar's layout toggles become one family**, drawn for
+  Sandhill in Lucide's style: a window with three columns, the column
+  the button shows filled while it shows: left panes, middle column, AI
+  pane. The state is in the shape, not only in the colour.
+- **The title bar's right end in three groups**, set apart by space (10
+  points; 2 between the buttons of a group) instead of a divider:
+  Home · the three layout toggles · search and menu. **The theme moves
+  into the ☰ menu** (and stays on General): switching it is rare, it is
+  the only button there not about this window, and the row gets
+  shorter (question 16). The + after the project capsules becomes a
+  round title-bar button like the others.
+- **One icon, one meaning**:
+
+| Today | Becomes |
+| --- | --- |
+| Stop: an empty square, like the sidebar icons | A filled square, as on any player (Lucide `square`, filled) |
+| `window.restore` for "open in a new window" (Data Explorer) | `window.pop-out` (already drawn, unused) |
+| `sidebar.left` and `more` for the Data Explorer's columns | `column.select` (already drawn, unused) |
+| `history` for Welcome → Usage | A gauge (Lucide `gauge`) |
+| `file.new` for the daemon's log | A page with lines (Lucide `file-text`) |
+| `device.server` for Manage Resources | `cpu` (already in the device menu) |
+| `delete` to shut down a kernel (Kernels) | `power`, as in the Console |
+| `arrow.up` and `chevron.down` for previous and next match; a turned `arrow.up` for move down | `arrow.up` and a new `arrow.down` (Lucide `arrow-down`) |
+| `check` and `close` for done and failed | `step.done` and `step.failed` everywhere a result shows; `check` only for a picked item |
+| `device.laptop` for this Mac on Welcome | `device.mac`, as in the title bar |
+| The AI pane's favourite star never fills | `star.filled` when it is a favourite |
+| The Data Explorer's group chevron never turns down | Turns down when open |
+
+**File and folder icons: quieter, same art** (recommended; question
+15). Every shape stays, so FASTQ, BAM, VCF, h5ad, Quarto and the rest
+stay recognisable, and each family keeps its colour (blue for code and
+documents, green for tables, orange for reads…). The generator softens
+the colours: about 60% of today's colourfulness at the same lightness in
+both themes (OKLCH chroma × 0.6), so they sit beside the text instead of
+shouting over it; folder bodies a little darker and greyer in the dark
+theme, their emblems off-white. The light versions keep at least 3:1
+against the pane, the minimum for a graphic. They stay 14 in Files and
+become 14 in file tabs and project capsules (today 16), the size of the
+text beside them. Drawn beside two other ways: as today, and one colour
+(everything grey like the controls, colour only on the folders'
+emblems; R's ring and letter then merge, and Python's two snakes).
+
+**Apple's SF Symbols or today's set: today's set, tuned.**
+
+| | SF Symbols | Lucide, tuned as above |
+| --- | --- | --- |
+| Look | The Mac's own; weights match the system font exactly | Close: the line matches the text's stem |
+| Linux, when it resumes | Not there; a second set would be needed | The same set |
+| Terms | Apple's terms; Apple's page forbids using symbols, or images confusingly like them, "in app icons, logos, or any other trademarked use" | ISC (Lucide) and GPL (Sandhill's drawings), already in the notices |
+| nsh 0.7.1 | No route on the Mac: SF Symbols reach only iOS bar buttons and menus (`MenuItem.symbol` is "ignored elsewhere (including macOS)"); our copy of the Mac platform crate would need new code | Ready now (`svg()`) |
+| Coverage | No bioinformatics or pane-height symbols; Sandhill's own drawings would sit beside them, a mixed set | One set, Sandhill's drawings in its style |
+| Size | 0 KB | About 3 KB more for the new icons |
+
+The tuned set gets the main benefit, a line matched to the text, at no
+cost, and stays one set on both systems.
+
+**Licences and notices.** The new Lucide icons come from the same
+pinned revision (ISC, already shipped as `Lucide-LICENSE` by
+`app-next/make-app.sh`); the layout toggles are Sandhill's (GPL, as
+Sandhill). Nothing new to credit. No SF Symbols, so no Apple terms.
+
+**App size.** About 3 KB of SVG more; the softer colours change no size.
+
+### Generator changes
+
+The SVGs are generated; these are changes to `build.py` and its inputs,
+never to the generated files by hand. Made in step 23.
+- **`registry.json` says how each control icon is painted**:
+  `"paint": "stroke"` or `"fill"` (only `device.linux`, Tux, has no
+  line; `git.tag`, `star.filled` and the filled stop have a line and a
+  fill, and take the line like the rest). `build.py` fails if a stroked icon
+  has more than one line width, or a width on a part instead of its
+  group, so the app can always write the line safely.
+- **New sources in `system-sources.json`**, from Lucide's pinned
+  revision (vendored beside the others): `pane.fold`
+  (`arrow-up-to-line`), `pane.fill` (`move-vertical`), `pane.split`
+  (`rows-2`), `arrow.down`, `usage` (`gauge`), `doc.log` (`file-text`);
+  `stop` becomes Lucide's `square` with `"filled": true`.
+- **Drawn for Sandhill** (`vendor/sandhill`, in Lucide's style):
+  `layout.left`, `layout.middle`, `layout.right` and their `.on`
+  versions (the column filled).
+- **Retired** once nothing uses them: `window.minimize`,
+  `window.maximize`, `window.restore` and their drawings
+  (`pane-collapse.svg`, `pane-fill.svg`, `pane-restore.svg`);
+  `sidebar.left`, `sidebar.middle`, `chat` stay for other places.
+- **Quieter file and folder colours**: a `QUIET` factor (chroma × 0.6)
+  applied after the repaint; `FOLDER_BODY` for the dark theme moves
+  from lightness 0.6, chroma 0.12 to 0.55 and 0.07; `FOLDER_EMBLEM`
+  from `#f4f6f9` to `#e6e8ee`; light versions checked to 3:1.
+- `catalog.json`, `MAPPING.md`, `README.md` and `preview.html` follow.
+
+### What nsh 0.7.1 can do
+
+Read from the pinned crates and our vendored copies; nothing was run.
+
+| Part | nsh 0.7.1 |
+| --- | --- |
+| Control icons as vectors, sharp at the screen's pixels, painted in the text colour | **Possible now**: `nsh_core::element::svg` with the `svg` feature (on) |
+| A line per size | **Possible now**: the app writes the width into the markup (`ImageSrc::svg_markup`) and caches one drawing per icon and size |
+| The icon's colour changing under the pointer or when pressed | **Very probably now**: the text colour is read each time the drawing is painted (`canvas.rs`, `Drawing::painted`); to confirm on screen first, in step 24 |
+| File and folder pictures as vectors | **Not yet**: masks are left out of the vector drawing. They stay pictures, as today; a later generator step could cut the emblems as plain shapes instead |
+| SF Symbols in the Mac app | **Not in 0.7.1**; it would need new code in our copy of `nsh-platform-macos` |
+| Native menus (`popup_menu`) | Show no icons today; unchanged |
+
+### Decisions this replaces
+
+Each changes only once Juanjose approves; the new wording:
+- **`look.md`, Icons (2026-11-06)**: after "Lucide for controls", add:
+  "Controls are drawn as vectors with one line at every size, the stem
+  of the interface text rounded to half a point (1 point at Interface
+  sizes 12 to 14, 1.5 from 15 to 18). Icon sizes are roles that follow
+  the Interface size (`look::icon()` the text's size, `icon_small()` 2
+  under, `icon_large()` 2 over for the title bar, `icon_tick()`,
+  `icon_card()`, `icon_empty()`), 6 points from their label
+  (`look::icon_gap()`). One state rule: muted at rest, the text colour
+  when pointed at, pressed, on or picked, faint when disabled; the
+  accent only for keyboard focus. One icon, one meaning."
+- **`look.md`, file and folder colours (2026-11-14, 2026-11-16)**, if
+  question 15 is answered "quieter": "… repainted in the matching Xcode
+  Default/Apple colour, then softened to 60% of its chroma; the light
+  theme's versions keep 3:1 on `#efefef`. Folders … in the dark theme
+  that colour, darker and greyer, with an off-white emblem."
+- **`look.md`, Tabs and capsules (2026-11-14)**: "Close buttons are one
+  16px circle with a muted (not faint) cross" becomes "One close button
+  everywhere something closes (tabs, cards, notices, banners, Welcome's
+  rows): an `n + 2` circle with a `look::icon_small()` cross, muted, the
+  text colour under the pointer."
+- **`window.md`, Pane height and size icons (2026-11-13, 2026-11-14)**:
+  "a short window … collapses a pane to its title row, a tall window …
+  fills its column, and two overlapping windows restore the split"
+  becomes "an arrow up to a line collapses a pane to its title row, an
+  up-and-down arrow fills its column, and a box split in two restores
+  the split; corners out and in maximize to and restore from the
+  window."
+- **`window.md`, Title bar (2026-11-06)**: "The right end has the theme
+  switch, Home, left panes, middle column, AI pane, search and menu,
+  without an enclosing capsule" becomes "The right end has Home; the
+  left panes, middle column and AI pane toggles, drawn as one family (a
+  window with the column it shows filled while it shows); then search and
+  menu: three groups set apart by space, with no capsule or divider. The
+  theme is in the menu and on General." (If question 16 keeps the theme
+  button, it stays first, beside Home.)
+
+### Risks
+
+- **A lighter line at the default**: 1 point where today's 14-point
+  icons have 1.17 and the title bar 1.33. It matches Monocode and
+  Stardust and sits just under the text's stem; if it reads too light on
+  Juanjose's screen, 1.25 is the fallback (not a whole number of dots).
+- **A step between Interface 14 and 15**, where the line goes from 1 to
+  1.5.
+- **The hover colour of a vector icon** is unconfirmed until it is seen
+  on screen (step 24 checks it first); if it does not repaint, the
+  button keeps today's wash-only hover until nsh does.
+- **New pane-button icons** replace the ones Juanjose chose from
+  RStudio-like references (2026-11-14); the page shows them side by
+  side.
+- **Softer colours** could bring neighbouring families closer (teal and
+  green); the page shows a real project in both themes.
+- **Linux, later**: half-point lines blur on ordinary (1×) screens; the
+  Linux plan rounds them to whole pixels.
+
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
 Sandhill Next (built only when Juanjose asks). Every step is a commit of its
 own and needs only the steps before it. The main window comes first
-(1 to 9), then every other surface (10 to 17), then text (18 to 22).
+(1 to 9), then every other surface (10 to 17), then text (18 to 22),
+then icons (23 to 28).
 
 1. **Pane buttons on reach** (D). Check: move the pointer over each bar;
    collapse, fill and maximize a pane and see its buttons stay.
@@ -1008,6 +1388,32 @@ own and needs only the steps before it. The main window comes first
     signature hint one point under the code size. Check: a script, the
     Console, the Terminal and completion at code sizes 12, 14 and 18,
     with SF Mono and another installed font.
+23. **The icon generator**: how each icon is painted in
+    `registry.json` and the check that fails on mixed line widths; the
+    new and redrawn icons; the file and folder colours as question 15
+    decides; their light versions. Nothing in the app changes yet but
+    the colours of file and folder pictures. Check: `preview.html` in
+    both themes; Files in a real project.
+24. **Vector control icons and their sizes**: `icons.rs` draws control
+    icons with `svg()`, the line written for each size; the icon roles,
+    `icon_gap()` and the line in `look.rs`; every `ICON`,
+    `ICON_SMALL`, `ICON_LARGE` and number size moved to its role.
+    First check that an icon's colour changes under the pointer on
+    screen. Check: the window at Interface sizes 12, 14 and 18; icons
+    grow with the text, and their lines stay one weight.
+25. **One button, one rule for states**: one icon button, one close
+    button, chevrons in their slot, ticks, picked checks in the text
+    colour, a real disabled state. Check: point at, press, turn on and
+    disable buttons in the pane bars, the message box and Welcome, in
+    dark and light.
+26. **The pane buttons and the title bar**: the new pane-height icons,
+    the layout toggles' family, the three groups, the theme in the ☰
+    menu (as question 16 decides), the round +. Check: collapse, fill,
+    restore and maximize a pane; hide and show each column.
+27. **One icon, one meaning**: every swap in the table above. Check:
+    each place it lists.
+28. **File pictures beside text**: 14 in file tabs and project capsules,
+    6 from their names. Check: the title bar with several projects open.
 
 ## How each is tested
 
@@ -1040,6 +1446,16 @@ own and needs only the steps before it. The main window comes first
   it stays 15, and a saved 17 stays 17; that durations
   and file sizes have one format each. A check that no text in
   `app-next/src` sets a size or a font of its own outside `look.rs`.
+- Icons (steps 23 to 28): in `build.py`, the check that every stroked
+  icon has one line width on its group and that `registry.json` says
+  how each is painted. In `app-next`, tests that the line written into
+  an icon is 1 point at Interface sizes 12 to 14 and 1.5 at 15 to 18
+  for every icon size from 10 to 36, that filled icons are left alone,
+  that every icon role is a whole point and at least 10, and every
+  button at least 20; a check that no code outside `look.rs` gives an
+  icon a number for its size; and headless screen tests that the title
+  bar's buttons come in their three groups and each pane's buttons show
+  the right icons when it is split, collapsed, filled and maximized.
 - Then on Juanjose's screen, the checks listed under each step above.
 
 ## Things noticed along the way (not changed by this plan)
@@ -1061,6 +1477,8 @@ Q-H), each under the drawing it is about. Questions 9 to 12 were superseded
 by Juanjose's instruction of 2026-11-26 ("forget about the previous font
 setting … Optimize all the fonts"). Questions 13 and 14 (Text) are on
 `docs/design/ui/look-refresh/text-page.html`, tagged Q-A and Q-B there.
+Questions 15 to 17 (Icons) are on
+`docs/design/ui/look-refresh/icons-page.html`, tagged Q-A to Q-C there.
 
 1. **Floating panes or one sheet (F)?**
    1. **Recommended:** keep the floating glass panes, and get the calm
@@ -1109,6 +1527,20 @@ setting … Optimize all the fonts"). Questions 13 and 14 (Text) are on
        denser panes, reading text 14 in side panes and 15 in the editor.
     2. 15, as today: the same design one point larger everywhere.
 14. **The text design**:
+    1. **Recommended:** build it as drawn.
+    2. Change something (say what in a note).
+15. **How loud file and folder icons are**:
+    1. **Recommended:** quieter, same art: every shape and colour family
+       kept, the colours softened to about 60%.
+    2. As today.
+    3. One colour: grey like the controls, colour only on the folders'
+       emblems.
+16. **The title bar's right end**:
+    1. **Recommended:** six buttons in three groups (Home · the three
+       layout toggles · search and menu); the theme moves into the ☰
+       menu and stays on General.
+    2. Seven, in three groups: the theme stays, beside Home.
+17. **The icon design**:
     1. **Recommended:** build it as drawn.
     2. Change something (say what in a note).
 
