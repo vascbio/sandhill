@@ -13,6 +13,7 @@
   .changes b { color: var(--gx-fg); font-weight: 600; }
   .demo-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; font-size: 13px; color: var(--gx-muted); }
   .center { display: flex; justify-content: center; }
+  .gx-card td, .gx-card th { overflow-wrap: anywhere; }
   [data-draw] { width: max-content; margin: 0 auto; }
   .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px 22px; align-items: start; }
   .pairs > * { min-width: 0; margin: 0; }
@@ -285,6 +286,146 @@
   .moving .foldbox { transition: height .2s cubic-bezier(.3,1.1,.5,1); }
   .moving .wk .chev { transition: transform .2s ease-out; }
   .wk .chev.open { transform: rotate(90deg); }
+  /* ---- Every other surface: windows, menus, popups, cards ---- */
+  .i-folder { -webkit-mask-image: url(../icons/system/folder.svg); mask-image: url(../icons/system/folder.svg); }
+  .i-warning { -webkit-mask-image: url(../icons/system/warning.svg); mask-image: url(../icons/system/warning.svg); }
+  .i-filter { -webkit-mask-image: url(../icons/system/filter.svg); mask-image: url(../icons/system/filter.svg); }
+  .i-doc-download { -webkit-mask-image: url(../icons/system/doc.download.svg); mask-image: url(../icons/system/doc.download.svg); }
+  .i-more-vertical { -webkit-mask-image: url(../icons/system/more.vertical.svg); mask-image: url(../icons/system/more.vertical.svg); }
+  .i-star { -webkit-mask-image: url(../icons/system/star.svg); mask-image: url(../icons/system/star.svg); }
+  .i-step-failed { -webkit-mask-image: url(../icons/system/step.failed.svg); mask-image: url(../icons/system/step.failed.svg); }
+  .i-start { -webkit-mask-image: url(../icons/system/run.svg); mask-image: url(../icons/system/run.svg); }
+  .mk { --wside: #2a2a2a; --wpage: #0b0b0b; --old: #0a0a0a; --oldedge: rgba(38,38,38,.75); --oldsh: 0 8px 24px rgba(10,10,10,.25);
+    --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5);
+    --scrim: rgba(10,10,10,.45); --selr: rgba(250,250,250,.12); --colp: #141414; --spark: #5b6573; }
+  [data-gx-theme=light] .mk { --wside: #ececec; --wpage: #ffffff; --old: #ffffff; --oldedge: rgba(229,229,229,.7); --oldsh: 0 8px 24px rgba(10,10,10,.08);
+    --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14);
+    --scrim: rgba(10,10,10,.16); --selr: #ffffff; --colp: #f9f9f9; --spark: #8a93a0; }
+  .surf-old { background: var(--old); border: 1px solid var(--oldedge); border-radius: 12px; box-shadow: var(--oldsh); }
+  .surf-flat { background: var(--old); border: 1px solid var(--oldedge); border-radius: 12px; }
+  .surf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); }
+  .stage { position: relative; background: var(--side); border-radius: 12px; padding: 12px; }
+  .stage.ed { background: var(--ed); }
+  .menu { padding: 6px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .mi { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .mi > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mi > .i { color: var(--mu); } .mi .ky { margin-left: auto; padding-left: 16px; color: var(--fa); flex: none; }
+  .mi.hl { background: var(--hov); } .mi .sp14 { width: 14px; flex: none; }
+  .msep { height: 1px; background: var(--cline); margin: 3px 6px; }
+  .mh { display: flex; align-items: center; gap: 6px; padding: 5px 6px 1px; font-size: 13px; font-weight: 600; color: var(--mu); }
+  /* Welcome */
+  .wel { width: 1036px; height: 668px; border-radius: 12px; overflow: hidden; display: flex; background: var(--wpage); box-shadow: var(--winsh); position: relative; }
+  .wsb { width: 260px; flex: none; background: var(--wside); border-right: 1px solid var(--pedge); padding: 43px 12px 14px; display: flex; flex-direction: column; gap: 2px; position: relative; }
+  .wsh { padding: 8px 8px 4px; font-size: 13px; font-weight: 600; }
+  .wsr { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; border-radius: 6px; font-size: 15px; white-space: nowrap; }
+  .wsr > .i { color: var(--mu); }
+  .wsr > .flex { overflow: hidden; text-overflow: ellipsis; }
+  .wsr.old-on { background: var(--ac); color: var(--acfg); } .wsr.old-on > .i { color: var(--acfg); }
+  .wsr.new-on { background: var(--selr); box-shadow: var(--tabsh); } .wsr.new-on > .i { color: var(--fg); }
+  .wfoot { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; color: var(--mu); }
+  .wfoot b { color: var(--fg); font-size: 15px; font-weight: 600; }
+  .wfoot img { width: 40px; height: 40px; margin-bottom: 6px; }
+  .wpage { flex: 1; min-width: 0; padding: 48px 28px 20px; overflow: hidden; position: relative; }
+  .wt { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .wsub { color: var(--mu); margin: 4px 0 6px; }
+  .wgl { font-size: 13px; font-weight: 600; margin: 14px 0 6px 2px; color: var(--mu); }
+  .wgl.fg { color: var(--fg); }
+  .wgrp { border: 1px solid var(--cline); border-radius: 12px; }
+  .wrow { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 14px; border-top: 1px solid var(--cline); position: relative; }
+  .wrow:first-child { border-top: 0; }
+  .wrow .t { flex: 1; min-width: 0; }
+  .wrow .t > span { display: block; }
+  .wrow .t small { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wrow .path { font: 13px/18px "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .wrow .st { font-size: 13px; color: var(--mu); white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+  .wrow .reach { display: inline-flex; gap: 2px; opacity: 0; }
+  .wrow:hover .reach, .wrow.pt .reach { opacity: 1; }
+  .wrow.q { background: var(--hov); }
+  .wnote { margin-top: 22px; font-size: 13px; color: var(--mu); }
+  .wtheme { position: absolute; top: 10px; right: 12px; color: var(--mu); }
+  .seg { display: inline-flex; align-items: center; gap: 1px; padding: 0 2px; height: 24px; border-radius: 99px; background: var(--cap); font-size: 14px; flex: none; }
+  .seg span { padding: 0 9px; line-height: 20px; border-radius: 99px; color: var(--mu); }
+  .seg .on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
+  .tog { width: 32px; height: 18px; border-radius: 99px; background: var(--ac); position: relative; flex: none; }
+  .tog::after { content: ""; position: absolute; top: 2px; right: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--acfg); }
+  .tog.off { background: var(--hov); } .tog.off::after { right: auto; left: 2px; background: var(--fa); }
+  .stp { display: inline-flex; align-items: center; gap: 10px; font-size: 14px; flex: none; }
+  .stp i.b { width: 22px; height: 18px; border-radius: 5px; background: var(--cap); display: inline-flex; align-items: center; justify-content: center; font-style: normal; }
+  .ddn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px 0 10px; border-radius: 99px; background: var(--cap); font-size: 14px; flex: none; white-space: nowrap; }
+  .btn.red { background: var(--err); color: #fff; }
+  .btn.pri { background: var(--ac); color: var(--acfg); }
+  /* The quit card */
+  .qstage { position: relative; width: 460px; padding: 40px; border-radius: 12px; background: var(--wpage); overflow: hidden; }
+  .qstage .scrim { position: absolute; inset: 0; background: var(--scrim); }
+  .qcard { position: relative; padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .qcard.today { background: var(--old); border: 1px solid var(--oldedge); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.3); }
+  .qh { display: flex; align-items: center; gap: 10px; font-size: 17px; line-height: 22px; font-weight: 600; }
+  .qh img { width: 32px; height: 32px; }
+  .qcard p { margin: 0 0 6px; }
+  .qlist { margin: -4px 0 6px; font-size: 13px; color: var(--mu); display: flex; flex-direction: column; gap: 2px; }
+  .qlist span { display: flex; align-items: center; gap: 6px; }
+  .qb { height: 30px; border-radius: 6px; background: var(--cap); display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .qb.pri { background: var(--ac); color: var(--acfg); }
+  /* The completion list */
+  .cstage { position: relative; width: 820px; min-height: 290px; padding-bottom: 14px !important; padding: 10px 0 0; border-radius: 12px; background: var(--ed); font: 15px/22px "SF Mono", ui-monospace, Menlo, monospace; overflow: hidden; }
+  .cline { display: flex; white-space: pre; }
+  .cline > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cline .ln { width: 44px; padding-right: 14px; text-align: right; color: var(--fa); flex: none; }
+  .cline.on { background: rgba(127,127,127,.07); }
+  .squig { text-decoration: underline wavy var(--err); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+  .cpop { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0 104px; font: 15px/22px "SF Mono", ui-monospace, Menlo, monospace; }
+  .clist { width: 330px; flex: none; padding: 4px; }
+  .ci { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ci .dim { color: var(--mu); overflow: hidden; text-overflow: ellipsis; }
+  .ci.sel-old { background: rgba(141,172,213,.22); } [data-gx-theme=light] .ci.sel-old { background: rgba(20,40,68,.12); }
+  .ci.sel { background: var(--hov); }
+  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font: 600 9px/14px -apple-system, system-ui, sans-serif; text-align: center; color: var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); }
+  .cdoc { width: 240px; flex: none; min-height: 160px; padding: 10px 12px; font: 13px/18px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+  .cdoc pre { margin: 8px 0 0; padding: 8px; border-radius: 6px; background: var(--code); font: 13px/18px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .cjoin { width: 576px; display: flex; }
+  .cjoin .clist, .cjoin .cdoc { box-shadow: none; border: 0; border-radius: 0; background: none; }
+  .cjoin .clist { width: 330px; flex: none; border-right: 1px solid var(--cline); }
+  .cjoin .cdoc { flex: 1; width: auto; min-width: 0; }
+  /* Notices */
+  .nstage { position: relative; width: 420px; height: 250px; border-radius: 12px; background: var(--side); overflow: hidden; }
+  .nstack { position: absolute; right: 12px; bottom: 12px; width: 340px; display: flex; flex-direction: column; gap: 6px; }
+  .nc { padding: 8px; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mu); }
+  .nc .tx2 { flex: 1; min-width: 0; }
+  .nc.prob { color: var(--err); }
+  .nc .ic { color: var(--fa); } .nc.prob .ic { color: var(--err); }
+  .prog { height: 4px; margin-top: 5px; border-radius: 99px; background: var(--hov); overflow: hidden; }
+  .prog i { display: block; height: 100%; width: 64%; border-radius: 99px; background: var(--mu); }
+  /* The Data Explorer window */
+  .dex { width: 960px; height: 560px; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--ed); box-shadow: var(--winsh); position: relative; }
+  .dtb { height: 31px; flex: none; display: flex; align-items: center; padding-left: 78px; font-size: 13px; font-weight: 600; color: var(--mu); background: var(--wall); }
+  .dtools { height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-bottom: 1px solid var(--cline); font-size: 14px; white-space: nowrap; }
+  .dtools.n { height: 29px; gap: 4px; border-bottom: .5px solid var(--sline); }
+  .dfield { width: 150px; height: 22px; border: 1px solid var(--cline); border-radius: 6px; padding: 0 7px; font-size: 13px; color: var(--mu); display: flex; align-items: center; }
+  .dfield.n { border: 0; border-radius: 99px; background: var(--cap); gap: 5px; height: 22px; }
+  .dbody { flex: 1; min-height: 0; display: flex; }
+  .dcol { width: 250px; flex: none; background: var(--colp); border-right: 1px solid var(--cline); padding: 8px; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+  .dcol .hd { display: flex; align-items: center; gap: 6px; padding: 0 4px 4px; }
+  .dcol .hd b { font-weight: 500; letter-spacing: .02em; }
+  .dcol .fld { flex: none; height: 24px; font-size: 13px; margin-bottom: 4px; }
+  .dcr { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 4px; white-space: nowrap; }
+  .dcr .tb2 { font: 11px/16px -apple-system, system-ui, sans-serif; padding: 0 4px; border-radius: 4px; background: var(--cap); color: var(--mu); flex: none; }
+  .dcr .nm2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .dcr svg { width: 44px; height: 14px; flex: none; }
+  .dtab { flex: 1; min-width: 0; overflow: auto; scrollbar-width: none; font: 14px/26px "SF Mono", ui-monospace, Menlo, monospace; }
+  .dtab table { border-collapse: collapse; width: max-content; margin: 0; background: none; border: 0; }
+  .dtab th, .dtab td { padding: 0 12px; white-space: nowrap; text-align: right; border: 0; background: none; color: var(--fg); font: inherit; }
+  .dtab th { text-transform: none; letter-spacing: 0; font-weight: 500; text-align: left; height: 30px; border-bottom: 1px solid var(--cline); }
+  .dtab th .i { color: var(--fa); vertical-align: -2px; margin-left: 4px; }
+  .dtab td.l, .dtab th.l { text-align: left; }
+  .dtab td.ix { color: var(--fa); }
+  .dex.quiet .dtab th .i { opacity: 0; } .dex.quiet .dtab th:hover .i { opacity: 1; }
+  .dfoot { height: 26px; flex: none; display: flex; align-items: center; padding: 0 12px; font-size: 13px; color: var(--mu); border-top: 1px solid var(--cline); }
+  .i-device-laptop { -webkit-mask-image: url(../icons/system/device.laptop.svg); mask-image: url(../icons/system/device.laptop.svg); }
+  .i-cpu { -webkit-mask-image: url(../icons/system/cpu.svg); mask-image: url(../icons/system/cpu.svg); }
+  .i-lock { -webkit-mask-image: url(../icons/system/lock.svg); mask-image: url(../icons/system/lock.svg); }
+  .i-agent { -webkit-mask-image: url(../icons/system/agent.svg); mask-image: url(../icons/system/agent.svg); }
+  .i-skill { -webkit-mask-image: url(../icons/system/skill.svg); mask-image: url(../icons/system/skill.svg); }
+  .i-link { -webkit-mask-image: url(../icons/system/link.svg); mask-image: url(../icons/system/link.svg); }
   @media (prefers-reduced-motion: reduce) {
     .quiet .pb, .moving .slide .pillbg, .moving .popm, .moving .foldbox, .moving .wk .chev { transition: none !important; }
     .spin { animation: none; }
@@ -297,12 +438,12 @@
   <header>
     <span class="gx-eyebrow">Sandhill Next · look and feel</span>
     <h1>Look refresh: the plan in pictures</h1>
-    <p class="gx-lede">The six ideas you picked, drawn on the whole window and up close, each beside today. Nothing is built: building starts after the switch. Six questions, each under its picture.</p>
+    <p class="gx-lede">The six ideas you picked, drawn on the whole window, up close, and on Welcome, menus, popups and cards, each beside today. Nothing is built: building starts after the switch. Eight questions, each under its picture.</p>
     <div class="gx-chips">
       <span class="gx-chip">Design only</span>
       <span class="gx-chip">Built after the switch</span>
       <span class="gx-chip">Switch Dark / Light at the top</span>
-      <span class="gx-chip"><b>6</b> questions</span>
+      <span class="gx-chip"><b>8</b> questions</span>
     </div>
   </header>
 
@@ -457,7 +598,7 @@
 
   <h2>E. Small, quick motion</h2>
   <p class="how">Things move a little instead of jumping: about a fifth of a second, never more than a quarter, and nothing with the Mac's Reduce Motion on (this page follows that setting too). <b>Try each one</b>, and flip the switch to compare with today.</p>
-  <div class="demo-switch"><span class="gx-seg" id="motion-seg"><button aria-pressed="true" data-motion="on">With motion</button><button data-motion="off">As today</button></span><span>Right-click menus are the Mac's own and stay as they are.</span></div>
+  <div class="demo-switch"><span class="gx-seg" id="motion-seg"><button aria-pressed="true" data-motion="on">With motion</button><button data-motion="off">As today</button></span><span>Menus the Mac draws itself (some right-click and ⋯ menus) stay as they are.</span></div>
   <gx-wide>
     <div class="gx-options moving" id="motion-row" style="--gx-option-min:430px">
       <section data-question="Q-E" data-choice="tab slide">
@@ -493,6 +634,157 @@
     <gx-choice value="count up">D. Numbers count up</gx-choice>
   </gx-question>
 
+  <h2>When to build</h2>
+  <p class="how">The rewrite plan keeps Sandhill Next looking exactly like today until the switch, so the look changes come after it, one small step at a time, each one you can open and check. Some groundwork nobody can see could go in now, inside <code>app-next/</code> only: keeping each step's start and end times, counting changed lines properly (today a one-line Claude Code edit shows about +40 −38), and linking a plot to the turn that made it.</p>
+  <gx-question tag="Q-F" title="When should the look refresh be built?">
+    <gx-choice value="after the switch" recommended>All of it after the switch<small>In the plan's order: the main window first (pane buttons, empty panes, the story, the message box, History, motion), then Welcome, menus, popups and cards.</small></gx-choice>
+    <gx-choice value="groundwork now">The invisible groundwork now<small>Step times, real line counts and the plot link in app-next now; everything you can see after the switch.</small></gx-choice>
+  </gx-question>
+
+  <h2>Every other window, menu, popup and card</h2>
+  <p class="how">You asked about the hidden parts too. The plan lists every surface outside the main window's panes, found in the code, and says which ideas reach each one. They all follow <b>one set of shared rules</b>, so a menu, a card and a popup look like parts of the same app. Drawn here are the ones that stand for the rest, each today and proposed.</p>
+  <div class="gx-card">
+    <h3>The shared rules</h3>
+    <ul>
+      <li><b>One floating surface</b> for everything that floats: menus, dropdowns, popups, cards, notices and tooltips. White in light; in dark <b>one step lighter than the panes</b> (today they are darker than what is under them, so they read as holes). A hairline edge, 12-point corners (6 for one-line tooltips), one soft shadow. Today there are sixteen different mixes of colour, edge, corner and shadow.</li>
+      <li><b>Selection is neutral</b>: the raised look of a picked tab, Welcome's sidebar included. The accent is kept for the one main button, focus and links.</li>
+      <li><b>Rows inside</b> are 24 points high and 6 from the edge, icons muted, shortcuts faint at the right; text stays 13 points (your rule of 2026-11-14).</li>
+      <li><b>Cards that stop the window</b> (quit, keep running, folder trust) dim what is behind a little; other cards don't.</li>
+      <li><b>Motion</b>: popups and menus fade in over 0.16 s and grow slightly from what opened them, then fade out over 0.12 s; cards fade and rise 4 points; notices slide up; hover reveals fade in over 0.12 s. None of it with Reduce Motion.</li>
+      <li><b>Menus the Mac draws itself</b> (the editor's and the AI's right-click menus, the Data Explorer's column and Export menus, a few ⋯ menus), alerts and file windows stay as macOS draws them; no app can restyle those.</li>
+      <li><b>A question in a row</b>: Cancel, then the verb in red; the row keeps its height; one line says what will happen; Escape is Cancel. Six places bend this today (Git, Jobs, Plots, Usage, a kernel that won't stop, a diff's Throw Away).</li>
+    </ul>
+  </div>
+
+  <h3>Welcome</h3>
+  <p class="how">Recent gets the History treatment (C): each project says in a few quiet words what is happening there, and its ⋯ and × show <b>on reach</b> (D), as × already does. The selected page is <b>raised, not filled</b>. General already reads calmly; only the sidebar's selection changes.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Recent, today">
+        <section data-question="Q-G" data-choice="filled accent">
+          <h3>Filled accent, as today</h3>
+          <figure class="gx-figure"><div class="gx-frame"><div data-draw="wel-recent-today"></div></div><figcaption>Welcome at its opening width, 1,036 points (welcome/mod.rs, projects.rs)</figcaption></figure>
+        </section>
+      </section>
+      <section data-tab="Recent, proposed">
+        <section data-question="Q-G" data-choice="raised neutral">
+          <span class="gx-ribbon">Recommended</span>
+          <h3>Raised neutral selection, quiet state words</h3>
+          <figure class="gx-figure"><div class="gx-frame"><div data-draw="wel-recent-new"></div></div><figcaption>The pointer is on ifn-response, so its ⋯ and × show</figcaption></figure>
+        </section>
+      </section>
+      <section data-tab="General, today">
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="wel-general-today"></div></div><figcaption>General today (welcome/general.rs)</figcaption></figure>
+      </section>
+      <section data-tab="General, proposed">
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="wel-general-new"></div></div><figcaption>The same page; the Theme control's picked part slides (E)</figcaption></figure>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+  <gx-question tag="Q-G" title="How should a selected row look, in Welcome's sidebar and in lists?">
+    <p>Today the selected Welcome page is filled with the accent (navy, light blue in dark). Raised neutral matches the picked tab and leaves the accent for the one main button, which is how both apps you liked do it.</p>
+    <gx-choice value="filled accent">Filled accent, as today</gx-choice>
+    <gx-choice value="raised neutral" recommended>Raised neutral</gx-choice>
+  </gx-question>
+
+  <h3>A menu and a dropdown</h3>
+  <p class="how">The main menu (☰) and a notebook's kernel picker, both drawn by Sandhill. Today the three kernel pickers (Console, notebook, project settings) look three different ways; proposed, one. The shared floating surface is lighter than the pane in dark, with a clearer shadow; the picker's languages carry their marks and the picked kernel is a neutral row with a check.</p>
+  <gx-wide>
+    <div class="pairs">
+      <section data-question="Q-H" data-choice="as today">
+        <h3>Today</h3>
+        <div class="pairs" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
+          <div class="gx-frame"><div data-draw="menu-today"></div></div>
+          <div class="gx-frame"><div data-draw="kern-today"></div></div>
+        </div>
+      </section>
+      <section data-question="Q-H" data-choice="lighter floating surface">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>Proposed</h3>
+        <div class="pairs" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
+          <div class="gx-frame"><div data-draw="menu-new"></div></div>
+          <div class="gx-frame"><div data-draw="kern-new"></div></div>
+        </div>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-H" title="Should everything that floats share one surface, lighter than the panes in dark?">
+    <p>Switch the page to dark to see the difference best. Light mode barely changes.</p>
+    <gx-choice value="as today">As today</gx-choice>
+    <gx-choice value="lighter floating surface" recommended>One lighter floating surface</gx-choice>
+  </gx-question>
+
+  <h3>The model popup</h3>
+  <p class="how">Same size (380 × 360) and layout as decided. The picked model's check and the favourite star turn neutral, so the accent is only the effort bar, which keeps its fill and spring. The pill under it now carries the effort (idea B).</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="model-today"></div></div><figcaption>Today</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="model-new"></div></div><figcaption>Proposed</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h3>A card and a question in a row</h3>
+  <p class="how">The quit card keeps its words and buttons; it takes the shared surface and a lighter dim behind it, and fades and rises in. A question in a row keeps the row's height, says plainly what will happen, and Escape answers Cancel.</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="quit-today"></div></div><figcaption>Quit, today (quit.rs)</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="quit-new"></div></div><figcaption>Quit, proposed</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="rowq-today"></div></div><figcaption>"Delete gbm-rnaseq?" in its row, today</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="rowq-new"></div></div><figcaption>Proposed</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h3>Completion with its documentation</h3>
+  <p class="how">The list and its documentation keep their fixed places and sizes, so browsing never moves them (2026-11-14). Proposed: one shared surface with a hairline between them instead of two boxes, and the picked item in the neutral tint. They open with motion only the first time, never while you type.</p>
+  <gx-wide>
+    <div class="pairs" style="grid-template-columns:1fr">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="comp-today"></div></div><figcaption>Today</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="comp-new"></div></div><figcaption>Proposed</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h3>The notice stack</h3>
+  <p class="how">Bottom right of the window, newest at the bottom, as decided on 2026-11-23. Proposed: each card has a small mark of its kind and the shared shadow, so it reads as floating over the pane; new ones slide up.</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="note-today"></div></div><figcaption>Today (notices.rs)</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="note-new"></div></div><figcaption>Proposed</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h3>The Data Explorer in its own window</h3>
+  <p class="how">Its bar follows the pane bars (29 points, the same buttons and search capsule); the columns panel sits on the side surface; each column's ⋮ shows on reach. An empty result says so and offers Clear all (D).</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Today"><figure class="gx-figure"><div class="gx-frame"><div data-draw="dex-today"></div></div><figcaption>The DESeq2 results open in their own window (panes/side/data)</figcaption></figure></section>
+      <section data-tab="Proposed"><figure class="gx-figure"><div class="gx-frame"><div data-draw="dex-new"></div></div><figcaption>Proposed</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h3>Every surface, and what changes</h3>
+  <p class="how">The plan's full table names each surface's code and today's look. In short:</p>
+  <div class="gx-card">
+    <table>
+      <thead><tr><th>Surfaces</th><th>What changes</th></tr></thead>
+      <tbody>
+        <tr><td>Welcome: Recent and a device's page</td><td>State in quiet words (C); ⋯ and × on reach (D); empty pages offer Start an Analysis and Open Folder… (D)</td></tr>
+        <tr><td>Welcome: Start an Analysis, GEO, Explore a Table, R and Python, General, Resources, On This Computer, Trusted Folders, Agents, Skills, Connectors, Usage</td><td>The shared rules; each "nothing yet" gives its next step (D); General's Theme pick slides (E); Usage uses the allowance line's words (B)</td></tr>
+        <tr><td>Menus drawn by Sandhill: device, main, Welcome's project and device menus, Files, kernel pickers, Console history, Git, font list, GEO</td><td>One floating surface and menu rows; one kernel picker; open and close with motion (E)</td></tr>
+        <tr><td>The message box's popups: model and effort, mode, @ and #, context, account; the conversation's ⚙</td><td>Floating surface; picked model neutral; the effort bar keeps its accent (B); context numbers count (E)</td></tr>
+        <tr><td>Menus the Mac draws: the editor's and the AI's right-click menus, the Data Explorer's menus, some ⋯ menus; alerts; file windows</td><td>No change</td></tr>
+        <tr><td>Cards: quit, save, folder trust, keep, archive, project settings, import, IRkernel, Git rewrite, the daemon log, Welcome's dialogs, the folder chooser</td><td>One floating card; a faint dim behind those that stop the window; fade and rise (E)</td></tr>
+        <tr><td>The other-app warning</td><td>Floating, with a warning mark instead of a yellow edge</td></tr>
+        <tr><td>Approval cards and the AI's folder trust</td><td>Approvals as a sentence (A)</td></tr>
+        <tr><td>Questions in rows (twelve places)</td><td>One rule; the six that bend it are fixed</td></tr>
+        <tr><td>Completion and documentation, hover box, signature hint, tooltips</td><td>Floating; completion joined with its documentation; one tooltip; nothing moves while typing</td></tr>
+        <tr><td>Notices, plot zoom</td><td>Floating with a kind mark; slide up, open with motion (E)</td></tr>
+        <tr><td>Data Explorer window</td><td>Pane-strip bar; ⋮ on reach (D); "No rows match these filters" with Clear All (D)</td></tr>
+        <tr><td>Editor tools: find bar, outline, "edited since run", file history, cell toolbar, cell AI</td><td>Floating where they float; plain empty words (D); the cell AI's steps read as A's story</td></tr>
+        <tr><td>Guided work: the Guide tab, guided steps, explored tables</td><td>The Guide tab slides (E); neutral selection; groups unified</td></tr>
+      </tbody>
+    </table>
+  </div>
+
   <h2>Settled decisions these change</h2>
   <p class="how">They change only once you approve the plan; the exact new wording is in the plan.</p>
   <div class="gx-card">
@@ -508,17 +800,17 @@
         <tr><td>D</td><td>editor-and-kernels.md, Console (no Start button)</td><td>Empty panes offer the named kernel (question 4); the picker unchanged.</td></tr>
         <tr><td>E</td><td>None</td><td>A new Motion bullet in look.md.</td></tr>
         <tr><td>F</td><td>look.md, Glass (2026-11-05, 2026-11-16, 2026-11-24)</td><td>Only if you pick one sheet: floating panes become one sheet with hairlines.</td></tr>
+        <tr><td>Others</td><td>look.md, Popups and dropdowns</td><td>Gains the one floating surface and its motion (question 8).</td></tr>
+        <tr><td>Others</td><td>look.md, Tabs and capsules (2026-11-14)</td><td>"Only the picked tab is raised" extends to selected rows (question 7).</td></tr>
+        <tr><td>Others</td><td>window.md, Welcome (2026-11-13 to 11-25)</td><td>Recent's rows say their state in quiet words; ⋯ shows on reach, like ×.</td></tr>
+        <tr><td>Others</td><td>window.md, notices (2026-11-23)</td><td>Each notice gains a small mark of its kind.</td></tr>
+        <tr><td>Others</td><td>editor-and-kernels.md, Completion (2026-11-14)</td><td>The documentation sits in the same floating surface as the list; sizes unchanged.</td></tr>
+        <tr><td>Others</td><td>CLAUDE.md, UI rules</td><td>Cards use the floating surface and dim what they stop; a row question keeps its height, says what will happen, and Escape is Cancel.</td></tr>
         <tr><td>All</td><td>window.md, no status bar (2026-11-23)</td><td>Unchanged.</td></tr>
       </tbody>
     </table>
   </div>
 
-  <h2>When to build</h2>
-  <p class="how">The rewrite plan keeps Sandhill Next looking exactly like today until the switch, so the look changes come after it, one small step at a time, each one you can open and check. Some groundwork nobody can see could go in now, inside <code>app-next/</code> only: keeping each step's start and end times, counting changed lines properly (today a one-line Claude Code edit shows about +40 −38), and linking a plot to the turn that made it.</p>
-  <gx-question tag="Q-F" title="When should the look refresh be built?">
-    <gx-choice value="after the switch" recommended>All of it after the switch<small>In the plan's order: pane buttons, empty panes, the story, the card, the message box, the line, History, motion.</small></gx-choice>
-    <gx-choice value="groundwork now">The invisible groundwork now<small>Step times, real line counts and the plot link in app-next now; everything you can see after the switch.</small></gx-choice>
-  </gx-question>
 </gx-questions>
 <script>
 (function () {
@@ -788,6 +1080,147 @@
     document.getElementById('vol').innerHTML = s;
   }
 
+  /* ---------- Every other surface ---------- */
+  var APPICON = '<img alt="" src="../brand/app-icon/app-icon-dark-small.svg">';
+  function welSidebar(page, isNew) {
+    var r = function (icon, label, p, extra) {
+      return '<div class="wsr' + (p === page ? (isNew ? ' new-on' : ' old-on') : '') + '">' + ic(icon) + '<span class="flex">' + label + '</span>' + (extra || '') + '</div>';
+    };
+    return '<div class="wsb"><span class="lights"><i></i><i></i><i></i></span>' +
+      '<div class="wsh">Start</div>' + r('history', 'Recent', 'recent') + r('outline', 'Start an Analysis', 'start') + r('step.done', 'R and Python', 'rp') +
+      '<div class="wsh" style="margin-top:8px">Devices</div>' + r('device.laptop', 'This Mac', 'mac', '<span class="dot" style="--c:var(--ok)"></span>') + r('add', 'Connect to Server…', 'srv') +
+      '<div class="wsh" style="margin-top:8px">Manage</div>' + r('settings', 'General', 'general') + r('cpu', 'Resources and Storage', 'res') + r('folder', 'On This Computer', 'otc') +
+      r('lock', 'Trusted Folders', 'tf') + r('agent', 'Agents', 'ag') + r('skill', 'Skills', 'sk') + r('link', 'Connectors', 'co') + r('history', 'Usage', 'us') +
+      '<div class="wfoot">' + APPICON + '<span><b>Sandhill</b> 0.1.0</span><span>Elegance in discovery.</span></div></div>';
+  }
+  function welRow(o, isNew) {
+    var right = isNew
+      ? '<span class="st">' + (o.st || '') + '</span><span class="reach">' + ib('more') + ib('close') + '</span>'
+      : '<span class="btn" style="background:none">Open</span>';
+    return '<div class="wrow' + (o.pt && isNew ? ' pt' : '') + '">' + fi('project') + '<div class="t"><span>' + o.name + '</span><small>' + ic('device.laptop', 's12') + 'This Mac <span class="path">' + o.path + '</span></small></div>' +
+      right + (o.pt && isNew ? cursor(o.pt, 30) : '') + '</div>';
+  }
+  function recentPage(isNew) {
+    var g = function (label, rows) { return '<div class="wgl fg">' + label + '</div><div class="wgrp">' + rows + '</div>'; };
+    return '<div class="wt">Recent</div><div class="wsub">1 open · 1 running</div>' +
+      g('Open', welRow({ name: 'ifn-response', path: '~/Documents/ifn-response', st: '<span class="dot" style="--c:var(--warn)"></span>Codex waiting for you', pt: 668 }, isNew)) +
+      g('Running', welRow({ name: 'pbmc3k', path: '~/Documents/pbmc3k', st: 'R running' }, isNew)) +
+      g('Opened before', welRow({ name: 'gbm-rnaseq', path: '~/Projects/gbm-rnaseq', st: '3 days ago' }, isNew) + welRow({ name: 'scrna-atlas', path: '~/Projects/scrna-atlas', st: 'last week' }, isNew)) +
+      '<div class="wnote">Kernels keep running after you close a project. Reopening it reattaches to them and restores your tabs.</div>';
+  }
+  function generalPage() {
+    var row = function (title, sub, ctl) { return '<div class="wrow"><div class="t"><span>' + title + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>' + ctl + '</div>'; };
+    var stp = function (n) { return '<span class="stp"><i class="b">−</i>' + n + '<i class="b">+</i></span>'; };
+    return '<div class="wt">General</div><div class="wsub">Choices for every project on this Mac. The buttons beside the editor, notebooks and panes change the same choices.</div>' +
+      '<div class="wgl">Appearance</div><div class="wgrp">' +
+        row('Theme', 'System follows the Mac’s light or dark appearance.', '<span class="seg"><span class="on">System</span><span>Light</span><span>Dark</span></span>') +
+        row('Glass', 'The window shows a blur of what is behind it. Off, it is solid.', '<span class="tog"></span>') + '</div>' +
+      '<div class="wgl">Fonts</div><div class="wgrp">' +
+        row('Code font', 'Any monospaced font on this Mac. The interface always uses the system font.', '<span class="ddn">System (SF Mono)' + ic('chevron.down', 's12 mu') + '</span>') +
+        row('Code size', 'Scripts, notebook code cells, the Console and the terminal.', stp(15)) +
+        row('Interface size', 'Text in menus, panes, tabs, buttons and rendered documents.', stp(15)) +
+        row('Defaults', 'SF Mono for code, and 15 for both sizes.', '<span class="btn">Restore</span>') + '</div>';
+  }
+  function welcome(page, isNew) {
+    return '<div class="mk wel">' + welSidebar(page, isNew) + '<div class="wpage"><span class="wtheme">' + ic('theme.light', 'dk-only') + ic('theme.dark', 'lt-only') + '</span>' +
+      (page === 'recent' ? recentPage(isNew) : generalPage()) + '</div></div>';
+  }
+  function mainMenu(isNew) {
+    var mi = function (lead, label, keys, hl) { return '<div class="mi' + (hl ? ' hl' : '') + '">' + (lead ? ic(lead) : '<span class="sp14"></span>') + '<span>' + label + '</span>' + (keys ? '<span class="ky">' + keys + '</span>' : '') + '</div>'; };
+    var menu = '<div class="' + (isNew ? 'surf' : 'surf-old') + ' menu" style="position:absolute;right:12px;top:40px;width:max-content;min-width:230px;max-width:274px">' +
+      mi('folder', 'Open project…', '⌘O') + '<div class="msep"></div>' + mi('check', 'Show editor', '', true) + mi('check', 'Show console') + '<div class="msep"></div>' +
+      mi('settings', 'Project settings…') + mi('close', 'Close project') + '</div>';
+    return '<div class="mk solo" style="width:300px"><div class="stage" style="height:250px;background:var(--wall)">' +
+      '<div style="display:flex;justify-content:flex-end;gap:0">' + '<span class="rb">' + ic('search', 's16') + '</span><span class="rb on" style="background:var(--hov);border-radius:99px">' + ic('menu', 's16') + '</span></div>' + menu + '</div></div>';
+  }
+  function kernelMenu(isNew) {
+    var row = function (icon, label, picked) { return '<div class="mi' + (picked && isNew ? ' hl' : '') + '">' + fi(icon, 's14') + '<span class="flex">' + label + '</span>' + (picked ? ic('check') : '') + '</div>'; };
+    var head = function (icon, t) { return '<div class="mh">' + (isNew ? fi(icon, 's12') : '') + t + '</div>'; };
+    var list = '<div class="' + (isNew ? 'surf' : 'surf-old') + ' menu" style="position:absolute;left:12px;top:44px;width:max-content;min-width:250px;max-width:274px">' +
+      head('r', 'R') + row('r', 'R 4.6.2 · Ark', true) + row('r', 'R 4.6.2 · IRkernel') + row('r', 'R 4.5.1 · Ark') +
+      head('python', 'Python') + row('python', 'Python 3.12 (omicverse)') + row('python', 'Python 3.13') +
+      '<div class="msep"></div><div class="mi">' + ic('add') + '<span>Install IRkernel for R 4.5.1…</span></div></div>';
+    return '<div class="mk solo" style="width:300px"><div class="stage" style="height:290px">' + kernel + list + '</div></div>';
+  }
+  function modelPopup(isNew) {
+    var rail = '<div style="width:32px;flex:none;display:flex;flex-direction:column;gap:4px">' + ib('star') +
+      '<span class="ib">' + fi('claude', 's14') + '</span><span class="ib on">' + ic('codex') + '</span></div>';
+    var row = function (name, o) {
+      o = o || {};
+      return '<div style="display:flex;align-items:center;gap:4px"><div class="mi flex' + (o.on && isNew ? ' hl' : '') + '" style="font-size:13px">' + name + '</div>' +
+        (o.on ? ic('check', '" style="color:' + (isNew ? 'var(--fg)' : 'var(--ac)')) : '') +
+        '<span class="ib' + (o.fav ? ' on' : '') + '"' + (o.fav && !isNew ? ' style="background:rgba(141,172,213,.15)"' : '') + '>' + ic('star') + '</span></div>';
+    };
+    var bar = '<div style="position:relative;height:26px;border-radius:99px;background:var(--cap);overflow:hidden">' +
+      '<div style="position:absolute;left:0;top:0;bottom:0;width:75%;border-radius:99px;background:var(--ac);display:flex;align-items:center;justify-content:flex-end;padding-right:10px;font-size:13px;color:var(--acfg)">High</div>' +
+      '<div style="position:absolute;left:87.5%;top:7px;width:1px;height:12px;background:var(--div)"></div></div>';
+    return '<div class="mk solo" style="width:420px"><div class="stage" style="height:420px">' +
+      '<div class="' + (isNew ? 'surf' : 'surf-old') + '" style="position:absolute;left:12px;top:12px;width:380px;height:360px;padding:6px;display:flex;gap:6px">' + rail +
+      '<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><div style="flex:1;display:flex;flex-direction:column;gap:4px">' +
+      row('GPT-6.2-Sol', { on: 1, fav: 1 }) + row('GPT-6.2') + row('GPT-6.2-Mini') + row('GPT-6.1-Codex') + '</div>' + bar +
+      '<span class="pl" style="align-self:flex-start">Accounts…</span></div></div>' +
+      '<div style="position:absolute;left:186px;bottom:12px"><span class="pl fg">' + ic('codex', 's12') + 'GPT-6.2-Sol' + (isNew ? TICKS : ic('chevron.down', 's12 mu')) + '</span></div></div></div>';
+  }
+  function quitCard(isNew) {
+    return '<div class="mk solo" style="width:466px"><div class="qstage"><div class="scrim"' + (isNew ? '' : ' style="background:rgba(10,10,10,.6)"') + '></div>' +
+      '<div class="qcard ' + (isNew ? 'surf' : 'today') + '"><div class="qh">' + APPICON + 'Quit Sandhill?</div>' +
+      '<p>Kernels, agents and jobs on This Mac can keep running after Sandhill quits.</p>' +
+      '<div class="qb pri">Keep Running and Quit</div><div class="qb">Stop All and Quit</div><div class="qb">Cancel</div></div></div></div>';
+  }
+  function rowQuestion(isNew) {
+    var plain = function (name, path, st) { return '<div class="wrow">' + fi('project') + '<div class="t"><span>' + name + '</span><small>' + ic('device.laptop', 's12') + 'This Mac <span class="path">' + path + '</span></small></div>' + (isNew ? '<span class="st">' + st + '</span>' : '<span class="btn" style="background:none">Open</span>') + '</div>'; };
+    var ask = isNew
+      ? '<div class="wrow q">' + fi('project') + '<div class="t"><span>Delete gbm-rnaseq?</span><small>The folder goes to This Mac’s Trash, with everything in it.</small></div><span class="btn">Cancel</span><span class="btn red">Delete</span></div>'
+      : '<div class="wrow">' + fi('project') + '<div class="t"><span>Delete gbm-rnaseq?</span></div><span class="btn">Cancel</span><span class="btn red">Delete</span></div>';
+    return '<div class="mk solo" style="width:520px"><div class="stage" style="background:var(--wpage)"><div class="wgl fg" style="margin-top:0">Opened before</div><div class="wgrp">' +
+      plain('scrna-atlas', '~/Projects/scrna-atlas', 'last week') + ask + plain('pbmc-pilot', '~/Projects/pbmc-pilot', 'Oct 30') + '</div></div></div>';
+  }
+  function completion(isNew) {
+    var lines = ['<span class="fn">library</span>(DESeq2)', 'dds &lt;- <span class="fn">DESeqDataSetFromMatrix</span>(counts, samples, ~ condition)', 'dds &lt;- <span class="fn">DESeq</span>(dds)', 'res &lt;- resul'];
+    var code = lines.map(function (l, i) { return '<div class="cline' + (i === 3 ? ' on' : '') + '"><span class="ln">' + (i + 1) + '</span><span>' + l + '</span></div>'; }).join('');
+    var b = function (k, c) { return '<span class="bdg" style="--c:' + c + '">' + k + '</span>'; };
+    var item = function (k, c, name, rest, sel) { return '<div class="ci' + (sel ? (isNew ? ' sel' : ' sel-old') : '') + '">' + b(k, c) + '<span>' + name + '</span><span class="dim">' + rest + '</span></div>'; };
+    var F = '#a777e3', V = '#3fa37c';
+    var list = '<div class="clist ' + (isNew ? '' : 'surf-old') + '">' + item('v', V, 'res', 'DESeqResults 21437 × 6') + item('f', F, 'results', '(object, contrast, name, …)', 1) +
+      item('f', F, 'resultsNames', '(object)') + item('f', F, 'resid', '(object, …)') + item('f', F, 'residuals', '(object, …)') + item('f', F, 'rescale', '(x, to, from, …)') + '</div>';
+    var doc = '<div class="cdoc ' + (isNew ? '' : 'surf-old') + '"><b style="font-weight:600">results</b> <span class="mu">{DESeq2}</span><div style="margin-top:4px">Extract a results table from a DESeq analysis.</div><pre>results(dds, name = "…")</pre></div>';
+    return '<div class="mk solo" style="width:826px"><div class="cstage">' + code + '<div class="cpop">' + (isNew ? '<div class="cjoin surf">' + list + doc + '</div>' : list + doc) + '</div>' + '</div></div>';
+  }
+  function notices(isNew) {
+    var card = function (kind, text, extra) {
+      var lead = !isNew ? '' : kind === 'prob' ? '<span class="ic">' + ic('warning') + '</span>' : kind === 'done' ? '<span class="ic">' + ic('step.done') + '</span>' : '<span class="ic">' + ic('folder') + '</span>';
+      return '<div class="nc ' + (isNew ? 'surf' : 'surf-flat') + (kind === 'prob' ? ' prob' : '') + '">' + lead + '<div class="tx2">' + text + (extra || '') + '</div>' + (kind === 'prob' ? '<span class="xc">' + ic('close', 's12') + '</span>' : '') + '</div>';
+    };
+    return '<div class="mk solo" style="width:426px"><div class="nstage"><div class="nstack">' +
+      card('prob', 'R 4.6.2 · Ark stopped: it ran out of memory.') +
+      card('prog', 'Compressing figures to figures.zip', '<div class="prog"><i></i></div>') +
+      card('done', 'Find changed genes finished in 38 s') + '</div></div></div>';
+  }
+  function spark(kind) {
+    if (kind === 'bars') return '<svg viewBox="0 0 44 14" aria-hidden="true"><g fill="var(--spark)"><rect x="0" y="9" width="5" height="5"/><rect x="6" y="2" width="5" height="12"/><rect x="12" y="6" width="5" height="8"/><rect x="18" y="10" width="5" height="4"/><rect x="24" y="11" width="5" height="3"/><rect x="30" y="12" width="5" height="2"/><rect x="36" y="13" width="5" height="1"/></g></svg>';
+    if (kind === 'mid') return '<svg viewBox="0 0 44 14" aria-hidden="true"><g fill="var(--spark)"><rect x="0" y="12" width="5" height="2"/><rect x="6" y="11" width="5" height="3"/><rect x="12" y="7" width="5" height="7"/><rect x="18" y="1" width="5" height="13"/><rect x="24" y="6" width="5" height="8"/><rect x="30" y="11" width="5" height="3"/><rect x="36" y="12" width="5" height="2"/></g></svg>';
+    return '<svg viewBox="0 0 44 14" aria-hidden="true"><rect x="0" y="3" width="44" height="8" rx="1" fill="var(--spark)" opacity=".55"/></svg>';
+  }
+  function dataExplorer(isNew) {
+    var cols = [['str', 'gene', 'uniq', '0%'], ['num', 'baseMean', 'bars', '0%'], ['num', 'log2FoldChange', 'mid', '0%'], ['num', 'lfcSE', 'bars', '0%'], ['num', 'stat', 'mid', '0%'], ['num', 'pvalue', 'bars', '0%'], ['num', 'padj', 'bars', '19%']];
+    var panel = '<div class="dcol"><div class="hd"><b>COLUMNS</b><span class="flex"></span><span class="mu">7 of 7</span>' + ib('more') + '</div><div class="fld">Find column</div>' +
+      cols.map(function (c) { return '<div class="dcr">' + ic('chevron.right', 's12 fa') + '<span class="tb2">' + c[0] + '</span><span class="nm2">' + c[1] + '</span>' + spark(c[2]) + '<span class="mu" style="min-width:30px;text-align:right;flex:none">' + c[3] + '</span>' + ic('check', 's12') + '</div>'; }).join('') + '</div>';
+    var rows = [['ISG15', '1532.4', '2.61', '0.11', '23.7', '2.1e-124', '4.5e-120'], ['IFI6', '2210.9', '2.43', '0.12', '20.3', '1.2e-91', '1.3e-87'], ['MX1', '980.2', '2.95', '0.15', '19.6', '1.5e-85', '1.1e-81'],
+      ['OAS1', '640.7', '2.37', '0.13', '18.2', '5.2e-74', '2.8e-70'], ['IFIT1', '1201.3', '3.12', '0.18', '17.4', '8.9e-68', '3.8e-64'], ['IFIT3', '860.5', '2.88', '0.17', '16.9', '4.6e-64', '1.6e-60'],
+      ['RSAD2', '412.8', '3.40', '0.21', '16.2', '5.1e-59', '1.6e-55'], ['IFI44L', '377.0', '2.75', '0.18', '15.3', '7.7e-53', '2.1e-49'], ['OAS2', '520.1', '2.10', '0.14', '14.9', '3.3e-50', '7.9e-47'],
+      ['HERC5', '301.6', '2.33', '0.16', '14.2', '9.0e-46', '1.9e-42'], ['CCL2', '88.4', '-2.21', '0.17', '-13.0', '1.2e-38', '2.3e-35'], ['IFITM1', '1104.2', '1.84', '0.14', '12.9', '4.4e-38', '7.8e-35'],
+      ['STAT1', '2988.0', '1.52', '0.12', '12.6', '1.9e-36', '3.1e-33'], ['THBS1', '640.2', '-1.73', '0.14', '-12.1', '1.0e-33', '1.5e-30']];
+    var th = function (t, l) { return '<th class="' + (l ? 'l' : '') + '">' + t + ic('more.vertical', 's12') + '</th>'; };
+    var table = '<div class="dtab"><table><thead><tr><th class="l" style="color:var(--fa)">#</th>' + th('gene', 1) + th('baseMean') + th('log2FoldChange') + th('lfcSE') + th('stat') + th('pvalue') + th('padj') + '</tr></thead><tbody>' +
+      rows.map(function (r, i) { return '<tr><td class="ix l">' + (i + 1) + '</td><td class="l">' + r[0] + '</td><td>' + r.slice(1).join('</td><td>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    var tools = isNew
+      ? '<div class="dtools n">' + ib('sidebar.left') + '<span style="padding:0 4px">res</span><span class="dot" style="--c:var(--ok)"></span><span class="flex"></span>' +
+        '<span class="dfield n">' + ic('search', 's12') + 'Search</span><span class="tl">' + ic('filter') + 'Filter</span><span class="tl">' + ic('doc.download') + 'Export</span>' + ib('refresh') + ib('settings') + '</div>'
+      : '<div class="dtools">' + ib('sidebar.left') + '<span>res</span><span class="dot" style="--c:var(--ok)"></span><span class="flex"></span><span class="dfield">Search</span><span style="padding:0 6px">Filter</span><span style="padding:0 6px">Export</span>' + ib('refresh') + ib('settings') + '</div>';
+    return '<div class="mk dex' + (isNew ? ' quiet' : '') + '"><div class="dtb"><span class="lights"><i></i><i></i><i></i></span>res · Data Explorer</div>' + tools +
+      '<div class="dbody">' + panel + table + '</div><div class="dfoot">21437 of 21437 rows · 7 columns</div></div>';
+  }
+
   /* ---------- Draw ---------- */
   volcano();
   var draw = {
@@ -816,7 +1249,27 @@
     'demo-tabs': demoTabs,
     'demo-pop': demoPop,
     'demo-fold': demoFold,
-    'demo-count': demoCount
+    'demo-count': demoCount,
+    'wel-recent-today': function () { return welcome('recent', false); },
+    'wel-recent-new': function () { return welcome('recent', true); },
+    'wel-general-today': function () { return welcome('general', false); },
+    'wel-general-new': function () { return welcome('general', true); },
+    'menu-today': function () { return mainMenu(false); },
+    'menu-new': function () { return mainMenu(true); },
+    'kern-today': function () { return kernelMenu(false); },
+    'kern-new': function () { return kernelMenu(true); },
+    'model-today': function () { return modelPopup(false); },
+    'model-new': function () { return modelPopup(true); },
+    'quit-today': function () { return quitCard(false); },
+    'quit-new': function () { return quitCard(true); },
+    'rowq-today': function () { return rowQuestion(false); },
+    'rowq-new': function () { return rowQuestion(true); },
+    'comp-today': function () { return completion(false); },
+    'comp-new': function () { return completion(true); },
+    'note-today': function () { return notices(false); },
+    'note-new': function () { return notices(true); },
+    'dex-today': function () { return dataExplorer(false); },
+    'dex-new': function () { return dataExplorer(true); }
   };
   Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) {
     var f = draw[el.getAttribute('data-draw')];

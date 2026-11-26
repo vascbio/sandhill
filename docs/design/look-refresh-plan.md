@@ -2,7 +2,9 @@
 
 Juanjose, 2026-11-26. Status: **plan for Juanjose to approve or change.** Design
 only: nothing is built, and `docs/decisions/` changes only once Juanjose
-approves. Drawings in light and dark, with the questions below on them:
+approves. It covers every surface, not only the main window (Juanjose,
+2026-11-26: see "Every other surface"). Drawings in light and dark, with
+the questions below on them:
 `docs/design/ui/look-refresh/plan-page.html`. The page Juanjose picked the
 ideas from: `docs/design/ui/look-refresh/ideas.html`.
 
@@ -94,7 +96,7 @@ copies; nothing was run; nsh's version doesn't move):
 | Buttons hidden until the pointer is on their bar, keeping their room | **Possible now**: `group_hover` with `opacity`, as the close buttons on tabs already do. A button at opacity 0 still takes clicks and Tab, so it also shows with `group_focus_within` |
 | Fade on hover | **Possible now**: `transition_opacity` (used once today, for notices) |
 | The picked tab slides | **Possible now**: a pill layer behind the tabs that follows the picked one (`View::follow` with `follow_transition`), as nsh-base's own Tabs do. Sandhill draws its own tabs (`look::tab`), so the pill is a new layer in the strip |
-| Popups open with a soft spring | **Possible now** for popups Sandhill draws (their starting and ending looks, `ease_spring`). **Not possible** for right-click menus: those are the Mac's own menus |
+| Popups open with a soft spring | **Possible now** for popups Sandhill draws (their starting and ending looks, `ease_spring`). **Not possible** for the menus the Mac draws itself (some right-click and ⋯ menus) |
 | Numbers count up | **Possible now** with a short loop of frames (`next_frame`) that steps the number |
 | Steps fold and unfold smoothly | **Possible now**: frame animation (`animate_layout`); to be confirmed on the first try |
 | Springs | **Possible now**: nsh's own spring (`Spring`, `ease_spring`); the effort bar already uses one |
@@ -178,7 +180,7 @@ fold must never hide a waiting approval: a turn that waits stays open.
   is empty; while the agent works it is a round stop button.
 - **The allowance line**: one quiet line under the box, inside the AI
   pane (not across the window, so still no status bar): a small bar and
-  "5-hour limit: 69% left · resets in 2h 40m", for the conversation's own
+  "5-hour: 69% left · resets in 2h 40m", for the conversation's own
   account, showing the limit closest to running out. It shows what is
   **left**, as Welcome → Usage does; amber under 30% left, red under 10%.
   A click opens Welcome → Usage.
@@ -308,7 +310,7 @@ why question 4 recommends naming the kernel.
   title bar's file tabs);
 - popups Sandhill draws (model, mode, the @ list, kernel pickers, the
   device menu) open with a short fade and a slight grow on a soft spring,
-  and close with a fade; right-click menus are the Mac's own and stay as
+  and close with a fade; the menus the Mac draws itself stay as
   they are;
 - numbers that change in place (the context ring, the allowance line)
   count to their new value; numbers in results never move;
@@ -369,11 +371,256 @@ visible glass; the window can read as flat, and the editor no longer
 stands out as the solid page. It is also the only idea that changes every
 pane at once, so it is the hardest to undo.
 
+## Every other surface
+
+Juanjose, 2026-11-26: "How about those pop-up windows, dialogs, menus and any
+other hidden UIs?" The refresh covers every surface, not only the main
+window's panes. Below: what there is (from the code in `app-next/src/`),
+one set of shared rules every popup, menu, card and window follows, what
+that changes in `look.rs` and in the settled decisions, and, surface by
+surface, which of the six ideas apply. The page draws the ones that stand
+for the rest: Welcome (Recent and General), the main menu, a notebook's
+kernel picker, the model popup, the quit card, a question in a row,
+completion with its documentation, the notice stack and the Data Explorer
+window.
+
+### What there is today
+
+Three windows (the project window, Welcome, a Data Explorer of its own),
+thirteen Welcome pages, dozens of menus and dropdowns (about half drawn
+by Sandhill, half the Mac's own), about fifteen cards, ten popups,
+seven tools inside the editor and four guided views.
+
+Things that float are drawn in **sixteen different mixes** of colour,
+edge, corner, shadow and padding:
+
+| Mix | Looks like | Used by |
+| --- | --- | --- |
+| S1 | page colour, glass edge, 12, a soft shadow, padding 6 | Welcome's own menus (`widgets::popup_menu`), GEO menus, the font list, the project settings kernel list, the message box's popups, Git menus (no padding) |
+| S2 | page colour, glass edge, 12, a large shadow, padding 6 | the Files menus, a notebook's kernel picker |
+| S3 | panel colour, glass edge, 12, a large shadow, padding 4 | the main menu, the device menu and its details |
+| S4 | page colour, a line, 12, **no shadow** | the conversation's ⚙ menu, the AI trust card, approval cards, step details |
+| S5 | panel colour, glass edge, 12, a large shadow, padding 20, a dim behind | the quit, save, folder trust, keep, archive, project settings and import cards |
+| S6 | panel colour, glass edge, 12, a **different** shadow, padding 20, a dim made another way | Welcome's dialogs, the server folder chooser, sign-in, Skills and Connectors dialogs, IRkernel, Git's rewrite card |
+| S7 | page colour, glass edge, 12, **no shadow** | the daemon log |
+| S8 | panel colour, a **yellow** edge, 12, a large shadow | the other-app warning |
+| S9 | page colour, glass edge, 12, no shadow, padding 8 | notices |
+| S10 | page colour, glass edge, **6**, a middle shadow | the completion documentation, the hover box |
+| S11 | page colour, glass edge, 12, a middle shadow | the signature hint, outline, "edited since run" |
+| S12 | panel colour, a line, 6, a middle shadow | tooltips (`look::tip`), Git's tooltips |
+| S13 | page colour, glass edge, 6, no shadow | Welcome's tooltips |
+| S14 | a whole pane's look and shadows | the Console's kernel picker and history |
+| S15 | page colour, a line, 12, a large shadow, a faint dim | the plot zoom |
+| S16 | **nsh's own theme colours**, not Sandhill's | the completion list |
+
+In pages there are seven more mixes of grouped rows (panel fill and a
+line; no fill and a line; a grey fill; the accent's soft fill; …). The
+same job looks different in places: three kernel pickers, two tooltips,
+two kinds of AI popup, three card shadows. In dark, every floating
+surface is darker than the pane under it, so it reads as a hole.
+
+Questions asked in a row ("Delete name?", Cancel then the red verb) are
+followed in twelve places (Files, Kernels, the AI pane, Recent, explored
+tables, Agents, Skills, Connectors, Start an Analysis, R and Python, On
+This Computer, Resources) and bent in six: Git's ask card puts the verb
+first and in the accent; Jobs paints the accent button red, leaving navy
+text on red in dark; Plots' "Clear plot history?" is red text, not a red
+button; Usage's "Use Now", not destructive, is red; Kernels' "didn't
+stop" has no Cancel; the hunk's "Throw away" in a diff asks nothing.
+(The quit card's stacked choice of three and the native alerts are left
+as they are.)
+
+### The shared rules
+
+Written once in `look.rs`; every surface uses them, and nothing sets a
+colour, edge, corner or shadow of its own.
+
+| Part | Rule |
+| --- | --- |
+| Surfaces | Four: the **window** (`wall`, glass), **side panes** (`glass`), **solid pages** (the editor, Welcome's page, the Data Explorer's table) and the new **floating** surface for everything that floats: white in light, one step lighter than the panes in dark (`#1C1C1C`). Groups of rows inside a page have no fill. |
+| Edges | Panes keep the glass edge. Floating surfaces and groups of rows have one hairline (`line`). No coloured edges: a warning says so with its mark. |
+| Corners | 12 for panes, floating surfaces, cards and groups; 6 for buttons, fields, rows, code blocks and one-line tooltips; fully round for tabs, capsules and pills; 4 for code in text. |
+| Shadows | Panes keep theirs. Every floating surface has the same soft shadow. Cards that stop the window (quit, save, folder trust, keep, import, project settings, the folder chooser, sign-in) add one faint dim behind them; others don't. |
+| Spacing | Menus and dropdowns: 6 inside the edge, rows `look::row() - 4` high (24 at the default size, growing with General's size), 8 inside a row, icons 14 and muted, shortcuts faint at the right, a 1-point line between groups, group names in small semibold muted text. Cards: 20 inside, 12 between parts, 380 wide for a question, 520 to 560 for a form, 720 for the folder chooser. |
+| Text | 13 in menus, dropdowns, popups, tooltips and notices (settled); cards 15, with 13 for details. |
+| Selection | Neutral and raised, like the picked tab (question 7). The accent is for the one main button, focus and links. A picked item's check is in the text colour. |
+| Questions in a row | Cancel, then the verb in red (`Kind::Danger`); the row keeps its height and gets the light neutral tint; one short line says what will happen; Escape is Cancel; the verb is red only when it removes or stops something. |
+| Empty states | What is missing, one line on what will appear, and the next step as a button (idea D). |
+| Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮, size buttons) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). |
+| Motion | Hover reveals fade in 0.12 s. Menus, dropdowns and popups fade in over 0.16 s and grow from 96% from what opened them, then fade out over 0.12 s. Cards fade and rise 4 points over 0.2 s. Notices slide up 8 points and fade. The picked tab or row slides over 0.2 s on a soft spring. Popups that follow typing (completion, signature) never move while one types; the hover box only fades. Nothing moves with Reduce Motion (idea E). |
+| The Mac's own | Menus the Mac draws (the editor's and the AI's right-click menus, the Data Explorer's column, Export and Filter menus, a few ⋯ menus in Welcome and the guided views), alerts and file windows stay as macOS draws them. |
+| One sheet (F) | Applies to the project window only. Welcome, the Data Explorer and the Guide already are one sheet with a line; floating surfaces always float. |
+
+### What changes in `look.rs`
+
+- New colours in `Palette`: `float` and `scrim`.
+- New shared pieces, each replacing several copies:
+  - `float_shadow()` instead of `widgets::popup_shadow`, `shadow_md` and
+    `shadow_lg` on floating things;
+  - `floating()`, the one floating surface;
+  - `menu()`, `menu_row()`, `menu_heading()` and `menu_separator()`;
+  - `card()` with `scrim()`;
+  - `tip()` rebuilt on `floating()` (6 corners), replacing
+    `widgets::tip_view` and Git's `tip_lines`;
+  - `selected()`, the neutral raised selection (today inside `tab()`);
+  - `group()`, the page's group of rows (replacing `list_box`,
+    `settings_group`, `boxed` and the agents' `card()`);
+  - `row_question()`, Cancel then the red verb in a row;
+  - from ideas D and E: `reach()`, `empty_state()` and `motion` (the
+    timings above, the spring and the Reduce Motion check).
+- The three kernel pickers become one `kernel_menu()`.
+- The completion list, drawn by nsh's editor, takes the same values by
+  setting nsh's theme (popover colour, border, radius, shadow) from
+  `look.rs` at start-up; if the theme can't carry all of them, a small
+  change in our vendored copy of nsh-base.
+- No new sizes: every size above is an existing named value or size
+  function.
+
+### Decisions that change
+
+- **`look.md`, Popups and dropdowns** (no date; "one small text size",
+  "clicking the same trigger again closes it"): stays, and gains "Every
+  menu, dropdown, popup, card, notice and tooltip Sandhill draws uses one
+  floating surface: white in light, one step lighter than the panes in
+  dark, a hairline edge, 12-point corners (6 for one-line tooltips) and
+  one soft shadow; they open with a short fade and grow from what opened
+  them and close with a fade."
+- **`look.md`, Tabs and capsules** (2026-11-14), "only the picked tab is
+  raised": becomes "the picked tab, and the selected row in Welcome's
+  sidebar and other lists, is raised; the accent is for the main button,
+  focus and links" (question 7).
+- **`window.md`, Welcome** (2026-11-13 to 2026-11-25): "Rows show live
+  kernels and agent conversations" becomes "… in a few quiet words at the
+  row's right"; "Project rows have a ⋯ menu" gains "shown on reach, like
+  the ×".
+- **`window.md`, notices** (2026-11-23): gains "each card has a small
+  mark of its kind".
+- **`editor-and-kernels.md`, Completion** (2026-11-14): "its
+  documentation sits beside it in a fixed panel" becomes "… beside it, in
+  the same floating surface, in a fixed panel".
+- **`CLAUDE.md`, UI rules** (the project's instructions, changed only
+  with Juanjose's approval): "Keep a card for actions that affect a whole
+  file, project or the app" gains "Cards use the floating surface; one
+  that stops the window dims what is behind it a little." The row
+  question gains "The row keeps its height, one line says what will
+  happen, and Escape is Cancel."
+
+### Surface by surface
+
+A short word for each idea: **A** the agent's story, **B** the message
+box, **C** state in lists, **D** reach and empty states, **E** motion,
+**F** one sheet. "Rules" means the shared rules above and nothing else.
+
+**Windows**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Project window | `window.rs`, `shell.rs` | | Ideas A to F above |
+| Welcome | `welcome/mod.rs:964` | Sidebar on glass; the selected page filled with the accent | Neutral selection (question 7); F: already one sheet, unchanged |
+| Data Explorer window | `panes/side/data/ui.rs:422` | Its own 34-point bar; its menus are the Mac's | Its bar becomes a pane strip; each column's ⋮ on reach (D); a filtered-out table says "No rows match these filters" with Clear All (D); menus stay the Mac's |
+| Server folder chooser | `welcome/folder_dialog.rs:506` | S6 card | Rules; "This folder is empty" offers New Folder (D) |
+
+**Welcome's pages**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Recent | `welcome/projects.rs:488` | Panel-filled groups; ⋯, pin and × on hover | Quiet state words at each row's right, "Codex waiting for you", "R running" (C); empty: Start an Analysis and Open Folder… (D) |
+| A device's page | `welcome/projects.rs:682` | Panel-filled groups | Rules; its empty state already offers Open Folder… |
+| Start an Analysis | `start_analysis/mod.rs:547` | Lined choice rows | Rules; "This Mac needs a few things" offers R and Python… (D) |
+| GEO pages | `start_analysis/geo_view.rs`, `geo_authors.rs` | S1 menus | Rules; downloads say how far they are in one quiet line |
+| Explore a Table | `quick/welcome.rs:239` | Dashed drop area | Rules |
+| R and Python | `welcome/ready/` | Lined boxes | Rules; each "nothing yet" gives its one next step (D) |
+| General | `welcome/general.rs:149` | Lined groups | The Theme control's pick slides (E); the font list floats (rules) |
+| Resources and Storage | `welcome/resources.rs:720` | Panel cards; a grey confirmation | Groups unified; the confirmation becomes a question in its row; readings count to new values (E) |
+| On This Computer | `welcome/footprint.rs:686` | Lined cards | Rules |
+| Trusted Folders | `welcome/trusted.rs:36` | × always shown | × on reach (D) |
+| Agents, Skills, Connectors | `welcome/agent_pages/` | Panel cards; S6 dialogs; the Mac's ⋯ menus | Rules; ⋯ menus stay the Mac's |
+| Usage and the quota panel | `agent_pages/usage.rs:32` | Cards, capsules, bars | Same words as B's allowance line ("left"); numbers count after Refresh (E) |
+| Welcome's dialogs | `welcome/devices.rs`, `projects.rs` | S6 | Floating card and dim |
+
+**Menus and dropdowns drawn by Sandhill** (all: the floating surface,
+menu rows and E's opening motion)
+
+| Surface | Where | Today | Also |
+| --- | --- | --- | --- |
+| Device menu and its details | `device_menu.rs:853`, `:1253` | S3 | Its rings count to new values (E) |
+| Main menu | `window.rs:634` | S3 | |
+| Welcome's project and device menus | `welcome/projects.rs:861`, `devices.rs:308` | S1 | |
+| Files right-click, + and sort | `panes/files/menus.rs` | S2 | |
+| Kernel pickers (Console, notebook, project settings) | `console.rs:1366`, `panes/kernels/mod.rs:585`, `welcome/project_settings.rs:611` | S14, S2, S1 | One picker for all three; "No kernels found" offers R and Python… (D) |
+| Console history | `console.rs:1436` | S14 | |
+| Message box popups: model and effort, mode, @ / #, context, account | `agents/view.rs:1696` | S1 | Picked model neutral; the effort bar keeps its accent and spring; context numbers count (E); the pill carries the effort (B) |
+| Conversation ⚙ | `agents/view.rs:187` | S4 | |
+| Git menus | `panes/git/menu.rs:23` | S1 without padding | |
+| Font list, GEO menus, R and Python's More, differential effects | `general.rs:392`, `geo_view.rs:128`, `ready/cards.rs:1886`, `quick/view/differential.rs:448` | S1 | |
+
+**Menus the Mac draws** (no change): the editor's selection menu, a
+reply's code ⋯ and a message's right-click (`agents/edits.rs`,
+`agents/view.rs:902`), the notebook AI menu (`agents/cell_ai.rs:754`),
+text colouring (`viewers.rs:524`), Variables' Import, plot size and unit,
+the Console's plot options, the Data Explorer's column, Export, Filter,
+gear and cell menus, the guided views' menus, Welcome's Agents, Skills and
+Connectors ⋯ menus; the alerts (closing a project, stopping kernels,
+opening with another app) and the file windows.
+
+**Cards and questions**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Quit | `quit.rs:348` | S5, stacked choice of three | Floating card and dim; fades and rises (E); same words and buttons |
+| Save or close a file | `window.rs:419` | S5 | Rules |
+| Folder trust | `window.rs:1240` | S5 | Rules |
+| Keep, archive checklist | `quick/view/mod.rs:390`, `:486` | S5 | Rules |
+| Project settings | `welcome/project_settings.rs:277` | S5, 560 wide | Rules |
+| Import cards | `panes/import/mod.rs:593` | S5 with 13-point text | Rules (15-point text like the other cards) |
+| IRkernel, Git rewrite | `panes/packages/irkernel.rs:188`, `panes/git/rewrite.rs:288` | S6 | Rules |
+| Daemon log | `device_menu.rs:1356` | S7 | Rules |
+| Other-app warning | `other_app.rs:69` | S8, yellow edge | Floating surface with a warning mark |
+| Install confirmation | `welcome/install_confirm.rs` | Inside its host | Unchanged |
+| Missing-packages bar | `missing_packages.rs:783` | A bar in the editor | Unchanged (it already offers Install… and Not Now); slides in (E) |
+| Locked note | `locked.rs:65` | A note with Open R and Python | Unchanged (already D) |
+| AI trust card, approval and question cards | `agents/view.rs:393`, `:980` | S4 | Approvals in a sentence (A); in-page group look |
+| Git ask and prompt cards | `panes/git/asks.rs:275` | Accent-filled, verb first | Cancel first, red verb |
+| Questions in rows | twelve places, listed above | Mostly to the rule | All to the rule; Jobs, Plots, Usage, Kernels' "didn't stop" and the diff's "Throw away" fixed |
+
+**Popups**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Completion list and documentation | `vendor/nsh-base/src/editor/completion.rs:1503`, `editor/popups.rs:198` | S16 and S10, two boxes | One floating surface with a line between; picked item neutral; no motion while typing |
+| Hover box | `editor/popups.rs:278` | S10 | Floating; fades only |
+| Signature hint | `editor/language/signature.rs:556` | S11 | Floating; never moves while typing |
+| Tooltips | `look.rs:466`, `welcome/widgets.rs:544`, `panes/git/mod.rs:670` | S12, S13 | One tooltip |
+| Notices | `notices.rs:200` | S9 | Floating; a mark for each kind; slide up (E) |
+| Plot zoom | `panes/side/plots/ui.rs:350` | S15 | Floating card and dim; opens with motion (E) |
+
+**Inside the editor**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Editor strip | `cells.rs:193` | Size buttons always | Size buttons on reach (D) |
+| Find bar | `editor/find.rs:520` | "0 of 0" | Slides in (E); "No matches" in words |
+| Outline | `editor/outline.rs:445` | S11; "Nothing to show" | Floating; "No headings or functions yet" |
+| Git diff | `panes/git/diff.rs:335` | A page | Unchanged |
+| "Edited since run" | `editor/diff.rs:151` | S11 | Floating |
+| File history | `editor/history.rs:402` | "No versions kept for this file." | Says why and when one will be kept (D) |
+| Cell toolbar | `cells.rs:633` | Shows on hover | Unchanged (already on reach) |
+| Cell AI | `agents/cell_ai.rs:318` | Fix, Explain, suggestions | Its steps read as A's story |
+
+**Guided work**
+
+| Surface | Where | Today | What changes |
+| --- | --- | --- | --- |
+| Guide tab | `guide/mod.rs:204` | A title-bar tab | Slides with the other tabs (E) |
+| Guide and guided analysis | `guide/mod.rs:286`, `quick/guided/view.rs:533` | Picked step in the accent's soft fill | Neutral selection (question 7); F: its rail is already one sheet |
+| Explored table and quick views | `quick/view/mod.rs:93`, `quick/samples_view.rs:47` | Grey-filled panel cards | Groups unified |
+
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
 Sandhill Next (built only when Juanjose asks). Every step is a commit of its
-own; none needs the next.
+own and needs only the steps before it. The main window comes first
+(1 to 9), then every other surface (10 to 17).
 
 1. **Pane buttons on reach** (D). Check: move the pointer over each bar;
    collapse, fill and maximize a pane and see its buttons stay.
@@ -392,6 +639,32 @@ own; none needs the next.
 8. **Motion** (E), one effect at a time: the tab slide, popups, the
    fold, the count-up. Check each with Reduce Motion on and off.
 9. **One sheet** (F), only if Juanjose picks it.
+10. **The shared floating surface** in `look.rs`, and every menu and
+    dropdown Sandhill draws moved onto it: the main and device menus, the
+    kernel pickers, the model, mode and account popups, the @ and / lists,
+    the context panel, Welcome's own pop-up menus. Check: open each in
+    dark and light.
+11. **Cards and questions in rows**: the quit, keep-running, folder
+    trust, save, install, IRkernel, import and project settings cards;
+    every "Verb name?" row. Check: quit with a kernel running; delete a
+    folder from Recent and press Escape.
+12. **Popups over the editor**: completion and its documentation joined,
+    the hover box, the signature hint, tooltips. Check: type in a script;
+    rest on a name.
+13. **Notices**. Check: compress a folder, stop a kernel, finish a guided
+    step.
+14. **Welcome**: the neutral selection, Recent's state words, ⋯ and × on
+    reach, and an empty state with its next step on every page that can
+    be empty. Check: each page, with nothing open and with projects open.
+15. **The Data Explorer window and the server folder chooser**: their
+    bars, ⋮ on reach, empty results. Check: filter a table to nothing.
+16. **In-editor tools and guided work**: the find bar, outline, diffs and
+    file history, the cell toolbar on reach, the Guide's and Explore's
+    empty states, and the agent's steps in a cell (A). Check: each tool
+    once.
+17. **Motion for all of these**, with E's one helper: menus and popups
+    open and close, cards rise, notices slide up. Check with Reduce
+    Motion on and off.
 
 ## How each is tested
 
@@ -412,6 +685,10 @@ own; none needs the next.
 - Tests for the empty panes' offer: the project's default kernel, else
   the one used last, else only Choose Kernel….
 - Motion: the shared helper returns no motion with Reduce Motion on.
+- The other surfaces (steps 10 to 17): a test that every popup, menu,
+  card and tooltip is built from the one floating surface (no `bg`,
+  border or shadow of its own), and that a row question keeps its row's
+  height and answers Escape with Cancel.
 - Then on Juanjose's screen, the checks listed under each step above.
 
 ## Things noticed along the way (not changed by this plan)
@@ -456,3 +733,12 @@ own; none needs the next.
    1. **Recommended:** everything after the switch, in the order above.
    2. The groundwork nobody can see (step times, real line counts, the
       plot link) in `app-next/` now; the rest after the switch.
+7. **How a selected row looks** (Welcome's sidebar, lists):
+   1. Filled with the accent, as today.
+   2. **Recommended:** raised and neutral, like the picked tab; the
+      accent stays for the one main button, focus and links.
+8. **What floats** (menus, dropdowns, popups, cards, notices, tooltips):
+   1. As today: several mixes of colour, edge and shadow; in dark,
+      darker than the pane under them.
+   2. **Recommended:** one shared surface, lighter than the panes in dark,
+      with one edge and one shadow.
