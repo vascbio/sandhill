@@ -57,3 +57,10 @@ Base R plots keep their usual appearance. A later Python version would need a Ma
 - **Switch.** One choice in General or a choice in every project? Recommend General, on by default, so Juanjose can ask for a plot without repeating the instruction.
 - **Sandhill’s figures.** Move them with the new pin or in a later change? Recommend moving them with the pin once the before-and-after pictures match.
 - **Release timing.** Recommend approving the package pictures first, then authorizing the PubOmixR push. Once that commit is on GitHub, move the Sandhill pin locally and ask separately before pushing Sandhill.
+
+## Juanjose's answers (2026-11-26)
+
+- **Names:** `theme_pubomixr()`, `scale_colour_pubomixr()` and `scale_fill_pubomixr()`; no session helper.
+- **Switch:** "Use PubOmixR for AI-made R plots" in Welcome → General, on by default.
+- **Sandhill's own figures:** move to the shared theme together with the new pin, once the before-and-after pictures match.
+- **Timing:** build the theme in PubOmixR now, locally only, for Juanjose to look at. Pushing PubOmixR, then building and pushing Sandhill's side, each wait for Juanjose's word.
