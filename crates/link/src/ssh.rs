@@ -79,6 +79,11 @@ pub(crate) async fn connect(
     progress: &(dyn Fn(&str) + Send + Sync),
 ) -> Result<Connection, Error> {
     let server = probe(destination, options).await?;
+    if server.os == "Linux" && matches!(server.arch.as_str(), "aarch64" | "arm64") {
+        return Err(Error::Failed(
+            "ARM Linux servers aren't supported in this build of Sandhill.".into(),
+        ));
+    }
     let builds = Builds::new(options);
     let mut daemon = builds.find(&server, "sandhilld")?;
     let has_daemon = matches!(
@@ -373,9 +378,6 @@ fn parse_probe(text: &str) -> Server {
 pub(crate) fn triples(os: &str, arch: &str) -> &'static [&'static str] {
     match (os, arch) {
         ("Linux", "x86_64") => &["x86_64-unknown-linux-musl", "x86_64-unknown-linux-gnu"],
-        ("Linux", "aarch64" | "arm64") => {
-            &["aarch64-unknown-linux-musl", "aarch64-unknown-linux-gnu"]
-        }
         ("Darwin", "arm64" | "aarch64") => &["aarch64-apple-darwin"],
         _ => &[],
     }
@@ -833,7 +835,9 @@ mod tests {
     #[test]
     fn servers_get_static_linux_builds_first() {
         assert_eq!(triples("Linux", "x86_64")[0], "x86_64-unknown-linux-musl");
-        assert_eq!(triples("Linux", "aarch64")[0], "aarch64-unknown-linux-musl");
+        assert!(triples("Linux", "aarch64").is_empty());
+        assert!(triples("Linux", "arm64").is_empty());
+        assert_eq!(triples("Darwin", "arm64"), ["aarch64-apple-darwin"]);
         assert!(triples("FreeBSD", "amd64").is_empty());
     }
 

@@ -715,6 +715,37 @@ async fn rejects_an_installed_legacy_bridge_without_exit_confirmation() {
 }
 
 #[tokio::test]
+async fn arm_linux_is_refused_after_the_probe_even_with_an_installed_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let ssh = dir.path().join("ssh");
+    let options = Options {
+        ssh: Some(ssh.clone()),
+        ..Options::default()
+    };
+    for arch in ["aarch64", "arm64"] {
+        std::fs::write(
+            &ssh,
+            format!(
+                "#!/bin/sh\n\
+                 case \"$*\" in *' sh -s') ;; *) exit 99;; esac\n\
+                 cat >/dev/null\n\
+                 printf 'os=Linux\\narch={arch}\\ncurrent=yes\\ninstalled={} /test/sandhilld\\n'\n",
+                "0".repeat(64)
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let Err(error) = connect(&lab(), &options, &|message| panic!("{message}")).await else {
+            panic!("connected to {arch} Linux");
+        };
+        assert_eq!(
+            error.to_string(),
+            "ARM Linux servers aren't supported in this build of Sandhill."
+        );
+    }
+}
+
+#[tokio::test]
 async fn reports_what_ssh_said() {
     let dir = tempfile::tempdir().unwrap();
     let ssh = dir.path().join("ssh");

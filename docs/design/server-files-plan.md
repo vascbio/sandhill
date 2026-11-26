@@ -4,6 +4,8 @@ Juanjose, 2026-11-21. Status: approved by Juanjose (2026-11-21), with both
 suggestions: keep the full download, and download as part of Connect
 without a separate question.
 
+Juanjose, 2026-11-25: ARM Linux server builds are dropped for now, so the packaging and download list cover x86-64 Linux only.
+
 ## Why
 
 The Mac download is 143 MB (331 MB once unpacked). More than half of it is

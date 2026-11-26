@@ -1,5 +1,5 @@
 //! Server files the app doesn't carry. A release's small Mac download
-//! leaves out the Linux builds of sandhilld, Ark, ty and ruff, and lists
+//! leaves out the x86-64 Linux builds of sandhilld, Ark, ty and ruff, and lists
 //! them in `downloads.json` beside its own builds: each file's name, size
 //! and SHA-256, and the release page that has them packed with gzip. The
 //! first server that needs one has it downloaded into
@@ -127,7 +127,6 @@ fn plain_name(name: &str) -> bool {
 pub(crate) fn platform(os: &str, arch: &str) -> String {
     match (os, arch) {
         ("Linux", "x86_64") => "Linux (Intel)".into(),
-        ("Linux", "aarch64" | "arm64") => "Linux (ARM)".into(),
         ("Darwin", "arm64" | "aarch64") => "macOS (Apple silicon)".into(),
         _ => format!("{os} {arch}"),
     }
