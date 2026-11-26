@@ -1,8 +1,9 @@
 # Look and feel refresh (Sandhill Next)
 
-Juanjose, 2026-11-26. Status: **plan for Juanjose to approve or change.** Design
-only: nothing is built, and `docs/decisions/` changes only once Juanjose
-approves. It covers every surface, not only the main window (Juanjose,
+Juanjose, 2026-11-26. Status: **Juanjose answered the questions on 2026-11-26**
+(see "Juanjose's answers" at the end); building starts after the switch.
+Design only: nothing is built yet, and `docs/decisions/` changes with
+each step as it is built. It covers every surface, not only the main window (Juanjose,
 2026-11-26: see "Every other surface"). Drawings in light and dark, with
 the questions below on them:
 `docs/design/ui/look-refresh/plan-page.html`. The page Juanjose picked the
@@ -746,3 +747,26 @@ Q-H), each under the drawing it is about.
       darker than the pane under them.
    2. **Recommended:** one shared surface, lighter than the panes in dark,
       with one edge and one shadow.
+
+## Juanjose's answers (2026-11-26)
+
+Given on the plan page.
+
+1. **Floating panes or one sheet (F):** left unanswered. The floating
+   glass panes stay as settled (`look.md`, 2026-11-05) and F is not
+   built; it is asked again only if Juanjose brings it up.
+2. **The allowance line:** always, when something is known (the limit
+   closest to running out, the share left and when it resets; amber
+   under 30% left). It adds no requests to an agent.
+3. **Pane buttons on the pane in use:** hidden there too until the
+   pointer is on its bar (always shown while a pane is collapsed, filled
+   or maximized).
+4. **An empty Variables pane or Console:** the project's default kernel
+   by name ("Start R 4.6.2 · Ark") and Choose Kernel….
+5. **Motion:** the picked tab slides, popups open with a soft spring,
+   and the steps fold and unfold smoothly. Numbers do not count up.
+6. **When:** everything after the switch, in the order above.
+7. **Selected rows:** raised and neutral, like the picked tab; the
+   accent stays for the one main button, focus and links.
+8. **What floats:** one shared surface, lighter than the panes in dark,
+   with one edge and one shadow.
