@@ -122,7 +122,7 @@
     --t2-compose: 14px; --t2-captxt: 13px; --t2-doctab: 13px; }
   .today { --t2-nm-w: 600; } .opt { --t2-nm-w: 500; }
   .mk .x-nm { font-weight: var(--t2-nm-w); }
-  .opt.at15 { --t2-s: 1px; }
+  .opt.at15 { --t2-s: 1px; --t2-code: 15px; --t2-code-lh: 21px; }
   .mk p, .mk li, .mk ul, .mk ol, .mk h1, .mk h2, .mk h3 { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; font-weight: inherit; margin: 0; padding: 0; border: 0; }
   .mk .x-body { font-size: calc(var(--t2-body) + var(--t2-s)); line-height: calc((var(--t2-body) + var(--t2-s)) * var(--t2-ui-k)); }
   .mk .x-vname { font-size: calc(var(--t2-vname) + var(--t2-s)); font-weight: var(--t2-vname-w); }
@@ -321,7 +321,7 @@
       <li><b>1.5 between lines you read</b> (today 1.7, gappy in a narrow pane), <b>1.35 for interface text</b> that wraps (today 1.2, cramped).</li>
       <li><b>Code at 14 with 20-point lines</b>, one size for the editor, notebooks, the Console and the Terminal; 80 columns fit at a 1,512-wide window. Code inside a reply, Help or notebook text follows the text, one point under it, so it looks the same size.</li>
       <li><b>Titles on Apple's sizes</b> (17, 22, 26), <b>one weight rule</b>, <b>fixed-width digits</b> in columns and counters.</li>
-      <li><b>The Mac's own fonts</b>, SF Pro and SF Mono: drawn best on a Mac, Chinese included, and 0 MB. A bundled JetBrains Mono would add about 0.6 MB, Inter about 1.8 MB.</li>
+      <li><b>The Mac's own fonts</b>, SF Pro and SF Mono: drawn best on a Mac, made to pair with its Chinese font, and 0 MB. A bundled JetBrains Mono would add about 0.6 MB, Inter about 1.8 MB.</li>
     </ul>
   </div>
 
@@ -351,7 +351,7 @@
   </gx-wide>
 
   <h2>The default size</h2>
-  <p class="how">The one place where your eyes decide. The design holds at either size; General's Interface size and Code size change it at any time, and anyone who saved today's 15 is moved to the new default.</p>
+  <p class="how">The one place where your eyes decide. The design holds at either size; General's Interface size and Code size change it at any time. Anyone who saved today's 15 is moved to the new default once; a 15 chosen afterwards stays.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:420px">
       <section data-question="Q-A" data-choice="14"><span class="gx-ribbon">Recommended</span><h3>A. 14, as drawn</h3><div class="gx-frame"><div data-draw="size14"></div></div></section>

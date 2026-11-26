@@ -717,11 +717,14 @@ merits. Drawn against today, at real size, in dark and light:
 **The families: the Mac's own, nothing bundled.**
 - **Interface: the system font (SF Pro).** It is drawn best on a Mac at
   small sizes, switches between its Text and Display designs by itself,
-  carries Apple's spacing for every size, has every weight, falls back to
-  PingFang for Chinese without anything set, and adds nothing to the app.
-  Inter (OFL) is the closest bundled choice: 0.9 MB for the upright
-  variable font, about 1.8 MB with italics, no Chinese, and it would need
-  Apple's spacing applied by hand. Not worth it on a Mac.
+  carries Apple's spacing for every size, has every weight, is drawn to
+  pair with PingFang (the Mac's Chinese font) in weight and size, and
+  adds nothing to the app. Inter (OFL) is the closest bundled choice:
+  0.9 MB for the upright variable font, about 1.8 MB with italics (an
+  estimate from the upright file and the web italic), and it would need
+  Apple's spacing applied by hand; Chinese would still fall back to
+  PingFang, but beside Inter the two don't match. Not worth it on a
+  Mac.
 - **Code: SF Mono** (the Mac's monospaced system font). Clear at 12 to
   14, matched to the interface, free, no megabytes. The strongest bundled
   choice is JetBrains Mono (OFL): about 0.3 MB upright plus 0.3 MB
@@ -823,10 +826,12 @@ strips 28, tabs 19). Code moves only with the code size.
   monospaced font. It now reaches the Terminal too (today the Terminal
   ignores it).
 - **After the update**: General saves all three values whenever any of
-  them changes, so a saved 15 can't be told from "never changed". A
-  saved 15 is therefore read as the old default and becomes 14; any
-  other saved size is kept as it is. Someone who wants the old size sets
-  15 again in one click.
+  them changes, so a saved 15 can't be told from "never changed". So, on
+  the first start after the update, a saved interface or code size of 15
+  is rewritten to 14 once, and the settings file records that this was
+  done (`fonts.version: 2`); any other saved size is kept as it is. From
+  then on every size is respected, 15 included: someone who wants the old
+  size sets 15 again in one click and it stays.
 
 ### What nsh 0.7.1 can do
 
@@ -859,7 +864,8 @@ Each changes only once Juanjose approves; the new wording:
   code SF Mono, both reached through AppKit's system-font routes; no font
   is bundled. Welcome → General can pick any installed monospaced font,
   and set the code size (10 to 24) and the interface size (12 to 18),
-  both 14 by default; a saved 15 from before is read as the old default.
+  both 14 by default (a 15 saved before this change is moved to 14
+  once).
   Text has named roles (page title 26, title 17, headings, reading 15 in
   the editor and 14 in side panes, body 14, label 13, small 12, caption
   12, badge 10, code 14), all moving with the interface size except
@@ -978,10 +984,14 @@ own and needs only the steps before it. The main window comes first
     size while a project is open; tabs, tooltips and Welcome's titles
     follow at once.
 19. **The scale and the new defaults**: the sizes, line spacing and
-    weights of each role; interface and code 14 by default; a saved 15
-    read as the old default. Check: Welcome, a card, the device menu,
-    the panes, at Interface sizes 12, 14 and 18; a settings file with
-    15 shows 14, one with 17 keeps 17.
+    weights of each role, defined from the Interface size itself (body is
+    n, label n − 1 …); row, strip and tab heights rebased on 15 (row = 28
+    + (n − 15)), not on the default, so they shrink by one at the new
+    default of 14 (changing `DEFAULT_SIZE` alone would change nothing);
+    interface and code 14 by default; a saved 15 moved to 14 once. Check: Welcome, a card, the device menu,
+    the panes, at Interface sizes 12, 14 and 18; an old settings file
+    with 15 shows 14, one with 17 keeps 17, and 15 chosen afterwards
+    stays.
 20. **Documents** (the small change in our vendored nsh-base): 1.5
     spacing, 14 in side panes and 15 in the editor with the 72-character
     cap, headings that follow the size, code one point under the text,
@@ -1026,7 +1036,8 @@ own and needs only the steps before it. The main window comes first
   spacing and weight at Interface sizes 12, 14 and 18; that nothing is
   under 10; that document headings stay larger than the text under them
   at every size; that code inside reading text ignores the code size;
-  that a saved 15 reads as 14 and a saved 17 stays 17; that durations
+  that a 15 saved before the update becomes 14 once, a 15 saved after
+  it stays 15, and a saved 17 stays 17; that durations
   and file sizes have one format each. A check that no text in
   `app-next/src` sets a size or a font of its own outside `look.rs`.
 - Then on Juanjose's screen, the checks listed under each step above.
