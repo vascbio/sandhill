@@ -240,8 +240,10 @@ differs, this wins.
   the single-cell steps read; raw matrices are refused and antibody or
   hashtag rows set aside, with the reason. The samples page is the bulk
   one without Also use, with each sample's size, the total and the
-  device's free space; Create is refused only when the download would
-  leave less than 10% free. Studies with only whole-study `.h5ad`, `.rds`
+  device's free space. Create is refused only if the free space after
+  downloading would fall below the reserve. The reserve is the smaller
+  of 10% of the disk and 20 GB (Juanjose, 2026-11-26, after a 345-byte download was
+  refused with 31 GB free). Studies with only whole-study `.h5ad`, `.rds`
   or tables list them and explain that the guided analysis needs one 10x
   output per sample for now.
   A single-cell analysis takes one Cell Ranger output per sample
