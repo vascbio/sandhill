@@ -197,15 +197,7 @@ struct Space {
 
 impl Space {
     fn new(geo: &Geo, parent: &str, bytes: u64) -> Result<Self> {
-        let mut disk = crate::system::disk(Path::new(parent));
-        // The test override is only available when talking to a local mock.
-        if geo.ftp.starts_with("http://127.0.0.1:")
-            && let Ok(value) = std::env::var("SANDHILL_TEST_GEO_FREE_BYTES")
-            && let Ok(value) = value.parse::<u64>()
-            && let Some(disk) = &mut disk
-        {
-            disk.available = disk.available.min(value);
-        }
+        let disk = Self::mock_disk(geo, parent).or_else(|| crate::system::disk(Path::new(parent)));
         let space = Self {
             disk,
             saved: 0,
@@ -213,6 +205,24 @@ impl Space {
         };
         space.limit(0)?;
         Ok(space)
+    }
+
+    fn mock_disk(geo: &Geo, parent: &str) -> Option<DiskStats> {
+        // Only the local HTTP fixtures can replace the disk measurements.
+        geo.ftp
+            .strip_prefix("http://127.0.0.1:")?
+            .parse::<u16>()
+            .ok()?;
+        let value = std::env::var("SANDHILL_TEST_GEO_DISK_BYTES").ok()?;
+        let (total, available) = value.split_once(',')?;
+        let total: u64 = total.parse().ok()?;
+        let available: u64 = available.parse().ok()?;
+        Some(DiskStats {
+            path: parent.into(),
+            total,
+            used: total.checked_sub(available)?,
+            available,
+        })
     }
 
     fn limit(&self, bytes: u64) -> Result<u64> {

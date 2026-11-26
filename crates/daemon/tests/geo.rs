@@ -885,11 +885,13 @@ fn home_command(program: impl AsRef<Path>, home: &Path) -> Command {
     command
 }
 
+const MOCK_DISK_BYTES: u64 = 400 * 1024 * 1024 * 1024;
+
 struct TestPlace {
     root: common::TempDir,
     home: PathBuf,
     projects: PathBuf,
-    geo_free_bytes: Option<u64>,
+    geo_free_bytes: u64,
 }
 
 impl TestPlace {
@@ -903,7 +905,7 @@ impl TestPlace {
             root,
             home,
             projects,
-            geo_free_bytes: None,
+            geo_free_bytes: MOCK_DISK_BYTES / 2,
         }
     }
 
@@ -920,6 +922,10 @@ impl TestPlace {
                 .env("SANDHILL_GEO_WEB", &mock.origin)
                 .env("SANDHILL_GEO_FTP", &mock.origin)
                 .env("SANDHILL_GEO_EUTILS", &mock.origin)
+                .env(
+                    "SANDHILL_TEST_GEO_DISK_BYTES",
+                    format!("{MOCK_DISK_BYTES},{}", self.geo_free_bytes),
+                )
                 .env("NO_PROXY", "127.0.0.1");
         } else {
             command
@@ -929,9 +935,6 @@ impl TestPlace {
         }
         if let Some(libs) = user_libs {
             command.env("R_LIBS_USER", libs);
-        }
-        if let Some(bytes) = self.geo_free_bytes {
-            command.env("SANDHILL_TEST_GEO_FREE_BYTES", bytes.to_string());
         }
         let mut daemon = command
             .stdin(Stdio::null())
@@ -3877,7 +3880,8 @@ async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
 async fn geo_tenx_checks_disk_space_before_download() {
     let mock = MockGeo::start(AnnotationTransfer::Complete).await;
     let mut place = TestPlace::new();
-    place.geo_free_bytes = Some(16);
+    // The files would fit, but any download here crosses the reserve.
+    place.geo_free_bytes = MOCK_DISK_BYTES / 10;
     let (_daemon, client) = place.start(Some(&mock), None).await;
     let task = "Not enough space";
     let result = client
@@ -3885,7 +3889,7 @@ async fn geo_tenx_checks_disk_space_before_download() {
         .await;
     assert!(
         matches!(&result, Err(ClientError::Remote(message)) if
-        message.contains("needs 345 bytes") && message.contains("Available space: 16 bytes")
+        message.contains("needs 345 bytes") && message.contains("Available space: 40.00 GB")
             && message.contains("less than 10% of the disk free")),
         "{result:?}"
     );
