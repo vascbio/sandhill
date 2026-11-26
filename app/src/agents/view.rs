@@ -1568,9 +1568,92 @@ fn message_box(wb: &Workbench) -> AnyElement {
     each(
         move || vec![selected.get()],
         |id| id.clone(),
-        move |_, _| composer_box(&workbench),
+        move |_, _| {
+            let line = workbench.clone();
+            view()
+                .flex_none()
+                .child(composer_box(&workbench))
+                .child(dynamic(move || allowance_line(&line)))
+        },
     )
     .into_element()
+}
+
+/// One quiet line under the box (Juanjose, 2026-11-26; idea B): what is left
+/// of the conversation's account limit closest to running out and when it
+/// resets, amber under 30% left and red under 10%; a click opens Welcome →
+/// Usage. It reads what the agent reported while it ran, else the last
+/// check saved on the device (with its age), and asks nothing.
+fn allowance_line(wb: &Workbench) -> Option<View> {
+    let a = &wb.agents;
+    let c = a.current();
+    let kind = a.provider();
+    let options = a.options(c.as_ref());
+    let account = options
+        .account
+        .clone()
+        .or_else(|| crate::settings::agent_account(&wb.host, &kind))
+        .unwrap_or_else(|| kind.clone());
+    let status = c
+        .as_ref()
+        .and_then(|c| c.info.agent.as_ref())
+        .map(|agent| agent["status"].clone());
+    let saved = a.accounts.with(|all| {
+        all.iter()
+            .find(|account_| account_.id == account)
+            .and_then(|account_| account_.usage.clone())
+    });
+    // The line counts down, and goes once its window resets: it is made
+    // again every 30 seconds.
+    let now = signal(crate::workbench::now_ms());
+    set_interval(std::time::Duration::from_secs(30), move || {
+        now.set(crate::workbench::now_ms())
+    });
+    let at = now.get();
+    let found = super::allowance::allowance(status.as_ref(), saved.as_ref(), at)?;
+    let p = palette();
+    let color = match found.level() {
+        super::allowance::Level::Quiet => p.muted,
+        super::allowance::Level::Low => p.warn,
+        super::allowance::Level::Critical => p.err,
+    };
+    let left = found.left;
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .px(px(look::GAP_12))
+            .pb(px(look::GAP_8))
+            .cursor_pointer()
+            .test_id("agent-allowance")
+            .role(AccessibilityRole::Button)
+            .label("Plan limits on Welcome → Usage")
+            .on_press(|| welcome::show_page(welcome::Page::Usage))
+            .child(
+                view()
+                    .w(px(48.0))
+                    .h(px(look::GAP_4))
+                    .rounded_full()
+                    .flex_none()
+                    .overflow_hidden()
+                    .bg(p.ink(look::BUTTON_HOVER))
+                    .child(
+                        view()
+                            .h_full()
+                            .rounded_full()
+                            .w(relative(left / 100.0))
+                            .bg(color),
+                    ),
+            )
+            .child(
+                text(found.words(at))
+                    .number_of_lines(1)
+                    .min_w(px(0.0))
+                    .text_size(move || px(look::small()))
+                    .text_color(color),
+            ),
+    )
 }
 
 /// The message text's own least and most heights; dragging the box's top

@@ -187,6 +187,14 @@ elif "app-server" in sys.argv:
                     send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
                 answer = "Use `mean(x)` to find the average.\n\n```r\nx <- c(1, 2, 3)\nmean(x, trim = 0)\n```"
             else:
+                # Codex reports its plan's limits by itself during a run.
+                import time
+                now = int(time.time())
+                send({"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                    "primary": {"usedPercent": 31, "windowDurationMins": 300,
+                                "resetsAt": now + 2 * 3600 + 40 * 60 + 30},
+                    "secondary": {"usedPercent": 12, "windowDurationMins": 10080,
+                                  "resetsAt": now + 3 * 86400}}}})
                 answer = "Local agent reply."
             finish(turn, answer)
             continue

@@ -192,6 +192,13 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
+    // The limits Codex reported by itself show under the box: what is left
+    // of the one closest to running out, and when it resets.
+    app.wait_for_within(
+        "id:agent-allowance >> text:/^5-hour: 69% left · resets in 2h (39|40)m$/",
+        wait,
+    )
+    .unwrap();
 
     // The user's selectable message opens Sandhill's menu. Copy uses the
     // whole message without a selection and only the highlighted text with one.

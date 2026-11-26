@@ -1,6 +1,7 @@
 //! Project conversations. sandhilld owns the processes, chat history and
 //! live-kernel tools; the pane sends choices and follows terminal events.
 
+pub mod allowance;
 pub mod cell_ai;
 pub mod chat;
 pub mod checks;

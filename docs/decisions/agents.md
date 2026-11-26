@@ -229,8 +229,15 @@ differs, this wins.
   limit resets, so its cards link to claude.ai Settings → Usage.
   Welcome → Usage shows the 5h and 7d limits of each signed-in agent in
   capsules, as the share left ("5h 62%  7d 88%", "–" until checked).
-  Clicking a capsule opens its quota panel. Usage is no longer shown in
-  the main window (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`).
+  Clicking a capsule opens its quota panel. In the main window, usage
+  shows only as one quiet line under the AI pane's message box: what is
+  left of the conversation's account limit closest to running out and
+  when it resets, from what the agent reported by itself or the last saved
+  check; nothing is asked to fill it. A click opens Welcome → Usage
+  (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`; before, from
+  2026-11-23, usage wasn't shown in the main window). Amber under 30%
+  left, red under 10%; a saved check says how old it is; the line hides
+  once the window resets or when nothing is known.
   Posit Assistant, OpenScience, Oh My Pi and pi have no quota to show
   (Juanjose, 2026-11-14).
   Sandhill never asks an agent for its quota or sign-in on its own (Juanjose,
