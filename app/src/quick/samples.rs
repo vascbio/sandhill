@@ -1,54 +1,64 @@
-//! The sample sheet shown by the Guide and shared with the project's R session.
+//! Your samples (`app/src/quick/samples.rs`; `docs/design/your-samples-plan.md`):
+//! the factors each sample is in, their levels and reference, the samples
+//! kept, factors combined, and the sample sheet shared with the project's R
+//! session. Its drawing is [`view`]; the guided analysis (`quick::guided`)
+//! gives it the samples, their checks and what keeping one does.
+
+#[path = "samples_view.rs"]
+pub mod view;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::Write as _;
 
-use gpui_kit::*;
 use sandhill_proto::{
-    Call, GuidedLeftOut, GuidedStepId, Known, QuickCard, QuickColumn, QuickFactor, QuickRequest,
-    QuickResult, RunStarted, SessionStatus,
+    GuidedLeftOut, GuidedStepId, QuickCard, QuickColumn, QuickFactor, QuickRequest,
 };
 
-use super::single_cell::{self, ReadSample};
-use super::{Edit, Quick, factors, guided};
+use super::{Edit, Quick, factors};
 use crate::workbench::Workbench;
 
-pub(super) const TABLE: &str = "samples";
+/// The R variable Your samples shows the sample sheet as.
+pub const TABLE: &str = "samples";
 
-pub(crate) enum SampleEdit {
+/// The panel open below the samples table.
+#[derive(Clone, Debug)]
+pub enum SampleEdit {
     AddFactor,
     RenameFactor(String),
     AddLevel(String),
     Levels(String),
     Combine(Vec<FactorChoice>),
+    /// Samples just left out, waiting for an optional reason.
     Reason(Vec<String>),
 }
 
-pub(super) fn available_factor_name(card: &QuickCard, name: &str) -> bool {
+pub fn available_factor_name(card: &QuickCard, name: &str) -> bool {
     !name.is_empty() && name != "." && factors(card).iter().all(|f| f.name != name)
 }
 
-#[derive(Clone)]
-struct SheetColumn {
-    table: String,
-    key: String,
-    name: String,
+#[derive(Clone, Debug)]
+pub struct SheetColumn {
+    pub table: String,
+    pub key: String,
+    pub name: String,
 }
 
-enum FactorPart {
+#[derive(Clone, Debug)]
+pub enum FactorPart {
     Existing(String),
     Sheet(SheetColumn, Option<QuickFactor>),
 }
 
-pub(crate) struct FactorChoice {
-    part: FactorPart,
-    pub(crate) selected: bool,
+#[derive(Clone, Debug)]
+pub struct FactorChoice {
+    pub part: FactorPart,
+    pub selected: bool,
 }
 
 impl FactorChoice {
-    pub(crate) fn name(&self) -> &str {
+    pub fn name(&self) -> &str {
         match &self.part {
             FactorPart::Existing(name) => name,
             FactorPart::Sheet(column, _) => &column.name,
@@ -56,7 +66,9 @@ impl FactorChoice {
     }
 }
 
-pub(crate) fn factor_choices(quick: &Quick) -> Vec<FactorChoice> {
+/// Combine Factors…'s ticks: every factor, then each sample sheet column
+/// that could be one.
+pub fn factor_choices(quick: &Quick) -> Vec<FactorChoice> {
     let mut choices: Vec<_> = factors(&quick.card)
         .iter()
         .map(|factor| FactorChoice {
@@ -82,7 +94,7 @@ pub(crate) fn factor_choices(quick: &Quick) -> Vec<FactorChoice> {
     choices
 }
 
-pub(crate) fn combined_factor(card: &QuickCard, choices: &[FactorChoice]) -> Option<QuickFactor> {
+pub fn combined_factor(card: &QuickCard, choices: &[FactorChoice]) -> Option<QuickFactor> {
     let parts = choices
         .iter()
         .filter(|choice| choice.selected)
@@ -94,15 +106,23 @@ pub(crate) fn combined_factor(card: &QuickCard, choices: &[FactorChoice]) -> Opt
     QuickFactor::combine(&parts)
 }
 
-pub(crate) fn left_out(quick: &Quick) -> &[GuidedLeftOut] {
+/// The samples left out in Your samples, with their reasons.
+pub fn left_out(quick: &Quick) -> &[GuidedLeftOut] {
     quick
         .analysis
         .as_ref()
-        .and_then(|analysis| guided::step(analysis, GuidedStepId::Samples))
+        .and_then(|analysis| {
+            analysis
+                .steps
+                .iter()
+                .find(|step| step.id == GuidedStepId::Samples)
+        })
         .map_or(&[], |step| step.left_out.as_slice())
 }
 
-pub(crate) fn sheet_factor_columns<'a>(
+/// The sheet's columns + Factor offers: varying, not the sample key or an
+/// ID, and not already a factor.
+pub fn sheet_factor_columns<'a>(
     columns: &'a [QuickColumn],
     key: &str,
     card: &QuickCard,
@@ -119,7 +139,8 @@ pub(crate) fn sheet_factor_columns<'a>(
 }
 
 impl SampleEdit {
-    pub(crate) fn label(&self) -> Option<&'static str> {
+    /// The name field's button, for the panels that type a name.
+    pub fn label(&self) -> Option<&'static str> {
         Some(match self {
             Self::AddFactor => "Add Factor",
             Self::RenameFactor(_) => "Rename Factor",
@@ -128,7 +149,7 @@ impl SampleEdit {
         })
     }
 
-    pub(crate) fn valid(&self, card: &QuickCard, name: &str) -> bool {
+    pub fn valid(&self, card: &QuickCard, name: &str) -> bool {
         match self {
             Self::AddFactor => available_factor_name(card, name),
             Self::RenameFactor(factor) => {
@@ -145,7 +166,7 @@ impl SampleEdit {
         }
     }
 
-    pub(crate) fn into_edit(self, name: String) -> Option<Edit> {
+    pub fn into_edit(self, name: String) -> Option<Edit> {
         Some(match self {
             Self::AddFactor => Edit::AddFactor(QuickFactor::from_pairs(name, Vec::new())),
             Self::RenameFactor(factor) => Edit::RenameFactor(factor, name),
@@ -155,7 +176,7 @@ impl SampleEdit {
     }
 }
 
-pub(crate) fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
+pub fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
     factor
         .assignments
         .iter()
@@ -164,7 +185,7 @@ pub(crate) fn assignments(factor: &QuickFactor) -> HashMap<&str, &str> {
         .collect()
 }
 
-pub(crate) fn level_counts<'a, 'b>(
+pub fn level_counts<'a, 'b>(
     factor: &'a QuickFactor,
     samples: impl Iterator<Item = &'b str>,
 ) -> HashMap<&'a str, usize> {
@@ -178,23 +199,8 @@ pub(crate) fn level_counts<'a, 'b>(
     counts
 }
 
-pub(crate) fn condition(quick: &Quick) -> Option<&QuickFactor> {
-    let factors = factors(&quick.card);
-    if single_cell::analysis(quick).is_some() {
-        single_cell::sample_condition_factor(factors)
-    } else {
-        factors.first()
-    }
-}
-
-pub(crate) fn summary<'a>(
-    quick: &Quick,
-    samples: impl ExactSizeIterator<Item = &'a str>,
-) -> String {
-    summary_text(samples, condition(quick))
-}
-
-fn summary_text<'a>(
+/// "18 samples · 2 conditions (No treatment 9, Mechanical strain 9)".
+pub fn summary_text<'a>(
     samples: impl ExactSizeIterator<Item = &'a str>,
     condition: Option<&QuickFactor>,
 ) -> String {
@@ -243,10 +249,12 @@ fn vector<T>(code: &mut Vec<u8>, values: impl Iterator<Item = T>, push: impl Fn(
     code.push(b')');
 }
 
-fn table_code<'a>(
+/// The R code that makes `samples`: a column per factor (with its levels
+/// in order) and, for single-cell, each sample's cells and genes.
+pub fn table_code<'a>(
     samples: impl ExactSizeIterator<Item = &'a str> + Clone,
     factors: &[QuickFactor],
-    read: &[ReadSample],
+    metrics: &[(u64, u64)],
 ) -> Option<String> {
     if samples.len() == 0 {
         return None;
@@ -271,23 +279,22 @@ fn table_code<'a>(
         );
         code.push(b')');
     }
-    let metrics = if read.is_empty() {
+    let names_of_metrics = if metrics.is_empty() {
         &[][..]
     } else {
-        for field in [|s: &ReadSample| s.cells, |s: &ReadSample| s.genes] {
+        for field in [|m: &(u64, u64)| m.0, |m: &(u64, u64)| m.1] {
             code.extend_from_slice(b", ");
-            vector(&mut code, read.iter().map(field), |code, n| {
+            vector(&mut code, metrics.iter().map(field), |code, n| {
                 write!(code, "{n}").expect("writing to a vector cannot fail");
             });
         }
         &["cells", "genes"][..]
     };
-
     // Give the fixed fields their names even if the imported sheet has a
     // factor called sample, cells or genes.
-    let mut names = Vec::with_capacity(1 + metrics.len() + factors.len());
+    let mut names = Vec::with_capacity(1 + names_of_metrics.len() + factors.len());
     names.push(Cow::Borrowed("sample"));
-    names.extend(metrics.iter().copied().map(Cow::Borrowed));
+    names.extend(names_of_metrics.iter().copied().map(Cow::Borrowed));
     for factor in factors {
         let mut name = Cow::Borrowed(factor.name.as_str());
         let mut suffix = 2;
@@ -301,8 +308,8 @@ fn table_code<'a>(
     vector(
         &mut code,
         std::iter::once("sample")
-            .chain(names[1 + metrics.len()..].iter().map(Cow::as_ref))
-            .chain(metrics.iter().copied()),
+            .chain(names[1 + names_of_metrics.len()..].iter().map(Cow::as_ref))
+            .chain(names_of_metrics.iter().copied()),
         r_string,
     );
     code.extend_from_slice(b"))");
@@ -310,207 +317,187 @@ fn table_code<'a>(
 }
 
 impl Workbench {
-    pub(crate) fn guided_samples_session(&self) -> Option<&str> {
-        let session = self.quick.as_ref()?.loaded_in.as_deref()?;
-        (self.loose.id() == Some(session)
-            || self
-                .console_sessions
-                .live
-                .iter()
-                .any(|info| info.id == session && info.status == SessionStatus::Running))
-        .then_some(session)
-    }
-
-    pub(crate) fn guided_open_samples_table(&mut self, cx: &mut Context<Self>) {
-        self.guided_sync_samples(true, cx);
-    }
-
-    pub(crate) fn quick_add_sheet_factor(
-        &mut self,
-        table: String,
-        key: String,
-        column: String,
-        cx: &mut Context<Self>,
+    /// Opens a panel below the samples table, finishing a reason first.
+    pub fn show_sample_edit(
+        &self,
+        edit: SampleEdit,
+        finish_reason: impl FnOnce(Vec<String>, String),
     ) {
+        self.quick_finish_sample_reason(finish_reason);
+        let start = match &edit {
+            SampleEdit::RenameFactor(name) => name.clone(),
+            _ => String::new(),
+        };
+        self.update_quick(|q| {
+            if let Some(inputs) = q.inputs {
+                if matches!(edit, SampleEdit::Reason(_)) {
+                    inputs.reason.set(String::new());
+                } else if edit.label().is_some() {
+                    inputs.factor.set(start);
+                }
+            }
+            q.sample_edit = Some(edit);
+        });
+    }
+
+    /// Closes a Reason panel, handing its samples and the reason typed (if
+    /// any) to `save`.
+    pub fn quick_finish_sample_reason(&self, save: impl FnOnce(Vec<String>, String)) {
+        let reason = self.with_quick_untracked(|q| match &q.sample_edit {
+            Some(SampleEdit::Reason(samples)) => Some((
+                samples.clone(),
+                q.inputs
+                    .map(|i| i.reason.get_untracked())
+                    .unwrap_or_default(),
+            )),
+            _ => None,
+        });
+        let Some(Some((samples, reason))) = reason else {
+            return;
+        };
+        self.update_quick(|q| q.sample_edit = None);
+        let reason = reason.trim().to_owned();
+        if !reason.is_empty() {
+            save(samples, reason);
+        }
+    }
+
+    /// + Factor → a sample sheet column: its values become a factor.
+    pub fn quick_add_sheet_factor(&self, table: String, key: String, column: String) {
         self.quick_read_sheet_factor(
             SheetColumn {
                 table,
                 key,
                 name: column,
             },
-            |this, factor, cx| this.quick_edit(Edit::AddFactor(factor), cx),
-            cx,
+            |wb, factor| wb.quick_edit(Edit::AddFactor(factor)),
         );
     }
 
-    pub(crate) fn quick_toggle_combine_factor(
-        &mut self,
-        index: usize,
-        selected: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(quick) = &mut self.quick else { return };
-        let Some(SampleEdit::Combine(choices)) = &mut quick.sample_edit else {
-            return;
-        };
-        let Some(choice) = choices.get_mut(index) else {
-            return;
-        };
-        if let FactorPart::Sheet(column, None) = &choice.part
-            && selected
-        {
-            let column = column.clone();
-            self.quick_read_sheet_factor(
-                column,
-                move |this, factor, cx| {
-                    if let Some(SampleEdit::Combine(choices)) = this
-                        .quick
-                        .as_mut()
-                        .and_then(|quick| quick.sample_edit.as_mut())
+    /// A Combine Factors… tick; a sheet column's values are read the first
+    /// time it is ticked.
+    pub fn quick_toggle_combine_factor(&self, index: usize, selected: bool) {
+        let read = self
+            .with_quick_untracked(|q| match &q.sample_edit {
+                Some(SampleEdit::Combine(choices)) => match choices.get(index) {
+                    Some(FactorChoice {
+                        part: FactorPart::Sheet(column, None),
+                        ..
+                    }) if selected => Some(column.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten();
+        if let Some(column) = read {
+            self.quick_read_sheet_factor(column, move |wb, factor| {
+                wb.update_quick(|q| {
+                    if let Some(SampleEdit::Combine(choices)) = &mut q.sample_edit
                         && let Some(choice) = choices.get_mut(index)
                         && let FactorPart::Sheet(_, cached) = &mut choice.part
                     {
                         *cached = Some(factor);
                         choice.selected = true;
-                        cx.notify();
                     }
-                },
-                cx,
-            );
-        } else {
-            choice.selected = selected;
-            cx.notify();
+                });
+            });
+            return;
+        }
+        self.update_quick(|q| {
+            if let Some(SampleEdit::Combine(choices)) = &mut q.sample_edit
+                && let Some(choice) = choices.get_mut(index)
+            {
+                choice.selected = selected;
+            }
+        });
+    }
+
+    /// Combine Factors…'s Add Factor: the combined factor joins the others,
+    /// which stay.
+    pub fn quick_add_combined_factor(&self) {
+        let mut choices = None;
+        self.update_quick(|q| {
+            if let Some(SampleEdit::Combine(c)) = q.sample_edit.take() {
+                choices = Some(c);
+            }
+        });
+        if let Some(choices) = choices {
+            self.quick_edit(Edit::CombineFactors(choices));
         }
     }
 
     fn quick_read_sheet_factor(
-        &mut self,
+        &self,
         SheetColumn { table, key, name }: SheetColumn,
-        done: impl FnOnce(&mut Self, QuickFactor, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
+        done: impl FnOnce(&Workbench, QuickFactor) + 'static,
     ) {
-        let (Some(daemon), Some(project), Some(quick)) =
-            (self.daemon(), self.project.clone(), &mut self.quick)
-        else {
-            return;
-        };
-        let Some(session) = quick.loaded_in.clone() else {
-            return;
-        };
-        if quick.busy.is_some()
-            || quick.sc.sheet_loading
-            || !available_factor_name(&quick.card, &name)
-        {
+        let ok = self
+            .with_quick_untracked(|q| q.busy.is_none() && available_factor_name(&q.card, &name))
+            .unwrap_or(false);
+        if !ok {
             return;
         }
-        quick.busy = Some("Reading the sample sheet...".into());
-        quick.error = None;
-        let generation = self.generation;
-        let read = daemon.call::<QuickResult>(Call::QuickRun {
-            session,
-            project,
-            request: QuickRequest::Pairs {
+        self.quick_run(
+            "Reading the sample sheet...",
+            vec![QuickRequest::Pairs {
                 table,
                 key,
                 value: name.clone(),
+            }],
+            move |wb, _, results| match results.into_iter().next() {
+                Some(result) if !result.pairs.is_empty() => {
+                    done(wb, QuickFactor::from_pairs(name, result.pairs));
+                }
+                _ => wb.quick_fail("The sample sheet has no values for this factor."),
             },
-            guided_step: None,
-        });
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let read = read.await;
-            this.update(cx, |this, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                let Some(quick) = &mut this.quick else {
-                    return;
-                };
-                quick.busy = None;
-                match read {
-                    Ok(result) if !result.pairs.is_empty() => {
-                        done(this, QuickFactor::from_pairs(name, result.pairs), cx);
-                        cx.notify();
-                    }
-                    Ok(_) => {
-                        this.guided_fail("The sample sheet has no values for this factor.", cx)
-                    }
-                    Err(err) => {
-                        this.guided_fail(&format!("The sample sheet couldn't be read: {err:#}"), cx)
-                    }
-                }
-            })
-            .ok();
-        })
-        .detach();
+        );
     }
 
-    /// Updates the data frame without starting a kernel. A visible run, like
-    /// the other Guide actions, refreshes Variables and any open Explorer.
-    pub(super) fn guided_sync_samples(&mut self, open: bool, cx: &mut Context<Self>) {
-        let (Some(daemon), Some(quick), Some(session)) =
-            (self.daemon(), &self.quick, self.guided_samples_session())
-        else {
-            return;
-        };
-        let Some(analysis) = &quick.analysis else {
-            return;
-        };
-        let factors = factors(&quick.card);
-        let code = if single_cell::analysis(quick).is_some() {
-            let Some(step) = guided::step(analysis, GuidedStepId::Samples) else {
-                return;
-            };
-            let read = single_cell::read_samples(step);
-            table_code(read.iter().map(|row| row.sample.as_str()), factors, &read)
-        } else {
-            let Some(samples) = self
-                .guided_counts()
-                .and_then(|table| table.samples.as_ref())
-                .and_then(Known::usable)
-            else {
-                return;
-            };
-            table_code(samples.iter().map(String::as_str), factors, &[])
-        };
-        let Some(code) = code else {
-            return;
-        };
-        let started = daemon.call_in_order::<RunStarted>(Call::Execute {
-            session: session.to_owned(),
-            code,
-            cell: None,
-            quiet: false,
-            by: Some("Sandhill".into()),
-        });
-        let handle = self.window_handle;
-        let generation = self.generation;
-        let session = session.to_owned();
-        cx.spawn(async move |this, cx| {
-            let started = started.await;
-            if started.is_ok() && !open {
-                return;
-            }
-            cx.update_window(handle, |_, window, cx| {
-                this.update(cx, |this, cx| {
-                    if this.generation != generation
-                        || this.guided_samples_session() != Some(&session)
-                    {
-                        return;
-                    }
-                    match started {
-                        Ok(_) => this.quick_view_output(TABLE.into(), window, cx),
-                        Err(err) => this.guided_fail(
-                            &format!("The sample table couldn't be made: {err:#}"),
-                            cx,
-                        ),
-                    }
-                })
-                .ok();
+    /// Makes `samples` in the project's R session from the samples and
+    /// their factors, without starting a kernel; `open` shows it in the
+    /// Data Explorer (Open as Table), also in Variables.
+    pub fn guided_sync_samples(&self, open: bool) {
+        let Some(daemon) = self.daemon() else { return };
+        let made = self
+            .with_quick_untracked(|q| {
+                let session = q.loaded_in.clone()?;
+                let analysis = q.analysis.as_ref()?;
+                let factors = factors(&q.card);
+                let code = if analysis.kind == sandhill_proto::GuidedKind::SingleCell {
+                    let step = analysis
+                        .steps
+                        .iter()
+                        .find(|step| step.id == GuidedStepId::Samples)?;
+                    let read = super::single_cell::read_samples(step);
+                    let metrics: Vec<_> = read.iter().map(|r| (r.cells, r.genes)).collect();
+                    table_code(read.iter().map(|r| r.sample.as_str()), factors, &metrics)
+                } else {
+                    let samples = super::guided::counts_table(q)?
+                        .samples
+                        .as_ref()
+                        .and_then(sandhill_proto::Known::usable)?;
+                    table_code(samples.iter().map(String::as_str), factors, &[])
+                }?;
+                Some((session, code))
             })
-            .ok();
-        })
-        .detach();
+            .flatten();
+        let Some((session, code)) = made else { return };
+        let started =
+            daemon.call_in_order::<sandhill_proto::RunStarted>(sandhill_proto::Call::Execute {
+                session,
+                code,
+                cell: None,
+                quiet: false,
+                by: Some("Sandhill".into()),
+            });
+        let wb = self.clone();
+        self.task(async move {
+            match started.await {
+                Ok(_) if open => wb.quick_view_output(TABLE.into()),
+                Ok(_) => {}
+                Err(err) => wb.quick_fail(&format!("The sample table couldn't be made: {err:#}")),
+            }
+        });
     }
 }
 
@@ -518,7 +505,7 @@ impl Workbench {
 mod tests {
     use super::{
         FactorChoice, FactorPart, SheetColumn, combined_factor, level_counts, sheet_factor_columns,
-        summary_text,
+        summary_text, table_code,
     };
     use sandhill_proto::{Known, QuickCard, QuickColumn, QuickColumnKind, QuickFactor};
 
@@ -559,28 +546,6 @@ mod tests {
             sheet_factor_columns(&columns, "barcode", &card).collect::<Vec<_>>(),
             ["Sex", "source name", "tissue source"],
         );
-    }
-
-    #[test]
-    fn adding_a_sheet_factor_keeps_the_current_factor_and_sample_assignments() {
-        let mut card = QuickCard::default();
-        let condition =
-            QuickFactor::from_pairs("condition".into(), vec![("GBM_3".into(), "GBM".into())]);
-        let sex = QuickFactor::from_pairs(
-            "Sex".into(),
-            vec![
-                ("GBM_3".into(), "male".into()),
-                ("GBM_4".into(), "female".into()),
-            ],
-        );
-        apply(&mut card, None, Edit::AddFactor(condition.clone()));
-        apply(&mut card, None, Edit::AddFactor(sex.clone()));
-        apply(
-            &mut card,
-            None,
-            Edit::AddFactor(QuickFactor::from_pairs("Sex".into(), Vec::new())),
-        );
-        assert_eq!(factors(&card), [condition, sex]);
     }
 
     #[test]
@@ -685,5 +650,23 @@ mod tests {
         );
         assert_eq!(summary_text(["s4"].into_iter(), Some(&factor)), "1 sample");
         assert_eq!(summary_text(["s1", "s2"].into_iter(), None), "2 samples");
+    }
+
+    #[test]
+    fn the_sample_table_code_quotes_names_and_keeps_level_order() {
+        let factor = QuickFactor {
+            name: "sample".into(),
+            levels: ["b\"q", "a"].map(str::to_owned).to_vec(),
+            assignments: vec![("s1".into(), "a".into())],
+        };
+        let code = table_code(["s1", "s2"].into_iter(), &[factor], &[(10, 20), (30, 40)]).unwrap();
+        assert_eq!(
+            code,
+            "samples <- base::list2DF(base::structure(base::list(base::c(\"s1\", \"s2\"), \
+             base::factor(base::c(\"a\", NA_character_), levels = base::c(\"b\\\"q\", \"a\")), \
+             base::c(10, 30), base::c(20, 40)), names = base::c(\"sample\", \"sample_2\", \
+             \"cells\", \"genes\")))"
+        );
+        assert!(table_code([].into_iter(), &[], &[]).is_none());
     }
 }

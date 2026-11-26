@@ -1,457 +1,892 @@
-//! A notebook working with the agent in the AI pane: the Fix and Explain
-//! buttons under a cell's error, the agent's cell changes shown as a diff
-//! (Keep, or Undo), cells it deleted kept as a line with Undo, and the
-//! notebook following the agent to the cells it adds or changes.
+//! A notebook working with the agent in the AI pane, as today's app does it
+//! (`app/src/agents/cell_ai.rs`, `ghost.rs`, `notebook_ai.rs`):
+//!
+//! - the agent's cell changes shown as a diff under the cell, with Keep and
+//!   Undo; cells it deleted kept as a line where they were, with Undo;
+//! - (following the agent to the cells it adds or changes is
+//!   `cells::follow_agent`);
+//! - Fix and Explain under a cell's error, which ask the agent with the
+//!   cell as a # chip;
+//! - next-cell suggestions: after a cell the user ran finishes well, the
+//!   agent suggests the cell to come next, faded under it, until Accept,
+//!   Accept and Run, or ×; on with the notebook's Suggest button or
+//!   General's switch (off at first: each one runs the agent once);
+//! - "Ask AI about this notebook": Explain (read only) or Improve (per-cell
+//!   edit_cell changes to review), each a new conversation.
 
-use std::time::{Duration, Instant};
+use std::collections::{HashMap, HashSet};
 
-use gpui_kit::component::button::Button;
-use gpui_kit::component::{h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use nsh_core::element::desktop::{MenuItem, popup_menu};
+use nsh_core::prelude::*;
+use sandhill_proto::{AgentOptions, Call, CellSuggestion};
 use serde_json::{Value, json};
 
-use crate::editor::cell_diff;
-use crate::editor::notebook;
-use crate::look::{self, ButtonSize::Row, Palette, icon};
-use crate::workbench::{Open, Workbench};
+use crate::{
+    icons::icon,
+    look::{self, palette},
+    notebook::{self, CellKind, Shown},
+    welcome::widgets::{self, Kind, Size},
+    workbench::{RunView, Workbench},
+};
 
-/// How long a cell the agent added or changed stays lit.
-const LIT_FOR: Duration = Duration::from_millis(1600);
+/// How much of a cell's output goes with a next-cell question.
+const MAX_OUTPUT: usize = 4000;
 
 /// A cell the agent changed, until the user keeps the change or undoes it.
-pub(crate) struct AgentChange {
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
     /// The cell's text before the agent's first change.
-    pub before: String,
+    before: String,
     /// The agent, as its tools name it ("Claude").
-    pub by: String,
+    by: String,
 }
 
 /// A cell the agent deleted, shown where it was until brought back or
 /// dismissed.
-pub(crate) struct AgentDeleted {
-    pub ix: usize,
-    pub cell: notebook::Cell,
-    pub source: String,
-    pub by: String,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Deleted {
+    file: String,
+    ix: usize,
+    cell: notebook::Cell,
+    source: String,
+    /// Its language, to make a Quarto chunk again.
+    language: String,
+    by: String,
 }
 
-impl Workbench {
-    /// Cell `ix` as a # chip (which brings its latest output to the agent),
-    /// with the cell's and the file's names.
-    fn cell_mention(&self, ix: usize, cx: &App) -> Option<(Value, String, String)> {
-        let open = self.open.as_ref()?;
-        let cell = open.notebook.cells.get(ix)?;
-        let name = open
-            .code_cells(cx)
-            .into_iter()
-            .find(|c| c.id == cell.id)
-            .map(|c| c.name)?;
-        let rel = self.project_relative(&open.notebook.path);
-        let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
-        let mention = json!({
-            "kind": "chunk",
-            "name": format!("{file} › {name}"),
-            "path": rel,
-            "cell": cell.id,
-        });
-        Some((mention, name, file))
-    }
+/// The suggestion for the cell after `after` (a cell id).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ghost {
+    file: String,
+    after: String,
+    state: GhostState,
+}
 
-    /// `path` relative to the project, when it is inside it.
-    fn project_relative(&self, path: &str) -> String {
-        self.project
-            .as_deref()
-            .and_then(|p| path.strip_prefix(&format!("{}/", p.trim_end_matches('/'))))
-            .unwrap_or(path)
-            .to_string()
-    }
+#[derive(Clone, Debug, PartialEq)]
+enum GhostState {
+    Thinking,
+    Ready { code: String, agent: String },
+    Failed(String),
+}
 
-    /// Asks the agent in the AI pane to fix cell `ix`'s error, or to
-    /// explain it. The message names the cell with #, which brings its
-    /// latest output (the error) to the agent.
-    pub(crate) fn ask_agent_about_cell(
-        &mut self,
-        ix: usize,
-        fix: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some((mention, name, file)) = self.cell_mention(ix, cx) else {
-            return;
-        };
-        let text = if fix {
-            format!(
-                "Fix the error in {name} of {file}. Change that cell (edit_cell) rather than adding a new one, and run it."
-            )
-        } else {
-            format!("Explain the error in {name} of {file}. Don't change any code yet.")
-        };
-        self.show_agents = true;
-        if let Some(agents) = self.agents.clone() {
-            // After this update, as the AI pane reads this window.
-            window.defer(cx, move |window, cx| {
-                agents.update(cx, |a, cx| a.ask_about_cell(text, mention, window, cx));
-            });
-        }
-        cx.notify();
-    }
+/// What the AI pane keeps of the agent's work on the open notebook.
+#[derive(Clone, Copy, PartialEq)]
+pub struct CellAi {
+    /// By (file, cell id).
+    changes: Signal<HashMap<(String, String), Change>>,
+    deleted: Signal<Vec<Deleted>>,
+    ghost: Signal<Option<Ghost>>,
+    /// Cells the agent ran, whose runs ask for no suggestion.
+    agent_ran: Signal<HashSet<String>>,
+}
 
-    /// The cell toolbar's Ask AI: cell `ix` goes in the message box as a #
-    /// chip, with the caret there for the question (Juanjose, 2026-11-16).
-    pub(crate) fn ask_ai_about_cell(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some((mention, _, _)) = self.cell_mention(ix, cx) {
-            self.offer_to_agent(vec![mention], window, cx);
+impl Default for CellAi {
+    fn default() -> Self {
+        Self {
+            changes: signal(HashMap::new()),
+            deleted: signal(Vec::new()),
+            ghost: signal(None),
+            agent_ran: signal(HashSet::new()),
         }
     }
+}
 
-    /// The editor's "Ask AI About Selection": the code selected in the
-    /// editor of cell `ix` (0 for a script) goes in the message box as a
-    /// chip named by its file and lines (Juanjose, 2026-11-16).
-    pub(crate) fn ask_ai_about_selection(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(open) = self.open.as_ref() else {
-            return;
-        };
-        let Some(editor) = open.editors.get(ix) else {
-            return;
-        };
-        let (text, first, last) = {
-            let e = editor.read(cx);
-            let range = e.selected_range();
-            let text = e.value();
-            let text = text.get(range.clone()).unwrap_or_default().to_string();
-            let line_of =
-                |at: usize| e.value()[..at.min(e.value().len())].matches('\n').count() + 1;
-            // A selection ending at a line's start doesn't take that line.
-            let end = if text.ends_with('\n') {
-                range.end - 1
-            } else {
-                range.end
-            };
-            (text, line_of(range.start), line_of(end.max(range.start)))
-        };
-        if text.trim().is_empty() {
-            return;
-        }
-        let rel = self.project_relative(&open.notebook.path);
-        let file = rel.rsplit('/').next().unwrap_or(&rel).to_string();
-        let lines = if first == last {
-            format!("{first}")
-        } else {
-            format!("{first}–{last}")
-        };
-        let mut chip = json!({"kind": "selection", "path": rel, "text": text});
-        if open.single_editor() {
-            chip["name"] = json!(format!("{file}:{lines}"));
-        } else {
-            let Some((_, name, _)) = self.cell_mention(ix, cx) else {
-                return;
-            };
-            chip["name"] = json!(format!("{file} › {name}:{lines}"));
-            chip["cell"] = json!(open.notebook.cells[ix].id);
-        }
-        self.offer_to_agent(vec![chip], window, cx);
-    }
+fn open_path(wb: &Workbench) -> Option<String> {
+    wb.notebook
+        .with_untracked(|nb| nb.as_ref().map(|nb| nb.path.clone()))
+}
 
-    /// Shows the AI pane and puts `refs` in its message box.
-    fn offer_to_agent(&mut self, refs: Vec<Value>, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_agents = true;
-        if let Some(agents) = self.agents.clone() {
-            // After this update, as the AI pane reads this window.
-            window.defer(cx, move |window, cx| {
-                agents.update(cx, |a, cx| a.offer_refs(refs, window, cx));
-            });
-        }
-        cx.notify();
-    }
+fn cell_index(wb: &Workbench, id: &str) -> Option<usize> {
+    wb.notebook
+        .with_untracked(|nb| nb.as_ref()?.cells.iter().position(|c| c.id == id))
+}
 
-    /// After the agent added or changed cell `ix`: scrolls to it and
-    /// lights it up for a moment, unless the user turned following off.
-    pub(crate) fn follow_agent(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if !crate::prefs::follow_agent() {
-            return;
-        }
-        let Some(open) = self.open.as_mut() else {
-            return;
-        };
-        let Some(cell) = open.notebook.cells.get(ix) else {
-            return;
-        };
-        open.lit = Some((cell.id.clone(), Instant::now()));
-        self.scroll_to_cell(ix);
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(LIT_FOR).await;
-            this.update(cx, |this, cx| {
-                if let Some(open) = this.open.as_mut()
-                    && open
-                        .lit
-                        .as_ref()
-                        .is_some_and(|(_, at)| at.elapsed() >= LIT_FOR)
-                {
-                    open.lit = None;
-                    cx.notify();
-                }
-            })
-            .ok();
+/// A cell's text now: its editor's, else as loaded.
+fn source_now(wb: &Workbench, id: &str) -> Option<String> {
+    wb.source_text(id).or_else(|| {
+        wb.notebook.with_untracked(|nb| {
+            nb.as_ref()?
+                .cells
+                .iter()
+                .find(|c| c.id == id)
+                .map(|c| c.source.clone())
         })
-        .detach();
-        cx.notify();
-    }
+    })
+}
 
-    /// Keeps the agent's change to cell `id`: the diff goes away.
-    pub(crate) fn keep_agent_change(&mut self, id: &str, cx: &mut Context<Self>) {
-        if let Some(open) = self.open.as_mut() {
-            open.agent_changes.remove(id);
-        }
-        cx.notify();
-    }
-
-    /// Puts back cell `id`'s text from before the agent's change, and saves.
-    pub(crate) fn undo_agent_change(
-        &mut self,
-        id: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(open) = self.open.as_mut() else {
-            return;
-        };
-        let Some(change) = open.agent_changes.remove(id) else {
-            return;
-        };
-        let Some(ix) = open.notebook.cells.iter().position(|c| c.id == id) else {
-            return;
-        };
-        open.editors[ix].update(cx, |e, cx| {
-            let end = e.value().len();
-            e.set_selected_range(0..end, cx);
-            e.replace(change.before, window, cx);
+impl CellAi {
+    /// Before the agent's `edit_cell`: the text it changes, kept once.
+    pub(super) fn before_edit(&self, file: &str, id: &str, before: String, by: &str) {
+        self.changes.update(|all| {
+            all.entry((file.to_owned(), id.to_owned()))
+                .or_insert(Change {
+                    before,
+                    by: by.to_owned(),
+                });
         });
-        open.dirty = true;
-        open.current = Some(ix);
-        self.save(cx);
-        cx.notify();
     }
 
-    /// Brings back the cell the agent deleted, `n`th in the list, and saves.
-    pub(crate) fn undo_agent_delete(
-        &mut self,
-        n: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+    /// After the agent's `delete_cell` of cell `ix`: shown where it was.
+    pub(super) fn deleted(
+        &self,
+        file: &str,
+        ix: usize,
+        cell: notebook::Cell,
+        source: String,
+        language: String,
+        by: &str,
     ) {
-        let Some(open) = self.open.as_mut() else {
+        self.changes
+            .update(|all| drop(all.remove(&(file.to_owned(), cell.id.clone()))));
+        self.deleted.update(|all| {
+            for other in all.iter_mut().filter(|d| d.file == file && d.ix > ix) {
+                other.ix -= 1;
+            }
+            all.push(Deleted {
+                file: file.to_owned(),
+                ix,
+                cell,
+                source,
+                language,
+                by: by.to_owned(),
+            });
+        });
+    }
+
+    /// After a cell was added at `ix`: the deleted lines below move down.
+    pub(super) fn added(&self, file: &str, ix: usize) {
+        self.deleted.update(|all| {
+            for other in all.iter_mut().filter(|d| d.file == file && d.ix >= ix) {
+                other.ix += 1;
+            }
+        });
+    }
+
+    /// The agent ran cell `id`: no suggestion after it.
+    pub(super) fn agent_runs(&self, id: &str) {
+        self.agent_ran.update(|all| {
+            all.insert(id.to_owned());
+        });
+    }
+}
+
+/// Puts back cell `id`'s text from before the agent's change, and saves.
+fn undo_change(wb: &Workbench, file: &str, id: &str) {
+    let Some(change) = wb
+        .agents
+        .cell_ai
+        .changes
+        .with_untracked(|all| all.get(&(file.to_owned(), id.to_owned())).cloned())
+    else {
+        return;
+    };
+    let Some(ix) = cell_index(wb, id) else { return };
+    if let Some((api, _)) = wb.find.editor(ix) {
+        api.set_value(change.before.clone());
+    }
+    wb.edited(id, &change.before);
+    wb.agents
+        .cell_ai
+        .changes
+        .update(|all| drop(all.remove(&(file.to_owned(), id.to_owned()))));
+    wb.save();
+}
+
+/// Brings back the deleted cell, `n`th in the list, and saves.
+fn undo_delete(wb: &Workbench, n: usize) {
+    let ai = wb.agents.cell_ai;
+    let Some(gone) = ai.deleted.with_untracked(|all| all.get(n).cloned()) else {
+        return;
+    };
+    let Some(mut nb) = wb
+        .notebook
+        .get_untracked()
+        .filter(|nb| nb.path == gone.file)
+    else {
+        return;
+    };
+    // Unsaved edits in the other cells stay.
+    for cell in nb.cells.iter_mut() {
+        if let Some(text) = wb.source_text(&cell.id) {
+            cell.source = text;
+        }
+    }
+    let at = gone.ix.min(nb.cells.len());
+    if nb.format == notebook::Format::Quarto {
+        let sources: Vec<String> = nb.cells.iter().map(|c| c.source.clone()).collect();
+        let Ok((index, _)) =
+            nb.insert_quarto_cell(at, CellKind::Code, Some(&gone.language), &sources)
+        else {
             return;
         };
-        if n >= open.agent_deleted.len() {
-            return;
-        }
-        let gone = open.agent_deleted.remove(n);
-        for other in open.agent_deleted.iter_mut().filter(|d| d.ix > gone.ix) {
+        nb.cells[index].source = gone.source.clone();
+    } else {
+        let mut cell = gone.cell.clone();
+        cell.source = gone.source.clone();
+        nb.cells.insert(at, cell);
+    }
+    ai.deleted.update(|all| {
+        all.remove(n);
+        for other in all.iter_mut().filter(|d| d.file == gone.file && d.ix >= at) {
             other.ix += 1;
         }
-        self.bring_back_cell(gone.ix, gone.cell, gone.source, window, cx);
-        self.save(cx);
-    }
+    });
+    batch(|| {
+        wb.find.clear();
+        wb.notebook.set(Some(nb));
+        wb.dirty.set(true);
+    });
+    wb.save();
+}
 
-    /// Forgets the line where the agent deleted a cell, `n`th in the list.
-    pub(crate) fn dismiss_agent_delete(&mut self, n: usize, cx: &mut Context<Self>) {
-        if let Some(open) = self.open.as_mut()
-            && n < open.agent_deleted.len()
-        {
-            open.agent_deleted.remove(n);
+/// The lines where the agent deleted cells, above the cell now at `at`
+/// (or, at the end, after the last).
+pub fn deleted_lines(wb: &Workbench, at: usize) -> AnyElement {
+    let wb = wb.clone();
+    dynamic(move || {
+        let file = wb
+            .notebook
+            .with(|nb| nb.as_ref().map(|nb| (nb.path.clone(), nb.cells.len())));
+        let (file, last) = file?;
+        let rows: Vec<(usize, Deleted)> = wb.agents.cell_ai.deleted.with(|all| {
+            all.iter()
+                .enumerate()
+                .filter(|(_, d)| d.file == file && d.ix.min(last) == at)
+                .map(|(n, d)| (n, d.clone()))
+                .collect()
+        });
+        if rows.is_empty() {
+            return None;
         }
-        cx.notify();
-    }
-
-    /// The lines where the agent deleted cells, above the cell now at `at`
-    /// (or, at the end, after the last).
-    pub(crate) fn render_agent_deleted(
-        &self,
-        open: &Open,
-        at: usize,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let p = *Palette::get(cx);
-        let last = open.notebook.cells.len();
-        open.agent_deleted
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.ix.min(last) == at)
-            .map(|(n, d)| {
-                let first = d
-                    .source
-                    .lines()
-                    .map(str::trim)
-                    .find(|l| !l.is_empty())
-                    .unwrap_or_default()
-                    .to_string();
-                h_flex()
-                    .id(("agent-deleted", n))
-                    .flex_none()
-                    .w_full()
-                    .pl(px(crate::editor::cell_view::GUTTER))
-                    .my(px(2.))
-                    .gap(px(8.))
+        let p = palette();
+        let mut col = view().gap(px(2.0)).pl(px(18.0));
+        for (n, d) in rows {
+            let first = d
+                .source
+                .lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .unwrap_or_default()
+                .to_string();
+            let (undo, ok) = (wb.clone(), wb.clone());
+            col = col.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.0))
+                    .px(px(10.0))
+                    .py(px(4.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(p.line)
+                    .test_id("agent-deleted")
+                    .child(icon("delete", 12.0, p.faint))
+                    .child(widgets::small(format!("Deleted by {}", d.by), p.faint))
                     .child(
-                        h_flex()
+                        widgets::line(first)
                             .flex_1()
-                            .min_w_0()
-                            .gap(px(8.))
-                            .px(px(10.))
-                            .py(px(4.))
-                            .rounded(px(6.))
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::small()))
+                            .text_color(p.faint),
+                    )
+                    .child(
+                        widgets::button("Undo", Some("edit.undo"), Kind::Plain, Size::Row)
+                            .test_id("agent-deleted-undo")
+                            .on_press(move || undo_delete(&undo, n)),
+                    )
+                    .child(
+                        widgets::button("OK", Some("check"), Kind::Plain, Size::Row)
+                            .test_id("agent-deleted-ok")
+                            .on_press(move || {
+                                ok.agents.cell_ai.deleted.update(|all| {
+                                    if n < all.len() {
+                                        all.remove(n);
+                                    }
+                                })
+                            }),
+                    ),
+            );
+        }
+        Some(col)
+    })
+    .into_element()
+}
+
+/// Under a code cell: Fix and Explain after an error, and what the agent
+/// changed in it, with Keep and Undo.
+pub fn under_cell(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
+    let wb = wb.clone();
+    let id = cell.id.clone();
+    let saved_error = cell.outputs.iter().any(|o| o["output_type"] == "error");
+    dynamic(move || {
+        let p = palette();
+        let run = wb.cell_runs.with(|r| r.get(&id).cloned());
+        let failed = match &run {
+            Some(run) => {
+                run.finished && run.status.as_deref().is_some_and(|s| s != "ok")
+                    || run.outputs.iter().any(|o| o["output_type"] == "error")
+            }
+            None => saved_error,
+        };
+        let file = wb
+            .notebook
+            .with(|nb| nb.as_ref().map(|nb| nb.path.clone()))
+            .unwrap_or_default();
+        let change = wb
+            .agents
+            .cell_ai
+            .changes
+            .with(|all| all.get(&(file.clone(), id.clone())).cloned());
+        let _ = wb.agents.editor_changes.get();
+        let now = change.as_ref().and_then(|_| source_now(&wb, &id));
+        let mut col = view();
+        let mut any = false;
+        if failed && !crate::agents::turned_off(&wb.agents.provider()) {
+            any = true;
+            let (fix, explain) = (wb.clone(), wb.clone());
+            let (fix_id, explain_id) = (id.clone(), id.clone());
+            col = col.child(
+                view()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(look::GAP_6))
+                    .px(px(12.0))
+                    .pb(px(look::PANE_PAD_Y))
+                    .child(
+                        widgets::button("Fix", Some("sparkle.ai"), Kind::Plain, Size::Row)
+                            .test_id("cell-fix")
+                            .tooltip(look::tip("Ask the agent to fix this error"))
+                            .on_press(move || ask_about_cell(&fix, &fix_id, true)),
+                    )
+                    .child(
+                        widgets::button("Explain", Some("help"), Kind::Plain, Size::Row)
+                            .test_id("cell-explain")
+                            .tooltip(look::tip("Ask the agent what went wrong"))
+                            .on_press(move || ask_about_cell(&explain, &explain_id, false)),
+                    ),
+            );
+        }
+        if let (Some(change), Some(now)) = (change, now)
+            && now.trim_end() != change.before.trim_end()
+        {
+            any = true;
+            let (keep, undo) = (wb.clone(), wb.clone());
+            let (keep_key, undo_file, undo_id) =
+                ((file.clone(), id.clone()), file.clone(), id.clone());
+            col = col.child(
+                view()
+                    .mx(px(8.0))
+                    .mb(px(6.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(p.line)
+                    .overflow_hidden()
+                    .test_id("agent-change")
+                    .child(
+                        view()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(6.0))
+                            .px(px(8.0))
+                            .py(px(3.0))
+                            .bg(p.chunk)
+                            .child(icon("sparkle.ai", 12.0, p.muted))
+                            .child(
+                                widgets::small(format!("Changed by {}", change.by), p.muted)
+                                    .flex_1(),
+                            )
+                            .child(
+                                widgets::button("Keep", Some("check"), Kind::Plain, Size::Row)
+                                    .test_id("agent-keep")
+                                    .on_press(move || {
+                                        keep.agents
+                                            .cell_ai
+                                            .changes
+                                            .update(|all| drop(all.remove(&keep_key)))
+                                    }),
+                            )
+                            .child(
+                                widgets::button("Undo", Some("edit.undo"), Kind::Plain, Size::Row)
+                                    .test_id("agent-undo")
+                                    .on_press(move || undo_change(&undo, &undo_file, &undo_id)),
+                            ),
+                    )
+                    .child(crate::editor::diff::rows(&crate::editor::diff::diff(
+                        &change.before,
+                        &now,
+                    ))),
+            );
+        }
+        any.then_some(col)
+    })
+    .into_element()
+}
+
+/// Asks the agent in the AI pane to fix cell `id`'s error, or to explain
+/// it, naming the cell with # (which brings its latest output).
+fn ask_about_cell(wb: &Workbench, id: &str, fix: bool) {
+    let Some(item) = super::edits::cell_mention(wb, id) else {
+        return;
+    };
+    let name = item["name"].as_str().unwrap_or("the cell").to_owned();
+    let (file, cell) = name.split_once(" › ").unwrap_or(("the notebook", &name));
+    let text = if fix {
+        format!(
+            "Fix the error in {cell} of {file}. Change that cell (edit_cell) rather than adding a new one, and run it."
+        )
+    } else {
+        format!("Explain the error in {cell} of {file}. Don't change any code yet.")
+    };
+    wb.layout.show_agents.set(true);
+    wb.agents.say(wb, text, vec![item]);
+}
+
+/// What a cell showed, as text for the agent: plots and pages are named,
+/// not sent.
+fn outputs_text(outputs: &[Value]) -> String {
+    let mut text = String::new();
+    for output in outputs {
+        let part = match notebook::show(output) {
+            Shown::Text(t) | Shown::Warning(t) | Shown::Error(t) | Shown::Note(t) => t,
+            Shown::Plot { .. } => "[a plot]".into(),
+            Shown::Page(_) => "[a web page]".into(),
+            Shown::Table(_) => output["data"]["text/plain"]
+                .as_str()
+                .map_or("[a table]".into(), str::to_string),
+        };
+        text.push_str(part.trim_end());
+        text.push('\n');
+        if text.len() > MAX_OUTPUT {
+            let mut end = MAX_OUTPUT;
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text.truncate(end);
+            break;
+        }
+    }
+    text
+}
+
+/// A run of cell `id` finished: when the user ran it, it went well and
+/// nothing else waits to run, asks the agent for the cell to come next.
+pub fn run_finished(wb: &Workbench, id: &str, run: &RunView, more: bool) {
+    let ai = wb.agents.cell_ai;
+    tracing::debug!(
+        target: "sandhill::cell_ai",
+        "run of {id} finished: {:?}, more {more}, on {}",
+        run.status,
+        crate::settings::general().ghost_cells
+    );
+    if ai.agent_ran.with_untracked(|all| all.contains(id)) {
+        ai.agent_ran.update(|all| {
+            all.remove(id);
+        });
+        return;
+    }
+    if !crate::settings::general().ghost_cells || more || run.status.as_deref() != Some("ok") {
+        return;
+    }
+    let (Some(daemon), Some(nb)) = (wb.daemon(), wb.notebook.get_untracked()) else {
+        return;
+    };
+    if nb.single_editor() || !nb.can_add_cells() {
+        return;
+    }
+    let Some(ix) = nb.cells.iter().position(|c| c.id == id) else {
+        return;
+    };
+    let cells: Vec<String> = nb.cells[..=ix]
+        .iter()
+        .filter(|c| c.kind == CellKind::Code)
+        .map(|c| wb.source_text(&c.id).unwrap_or_else(|| c.source.clone()))
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    let language = nb
+        .cell_language(ix)
+        .or(nb.language.as_deref())
+        .unwrap_or("python")
+        .to_owned();
+    let cwd = wb.project_path().unwrap_or_else(|| nb.folder().to_string());
+    let agent = Some(wb.agents.provider());
+    let file = nb.path.clone();
+    let after = id.to_owned();
+    ai.ghost.set(Some(Ghost {
+        file: file.clone(),
+        after: after.clone(),
+        state: GhostState::Thinking,
+    }));
+    let asked = daemon.call::<CellSuggestion>(Call::SuggestCell {
+        agent,
+        cwd,
+        language,
+        cells,
+        output: outputs_text(&run.outputs),
+    });
+    wb.task(async move {
+        let answer = asked.await;
+        // Another run or a dismissal came first.
+        if !ai.ghost.with_untracked(|g| {
+            g.as_ref()
+                .is_some_and(|g| g.after == after && g.state == GhostState::Thinking)
+        }) {
+            return;
+        }
+        ai.ghost.set(match answer {
+            Ok(CellSuggestion {
+                code: Some(code),
+                agent,
+            }) => Some(Ghost {
+                file,
+                after,
+                state: GhostState::Ready { code, agent },
+            }),
+            Ok(_) => None,
+            Err(err) => Some(Ghost {
+                file,
+                after,
+                state: GhostState::Failed(
+                    format!("{err:#}")
+                        .trim_start_matches("daemon error: ")
+                        .to_string(),
+                ),
+            }),
+        });
+    });
+}
+
+/// Takes the suggestion: a new cell with its code under the cell it
+/// follows, run too when asked.
+fn accept_ghost(wb: &Workbench, run: bool) {
+    let ai = wb.agents.cell_ai;
+    let Some(Ghost {
+        file,
+        after,
+        state: GhostState::Ready { code, .. },
+    }) = ai.ghost.get_untracked()
+    else {
+        return;
+    };
+    ai.ghost.set(None);
+    let params = json!({"file": file, "after": after, "code": code});
+    match super::edits::make_edit(wb, "add_cell", &params) {
+        Ok((id, _)) => {
+            if let Some(ix) = cell_index(wb, &id) {
+                ai.added(&file, ix);
+            }
+            let wb = wb.clone();
+            wb.clone().save_then(move |saved| {
+                if saved && run {
+                    wb.run_cell(id);
+                }
+            });
+        }
+        Err(err) => wb.notice.problem(format!("{err:#}")),
+    }
+}
+
+/// The suggestion under cell `id`, if there is one there.
+pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
+    let wb = wb.clone();
+    let id = id.to_owned();
+    dynamic(move || {
+        let ghost = wb.agents.cell_ai.ghost.get()?;
+        if ghost.after != id || open_path(&wb).as_deref() != Some(ghost.file.as_str()) {
+            return None;
+        }
+        let p = palette();
+        let dismiss = wb.clone();
+        let close = look::icon_button("close", false, || false)
+            .test_id("ghost-dismiss")
+            .tooltip(look::tip("Dismiss"))
+            .on_press(move || dismiss.agents.cell_ai.ghost.set(None));
+        let head = |words: String| {
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(icon("sparkle.ai", 12.0, p.faint))
+                .child(widgets::small(words, p.faint).flex_1())
+        };
+        let body = match ghost.state {
+            GhostState::Thinking => head("Thinking of a next cell…".into()).child(close),
+            GhostState::Failed(err) => {
+                head(format!("Couldn't suggest a next cell: {err}")).child(close)
+            }
+            GhostState::Ready { code, agent } => {
+                let who = super::kind_of(&agent).map_or("The agent", |k| k.name);
+                let (accept, run) = (wb.clone(), wb.clone());
+                view()
+                    .gap(px(6.0))
+                    .child(
+                        head(format!("{who} suggests a next cell"))
+                            .child(
+                                widgets::button("Accept", Some("add"), Kind::Plain, Size::Row)
+                                    .test_id("ghost-accept")
+                                    .on_press(move || accept_ghost(&accept, false)),
+                            )
+                            .child(
+                                widgets::button(
+                                    "Accept and Run",
+                                    Some("run"),
+                                    Kind::Plain,
+                                    Size::Row,
+                                )
+                                .test_id("ghost-run")
+                                .on_press(move || accept_ghost(&run, true)),
+                            )
+                            .child(close),
+                    )
+                    .child(
+                        text(code)
+                            .px(px(10.0))
+                            .py(px(8.0))
+                            .rounded(px(look::RADIUS))
                             .border_1()
                             .border_dashed()
                             .border_color(p.line)
-                            .text_size(px(look::small()))
-                            .text_color(p.faint)
-                            .child(icon("delete").size(px(12.)))
-                            .child(div().flex_none().child(format!("Deleted by {}", d.by)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .font_family(look::mono())
-                                    .child(first),
-                            )
-                            .child(
-                                look::button(
-                                    ("agent-deleted-undo", n),
-                                    "Undo",
-                                    Some("edit.undo"),
-                                    Row,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.undo_agent_delete(n, window, cx)
-                                    },
-                                )),
-                            )
-                            .child(
-                                look::button(("agent-deleted-ok", n), "OK", Some("check"), Row)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.dismiss_agent_delete(n, cx)
-                                    })),
-                            ),
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::code()))
+                            .text_color(p.muted)
+                            .opacity(0.75)
+                            .select_text(),
                     )
-                    .into_any_element()
-            })
-            .collect()
+            }
+        };
+        Some(
+            view()
+                .pl(px(26.0))
+                .pr(px(6.0))
+                .pt(px(4.0))
+                .child(body)
+                .test_id("ghost"),
+        )
+    })
+    .into_element()
+}
+
+/// The notebook bar's Suggest switch: next-cell suggestions on or off (the
+/// same choice as General's, kept beside what it changes).
+pub fn suggest_button(wb: &Workbench) -> View {
+    let ghost = wb.agents.cell_ai.ghost;
+    // General's "Suggest the next cell after each run", live: a change
+    // there (or in another project's switch) shows here at once, and
+    // turning it off takes a shown suggestion away, as today's choices.rs.
+    let on = move || {
+        let _ = crate::settings::changed();
+        crate::settings::general().ghost_cells
+    };
+    effect(move || {
+        if !on() {
+            ghost.set(None);
+        }
+    });
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::control_row()))
+        .px(px(look::TAB_PAD))
+        .gap(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(move || {
+            if on() {
+                p.ink(look::BUTTON_HOVER)
+            } else {
+                p.ink(0.0)
+            }
+        })
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label("Suggest the next cell after each run")
+        .tooltip(look::tip("Suggest the next cell after each run"))
+        .test_id("ghost-toggle")
+        .child(icon("sparkle.ai", look::ICON, p.muted))
+        .child(
+            text("Suggest")
+                .text_size(move || px(look::tab_text()))
+                .text_color(move || if on() { p.text } else { p.muted }),
+        )
+        .on_press(move || {
+            let now = !untracked(on);
+            crate::settings::save_flag("ghostCells", now);
+        })
+}
+
+/// The two ways to ask about the whole notebook, each a new conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotebookAction {
+    Explain,
+    Improve,
+}
+
+impl NotebookAction {
+    pub fn prompt(self, path: &str) -> String {
+        match self {
+            Self::Explain => format!(
+                "Explain this notebook: {path}. Describe its purpose, the analysis in cell order, inputs, outputs, assumptions, and any limitations. Use the attached file and its existing outputs. This is read-only: do not edit files or run code."
+            ),
+            Self::Improve => format!(
+                "Improve this notebook: {path}. First inspect the attached notebook and explain the changes you propose. Make targeted, per-cell changes using edit_cell so Sandhill shows each diff with Keep/Undo for the user to review. Do not rewrite the whole notebook or replace the file with a new version. Preserve the analysis intent and existing results unless a change is explained. For single-cell analysis, consult Sandhill's built-in bioinformatics guides before proposing changes. Do not run the analysis unless the user asks."
+            ),
+        }
     }
 
-    /// What the agent changed in cell `ix`, removed lines red and added
-    /// ones green, with Keep and Undo; none when it changed nothing.
-    pub(crate) fn render_agent_change(
-        &self,
-        open: &Open,
-        ix: usize,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let p = *Palette::get(cx);
-        let id = open.notebook.cells.get(ix)?.id.clone();
-        let change = open.agent_changes.get(&id)?;
-        let now = open.editors.get(ix)?.read(cx).value().to_string();
-        if now.trim_end() == change.before.trim_end() {
-            return None;
+    pub fn options(self, kind: &str, mut options: AgentOptions, path: &str) -> AgentOptions {
+        options.documents = vec![path.to_string()];
+        options.refs = vec![json!({"kind": "file", "name": path, "path": path})];
+        options.pin = Some(path.to_string());
+        options.code = None;
+        // Explain only looks, in the agent's mode closest to read-only;
+        // Improve must be able to make reviewable edit_cell changes, so it
+        // starts in the agent's own default.
+        options.permission = match self {
+            Self::Explain => super::composer::read_only_mode(kind),
+            Self::Improve => super::composer::mode(kind, None).map(|m| m.permission),
         }
-        let rows = cell_diff::rows(&change.before, &now).map(|row| row.render(&p));
-        let keep_id = id.clone();
-        let undo_id = id.clone();
-        Some(
-            v_flex()
-                .w_full()
-                .mt(px(4.))
-                .rounded(px(6.))
-                .border_1()
-                .border_color(p.line)
-                .overflow_hidden()
-                .child(
-                    h_flex()
-                        .w_full()
-                        .gap(px(6.))
-                        .px(px(8.))
-                        .py(px(3.))
-                        .bg(p.chunk)
-                        .text_size(px(look::small()))
-                        .text_color(p.muted)
-                        .child(icon("sparkle.ai").size(px(12.)))
-                        .child(div().flex_1().child(format!("Changed by {}", change.by)))
-                        .child(
-                            look::button(("agent-keep", ix), "Keep", Some("check"), Row).on_click(
-                                cx.listener(move |this, _, _, cx| {
-                                    this.keep_agent_change(&keep_id, cx)
-                                }),
-                            ),
-                        )
-                        .child(
-                            look::button(("agent-undo", ix), "Undo", Some("edit.undo"), Row)
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.undo_agent_change(&undo_id, window, cx)
-                                })),
-                        ),
-                )
-                .child(
-                    v_flex()
-                        .w_full()
-                        .py(px(2.))
-                        .font_family(look::mono())
-                        .text_size(px(look::code()))
-                        .overflow_x_hidden()
-                        .children(rows),
-                )
-                .into_any_element(),
-        )
+        .map(str::to_string);
+        options
+    }
+}
+
+/// The notebook bar's "Ask AI about this notebook": Explain or Improve.
+pub fn notebook_button(wb: &Workbench) -> View {
+    let wb = wb.clone();
+    look::icon_button("sparkle.ai", false, || false)
+        .test_id("notebook-ai")
+        .tooltip(look::tip("Ask AI about this notebook"))
+        .on_press(move || {
+            let (explain, improve) = (wb.clone(), wb.clone());
+            drop(popup_menu(vec![
+                MenuItem::new("Explain this notebook")
+                    .on_select(move || ask_about_notebook(&explain, NotebookAction::Explain)),
+                MenuItem::new("Improve this notebook")
+                    .on_select(move || ask_about_notebook(&improve, NotebookAction::Improve)),
+            ]));
+        })
+}
+
+pub fn ask_about_notebook(wb: &Workbench, action: NotebookAction) {
+    let Some(rel) = wb.open_file.get_untracked().filter(|r| !r.starts_with('/')) else {
+        return;
+    };
+    if wb
+        .notebook
+        .with_untracked(|nb| nb.as_ref().is_none_or(|nb| nb.single_editor()))
+    {
+        return;
+    }
+    wb.layout.show_agents.set(true);
+    wb.agents.start_about_notebook(wb, action, rel);
+}
+
+/// The check aid's `agent cells …` commands (`agents::checks`): `state`,
+/// `keep ID`, `undo ID`, `undelete N` (from 1), `fix ID`, `explain ID`,
+/// `accept`, `accept-run`, `dismiss`, `notebook explain|improve`.
+pub(super) fn check(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
+    let ai = wb.agents.cell_ai;
+    let (cmd, value) = arg.split_once(' ').unwrap_or((arg, ""));
+    let file = open_path(wb).unwrap_or_default();
+    match cmd {
+        "state" => {
+            let changes: Vec<String> = ai.changes.with_untracked(|all| {
+                let mut v: Vec<String> = all
+                    .iter()
+                    .filter(|((f, _), _)| *f == file)
+                    .map(|((_, id), c)| {
+                        let now = source_now(wb, id).unwrap_or_default();
+                        format!("{id} by {} ({:?} → {:?})", c.by, c.before, now)
+                    })
+                    .collect();
+                v.sort();
+                v
+            });
+            let deleted: Vec<String> = ai.deleted.with_untracked(|all| {
+                all.iter()
+                    .filter(|d| d.file == file)
+                    .map(|d| format!("{} at {} by {}", d.cell.id, d.ix, d.by))
+                    .collect()
+            });
+            let ghost = ai
+                .ghost
+                .get_untracked()
+                .map(|g| format!("{} {:?}", g.after, g.state));
+            let cells: Vec<String> = wb.notebook.with_untracked(|nb| {
+                nb.as_ref()
+                    .map(|nb| nb.cells.iter().map(|c| c.id.clone()).collect())
+                    .unwrap_or_default()
+            });
+            return Ok(Some(format!(
+                " changes {changes:?} · deleted {deleted:?} · ghost {ghost:?} · lit {:?} · cells {cells:?}",
+                wb.lit_cell.get_untracked()
+            )));
+        }
+        "keep" => ai
+            .changes
+            .update(|all| drop(all.remove(&(file, value.to_owned())))),
+        "undo" => undo_change(wb, &file, value),
+        "undelete" => {
+            let n: usize = value.parse().map_err(|_| "undelete N")?;
+            let at = ai.deleted.with_untracked(|all| {
+                all.iter()
+                    .enumerate()
+                    .filter(|(_, d)| d.file == file)
+                    .nth(n.saturating_sub(1))
+                    .map(|(i, _)| i)
+            });
+            undo_delete(wb, at.ok_or("no such deleted cell")?);
+        }
+        "fix" => ask_about_cell(wb, value, true),
+        "explain" => ask_about_cell(wb, value, false),
+        "accept" => accept_ghost(wb, false),
+        "accept-run" => accept_ghost(wb, true),
+        "dismiss" => ai.ghost.set(None),
+        "notebook" => ask_about_notebook(
+            wb,
+            if value == "improve" {
+                NotebookAction::Improve
+            } else {
+                NotebookAction::Explain
+            },
+        ),
+        other => return Err(format!("no cells command {other:?}")),
+    }
+    Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NotebookAction, outputs_text};
+    use sandhill_proto::AgentOptions;
+    use serde_json::json;
+
+    #[test]
+    fn tells_the_agent_what_a_cell_showed() {
+        let outputs = [
+            json!({"output_type": "stream", "name": "stdout", "text": "2700 cells\n"}),
+            json!({"output_type": "display_data", "data": {"image/png": "iVBOR"}}),
+            json!({"output_type": "error", "ename": "KeyError", "evalue": "'x'", "traceback": []}),
+        ];
+        let text = outputs_text(&outputs);
+        assert!(text.starts_with("2700 cells\n[a plot]\n"), "{text}");
+        assert!(text.contains("KeyError"), "{text}");
+        let long = [json!({"output_type": "stream", "name": "stdout", "text": "é".repeat(5000)})];
+        assert!(outputs_text(&long).len() <= 4000);
     }
 
-    /// Fix and Explain when there is an AI pane; package installs don't need one.
-    pub(crate) fn render_error_actions(
-        &self,
-        ix: usize,
-        install: Option<Button>,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let ai = self.agents.is_some();
-        if !ai && install.is_none() {
-            return None;
-        }
-        Some(
-            h_flex()
-                .px(px(look::PANE_PAD_X))
-                .pb(px(look::PANE_PAD_Y))
-                .gap(px(look::GAP_6))
-                .flex_wrap()
-                .when(ai, |d| {
-                    d.child(
-                        look::button(("cell-fix", ix), "Fix", Some("sparkle.ai"), Row)
-                            .tooltip("Ask the agent to fix this error")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.ask_agent_about_cell(ix, true, window, cx)
-                            })),
-                    )
-                    .child(
-                        look::button(("cell-explain", ix), "Explain", Some("help"), Row)
-                            .tooltip("Ask the agent what went wrong")
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.ask_agent_about_cell(ix, false, window, cx)
-                            })),
-                    )
-                })
-                .children(install)
-                .into_any_element(),
-        )
+    #[test]
+    fn explain_is_read_only_and_attaches_only_this_notebook() {
+        let options = NotebookAction::Explain.options("codex", AgentOptions::default(), "a.ipynb");
+        assert_eq!(options.documents, ["a.ipynb"]);
+        assert_eq!(options.refs.len(), 1);
+        assert_eq!(options.permission.as_deref(), Some("readonly"));
+        let improve = NotebookAction::Improve.options("claude", AgentOptions::default(), "a.ipynb");
+        assert_ne!(improve.permission.as_deref(), Some("plan"));
+        assert!(
+            NotebookAction::Improve
+                .prompt("a.ipynb")
+                .contains("edit_cell")
+        );
     }
 }

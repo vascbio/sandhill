@@ -1,332 +1,676 @@
-//! The window's side of agents' work on documents, as the Tauri app's
-//! `agentEdits.ts` has it: the daemon is told where the user is (the
-//! document in front, its current cell, the selection, every document
-//! open), and the edits agents ask for in documents open here are made
-//! here, as the user would make them: in the editor, saved, and run as
-//! with the cell's Run button. Documents no window has open are edited by
-//! the daemon itself.
+//! The existing daemon tools use this window for edits to its open document.
 
-use std::path::Path;
-use std::time::Duration;
+use nsh_base::text_view::{Inline, Table};
+use nsh_core::{
+    element::desktop::{MenuItem, popup_menu, popup_menu_at},
+    prelude::*,
+};
+use sandhill_proto::{AppRequest, Call, Focus, RunStarted, Variables};
+use serde_json::{Value, json};
 
-use gpui_kit::*;
-use sandhill_daemon::cells;
-use sandhill_proto::{AppRequest, Call, Focus};
-use serde_json::json;
+use super::composer;
+use crate::{
+    layout::{ConsoleTab, TopTab},
+    notebook::{CellKind, Format},
+    welcome::widgets::{self, Kind, Size},
+    workbench::Workbench,
+};
 
-use crate::agents::cell_ai::{AgentChange, AgentDeleted};
-use crate::editor::notebook::{self, CellKind, Format};
-use crate::workbench::Workbench;
-
-/// Cursor moves are told the daemon once they settle.
-const FOCUS_DELAY: Duration = Duration::from_millis(300);
-
-impl Workbench {
-    /// Where the user is now.
-    fn focus_now(&self, cx: &App) -> Focus {
-        let mut focus = Focus {
-            open: self
-                .open
-                .iter()
-                .map(|o| o.notebook.path.clone())
-                .chain(self.tabs.iter().cloned())
-                .fold(Vec::new(), |mut all, p| {
-                    if !all.contains(&p) {
-                        all.push(p);
-                    }
-                    all
-                }),
-            explore: self.quick.is_some(),
-            ..Focus::default()
-        };
-        if self.objects.is_shown() {
-            return focus;
-        }
-        if !self.diff_shown
-            && (self.explorer_shown || (self.open.is_none() && self.preview_shown.is_none()))
-        {
-            focus.table = self
-                .explorer
-                .as_ref()
-                .and_then(|e| e.read(cx).table_focus());
-            return focus;
-        }
-        if let Some(open) = &self.open {
-            focus.file = Some(open.notebook.path.clone());
-            if let Some(ix) = open.current
-                && let Some(editor) = open.editors.get(ix)
-            {
-                let editor = editor.read(cx);
-                if !open.is_script() {
-                    focus.cell = open.notebook.cells.get(ix).map(|c| c.id.clone());
+pub fn watch_focus(wb: &Workbench) {
+    let wb = wb.clone();
+    effect(move || {
+        let project = wb.project.get();
+        let rel = wb.open_file.get();
+        let cell = wb.focused_cell.get();
+        if let Some(project) = project.filter(|p| p.trusted) {
+            let focus = focus_now(&wb, rel, cell);
+            if wb.agents.focus_report.get_untracked().as_ref() != Some(&focus) {
+                wb.agents.focus_report.set(Some(focus.clone()));
+                if let Some(daemon) = wb.daemon() {
+                    let _done = daemon.call_in_order::<Value>(Call::SetFocus {
+                        project: project.path,
+                        focus,
+                    });
                 }
-                focus.line = Some(editor.cursor_position().line + 1);
-                let selected = editor.selected_value().to_string();
-                focus.selection = (!selected.is_empty()).then_some(selected);
             }
         }
-        focus
-    }
+    });
+}
 
-    /// Tells the daemon where the user is, once it has settled. Called as
-    /// the window draws.
-    pub(crate) fn report_focus(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if self.project.is_none() {
-            return;
-        }
-        // The cell with the keyboard focus is the current one.
-        if let Some(open) = self.open.as_mut()
-            && let Some(ix) = open
-                .editors
-                .iter()
-                .position(|e| e.read(cx).focus_handle(cx).is_focused(window))
-        {
-            open.current = Some(ix);
-        }
-        let focus = self.focus_now(cx);
-        if self.focus_sent.as_ref() == Some(&focus) {
-            return;
-        }
-        if self.quick.is_some()
-            && self.focus_sent.is_none()
-            && let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone())
-        {
-            daemon.fire(Call::SetFocus {
-                project,
-                focus: focus.clone(),
-            });
-            self.focus_sent = Some(focus);
-            return;
-        }
-        self.focus_sent = Some(focus);
-        self.focus_generation += 1;
-        let generation = self.focus_generation;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(FOCUS_DELAY).await;
-            this.update(cx, |this, _| {
-                if this.focus_generation != generation {
-                    return;
-                }
-                if let (Some(daemon), Some(project), Some(focus)) =
-                    (this.daemon(), this.project.clone(), this.focus_sent.clone())
-                {
-                    daemon.fire(Call::SetFocus { project, focus });
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// An agent asks to add a cell to, or change one in, a document open
-    /// here.
-    pub(crate) fn on_request(
-        &mut self,
-        request: AppRequest,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.project.as_deref() == Some(&request.project) && request.method == "git_credential" {
-            return self.on_git_credential(request.id, &request.params, window, cx);
-        }
-        if self.project.as_deref() == Some(&request.project)
-            && let Some(tool) = sandhill_proto::QuickAgentTool::from_method(&request.method)
-        {
-            return self.on_quick_request(tool, request, cx);
-        }
-        if self.project.as_deref() != Some(&request.project)
-            || !matches!(
-                request.method.as_str(),
-                "add_cell" | "edit_cell" | "delete_cell"
-            )
-        {
-            return;
-        }
-        let Some(daemon) = self.daemon() else {
-            return;
-        };
-        let outcome = self.make_edit(&request, window, cx);
-        let (result, error) = match &outcome {
-            Ok((cell_id, language, _)) => (
-                Some(json!({"cell_id": cell_id, "language": language})),
-                None,
-            ),
-            Err(err) => (None, Some(format!("{err:#}"))),
-        };
-        daemon.fire(Call::Answer {
-            id: request.id,
-            result,
-            error,
-        });
-        if let Ok((_, _, Some(run))) = outcome
-            && request.params["run"] == true
-        {
-            match run {
-                Run::Cell(ix) => {
-                    self.agent_running = true;
-                    self.run_cell(ix, cx);
-                    self.agent_running = false;
-                }
-                Run::Script(code) => self.run_script(code, cx),
-            }
-        }
-        cx.notify();
-    }
-
-    /// Makes the edit in the editor and saves: the cell's id, its language
-    /// and what to run.
-    fn make_edit(
-        &mut self,
-        request: &AppRequest,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> anyhow::Result<(String, String, Option<Run>)> {
-        let params = &request.params;
-        let file = params["file"]
-            .as_str()
-            .ok_or_else(|| anyhow::anyhow!("no file given"))?
-            .to_string();
-        let code = params["code"].as_str().unwrap_or_default().to_string();
-        let by = params["by"].as_str().unwrap_or("the agent").to_string();
-        // Brings the document to the front, so the user sees the edit.
-        if self.open.as_ref().map(|o| o.notebook.path.as_str()) != Some(&file) {
-            self.show_file_tab(&file, cx);
-        }
-        let open = self
-            .open
-            .as_mut()
-            .filter(|o| o.notebook.path == file)
-            .ok_or_else(|| anyhow::anyhow!("Sandhill could not open {file}"))?;
-        if !open.notebook.can_run() {
-            anyhow::bail!(
-                "this document does not contain executable notebook cells; edit {file} as a file instead"
-            );
-        }
-        let language = open.notebook.language.clone().unwrap_or_default();
-        let outcome = if open.is_script() {
-            if request.method != "add_cell" {
-                anyhow::bail!("a script has no cells; edit {file} as a file instead");
-            }
-            let editor = open.editors[0].clone();
-            editor.update(cx, |e, cx| {
-                let text = e.value().to_string();
-                let gap = if text.is_empty() || text.ends_with('\n') {
-                    ""
-                } else {
-                    "\n"
-                };
-                let end = text.len();
-                e.set_selected_range(end..end, cx);
-                e.replace(format!("{gap}{}\n", code.trim_end()), window, cx);
-            });
-            open.dirty = true;
-            let language = cells::normalize_language(&language);
-            (String::new(), language, Some(Run::Script(code)))
-        } else if request.method == "delete_cell" {
-            let id = params["cell_id"].as_str().unwrap_or_default().to_string();
-            if !open.notebook.can_restructure() {
-                anyhow::bail!(
-                    "only a Jupyter notebook's cells can be deleted; edit {file} as a file instead"
-                );
-            }
-            let ix = open
-                .notebook
-                .cells
-                .iter()
-                .position(|c| c.id == id)
-                .ok_or_else(|| anyhow::anyhow!("{file} has no cell {id}"))?;
-            self.delete_cell(ix, cx);
-            // Shown where it was, with Undo, rather than on the user's ⌘Z
-            // list.
-            let open = self.open.as_mut().expect("checked above");
-            if let Some((ix, cell, source)) = open.deleted.pop() {
-                for other in open.agent_deleted.iter_mut().filter(|d| d.ix > ix) {
-                    other.ix -= 1;
-                }
-                open.agent_changes.remove(&cell.id);
-                open.agent_deleted.push(AgentDeleted {
-                    ix,
-                    cell,
-                    source,
-                    by,
-                });
-            }
-            (id, language, None)
-        } else if request.method == "edit_cell" {
-            let id = params["cell_id"].as_str().unwrap_or_default();
-            let ix = open
-                .notebook
-                .cells
-                .iter()
-                .position(|c| c.id == id)
-                .ok_or_else(|| anyhow::anyhow!("{file} has no cell {id}"))?;
-            if open.notebook.cells[ix].kind != CellKind::Code {
-                anyhow::bail!("cell {id} of {file} is not a code cell");
-            }
-            // The text before the agent's first change, for its diff.
-            let before = open.editors[ix].read(cx).value().to_string();
-            open.agent_changes
-                .entry(id.to_string())
-                .or_insert(AgentChange { before, by });
-            open.editors[ix].update(cx, |e, cx| {
-                let end = e.value().len();
-                e.set_selected_range(0..end, cx);
-                e.replace(code.trim_end_matches('\n').to_string(), window, cx);
-            });
-            open.dirty = true;
-            open.current = Some(ix);
-            (id.to_string(), language, Some(Run::Cell(ix)))
+fn focus_now(wb: &Workbench, rel: Option<String>, cell: Option<String>) -> Focus {
+    let file = rel.and_then(|path| {
+        if path.starts_with('/') {
+            Some(path)
         } else {
-            // The document as edited here, the cell added as the daemon
-            // would add it, then its editors made again.
-            let sources: Vec<String> = open
-                .editors
-                .iter()
-                .map(|e| e.read(cx).value().to_string())
-                .collect();
-            let text = open.notebook.render(&sources)?;
-            let (text, edited) = cells::add_cell_to_text(
-                Path::new(&file),
-                &text,
-                &code,
-                params["language"].as_str(),
-                params["after"].as_str(),
-                &file,
-            )?;
-            let nb = notebook::parse(&file, &text)?;
-            let ix = nb
-                .cells
-                .iter()
-                .position(|c| c.id == edited.cell_id)
-                .unwrap_or(nb.cells.len().saturating_sub(1));
-            let (editors, subscriptions) = self.cell_editors(&nb, window, cx);
-            let open = self.open.as_mut().expect("shown above");
-            open.notebook = nb;
-            open.editors = editors;
-            open._subscriptions = subscriptions;
-            open.editing.clear();
-            open.deleted.clear();
-            open.waiting.clear();
-            for other in open.agent_deleted.iter_mut().filter(|d| d.ix > ix) {
-                other.ix += 1;
-            }
-            open.dirty = true;
-            open.current = Some(ix);
-            (edited.cell_id, edited.language, Some(Run::Cell(ix)))
-        };
-        let format = self.open.as_ref().map(|o| o.notebook.format);
-        if format != Some(Format::Script) || request.method == "add_cell" {
-            self.save(cx);
+            wb.join(&path)
         }
-        if let (_, _, Some(Run::Cell(ix))) = &outcome {
-            self.follow_agent(*ix, cx);
-        }
-        Ok(outcome)
+    });
+    let previous = wb
+        .agents
+        .focus_report
+        .get_untracked()
+        .filter(|focus| focus.file == file);
+    let cell = cell.or_else(|| previous.as_ref().and_then(|f| f.cell.clone()));
+    let editor = wb.find.focused_editor();
+    let line = editor
+        .as_ref()
+        .and_then(|a| a.selections().first().map(|s| s.head.line + 1));
+    let selection = editor.map(|a| a.selected_text()).filter(|s| !s.is_empty());
+    Focus {
+        open: file.iter().cloned().collect(),
+        file,
+        cell,
+        line,
+        selection,
+        ..Focus::default()
     }
 }
 
-/// What an agent's edit runs once made.
-enum Run {
-    Cell(usize),
-    Script(String),
+pub(crate) fn on_request(wb: &Workbench, request: AppRequest) {
+    if wb.project_path().as_deref() == Some(&request.project)
+        && let Some(tool) = sandhill_proto::QuickAgentTool::from_method(&request.method)
+    {
+        return super::quick::on_quick_request(wb, tool, request);
+    }
+    if wb.project_path().as_deref() != Some(&request.project)
+        || !matches!(
+            request.method.as_str(),
+            "add_cell" | "edit_cell" | "delete_cell"
+        )
+    {
+        return;
+    }
+    let Some(daemon) = wb.daemon() else { return };
+    let result = make_edit(wb, &request.method, &request.params);
+    let id = request.id;
+    match result {
+        Ok((cell_id, language)) => {
+            let wb = wb.clone();
+            let run = request.params["run"] == true;
+            let code = request.params["code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let file = request.params["file"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            wb.clone().save_then(move |saved| {
+                let (result, error) = if saved {
+                    (
+                        Some(json!({"cell_id": cell_id, "language": language})),
+                        None,
+                    )
+                } else {
+                    (None, Some("Sandhill could not save the edit".into()))
+                };
+                daemon.fire(Call::Answer { id, result, error });
+                if saved {
+                    crate::cells::follow_agent(&wb, &cell_id);
+                }
+                if saved
+                    && run
+                    && wb
+                        .notebook
+                        .with_untracked(|nb| nb.as_ref().is_some_and(|nb| nb.path == file))
+                {
+                    if wb.notebook.with_untracked(|nb| {
+                        nb.as_ref().is_some_and(|nb| nb.format == Format::Script)
+                    }) {
+                        wb.run_script_code(code);
+                    } else {
+                        wb.agents.cell_ai.agent_runs(&cell_id);
+                        wb.run_cell(cell_id);
+                    }
+                }
+            });
+        }
+        Err(err) => daemon.fire(Call::Answer {
+            id,
+            result: None,
+            error: Some(format!("{err:#}")),
+        }),
+    }
+}
+
+pub(crate) fn selection_menu(
+    wb: &Workbench,
+    api: ComponentRef<nsh_base::Editor>,
+    at: Point<Points>,
+) {
+    let Some(api) = api.api::<nsh_base::EditorApi>() else {
+        return;
+    };
+    let Some(path) = wb
+        .open_file
+        .get_untracked()
+        .filter(|rel| !rel.starts_with('/'))
+    else {
+        return;
+    };
+    let text = api.selected_text();
+    if text.trim().is_empty() {
+        return;
+    }
+    let Some(selection) = api.selections().first().copied() else {
+        return;
+    };
+    let first = selection.anchor.line.min(selection.head.line) + 1;
+    let last = selection.anchor.line.max(selection.head.line) + 1 - u32::from(text.ends_with('\n'));
+    let lines = if first == last {
+        first.to_string()
+    } else {
+        format!("{first}–{last}")
+    };
+    let file = crate::welcome::base_name(&path);
+    let mut chip =
+        json!({"kind":"selection", "path":path, "name":format!("{file}:{lines}"), "text":text});
+    if let Some(focus) = wb.agents.focus_report.get_untracked()
+        && let Some(id) = focus.cell
+        && let Some(file_path) = focus.file
+        && let Some(cells) = super::mentions::open_cells(wb, &file_path)
+        && let Some(cell) = cells.iter().find(|cell| cell.id == id)
+    {
+        chip["name"] = json!(format!("{file} › {}:{lines}", cell.name));
+        chip["cell"] = json!(id);
+    }
+    let wb = wb.clone();
+    drop(popup_menu_at(
+        vec![
+            MenuItem::new("Copy").on_select(move || {
+                drop(set_clipboard(text.clone()));
+            }),
+            MenuItem::new("Ask AI About Selection").on_select(move || {
+                if wb.trusted() {
+                    wb.layout.show_agents.set(true);
+                    wb.agents.add_ref(chip.clone());
+                }
+            }),
+        ],
+        at,
+    ));
+}
+
+pub(super) fn make_edit(
+    wb: &Workbench,
+    method: &str,
+    params: &Value,
+) -> anyhow::Result<(String, String)> {
+    use anyhow::{Context as _, ensure};
+    ensure!(wb.trusted(), "Trust this folder before editing it");
+    ensure!(
+        !wb.saving.get_untracked(),
+        "Wait for the open file to finish saving"
+    );
+    let file = params["file"].as_str().context("No file was given")?;
+    let mut nb = wb
+        .notebook
+        .get_untracked()
+        .filter(|nb| nb.path == file)
+        .context("This file is no longer open")?;
+    if let Some(cells) = nb.source_notebook() {
+        // The source editor can hold edits that are not in the parsed chunks.
+        let source = nb.cells.first().and_then(|cell| wb.source_text(&cell.id));
+        if let Some(source) = source {
+            nb = crate::notebook::parse_as(file, &source, cells.format)?;
+        } else {
+            nb = cells.clone();
+        }
+    }
+    let code = params["code"].as_str().unwrap_or_default();
+    // Who made the edit, as its tools name it, for "Changed by Claude".
+    let by = params["by"].as_str().unwrap_or("the agent");
+    let ai = wb.agents.cell_ai;
+    let by_id = |nb: &crate::notebook::Notebook, id: &str| nb.cells.iter().position(|c| c.id == id);
+    let language = |nb: &crate::notebook::Notebook, i: usize| {
+        nb.cell_language(i)
+            .or(nb.language.as_deref())
+            .unwrap_or("python")
+            .to_owned()
+    };
+    if matches!(nb.format, Format::Script) {
+        ensure!(
+            method == "add_cell" && nb.language.is_some(),
+            "This document has no editable code cells"
+        );
+        let cell = nb.cells.first().context("This script has no editor")?;
+        let mut text = wb
+            .source_text(&cell.id)
+            .unwrap_or_else(|| cell.source.clone());
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(code.trim_end());
+        text.push('\n');
+        if let Some((api, _)) = wb.find.editor(0) {
+            api.set_value(text.clone());
+        }
+        wb.edited(&cell.id, &text);
+        return Ok((cell.id.clone(), language(&nb, 0)));
+    }
+    let (id, lang) = match method {
+        "add_cell" => {
+            ensure!(
+                nb.can_add_cells(),
+                "This document has no editable code cells"
+            );
+            let at = match params["after"].as_str() {
+                Some(id) => by_id(&nb, id).with_context(|| format!("{file} has no cell {id}"))? + 1,
+                None => nb.cells.len(),
+            };
+            let lang = sandhill_daemon::cells::normalize_language(
+                params["language"]
+                    .as_str()
+                    .unwrap_or(&language(&nb, at.saturating_sub(1))),
+            );
+            let index = if nb.format == Format::Quarto {
+                let sources = nb
+                    .cells
+                    .iter()
+                    .map(|cell| {
+                        wb.source_text(&cell.id)
+                            .unwrap_or_else(|| cell.source.clone())
+                    })
+                    .collect::<Vec<_>>();
+                nb.insert_quarto_cell(at, CellKind::Code, Some(&lang), &sources)?
+                    .0
+            } else {
+                nb.insert_cell(at, CellKind::Code);
+                at
+            };
+            nb.cells[index].source = code.into();
+            ai.added(file, index);
+            (nb.cells[index].id.clone(), lang)
+        }
+        "edit_cell" => {
+            let id = params["cell_id"].as_str().context("No cell was given")?;
+            let at = by_id(&nb, id).context("This document has no cell with that name")?;
+            ensure!(nb.cells[at].kind == CellKind::Code, "This is a text cell");
+            let lang = language(&nb, at);
+            // The text before the agent's first change, for its diff.
+            let before = wb
+                .source_text(id)
+                .unwrap_or_else(|| nb.cells[at].source.clone());
+            ai.before_edit(file, id, before, by);
+            nb.cells[at].source = code.into();
+            (id.into(), lang)
+        }
+        "delete_cell" => {
+            ensure!(
+                nb.can_delete_cells(),
+                "This document does not support deleting cells"
+            );
+            let id = params["cell_id"].as_str().context("No cell was given")?;
+            let at = by_id(&nb, id).context("This document has no cell with that name")?;
+            let lang = language(&nb, at);
+            // Shown where it was, with Undo.
+            let gone = nb.cells[at].clone();
+            let gone_source = wb.source_text(id).unwrap_or_else(|| gone.source.clone());
+            if nb.format == Format::Quarto {
+                let sources = nb
+                    .cells
+                    .iter()
+                    .map(|cell| {
+                        wb.source_text(&cell.id)
+                            .unwrap_or_else(|| cell.source.clone())
+                    })
+                    .collect::<Vec<_>>();
+                nb.remove_quarto_cell(at, &sources)?;
+            } else {
+                nb.remove_cell(at);
+            }
+            ai.deleted(file, at, gone, gone_source, lang.clone(), by);
+            (id.into(), lang)
+        }
+        _ => anyhow::bail!("Unknown editor action"),
+    };
+    // Preserve unsaved edits in all sibling cells when remounting editors.
+    for cell in nb.cells.iter_mut().filter(|cell| cell.id != id) {
+        if let Some(text) = wb.source_text(&cell.id) {
+            cell.source = text;
+        }
+    }
+    if method != "delete_cell" {
+        wb.edited(&id, code);
+    }
+    batch(|| {
+        wb.find.clear();
+        wb.notebook.set(Some(nb));
+        wb.dirty.set(true);
+        wb.agents
+            .editor_changes
+            .update(|rev| *rev = rev.wrapping_add(1));
+    });
+    Ok((id, lang))
+}
+
+pub(super) fn code_menu(wb: &Workbench, code: String, language: Option<&str>) {
+    let language = language.map(str::to_owned);
+    drop(popup_menu(
+        CODE_ACTIONS
+            .iter()
+            .map(|&label| {
+                // Greyed out when it can't be done now, as today's app.
+                let unusable = match label {
+                    "Add Cell Below" => wb.notebook.with_untracked(Option::is_none),
+                    "Run in Console" => wb.bottom.console.kernel().is_none(),
+                    "New File" => wb.project_path().is_none(),
+                    _ => false,
+                };
+                let (wb, code, language) = (wb.clone(), code.clone(), language.clone());
+                MenuItem::new(label)
+                    .disabled(unusable)
+                    .on_select(move || code_action(&wb, label, &code, language.as_deref()))
+            })
+            .collect(),
+    ));
+}
+
+/// A reply's code block's ⋯ menu (docs/decisions/agents.md, Juanjose, 2026-11-16).
+pub(super) const CODE_ACTIONS: [&str; 4] = [
+    "Insert at Cursor",
+    "Add Cell Below",
+    "Run in Console",
+    "New File",
+];
+
+/// What one of [`CODE_ACTIONS`] does with `code`.
+pub(super) fn code_action(wb: &Workbench, action: &str, code: &str, language: Option<&str>) {
+    let language = language.map(sandhill_daemon::cells::normalize_language);
+    match action {
+        "Insert at Cursor" => {
+            let at = wb
+                .focused_cell
+                .get_untracked()
+                .and_then(|id| {
+                    wb.notebook
+                        .with_untracked(|nb| nb.as_ref()?.cells.iter().position(|c| c.id == id))
+                })
+                .unwrap_or(0);
+            if let Some((api, _)) = wb.find.editor(at) {
+                api.insert(code.to_owned());
+            } else {
+                wb.notice
+                    .problem("Open a code document to insert this code.");
+            }
+        }
+        "Add Cell Below" => {
+            let Some(file) = wb
+                .notebook
+                .with_untracked(|nb| nb.as_ref().map(|n| n.path.clone()))
+            else {
+                return;
+            };
+            if let Err(err) = make_edit(
+                wb,
+                "add_cell",
+                &json!({"file":file,"after":wb.focused_cell.get_untracked(),"code":code,"language":language}),
+            ) {
+                wb.notice.problem(format!("{err:#}"));
+            }
+        }
+        "Run in Console" => {
+            wb.bottom.choose(wb, ConsoleTab::Console);
+            wb.bottom.console.submit(wb, code.to_owned());
+        }
+        "New File" => new_file(wb, code, language.as_deref()),
+        _ => {}
+    }
+}
+
+fn new_file(wb: &Workbench, code: &str, lang: Option<&str>) {
+    if !wb.trusted() {
+        return;
+    }
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let ext = extension_for(lang);
+    let code = code.to_owned();
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        for i in 0..1000 {
+            let rel = if i == 0 {
+                format!("untitled.{ext}")
+            } else {
+                format!("untitled-{i}.{ext}")
+            };
+            let path = format!("{}/{rel}", project.trim_end_matches('/'));
+            let result = daemon
+                .call_in_project::<Value>(
+                    Some(project.clone()),
+                    Call::WriteFile {
+                        path,
+                        text: code.clone(),
+                        expected_mtime_ms: None,
+                        base64: false,
+                        create: true,
+                    },
+                )
+                .await;
+            match result {
+                Ok(_) => {
+                    if wb.project_path().as_deref() == Some(&project) {
+                        wb.read_folder(String::new());
+                        wb.open_file(rel);
+                    }
+                    return;
+                }
+                Err(err) if format!("{err:#}").contains("already exists") => {}
+                Err(err) => {
+                    wb.notice
+                        .problem(format!("Could not create a file: {err:#}"));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
+    let row = |cells: &[nsh_base::text_view::TableCell]| {
+        cells
+            .iter()
+            .map(|cell| {
+                cell.content
+                    .iter()
+                    .map(Inline::plain_text)
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut cells = vec![row(&table.head)];
+    cells.extend(table.rows.iter().map(|r| row(r)));
+    let csv = cells
+        .iter()
+        .map(|r| {
+            r.iter()
+                .map(|cell| format!("\"{}\"", cell.replace('"', "\"\"")))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let tsv = cells
+        .iter()
+        .map(|row| row.join("\t"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let save = csv.clone();
+    let explore = wb.clone();
+    view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(crate::look::GAP_4))
+        .child(
+            widgets::button("Copy", None, Kind::Plain, Size::Row).on_press(move || {
+                drop(set_clipboard(tsv.clone()));
+            }),
+        )
+        .child(
+            widgets::button("Save as CSV…", None, Kind::Plain, Size::Row).on_press(move || {
+                let result = pick_save_path(
+                    nsh_core::file_dialog::SaveDialog::new().file_name("ai-table.csv"),
+                );
+                let csv = save.clone();
+                spawn(async move {
+                    if let Ok(Some(path)) = result.await
+                        && let Err(err) = std::fs::write(path, csv)
+                    {
+                        tracing::warn!("{err}");
+                    }
+                });
+            }),
+        )
+        .child(
+            widgets::button("Open in Data Explorer", None, Kind::Plain, Size::Row)
+                .on_press(move || explore_table(&explore, &csv)),
+        )
+}
+
+/// The code that makes `name` from `csv` in one assignment, leaving no other
+/// names in the user's session, with base R's reader (no extra package) or
+/// pandas, as today's app (`app/src/agents/table_actions.rs`).
+fn table_code(name: &str, csv: &str, python: bool) -> String {
+    // A JSON string is also a valid R and Python string.
+    let text = serde_json::to_string(csv).unwrap_or_default();
+    if python {
+        format!("{name} = __import__(\"pandas\").read_csv(__import__(\"io\").StringIO({text}))")
+    } else {
+        format!(
+            "{name} <- utils::read.csv(text = {text}, check.names = FALSE, stringsAsFactors = FALSE)"
+        )
+    }
+}
+
+/// Puts a reply's table into the Console's session as the first free
+/// `ai_table_N`, in a run shown as "run by Sandhill", and opens it in the
+/// Data Explorer (docs/decisions/agents.md, Juanjose, 2026-11-16).
+/// A new file's extension for a code block's language, as today's app
+/// (`app/src/agents/code_actions.rs`).
+fn extension_for(language: Option<&str>) -> &'static str {
+    match language.map(str::to_lowercase).as_deref() {
+        Some("r") => "R",
+        Some("python" | "py" | "python3") => "py",
+        Some("bash" | "sh" | "shell" | "zsh" | "console") => "sh",
+        Some("sql") => "sql",
+        Some("markdown" | "md") => "md",
+        Some("quarto" | "qmd") => "qmd",
+        Some("yaml" | "yml") => "yaml",
+        Some("json") => "json",
+        Some("nextflow" | "nf") => "nf",
+        Some("julia" | "jl") => "jl",
+        _ => "txt",
+    }
+}
+
+pub(super) fn explore_table(wb: &Workbench, csv: &str) {
+    let (Some(daemon), Some((session, language))) = (wb.daemon(), wb.bottom.console.kernel())
+    else {
+        wb.notice
+            .problem("Choose an R or Python kernel in the Console first.");
+        return;
+    };
+    let python = language.eq_ignore_ascii_case("python");
+    let csv = csv.to_owned();
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        let names = |vars: Result<Variables, _>| -> Vec<String> {
+            vars.map(|v| v.variables.into_iter().map(|v| v.name).collect())
+                .unwrap_or_default()
+        };
+        let taken = names(
+            daemon
+                .call::<Variables>(Call::ListVariables {
+                    session: session.clone(),
+                    path: Vec::new(),
+                })
+                .await,
+        );
+        let name = (1..)
+            .map(|n| format!("ai_table_{n}"))
+            .find(|n| !taken.contains(n))
+            .unwrap_or_default();
+        let run = daemon
+            .call::<RunStarted>(Call::Execute {
+                session: session.clone(),
+                code: table_code(&name, &csv, python),
+                cell: None,
+                quiet: false,
+                by: Some("Sandhill".into()),
+            })
+            .await;
+        let run = match run {
+            Ok(run) => run,
+            Err(err) => {
+                wb.notice
+                    .problem(format!("Could not open the table: {err:#}"));
+                return;
+            }
+        };
+        tracing::debug!(run = %run.run, "collecting the imported table");
+        for _ in 0..100 {
+            let vars = daemon
+                .call::<Variables>(Call::ListVariables {
+                    session: session.clone(),
+                    path: Vec::new(),
+                })
+                .await;
+            if names(vars).contains(&name) {
+                wb.layout.top_tab.set(TopTab::Variables);
+                wb.side.data.open(&wb, session, vec![name]);
+                return;
+            }
+            timer(std::time::Duration::from_millis(100)).await;
+        }
+        wb.notice
+            .problem(format!("Could not make {name}: the Console shows why."));
+    });
+}
+
+/// Cell `id` of the document in front as a # chip ("file › cell 3"), which
+/// brings its latest output to the agent.
+pub(super) fn cell_mention(wb: &Workbench, id: &str) -> Option<Value> {
+    let rel = wb
+        .open_file
+        .get_untracked()
+        .filter(|r| !r.starts_with('/'))?;
+    let file = wb.join(&rel)?;
+    let cells = super::mentions::open_cells(wb, &file)?;
+    composer::cell_mentions(&rel, crate::welcome::base_name(&rel), &cells)
+        .into_iter()
+        .find(|item| item.item["cell"] == id)
+        .map(|item| item.item)
+}
+
+pub fn ask_cell(wb: &Workbench, id: &str) {
+    if let Some(item) = cell_mention(wb, id) {
+        wb.layout.show_agents.set(true);
+        wb.agents.add_ref(item);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extension_for, table_code};
+
+    #[test]
+    fn new_files_take_their_languages_extension() {
+        assert_eq!(extension_for(Some("r")), "R");
+        assert_eq!(extension_for(Some("bash")), "sh");
+        assert_eq!(extension_for(Some("YAML")), "yaml");
+        assert_eq!(extension_for(None), "txt");
+    }
+
+    #[test]
+    fn tables_go_in_with_one_assignment_and_no_extra_package() {
+        let csv = "gene,note\nTP53,\"up, \"\"strongly\"\"\"\n";
+        let r = table_code("ai_table_1", csv, false);
+        assert!(r.starts_with("ai_table_1 <- utils::read.csv(text = \"gene,note\\nTP53,"));
+        assert!(!r.contains("base64"));
+        let python = table_code("ai_table_1", csv, true);
+        assert!(python.starts_with("ai_table_1 = __import__(\"pandas\").read_csv("));
+        assert!(!python.contains('\n') && !python.contains(" import "));
+    }
 }

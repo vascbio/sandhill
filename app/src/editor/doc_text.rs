@@ -7,7 +7,7 @@
 //! out and shown as R code.
 
 /// A plain-text docstring as markdown, its code in ```` ```python ```` blocks.
-pub(crate) fn docstring_markdown(text: &str) -> String {
+pub fn docstring_markdown(text: &str) -> String {
     let lines: Vec<&str> = text.lines().collect();
     let mut out: Vec<String> = Vec::new();
     let mut ix = 0;
@@ -133,7 +133,7 @@ fn push_code(out: &mut Vec<String>, lines: &[&str]) {
 }
 
 /// A fence longer than any run of backticks inside the code.
-pub(crate) fn fence_for(code: &str) -> String {
+pub fn fence_for(code: &str) -> String {
     let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
     "`".repeat(longest.max(2) + 1)
 }
@@ -181,13 +181,13 @@ fn push_escaped(out: &mut String, ch: char) {
 
 /// A piece of an R help page: HTML, or the code of a `<pre>` block.
 #[derive(Debug, PartialEq)]
-pub(crate) enum HelpPart {
+pub enum HelpPart {
     Html(String),
     Code(String),
 }
 
 /// Cuts an R help page's `<pre>` blocks out of its HTML, as plain code.
-pub(crate) fn split_pre(html: &str) -> Vec<HelpPart> {
+pub fn split_pre(html: &str) -> Vec<HelpPart> {
     let lower = html.to_ascii_lowercase();
     let mut parts = Vec::new();
     let mut at = 0;
@@ -219,13 +219,13 @@ pub(crate) fn split_pre(html: &str) -> Vec<HelpPart> {
 }
 
 /// R code as a fenced markdown block.
-pub(crate) fn r_code_markdown(code: &str) -> String {
+pub fn r_code_markdown(code: &str) -> String {
     let fence = fence_for(code);
     format!("{fence}r\n{code}\n{fence}")
 }
 
 /// Python code as a fenced markdown block.
-pub(crate) fn python_code_markdown(code: &str) -> String {
+pub fn python_code_markdown(code: &str) -> String {
     let fence = fence_for(code);
     format!("{fence}python\n{code}\n{fence}")
 }
@@ -252,6 +252,46 @@ fn unescape(text: &str) -> String {
         .replace("&#x27;", "'")
         .replace("&nbsp;", " ")
         .replace("&amp;", "&")
+}
+
+/// A call's signature, one argument to a line when it is long.
+pub fn signature_lines(name: &str, signature: &str, width: usize) -> String {
+    let short = name.rsplit('.').next().unwrap_or(name);
+    let flat = format!("{short}{signature}");
+    if flat.chars().count() <= width {
+        return flat;
+    }
+    let close = signature.rfind(')').unwrap_or(signature.len());
+    let inner = signature.get(1..close).unwrap_or("");
+    let tail = signature.get(close + 1..).unwrap_or("");
+    let mut args = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
+    let mut chars = inner.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match quote {
+            Some(q) if c == '\\' => {
+                chars.next();
+                let _ = q;
+            }
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                '\'' | '"' => quote = Some(c),
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    args.push(inner[start..i].trim().to_string());
+                    start = i + 1;
+                }
+                _ => {}
+            },
+        }
+    }
+    if !inner[start..].trim().is_empty() {
+        args.push(inner[start..].trim().to_string());
+    }
+    let body: Vec<String> = args.iter().map(|a| format!("    {a},")).collect();
+    format!("{short}(\n{}\n){tail}", body.join("\n"))
 }
 
 #[cfg(test)]

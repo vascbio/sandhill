@@ -1,39 +1,40 @@
-//! Sample-level condition comparisons and pathways from their saved tables.
+//! Sample-level condition comparisons (pseudobulk, `docs/design/pseudobulk-plan.md`)
+//! and pathways from their saved tables (`app/src/quick/single_cell/compare.rs`).
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, Context, Entity, Window};
+use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedAnalysis, GuidedStep, GuidedStepId, QuickComparison, QuickCutoffs, QuickFactor,
     QuickRequest, ScCompareSettings, ScSample,
 };
 use serde::Deserialize;
 
-use super::{COMPARED, NAMED, analysis, facts_list, field, nonnegative, outdate_run};
+use super::{COMPARED, NAMED, analysis, facts_list, nonnegative};
 use crate::quick::guided::{listed, step};
 use crate::quick::{Quick, factors};
-use crate::workbench::Workbench;
 
 const DIRECTORY: &str = "results/pseudobulk";
-pub(crate) const SUMMARY: &str = "pb_summary";
-pub(crate) const SUMMARY_FILE: &str = "results/pseudobulk/summary.csv";
-pub(crate) const SHARES: &str = "pb_shares";
-pub(crate) const SHARES_FILE: &str = "results/pseudobulk/shares.csv";
-pub(crate) const ONE_CONDITION: &str = "Your samples are all in one condition, so there is nothing to compare. Give each sample its condition in Your samples to compare them.";
+pub const SUMMARY: &str = "pb_summary";
+pub const SUMMARY_FILE: &str = "results/pseudobulk/summary.csv";
+pub const SHARES: &str = "pb_shares";
+pub const SHARES_FILE: &str = "results/pseudobulk/shares.csv";
+pub const ONE_CONDITION: &str = "Your samples are all in one condition, so there is nothing to compare. Give each sample its condition in Your samples to compare them.";
 
-pub(crate) struct CompareForm {
+#[derive(Clone)]
+pub struct CompareForm {
     pub settings: ScCompareSettings,
     pub editor: Option<CompareEditor>,
 }
 
-pub(crate) struct CompareEditor {
+#[derive(Clone)]
+pub struct CompareEditor {
     pub settings: ScCompareSettings,
-    pub padj: Entity<InputState>,
-    pub lfc: Entity<InputState>,
-    pub min_cells: Entity<InputState>,
+    pub padj: Signal<String>,
+    pub lfc: Signal<String>,
+    pub min_cells: Signal<String>,
 }
 
 impl CompareForm {
-    pub(super) fn new(analysis: &GuidedAnalysis) -> Self {
+    pub fn new(analysis: &GuidedAnalysis) -> Self {
         let settings = compare_settings(analysis).unwrap_or_default();
         Self {
             settings,
@@ -43,10 +44,11 @@ impl CompareForm {
 }
 
 impl CompareEditor {
-    pub(crate) fn value(&self, cx: &App) -> Option<ScCompareSettings> {
-        let padj = nonnegative(&self.padj.read(cx).value(), 1.0).filter(|&n| n > 0.0)?;
-        let lfc = nonnegative(&self.lfc.read(cx).value(), f64::INFINITY)?;
-        let min_cells = self.min_cells.read(cx).value().trim().parse().ok()?;
+    /// The choices as typed (tracked), or `None` while one doesn't read.
+    pub fn value(&self) -> Option<ScCompareSettings> {
+        let padj = nonnegative(&self.padj.get(), 1.0).filter(|&n| n > 0.0)?;
+        let lfc = nonnegative(&self.lfc.get(), f64::INFINITY)?;
+        let min_cells = self.min_cells.get().trim().parse().ok()?;
         Some(ScCompareSettings {
             min_cells: (min_cells > 0).then_some(min_cells)?,
             cutoffs: QuickCutoffs { padj, lfc },
@@ -55,21 +57,21 @@ impl CompareEditor {
     }
 }
 
-pub(super) fn compare_settings(analysis: &GuidedAnalysis) -> Option<ScCompareSettings> {
+pub fn compare_settings(analysis: &GuidedAnalysis) -> Option<ScCompareSettings> {
     match step(analysis, GuidedStepId::Compare)?.requests.last()? {
         QuickRequest::ScCompare { settings, .. } => Some(*settings),
         _ => None,
     }
 }
 
-pub(super) fn condition_factor(factors: &[QuickFactor]) -> Option<&QuickFactor> {
+pub fn condition_factor(factors: &[QuickFactor]) -> Option<&QuickFactor> {
     factors
         .iter()
         .find(|f| f.name.eq_ignore_ascii_case("condition"))
         .or_else(|| factors.first())
 }
 
-pub(super) fn condition_levels(samples: &[ScSample], factor: Option<&QuickFactor>) -> Vec<String> {
+pub fn condition_levels(samples: &[ScSample], factor: Option<&QuickFactor>) -> Vec<String> {
     let mut levels = Vec::new();
     if let Some(factor) = factor {
         levels.extend(
@@ -88,17 +90,17 @@ pub(super) fn condition_levels(samples: &[ScSample], factor: Option<&QuickFactor
     levels
 }
 
-pub(super) fn recorded_condition_levels(step: &GuidedStep) -> Option<Vec<String>> {
+pub fn recorded_condition_levels(step: &GuidedStep) -> Option<Vec<String>> {
     Vec::deserialize(&step.facts["condition_levels"]).ok()
 }
 
-pub(crate) struct Design<'a> {
+pub struct Design<'a> {
     samples: &'a [ScSample],
     conditions: Vec<String>,
 }
 
 impl Design<'_> {
-    pub(crate) fn description(&self) -> Result<String, &'static str> {
+    pub fn description(&self) -> Result<String, &'static str> {
         let Some((lower, others)) = self
             .conditions
             .split_first()
@@ -113,7 +115,7 @@ impl Design<'_> {
         Ok(format!("Compares {} in each cell type.", listed(&pairs)))
     }
 
-    pub(crate) fn shares_only(&self) -> Option<String> {
+    pub fn shares_only(&self) -> Option<String> {
         if self.conditions.len() < 2 {
             return None;
         }
@@ -135,7 +137,7 @@ impl Design<'_> {
         ))
     }
 
-    fn request(self, settings: ScCompareSettings) -> Option<QuickRequest> {
+    pub fn request(self, settings: ScCompareSettings) -> Option<QuickRequest> {
         (self.conditions.len() >= 2).then(|| QuickRequest::ScCompare {
             input: NAMED.into(),
             samples: self.samples.to_vec(),
@@ -160,12 +162,12 @@ fn from_samples<'a>(analysis: &'a GuidedAnalysis, factors: &[QuickFactor]) -> Op
     })
 }
 
-pub(crate) fn design(quick: &Quick) -> Option<Design<'_>> {
+pub fn design(quick: &Quick) -> Option<Design<'_>> {
     from_samples(analysis(quick)?, factors(&quick.card))
 }
 
 #[derive(Deserialize)]
-pub(crate) struct CellType {
+pub struct CellType {
     pub cell_type: String,
     pub compared: bool,
     pub reason: Option<String>,
@@ -173,7 +175,7 @@ pub(crate) struct CellType {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct Comparison {
+pub struct Comparison {
     #[serde(flatten)]
     pub pair: QuickComparison,
     pub file: String,
@@ -182,12 +184,12 @@ pub(crate) struct Comparison {
     pub down: u64,
 }
 
-pub(crate) fn cell_types(step: &GuidedStep) -> Vec<CellType> {
+pub fn cell_types(step: &GuidedStep) -> Vec<CellType> {
     facts_list(&step.facts["cell_types"])
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ShareChange {
+pub struct ShareChange {
     pub cell_type: String,
     #[serde(flatten)]
     pub pair: QuickComparison,
@@ -195,116 +197,8 @@ pub(crate) struct ShareChange {
     pub padj: Option<f64>,
 }
 
-pub(crate) fn share_changes(step: &GuidedStep) -> Vec<ShareChange> {
+pub fn share_changes(step: &GuidedStep) -> Vec<ShareChange> {
     facts_list(&step.facts["shares"])
-}
-
-impl Workbench {
-    pub(crate) fn sc_open_compare_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.quick_mut().and_then(|q| q.sc.compare.as_mut()) else {
-            return;
-        };
-        let settings = form.settings;
-        let padj = field(window, cx, "", settings.cutoffs.padj.to_string());
-        let lfc = field(window, cx, "", settings.cutoffs.lfc.to_string());
-        let min_cells = field(window, cx, "", settings.min_cells.to_string());
-        for input in [&padj, &lfc, &min_cells] {
-            cx.subscribe_in(input, window, |_, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            })
-            .detach();
-        }
-        form.editor = Some(CompareEditor {
-            settings,
-            padj,
-            lfc,
-            min_cells,
-        });
-        cx.notify();
-    }
-
-    pub(crate) fn sc_change_compare_choice(
-        &mut self,
-        change: impl FnOnce(&mut ScCompareSettings),
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(editor) = self
-            .quick_mut()
-            .and_then(|q| q.sc.compare.as_mut())
-            .and_then(|f| f.editor.as_mut())
-        {
-            change(&mut editor.settings);
-            cx.notify();
-        }
-    }
-
-    pub(crate) fn sc_close_compare_choices(&mut self, apply: bool, cx: &mut Context<Self>) {
-        let Some(form) = self.quick_mut().and_then(|q| q.sc.compare.as_mut()) else {
-            return;
-        };
-        if apply {
-            let Some(settings) = form.editor.as_ref().and_then(|editor| editor.value(cx)) else {
-                return;
-            };
-            let changed = settings != form.settings;
-            form.settings = settings;
-            form.editor = None;
-            if changed {
-                self.guided_update(|a| outdate_run(a, GuidedStepId::Compare), cx);
-            }
-        } else {
-            form.editor = None;
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn sc_run_compare(&mut self, cx: &mut Context<Self>) {
-        let Some(q) = self.quick.as_ref() else { return };
-        let Some(form) = &q.sc.compare else { return };
-        let Some(request) = design(q).and_then(|design| design.request(form.settings)) else {
-            return;
-        };
-        self.sc_run_step(GuidedStepId::Compare, "Comparing conditions…", request, cx);
-    }
-
-    /// Nested comparison tables are loaded on demand when reopening a project.
-    pub(crate) fn sc_open_result_table(
-        &mut self,
-        table: String,
-        file: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self
-            .quick
-            .as_ref()
-            .is_some_and(|q| q.tables.iter().any(|t| t.name == table && t.file == file))
-        {
-            self.quick_view_output(table, window, cx);
-            return;
-        }
-        let request = QuickRequest::Load {
-            file,
-            sheet: None,
-            name: table,
-        };
-        self.guided_run(
-            None,
-            "Opening the table…",
-            vec![request],
-            |this, _, mut results, window, cx| {
-                let Some(table) = results.pop().and_then(|result| result.table) else {
-                    return this.guided_fail("The table couldn't be read.", cx);
-                };
-                let name = table.name.clone();
-                this.guided_add_tables([table], cx);
-                this.quick_view_output(name, window, cx);
-            },
-            cx,
-        );
-    }
 }
 
 #[cfg(test)]

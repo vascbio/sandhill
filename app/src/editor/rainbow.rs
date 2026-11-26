@@ -1,26 +1,15 @@
-//! Rainbow brackets for R and Python editors: `()`, `[]` and `{}` take a
-//! colour by nesting depth, ignoring brackets inside strings and comments.
-//! Colours are decorations over the syntax colours; the text is never changed.
-//! The language is read from the editor at each pass, so the Console input
-//! follows its kernel's language.
-use std::cell::{Cell, RefCell};
-use std::rc::Rc;
-use std::time::Duration;
-
-use gpui_kit::component::input::{EditorState, Rope, TextDecoration, TextDecorationCollection};
-use gpui_kit::*;
-
-use crate::look::Palette;
+//! Rainbow brackets for R and Python: `()`, `[]` and `{}` take a colour by
+//! nesting depth, ignoring brackets inside strings and comments. The
+//! scanning is `app/src/editor/rainbow.rs`'s, unchanged; the colours join
+//! the syntax colours in `colour.rs`.
 
 /// Larger texts get no bracket colours, as `bio_text` does.
-const LIMIT: usize = 262_144;
-/// Texts up to this size are coloured at once; larger ones off the UI thread.
-const SYNC_BYTES: usize = 32_768;
-const DEBOUNCE: Duration = Duration::from_millis(60);
-const MAX_MARKS: usize = 50_000;
+pub const LIMIT: usize = 262_144;
+/// At most this many brackets are coloured.
+pub const MAX_MARKS: usize = 50_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lang {
+pub enum Lang {
     R,
     Python,
 }
@@ -28,17 +17,9 @@ enum Lang {
 /// One bracket: its byte offset, and its nesting depth, or `None` for a
 /// closer that closes nothing open.
 #[derive(Debug, PartialEq, Eq)]
-struct Bracket {
-    at: usize,
-    depth: Option<usize>,
-}
-
-fn lang(name: &str) -> Option<Lang> {
-    match name {
-        "r" => Some(Lang::R),
-        "python" => Some(Lang::Python),
-        _ => None,
-    }
+pub struct Bracket {
+    pub at: usize,
+    pub depth: Option<usize>,
 }
 
 /// Past a string or backtick name opened by `quote` at `start`. Backslash
@@ -110,7 +91,7 @@ fn skip_r_raw(b: &[u8], quote_at: usize) -> Option<usize> {
 /// Every bracket outside strings and comments, with its depth. A closer
 /// takes the depth of the opener it closes; one that does not match the
 /// innermost open bracket closes nothing and leaves it open.
-fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
+pub fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut open: Vec<u8> = Vec::new();
@@ -172,116 +153,6 @@ fn brackets(text: &str, lang: Lang) -> Vec<Bracket> {
         i += 1;
     }
     out
-}
-
-fn decorations(marks: &[Bracket], p: &Palette) -> Vec<TextDecoration> {
-    // Kit's chart series is one blue in five shades; the ANSI hues are
-    // distinct and readable on both the light and dark editor.
-    let cycle = [p.ansi[3], p.ansi[5], p.ansi[4]];
-    marks
-        .iter()
-        .take(MAX_MARKS)
-        .map(|mark| {
-            let color = mark.depth.map_or(p.err, |depth| cycle[depth % cycle.len()]);
-            TextDecoration::new(
-                mark.at..mark.at + 1,
-                HighlightStyle {
-                    color: Some(color),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect()
-}
-
-/// One editor's bracket colours.
-struct Rainbow {
-    collection: TextDecorationCollection,
-    /// The text and language of the latest pass.
-    seen: RefCell<Option<(Rope, SharedString)>>,
-    /// Counts passes, so a newer one supersedes one still waiting.
-    generation: Cell<u64>,
-}
-
-/// Colour the brackets in `editor` now, or soon for a large text, unless
-/// neither its text nor its language changed since the last pass (`force`
-/// recolours anyway, for a new theme).
-fn refresh(editor: &Entity<EditorState>, rainbow: &Rc<Rainbow>, force: bool, cx: &mut App) {
-    let state = editor.read(cx);
-    let text = state.text();
-    let language = state.language_name();
-    if !force
-        && rainbow
-            .seen
-            .borrow()
-            .as_ref()
-            .is_some_and(|(seen, name)| *name == language && seen == text)
-    {
-        return;
-    }
-    let text = text.clone();
-    *rainbow.seen.borrow_mut() = Some((text.clone(), language.clone()));
-    let pass = rainbow.generation.get() + 1;
-    rainbow.generation.set(pass);
-    let Some(language) = lang(&language).filter(|_| text.len() <= LIMIT) else {
-        rainbow.collection.clear(cx);
-        return;
-    };
-    if text.len() <= SYNC_BYTES {
-        let marks = brackets(&text.to_string(), language);
-        rainbow
-            .collection
-            .set(decorations(&marks, Palette::get(cx)), cx);
-        return;
-    }
-    let rainbow = rainbow.clone();
-    cx.spawn(async move |cx| {
-        cx.background_executor().timer(DEBOUNCE).await;
-        if rainbow.generation.get() != pass {
-            return;
-        }
-        let marks = cx
-            .background_spawn(async move { brackets(&text.to_string(), language) })
-            .await;
-        if rainbow.generation.get() == pass {
-            cx.update(|cx| {
-                rainbow
-                    .collection
-                    .set(decorations(&marks, Palette::get(cx)), cx)
-            });
-        }
-    })
-    .detach();
-}
-
-/// Keep `editor`'s brackets coloured through edits, language and theme
-/// changes, for as long as the editor lives. Edits are seen through the
-/// editor's notifications: `set_value` (Console history, clearing) sends no
-/// `InputEvent::Change`.
-pub(crate) fn attach(editor: &Entity<EditorState>, cx: &mut App) {
-    let rainbow = Rc::new(Rainbow {
-        collection: editor.update(cx, |state, cx| {
-            state.create_decorations_collection(Vec::new(), cx)
-        }),
-        seen: RefCell::new(None),
-        generation: Cell::new(0),
-    });
-    refresh(editor, &rainbow, false, cx);
-    // Both end with the editor. The theme observer runs while the editor is
-    // being updated; recolour once that is over.
-    let theme = rainbow.clone();
-    editor.update(cx, |_, cx| {
-        cx.observe_global::<Palette>(move |_, cx| {
-            let editor = cx.entity();
-            let rainbow = theme.clone();
-            cx.defer(move |cx| refresh(&editor, &rainbow, true, cx));
-        })
-        .detach();
-    });
-    cx.observe(editor, move |editor, cx| {
-        refresh(&editor, &rainbow, false, cx)
-    })
-    .detach();
 }
 
 #[cfg(test)]

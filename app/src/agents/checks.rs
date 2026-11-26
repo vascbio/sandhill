@@ -1,0 +1,336 @@
+//! Drives the AI pane in an isolated SANDHILL_CHECKS window, each
+//! command doing what a click or key does (`agent …` in `src/checks.rs`):
+//!
+//! - `new`, `history`, `models`, `dismiss`: New conversation, its history,
+//!   the model popup, closing a popup;
+//! - `kind KIND`: a provider tab picked in the model popup, for a new
+//!   conversation (`claude`, `codex`);
+//! - `menu mode|context|account|actions`: a pill's or the header's popup;
+//! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
+//! - `cells …`: the agent's cell work (`agents::cell_ai::check`);
+//! - `trust yes|no`: the pinned folder-trust card's answer;
+//! - `items`: log the open @, # or / list; `pick N`: choose its item N;
+//! - `select N`: conversation N of History (from 1, newest first);
+//! - `code N ACTION`: code block N (from 1) of the latest reply, its ⋯
+//!   menu's ACTION (`Insert at Cursor`, `Add Cell Below`, `Run in Console`,
+//!   `New File`);
+//! - `table N copy|explore`: table N of the latest reply, Copy or Open in
+//!   Data Explorer;
+//! - `next N`: the latest reply's suggestion chip N (from 1);
+//! - `recall up|down`: ↑ or ↓ on the box's first or last line;
+//! - `send-to-box TEXT`: a message's Send to Message Box with TEXT selected;
+//! - `ask-cell N`: code cell N's (from 1) Ask AI in the notebook in front;
+//! - `status`: the conversation, and whether it is busy;
+//! - `state`: the box (text and chips), the open popup, the problem shown,
+//!   the agent's status line and the latest reply's suggestions.
+
+use serde_json::Value;
+
+use super::{Conversation, Menu, chat, composer, edits, view};
+use crate::workbench::Workbench;
+
+pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
+    let a = &wb.agents;
+    let (cmd, value) = arg.split_once(' ').unwrap_or((arg, ""));
+    match cmd {
+        "new" => a.select(None),
+        "history" => a.menu.set(Some(Menu::History)),
+        "models" => {
+            let kind = a.provider();
+            a.model_tab.set(kind.clone());
+            a.load_models(wb, &kind);
+            a.menu.set(Some(Menu::Models));
+        }
+        "kind" => {
+            if a.current().is_some() {
+                return Err("Only a new conversation can change its agent.".into());
+            }
+            if super::turned_off(value) {
+                return Err(format!("{value} is turned off or paused"));
+            }
+            a.kind.set(value.to_owned());
+            a.new_options.set(Default::default());
+            a.model_tab.set(value.to_owned());
+            a.load_models(wb, value);
+        }
+        "menu" => a.menu.set(Some(match value {
+            "mode" => Menu::Mode,
+            "context" => Menu::Context,
+            "account" => Menu::Account,
+            "actions" => Menu::Actions,
+            other => return Err(format!("no menu {other:?}")),
+        })),
+        "dismiss" => a.menu.set(None),
+        "draft" => a.update_draft(|draft| draft.text = value.to_owned()),
+        "attach" => a.add_ref(composer::Mention::file(value).item),
+        "mention" => {
+            let sign = value
+                .chars()
+                .next()
+                .filter(|c| matches!(c, '@' | '#' | '/'))
+                .ok_or("Use @, # or /.")?;
+            a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
+        }
+        "send" => a.send(wb),
+        "cells" => return super::cell_ai::check(wb, value),
+        "trust" => {
+            let c = a.current().ok_or("no conversation")?;
+            if !c.screen.as_ref().is_some_and(|s| s.asks_trust()) {
+                return Err("Claude isn't asking to trust the folder".into());
+            }
+            a.answer_trust(wb, &c, value == "yes");
+        }
+        "items" | "pick" => {
+            let Some(Menu::Mention { sign, query, .. }) = a.menu.get_untracked() else {
+                return Err("the @, # or / list isn't open".into());
+            };
+            let mentions = a
+                .mentions
+                .get_untracked()
+                .ok_or("the list is still loading")?;
+            let items: Vec<_> = super::Agents::mention_groups(&mentions, sign, &query)
+                .into_iter()
+                .flat_map(|(group, items)| items.into_iter().map(move |i| (group.clone(), i)))
+                .collect();
+            if cmd == "items" {
+                let names: Vec<String> = items
+                    .iter()
+                    .map(|(group, i)| format!("{group}: {}", i.name()))
+                    .collect();
+                return Ok(Some(format!(" {names:?}")));
+            }
+            let (_, item) = items
+                .into_iter()
+                .nth(number(value)? - 1)
+                .ok_or("no such item")?;
+            a.menu.set(None);
+            a.pick_mention(wb, item, sign);
+        }
+        "select" => {
+            let n = number(value)?;
+            let mut list = a.conversations.get_untracked();
+            list.sort_by_key(|c| std::cmp::Reverse(c.info.created_ms));
+            let c = list.get(n - 1).ok_or("no such conversation")?;
+            a.select(Some(c.info.id.clone()));
+        }
+        "code" => {
+            let (n, action) = value.split_once(' ').ok_or("code N ACTION")?;
+            let (language, code) = code_blocks(&latest_reply(a)?)
+                .into_iter()
+                .nth(number(n)? - 1)
+                .ok_or("no such code block")?;
+            if !edits::CODE_ACTIONS.contains(&action) {
+                return Err(format!("no action {action:?}"));
+            }
+            edits::code_action(wb, action, &code, language.as_deref());
+        }
+        "table" => {
+            let (n, action) = value.split_once(' ').ok_or("table N copy|explore")?;
+            let rows = tables(&latest_reply(a)?)
+                .into_iter()
+                .nth(number(n)? - 1)
+                .ok_or("no such table")?;
+            match action {
+                "copy" => {
+                    let tsv = rows
+                        .iter()
+                        .map(|r| r.join("\t"))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Ok(Some(format!("copied {tsv:?}")));
+                }
+                "explore" => {
+                    let csv = rows
+                        .iter()
+                        .map(|r| {
+                            r.iter()
+                                .map(|c| format!("\"{}\"", c.replace('"', "\"\"")))
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    edits::explore_table(wb, &csv);
+                }
+                other => return Err(format!("no table action {other:?}")),
+            }
+        }
+        "next" => {
+            let c = a.current().ok_or("no conversation")?;
+            let next = c
+                .chart()
+                .items
+                .iter()
+                .rev()
+                .find_map(|item| match item {
+                    chat::Item::Footer { next, .. } if !next.is_empty() => Some(next.clone()),
+                    _ => None,
+                })
+                .ok_or("the latest reply has no suggestions")?;
+            let picked = next.get(number(value)? - 1).ok_or("no such suggestion")?;
+            view::pick_next(a, picked);
+        }
+        "recall" => {
+            let text = a.draft().text;
+            if !view::recall(a, value == "up", text) {
+                return Ok(Some(" (nothing to recall)".into()));
+            }
+        }
+        "send-to-box" => view::send_to_box(a, value),
+        "ask-cell" => {
+            let id = wb
+                .notebook
+                .with_untracked(|nb| {
+                    nb.as_ref()?
+                        .cells
+                        .iter()
+                        .filter(|c| c.kind == crate::notebook::CellKind::Code)
+                        .nth(value.parse::<usize>().ok()?.checked_sub(1)?)
+                        .map(|c| c.id.clone())
+                })
+                .ok_or("no such code cell in the notebook in front")?;
+            edits::ask_cell(wb, &id);
+        }
+        "status" => {
+            let current = a.current();
+            let state = current.as_ref().map_or_else(
+                || "new conversation".to_owned(),
+                |c| format!("{} · {} chat entries", c.name(), c.entries.len()),
+            );
+            let busy =
+                current.as_ref().is_some_and(Conversation::active) || a.pending.get_untracked();
+            return Ok(Some(format!("agent: {state}, busy {busy}")));
+        }
+        "state" => {
+            let draft = a.draft();
+            let refs: Vec<String> = draft
+                .refs
+                .iter()
+                .map(|r| {
+                    r["name"]
+                        .as_str()
+                        .or_else(|| r.as_str())
+                        .map_or_else(|| r.to_string(), str::to_owned)
+                })
+                .collect();
+            let current = a.current();
+            let agent = current
+                .as_ref()
+                .and_then(|c| c.info.agent.clone())
+                .unwrap_or(Value::Null);
+            let next: Vec<String> = current
+                .as_ref()
+                .map(|c| {
+                    c.chart()
+                        .items
+                        .iter()
+                        .filter_map(|item| match item {
+                            chat::Item::Footer { next, .. } => Some(next.clone()),
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect()
+                })
+                .unwrap_or_default();
+            return Ok(Some(format!(
+                "agent-state: kind {} · conversation {:?} · box {:?} · chips {refs:?} · menu {:?} · problem {:?} · next {next:?} · status {}",
+                current
+                    .as_ref()
+                    .map_or_else(|| a.kind.get_untracked(), |c| c.info.kind.clone()),
+                current.as_ref().map(|c| c.info.id.clone()),
+                draft.text,
+                a.menu.get_untracked(),
+                a.problem.get_untracked(),
+                agent,
+            )));
+        }
+        _ => return Err(format!("Unknown agent command {cmd:?}")),
+    }
+    Ok(None)
+}
+
+fn number(value: &str) -> Result<usize, String> {
+    value
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| format!("expected a number from 1, not {value:?}"))
+}
+
+fn latest_reply(a: &super::Agents) -> Result<String, String> {
+    let c = a.current().ok_or("no conversation")?;
+    c.chart()
+        .items
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            chat::Item::Reply { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .ok_or_else(|| "no reply yet".into())
+}
+
+/// A reply's fenced code blocks, with their languages.
+fn code_blocks(text: &str) -> Vec<(Option<String>, String)> {
+    let mut blocks = Vec::new();
+    let mut open: Option<(Option<String>, Vec<&str>)> = None;
+    for line in text.lines() {
+        match (&mut open, line.trim_start().strip_prefix("```")) {
+            (None, Some(language)) => {
+                let language = language.trim();
+                open = Some((
+                    (!language.is_empty()).then(|| language.to_owned()),
+                    Vec::new(),
+                ));
+            }
+            (Some(_), Some(_)) => {
+                if let Some((language, lines)) = open.take() {
+                    blocks.push((language, lines.join("\n")));
+                }
+            }
+            (Some((_, lines)), None) => lines.push(line),
+            (None, None) => {}
+        }
+    }
+    blocks
+}
+
+/// A reply's pipe tables, header first, without the rule line.
+fn tables(text: &str) -> Vec<Vec<Vec<String>>> {
+    let mut tables = Vec::new();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        let line = line.trim();
+        if line.starts_with('|') {
+            let cells: Vec<String> = line
+                .trim_matches('|')
+                .split('|')
+                .map(|c| c.trim().to_owned())
+                .collect();
+            if !cells
+                .iter()
+                .all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':')))
+            {
+                rows.push(cells);
+            }
+        } else if !rows.is_empty() {
+            tables.push(std::mem::take(&mut rows));
+        }
+    }
+    tables
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn replies_give_their_code_and_tables() {
+        let reply =
+            "Here.\n\n```r\nx <- 1\nprint(x)\n```\n\n| a | b |\n|---|:-:|\n| 1 | 2 |\n\nDone.";
+        assert_eq!(
+            super::code_blocks(reply),
+            [(Some("r".to_owned()), "x <- 1\nprint(x)".to_owned())]
+        );
+        assert_eq!(super::tables(reply), [vec![vec!["a", "b"], vec!["1", "2"]]]);
+    }
+}

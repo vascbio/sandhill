@@ -1,27 +1,30 @@
-//! Project settings, as the Tauri app has them (`ProjectSettings.tsx`): the
-//! R and Python each language runs in, where notebooks and Quarto
-//! documents run, the env files kernels start with, and where agent
+//! Project settings (`app/src/welcome/project_settings.rs`; Juanjose,
+//! 2026-11-15): the R and Python each language runs in, where notebooks and
+//! Quarto documents run, the env files kernels start with, and where agent
 //! conversations are kept. The daemon saves them in
 //! `.sandhill/project.toml`, so collaborators get them too. The first time
-//! a project opens without saved settings, this asks once; the gear in the
-//! title bar brings it back.
+//! a project opens without saved settings this asks once; the title bar's
+//! menu (Project Settings…) brings it back.
+//!
+//! With them, the project's package files ("Set Up This Project's
+//! Packages", `panes/packages/project.rs`) and the offer of IRkernel to R
+//! installations without it (`panes/packages/irkernel.rs`).
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, ChatHistory, DocumentsRunIn, FoundEnvironment, KernelspecInfo, ProjectSettings,
     ProjectSetup,
 };
 
-use crate::look::{self, Palette, icon};
+use super::widgets::{self, Kind, Size, wp};
+use super::{host_label, prefs};
+use crate::icons::{icon, picture};
+use crate::look;
 use crate::workbench::Workbench;
-use gpui_kit::base::ElementExt as _;
-
-mod packages;
-pub(crate) use packages::SET_UP_PACKAGES;
 
 /// Why a language's list has no other kernel to pick.
 fn only_kernel(language: &str) -> &'static str {
@@ -32,9 +35,9 @@ fn only_kernel(language: &str) -> &'static str {
     }
 }
 
-/// "Found renv.lock (renv)." or "Found environment.yml (conda env
-/// omicverse).", then what to do when it has no kernel.
-pub(crate) fn found_note(found: &FoundEnvironment) -> String {
+/// "Found renv.lock." or "Found environment.yml (conda env omicverse).",
+/// then what to do when it has no kernel.
+pub fn found_note(found: &FoundEnvironment) -> String {
     let what = if found.file == found.label {
         format!("Found {}.", found.file)
     } else {
@@ -46,26 +49,22 @@ pub(crate) fn found_note(found: &FoundEnvironment) -> String {
     }
 }
 
-/// Whether to ask on opening: the project has no saved settings, and some
-/// kernel is installed to pick.
-pub(crate) fn worth_asking(setup: &ProjectSetup, specs: &[KernelspecInfo]) -> bool {
+/// Whether to ask on opening: nothing saved, and some kernel to pick.
+pub fn worth_asking(setup: &ProjectSetup, specs: &[KernelspecInfo]) -> bool {
     !setup.saved && !specs.is_empty()
 }
 
-fn language_of(spec: &KernelspecInfo) -> String {
-    spec.language.to_ascii_lowercase()
-}
-
-/// The dialog's kernel lists that drop down.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Menu {
     R,
     Python,
 }
 
-pub(crate) struct SettingsDialog {
+/// The card while it is open.
+#[derive(Clone, Debug, PartialEq)]
+struct Dialog {
     setup: ProjectSetup,
-    /// Asked unprompted, on opening the project: the way out is "Not now".
+    /// Asked unprompted, on opening the project: the way out is Not now.
     first: bool,
     kernels: Vec<KernelspecInfo>,
     /// The kernel picked for each language; "" for automatic.
@@ -73,50 +72,67 @@ pub(crate) struct SettingsDialog {
     python: String,
     documents: DocumentsRunIn,
     history: ChatHistory,
-    menu: Option<Menu>,
     saving: bool,
     error: Option<String>,
 }
 
-/// The project's settings as last read, and the kernels it can pick from.
-#[derive(Default)]
-pub(crate) struct Setup {
-    pub setup: Option<ProjectSetup>,
-    pub kernels: Vec<KernelspecInfo>,
-    pub dialog: Option<SettingsDialog>,
-    packages: packages::State,
+/// One project's settings card.
+#[derive(Clone)]
+pub struct Card {
+    wb: Workbench,
+    dialog: Signal<Option<Dialog>>,
+    menu: Signal<Option<Menu>>,
+    env: Signal<String>,
 }
 
-pub(crate) fn new_env_input(
-    window: &mut Window,
-    cx: &mut Context<Workbench>,
-) -> (Entity<InputState>, Subscription) {
-    let input = cx.new(|cx| InputState::new(window, cx).placeholder("none"));
-    let subscription = cx.subscribe(&input, |this: &mut Workbench, _, event: &InputEvent, cx| {
-        if let InputEvent::PressEnter { .. } = event {
-            this.save_project_settings(cx);
-        }
-    });
-    (input, subscription)
+thread_local! {
+    /// Each project's card, by its workbench.
+    static CARDS: RefCell<HashMap<usize, Card>> = RefCell::new(HashMap::new());
 }
 
-impl Workbench {
-    pub(crate) fn dismiss_settings_menu(&mut self, cx: &mut Context<Self>) -> bool {
-        let open = self
-            .setup
-            .dialog
-            .as_mut()
-            .is_some_and(|dialog| dialog.menu.take().is_some());
-        if open {
-            cx.notify();
-        }
-        open
+fn key(wb: &Workbench) -> usize {
+    Rc::as_ptr(&wb.window) as usize
+}
+
+/// The project's settings and kernels read again (after its packages were
+/// set up or saved): the open card shows them.
+pub fn refreshed(
+    wb: &Workbench,
+    setup: Option<ProjectSetup>,
+    kernels: Option<Vec<KernelspecInfo>>,
+) {
+    if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
+        card.edit(|d| {
+            if let Some(setup) = setup {
+                d.setup = setup;
+            }
+            if let Some(kernels) = kernels {
+                d.kernels = kernels;
+            }
+        });
     }
+}
 
+/// Opens `wb`'s project settings (the title bar menu's Project Settings…).
+pub fn show(wb: &Workbench) {
+    if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
+        card.read(false);
+    }
+}
+
+/// Closes `wb`'s project settings, as Not now or Cancel does (the check
+/// aid's `settings close`).
+pub fn close(wb: &Workbench) {
+    if let Some(card) = CARDS.with(|c| c.borrow().get(&key(wb)).cloned()) {
+        card.close();
+    }
+}
+
+impl Card {
     /// Reads the project's settings and kernels; with `ask`, offers the
-    /// dialog if the project has none saved yet (once per project).
-    pub(crate) fn read_setup(&mut self, ask: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
+    /// card when the project has none saved yet (once per project).
+    fn read(&self, ask: bool) {
+        let (Some(daemon), Some(project)) = (self.wb.daemon(), self.wb.project_path()) else {
             return;
         };
         let setup = daemon.call::<ProjectSetup>(Call::GetProjectSettings {
@@ -125,48 +141,34 @@ impl Workbench {
         let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListProjectKernelspecs {
             path: project.clone(),
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let card = self.clone();
+        spawn(async move {
             let (setup, kernels) = (setup.await, kernels.await);
-            this.update_in(cx, |this, window, cx| {
-                if this.project.as_deref() != Some(&project) {
-                    return;
-                }
-                match setup {
-                    Ok(setup) => {
-                        this.setup.kernels = kernels.unwrap_or_else(|_| this.kernels.clone());
-                        let offer = ask
-                            && worth_asking(&setup, &this.setup.kernels)
-                            && !crate::prefs::settings_asked(&project);
-                        this.setup.setup = Some(setup);
-                        if offer {
-                            crate::prefs::save_settings_asked(&project);
-                            this.open_settings_dialog(true, window, cx);
-                        } else if !ask {
-                            this.open_settings_dialog(false, window, cx);
-                        }
+            if card.wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            match setup {
+                Ok(setup) => {
+                    let kernels = kernels.unwrap_or_else(|_| card.wb.kernels.get_untracked());
+                    let offer =
+                        ask && worth_asking(&setup, &kernels) && !prefs::settings_asked(&project);
+                    if offer {
+                        prefs::save_settings_asked(&project);
+                        card.open(setup, kernels, true);
+                    } else if !ask {
+                        card.open(setup, kernels, false);
                     }
-                    Err(err) if !ask => this.post_problem(
-                        format!("Could not read the project's settings: {err:#}"),
-                        cx,
-                    ),
-                    Err(_) => {}
                 }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+                Err(err) if !ask => card
+                    .wb
+                    .notice
+                    .problem(format!("Could not read the project's settings: {err:#}")),
+                Err(_) => {}
+            }
+        });
     }
 
-    /// The gear in the title bar: the settings, read again.
-    pub(crate) fn show_project_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.read_setup(false, window, cx);
-    }
-
-    fn open_settings_dialog(&mut self, first: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(setup) = self.setup.setup.clone() else {
-            return;
-        };
+    fn open(&self, setup: ProjectSetup, kernels: Vec<KernelspecInfo>, first: bool) {
         // A language starts as saved ("" for automatic), else as the
         // project runs now, so saving keeps it.
         let initial = |saved: &Option<String>, now: &Option<String>| {
@@ -178,49 +180,60 @@ impl Workbench {
         };
         let r = initial(&setup.settings.r, &setup.r);
         let python = initial(&setup.settings.python, &setup.python);
-        let env = setup.settings.env_files.join(", ");
-        self.settings_env
-            .update(cx, |input, cx| input.set_value(env, window, cx));
-        self.setup.dialog = Some(SettingsDialog {
-            documents: setup.settings.documents,
-            history: setup.settings.chat_history,
-            setup,
-            first,
-            kernels: self.setup.kernels.clone(),
-            r,
-            python,
-            menu: None,
-            saving: false,
-            error: None,
+        // Its package files and the R without IRkernel, as today's card
+        // reads them on opening.
+        crate::panes::packages::project::read_files(&self.wb, true);
+        crate::panes::packages::irkernel::load(&self.wb);
+        batch(|| {
+            self.env.set(setup.settings.env_files.join(", "));
+            self.menu.set(None);
+            self.dialog.set(Some(Dialog {
+                documents: setup.settings.documents,
+                history: setup.settings.chat_history,
+                setup,
+                first,
+                kernels,
+                r,
+                python,
+                saving: false,
+                error: None,
+            }));
         });
-        self.read_project_package_files(true, cx);
-        cx.notify();
     }
 
-    pub(crate) fn close_settings_dialog(&mut self, cx: &mut Context<Self>) {
-        self.close_project_package_settings();
-        self.setup.dialog = None;
-        cx.notify();
+    fn close(&self) {
+        self.wb.packages.project.card_closed();
+        batch(|| {
+            self.menu.set(None);
+            self.dialog.set(None);
+        });
     }
 
-    pub(crate) fn save_project_settings(&mut self, cx: &mut Context<Self>) {
-        if self.project_package_action_active() {
-            return;
-        }
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
+    fn edit(&self, f: impl FnOnce(&mut Dialog)) {
+        self.dialog.update(|d| {
+            if let Some(d) = d {
+                f(d);
+            }
+        });
+    }
+
+    fn save(&self) {
+        let (Some(daemon), Some(project)) = (self.wb.daemon(), self.wb.project_path()) else {
             return;
         };
+        let Some(dialog) = self.dialog.get_untracked() else {
+            return;
+        };
+        if dialog.saving {
+            return;
+        }
         let env_files: Vec<String> = self
-            .settings_env
-            .read(cx)
-            .value()
+            .env
+            .get_untracked()
             .split(',')
             .map(|f| f.trim().to_string())
             .filter(|f| !f.is_empty())
             .collect();
-        let Some(dialog) = &mut self.setup.dialog else {
-            return;
-        };
         let settings = ProjectSettings {
             r: Some(dialog.r.clone()).filter(|k| !k.is_empty()),
             python: Some(dialog.python.clone()).filter(|k| !k.is_empty()),
@@ -228,510 +241,458 @@ impl Workbench {
             env_files,
             chat_history: dialog.history,
         };
-        dialog.saving = true;
+        self.edit(|d| d.saving = true);
         let save = daemon.call::<ProjectSetup>(Call::SaveProjectSettings {
-            path: project.clone(),
+            path: project,
             settings,
         });
-        let running =
-            self.active_session().is_some() || self.others.iter().any(|o| o.session.id().is_some());
-        cx.spawn(async move |this, cx| {
-            let saved = save.await;
-            this.update(cx, |this, cx| {
-                match saved {
-                    Ok(setup) => {
-                        this.setup.setup = Some(setup);
-                        this.setup.dialog = None;
-                        this.post_notice(
-                            if running {
-                                "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted."
-                            } else {
-                                "Saved in .sandhill/project.toml."
-                            },
-                            cx,
-                        );
-                    }
-                    Err(err) => {
-                        if let Some(dialog) = &mut this.setup.dialog {
-                            dialog.saving = false;
-                            dialog.error =
-                                Some(format!("Could not save the project's settings: {err:#}"));
-                        }
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-
-    /// The kernel the project runs `language` in, from its settings or the
-    /// environment its files point to; none to pick as usual.
-    pub(crate) fn project_kernel(&self, language: Option<&str>) -> Option<String> {
-        let setup = self.setup.setup.as_ref()?;
-        match language?.to_ascii_lowercase().as_str() {
-            "r" => setup.r.clone(),
-            "python" => setup.python.clone(),
-            _ => None,
-        }
-    }
-
-    /// Whether notebooks and Quarto documents run in the project's folder
-    /// rather than their own.
-    pub(crate) fn documents_in_project(&self) -> bool {
-        self.setup
-            .setup
-            .as_ref()
-            .is_some_and(|s| s.settings.documents == DocumentsRunIn::Project)
-    }
-
-    pub(crate) fn render_settings_dialog(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let dialog = self.setup.dialog.as_ref()?;
-        let p = *Palette::get(cx);
-        let path = self.project.clone().unwrap_or_default();
-        let name = path
-            .rsplit('/')
-            .next()
-            .filter(|name| !name.is_empty())
-            .unwrap_or("the project")
-            .to_string();
-        let host = self.host();
-        let mut kernels: Vec<AnyElement> = Vec::new();
-        for (menu, id, title) in [(Menu::R, "r", "R"), (Menu::Python, "python", "Python")] {
-            let specs: Vec<&KernelspecInfo> = dialog
-                .kernels
-                .iter()
-                .filter(|k| language_of(k) == id)
-                .collect();
-            let chosen = if id == "r" { &dialog.r } else { &dialog.python };
-            let found: Vec<&FoundEnvironment> = dialog
-                .setup
-                .found
-                .iter()
-                .filter(|f| f.language == id)
-                .collect();
-            let automatic = {
-                let found_kernel = found.iter().find(|f| f.kernel.is_some());
-                let spec = match found_kernel {
-                    Some(f) => dialog
-                        .kernels
-                        .iter()
-                        .find(|k| Some(&k.name) == f.kernel.as_ref()),
-                    None => specs.first().copied(),
-                };
-                let shown = spec
-                    .map(|s| s.display_name.clone())
-                    .or_else(|| found_kernel.and_then(|f| f.kernel.clone()));
-                match (shown, found_kernel) {
-                    (None, _) => "none installed".to_string(),
-                    (Some(n), Some(f)) if !n.contains(&f.file) => format!("{n}, from {}", f.file),
-                    (Some(n), _) => n,
-                }
-            };
-            let mut options: Vec<(String, String)> =
-                vec![(String::new(), format!("Automatic: {automatic}"))];
-            options.extend(
-                specs
-                    .iter()
-                    .map(|k| (k.name.clone(), k.display_name.clone())),
-            );
-            // A saved kernel this machine doesn't have stays listed, so it shows.
-            if !chosen.is_empty() && !specs.iter().any(|k| &k.name == chosen) {
-                options.push((chosen.clone(), format!("{chosen} (not installed here)")));
-            }
-            // One grey line: what Automatic found, else why there's no
-            // other kernel to pick.
-            let mut said: Vec<String> = found
-                .iter()
-                .map(|f| {
-                    if f.hint.is_some() && self.project_package_file_needs_setup(&f.file) {
-                        format!(
-                            "Found {}. Use Set Up This Project's Packages below.",
-                            f.file
-                        )
+        let running = !matches!(
+            self.wb.session.get_untracked(),
+            crate::workbench::Session::None
+        );
+        let card = self.clone();
+        spawn(async move {
+            match save.await {
+                Ok(setup) => {
+                    // Documents opened from now on start in its kernels.
+                    card.wb.setup.set(Some(setup));
+                    card.close();
+                    card.wb.notice.notice(if running {
+                        "Saved in .sandhill/project.toml. New sessions follow it; running ones keep their kernel until restarted."
                     } else {
-                        found_note(f)
-                    }
-                })
-                .collect();
-            if id == "r" && found.iter().any(|f| f.file == "renv.lock") {
-                said.push(
-                    "Once set up, R starts in the project's folder and uses the project's packages."
-                        .into(),
+                        "Saved in .sandhill/project.toml."
+                    });
+                }
+                Err(err) => card.edit(|d| {
+                    d.saving = false;
+                    d.error = Some(format!("Could not save the project's settings: {err:#}"));
+                }),
+            }
+        });
+    }
+}
+
+/// `wb`'s settings card, over its project's view; asks once when the
+/// project opens without saved settings.
+pub fn card(wb: &Workbench) -> AnyElement {
+    let card = Card {
+        wb: wb.clone(),
+        dialog: signal(None),
+        menu: signal(None),
+        env: signal(String::new()),
+    };
+    let k = key(wb);
+    CARDS.with(|c| c.borrow_mut().insert(k, card.clone()));
+    cleanup(move || {
+        CARDS.with(|c| c.borrow_mut().remove(&k));
+    });
+    // Once the folder is open and trusted: the question, if it is worth
+    // asking.
+    let asked = Rc::new(std::cell::Cell::new(None::<String>));
+    let (project, ask) = (wb.project, card.clone());
+    effect(move || {
+        let info = project.get();
+        untracked(|| {
+            if let Some(info) = info
+                && info.exists
+                && info.trusted
+                && asked.replace(Some(info.path.clone())).as_deref() != Some(&info.path)
+            {
+                ask.read(true);
+            }
+        })
+    });
+    let dialog = card.dialog;
+    when(
+        move || dialog.with(Option::is_some),
+        move || view_card(&card),
+    )
+    .into_element()
+}
+
+fn language_of(spec: &KernelspecInfo) -> String {
+    spec.language.to_ascii_lowercase()
+}
+
+fn view_card(card: &Card) -> View {
+    let p = wp();
+    let close = card.clone();
+    on_key("escape", move |_| close.close());
+    let backdrop = card.clone();
+    let body = card.clone();
+    view()
+        .absolute()
+        .inset_0()
+        .items_center()
+        .justify_center()
+        .bg(p.shadow.opacity(0.35))
+        .on_press(move || backdrop.close())
+        .child(dynamic(move || {
+            body.dialog.get().map(|d| card_body(&body, &d))
+        }))
+}
+
+fn card_body(card: &Card, d: &Dialog) -> View {
+    let p = wp();
+    let path = card.wb.project_path().unwrap_or_default();
+    let name = path
+        .rsplit('/')
+        .next()
+        .filter(|n| !n.is_empty())
+        .unwrap_or("the project")
+        .to_string();
+    let host = card.wb.host.clone();
+    let mut kernels: Vec<AnyElement> = Vec::new();
+    for (menu, id, title) in [(Menu::R, "r", "R"), (Menu::Python, "python", "Python")] {
+        let specs: Vec<&KernelspecInfo> =
+            d.kernels.iter().filter(|k| language_of(k) == id).collect();
+        let chosen = if id == "r" { &d.r } else { &d.python };
+        let found: Vec<&FoundEnvironment> =
+            d.setup.found.iter().filter(|f| f.language == id).collect();
+        let automatic = {
+            let found_kernel = found.iter().find(|f| f.kernel.is_some());
+            let spec = match found_kernel {
+                Some(f) => d
+                    .kernels
+                    .iter()
+                    .find(|k| Some(&k.name) == f.kernel.as_ref()),
+                None => specs.first().copied(),
+            };
+            let shown = spec
+                .map(|s| s.display_name.clone())
+                .or_else(|| found_kernel.and_then(|f| f.kernel.clone()));
+            match (shown, found_kernel) {
+                (None, _) => "none installed".to_string(),
+                (Some(n), Some(f)) if !n.contains(&f.file) => format!("{n}, from {}", f.file),
+                (Some(n), _) => n,
+            }
+        };
+        let mut options: Vec<(String, String)> =
+            vec![(String::new(), format!("Automatic: {automatic}"))];
+        options.extend(
+            specs
+                .iter()
+                .map(|k| (k.name.clone(), k.display_name.clone())),
+        );
+        // A saved kernel this machine doesn't have stays listed, so it shows.
+        if !chosen.is_empty() && !specs.iter().any(|k| &k.name == chosen) {
+            options.push((chosen.clone(), format!("{chosen} (not installed here)")));
+        }
+        // A package file not yet set up points at its button below.
+        let packages = &card.wb.packages.project;
+        let mut said: Vec<String> = found
+            .iter()
+            .map(|f| {
+                if f.hint.is_some() && packages.needs_setup(&f.file) {
+                    format!(
+                        "Found {}. Use Set Up This Project's Packages below.",
+                        f.file
+                    )
+                } else {
+                    found_note(f)
+                }
+            })
+            .collect();
+        if id == "r" && found.iter().any(|f| f.file == "renv.lock") {
+            said.push(
+                "Once set up, R starts in the project's folder and uses the project's packages."
+                    .into(),
+            );
+        }
+        if said.is_empty() && specs.len() < 2 {
+            said.push(only_kernel(id).into());
+        }
+        let warn = found.iter().any(|f| f.hint.is_some());
+        let detail = said.join(" ");
+        let row = view()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .min_h(move || px(look::row()))
+            .gap(px(look::GAP_12))
+            .px(px(look::PANE_PAD_X))
+            .py(px(look::PANE_PAD_Y))
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .gap(px(look::GAP_2))
+                    .child(text(title))
+                    .child((!detail.is_empty()).then(|| {
+                        widgets::small(detail.clone(), if warn { p.warn } else { p.muted })
+                    })),
+            )
+            .child(select(card, menu, options, chosen.clone(), id));
+        let mut cell = view().w_full().child(row);
+        // R installations without IRkernel, each with its install.
+        if id == "r" {
+            use crate::panes::packages::irkernel;
+            for offer in card.wb.packages.irkernel.list.get() {
+                let wb = card.wb.clone();
+                cell = cell.child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .w_full()
+                        .gap(px(look::GAP_12))
+                        .px(px(look::PANE_PAD_X))
+                        .pb(px(look::PANE_PAD_Y))
+                        .child(
+                            widgets::small(
+                                format!(
+                                    "{} ({}) has no IRkernel.",
+                                    irkernel::r_name(&offer),
+                                    irkernel::r_place(&offer)
+                                ),
+                                p.muted,
+                            )
+                            .flex_1()
+                            .min_w(px(0.0)),
+                        )
+                        .child(
+                            widgets::button("Install IRkernel…", None, Kind::Plain, Size::Card)
+                                .test_id("settings-install-irkernel")
+                                .on_press(move || irkernel::ask_install(&wb, offer.clone())),
+                        ),
                 );
             }
-            if said.is_empty() && specs.len() < 2 {
-                said.push(only_kernel(id).into());
-            }
-            let warn = found.iter().any(|f| f.hint.is_some());
-            let detail = (!said.is_empty()).then(|| {
-                look::settings_detail(said.join(" "), &p).when(warn, |d| d.text_color(p.warn))
-            });
-            let mut cell =
-                v_flex()
-                    .w_full()
-                    .child(look::settings_row(title, detail).child(self.select(
-                        menu,
-                        dialog,
-                        options,
-                        chosen,
-                        look::language_icon(id),
-                        cx,
-                    )));
-            if id == "r" {
-                for (ix, offer) in self.irkernel.list.iter().enumerate() {
-                    let picked = offer.clone();
-                    cell = cell.child(
-                        h_flex()
-                            .w_full()
-                            .gap(px(look::GAP_12))
-                            .px(px(look::PANE_PAD_X))
-                            .pb(px(look::PANE_PAD_Y))
-                            .child(
-                                look::settings_detail(
-                                    format!(
-                                        "{} ({}) has no IRkernel.",
-                                        crate::panes::irkernel::r_name(offer),
-                                        crate::panes::irkernel::r_place(offer)
-                                    ),
-                                    &p,
-                                )
-                                .flex_1()
-                                .min_w_0(),
-                            )
-                            .child(
-                                Button::new(("settings-install-irkernel", ix))
-                                    .small()
-                                    .label("Install IRkernel…")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.ask_install_irkernel(picked.clone(), cx)
-                                    })),
-                            ),
-                    );
-                }
-            }
-            kernels.push(cell.into_any_element());
         }
-        // Two-way choices are capsule tabs, as on Welcome's General page.
-        let tab = |id: &'static str,
-                   label: &'static str,
-                   on: bool,
-                   set: fn(&mut SettingsDialog),
-                   cx: &mut Context<Self>| {
-            Self::tab(id, None, label, on, &p).on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(dialog) = &mut this.setup.dialog {
-                    set(dialog);
-                    dialog.menu = None;
-                }
-                cx.notify();
-            }))
-        };
-        let documents = look::tab_capsule(&p)
-            .gap(px(1.))
-            .child(tab(
-                "settings-run-document",
-                "Their folder",
-                dialog.documents == DocumentsRunIn::Document,
-                |d| d.documents = DocumentsRunIn::Document,
-                cx,
-            ))
-            .child(tab(
-                "settings-run-project",
-                "Project folder",
-                dialog.documents == DocumentsRunIn::Project,
-                |d| d.documents = DocumentsRunIn::Project,
-                cx,
-            ));
-        let history = look::tab_capsule(&p)
-            .gap(px(1.))
-            .child(tab(
-                "settings-history-project",
-                "With the project",
-                dialog.history == ChatHistory::Project,
-                |d| d.history = ChatHistory::Project,
-                cx,
-            ))
-            .child(tab(
-                "settings-history-machine",
-                "On this device",
-                dialog.history == ChatHistory::Machine,
-                |d| d.history = ChatHistory::Machine,
-                cx,
-            ));
-        let running = vec![
-            look::settings_row(
-                "Notebooks and Quarto run in",
-                Some(look::settings_detail(
-                    "Their own folder is what quarto render does. The Console and scripts run in the project's folder.",
-                    &p,
-                )),
+        kernels.push(cell.into_element());
+    }
+    let tabs = |labels: [&str; 2], on: usize, set: fn(&mut Dialog, usize)| {
+        let c = card.clone();
+        widgets::choice_tabs(&labels, Some(on), move |i| c.edit(|d| set(d, i)))
+    };
+    let documents = tabs(
+        ["Their folder", "Project folder"],
+        usize::from(d.documents == DocumentsRunIn::Project),
+        |d, i| {
+            d.documents = if i == 0 {
+                DocumentsRunIn::Document
+            } else {
+                DocumentsRunIn::Project
+            }
+        },
+    );
+    let history = tabs(
+        ["With the project", "On this device"],
+        usize::from(d.history == ChatHistory::Machine),
+        |d, i| {
+            d.history = if i == 0 {
+                ChatHistory::Project
+            } else {
+                ChatHistory::Machine
+            }
+        },
+    );
+    let submit = card.clone();
+    let running = vec![
+        widgets::settings_row(
+            "Notebooks and Quarto run in",
+            Some("Their own folder is what quarto render does. The Console and scripts run in the project's folder."),
+        )
+        .child(documents)
+        .into_element(),
+        widgets::settings_row(
+            "Env files",
+            Some("NAME=value lines new R and Python sessions start with, comma-separated. Missing files are skipped."),
+        )
+        .child(
+            view().w(px(200.0)).flex_shrink_0().child(
+                widgets::on_escape(widgets::field(card.env, "none"), {
+                    let c = card.clone();
+                    move || c.close()
+                })
+                    .test_id("settings-env")
+                    .on_submit(move |_: &str| submit.save()),
+            ),
+        )
+        .into_element(),
+    ];
+    let ai = vec![
+        widgets::settings_row(
+            "Conversations are kept",
+            Some(if d.history == ChatHistory::Project {
+                "In .sandhill/agents/, so they go with the folder to another computer and go on there. Git ignores them."
+            } else {
+                "They stay on the device the project is on."
+            }),
+        )
+        .child(history)
+        .into_element(),
+    ];
+    let (cancel, save) = (card.clone(), card.clone());
+    let mut body = view()
+        .w(px(560.0))
+        .max_w(percentage(0.95))
+        .gap(px(look::GAP_12))
+        .p(px(20.0))
+        .rounded(px(look::RADIUS))
+        .bg(p.panel)
+        .border_1()
+        .border_color(p.glass_edge)
+        .shadow_lg()
+        .test_id("settings-card")
+        .on_press(|| {})
+        // The project's icon beside its title, as the quit card has the
+        // crane.
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_12))
+                .child(picture(
+                    &super::project_icon(&host, &path),
+                    look::ICON_LARGE,
+                ))
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .gap(px(look::GAP_2))
+                        .child(widgets::dialog_title(if d.first {
+                            format!("Which R and Python should {name} use?")
+                        } else {
+                            "Project Settings".to_string()
+                        }))
+                        .child(
+                            widgets::line(format!("{name} · {}", host_label(&host)))
+                                .text_size(move || px(look::small()))
+                                .text_color(p.muted),
+                        ),
+                ),
+        );
+    if let Some(problem) = &d.setup.problem {
+        body = body.child(text(format!("Couldn't read the file: {problem}")).text_color(p.err));
+    }
+    body = body
+        .child(widgets::settings_group("Kernels", kernels))
+        .child(crate::panes::packages::project::settings_group(&card.wb))
+        .child(widgets::settings_group("Running", running))
+        .child(widgets::settings_group("AI", ai));
+    if let Some(e) = &d.error {
+        body = body.child(text(e.clone()).text_color(p.err));
+    }
+    body.child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(
+                widgets::small(
+                    "Saved in .sandhill/project.toml. Commit it to share these with collaborators.",
+                    p.muted,
+                )
+                .flex_1()
+                .min_w(px(0.0)),
             )
-            .child(documents)
-            .into_any_element(),
-            look::settings_row(
-                "Env files",
-                Some(look::settings_detail(
-                    "NAME=value lines new R and Python sessions start with, comma-separated. Missing files are skipped.",
-                    &p,
-                )),
+            .child(
+                widgets::button(
+                    if d.first { "Not now" } else { "Cancel" },
+                    None,
+                    Kind::Plain,
+                    Size::Card,
+                )
+                .test_id("settings-cancel")
+                .on_press(move || cancel.close()),
             )
-            .child(div().w(px(200.)).flex_none().child(Input::new(&self.settings_env).small()))
-            .into_any_element(),
-        ];
-        let ai = vec![
-            look::settings_row(
-                "Conversations are kept",
-                Some(look::settings_detail(
-                    if dialog.history == ChatHistory::Project {
-                        "In .sandhill/agents/, so they go with the folder to another computer and go on there. Git ignores them."
-                    } else {
-                        "They stay on the device the project is on."
-                    },
-                    &p,
-                )),
-            )
-            .child(history)
-            .into_any_element(),
-        ];
-        let card = v_flex()
-            .id("settings-card")
-            .occlude()
-            .w(px(560.))
-            .max_w(relative(0.95))
-            .max_h(relative(0.9))
-            .overflow_y_scroll()
-            .gap(px(look::GAP_12))
-            .p(px(20.))
-            .rounded(px(look::RADIUS))
-            .bg(p.panel)
+            .child(
+                widgets::enabled(
+                    widgets::button("Save", None, Kind::Primary, Size::Card),
+                    !d.saving && !card.wb.packages.project.active(),
+                )
+                .test_id("settings-save")
+                .on_press(move || save.save()),
+            ),
+    )
+}
+
+/// A kernel choice: the round picker the Console uses, its list below it.
+fn select(
+    card: &Card,
+    menu: Menu,
+    options: Vec<(String, String)>,
+    chosen: String,
+    language: &str,
+) -> View {
+    let p = wp();
+    let shown = options
+        .iter()
+        .find(|(value, _)| *value == chosen)
+        .map(|(_, label)| label.clone())
+        .unwrap_or_default();
+    let open = card.menu.get() == Some(menu);
+    let lead = match language {
+        "r" => "lang/r",
+        _ => "lang/python",
+    };
+    let toggle = card.menu;
+    let trigger = view()
+        .flex_row()
+        .items_center()
+        .max_w(px(240.0))
+        .h(move || px(look::control_row()))
+        .gap(px(look::GAP_4))
+        .pl(px(look::GAP_6))
+        .pr(px(look::GAP_8))
+        .rounded_full()
+        .bg(p.cap_bg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .test_id(&format!("settings-{language}"))
+        .child(picture(lead, look::ICON))
+        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
+        .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+        .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
+    let mut wrap = view().relative().flex_shrink_0().child(trigger);
+    if open {
+        let mut list = view()
+            .absolute()
+            .right(px(0.0))
+            .top(px(look::control_row() + look::GAP_2))
+            .min_w(px(220.0))
+            .max_w(px(420.0))
+            .gap(px(look::GAP_2))
+            .p(px(look::GAP_6))
+            .bg(p.bg)
             .border_1()
             .border_color(p.glass_edge)
-            .shadow_lg()
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            // The project's icon beside its title, as the quit card has the crane.
-            .child(
-                h_flex()
-                    .gap(px(look::GAP_12))
-                    .child(
-                        look::picture(&look::project_icon(&host, &path, &name))
-                            .size(px(look::ICON_LARGE))
-                            .flex_none(),
-                    )
-                    .child(
-                        v_flex()
-                            .min_w_0()
-                            .gap(px(look::GAP_2))
-                            .child(
-                                div()
-                                    .text_size(px(look::title()))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(if dialog.first {
-                                        format!("Which R and Python should {name} use?")
-                                    } else {
-                                        "Project Settings".to_string()
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(look::small()))
-                                    .text_color(p.muted)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(format!(
-                                        "{name} · {}",
-                                        crate::welcome::start_screen::host_label(&host)
-                                    )),
-                            ),
-                    ),
-            )
-            .when_some(dialog.setup.problem.clone(), |d, problem| {
-                d.child(div().text_color(p.err).child(format!("Couldn't read the file: {problem}")))
-            })
-            .child(look::settings_group("Kernels", kernels, &p))
-            .child(self.render_project_package_settings(&p, cx))
-            .child(look::settings_group("Running", running, &p))
-            .child(look::settings_group("AI", ai, &p))
-            .when_some(dialog.error.clone(), |d, err| d.child(div().text_color(p.err).child(err)))
-            .child(
-                h_flex()
-                    .gap(px(look::GAP_8))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(look::small()))
-                            .text_color(p.muted)
-                            .child("Saved in .sandhill/project.toml. Commit it to share these with collaborators."),
-                    )
-                    .child(
-                        Button::new("settings-cancel")
-                            .small()
-                            .label(if dialog.first { "Not now" } else { "Cancel" })
-                            .on_click(cx.listener(|this, _, _, cx| this.close_settings_dialog(cx))),
-                    )
-                    .child(
-                        Button::new("settings-save")
-                            .small()
-                            .primary()
-                            .label("Save")
-                            .disabled(dialog.saving || self.project_package_action_active())
-                            .on_click(cx.listener(|this, _, _, cx| this.save_project_settings(cx))),
-                    ),
-            );
-        Some(
-            deferred(
-                div()
-                    .id("settings-backdrop")
-                    .absolute()
-                    .inset_0()
-                    .flex()
+            .rounded(px(look::RADIUS))
+            .shadow([widgets::popup_shadow(false)])
+            .dark(|s| s.shadow([widgets::popup_shadow(true)]))
+            .text_size(move || px(look::small()));
+        for (value, label) in options {
+            let on = value == chosen;
+            let c = card.clone();
+            list = list.child(
+                view()
+                    .flex_row()
                     .items_center()
-                    .justify_center()
-                    .bg(p.shadow.opacity(0.35))
-                    .child(card)
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.close_settings_dialog(cx)),
-                    ),
-            )
-            .with_priority(2)
-            .into_any_element(),
-        )
+                    .h(move || px(look::row()))
+                    .px(px(look::GAP_8))
+                    .gap(px(look::GAP_4))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .cursor_pointer()
+                    .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                    .child(
+                        view()
+                            .w(px(look::ICON))
+                            .child(on.then(|| icon("check", look::ICON, p.muted))),
+                    )
+                    .child(widgets::line(label))
+                    .on_press(move || {
+                        let value = value.clone();
+                        c.edit(|d| match menu {
+                            Menu::R => d.r = value,
+                            Menu::Python => d.python = value,
+                        });
+                        c.menu.set(None);
+                    }),
+            );
+        }
+        wrap = wrap.child(list);
     }
-
-    /// A kernel choice: the round picker the Console uses, its list floating
-    /// in the shared menu frame.
-    fn select(
-        &self,
-        menu: Menu,
-        dialog: &SettingsDialog,
-        options: Vec<(String, String)>,
-        chosen: &str,
-        lead: Option<&'static str>,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let p = *Palette::get(cx);
-        let shown = options
-            .iter()
-            .find(|(value, _)| value == chosen)
-            .map(|(_, label)| label.clone())
-            .unwrap_or_default();
-        let open = dialog.menu == Some(menu);
-        let trigger = match menu {
-            Menu::R => "settings-r",
-            Menu::Python => "settings-python",
-        };
-        let hover = p.ink(look::BUTTON_HOVER);
-        let button = h_flex()
-            .id(SharedString::from(format!("select-{trigger}")))
-            .on_prepaint(self.popup_triggers.track(trigger))
-            .min_w_0()
-            .max_w(px(240.))
-            .h(px(look::control_row()))
-            .gap(px(look::GAP_4))
-            .pl(px(look::GAP_6))
-            .pr(px(look::GAP_8))
-            .rounded_full()
-            .bg(p.cap_bg)
-            .text_size(px(look::tab_text()))
-            .whitespace_nowrap()
-            .cursor_pointer()
-            .hover(move |d| d.bg(hover))
-            .map(|d| match lead {
-                Some(lead) => d.child(look::picture(lead).size(px(look::ICON))),
-                None => d.pl(px(look::GAP_8)),
-            })
-            .child(
-                div()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .text_ellipsis()
-                    .child(shown),
-            )
-            .child(
-                icon("chevron.down")
-                    .size(px(look::ICON_SMALL))
-                    .text_color(p.faint),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(dialog) = &mut this.setup.dialog {
-                    dialog.menu = if dialog.menu == Some(menu) {
-                        None
-                    } else {
-                        Some(menu)
-                    };
-                }
-                cx.notify();
-            }));
-        let list = open.then(|| {
-            crate::agents::composer_view::popup(&p)
-                .id(trigger)
-                .min_w(px(220.))
-                .max_w(px(420.))
-                .on_mouse_down_out(cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    if !this.popup_triggers.contains(trigger, event.position) {
-                        this.dismiss_settings_menu(cx);
-                    }
-                }))
-                .children(options.into_iter().enumerate().map(|(i, (value, label))| {
-                    let on = value == chosen;
-                    h_flex()
-                        .id(SharedString::from(format!("{trigger}-{i}")))
-                        .h(px(look::row()))
-                        .px(px(look::GAP_8))
-                        .gap(px(look::GAP_4))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
-                        .hover(move |d| d.bg(hover))
-                        .child(div().w(px(look::ICON)).flex_none().when(on, |d| {
-                            d.child(icon("check").size(px(look::ICON)).text_color(p.muted))
-                        }))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .whitespace_nowrap()
-                                .child(label),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            if let Some(dialog) = &mut this.setup.dialog {
-                                match menu {
-                                    Menu::R => dialog.r = value.clone(),
-                                    Menu::Python => dialog.python = value.clone(),
-                                }
-                                dialog.menu = None;
-                            }
-                            cx.notify();
-                        }))
-                }))
-        });
-        div()
-            .relative()
-            .flex_none()
-            .min_w_0()
-            .child(button)
-            .when_some(list, |d, list| {
-                d.child(
-                    div()
-                        .absolute()
-                        .right_0()
-                        .top(px(look::control_row() + look::GAP_2))
-                        .child(
-                            deferred(
-                                anchored()
-                                    .anchor(Anchor::TopRight)
-                                    .snap_to_window_with_margin(px(look::PANE_PAD_Y))
-                                    .child(list),
-                            )
-                            .with_priority(3),
-                        ),
-                )
-            })
-    }
+    wrap
 }
 
 #[cfg(test)]

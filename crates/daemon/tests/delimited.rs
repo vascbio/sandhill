@@ -1,4 +1,4 @@
-//! Exact bounded reads over the real daemon protocol and the GPUI import code
+//! Exact bounded reads over the real daemon protocol and the app’s import code
 //! against real R/Python kernels. No source-string/echo substitutes for imports.
 mod common;
 
@@ -14,7 +14,7 @@ use std::{
 use tokio::net::UnixListener;
 
 #[allow(dead_code)]
-#[path = "../../../app/src/editor/imports.rs"]
+#[path = "../../../app/src/panes/side/variables/import_code.rs"]
 mod imports;
 
 struct TestDaemon {

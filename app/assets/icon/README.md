@@ -17,7 +17,7 @@ in `icon.icns` come from `source-small.svg`. It also writes
 `../brand/icon.png`, which the Start screen shows, and compiles
 `Sandhill.icon` (also from `build.py`) into `Assets.car` with Xcode's
 `actool` (Xcode 26 or later). The bundle (`.github/workflows/mac-app.yml`)
-and `app-next/make-app.sh` bundle the catalog and the fallback
+and `app/bundle-mac.sh` bundle the catalog and the fallback
 `Sandhill.icns`. Both icon keys in `Info.plist` use Xcode's resource name,
 `Sandhill`. macOS 26 and later draw the catalog's light, dark, tinted and
 clear appearances. The generator checks that the compiled catalog contains

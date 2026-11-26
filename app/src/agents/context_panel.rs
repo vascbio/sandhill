@@ -1,35 +1,26 @@
-//! The context panel for Claude Code and Codex (Juanjose, 2026-11-16;
-//! `docs/design/done/context-plan.md`), opened from the ring in the message
-//! box: how full the conversation is, what the last request was made of,
-//! the conversation's totals, Codex's instruction files, and what can be
-//! done with it: compact, Claude Code's full breakdown, Codex's undo and
-//! continue as new, and a new conversation with a summary. Other agents
-//! keep the plain popup.
+//! The context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`),
+//! opened from the ring in the message box, as today's app draws it
+//! (`app/src/agents/context_panel.rs`): how full the conversation is (one
+//! large number, a bar of the last request's parts, room left), the last
+//! request part by part, the conversation's totals (Claude Code's cost at
+//! API prices, time and lines changed), Codex's instruction files, and
+//! what can be done: Compact (Claude Code with "keep in mind"), Claude
+//! Code's full breakdown, Codex's Undo last exchange and Continue as new,
+//! and New conversation with a summary. Other agents get the plain popup.
 
-use std::time::{Duration, Instant};
-
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::Input;
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
-use sandhill_proto::TerminalInfo;
+use nsh_core::prelude::*;
+use sandhill_proto::Call;
 use serde_json::{Value, json};
 
-use crate::agents::chat::Item;
-use crate::agents::composer::{self, tokens};
-use crate::agents::composer_view::popup;
-use crate::agents::{Agents, Choice, Show, kind_of};
-use crate::look::{self, Palette};
-
-/// What the agent is asked for, to continue in a new conversation.
-const SUMMARY_PROMPT: &str = "Write a summary of this conversation so it can continue in a new one: the goal, the decisions made, the current state, the files involved and the next steps. Reply with only the summary.";
-/// How long the agent may take over it.
-const SUMMARY_LIMIT: Duration = Duration::from_secs(600);
-const SUMMARY_POLL: Duration = Duration::from_millis(700);
+use super::{Conversation, composer, kind_of, turned_off};
+use crate::{
+    look::{self, palette},
+    welcome::widgets::{self, Kind, Size},
+    workbench::Workbench,
+};
 
 /// The agents with the full panel.
-pub(crate) fn has_panel(kind: &str) -> bool {
+pub(super) fn has_panel(kind: &str) -> bool {
     matches!(kind, "claude" | "codex")
 }
 
@@ -40,7 +31,7 @@ fn count(value: &Value) -> Option<u64> {
 }
 
 /// "48s", "6m 12s", "1h 04m".
-pub(crate) fn duration(ms: u64) -> String {
+pub(super) fn duration(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 {
         format!("{}h {:02}m", s / 3600, s % 3600 / 60)
@@ -52,17 +43,17 @@ pub(crate) fn duration(ms: u64) -> String {
 }
 
 /// Token counts with a decimal below 100K: "3.1K", "71.2K", "412K", "1.2M".
-pub(crate) fn fine(n: u64) -> String {
+pub(super) fn fine(n: u64) -> String {
     if (1000..100_000).contains(&n) {
         let k = format!("{:.1}", n as f64 / 1000.);
         format!("{}K", k.trim_end_matches(".0"))
     } else {
-        tokens(n)
+        composer::tokens(n)
     }
 }
 
 /// "$1.84", "$0.07", "<$0.01".
-pub(crate) fn dollars(usd: f64) -> String {
+pub(super) fn dollars(usd: f64) -> String {
     if usd > 0. && usd < 0.005 {
         "<$0.01".into()
     } else {
@@ -70,646 +61,581 @@ pub(crate) fn dollars(usd: f64) -> String {
     }
 }
 
-/// The text the agent replied with after the last message the user sent.
-fn last_reply(items: &[Item]) -> String {
-    let start = items
-        .iter()
-        .rposition(|i| matches!(i, Item::User { .. }))
-        .map_or(0, |at| at + 1);
-    items[start..]
-        .iter()
-        .filter_map(|i| match i {
-            Item::Reply { text, .. } => Some(text.trim()),
-            _ => None,
+/// The ring's two drawings, `size` points across: the whole circle (its
+/// track) and the arc from the top, clockwise, for `fraction` (0..=1).
+fn ring_svgs(fraction: f32, size: f32) -> (String, Option<String>) {
+    let stroke = (size / 9.).max(1.5);
+    let r = size / 2. - stroke;
+    let c = size / 2.;
+    let open = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{size}\" height=\"{size}\" viewBox=\"0 0 {size} {size}\">"
+    );
+    let track = format!(
+        "{open}<circle cx=\"{c}\" cy=\"{c}\" r=\"{r}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"{stroke}\"/></svg>"
+    );
+    let fraction = fraction.clamp(0., 1.);
+    let arc = (fraction > 0.).then(|| {
+        if fraction >= 0.999 {
+            return track.clone();
+        }
+        let angle = std::f32::consts::TAU * fraction - std::f32::consts::FRAC_PI_2;
+        let (x, y) = (c + r * angle.cos(), c + r * angle.sin());
+        let large = u8::from(fraction > 0.5);
+        format!(
+            "{open}<path d=\"M{c} {top} A{r} {r} 0 {large} 1 {x:.3} {y:.3}\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"{stroke}\" stroke-linecap=\"butt\"/></svg>",
+            top = c - r
+        )
+    });
+    (track, arc)
+}
+
+/// How full the context is, as a ring drawn to the amount: the accent,
+/// amber from 70%, red from 90%, as in the panel (today's app's
+/// `composer_view.rs` ring, 14 points).
+pub(super) fn ring(percent: f64) -> View {
+    let p = palette();
+    let color = if percent >= 90. {
+        p.err
+    } else if percent >= 70. {
+        p.warn
+    } else {
+        p.accent
+    };
+    const SIZE: f32 = 14.;
+    let (track, arc) = ring_svgs((percent / 100.) as f32, SIZE);
+    let layer = |markup: &str, tint: AdaptiveColor| {
+        nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(markup))
+            .absolute()
+            .top(px(0.))
+            .left(px(0.))
+            .size(px(SIZE))
+            .text_color(tint)
+    };
+    let mut ring = view()
+        .relative()
+        .size(px(SIZE))
+        .flex_shrink_0()
+        .child(layer(&track, p.ink(14.)));
+    if let Some(arc) = arc {
+        ring = ring.child(layer(&arc, color));
+    }
+    ring
+}
+
+/// How full the conversation is, in percent, from what the agent reported.
+pub(super) fn percent(status: &Value) -> Option<f64> {
+    let ctx = &status["context"];
+    ctx.as_f64()
+        .or_else(|| ctx["used_percentage"].as_f64())
+        .or_else(|| {
+            let size = ctx["context_window_size"]
+                .as_f64()
+                .filter(|size| *size > 0.0)?;
+            let total = ctx["used"].as_f64()?;
+            Some(total * 100.0 / size)
         })
-        .filter(|t| !t.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
+        .map(|p| p.clamp(0.0, 100.0))
 }
 
-fn heading(text: &'static str, p: &Palette) -> Div {
-    div()
-        .text_size(px(look::small()))
+fn heading(label: &str) -> Text {
+    text(label.to_owned())
+        .text_size(move || px(look::small()))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(p.muted)
-        .child(text)
+        .text_color(palette().muted)
 }
 
-fn rule(p: &Palette) -> Div {
-    div().h(px(1.)).my(px(look::GAP_12)).bg(p.line)
+fn rule() -> View {
+    view()
+        .w_full()
+        .h(px(1.))
+        .my(px(look::GAP_12))
+        .bg(palette().line)
 }
 
-/// A row of the last request: a dot in its colour in the bar, the name,
-/// the number at the right.
-fn part_row(dot: Div, label: &'static str, value: u64, p: &Palette) -> Div {
-    h_flex()
-        .h(px(look::dense_row()))
+fn note(label: &str) -> Text {
+    text(label.to_owned())
+        .pt(px(look::GAP_6))
+        .text_size(move || px(look::small()))
+        .text_color(palette().muted)
+}
+
+fn dot(color: AdaptiveColor, filled: bool) -> View {
+    let d = view().size(px(8.)).rounded_full();
+    if filled {
+        d.bg(color)
+    } else {
+        d.border_1().border_color(color)
+    }
+}
+
+/// A row of the last request: its dot, its name, the number at the right.
+fn part_row(dot: View, label: &str, value: u64) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::dense_row()))
         .gap(px(look::GAP_8))
-        .child(div().w(px(8.)).flex_none().child(dot))
-        .child(div().flex_1().child(label))
-        .child(div().text_color(p.text).child(fine(value)))
-}
-
-fn filled(color: Hsla) -> Div {
-    div().size(px(8.)).rounded_full().bg(color)
-}
-
-fn ringed(color: Hsla) -> Div {
-    div()
-        .size(px(8.))
-        .rounded_full()
-        .border_1()
-        .border_color(color)
+        .child(view().w(px(8.)).flex_shrink_0().child(dot))
+        .child(text(label.to_owned()).flex_1())
+        .child(text(fine(value)).text_color(palette().text))
 }
 
 /// A total: its number large, what it is small under it.
-fn tile(value: AnyElement, label: String, p: &Palette) -> Div {
-    v_flex()
+fn tile(value: View, label: String) -> View {
+    view()
         .w(relative(1. / 3.))
         .min_w(px(96.))
         .gap(px(look::GAP_2))
         .pb(px(look::GAP_8))
         .child(
-            div()
-                .text_size(px(look::title()))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(value),
+            value
+                .text_size(move || px(look::title()))
+                .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
-            div()
-                .text_size(px(look::small()))
-                .text_color(p.muted)
-                .child(label),
+            text(label)
+                .text_size(move || px(look::small()))
+                .text_color(palette().muted),
         )
 }
 
-fn note(text: &'static str, p: &Palette) -> Div {
-    div()
-        .pt(px(look::GAP_6))
-        .text_size(px(look::small()))
-        .text_color(p.muted)
-        .child(text)
+pub(super) fn panel(wb: &Workbench) -> AnyElement {
+    let a = &wb.agents;
+    let Some(c) = a.current() else {
+        return view()
+            .gap(px(look::GAP_6))
+            .child(heading("Context"))
+            .child(super::view::small(
+                "Context appears after the first request.",
+            ))
+            .into_element();
+    };
+    let status = c
+        .info
+        .agent
+        .as_ref()
+        .map(|a| a["status"].clone())
+        .unwrap_or_default();
+    let p = palette();
+    let percent = percent(&status).unwrap_or(0.);
+    let size = count(&status["context_size"]).filter(|s| *s > 0);
+    let used = size.map(|s| (s as f64 * percent / 100.).round() as u64);
+    let level = if percent >= 90. {
+        p.err
+    } else if percent >= 70. {
+        p.warn
+    } else {
+        p.text
+    };
+    let name = kind_of(&c.info.kind).map_or("Agent", |k| k.name);
+    let last = &status["last"];
+    let total = &status["total"];
+
+    // How full: one large number, then the bar made of the last request's
+    // parts.
+    let read = p.accent;
+    let written = p.accent_a(0.55);
+    let fresh = p.accent_a(0.35);
+    let mut bar = view()
+        .flex_row()
+        .h(px(8.))
+        .w_full()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(p.ink(10.));
+    let measured: Vec<(f32, AdaptiveColor)> = size
+        .map(|s| {
+            [
+                ("cache_read", read),
+                ("cache_write", written),
+                ("input", fresh),
+            ]
+            .into_iter()
+            .filter_map(|(key, color)| {
+                count(&last[key])
+                    .filter(|n| *n > 0)
+                    .map(|n| ((n as f64 / s as f64).min(1.) as f32, color))
+            })
+            .collect()
+        })
+        .unwrap_or_default();
+    if measured.is_empty() {
+        bar = bar.child(
+            view()
+                .h_full()
+                .w(relative((percent / 100.) as f32))
+                .bg(read),
+        );
+    } else {
+        for (share, color) in measured {
+            bar = bar.child(view().h_full().w(relative(share)).bg(color));
+        }
+    }
+    let free = size
+        .zip(used)
+        .map(|(s, u)| format!("{} free", composer::tokens(s.saturating_sub(u))));
+
+    let mut big = view()
+        .flex_row()
+        .items_end()
+        .gap(px(look::GAP_6))
+        .pt(px(look::GAP_12))
+        .pb(px(look::GAP_8))
+        .child(
+            text(used.map_or(format!("{}%", percent.round()), composer::tokens))
+                .text_size(move || px(look::title()))
+                .font_weight(FontWeight::SEMIBOLD),
+        );
+    if let Some(s) = size {
+        big = big
+            .child(text(format!("of {}", composer::tokens(s))).text_color(p.muted))
+            .child(view().flex_1())
+            .child(
+                text(format!("{}%", percent.round()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(level),
+            );
+    }
+    let mut body = view()
+        .test_id("context-panel")
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(text("Context").font_weight(FontWeight::SEMIBOLD))
+                .child(view().flex_1())
+                .child(
+                    widgets::line(format!("{name} · {}", composer::model_label(&c.info)))
+                        .text_color(p.muted),
+                ),
+        )
+        .child(big)
+        .child(bar);
+    if let Some(free) = free {
+        body = body.child(note(&free));
+    }
+
+    // The last request, part by part; what wasn't reported isn't shown.
+    let rows: Vec<View> = [
+        ("cache_read", "Read from cache", dot(read, true)),
+        ("cache_write", "Written to cache", dot(written, true)),
+        ("input", "New input", dot(fresh, true)),
+        ("output", "Reply", dot(p.muted, false)),
+        ("reasoning", "Reasoning", dot(p.faint, false)),
+    ]
+    .into_iter()
+    .filter_map(|(key, label, dot)| {
+        count(&last[key])
+            .filter(|n| *n > 0 || key == "input")
+            .map(|n| part_row(dot, label, n))
+    })
+    .collect();
+    if !rows.is_empty() {
+        body = body
+            .child(rule())
+            .child(heading("Last request").pb(px(look::GAP_4)));
+        for row in rows {
+            body = body.child(row);
+        }
+    }
+
+    // The conversation's totals.
+    let mut tiles: Vec<View> = Vec::new();
+    let number = |label: String| view().child(text(label));
+    if let Some(n) = count(&total["input"]) {
+        tiles.push(tile(number(fine(n)), "tokens in".into()));
+    }
+    if let Some(n) = count(&total["output"]) {
+        tiles.push(tile(number(fine(n)), "tokens out".into()));
+    }
+    if let Some(n) = count(&total["reasoning"]).filter(|n| *n > 0) {
+        tiles.push(tile(number(fine(n)), "reasoning".into()));
+    }
+    if let Some(usd) = status["cost_usd"].as_f64() {
+        tiles.push(tile(number(dollars(usd)), "at API prices".into()));
+    }
+    if let Some(ms) = count(&status["duration_ms"]) {
+        let label = count(&status["api_duration_ms"]).map_or("so far".to_string(), |api| {
+            format!("{} thinking", duration(api))
+        });
+        tiles.push(tile(number(duration(ms)), label));
+    }
+    let added = count(&status["lines_added"]);
+    let removed = count(&status["lines_removed"]);
+    if added.is_some() || removed.is_some() {
+        let lines = view()
+            .flex_row()
+            .gap(px(look::GAP_6))
+            .child(text(format!("+{}", added.unwrap_or(0))).text_color(p.ok))
+            .child(text(format!("−{}", removed.unwrap_or(0))).text_color(p.err));
+        tiles.push(tile(lines, "lines changed".into()));
+    }
+    if !tiles.is_empty() {
+        let mut grid = view().flex_row().flex_wrap().items_start();
+        for t in tiles {
+            grid = grid.child(t);
+        }
+        body = body
+            .child(rule())
+            .child(heading("This conversation").pb(px(look::GAP_8)))
+            .child(grid);
+    }
+
+    // Codex's instruction files: one in the project opens.
+    let files: Vec<String> = status["instructions"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !files.is_empty() {
+        body = body
+            .child(rule())
+            .child(heading("Instructions it read").pb(px(look::GAP_4)));
+        let project = wb.project_path().unwrap_or_default();
+        for path in files {
+            let inside = path
+                .strip_prefix(&format!("{}/", project.trim_end_matches('/')))
+                .filter(|_| !project.is_empty())
+                .map(str::to_owned);
+            let file = path.rsplit('/').next().unwrap_or(&path).to_string();
+            let place = if inside.is_some() {
+                "this project"
+            } else if path.contains("/.codex/") {
+                "your Codex folder"
+            } else {
+                "elsewhere"
+            };
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .h(px(if inside.is_some() {
+                    look::row()
+                } else {
+                    look::dense_row()
+                }))
+                .gap(px(look::GAP_8))
+                .rounded(px(look::CONTROL_RADIUS))
+                .child(
+                    widgets::line(file)
+                        .flex_1()
+                        .text_color(if inside.is_some() { p.accent } else { p.text }),
+                )
+                .child(
+                    text(place)
+                        .text_size(move || px(look::small()))
+                        .text_color(p.muted),
+                );
+            if let Some(rel) = inside {
+                let wb = wb.clone();
+                row = row
+                    .cursor_pointer()
+                    .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+                    .on_press(move || {
+                        wb.agents.menu.set(None);
+                        wb.open_file(rel.clone());
+                    });
+            }
+            body = body.child(row);
+        }
+    }
+
+    body = body.child(rule()).child(actions(wb, &c));
+    scroll().max_h(px(560.0)).child(body).into_element()
 }
 
-impl Agents {
-    pub(crate) fn render_context_panel(
-        &self,
-        t: &TerminalInfo,
-        p: &Palette,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let status = t
-            .agent
-            .as_ref()
-            .map(|a| a["status"].clone())
-            .unwrap_or_default();
-        let codex = t.kind == "codex";
-        let busy = self.working(t);
-        let percent = status["context"].as_f64().unwrap_or(0.).clamp(0., 100.);
-        let size = count(&status["context_size"]).filter(|s| *s > 0);
-        let used = size.map(|s| (s as f64 * percent / 100.).round() as u64);
-        let level = if percent >= 90. {
-            p.err
-        } else if percent >= 70. {
-            p.warn
-        } else {
-            p.text
-        };
-        let name = kind_of(&t.kind).map_or("Agent", |k| k.name);
-        let last = &status["last"];
-        let total = &status["total"];
-
-        // How full: one large number, then the bar made of the last
-        // request's parts.
-        let read = p.accent;
-        let written = p.accent.opacity(0.55);
-        let fresh = p.accent.opacity(0.35);
-        let parts: Vec<(&str, Hsla)> = vec![
-            ("cache_read", read),
-            ("cache_write", written),
-            ("input", fresh),
-        ];
-        let mut bar = h_flex()
-            .h(px(8.))
-            .w_full()
-            .rounded_full()
-            .overflow_hidden()
-            .bg(p.ink(10.));
-        let measured: Vec<(f32, Hsla)> = size
-            .map(|s| {
-                parts
-                    .iter()
-                    .filter_map(|(key, color)| {
-                        count(&last[*key])
-                            .filter(|n| *n > 0)
-                            .map(|n| ((n as f64 / s as f64).min(1.) as f32, *color))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        if measured.is_empty() {
-            bar = bar.child(div().h_full().w(relative((percent / 100.) as f32)).bg(read));
-        } else {
-            for (share, color) in measured {
-                bar = bar.child(div().h_full().w(relative(share)).bg(color));
+/// What can be done with the conversation.
+fn actions(wb: &Workbench, c: &Conversation) -> View {
+    let a = &wb.agents;
+    let ready =
+        c.info.running && !c.active() && !turned_off(&c.info.kind) && a.summary.get().is_none();
+    let button = |label: &str, kind: Kind, id: &str, press: Box<dyn Fn()>| {
+        widgets::enabled(
+            widgets::button(label, None, kind, Size::Card)
+                .test_id(id)
+                .on_press(press),
+            ready,
+        )
+    };
+    let compact = {
+        let wb = wb.clone();
+        let screen = c.screen.clone();
+        let kind = c.info.kind.clone();
+        let remember = a.compact_note;
+        Box::new(move || {
+            wb.agents.menu.set(None);
+            let emphasis = remember.get_untracked();
+            remember.set(String::new());
+            if kind == "claude"
+                && !emphasis.trim().is_empty()
+                && let Some(screen) = screen.clone()
+            {
+                let state = wb.agents.clone();
+                let command = format!("/compact {}", emphasis.replace(['\r', '\n', '\x1b'], " "));
+                wb.task(async move {
+                    if let Err(err) = screen.command(&command).await {
+                        state.problem.set(Some(format!("{err:#}")));
+                    }
+                });
+            } else {
+                wb.agents.compact(&wb);
             }
-        }
-        let free = size
-            .zip(used)
-            .map(|(s, u)| format!("{} free", tokens(s.saturating_sub(u))));
-
-        let mut panel = popup(p)
-            .id("context-menu")
-            .w(px(360.))
-            .gap(px(0.))
-            .p(px(look::GAP_12))
+        }) as Box<dyn Fn()>
+    };
+    let summary = {
+        let wb = wb.clone();
+        let c = c.clone();
+        Box::new(move || wb.agents.summarize(&wb, &c)) as Box<dyn Fn()>
+    };
+    let summary_label = if a.summary.get().is_some() {
+        "Writing a summary…"
+    } else {
+        "New conversation with a summary"
+    };
+    let mut col = view().gap(px(look::GAP_8));
+    if c.info.kind == "codex" {
+        let undo = {
+            let wb = wb.clone();
+            let id = c.info.id.clone();
+            Box::new(move || {
+                wb.agents.menu.set(None);
+                wb.agents.call(
+                    &wb,
+                    Call::TellTerminal {
+                        terminal: id.clone(),
+                        command: json!({"kind":"undo"}),
+                    },
+                );
+            }) as Box<dyn Fn()>
+        };
+        let fork = {
+            let wb = wb.clone();
+            let c = c.clone();
+            Box::new(move || wb.agents.fork(&wb, &c)) as Box<dyn Fn()>
+        };
+        col = col
+            .child(button("Compact", Kind::Primary, "ctx-compact", compact))
             .child(
-                h_flex()
+                view()
+                    .flex_row()
                     .gap(px(look::GAP_8))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Context"))
-                    .child(div().flex_1())
-                    .child(
-                        div()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_color(p.muted)
-                            .child(format!("{name} · {}", composer::model_label(t))),
-                    ),
+                    .child(button("Undo last exchange", Kind::Plain, "ctx-undo", undo).flex_1())
+                    .child(button("Continue as new", Kind::Plain, "ctx-fork", fork).flex_1()),
             )
-            .child(
-                h_flex()
-                    .items_end()
-                    .gap(px(look::GAP_6))
-                    .pt(px(look::GAP_12))
-                    .pb(px(look::GAP_8))
-                    .child(
-                        div()
-                            .text_size(px(look::title()))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .line_height(px(28.))
-                            .child(used.map_or(format!("{}%", percent.round()), tokens)),
-                    )
-                    .when_some(size, |d, s| {
-                        d.child(
-                            div()
-                                .pb(px(look::GAP_2))
-                                .text_color(p.muted)
-                                .child(format!("of {}", tokens(s))),
-                        )
-                    })
-                    .child(div().flex_1())
-                    .when(size.is_some(), |d| {
-                        d.child(
-                            div()
-                                .pb(px(look::GAP_2))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(level)
-                                .child(format!("{}%", percent.round())),
-                        )
-                    }),
-            )
-            .child(bar)
-            .when_some(free, |d, free| {
-                d.child(
-                    div()
-                        .pt(px(look::GAP_6))
-                        .text_size(px(look::small()))
-                        .text_color(p.muted)
-                        .child(free),
-                )
-            });
-
-        // The last request, part by part; what wasn't reported isn't shown.
-        let rows: Vec<Div> = [
-            ("cache_read", "Read from cache", filled(read)),
-            ("cache_write", "Written to cache", filled(written)),
-            ("input", "New input", filled(fresh)),
-            ("output", "Reply", ringed(p.muted)),
-            ("reasoning", "Reasoning", ringed(p.faint)),
-        ]
-        .into_iter()
-        .filter_map(|(key, label, dot)| {
-            count(&last[key])
-                .filter(|n| *n > 0 || key == "input")
-                .map(|n| part_row(dot, label, n, p))
-        })
-        .collect();
-        if !rows.is_empty() {
-            panel = panel
-                .child(rule(p))
-                .child(heading("Last request", p).pb(px(look::GAP_4)))
-                .children(rows);
-        }
-
-        // The conversation's totals.
-        let mut tiles: Vec<Div> = Vec::new();
-        let number = |text: String| div().child(text).into_any_element();
-        if let Some(n) = count(&total["input"]) {
-            tiles.push(tile(number(fine(n)), "tokens in".into(), p));
-        }
-        if let Some(n) = count(&total["output"]) {
-            tiles.push(tile(number(fine(n)), "tokens out".into(), p));
-        }
-        if let Some(n) = count(&total["reasoning"]).filter(|n| *n > 0) {
-            tiles.push(tile(number(fine(n)), "reasoning".into(), p));
-        }
-        if let Some(usd) = status["cost_usd"].as_f64() {
-            tiles.push(tile(number(dollars(usd)), "at API prices".into(), p));
-        }
-        if let Some(ms) = count(&status["duration_ms"]) {
-            let label = count(&status["api_duration_ms"]).map_or("so far".to_string(), |api| {
-                format!("{} thinking", duration(api))
-            });
-            tiles.push(tile(number(duration(ms)), label, p));
-        }
-        let added = count(&status["lines_added"]);
-        let removed = count(&status["lines_removed"]);
-        if added.is_some() || removed.is_some() {
-            let lines = h_flex()
-                .gap(px(look::GAP_6))
-                .child(
-                    div()
-                        .text_color(p.ok)
-                        .child(format!("+{}", added.unwrap_or(0))),
-                )
-                .child(
-                    div()
-                        .text_color(p.err)
-                        .child(format!("−{}", removed.unwrap_or(0))),
-                )
-                .into_any_element();
-            tiles.push(tile(lines, "lines changed".into(), p));
-        }
-        if !tiles.is_empty() {
-            panel = panel
-                .child(rule(p))
-                .child(heading("This conversation", p).pb(px(look::GAP_8)))
-                .child(h_flex().flex_wrap().items_start().children(tiles));
-        }
-
-        // Codex's instruction files: a project file opens.
-        let files: Vec<String> = status["instructions"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !files.is_empty() {
-            let rows = files.into_iter().enumerate().map(|(i, path)| {
-                let inside = self.project_file(&path).is_some();
-                let file = path.rsplit('/').next().unwrap_or(&path).to_string();
-                let place = if inside {
-                    "this project"
-                } else if path.contains("/.codex/") {
-                    "your Codex folder"
-                } else {
-                    "elsewhere"
-                };
-                h_flex()
-                    .id(("instructions", i))
-                    .h(px(if inside {
-                        look::row()
-                    } else {
-                        look::dense_row()
-                    }))
-                    .gap(px(look::GAP_8))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_color(if inside { p.accent } else { p.text })
-                            .when(inside, |d| d.hover(|d| d.underline()))
-                            .child(file),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(look::small()))
-                            .text_color(p.muted)
-                            .child(place),
-                    )
-                    .when(inside, |d| {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(p.ink(look::ROW_HOVER)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.menu = None;
-                                this.open_path(&path, cx);
-                            }))
-                    })
-            });
-            panel = panel
-                .child(rule(p))
-                .child(heading("Instructions it read", p).pb(px(look::GAP_4)))
-                .children(rows);
-        }
-
-        // What can be done with it.
-        let summarizing = self.summarizing.as_deref() == Some(t.id.as_str());
-        let ready = t.running && !busy && self.summarizing.is_none();
-        let button = |id, label, primary| {
-            look::button(id, label, None, look::ButtonSize::Card)
-                .when(primary, |button| {
-                    button.primary().font_weight(FontWeight::SEMIBOLD)
-                })
-                .disabled(!ready)
-        };
-        let on =
-            |button: Button,
-             f: fn(&mut Agents, &TerminalInfo, &mut Window, &mut Context<Agents>)| {
-                let t = t.clone();
-                button.on_click(cx.listener(move |this, _, window, cx| f(this, &t, window, cx)))
-            };
-        let summary_label = if summarizing {
-            "Writing a summary…"
-        } else {
-            "New conversation with a summary"
-        };
-        panel = panel.child(rule(p));
-        if codex {
-            panel = panel
-                .child(on(button("ctx-compact", "Compact", true), Agents::compact_from_panel))
-                .child(
-                    h_flex()
-                        .gap(px(look::GAP_8))
-                        .pt(px(look::GAP_8))
-                        .child(
-                            on(button("ctx-undo", "Undo last exchange", false), Agents::undo_exchange)
-                                .flex_1(),
-                        )
-                        .child(
-                            on(button("ctx-fork", "Continue as new", false), Agents::continue_as_new)
-                                .flex_1(),
-                        ),
-                )
-                .child(
-                    on(button("ctx-summary", summary_label, false), Agents::new_with_summary)
-                        .mt(px(look::GAP_8)),
-                )
-                .child(note(
-                    "Undo takes the last message and its reply out of the chat. Continue as new copies this conversation into a new one.",
-                    p,
-                ));
-        } else {
-            panel = panel
-                .child(
-                    h_flex()
-                        .gap(px(look::GAP_8))
-                        .when_some(self.compact_focus.clone(), |d, focus| {
-                            d.child(div().flex_1().min_w_0().child(Input::new(&focus).small()))
-                        })
-                        .child(on(
-                            button("ctx-compact", "Compact", true),
-                            Agents::compact_from_panel,
-                        )),
-                )
-                .child(note(
-                    "Compact replaces the conversation with a summary, to make room.",
-                    p,
-                ))
-                .child(
-                    on(
-                        button("ctx-breakdown", "Full breakdown ↗", false),
-                        Agents::full_breakdown,
-                    )
-                    .mt(px(look::GAP_8)),
-                )
-                .child(
-                    on(
-                        button("ctx-summary", summary_label, false),
-                        Agents::new_with_summary,
-                    )
-                    .mt(px(look::GAP_8)),
-                )
-                .child(note(
-                    "Full breakdown runs /context on Claude's own screen.",
-                    p,
-                ));
-        }
-        if t.running && busy && !summarizing {
-            panel = panel.child(note("These wait until the agent finishes its reply.", p));
-        }
-        panel
-    }
-
-    /// Compact, with Claude Code's "keep in mind" when one was written.
-    fn compact_from_panel(
-        &mut self,
-        t: &TerminalInfo,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let focus = self
-            .compact_focus
-            .as_ref()
-            .map(|f| f.read(cx).value().trim().to_string())
-            .unwrap_or_default();
-        if t.kind == "claude" && !focus.is_empty() {
-            self.menu = None;
-            self.command(t, format!("/compact {focus}"), cx);
-            if let Some(f) = &self.compact_focus {
-                f.update(cx, |f, cx| f.set_value("", window, cx));
-            }
-            cx.notify();
-        } else {
-            self.compact(cx);
-        }
-    }
-
-    /// Claude Code's own breakdown: its screen, running /context.
-    fn full_breakdown(&mut self, t: &TerminalInfo, window: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        self.show(Show::Terminal, window, cx);
-        self.command(t, "/context".into(), cx);
-        cx.notify();
-    }
-
-    fn undo_exchange(&mut self, t: &TerminalInfo, _: &mut Window, cx: &mut Context<Self>) {
-        self.menu = None;
-        self.tell(t, json!({"kind": "undo"}));
-        cx.notify();
-    }
-
-    /// A new Codex conversation forked from this one, with its history.
-    fn continue_as_new(&mut self, t: &TerminalInfo, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(kind) = kind_of(&t.kind).map(|k| k.kind) else {
-            return;
-        };
-        self.menu = None;
-        let mut options = self.resume_options(t);
-        options.fork = Some(t.id.clone());
-        self.start(kind, None, options, window, cx);
-    }
-
-    /// Asks the agent for a summary in this conversation; when it has
-    /// replied, opens a new conversation with the same agent, model and mode
-    /// and the summary attached.
-    fn new_with_summary(&mut self, t: &TerminalInfo, window: &mut Window, cx: &mut Context<Self>) {
-        let after = self
-            .chats
-            .get(&t.id)
-            .and_then(|c| c.last())
-            .map_or(0, |e| e.seq);
-        if !self.send(t, SUMMARY_PROMPT, &[], cx) {
-            return;
-        }
-        self.menu = None;
-        self.summarizing = Some(t.id.clone());
-        cx.notify();
-        let id = t.id.clone();
-        let began = Instant::now();
-        cx.spawn_in(window, async move |this, cx| {
-            loop {
-                cx.background_executor().timer(SUMMARY_POLL).await;
-                let Ok(outcome) = this.update(cx, |this, _| this.summary_outcome(&id, after))
-                else {
+            .child(button(summary_label, Kind::Plain, "ctx-summary", summary))
+            .child(note(
+                "Undo takes the last message and its reply out of the chat. Continue as new copies this conversation into a new one.",
+            ));
+    } else {
+        let full = {
+            let wb = wb.clone();
+            let screen = c.screen.clone();
+            Box::new(move || {
+                let Some(screen) = screen.clone() else {
                     return;
                 };
-                let outcome = match outcome {
-                    Some(outcome) => outcome,
-                    None if began.elapsed() < SUMMARY_LIMIT => continue,
-                    None => Err("The summary took too long.".to_string()),
-                };
-                this.update_in(cx, |this, window, cx| {
-                    this.summarizing = None;
-                    match outcome {
-                        Ok((t, text)) => this.open_with_summary(&t, text, window, cx),
-                        Err(why) => this.problem = Some(why),
+                let state = wb.agents.clone();
+                state.menu.set(None);
+                state.command_line.set(true);
+                wb.task(async move {
+                    if let Err(err) = screen.command("/context").await {
+                        state.problem.set(Some(format!("{err:#}")));
                     }
-                    cx.notify();
-                })
-                .ok();
-                return;
-            }
-        })
-        .detach();
+                });
+            }) as Box<dyn Fn()>
+        };
+        col = col
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_8))
+                    .child(
+                        view()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(widgets::field(a.compact_note, "Keep in mind (optional)")),
+                    )
+                    .child(button("Compact", Kind::Primary, "ctx-compact", compact)),
+            )
+            .child(note(
+                "Compact replaces the conversation with a summary, to make room.",
+            ))
+            .child(button(
+                "Full breakdown ↗",
+                Kind::Plain,
+                "ctx-breakdown",
+                full,
+            ))
+            .child(button(summary_label, Kind::Plain, "ctx-summary", summary))
+            .child(note("Full breakdown runs /context on Claude's own screen."));
     }
+    if c.info.running && c.active() && a.summary.get().is_none() {
+        col = col.child(note("These wait until the agent finishes its reply."));
+    }
+    col
+}
 
-    /// The summary, once the agent has replied to the request sent after
-    /// entry `after` and is idle; `None` while it is still writing.
-    fn summary_outcome(
-        &self,
-        id: &str,
-        after: u64,
-    ) -> Option<Result<(TerminalInfo, String), String>> {
-        let Some(t) = self.terminals.iter().find(|t| t.id == id) else {
-            return Some(Err(
-                "The conversation closed before its summary came.".into()
-            ));
-        };
-        if !t.running {
-            return Some(Err("The conversation ended before its summary came.".into()));
-        }
-        let asked = self.chats.get(id).is_some_and(|c| {
-            c.iter()
-                .any(|e| e.seq > after && e.event["kind"] == "prompt")
-        });
-        if !asked || self.working(t) {
-            return None;
-        }
-        let text = last_reply(&self.chat(t).items);
-        Some(if text.is_empty() {
-            Err("The agent didn't reply with a summary.".into())
-        } else {
-            Ok((t.clone(), text))
-        })
-    }
-
-    fn open_with_summary(
-        &mut self,
-        t: &TerminalInfo,
-        text: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(kind) = kind_of(&t.kind).map(|k| k.kind) else {
-            return;
-        };
-        let title = self.chat(t).title.unwrap_or_else(|| "conversation".into());
-        let slug: String = title
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect::<String>()
-            .split('-')
-            .filter(|s| !s.is_empty())
-            .take(6)
-            .collect::<Vec<_>>()
-            .join("-");
-        let name = format!(
-            "summary-{}.md",
-            if slug.is_empty() {
-                "conversation"
-            } else {
-                &slug
-            }
-        );
-        self.show(Show::New, window, cx);
-        self.new_kind = kind;
-        let models = self.models_of(kind);
-        self.new_choice = Choice {
-            model: composer::model_id(t).map(|id| models.choice(&id)),
-            effort: composer::effort_of(t),
-            mode: composer::current_mode(t).map(|m| m.permission),
-            console: Some(composer::code_to_console(t)),
-        };
-        self.attach_text(name, format!("# Summary of “{title}”\n\n{text}\n"), cx);
-        cx.notify();
-    }
+/// Other agents' plain popup: how full, and Compact now.
+pub(super) fn plain(wb: &Workbench) -> AnyElement {
+    let a = &wb.agents;
+    let c = a.current();
+    let used = c
+        .as_ref()
+        .and_then(|c| c.info.agent.as_ref())
+        .and_then(|a| percent(&a["status"]));
+    let ready = c
+        .as_ref()
+        .is_some_and(|c| c.info.running && !c.active() && !turned_off(&c.info.kind));
+    let wb = wb.clone();
+    view()
+        .gap(px(look::GAP_8))
+        .child(text("Context").font_weight(FontWeight::SEMIBOLD))
+        .child(super::view::small(used.map_or_else(
+            || "Context appears after the first request.".to_owned(),
+            |u| format!("{u:.0}% used"),
+        )))
+        .child(note(
+            "Compacting replaces the conversation with a summary, to make room. Sent to the agent as /compact.",
+        ))
+        .child(widgets::enabled(
+            widgets::button("Compact now", None, Kind::Plain, Size::Card).on_press(move || {
+                wb.agents.menu.set(None);
+                wb.agents.compact(&wb);
+            }),
+            ready,
+        ))
+        .into_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Item, dollars, duration, fine, last_reply};
-    use serde_json::Value;
-
     #[test]
-    fn times_and_costs_read_at_a_glance() {
-        assert_eq!(duration(48_000), "48s");
-        assert_eq!(duration(372_000), "6m 12s");
-        assert_eq!(duration(3_840_000), "1h 04m");
-        assert_eq!(dollars(1.844), "$1.84");
-        assert_eq!(dollars(0.001), "<$0.01");
-        assert_eq!(fine(71_200), "71.2K");
-        assert_eq!(fine(3_000), "3K");
-        assert_eq!(fine(412_300), "412K");
+    fn the_ring_is_drawn_to_the_amount() {
+        let (_, none) = super::ring_svgs(0., 14.);
+        assert!(none.is_none());
+        let (_, quarter) = super::ring_svgs(0.25, 14.);
+        let quarter = quarter.unwrap();
+        // A quarter from the top ends at the right, on the small arc.
+        assert!(quarter.contains(" 0 0 1 12.444 7.000"), "{quarter}");
+        let (_, most) = super::ring_svgs(0.75, 14.);
+        assert!(most.unwrap().contains(" 0 1 1 "));
     }
 
     #[test]
-    fn the_summary_is_the_reply_after_the_last_message() {
-        let items = vec![
-            Item::User {
-                key: "u1".into(),
-                text: "first".into(),
-                place: Value::Null,
-            },
-            Item::Reply {
-                key: "r1".into(),
-                text: "old".into(),
-            },
-            Item::User {
-                key: "u2".into(),
-                text: "summarise".into(),
-                place: Value::Null,
-            },
-            Item::Reply {
-                key: "r2".into(),
-                text: "Goal: x".into(),
-            },
-            Item::Reply {
-                key: "r3".into(),
-                text: "Next: y".into(),
-            },
-        ];
-        assert_eq!(last_reply(&items), "Goal: x\n\nNext: y");
+    fn numbers_read_as_today() {
+        assert_eq!(super::fine(3100), "3.1K");
+        assert_eq!(super::fine(71_200), "71.2K");
+        assert_eq!(super::dollars(0.001), "<$0.01");
+        assert_eq!(super::dollars(1.844), "$1.84");
+        assert_eq!(super::duration(372_000), "6m 12s");
+        assert_eq!(super::duration(3_840_000), "1h 04m");
+        assert_eq!(
+            super::percent(&serde_json::json!({"context": 42})),
+            Some(42.0)
+        );
     }
 }

@@ -1,17 +1,24 @@
 [package]
-name = "sandhill-app"
-description = "Sandhill's Mac app, drawn with GPUI"
-version = "0.1.0"
+name = "sandhill"
+description = "Sandhill's Mac app, drawn with the Mac's own views through nsh"
+version.workspace = true
 edition = "2024"
+rust-version = "1.97"
 license = "GPL-3.0-or-later"
 publish = false
 
-# Its own workspace, so the app's dependencies stay out of the main build,
-# its Cargo.lock and CI.
+# Its own workspace keeps the app's dependencies out of server builds.
 [workspace]
-exclude = ["vendor/gpui-cn", "vendor/gpui-component"]
+members = ["terminal"]
 
-# Inside Sandhill.app it is Contents/MacOS/sandhill (Juanjose, 2026-11-15).
+[workspace.package]
+version = "0.1.0"
+
+[lib]
+name = "sandhill"
+path = "src/lib.rs"
+
+# Inside Sandhill.app it is Contents/MacOS/sandhill.
 [[bin]]
 name = "sandhill"
 path = "src/main.rs"
@@ -19,75 +26,85 @@ path = "src/main.rs"
 [dependencies]
 sandhill-proto = { path = "../crates/proto" }
 sandhill-link = { path = "../crates/link" }
-# For the output and Quarto chunk rules the daemon and the web UI share.
+# The output and Quarto chunk rules the daemon and the app share.
 sandhill-daemon = { path = "../crates/daemon" }
-# The Terminal: Ghostty's terminal engine (libghostty-vt 1.0.1, built from
-# source with Zig 0.17: set ZIG, or have `zig` on PATH; on the Mac only with
-# GHOSTTY_VT_FROM_SOURCE=1, as mac-app.yml sets it, else Ghostty's prebuilt
-# library) and gpui-cn's GPUI element for it.
-# Latest gpui-cn release (0.9.0), adapted locally to GPUI Kit 0.11.0 (see README).
-gpui-cn = { path = "vendor/gpui-cn", version = "=0.9.0", features = ["ghostty"] }
 anyhow = "1"
-libc = "0.2"
 base64 = "0.23"
-# raster-images draws the PNG/JPEG pictures plots embed in an SVG
-# (matplotlib, scanpy); outside files and URLs stay unread (media.rs).
-resvg = { version = "0.50", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
-# The HTML export of a conversation.
-markdown = "1"
-# Comparing texts line by line (editor/text_diff.rs); the daemon uses it too.
-similar = "3.2"
-# Bounded HTTPS Markdown images, without cookies or non-TLS redirects.
-ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
-# Validate the same raster formats as the read-only document previews.
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"] }
-# Decode embedded Markdown data images before passing owned bytes to Kit.
-data-url = "=0.3.2"
-# GPUI Fast, gpui-kit's newer drawing engine, lets the web view be clipped
-# by the notebook it scrolls in; both crates must have it. JSON's grammar
-# is built in; YAML and TOML colour standalone text files; SQL, diff, HTML,
-# CSS and JavaScript colour code blocks in AI replies.
-gpui-kit = { version = "=0.11.0", features = ["tree-sitter-python", "tree-sitter-markdown", "tree-sitter-bash", "tree-sitter-yaml", "tree-sitter-toml", "tree-sitter-sql", "tree-sitter-diff", "tree-sitter-html", "tree-sitter-css", "tree-sitter-javascript", "gpui-fast"] }
-gpui-webview = { version = "=0.11.0", features = ["gpui-fast"] }
-# The web engine behind gpui-webview (WebKit on the Mac, WebKitGTK on Linux).
-wry = { package = "lb-wry", version = "0.53.3" }
-# The icons drawn in docs/design/ui/icons, put into the binary.
-rust-embed = { version = "8", features = ["include-exclude"] }
-# Times in the AI pane's history, in local time.
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-serde = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-lsp-types = { version = "0.97.0", features = ["proposed"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
-# gpui-kit has no R grammar; Posit's (MIT) is registered at start-up.
-tree-sitter = "0.26"
-tree-sitter-r = "1.3"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# SVG files drawn into pictures for their previews (src/media); the version
+# nsh's `svg` feature already uses.
+resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+# The editor's colouring (src/editor/colour.rs): tree-sitter and the grammars
+# Sandhill uses. Move them together.
+tree-sitter = "0.26"
+streaming-iterator = "0.1"
+# Line-by-line comparisons (src/editor/diff.rs).
+similar = "3.2"
+# The language servers' messages (completion, hover).
+lsp-types = { version = "0.97.0", features = ["proposed"] }
+tree-sitter-r = "1.3"
+tree-sitter-python = "0.23"
+tree-sitter-md = "0.5"
+tree-sitter-bash = "0.23"
+tree-sitter-yaml = "0.7"
+tree-sitter-toml-ng = "0.7"
+tree-sitter-sequel = "0.3"
+tree-sitter-diff = "0.1"
+tree-sitter-html = "0.23"
+tree-sitter-css = "0.23"
+tree-sitter-javascript = "0.23"
+tree-sitter-json = "0.24"
+# The icons drawn in docs/design/ui/icons, put into the binary.
+rust-embed = { version = "8", features = ["include-exclude"] }
+# Welcome: "opened 3 days ago", and writing settings without following links.
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+libc = "0.2"
 
+# nsh (Native Shell): exact versions, only the parts Sandhill uses (no `js`,
+# `shader` or `updater`, and no `highlight`: Sandhill colours code with
+# tree-sitter, so syntect and its bundled syntaxes stay out). Kept on nsh's
+# newest release; moved when one is out, never nightly (Juanjose, 2026-11-24;
+# docs/design/done/nsh-rewrite-plan.md).
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSView"] }
+sandhill-terminal = { path = "terminal" }
+nsh-core = { version = "=0.7.1", default-features = false, features = ["svg"] }
+nsh-base = { version = "=0.7.1", default-features = false, features = ["editor", "rich-editor", "term"] }
+nsh-platform-macos = { version = "=0.7.1", default-features = false, features = ["editor", "rich-editor", "term", "svg"] }
+# The check aid's pictures of the app's own windows (src/checks.rs), the
+# glass (src/glass.rs), with the versions nsh already uses.
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGWindow", "CGImage", "CGGeometry", "CGColor"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSBitmapImageRep", "NSImageRep", "NSWindow", "NSResponder", "NSView", "NSVisualEffectView", "NSColor", "NSFont", "NSFontManager", "NSScreen"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSData", "NSDictionary", "NSArray", "NSString", "NSIndexSet", "NSRange"] }
+# The preview cache's private files (src/media/cache.rs).
+libc = "0.2"
+# The glass's blur view (src/glass.rs), a class of Sandhill's own; the
+# version nsh already uses.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
-# Lists the installed monospaced fonts for General's code font choice; the
-# versions GPUI already uses.
-core-text = "21"
-core-graphics = "0.24"
 
-# `cargo run` builds the dependencies (GPUI, its widgets, tree-sitter...)
-# optimised, so the app draws at a usable speed; Sandhill's own code stays
-# unoptimised, for debugging. Unoptimised, a frame of a big notebook took
-# eight times as long as in a release build.
+# nsh's headless driver for the screen tests (tests/headless.rs). Its nsh-core
+# asks for the `shader` feature, so test builds have it; the app does not.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+nsh-testing = { version = "=0.7.1", default-features = false }
+nsh-engine = { version = "=0.7.1", default-features = false }
+tempfile = "3"
+# The GEO stand-in's gzipped files (tests/geo.rs); the version the daemon uses.
+flate2 = "1"
+
+# `cargo run` builds the dependencies (nsh, its views, tree-sitter...) optimised,
+# so the app draws at a usable speed. Sandhill's own code stays
+# unoptimised, for debugging.
 [profile.dev.package."*"]
 opt-level = 3
 
-[dev-dependencies]
-gpui-kit = { version = "=0.11.0", features = ["test-support"] }
-tempfile = "3"
-
-# GPUI Component 0.11.0 (Apache-2.0), vendored with Sandhill's changes to its
-# caret menus, completion list and hover popups. See
-# vendor/gpui-component/SANDHILL.md; return to the crates.io release once
-# upstream has them.
+# Sandhill's copy of an nsh crate, with its changes listed in its
+# SANDHILL.md; drop it when nsh offers the same:
+# - nsh-base 0.7.1: a hook for the completion list's kind badges and
+#   documentation panel, completion ranges, and the conversation composer's keys.
+# - nsh-platform-macos 0.7.1: wheel handoff at nested scroll edges.
 [patch.crates-io]
-gpui-component = { path = "vendor/gpui-component" }
+nsh-base = { path = "vendor/nsh-base" }
+nsh-platform-macos = { path = "vendor/nsh-platform-macos" }

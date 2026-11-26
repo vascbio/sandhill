@@ -1,0 +1,323 @@
+//! The normal AI pane and Welcome entry points against a fresh home,
+//! an isolated daemon and a Codex stand-in. It never contacts a provider.
+
+#![cfg(target_os = "macos")]
+
+use std::{
+    os::unix::fs::PermissionsExt as _,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+use nsh_core::{
+    element::Root,
+    geometry::{point, px, size},
+    platform::Os,
+};
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use serde_json::{Value, json};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn python() -> Option<PathBuf> {
+    let result = Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .ok()?;
+    result
+        .status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
+}
+
+fn config<C: nsh_core::element::Component>() -> EngineConfig
+where
+    C::Props: Default,
+{
+    let mut config = EngineConfig::new(Root::of::<C>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    config
+}
+
+#[test]
+fn project_chat_and_welcome_use_an_isolated_daemon() {
+    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+        eprintln!("skipping: build sandhilld and install Python first");
+        return;
+    };
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let bin = root.join("bin");
+    let codex = bin.join("codex");
+    for folder in [&home, &project, &bin] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(
+        &codex,
+        format!(
+            "#!{}\n{}",
+            python.display(),
+            include_str!("fixtures/fake-codex.py")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let claude = bin.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\nprintf '1.0.0 (test CLI)\\n'\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    let has_kernel = Command::new(&python)
+        .args(["-c", "import ipykernel"])
+        .status()
+        .is_ok_and(|s| s.success());
+    let jupyter = root.join("jupyter");
+    let kernel = jupyter.join("kernels/python3");
+    if has_kernel {
+        std::fs::create_dir_all(&kernel).unwrap();
+        write_json(
+            &kernel.join("kernel.json"),
+            json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "Test Python", "language": "python"}),
+        );
+    }
+    std::fs::create_dir(project.join(".sandhill")).unwrap();
+    std::fs::write(
+        project.join(".sandhill/project.toml"),
+        "[kernels]\npython = \"python3\"\n",
+    )
+    .unwrap();
+    write_json(
+        &project.join("sample.ipynb"),
+        json!({
+            "cells": [{"cell_type":"code","id":"first","metadata":{},"outputs":[],"execution_count":null,"source":"x = 1"}],
+            "metadata":{"kernelspec":{"name":"python3","language":"python","display_name":"Test Python"}},
+            "nbformat":4,"nbformat_minor":5
+        }),
+    );
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("PATH", search)
+        .env("JUPYTER_PATH", &jupyter)
+        .env("CODEX_HOME", home.join("codex"))
+        .env("CLAUDE_CONFIG_DIR", home.join("claude"))
+        .env_remove("OPENAI_API_KEY")
+        .env_remove("ANTHROPIC_API_KEY")
+        .stdin(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::large_code_setting(&home);
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut app = Headless::start(config::<sandhill::App>()).unwrap();
+    let wait = Duration::from_secs(45);
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
+        .unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_within("id:agent-composer", wait).unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within("id:agent-model-option", wait).unwrap();
+    app.wait_for_within("id:agent-effort-bar", wait).unwrap();
+    // One press each, also while the model list is still arriving (a
+    // press on the level shown before anything was chosen used to be
+    // passed over).
+    app.press("label:Low").unwrap();
+    app.wait_for_within("text:Low", wait).unwrap();
+    app.press("label:Medium").unwrap();
+    app.wait_for_within("text:Medium", wait).unwrap();
+    app.press("id:agent-model").unwrap();
+
+    app.type_text("id:agent-composer", "@sam").unwrap();
+    app.wait_for_within("id:agent-mention-item", wait).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:agent-refs", wait).unwrap();
+    app.type_text("id:agent-composer", "#").unwrap();
+    app.wait_for_within("id:agent-mention-item", wait).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:sample.ipynb › cell 1", wait)
+        .unwrap();
+    app.type_text("id:agent-composer", "Say hello").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:Local agent reply.", wait)
+        .unwrap();
+
+    // The user's selectable message opens Sandhill's menu. Copy uses the
+    // whole message without a selection and only the highlighted text with one.
+    let message = "id:agent-transcript >> text:Say hello";
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Copy Message").unwrap();
+    assert_eq!(app.screen().clipboard(), Some("Say hello"));
+    app.type_text("id:agent-composer", "before after").unwrap();
+    for _ in 0..6 {
+        app.press_key("left").unwrap();
+    }
+    app.drag(message, point(px(-60.0), px(0.0)), Default::default())
+        .unwrap();
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Copy").unwrap();
+    let picked = app.screen().clipboard().unwrap().to_owned();
+    assert!(!picked.is_empty() && "Say hello".starts_with(&picked) && picked != "Say hello");
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Send to Message Box").unwrap();
+    // It puts the selection at the caret on a new line and focuses the box.
+    app.press_key("mod+a").unwrap();
+    app.press_key("mod+c").unwrap();
+    assert_eq!(
+        app.screen().clipboard(),
+        Some(format!("before\n{picked} after").as_str())
+    );
+    app.press_key("backspace").unwrap();
+
+    // The sent message, reply, and tool details follow the conversation's
+    // text size even when General uses a much larger size for code editors.
+    app.type_text(
+        "id:agent-composer",
+        "Show me `mean(x)` with an example.\n\n```r\nsent_example <- 1\n```",
+    )
+    .unwrap();
+    app.press("id:agent-send").unwrap();
+    let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
+    app.wait_for_within(&scoped("to find the average"), wait)
+        .unwrap();
+    for label in ["label:/^bash  /", "label:/^edit  /"] {
+        app.press(label).unwrap();
+    }
+    let prose = app
+        .screen()
+        .span_style(&scoped("to find the average"))
+        .unwrap();
+    assert_eq!(prose.font_size, px(15.0));
+    for (scope, word) in [
+        ("id:agent-sent-message", "mean\\(x\\)"),
+        ("id:agent-sent-message", "sent_example"),
+        ("id:agent-reply", "mean\\(x\\)"),
+        ("id:agent-reply", "x <- c"),
+        ("id:agent-step-detail", "^printf"),
+        ("id:agent-step-detail", "^Sample output"),
+        ("id:agent-step-detail", "^analysis\\.R$"),
+        ("id:agent-step-detail", "new_value"),
+    ] {
+        support::code_span(app.screen(), &format!("{scope} >> text:/{word}/"), 15.0);
+    }
+    support::code_span(app.screen(), "id:agent-step >> text:/^bash$/", 13.0);
+
+    app.press("id:agent-new").unwrap();
+    app.press("id:agent-history").unwrap();
+    app.press("id:agent-history-item").unwrap();
+    app.wait_for_within("text:Local agent reply.", wait)
+        .unwrap();
+    assert!(
+        std::fs::read_to_string(bin.join("messages.jsonl"))
+            .unwrap()
+            .contains("sample.ipynb")
+    );
+
+    if has_kernel {
+        app.type_text("id:agent-composer", "Check the live kernel")
+            .unwrap();
+        app.press("id:agent-send").unwrap();
+        app.wait_for_within("text:The live kernel printed 42.", wait)
+            .unwrap();
+        app.press("text:sample.ipynb").unwrap();
+        app.wait_for_within("id:cell-0", wait).unwrap();
+        app.type_text("id:agent-composer", "Add to the open notebook")
+            .unwrap();
+        app.press("id:agent-send").unwrap();
+        app.wait_for_within("text:Added a cell.", wait).unwrap();
+        app.wait_for_within("text:from the agent", wait).unwrap();
+        let saved: Value =
+            serde_json::from_slice(&std::fs::read(project.join("sample.ipynb")).unwrap()).unwrap();
+        assert_eq!(saved["cells"].as_array().unwrap().len(), 2);
+    } else {
+        eprintln!("skipping the live-kernel portion: Python has no ipykernel");
+    }
+
+    app.type_text("id:agent-composer", "Ask me a question")
+        .unwrap();
+    app.press("id:agent-send").unwrap();
+    app.wait_for_within("text:Which chart?", wait).unwrap();
+    app.type_text("id:agent-other-answer", "A scatter plot")
+        .unwrap();
+    app.press("id:agent-answer-question").unwrap();
+    app.wait_for_within("text:Got your answer: A scatter plot", wait)
+        .unwrap();
+
+    app.press("id:welcome").unwrap();
+    for (title, id, sample) in [
+        ("Agents", "welcome-agents-page", "Claude Code"),
+        ("Skills", "welcome-skills-page", "Built-in guides"),
+        (
+            "Connectors",
+            "welcome-connectors-page",
+            "No connectors added.",
+        ),
+        ("Usage", "welcome-usage-page", "Plan limits"),
+    ] {
+        app.press(&format!("text:{title}")).unwrap();
+        app.wait_for_within(&format!("id:{id}"), wait).unwrap();
+        app.wait_for_within(&format!("text:{sample}"), wait)
+            .unwrap();
+    }
+    app.press("text:30 days").unwrap();
+    app.wait_for_within("text:Tokens by day", wait).unwrap();
+    app.press("text:Skills").unwrap();
+    let skill = root.join("local-skill");
+    std::fs::create_dir(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: local-skill\ndescription: A local test skill\n---\nRead the sample text.\n",
+    )
+    .unwrap();
+    app.on_pick_paths(vec![skill]).unwrap();
+    app.press("text:Add from Folder or Zip…").unwrap();
+    app.wait_for_within("text:Install Skills", wait).unwrap();
+    app.wait_for_within("text:SKILL.md", wait).unwrap();
+    app.press("text:Install").unwrap();
+    app.wait_for_within("text:local-skill", wait).unwrap();
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}
+
+fn write_json(path: &Path, value: Value) {
+    std::fs::write(path, value.to_string()).unwrap();
+}

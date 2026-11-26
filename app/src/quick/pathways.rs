@@ -4,24 +4,21 @@
 //! and the guided Pathways step share them; `view::quick::pathways` draws
 //! the choices.
 
-use gpui_kit::component::input::InputState;
-use gpui_kit::*;
 use sandhill_proto::{
     GeneIds, Known, QuickCard, QuickCardTable, QuickEnrichChoices, QuickEnrichMethod,
     QuickEnrichSettings, QuickGeneSets, QuickPlot, QuickRequest, QuickResult, QuickSettings,
     QuickTable,
 };
 
-use super::{Inputs, comparison, plot_label, usable, variable_name};
-use crate::workbench::Workbench;
+use super::{comparison, plot_label, usable, variable_name};
 
-pub(crate) const METHODS: [QuickEnrichMethod; 3] = [
+pub const METHODS: [QuickEnrichMethod; 3] = [
     QuickEnrichMethod::ClusterProfiler,
     QuickEnrichMethod::GProfiler,
     QuickEnrichMethod::Fgsea,
 ];
 
-pub(crate) fn method_label(method: QuickEnrichMethod) -> &'static str {
+pub fn method_label(method: QuickEnrichMethod) -> &'static str {
     match method {
         QuickEnrichMethod::ClusterProfiler => "Over-representation (clusterProfiler)",
         QuickEnrichMethod::GProfiler => "Over-representation (g:Profiler)",
@@ -30,7 +27,7 @@ pub(crate) fn method_label(method: QuickEnrichMethod) -> &'static str {
 }
 
 /// The line under a method, when it needs one.
-pub(crate) fn method_note(method: QuickEnrichMethod) -> Option<&'static str> {
+pub fn method_note(method: QuickEnrichMethod) -> Option<&'static str> {
     match method {
         QuickEnrichMethod::ClusterProfiler => None,
         QuickEnrichMethod::GProfiler => {
@@ -43,7 +40,7 @@ pub(crate) fn method_note(method: QuickEnrichMethod) -> Option<&'static str> {
 }
 
 /// What the method finds, said first.
-pub(crate) fn method_explanation(method: QuickEnrichMethod) -> &'static str {
+pub fn method_explanation(method: QuickEnrichMethod) -> &'static str {
     if method.is_gsea() {
         "Gene sets whose genes gather at the top or the bottom when every tested gene is ranked from higher to lower."
     } else {
@@ -51,7 +48,7 @@ pub(crate) fn method_explanation(method: QuickEnrichMethod) -> &'static str {
     }
 }
 
-pub(crate) fn sets_label(sets: QuickGeneSets) -> &'static str {
+pub fn sets_label(sets: QuickGeneSets) -> &'static str {
     match sets {
         QuickGeneSets::GoBp => "GO biological process",
         QuickGeneSets::GoCc => "GO cellular component",
@@ -66,7 +63,7 @@ pub(crate) fn sets_label(sets: QuickGeneSets) -> &'static str {
 }
 
 /// The lines under the gene sets chosen: where they come from.
-pub(crate) fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
+pub fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
     let mut notes = Vec::new();
     let g_profiler = choices.method == QuickEnrichMethod::GProfiler;
     match choices.sets {
@@ -74,7 +71,7 @@ pub(crate) fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
             if let Some(gmt) = &choices.gmt {
                 notes.push(format!(
                     "Gene sets from {}.",
-                    crate::panes::files::base_name(gmt)
+                    crate::panes::files::names::base_name(gmt)
                 ));
             }
             if g_profiler {
@@ -103,18 +100,18 @@ pub(crate) fn sets_notes(choices: &QuickEnrichChoices) -> Vec<String> {
 }
 
 /// Merging similar GO terms is clusterProfiler's, on GO.
-pub(crate) fn simplify_applies(choices: &QuickEnrichChoices) -> bool {
+pub fn simplify_applies(choices: &QuickEnrichChoices) -> bool {
     choices.method == QuickEnrichMethod::ClusterProfiler && choices.sets.is_go()
 }
 
 /// g:Profiler takes no gene set sizes: PubOmixR doesn't pass them.
-pub(crate) fn sizes_apply(choices: &QuickEnrichChoices) -> bool {
+pub fn sizes_apply(choices: &QuickEnrichChoices) -> bool {
     choices.method != QuickEnrichMethod::GProfiler
 }
 
 /// `kept` with the numbers as typed; an empty field is its default, as its
 /// placeholder shows.
-pub(crate) fn typed_choices(
+pub fn typed_choices(
     kept: &QuickEnrichChoices,
     term_padj: &str,
     min_size: &str,
@@ -154,7 +151,7 @@ fn sets_slug(choices: &QuickEnrichChoices) -> String {
         QuickGeneSets::Gmt => choices
             .gmt
             .as_deref()
-            .map(crate::panes::files::base_name)
+            .map(crate::panes::files::names::base_name)
             .and_then(|name| name.rsplit_once('.').map(|(stem, _)| stem))
             .map(|stem| {
                 stem.chars()
@@ -202,7 +199,7 @@ fn result_names(
 /// `choices`, its names new among `taken`; or what it still needs, in
 /// plain words. `loaded` is the table as loaded, whose p-value column GSEA
 /// ranks by.
-pub(crate) fn enrich_request(
+pub fn enrich_request(
     card: &QuickCard,
     table: &QuickCardTable,
     loaded: Option<&QuickTable>,
@@ -265,7 +262,7 @@ fn validate_choices(choices: &QuickEnrichChoices) -> Result<(), &'static str> {
 
 /// A result's plots: the first is drawn after the run, the others are a
 /// click away.
-pub(crate) fn result_plots(method: QuickEnrichMethod) -> &'static [QuickPlot] {
+pub fn result_plots(method: QuickEnrichMethod) -> &'static [QuickPlot] {
     if method.is_gsea() {
         &[
             QuickPlot::GseaVolcano,
@@ -278,7 +275,7 @@ pub(crate) fn result_plots(method: QuickEnrichMethod) -> &'static [QuickPlot] {
 }
 
 /// A result's plot on its button.
-pub(crate) fn plot_button(plot: QuickPlot) -> &'static str {
+pub fn plot_button(plot: QuickPlot) -> &'static str {
     match plot {
         QuickPlot::EnrichmentDot => "Dot Plot",
         QuickPlot::GseaVolcano => "Volcano Plot",
@@ -289,7 +286,7 @@ pub(crate) fn plot_button(plot: QuickPlot) -> &'static str {
 
 /// Draws `plot` of a result, from its object (or `results/<object>.rds`
 /// after a restart), titled by what it compares.
-pub(crate) fn plot_request(plot: QuickPlot, settings: &QuickEnrichSettings) -> QuickRequest {
+pub fn plot_request(plot: QuickPlot, settings: &QuickEnrichSettings) -> QuickRequest {
     QuickRequest::Plot {
         plot,
         table: settings.object.clone(),
@@ -302,7 +299,7 @@ pub(crate) fn plot_request(plot: QuickPlot, settings: &QuickEnrichSettings) -> Q
 }
 
 /// Whether a result found terms or gene sets to plot.
-pub(crate) fn found_any(result: &QuickResult) -> bool {
+pub fn found_any(result: &QuickResult) -> bool {
     ["up", "down"]
         .into_iter()
         .any(|side| result.facts[side].as_u64().is_some_and(|n| n > 0))
@@ -310,7 +307,7 @@ pub(crate) fn found_any(result: &QuickResult) -> bool {
 
 /// The results among `requests`: each Find Enriched Pathways run's table
 /// and settings.
-pub(crate) fn enrich_runs(
+pub fn enrich_runs(
     requests: &[QuickRequest],
 ) -> impl Iterator<Item = (&String, &QuickEnrichSettings)> {
     requests.iter().filter_map(|request| match request {
@@ -320,13 +317,13 @@ pub(crate) fn enrich_runs(
 }
 
 /// A result as Explore lists it: "GO biological process, GSEA".
-pub(crate) fn run_label(settings: &QuickEnrichSettings) -> String {
+pub fn run_label(settings: &QuickEnrichSettings) -> String {
     let choices = &settings.choices;
     let sets = match choices.sets {
         QuickGeneSets::Gmt => choices
             .gmt
             .as_deref()
-            .map_or("my own gene sets", crate::panes::files::base_name),
+            .map_or("my own gene sets", crate::panes::files::names::base_name),
         QuickGeneSets::Kegg => "KEGG pathways",
         sets => sets_label(sets),
     };
@@ -338,219 +335,177 @@ pub(crate) fn run_label(settings: &QuickEnrichSettings) -> String {
     format!("{sets}, {method}")
 }
 
+use crate::workbench::Workbench;
+
 impl Workbench {
     /// The choices on the card with the numbers as typed.
-    pub(crate) fn quick_typed_enrichment(
-        &self,
-        cx: &App,
-    ) -> Result<QuickEnrichChoices, &'static str> {
+    pub fn quick_typed_enrichment(&self) -> Result<QuickEnrichChoices, &'static str> {
         let kept = self
-            .quick
-            .as_ref()
-            .map(|q| q.card.enrichment.clone())
+            .with_quick_untracked(|q| q.card.enrichment.clone())
             .unwrap_or_default();
-        let text = |pick: fn(&Inputs) -> &Entity<InputState>| self.quick_input(pick, cx);
         typed_choices(
             &kept,
-            &text(|i| &i.term_padj),
-            &text(|i| &i.min_size),
-            &text(|i| &i.max_size),
+            &self.quick_input(|i| i.term_padj),
+            &self.quick_input(|i| i.min_size),
+            &self.quick_input(|i| i.max_size),
         )
     }
 
     /// The request for a results `table` with the choices as typed.
-    pub(crate) fn quick_enrich_request(
+    pub fn quick_enrich_request(
         &self,
         table: &QuickCardTable,
         taken: &[String],
-        cx: &App,
     ) -> Result<QuickRequest, &'static str> {
-        let choices = self.quick_typed_enrichment(cx)?;
-        let quick = self.quick.as_ref().ok_or("R isn't ready yet.")?;
-        let loaded = quick.tables.iter().find(|t| t.name == table.name);
-        enrich_request(&quick.card, table, loaded, &choices, taken)
+        let choices = self.quick_typed_enrichment()?;
+        self.with_quick_untracked(|quick| {
+            let loaded = quick.tables.iter().find(|t| t.name == table.name);
+            enrich_request(&quick.card, table, loaded, &choices, taken)
+        })
+        .unwrap_or(Err("R isn't ready yet."))
     }
 
     /// The names a new result can't take: the session's tables and the
     /// results made before.
-    pub(crate) fn quick_enrich_taken(&self) -> Vec<String> {
-        let Some(quick) = &self.quick else {
-            return Vec::new();
-        };
-        let recorded = quick
-            .analysis
-            .iter()
-            .flat_map(|a| a.steps.iter().flat_map(|s| enrich_runs(&s.requests)));
-        let objects = enrich_runs(&quick.enriched)
-            .chain(recorded)
-            .map(|(_, settings)| settings.object.clone());
-        quick
-            .card
-            .tables
-            .iter()
-            .map(|t| t.name.clone())
-            .chain(quick.outputs.iter().map(|(name, _)| name.clone()))
-            .chain(objects)
-            .collect()
+    pub fn quick_enrich_taken(&self) -> Vec<String> {
+        self.with_quick_untracked(|quick| {
+            let recorded = quick
+                .analysis
+                .iter()
+                .flat_map(|a| a.steps.iter().flat_map(|s| enrich_runs(&s.requests)));
+            let objects = enrich_runs(&quick.enriched)
+                .chain(recorded)
+                .map(|(_, settings)| settings.object.clone());
+            quick
+                .card
+                .tables
+                .iter()
+                .map(|t| t.name.clone())
+                .chain(quick.outputs.iter().map(|(name, _)| name.clone()))
+                .chain(objects)
+                .collect()
+        })
+        .unwrap_or_default()
     }
 
     /// Changes the choices on the card, and keeps them.
-    pub(crate) fn quick_set_enrichment(
-        &mut self,
-        change: impl FnOnce(&mut QuickEnrichChoices),
-        cx: &mut Context<Self>,
-    ) {
-        let Some(quick) = self.quick_mut() else {
+    pub fn quick_set_enrichment(&self, change: impl FnOnce(&mut QuickEnrichChoices)) {
+        if !self.has_quick() {
             return;
-        };
-        change(&mut quick.card.enrichment);
-        self.quick_save_card(cx);
-        cx.notify();
+        }
+        self.update_quick(|quick| change(&mut quick.card.enrichment));
+        self.quick_save_card();
     }
 
     /// The numbers as typed are kept on the card when they read as numbers.
-    pub(crate) fn quick_keep_typed_enrichment(&mut self, cx: &mut Context<Self>) {
-        if let Ok(choices) = self.quick_typed_enrichment(cx)
+    pub fn quick_keep_typed_enrichment(&self) {
+        if let Ok(choices) = self.quick_typed_enrichment()
             && self
-                .quick
-                .as_ref()
-                .is_some_and(|q| q.card.enrichment != choices)
+                .with_quick_untracked(|q| q.card.enrichment != choices)
+                .unwrap_or(false)
         {
-            self.quick_set_enrichment(|kept| *kept = choices, cx);
+            self.quick_set_enrichment(|kept| *kept = choices);
         }
-        cx.notify();
     }
 
     /// Fills the number fields with the card's choices.
-    pub(crate) fn quick_show_enrichment_numbers(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(quick) = &self.quick else {
+    pub fn quick_show_enrichment_numbers(&self) {
+        let Some(Some((inputs, kept))) =
+            self.with_quick_untracked(|q| q.inputs.map(|i| (i, q.card.enrichment.clone())))
+        else {
             return;
         };
-        let Some(inputs) = &quick.inputs else {
-            return;
-        };
-        let kept = &quick.card.enrichment;
-        for (field, value) in [
-            (&inputs.term_padj, kept.term_padj.to_string()),
-            (&inputs.min_size, kept.min_size.to_string()),
-            (&inputs.max_size, kept.max_size.to_string()),
-        ] {
-            field.update(cx, |input, cx| input.set_value(value, window, cx));
-        }
+        inputs.term_padj.set(kept.term_padj.to_string());
+        inputs.min_size.set(kept.min_size.to_string());
+        inputs.max_size.set(kept.max_size.to_string());
     }
 
     /// My own GMT file…: the gene sets of a file the user chooses; the
     /// daemon copies one from outside the folder into `data/` when it runs.
-    pub(crate) fn quick_choose_gmt(&mut self, cx: &mut Context<Self>) {
-        self.quick_set_enrichment(|choices| choices.sets = QuickGeneSets::Gmt, cx);
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("Choose".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else {
+    pub fn quick_choose_gmt(&self) {
+        self.quick_set_enrichment(|choices| choices.sets = QuickGeneSets::Gmt);
+        let wb = self.clone();
+        self.task(async move {
+            let dialog = nsh_core::file_dialog::OpenDialog::files().button_label("Choose");
+            let Ok(Some(paths)) = crate::checks::pick_paths(dialog).await else {
                 return;
             };
             let Some(path) = paths.into_iter().next() else {
                 return;
             };
-            this.update(cx, |this, cx| {
-                let gmt = path
-                    .extension()
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("gmt"));
-                if !gmt {
-                    return this.guided_fail(
-                        "Choose a GMT file of gene symbols: its name ends in .gmt.",
-                        cx,
-                    );
-                }
-                let gmt = path.to_string_lossy().into_owned();
-                if let Some(quick) = this.quick_mut() {
-                    quick.error = None;
-                }
-                this.quick_set_enrichment(|choices| choices.gmt = Some(gmt), cx);
-            })
-            .ok();
-        })
-        .detach();
+            let gmt = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("gmt"));
+            if !gmt {
+                return wb.quick_fail("Choose a GMT file of gene symbols: its name ends in .gmt.");
+            }
+            let gmt = path.to_string_lossy().into_owned();
+            wb.update_quick(|quick| quick.error = None);
+            wb.quick_set_enrichment(|choices| choices.gmt = Some(gmt));
+        });
     }
 
     /// After a run, the GMT file is the folder's copy, which later runs and
     /// the record use.
-    pub(crate) fn quick_keep_gmt(&mut self, result: &QuickResult) {
-        if let (Some(gmt), Some(quick)) = (result.facts["gmt"].as_str(), self.quick_mut()) {
-            quick.card.enrichment.gmt = Some(gmt.to_string());
+    pub fn quick_keep_gmt(&self, result: &QuickResult) {
+        if let Some(gmt) = result.facts["gmt"].as_str() {
+            let gmt = gmt.to_string();
+            self.update_quick(|quick| quick.card.enrichment.gmt = Some(gmt));
         }
     }
 
     /// Explore's Find Enriched Pathways, from the results table shown; the
     /// card stays on it, with the result's plots.
-    pub(crate) fn quick_enrich(&mut self, cx: &mut Context<Self>) {
-        let Some(table) = self.quick_table().cloned() else {
+    pub fn quick_enrich(&self) {
+        let Some(table) = self.quick_table() else {
             return;
         };
-        let request = match self.quick_enrich_request(&table, &self.quick_enrich_taken(), cx) {
+        let request = match self.quick_enrich_request(&table, &self.quick_enrich_taken()) {
             Ok(request) => request,
-            Err(message) => return self.guided_fail(message, cx),
+            Err(message) => return self.quick_fail(message),
         };
-        self.guided_run(
-            None,
+        self.quick_run(
             "Finding enriched pathways…",
             vec![request],
-            |this, requests, mut results, window, cx| {
+            |wb, requests, mut results| {
                 let result = results.pop().unwrap_or_default();
-                this.quick_keep_gmt(&result);
+                wb.quick_keep_gmt(&result);
                 let has_terms = found_any(&result);
-                let made = this.guided_add_tables(result.tables, cx);
+                let made = wb.quick_add_tables(result.tables);
                 let settings = enrich_runs(&requests).next().map(|(_, s)| s.clone());
-                if let Some(quick) = this.quick_mut() {
-                    quick.sentence = result.sentence;
+                let sentence = result.sentence;
+                wb.update_quick(|quick| {
+                    quick.sentence = sentence;
                     quick.enriched.extend(requests);
-                }
+                });
                 if let Some(first) = made.first() {
-                    this.quick_view_output(first.clone(), window, cx);
+                    wb.quick_view_output(first.clone());
                 }
                 if let Some(settings) = settings.filter(|_| has_terms) {
                     let plot = result_plots(settings.choices.method)[0];
-                    this.quick_draw_enrichment(plot, &settings, cx);
+                    wb.quick_draw_enrichment(plot, &settings);
                 }
             },
-            cx,
         );
     }
 
     /// Draws one plot of a result, keeping what was said before (these
     /// plots say nothing of their own).
-    pub(crate) fn quick_draw_enrichment(
-        &mut self,
-        plot: QuickPlot,
-        settings: &QuickEnrichSettings,
-        cx: &mut Context<Self>,
-    ) {
-        let said = self.quick.as_ref().and_then(|q| q.sentence.clone());
-        self.guided_run(
-            None,
+    pub fn quick_draw_enrichment(&self, plot: QuickPlot, settings: &QuickEnrichSettings) {
+        let said = self.with_quick_untracked(|q| q.sentence.clone()).flatten();
+        self.quick_run(
             &format!("Making the {}…", plot_label(plot).to_lowercase()),
             vec![plot_request(plot, settings)],
-            move |this, _, results, _, _| {
-                if let Some(quick) = this.quick_mut() {
-                    quick.sentence = results.last().and_then(|r| r.sentence.clone()).or(said);
-                }
+            move |wb, _, results| {
+                let sentence = results.last().and_then(|r| r.sentence.clone()).or(said);
+                wb.update_quick(|quick| quick.sentence = sentence);
             },
-            cx,
         );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    // Not `super::*`: gpui's own `test` macro would replace `#[test]`.
     use super::{enrich_request, typed_choices};
     use sandhill_proto::{
         GeneIds, Known, QuickCard, QuickCardTable, QuickComparison, QuickDifferentialInfo,

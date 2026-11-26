@@ -1,28 +1,32 @@
-//! The folder (or file) chooser for servers, backed by the server's daemon.
-//! This Mac uses the system's window instead (`choose_local_path`).
+//! The folder chooser for servers, read through the server's daemon
+//! (`app/src/welcome/folder_dialog.rs`). This Mac uses the system's own
+//! window instead (Juanjose, 2026-11-14).
+//!
+//! Places (Home, `/`, then folders the device's projects are in), a
+//! clickable path, a field that filters or takes a typed path, the
+//! keyboard (↑ ↓, Return, ⌘Return, ⌘↑, ⌘↓, Escape, ⌥⌘N), New Folder, the
+//! hidden-names toggle, faded files, and Git and Sandhill marks.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Enter, Input, InputEvent, InputState, MoveToEnd, MoveToStart};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
+use nsh_core::prelude::*;
 use sandhill_proto::{Call, DirEntry, EntryKind, FileWritten, PingReply};
 
+use super::widgets::{self, Kind, Size, Tip as _, wp};
+use super::{Welcome, parent_of};
 use crate::daemon::Daemon;
-use crate::look::{self, Palette, icon, icon_button, picture};
-use crate::panes::files::{join_path, parent_of};
-
-pub(crate) struct FolderDialogDone(pub Option<String>);
+use crate::icons::{file_icon, folder_icon, icon, picture};
+use crate::look;
 
 /// A shortcut in the chooser's sidebar, below Home and `/`.
-pub(crate) struct Place {
-    pub label: SharedString,
+#[derive(Clone, Debug, PartialEq)]
+pub struct Place {
+    pub label: String,
     pub path: String,
 }
 
+#[derive(Clone, Debug, PartialEq)]
 struct Entry {
     name: String,
     dir: bool,
@@ -30,106 +34,108 @@ struct Entry {
     sandhill: bool,
 }
 
-/// Whether a file, by its name, can be chosen.
+/// Which file names a file chooser takes (today's `Accepts`).
 type Accepts = Rc<dyn Fn(&str) -> bool>;
 
-pub(crate) struct FolderDialog {
+/// An open chooser. Cheap to copy: its state is signals.
+#[derive(Clone)]
+pub struct FolderDialog {
     daemon: Rc<Daemon>,
-    title: SharedString,
-    confirm: SharedString,
-    /// Filters the list, or takes a path starting with `/` or `~`.
-    field: Entity<InputState>,
-    /// The name of a folder being made, while it is typed.
-    naming: Option<Entity<InputState>>,
-    home: Option<String>,
+    title: String,
+    confirm: String,
     places: Vec<Place>,
-    path: Option<String>,
-    entries: Option<Result<Vec<Entry>, String>>,
-    problem: Option<String>,
-    hidden: bool,
+    home: Signal<Option<String>>,
+    path: Signal<Option<String>>,
+    entries: Signal<Option<Result<Vec<Entry>, String>>>,
+    problem: Signal<Option<String>>,
+    hidden: Signal<bool>,
+    /// Filters the list, or takes a path starting with `/` or `~`.
+    field: Signal<String>,
+    /// A folder is being made, and its name as typed.
+    naming: Signal<bool>,
+    naming_text: Signal<String>,
     /// The picked entry's name in the folder shown.
-    selected: Option<String>,
+    selected: Signal<Option<String>>,
     /// The folder the last single click entered: a double click opens it.
-    entered: Option<String>,
-    generation: u64,
-    list: ScrollHandle,
-    /// Files that can be picked, when choosing a file; the rest are faded.
+    entered: Signal<Option<String>>,
+    generation: Rc<Cell<u64>>,
+    done: Rc<dyn Fn(Option<String>)>,
+    /// Choosing a file: the names it takes (today's `files`); none
+    /// chooses a folder.
     files: Option<Accepts>,
-    /// Whether a folder can be the answer (always, when choosing folders).
+    /// A folder can still be the answer (always when choosing folders).
     folders: bool,
-    _subscription: Subscription,
 }
 
-impl EventEmitter<FolderDialogDone> for FolderDialog {}
+impl PartialEq for FolderDialog {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.generation, &other.generation)
+    }
+}
+
+/// `dir/name`, without doubling the slash at the root.
+pub fn join_path(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') {
+        format!("{dir}{name}")
+    } else {
+        format!("{dir}/{name}")
+    }
+}
 
 impl FolderDialog {
-    pub(crate) fn new(
+    /// Opens on `start` (the device's home when none), once the daemon has
+    /// said where home is.
+    pub fn new(
         daemon: Rc<Daemon>,
-        title: SharedString,
-        confirm: SharedString,
+        title: String,
+        confirm: String,
         start: Option<String>,
         places: Vec<Place>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
+        done: Rc<dyn Fn(Option<String>)>,
     ) -> Self {
-        let field = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Filter, or type a path such as ~/data")
-        });
-        field.update(cx, |input, cx| input.focus(window, cx));
-        let subscription = cx.subscribe(&field, |this, _, event: &InputEvent, cx| {
-            if let InputEvent::Change = event {
-                // Return then enters the first match.
-                this.selected = this.choices(cx).first().cloned();
-                this.list.scroll_to_item(0);
-                cx.notify();
-            }
-        });
-        let ping = daemon.call::<PingReply>(Call::Ping);
-        cx.spawn_in(window, async move |this, cx| {
-            let ping = ping.await;
-            this.update_in(cx, |this, window, cx| {
-                match ping {
-                    Ok(ping) => {
-                        this.home = Some(ping.home.clone());
-                        // Do not replace a path the user entered while Ping was pending.
-                        if this.path.is_none() {
-                            // A start folder that does not exist yet (plots/
-                            // before the first save) opens its nearest parent.
-                            this.go_to_folder(start.unwrap_or(ping.home), true, None, window, cx);
-                        }
-                    }
-                    Err(err) => this.entries = Some(Err(format!("{err:#}"))),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        Self {
+        // Its signals live as long as the chooser is shown, outside any
+        // one view.
+        let dialog = Owner::detached().run(|| FolderDialog {
             daemon,
             title,
             confirm,
-            field,
-            naming: None,
-            home: None,
             places,
-            path: None,
-            entries: None,
-            problem: None,
-            hidden: false,
-            selected: None,
-            entered: None,
-            generation: 0,
-            list: ScrollHandle::new(),
+            home: signal(None),
+            path: signal(None),
+            entries: signal(None),
+            problem: signal(None),
+            hidden: signal(false),
+            field: signal(String::new()),
+            naming: signal(false),
+            naming_text: signal(String::new()),
+            selected: signal(None),
+            entered: signal(None),
+            generation: Rc::new(Cell::new(0)),
+            done,
             files: None,
             folders: true,
-            _subscription: subscription,
-        }
+        });
+        let ping = dialog.daemon.call::<PingReply>(Call::Ping);
+        let d = dialog.clone();
+        spawn(async move {
+            match ping.await {
+                Ok(ping) => {
+                    d.home.set(Some(ping.home.clone()));
+                    // A path typed while Ping was pending stays.
+                    if d.path.get_untracked().is_none() {
+                        d.go_to_folder(start.unwrap_or(ping.home), true, None);
+                    }
+                }
+                Err(err) => d.entries.set(Some(Err(format!("{err:#}")))),
+            }
+        });
+        dialog
     }
 
-    /// Chooses a file `accepts` takes instead of a folder; with `folders`, a
-    /// folder can still be the answer (10x Genomics output).
-    pub(crate) fn files(mut self, accepts: impl Fn(&str) -> bool + 'static, folders: bool) -> Self {
+    /// Chooses a file `accepts` takes instead of a folder; with `folders`,
+    /// a folder can still be the answer (today's `files`, Juanjose,
+    /// 2026-11-18: files are chosen the same way on servers).
+    pub fn files(mut self, accepts: impl Fn(&str) -> bool + 'static, folders: bool) -> Self {
         self.files = Some(Rc::new(accepts));
         self.folders = folders;
         self
@@ -144,20 +150,21 @@ impl FolderDialog {
     }
 
     /// The text in the field when it filters rather than names a path.
-    fn filter(&self, cx: &App) -> Option<String> {
-        let text = self.field.read(cx).value().trim().to_lowercase();
+    fn filter(&self) -> Option<String> {
+        let text = self.field.get().trim().to_lowercase();
         (!text.is_empty() && !text.starts_with('/') && !text.starts_with('~')).then_some(text)
     }
 
-    /// The listed entries after the hidden and filter settings, folders first.
-    fn shown(&self, cx: &App) -> Vec<&Entry> {
-        let Some(Ok(entries)) = &self.entries else {
+    /// The listed entries after the hidden and filter settings.
+    fn shown(&self) -> Vec<Entry> {
+        let Some(Ok(entries)) = self.entries.get() else {
             return Vec::new();
         };
-        let filter = self.filter(cx);
+        let filter = self.filter();
+        let hidden = self.hidden.get();
         entries
-            .iter()
-            .filter(|e| self.hidden || !e.name.starts_with('.'))
+            .into_iter()
+            .filter(|e| hidden || !e.name.starts_with('.'))
             .filter(|e| {
                 filter
                     .as_ref()
@@ -166,279 +173,284 @@ impl FolderDialog {
             .collect()
     }
 
-    /// What ↑/↓ and a click can pick: folders, and files that can be chosen.
-    fn choices(&self, cx: &App) -> Vec<String> {
-        self.shown(cx)
+    /// What ↑/↓ and a click can pick: folders, and files that can be
+    /// chosen.
+    fn choices(&self) -> Vec<String> {
+        self.shown()
             .into_iter()
             .filter(|e| e.dir || self.pickable_file(e))
-            .map(|e| e.name.clone())
+            .map(|e| e.name)
             .collect()
     }
 
-    /// The picked entry, if it is still shown.
-    fn picked(&self, cx: &App) -> Option<&Entry> {
-        let name = self.selected.as_ref()?;
-        self.shown(cx).into_iter().find(|e| &e.name == name)
+    fn picked(&self) -> Option<Entry> {
+        let name = self.selected.get()?;
+        self.shown().into_iter().find(|e| e.name == name)
     }
 
-    /// The row an entry is drawn in, below the folder being named.
-    fn row_of(&self, name: &str, cx: &App) -> Option<usize> {
-        let at = self.shown(cx).iter().position(|e| e.name == name)?;
-        Some(at + usize::from(self.naming.is_some()))
-    }
-
-    /// What the confirm button would hand back: the picked file, else the
+    /// What the confirm button hands back: the picked file, else the
     /// picked folder or the one shown, when a folder can be the answer.
-    fn target(&self, cx: &App) -> Option<String> {
-        let path = self.path.as_ref()?;
-        if !matches!(self.entries, Some(Ok(_))) {
+    fn target(&self) -> Option<String> {
+        let path = self.path.get()?;
+        if !matches!(self.entries.get(), Some(Ok(_))) {
             return None;
         }
-        match self.picked(cx) {
-            Some(entry) if self.pickable_file(entry) => Some(join_path(path, &entry.name)),
-            Some(entry) if entry.dir && self.folders => Some(join_path(path, &entry.name)),
-            _ => self.folders.then(|| path.clone()),
+        match self.picked() {
+            Some(entry) if self.pickable_file(&entry) => Some(join_path(&path, &entry.name)),
+            Some(entry) if entry.dir && self.folders => Some(join_path(&path, &entry.name)),
+            _ => self.folders.then_some(path),
         }
     }
 
-    fn go_to_folder(
-        &mut self,
-        typed: String,
-        climb: bool,
-        select: Option<String>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn go_to_folder(&self, typed: String, climb: bool, select: Option<String>) {
         let typed = typed.trim();
         let path = if let Some(rest) = typed.strip_prefix('~')
             && (rest.is_empty() || rest.starts_with('/'))
         {
-            let Some(home) = &self.home else {
-                self.problem = Some("The home folder is not available yet.".into());
-                cx.notify();
+            let Some(home) = self.home.get_untracked() else {
+                self.problem
+                    .set(Some("The home folder is not available yet.".into()));
                 return;
             };
             format!("{home}{rest}")
         } else if typed.starts_with('/') {
             typed.to_string()
         } else {
-            join_path(self.path.as_deref().unwrap_or("/"), typed)
+            join_path(
+                &self.path.get_untracked().unwrap_or_else(|| "/".into()),
+                typed,
+            )
         };
         let path = path.trim_end_matches('/');
         let path = if path.is_empty() { "/" } else { path }.to_string();
-        self.path = Some(path.clone());
-        self.entries = None;
-        self.problem = None;
-        self.selected = select;
-        self.entered = None;
-        self.naming = None;
-        self.generation += 1;
-        let generation = self.generation;
-        self.field.update(cx, |input, cx| {
-            input.set_value("", window, cx);
-            input.focus(window, cx);
+        let generation = self.generation.get() + 1;
+        self.generation.set(generation);
+        batch(|| {
+            self.path.set(Some(path.clone()));
+            self.entries.set(None);
+            self.problem.set(None);
+            self.selected.set(select);
+            self.entered.set(None);
+            self.naming.set(false);
+            self.field.set(String::new());
         });
         let listed = self.daemon.call::<Vec<DirEntry>>(Call::ListDir {
             path,
             sizes: false,
             marks: true,
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let d = self.clone();
+        spawn(async move {
             let listed = listed.await;
-            this.update_in(cx, |this, window, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                if climb
-                    && listed.is_err()
-                    && let Some(path) = this.path.clone().filter(|path| path != "/")
-                {
-                    this.go_to_folder(parent_of(&path), true, None, window, cx);
-                    return;
-                }
-                this.entries = Some(
-                    listed
-                        .map(|entries| {
-                            entries
-                                .into_iter()
-                                .map(|e| Entry {
-                                    dir: e.kind == EntryKind::Dir,
-                                    name: e.name,
-                                    git: e.git,
-                                    sandhill: e.sandhill,
-                                })
-                                .collect()
-                        })
-                        .map_err(|err| format!("{err:#}")),
-                );
-                match this
-                    .selected
-                    .clone()
-                    .and_then(|name| this.row_of(&name, cx))
-                {
-                    Some(row) => this.list.scroll_to_item(row),
-                    None => this.list.scroll_to_item(0),
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+            if d.generation.get() != generation {
+                return;
+            }
+            if climb
+                && listed.is_err()
+                && let Some(path) = d.path.get_untracked().filter(|p| p != "/")
+            {
+                d.go_to_folder(parent_of(&path), true, None);
+                return;
+            }
+            d.entries.set(Some(
+                listed
+                    .map(|entries| {
+                        entries
+                            .into_iter()
+                            .map(|e| Entry {
+                                dir: e.kind == EntryKind::Dir,
+                                name: e.name,
+                                git: e.git,
+                                sandhill: e.sandhill,
+                            })
+                            .collect()
+                    })
+                    .map_err(|err| format!("{err:#}")),
+            ));
+        });
     }
 
-    fn enter(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = &self.path {
-            self.go_to_folder(join_path(path, &name), false, None, window, cx);
+    fn enter(&self, name: &str) {
+        if let Some(path) = self.path.get_untracked() {
+            self.go_to_folder(join_path(&path, name), false, None);
         }
     }
 
-    fn go_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(path) = self.path.clone().filter(|path| path != "/") {
+    fn go_up(&self) {
+        if let Some(path) = self.path.get_untracked().filter(|p| p != "/") {
             let child = path.rsplit('/').next().map(str::to_string);
-            self.go_to_folder(parent_of(&path), false, child, window, cx);
+            self.go_to_folder(parent_of(&path), false, child);
         }
     }
 
-    fn move_selection(&mut self, down: bool, cx: &mut Context<Self>) {
-        let choices = self.choices(cx);
+    fn move_selection(&self, down: bool) {
+        let choices = untracked(|| self.choices());
         if choices.is_empty() {
             return;
         }
         let at = self
             .selected
-            .as_ref()
-            .and_then(|name| choices.iter().position(|n| n == name));
+            .get_untracked()
+            .and_then(|name| choices.iter().position(|n| *n == name));
         let next = match (at, down) {
             (None, true) => 0,
             (None, false) => choices.len() - 1,
-            (Some(ix), true) => (ix + 1).min(choices.len() - 1),
-            (Some(ix), false) => ix.saturating_sub(1),
+            (Some(i), true) => (i + 1).min(choices.len() - 1),
+            (Some(i), false) => i.saturating_sub(1),
         };
-        if let Some(row) = self.row_of(&choices[next], cx) {
-            self.list.scroll_to_item(row);
-        }
-        self.selected = Some(choices[next].clone());
-        cx.notify();
+        self.selected.set(Some(choices[next].clone()));
     }
 
-    fn start_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.path.is_none() || !matches!(self.entries, Some(Ok(_))) {
+    fn start_naming(&self) {
+        if self.path.get_untracked().is_none()
+            || !matches!(self.entries.get_untracked(), Some(Ok(_)))
+        {
             return;
         }
-        let input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_value("untitled folder", window, cx);
-            input.select_all(window, cx);
-            input
+        batch(|| {
+            self.naming_text.set("untitled folder".into());
+            self.naming.set(true);
+            self.problem.set(None);
         });
-        input.update(cx, |input, cx| input.focus(window, cx));
-        self.naming = Some(input);
-        self.problem = None;
-        self.list.scroll_to_item(0);
-        cx.notify();
     }
 
-    fn make_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(path), Some(naming)) = (self.path.clone(), &self.naming) else {
+    /// New Folder with `name` typed (the check aid's `chooser-new`).
+    pub fn make_folder(&self, name: String) {
+        self.naming_text.set(name);
+        self.naming.set(true);
+        self.finish_naming();
+    }
+
+    fn finish_naming(&self) {
+        let Some(path) = self.path.get_untracked() else {
             return;
         };
-        let name = naming.read(cx).value().trim().to_string();
+        if !self.naming.get_untracked() {
+            return;
+        }
+        let name = self.naming_text.get_untracked();
+        let name = name.trim().to_string();
         if name.is_empty() || name.contains('/') || name == "." || name == ".." {
-            self.problem = Some("A folder name can't be empty or contain /.".into());
-            cx.notify();
+            self.problem
+                .set(Some("A folder name can't be empty or contain /.".into()));
             return;
         }
         let made = self.daemon.call::<FileWritten>(Call::MakeDir {
             path: join_path(&path, &name),
         });
-        cx.spawn_in(window, async move |this, cx| {
+        let d = self.clone();
+        spawn(async move {
             let made = made.await;
-            this.update_in(cx, |this, window, cx| {
-                if this.path.as_ref() != Some(&path) {
-                    return;
-                }
-                match made {
-                    Ok(_) => {
-                        if name.starts_with('.') {
-                            this.hidden = true;
-                        }
-                        this.go_to_folder(path, false, Some(name), window, cx);
+            if d.path.get_untracked().as_ref() != Some(&path) {
+                return;
+            }
+            match made {
+                Ok(_) => {
+                    if name.starts_with('.') {
+                        d.hidden.set(true);
                     }
-                    Err(err) => {
-                        this.problem = Some(format!("{err:#}"));
-                        cx.notify();
-                    }
+                    d.go_to_folder(path, false, Some(name));
                 }
-            })
-            .ok();
+                Err(err) => d.problem.set(Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    fn cancel_naming(&self) {
+        batch(|| {
+            self.naming.set(false);
+            self.problem.set(None);
+        });
+    }
+
+    /// An entry clicked once, as a row's press: a folder is entered, a file
+    /// that can be chosen is picked (the check aid's `chooser-select`).
+    pub fn click(&self, name: &str) {
+        let entry = untracked(|| self.shown().into_iter().find(|e| e.name == name));
+        match entry {
+            Some(e) if e.dir => self.enter(&e.name),
+            Some(e) if self.pickable_file(&e) => self.selected.set(Some(e.name)),
+            _ => {}
+        }
+    }
+
+    /// For checks: the folder shown, the picked entry, what Open hands back
+    /// and whether New Folder shows.
+    pub fn state(&self) -> String {
+        untracked(|| {
+            format!(
+                "folder {:?}, picked {:?}, open {:?}, new folder {}",
+                self.path.get(),
+                self.selected.get(),
+                self.target(),
+                self.files.is_none()
+            )
         })
-        .detach();
     }
 
-    fn cancel_naming(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.naming = None;
-        self.problem = None;
-        self.field.update(cx, |input, cx| input.focus(window, cx));
-        cx.notify();
-    }
-
-    fn finish(&mut self, cx: &mut Context<Self>) {
-        if let Some(target) = self.target(cx) {
-            cx.emit(FolderDialogDone(Some(target)));
+    /// Open (or ⌘Return): hands back the target.
+    pub fn choose(&self) {
+        if let Some(target) = untracked(|| self.target()) {
+            (self.done)(Some(target));
         }
     }
 
-    /// Escape and ↑/↓, which the text fields pass on as keys.
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let keys = &event.keystroke;
-        let handled = match keys.key.as_str() {
-            "escape" if self.naming.is_some() => {
-                self.cancel_naming(window, cx);
-                true
+    pub fn cancel(&self) {
+        (self.done)(None);
+    }
+
+    pub fn toggle_hidden(&self) {
+        self.hidden.update(|h| *h = !*h);
+    }
+
+    /// Return in the field: goes to a typed path, or enters the picked
+    /// folder.
+    pub fn go_typed(&self, text: &str) {
+        let text = text.trim().to_string();
+        if text.starts_with('/') || text.starts_with('~') {
+            self.go_to_folder(text, false, None);
+        } else if let Some(entry) = untracked(|| self.picked()) {
+            if entry.dir {
+                self.enter(&entry.name);
+            } else if self.pickable_file(&entry) {
+                self.choose();
             }
-            "escape" => {
-                if self.field.read(cx).value().is_empty() {
-                    cx.emit(FolderDialogDone(None));
-                } else {
-                    self.field
-                        .update(cx, |input, cx| input.set_value("", window, cx));
-                    self.selected = None;
-                    cx.notify();
-                }
-                true
-            }
-            "up" | "down" if self.naming.is_none() && !keys.modifiers.modified() => {
-                self.move_selection(keys.key == "down", cx);
-                true
-            }
-            _ => false,
-        };
-        if handled {
-            cx.stop_propagation();
+        } else if !text.is_empty() {
+            self.field.set(text);
         }
     }
 
-    /// Return enters the picked folder, chooses the picked file, or goes to
-    /// a typed path; ⌘Return chooses.
-    fn press_enter(&mut self, action: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        cx.stop_propagation();
-        if self.naming.is_some() {
-            self.make_folder(window, cx);
-        } else if action.secondary {
-            self.finish(cx);
+    /// Escape: clears a filter or typed path, else cancels.
+    fn escape(&self) {
+        if self.field.get_untracked().is_empty() {
+            self.cancel();
         } else {
-            let text = self.field.read(cx).value().trim().to_string();
-            if text.starts_with('/') || text.starts_with('~') {
-                self.go_to_folder(text, false, None, window, cx);
-            } else if let Some(entry) = self.picked(cx) {
-                if entry.dir {
-                    let name = entry.name.clone();
-                    self.enter(name, window, cx);
-                } else if self.pickable_file(entry) {
-                    self.finish(cx);
+            batch(|| {
+                self.field.set(String::new());
+                self.selected.set(None);
+            });
+        }
+    }
+
+    fn key_down(&self, e: &KeyEvent) {
+        let naming = self.naming.get_untracked();
+        match e.key.as_ref() {
+            "Escape" if naming => self.cancel_naming(),
+            "Escape" => self.escape(),
+            "ArrowUp" if e.modifiers.cmd && !naming => self.go_up(),
+            "ArrowDown" if e.modifiers.cmd && !naming => {
+                if let Some(entry) = untracked(|| self.picked()).filter(|e| e.dir) {
+                    self.enter(&entry.name);
                 }
             }
+            "ArrowUp" | "ArrowDown" if !naming && !e.modifiers.alt && !e.modifiers.shift => {
+                self.move_selection(e.key.as_ref() == "ArrowDown")
+            }
+            "Enter" if e.modifiers.cmd => self.choose(),
+            "n" | "N" if e.modifiers.cmd && e.modifiers.alt && self.files.is_none() => {
+                self.start_naming()
+            }
+            _ => {}
         }
     }
 }
@@ -485,42 +497,197 @@ fn tilde(path: &str, home: Option<&str>) -> String {
     }
 }
 
-impl Render for FolderDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = *Palette::get(cx);
-        let hover = p.ink(look::ROW_HOVER);
-        let button_hover = p.ink(look::BUTTON_HOVER);
-        let picked = p.ink(12.);
-        let path = self.path.clone().unwrap_or_default();
-        let home = self.home.as_deref();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        if let Some(naming) = &self.naming {
-            rows.push(
-                h_flex()
-                    .h(px(look::row()))
+/// Welcome's chooser, when one is open.
+pub fn render(w: &Welcome) -> AnyElement {
+    let folder = w.folder;
+    dynamic(move || folder.get().map(|d| card(&d)))
+}
+
+pub fn card(d: &FolderDialog) -> AnyElement {
+    let p = wp();
+    let picked_bg = p.ink(12.0);
+    let hover = p.ink(look::ROW_HOVER);
+    let (up_d, new_d, hidden_d, list_d, trail_d, sidebar_d, foot_d, field_d, key_d) = (
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+        d.clone(),
+    );
+    let hidden = d.hidden;
+    let tools = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .child(
+            widgets::icon_button("arrow.up", false)
+                .tip("Enclosing folder  ⌘↑")
+                .on_press(move || up_d.go_up()),
+        )
+        .child(dynamic(move || {
+            let Some(path) = trail_d.path.get() else {
+                return view().flex_1();
+            };
+            let home = trail_d.home.get();
+            let mut trail = view()
+                .flex_row()
+                .items_center()
+                .flex_1()
+                .min_w(px(0.0))
+                .overflow_hidden()
+                .gap(px(look::GAP_2));
+            for (i, (label, to)) in crumbs(&path, home.as_deref()).into_iter().enumerate() {
+                if i > 0 {
+                    trail = trail.child(icon("chevron.right", look::ICON_SMALL, p.faint));
+                }
+                let last = to == path;
+                let go = trail_d.clone();
+                let mut crumb = text(label)
+                    .text_color(if last { p.text } else { p.muted })
+                    .number_of_lines(1);
+                if last {
+                    crumb = crumb.font_weight(FontWeight::SEMIBOLD);
+                }
+                trail = trail.child(
+                    view()
+                        .min_h(move || px(look::control_row()))
+                        .px(px(look::GAP_4))
+                        .justify_center()
+                        .flex_shrink_0()
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                        .child(crumb)
+                        .on_press(move || go.go_to_folder(to.clone(), false, None)),
+                );
+            }
+            trail
+        }))
+        // No New Folder while choosing a file, as today's.
+        .child(new_d.files.is_none().then(|| {
+            widgets::icon_button("folder.new", false)
+                .tip("New Folder  ⌥⌘N")
+                .on_press(move || new_d.start_naming())
+        }))
+        .child(dynamic(move || {
+            let on = hidden.get();
+            let d = hidden_d.clone();
+            let mut b =
+                widgets::icon_button(if on { "context.hide" } else { "context.show" }, false)
+                    .tip(if on {
+                        "Hide names starting with a dot"
+                    } else {
+                        "Show names starting with a dot"
+                    })
+                    .on_press(move || d.toggle_hidden());
+            if on {
+                b = b.bg(picked_bg);
+            }
+            b
+        }));
+    let esc_d = d.clone();
+    let field = widgets::field(d.field, "Filter, or type a path such as ~/data")
+        // Escape in the field: clear the filter, else cancel.
+        .on_key_press(move |key: &str| {
+            if key == "Escape" {
+                esc_d.escape();
+            }
+        })
+        .auto_focus(true)
+        .test_id("chooser-field")
+        .submit_behavior(SubmitBehavior::Submit)
+        .on_submit(move |t: &str| field_d.go_typed(t));
+    let sidebar = dynamic(move || {
+        let d = sidebar_d.clone();
+        let path = d.path.get().unwrap_or_default();
+        let mut side = view().w(px(150.0)).flex_shrink_0().gap(px(look::GAP_2));
+        let place_row = |label: String, to: String, mark: AnyElement| {
+            let current = to == path;
+            let go = d.clone();
+            let mut row = view()
+                .flex_row()
+                .items_center()
+                .h(move || px(look::row()))
+                .px(px(look::GAP_8))
+                .gap(px(look::GAP_4))
+                .rounded(px(look::CONTROL_RADIUS))
+                .cursor_pointer()
+                .tip(to.clone())
+                .child(mark)
+                .child(widgets::line(label).flex_1().min_w(px(0.0)))
+                .on_press(move || go.go_to_folder(to.clone(), false, None));
+            row = if current {
+                row.bg(picked_bg)
+            } else {
+                row.hover(move |s| s.bg(hover))
+            };
+            row
+        };
+        if let Some(home) = d.home.get() {
+            side = side.child(place_row(
+                "Home".into(),
+                home,
+                icon("welcome", look::ICON, p.muted).into_element(),
+            ));
+        }
+        side = side.child(place_row(
+            "/".into(),
+            "/".into(),
+            icon("disk", look::ICON, p.muted).into_element(),
+        ));
+        if !d.places.is_empty() {
+            side = side.child(widgets::menu_separator());
+        }
+        for place in &d.places {
+            let name = place.path.rsplit('/').next().unwrap_or(&place.path);
+            side = side.child(place_row(
+                place.label.clone(),
+                place.path.clone(),
+                picture(&folder_icon(name), look::ICON).into_element(),
+            ));
+        }
+        side
+    });
+    let list = dynamic(move || {
+        let d = list_d.clone();
+        let mut rows = view().gap(px(0.0));
+        if d.naming.get() {
+            let submit = d.clone();
+            rows = rows.child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .h(move || px(look::row()))
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
-                    .flex_none()
-                    .child(picture(&look::folder_icon("")).size(px(look::ICON)))
-                    .child(div().flex_1().child(Input::new(naming).small()))
-                    .into_any_element(),
+                    .child(picture(&folder_icon(""), look::ICON))
+                    .child(
+                        widgets::on_escape(widgets::field(d.naming_text, ""), {
+                            let d = d.clone();
+                            move || d.cancel_naming()
+                        })
+                        .auto_focus(true)
+                        .flex_1()
+                        .test_id("chooser-new-name")
+                        .on_submit(move |_: &str| submit.finish_naming()),
+                    ),
             );
         }
-        let note = |text: String, color: Hsla| {
-            div()
-                .p(px(look::GAP_8))
-                .text_color(color)
-                .child(text)
-                .into_any_element()
+        let note = |s: String, color: AdaptiveColor| {
+            view().p(px(look::GAP_8)).child(text(s).text_color(color))
         };
-        match &self.entries {
-            None => rows.push(note("Loading…".into(), p.muted)),
-            Some(Err(err)) => rows.push(note(err.clone(), p.err)),
+        match d.entries.get() {
+            None => rows = rows.child(note("Loading…".into(), p.muted)),
+            Some(Err(err)) => rows = rows.child(note(err, p.err)),
             Some(Ok(_)) => {
-                let shown = self.shown(cx);
-                if shown.is_empty() && self.naming.is_none() {
-                    rows.push(note(
-                        if self.filter(cx).is_some() {
+                let shown = d.shown();
+                if shown.is_empty() && !d.naming.get() {
+                    rows = rows.child(note(
+                        if d.filter().is_some() {
                             "Nothing here matches".into()
                         } else {
                             "This folder is empty".into()
@@ -528,408 +695,160 @@ impl Render for FolderDialog {
                         p.muted,
                     ));
                 }
-                for (ix, entry) in shown.into_iter().enumerate() {
-                    let name = entry.name.clone();
-                    let row = h_flex()
-                        .id(("folder-dialog-entry", ix))
-                        .h(px(look::row()))
+                let selected = d.selected.get();
+                for entry in shown {
+                    let mark = if entry.sandhill {
+                        "folders/project".to_string()
+                    } else if entry.dir {
+                        folder_icon(&entry.name)
+                    } else {
+                        file_icon(&entry.name)
+                    };
+                    let mut row = view()
+                        .flex_row()
+                        .items_center()
+                        .h(move || px(look::row()))
                         .px(px(look::GAP_8))
                         .gap(px(look::GAP_4))
-                        .flex_none()
                         .rounded(px(look::CONTROL_RADIUS))
-                        .child(
-                            picture(&if entry.sandhill {
-                                "folders/project".to_string()
-                            } else if entry.dir {
-                                look::folder_icon(&entry.name)
-                            } else {
-                                look::file_icon(&entry.name)
-                            })
-                            .size(px(look::ICON))
-                            .flex_none(),
-                        )
-                        .child(div().flex_1().min_w_0().truncate().child(name.clone()))
-                        .when(entry.git, |d| {
-                            d.child(
-                                div()
-                                    .id(("folder-dialog-git", ix))
-                                    .text_color(p.muted)
-                                    .child(icon("git").size(px(look::ICON)))
-                                    .tooltip(|w, cx| Tooltip::new("Git repository").build(w, cx)),
-                            )
-                        });
-                    rows.push(if entry.dir {
-                        let selected = self.selected.as_ref() == Some(&name);
-                        row.cursor_pointer()
-                            .when(selected, |d| d.bg(picked))
-                            .when(!selected, |d| d.hover(move |d| d.bg(hover)))
-                            .when(entry.sandhill, |d| {
-                                d.tooltip(|w, cx| Tooltip::new("Sandhill project").build(w, cx))
-                            })
-                            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                                // The second click of a double click lands on
-                                // the folder just entered; the list opens it.
-                                if event.click_count() > 1 {
-                                    return;
-                                }
-                                this.enter(name.clone(), window, cx);
-                                this.entered = this.path.clone();
-                            }))
-                            .into_any_element()
-                    } else if self.pickable_file(entry) {
-                        let selected = self.selected.as_ref() == Some(&name);
-                        row.cursor_pointer()
-                            .when(selected, |d| d.bg(picked))
-                            .when(!selected, |d| d.hover(move |d| d.bg(hover)))
-                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                                this.selected = Some(name.clone());
-                                if event.click_count() > 1 {
-                                    this.finish(cx);
-                                }
-                                cx.notify();
-                            }))
-                            .into_any_element()
-                    } else {
-                        row.opacity(0.45).into_any_element()
-                    });
-                }
-            }
-        }
-        let mut sidebar = v_flex().w(px(150.)).flex_none().gap(px(look::GAP_2));
-        let home_place = self
-            .home
-            .clone()
-            .map(|home| ("Home".into(), home, "welcome"));
-        let fixed =
-            home_place
-                .into_iter()
-                .chain(std::iter::once(("/".into(), "/".to_string(), "disk")));
-        let place_row = |ix: usize, label: SharedString, to: String, mark: AnyElement| {
-            let current = to == path;
-            let tip: SharedString = to.clone().into();
-            h_flex()
-                .id(("folder-dialog-place", ix))
-                .h(px(look::row()))
-                .px(px(look::GAP_8))
-                .gap(px(look::GAP_4))
-                .rounded(px(look::CONTROL_RADIUS))
-                .cursor_pointer()
-                .when(current, |d| d.bg(picked))
-                .when(!current, |d| d.hover(move |d| d.bg(hover)))
-                .child(mark)
-                .child(div().flex_1().min_w_0().truncate().child(label))
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.go_to_folder(to.clone(), false, None, window, cx)
-                }))
-        };
-        for (ix, (label, to, mark)) in fixed.enumerate() {
-            sidebar = sidebar.child(place_row(
-                ix,
-                label,
-                to,
-                div()
-                    .text_color(p.muted)
-                    .child(icon(mark).size(px(look::ICON)))
-                    .into_any_element(),
-            ));
-        }
-        if !self.places.is_empty() {
-            sidebar = sidebar.child(
-                div()
-                    .h(px(1.))
-                    .my(px(look::GAP_4))
-                    .mx(px(look::GAP_8))
-                    .bg(p.line),
-            );
-        }
-        for (ix, place) in self.places.iter().enumerate() {
-            let name = place.path.rsplit('/').next().unwrap_or(&place.path);
-            sidebar = sidebar.child(place_row(
-                ix + 2,
-                place.label.clone(),
-                place.path.clone(),
-                picture(&look::folder_icon(name))
-                    .size(px(look::ICON))
-                    .into_any_element(),
-            ));
-        }
-        let mut trail = h_flex()
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .gap(px(look::GAP_2));
-        if self.path.is_some() {
-            for (ix, (label, to)) in crumbs(&path, home).into_iter().enumerate() {
-                if ix > 0 {
-                    trail = trail.child(
-                        div()
-                            .text_color(p.faint)
-                            .child(icon("chevron.right").size(px(look::ICON_SMALL))),
-                    );
-                }
-                let last = to == path;
-                trail = trail.child(
-                    h_flex()
-                        .id(("folder-dialog-crumb", ix))
-                        .min_h(px(look::control_row()))
-                        .px(px(look::GAP_4))
-                        .flex_none()
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
-                        .text_color(if last { p.text } else { p.muted })
-                        .when(last, |d| d.font_weight(FontWeight::SEMIBOLD))
-                        .hover(move |d| d.bg(button_hover))
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.go_to_folder(to.clone(), false, None, window, cx)
-                        })),
-                );
-            }
-        }
-        let target = self.target(cx);
-        let target_is_file = self.picked(cx).is_some_and(|e| self.pickable_file(e));
-        let choosing_files = self.files.is_some();
-        let hidden = self.hidden;
-        let card = v_flex()
-            .id("folder-dialog-card")
-            .occlude()
-            .w(px(720.))
-            .max_w(relative(0.9))
-            .max_h(relative(0.9))
-            .overflow_y_scroll()
-            .gap(px(look::GAP_12))
-            .p(px(20.))
-            .rounded(px(look::RADIUS))
-            .bg(p.panel)
-            .border_1()
-            .border_color(p.glass_edge)
-            .shadow_lg()
-            .text_color(p.text)
-            .text_size(px(look::small()))
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .capture_key_down(cx.listener(Self::key_down))
-            .capture_action(cx.listener(Self::press_enter))
-            // ⌘↑ and ⌘↓ move through folders unless a name is being typed.
-            .capture_action(cx.listener(|this, _: &MoveToStart, window, cx| {
-                if this.naming.is_none() {
-                    cx.stop_propagation();
-                    this.go_up(window, cx);
-                }
-            }))
-            .capture_action(cx.listener(|this, _: &MoveToEnd, window, cx| {
-                if this.naming.is_none() {
-                    cx.stop_propagation();
-                    if let Some(entry) = this.picked(cx).filter(|e| e.dir) {
+                        .test_id(&format!("chooser-{}", entry.name))
+                        .child(picture(&mark, look::ICON))
+                        .child(widgets::line(entry.name.clone()).flex_1().min_w(px(0.0)))
+                        .child(entry.git.then(|| {
+                            view()
+                                .tip("Git repository")
+                                .child(icon("git", look::ICON, p.muted))
+                        }));
+                    if entry.dir {
+                        let go = d.clone();
                         let name = entry.name.clone();
-                        this.enter(name, window, cx);
+                        row = row.cursor_pointer().on_press(move |e: &PressEvent| {
+                            // The second click of a double click lands
+                            // on the folder just entered: it is chosen.
+                            if e.clicks > 1 {
+                                if go.entered.get_untracked().is_some()
+                                    && go.entered.get_untracked() == go.path.get_untracked()
+                                {
+                                    go.choose();
+                                }
+                                return;
+                            }
+                            go.enter(&name);
+                            go.entered.set(go.path.get_untracked());
+                        });
+                        if entry.sandhill {
+                            row = row.tip("Sandhill project");
+                        }
+                        row = if selected.as_deref() == Some(entry.name.as_str()) {
+                            row.bg(picked_bg)
+                        } else {
+                            row.hover(move |s| s.bg(hover))
+                        };
+                    } else if d.pickable_file(&entry) {
+                        // A file that can be chosen: a click picks it, a
+                        // double click chooses it.
+                        let pick = d.clone();
+                        let name = entry.name.clone();
+                        row = row.cursor_pointer().on_press(move |e: &PressEvent| {
+                            pick.selected.set(Some(name.clone()));
+                            if e.clicks > 1 {
+                                pick.choose();
+                            }
+                        });
+                        row = if selected.as_deref() == Some(entry.name.as_str()) {
+                            row.bg(picked_bg)
+                        } else {
+                            row.hover(move |s| s.bg(hover))
+                        };
+                    } else {
+                        row = row.opacity(0.45);
                     }
+                    rows = rows.child(row);
                 }
-            }))
-            .capture_action(cx.listener(|this, _: &crate::NewFolder, window, cx| {
-                cx.stop_propagation();
-                if this.files.is_none() {
-                    this.start_naming(window, cx);
-                }
-            }))
-            .child(
-                div()
-                    .text_size(px(look::title()))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.title.clone()),
-            )
-            .child(
-                h_flex()
-                    .gap(px(look::GAP_8))
-                    .child(
-                        icon_button("folder-dialog-up", "arrow.up", &p, false)
-                            .tooltip(|w, cx| {
-                                Tooltip::new(crate::look::keys("Enclosing folder  ⌘↑")).build(w, cx)
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| this.go_up(window, cx))),
-                    )
-                    .child(trail)
-                    .when(!choosing_files, |d| {
-                        d.child(
-                            icon_button("folder-dialog-new", "folder.new", &p, false)
-                                .tooltip(|w, cx| {
-                                    Tooltip::new(crate::look::keys("New Folder  ⌥⌘N")).build(w, cx)
-                                })
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.start_naming(window, cx)
-                                    }),
-                                ),
-                        )
-                    })
-                    .child(
-                        icon_button(
-                            "folder-dialog-hidden",
-                            if hidden {
-                                "context.hide"
-                            } else {
-                                "context.show"
-                            },
-                            &p,
-                            false,
-                        )
-                        .when(hidden, |d| d.bg(picked).text_color(p.text))
-                        .tooltip(move |w, cx| {
-                            Tooltip::new(if hidden {
-                                "Hide names starting with a dot"
-                            } else {
-                                "Show names starting with a dot"
-                            })
-                            .build(w, cx)
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.hidden = !this.hidden;
-                            cx.notify();
-                        })),
-                    ),
-            )
-            .child(Input::new(&self.field).small())
-            .child(
-                h_flex()
-                    .items_start()
-                    .gap(px(look::GAP_8))
-                    .child(sidebar)
-                    .child(
-                        v_flex()
-                            .id("folder-dialog-list")
-                            .flex_1()
-                            .min_w_0()
-                            .h(px(300.))
-                            .p(px(look::GAP_4))
-                            .overflow_y_scroll()
-                            .track_scroll(&self.list)
-                            .bg(p.bg)
-                            .border_1()
-                            .border_color(p.line)
-                            .rounded(px(look::RADIUS))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                                    if event.click_count > 1
-                                        && this.entered.is_some()
-                                        && this.entered == this.path
-                                    {
-                                        this.finish(cx);
-                                    }
-                                }),
-                            )
-                            .children(rows),
-                    ),
-            )
-            .when_some(self.problem.clone(), |d, problem| {
-                d.child(div().text_color(p.err).child(problem))
-            })
-            .child(
-                h_flex()
-                    .gap(px(look::GAP_8))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(look::GAP_4))
-                            .text_color(p.muted)
-                            .font_family(look::mono())
-                            .when_some(target.clone(), |d, target| {
-                                let name = target.rsplit('/').next().unwrap_or("").to_string();
-                                let mark = if target_is_file {
-                                    look::file_icon(&name)
-                                } else {
-                                    look::folder_icon(&name)
-                                };
-                                d.child(picture(&mark).size(px(look::ICON)))
-                                    .child(div().min_w_0().truncate().child(tilde(&target, home)))
-                            }),
-                    )
-                    .child(
-                        Button::new("folder-dialog-cancel")
-                            .small()
-                            .label("Cancel")
-                            .on_click(cx.listener(|_, _, _, cx| cx.emit(FolderDialogDone(None)))),
-                    )
-                    .child(
-                        Button::new("folder-dialog-confirm")
-                            .small()
-                            .primary()
-                            .label(self.confirm.clone())
-                            .disabled(target.is_none())
-                            .tooltip(crate::look::keys("⌘↩"))
-                            .on_click(cx.listener(|this, _, _, cx| this.finish(cx))),
-                    ),
+            }
+        }
+        rows
+    });
+    let problem = d.problem;
+    let foot = dynamic(move || {
+        let d = foot_d.clone();
+        let target = d.target();
+        let home = d.home.get();
+        let (cancel, choose) = (d.clone(), d.clone());
+        let mut shown = view()
+            .flex_row()
+            .items_center()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(px(look::GAP_4));
+        if let Some(target) = &target {
+            let name = target.rsplit('/').next().unwrap_or("");
+            let is_file = d.picked().is_some_and(|e| d.pickable_file(&e));
+            let mark = if is_file {
+                file_icon(name)
+            } else {
+                folder_icon(name)
+            };
+            shown = shown.child(picture(&mark, look::ICON)).child(
+                widgets::line(tilde(target, home.as_deref()))
+                    .text_color(p.muted)
+                    .font_family(look::mono_family)
+                    .min_w(px(0.0)),
             );
-        deferred(
-            div()
-                .id("folder-dialog-backdrop")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(p.shadow.opacity(0.35))
-                .child(card)
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|_, _, _, cx| cx.emit(FolderDialogDone(None))),
+        }
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(shown)
+            .child(
+                widgets::button("Cancel", None, Kind::Plain, Size::Card)
+                    .on_press(move || cancel.cancel()),
+            )
+            .child(
+                widgets::enabled(
+                    widgets::button(&d.confirm, None, Kind::Primary, Size::Card),
+                    target.is_some(),
+                )
+                .tip("⌘↩")
+                .test_id("chooser-open")
+                .on_press(move || choose.choose()),
+            )
+    });
+    let body = view()
+        .on_key_down(move |e: &KeyEvent| key_d.key_down(e))
+        .child(widgets::dialog_title(d.title.clone()))
+        .child(tools)
+        .child(field)
+        .child(
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_8))
+                .child(sidebar)
+                .child(
+                    scroll()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .h(px(300.0))
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.line)
+                        .rounded(px(look::RADIUS))
+                        .child(view().p(px(look::GAP_4)).child(list)),
                 ),
         )
-        .with_priority(4)
-    }
-}
-
-/// Shows the system's window and hands back the chosen folder, or file
-/// with `files` (a folder too, with `folders`).
-pub(crate) fn choose_local_path(
-    prompt: &str,
-    files: bool,
-    folders: bool,
-    cx: &mut App,
-) -> impl std::future::Future<Output = Option<String>> + use<> {
-    let picked = prompt_local_paths(prompt, files, folders, false, cx);
-    async move { picked.await.into_iter().next() }
-}
-
-/// [`choose_local_path`], letting the user pick several (⌘-click or
-/// ⇧-click); nothing when the window is cancelled.
-pub(crate) fn choose_local_paths(
-    prompt: &str,
-    files: bool,
-    folders: bool,
-    cx: &mut App,
-) -> impl std::future::Future<Output = Vec<String>> + use<> {
-    prompt_local_paths(prompt, files, folders, true, cx)
-}
-
-fn prompt_local_paths(
-    prompt: &str,
-    files: bool,
-    folders: bool,
-    multiple: bool,
-    cx: &mut App,
-) -> impl std::future::Future<Output = Vec<String>> + use<> {
-    let picked = cx.prompt_for_paths(PathPromptOptions {
-        files,
-        directories: folders,
-        multiple,
-        prompt: Some(prompt.to_string().into()),
-    });
-    async move {
-        let Ok(Ok(Some(paths))) = picked.await else {
-            return Vec::new();
-        };
-        paths
-            .into_iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect()
-    }
+        .child(dynamic(move || {
+            problem.get().map(|m| text(m).text_color(p.err))
+        }))
+        .child(foot);
+    let close = d.clone();
+    widgets::dialog_of_width(body, 720.0, move || close.cancel())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{crumbs, tilde};
+    use super::{crumbs, join_path, tilde};
 
     fn labels(path: &str, home: Option<&str>) -> Vec<String> {
         crumbs(path, home).into_iter().map(|(l, _)| l).collect()
@@ -967,5 +886,7 @@ mod tests {
         assert_eq!(tilde("/home/juanjose/data", home), "~/data");
         assert_eq!(tilde("/home/juanjosex", home), "/home/juanjosex");
         assert_eq!(tilde("/srv", None), "/srv");
+        assert_eq!(join_path("/", "a"), "/a");
+        assert_eq!(join_path("/a", "b"), "/a/b");
     }
 }

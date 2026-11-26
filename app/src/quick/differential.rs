@@ -1,3 +1,8 @@
+//! Find Changed Genes (`docs/design/find-changed-genes-plan.md`): the
+//! form's choices, its ready-made designs, and the request it sends.
+//! Ported from `app/src/quick/differential.rs`; `view::differential` draws
+//! it.
+
 use sandhill_proto::{
     QuickCard, QuickCardTable, QuickComparison, QuickDeBatch, QuickDeCombined, QuickDeContrast,
     QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor, QuickRequest,
@@ -6,7 +11,7 @@ use sandhill_proto::{
 use super::{factors, file_safe, usable, variable_name, variable_name_with_limit};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Question {
+pub enum Question {
     ChosenPairs,
     EachReference,
     AnyGroup,
@@ -19,7 +24,7 @@ pub(crate) enum Question {
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) enum BatchChoice {
+pub enum BatchChoice {
     #[default]
     None,
     Model,
@@ -31,7 +36,7 @@ pub(crate) enum BatchChoice {
 }
 
 impl BatchChoice {
-    pub(crate) const ALL: [Self; 7] = [
+    pub const ALL: [Self; 7] = [
         Self::None,
         Self::Model,
         Self::Pairs,
@@ -41,7 +46,7 @@ impl BatchChoice {
         Self::CombatRef,
     ];
 
-    pub(crate) const fn labels(self) -> (&'static str, &'static str) {
+    pub const fn labels(self) -> (&'static str, &'static str) {
         match self {
             Self::None => ("None", "No batch correction."),
             Self::Model => (
@@ -71,7 +76,7 @@ impl BatchChoice {
         }
     }
 
-    pub(crate) const fn named(self) -> bool {
+    pub const fn named(self) -> bool {
         matches!(
             self,
             Self::Model | Self::Pairs | Self::CombatSeq | Self::CombatRef
@@ -99,15 +104,15 @@ impl BatchChoice {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct DeForm {
+#[derive(Clone, Default)]
+pub struct DeForm {
     pub method: QuickDeMethod,
     pub first: Option<String>,
     pub second: Option<String>,
     pub question: Option<Question>,
     pub effect: Option<QuickDeContrast>,
     /// `None` uses the first pair; an empty list means every pair was unticked.
-    pub(super) pairs: Option<Vec<QuickDeContrast>>,
+    pub pairs: Option<Vec<QuickDeContrast>>,
     pub own: bool,
     pub own_lrt: bool,
     pub by_coefficient: bool,
@@ -121,14 +126,14 @@ pub(crate) struct DeForm {
     pub each_by_default: bool,
 }
 
-#[derive(Clone)]
-pub(crate) struct Effect {
-    pub(crate) contrast: QuickDeContrast,
-    pub(crate) comparison: QuickComparison,
+#[derive(Clone, PartialEq)]
+pub struct Effect {
+    pub contrast: QuickDeContrast,
+    pub comparison: QuickComparison,
 }
 
 impl Effect {
-    pub(crate) fn label(&self) -> String {
+    pub fn label(&self) -> String {
         format!("{} vs {}", self.comparison.higher, self.comparison.lower)
     }
 
@@ -147,7 +152,7 @@ impl Effect {
         }
     }
 
-    pub(crate) fn coefficient(name: &str) -> Self {
+    pub fn coefficient(name: &str) -> Self {
         Self {
             contrast: QuickDeContrast::Coefficient { name: name.into() },
             comparison: QuickComparison {
@@ -159,13 +164,13 @@ impl Effect {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum EffectChoice {
+pub enum EffectChoice {
     All,
     One,
     Pairs,
 }
 
-pub(crate) struct ReadyDesign {
+pub struct ReadyDesign {
     pub question: Question,
     pub title: &'static str,
     pub note: &'static str,
@@ -208,7 +213,7 @@ impl ReadyDesign {
     }
 }
 
-pub(crate) fn r_term(name: &str) -> String {
+pub fn r_term(name: &str) -> String {
     let mut chars = name.chars();
     if chars.next().is_some_and(|c| c.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
@@ -241,7 +246,7 @@ pub(crate) fn r_term(name: &str) -> String {
 }
 
 /// Every ordered pair, starting with the comparisons against the reference.
-pub(crate) fn all_pairs(factor: &QuickFactor) -> Vec<Effect> {
+pub fn all_pairs(factor: &QuickFactor) -> Vec<Effect> {
     factor
         .levels
         .iter()
@@ -255,7 +260,7 @@ pub(crate) fn all_pairs(factor: &QuickFactor) -> Vec<Effect> {
         .collect()
 }
 
-pub(crate) fn ready_designs(
+pub fn ready_designs(
     first: &QuickFactor,
     second: Option<&QuickFactor>,
     card: &QuickCard,
@@ -468,7 +473,7 @@ fn trend(dose: &QuickFactor, covariate: Option<&str>) -> ReadyDesign {
     design
 }
 
-pub(crate) fn batch_formula(formula: &str, choice: BatchChoice, factor: Option<&str>) -> String {
+pub fn batch_formula(formula: &str, choice: BatchChoice, factor: Option<&str>) -> String {
     match (choice, factor, formula.trim().strip_prefix('~')) {
         (BatchChoice::Model | BatchChoice::Pairs, Some(factor), Some(rhs)) => {
             format!("~ {} + {}", r_term(factor), rhs.trim())
@@ -477,7 +482,7 @@ pub(crate) fn batch_formula(formula: &str, choice: BatchChoice, factor: Option<&
     }
 }
 
-pub(crate) fn test_label(method: QuickDeMethod, lrt: bool) -> &'static str {
+pub fn test_label(method: QuickDeMethod, lrt: bool) -> &'static str {
     match (method, lrt) {
         (QuickDeMethod::Deseq2, false) => "Wald test",
         (QuickDeMethod::Deseq2, true) => "Likelihood ratio test (LRT)",
@@ -488,11 +493,7 @@ pub(crate) fn test_label(method: QuickDeMethod, lrt: bool) -> &'static str {
 }
 
 impl DeForm {
-    pub(crate) fn choices<'a>(
-        &self,
-        card: &'a QuickCard,
-        table: &QuickCardTable,
-    ) -> Vec<&'a QuickFactor> {
+    pub fn choices<'a>(&self, card: &'a QuickCard, table: &QuickCardTable) -> Vec<&'a QuickFactor> {
         let samples = table.samples.as_ref().and_then(|k| k.usable());
         factors(card)
             .iter()
@@ -505,7 +506,7 @@ impl DeForm {
             .collect()
     }
 
-    pub(crate) fn chosen<'a>(
+    pub fn chosen<'a>(
         &self,
         choices: &[&'a QuickFactor],
     ) -> (Option<&'a QuickFactor>, Option<&'a QuickFactor>) {
@@ -529,7 +530,7 @@ impl DeForm {
     }
 
     /// The ready-made design picked, else the first; see `each_by_default`.
-    pub(crate) fn ready<'a>(&self, designs: &'a [ReadyDesign]) -> Option<&'a ReadyDesign> {
+    pub fn ready<'a>(&self, designs: &'a [ReadyDesign]) -> Option<&'a ReadyDesign> {
         self.ready_index(designs).map(|index| &designs[index])
     }
 
@@ -547,7 +548,7 @@ impl DeForm {
             .or_else(|| (!designs.is_empty()).then_some(0))
     }
 
-    pub(crate) fn batch_factor<'a>(
+    pub fn batch_factor<'a>(
         &self,
         choices: &[&'a QuickFactor],
         first: Option<&QuickFactor>,
@@ -577,20 +578,20 @@ impl DeForm {
             .map(|f| f.name.as_str())
     }
 
-    pub(crate) fn pick<'a>(&self, effects: &'a [Effect]) -> Option<&'a Effect> {
+    pub fn pick<'a>(&self, effects: &'a [Effect]) -> Option<&'a Effect> {
         effects
             .iter()
             .find(|e| Some(&e.contrast) == self.effect.as_ref())
             .or_else(|| effects.first())
     }
 
-    pub(crate) fn pair_checked(&self, effect: &Effect, index: usize) -> bool {
+    pub fn pair_checked(&self, effect: &Effect, index: usize) -> bool {
         self.pairs
             .as_ref()
             .map_or(index == 0, |pairs| pairs.contains(&effect.contrast))
     }
 
-    pub(crate) fn set_pair(&mut self, card: &QuickCard, contrast: &QuickDeContrast, checked: bool) {
+    pub fn set_pair(&mut self, card: &QuickCard, contrast: &QuickDeContrast, checked: bool) {
         let pairs = self.pairs.get_or_insert_with(|| {
             let QuickDeContrast::Levels {
                 factor,
@@ -625,11 +626,11 @@ impl DeForm {
         }
     }
 
-    pub(crate) fn reset_pairs(&mut self) {
+    pub fn reset_pairs(&mut self) {
         self.pairs = None;
     }
 
-    pub(crate) fn own_design(&self, card: &QuickCard, formula: &str) -> QuickDeDesign {
+    pub fn own_design(&self, card: &QuickCard, formula: &str) -> QuickDeDesign {
         QuickDeDesign {
             formula: formula.trim().into(),
             factors: factors(card).to_vec(),
@@ -638,7 +639,7 @@ impl DeForm {
         }
     }
 
-    pub(crate) fn coefficients_request(
+    pub fn coefficients_request(
         &self,
         card: &QuickCard,
         table: &QuickCardTable,
@@ -652,14 +653,14 @@ impl DeForm {
         })
     }
 
-    pub(crate) fn coefficients_for(&self, request: &Option<QuickRequest>) -> &[String] {
+    pub fn coefficients_for(&self, request: &Option<QuickRequest>) -> &[String] {
         self.coefficients
             .as_ref()
             .filter(|(old, _)| Some(old) == request.as_ref())
             .map_or(&[], |(_, names)| names)
     }
 
-    pub(crate) fn active_design(
+    pub fn active_design(
         &self,
         card: &QuickCard,
         table: &QuickCardTable,
@@ -682,7 +683,7 @@ impl DeForm {
         Some((design, batch))
     }
 
-    pub(crate) fn request(
+    pub fn request(
         &self,
         card: &QuickCard,
         table: &QuickCardTable,

@@ -1,0 +1,507 @@
+//! Manage → General: this Mac's choices for every project (Juanjose,
+//! 2026-11-15). Each choice is saved in Sandhill's local settings.
+//!
+//! Every save bumps the settings' version (`settings::changed`), so what
+//! shows a choice follows it at once in every window: the interface and
+//! code sizes and the code font (`look.rs`), and Glass (`glass.rs`).
+
+use nsh_core::prelude::*;
+
+use super::prefs::{self, Typography};
+use super::widgets::{self, Kind, Size, wp};
+use super::{Welcome, show_page};
+use crate::icons::icon;
+use crate::look;
+
+/// The file types whose long lines can wrap, as the editor's Wrap button
+/// keys them. CSV and TSV never wrap, so their columns keep their colours.
+const WRAP_KINDS: [(&str, &str); 16] = [
+    ("python", "Python"),
+    ("r", "R"),
+    ("markdown", "Markdown"),
+    ("text", "Plain text"),
+    ("bash", "Shell"),
+    ("json", "JSON"),
+    ("yaml", "YAML"),
+    ("toml", "TOML"),
+    ("fasta", "FASTA"),
+    ("fastq", "FASTQ"),
+    ("bio-table", "Genomics table"),
+    ("tree", "Tree (Newick, Nexus)"),
+    ("nextflow", "Nextflow"),
+    ("wdl", "WDL"),
+    ("bibtex", "BibTeX"),
+    ("code", "Other code"),
+];
+
+/// How the Files pane sorts: the key saved and its label.
+const SORTS: [(&str, &str); 3] = [
+    ("name", "Name"),
+    ("size", "Size"),
+    ("modified", "Date modified"),
+];
+
+/// General's own state: the code font list.
+#[derive(Clone)]
+pub struct GeneralState {
+    pub font_menu: Signal<bool>,
+    /// The installed monospaced fonts, found when the list first opens.
+    pub mono_fonts: Signal<Option<Vec<String>>>,
+    pub font_trigger: ElementRef,
+}
+
+impl GeneralState {
+    pub fn new() -> Self {
+        GeneralState {
+            font_menu: signal(false),
+            mono_fonts: signal(None),
+            font_trigger: element_ref(),
+        }
+    }
+}
+
+impl Default for GeneralState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Welcome {
+    fn choose_typography(&self, picked: Typography) {
+        prefs::save_typography(&picked);
+        self.bump();
+    }
+
+    /// Saves the file history limits and sends them to every connected
+    /// device, Welcome's and the project windows'.
+    fn set_history_limit(
+        &self,
+        field: fn(&mut sandhill_proto::FileHistoryLimits) -> &mut u32,
+        value: u32,
+    ) {
+        let mut limits = prefs::file_history_limits();
+        *field(&mut limits) = value;
+        prefs::save_file_history_limits(limits);
+        let mut daemons: Vec<_> = self
+            .connected_daemons()
+            .into_iter()
+            .map(|(_, d)| d)
+            .collect();
+        daemons.extend(
+            self.projects_open()
+                .into_iter()
+                .filter_map(|(wb, ..)| wb.daemon()),
+        );
+        for daemon in daemons {
+            let send = daemon.call_in_order::<serde_json::Value>(limits.into());
+            spawn(async move {
+                if let Err(err) = send.await {
+                    tracing::warn!(%err, "could not send file history limits");
+                }
+            });
+        }
+        self.bump();
+    }
+
+    /// The check aid's way to open the code font list.
+    pub fn list_mono_fonts_now(&self) {
+        if self.general.mono_fonts.get_untracked().is_none() {
+            self.list_mono_fonts();
+        }
+    }
+
+    fn list_mono_fonts(&self) {
+        let fonts = self.general.mono_fonts;
+        spawn(async move {
+            let found = run_on_main_thread(monospaced_families)
+                .await
+                .unwrap_or_default();
+            fonts.set(Some(found));
+        });
+    }
+}
+
+/// The installed monospaced font families, as Core Text lists them.
+fn monospaced_families() -> Vec<String> {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use objc2_app_kit::{NSFont, NSFontManager, NSFontTraitMask};
+    let Some(mtm) = MainThreadMarker::new() else {
+        return Vec::new();
+    };
+    let manager = NSFontManager::sharedFontManager(mtm);
+    let Some(names) = manager.availableFontNamesWithTraits(NSFontTraitMask::FixedPitchFontMask)
+    else {
+        return Vec::new();
+    };
+    let mut families: Vec<String> = names
+        .iter()
+        .filter_map(|name| NSFont::fontWithName_size(&name, 12.0))
+        .filter_map(|font| font.familyName())
+        .map(|f| f.to_string())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    families.sort_by_key(|name| name.to_lowercase());
+    families.dedup();
+    families
+}
+
+pub fn page(w: &Welcome) -> AnyElement {
+    let _ = w.tick.get();
+    let now = prefs::general();
+    let theme_w = w.clone();
+    let themes = widgets::choice_tabs(
+        &["System", "Light", "Dark"],
+        Some(match now.appearance.as_deref() {
+            Some("light") => 1,
+            Some("dark") => 2,
+            _ => 0,
+        }),
+        move |i| theme_w.choose_appearance([None, Some("light"), Some("dark")][i]),
+    );
+    let sort_w = w.clone();
+    let sorts = widgets::choice_tabs(
+        &SORTS.map(|(_, label)| label),
+        SORTS.iter().position(|(key, _)| *key == now.tree_sort),
+        move |i| {
+            prefs::save_tree_sort(SORTS[i].0);
+            sort_w.bump();
+        },
+    );
+    let mut kinds = view()
+        .flex_row()
+        .flex_wrap()
+        .w_full()
+        .gap_y(px(look::GAP_8))
+        .pt(px(look::GAP_8));
+    for (kind, label) in WRAP_KINDS {
+        let wrap_w = w.clone();
+        kinds = kinds.child(view().w(percentage(0.25)).child(widgets::checkbox(
+            prefs::editor_soft_wrap(kind),
+            label,
+            move |on| {
+                prefs::save_editor_soft_wrap(kind, on);
+                wrap_w.bump();
+            },
+        )));
+    }
+    let flag = |key: &'static str| {
+        let w = w.clone();
+        move |on: bool| {
+            prefs::save_flag(key, on);
+            w.bump();
+        }
+    };
+    let glass_w = w.clone();
+    view()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .child(widgets::page_head(
+            "General",
+            "Choices for every project on this Mac. The buttons beside the editor, notebooks and panes change the same choices.",
+        ))
+        .child(widgets::settings_group(
+            "Appearance",
+            vec![
+                widgets::settings_row(
+                    "Theme",
+                    Some("System follows the Mac's light or dark appearance."),
+                )
+                .child(themes.test_id("general-theme"))
+                .into_element(),
+                widgets::switch_row(
+                    "Glass",
+                    "The window shows a blur of what is behind it. Off, it is solid.",
+                    prefs::glass_saved(),
+                    move |on| {
+                        prefs::save_glass(on);
+                        glass_w.bump();
+                    },
+                ),
+            ],
+        ))
+        .child(fonts_group(w))
+        .child(file_history_group(w))
+        .child(widgets::settings_group(
+            "Notebooks and Quarto",
+            vec![
+                widgets::switch_row(
+                    "Show their runs in the Console",
+                    "Code run in notebooks and Quarto documents appears in the Console too.",
+                    now.notebook_console,
+                    flag("notebookConsole"),
+                ),
+                widgets::switch_row(
+                    "Show their plots in Plots",
+                    "Plots go to the Plots pane as well as under their cells.",
+                    now.notebook_plots,
+                    flag("notebookPlots"),
+                ),
+                widgets::switch_row(
+                    "Suggest the next cell after each run",
+                    "With Claude Code or Codex, as the notebook's Suggest button does.",
+                    now.ghost_cells,
+                    flag("ghostCells"),
+                ),
+                widgets::switch_row(
+                    "Follow the AI's edits",
+                    "Notebooks scroll to, and light up, the cells an agent adds or changes.",
+                    now.follow_agent,
+                    flag("followAgent"),
+                ),
+            ],
+        ))
+        .child(widgets::settings_group(
+            "Editor",
+            vec![
+                view()
+                    .w_full()
+                    .px(px(look::PANE_PAD_X))
+                    .py(px(look::PANE_PAD_Y))
+                    .child(text("Wrap long lines"))
+                    .child(widgets::small(
+                        "For each kind of file. The Wrap button in the editor changes the same choice.",
+                        wp().muted,
+                    ))
+                    .child(kinds)
+                    .into_element(),
+            ],
+        ))
+        .child(widgets::settings_group(
+            "Files",
+            vec![widgets::settings_row("Sort files by", Some("Folders always come first."))
+                .child(sorts)
+                .into_element()],
+        ))
+        .child(widgets::settings_group(
+            "Plots and tables",
+            vec![
+                widgets::switch_row(
+                    "Show the settings column in plot windows",
+                    "Format, size and where plots are saved. Each plot window can still hide it.",
+                    now.plot_settings,
+                    flag("plotSettingsShown"),
+                ),
+                widgets::switch_row(
+                    "Show the column panel when a table opens",
+                    "In the Data Explorer: each column's missing values and statistics.",
+                    now.column_panel,
+                    flag("deColumnStats"),
+                ),
+            ],
+        ))
+        .into_element()
+}
+
+fn file_history_group(w: &Welcome) -> View {
+    use sandhill_proto::FileHistoryLimits as Limits;
+    type Field = fn(&mut Limits) -> &mut u32;
+    let now = prefs::file_history_limits();
+    let controls: [(&str, Option<&str>, u32, Field); 4] = [
+        (
+            "Keep versions for (days)",
+            Some("Versions are stored on the computer that holds the file."),
+            now.days,
+            |l| &mut l.days,
+        ),
+        ("Versions per file", None, now.per_file, |l| &mut l.per_file),
+        ("Largest file (MB)", None, now.file_mb, |l| &mut l.file_mb),
+        ("Space on each computer (MB)", None, now.total_mb, |l| {
+            &mut l.total_mb
+        }),
+    ];
+    widgets::settings_group(
+        "File history",
+        controls
+            .into_iter()
+            .map(|(label, detail, value, field)| {
+                let w = w.clone();
+                widgets::settings_row(label, detail)
+                    .child(widgets::stepper(
+                        value as f32,
+                        1.0..=1_000_000.0,
+                        move |v| w.set_history_limit(field, v as u32),
+                    ))
+                    .into_element()
+            })
+            .collect(),
+    )
+}
+
+/// The code font and the two text sizes (Juanjose, 2026-11-18). The interface
+/// always uses the system font.
+fn fonts_group(w: &Welcome) -> View {
+    let now = prefs::typography();
+    let default = now.code_font.is_none()
+        && now.code_size == prefs::DEFAULT_SIZE
+        && now.ui_size == prefs::DEFAULT_SIZE;
+    let (code_w, ui_w, reset_w) = (w.clone(), w.clone(), w.clone());
+    let (code_now, ui_now) = (now.clone(), now.clone());
+    widgets::settings_group(
+        "Fonts",
+        vec![
+            widgets::settings_row(
+                "Code font",
+                Some("Any monospaced font on this Mac. The interface always uses the system font."),
+            )
+            .child(font_select(w, &now))
+            .into_element(),
+            widgets::settings_row(
+                "Code size",
+                Some("Scripts, notebook code cells, the Console and the terminal."),
+            )
+            .child(widgets::stepper(now.code_size, prefs::CODE_SIZES, move |size| {
+                code_w.choose_typography(Typography {
+                    code_size: size,
+                    ..code_now.clone()
+                })
+            }))
+            .into_element(),
+            widgets::settings_row(
+                "Interface size",
+                Some("Text in menus, panes, tabs, buttons and rendered documents. Rows and buttons grow to fit."),
+            )
+            .child(widgets::stepper(now.ui_size, prefs::UI_SIZES, move |size| {
+                ui_w.choose_typography(Typography {
+                    ui_size: size,
+                    ..ui_now.clone()
+                })
+            }))
+            .into_element(),
+            widgets::settings_row(
+                "Defaults",
+                Some("SF Mono for code, and 15 for both sizes."),
+            )
+            .child(
+                widgets::enabled(widgets::button("Restore", None, Kind::Plain, Size::Row), !default)
+                    .on_press(move || {
+                        reset_w.choose_typography(Typography {
+                            code_font: None,
+                            code_size: prefs::DEFAULT_SIZE,
+                            ui_size: prefs::DEFAULT_SIZE,
+                        })
+                    }),
+            )
+            .into_element(),
+        ],
+    )
+}
+
+/// The code font picker: the system's first, then every installed
+/// monospaced font, found the first time the list opens.
+fn font_select(w: &Welcome, now: &Typography) -> View {
+    let p = wp();
+    let system = "System (SF Mono)".to_string();
+    let shown = now.code_font.clone().unwrap_or_else(|| system.clone());
+    let open = w.general.font_menu;
+    let toggle = w.clone();
+    let trigger = view()
+        .flex_row()
+        .items_center()
+        .min_w(px(0.0))
+        .max_w(px(240.0))
+        .h(move || px(look::control_row()))
+        .gap(px(look::GAP_4))
+        .px(px(look::GAP_8))
+        .rounded_full()
+        .bg(p.cap_bg)
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .element_ref(&w.general.font_trigger)
+        .test_id("general-code-font")
+        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
+        .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+        .on_press(move || {
+            let opening = !toggle.general.font_menu.get_untracked();
+            toggle.general.font_menu.set(opening);
+            if opening && toggle.general.mono_fonts.get_untracked().is_none() {
+                toggle.list_mono_fonts();
+            }
+        });
+    let list_w = w.clone();
+    let current = now.clone();
+    view().relative().flex_shrink_0().child(trigger).child(when(
+        move || open.get(),
+        move || {
+            let w = list_w.clone();
+            let current = current.clone();
+            let fonts = w.general.mono_fonts;
+            let close = w.clone();
+            overlay()
+                .anchor(&w.general.font_trigger)
+                .placement(Placement::Bottom)
+                .align(Align::End)
+                .offset(px(look::GAP_2))
+                .on_press_outside(move |_: &Point<Points>| close.general.font_menu.set(false))
+                .child(dynamic(move || {
+                    let finding = fonts.with(Option::is_none);
+                    let options: Vec<(Option<String>, String)> =
+                        std::iter::once((None, "System (SF Mono)".to_string()))
+                            .chain(
+                                fonts
+                                    .get()
+                                    .unwrap_or_default()
+                                    .into_iter()
+                                    .map(|f| (Some(f.clone()), f)),
+                            )
+                            .collect();
+                    let mut list = view()
+                        .min_w(px(220.0))
+                        .max_w(px(320.0))
+                        .gap(px(look::GAP_2))
+                        .p(px(look::GAP_6))
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .rounded(px(look::RADIUS))
+                        .shadow([widgets::popup_shadow(false)])
+                        .dark(|s| s.shadow([widgets::popup_shadow(true)]))
+                        .text_size(move || px(look::small()));
+                    let mut items = view();
+                    for (font, label) in options {
+                        let on = font == current.code_font;
+                        let pick = (w.clone(), current.clone());
+                        items = items.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .h(move || px(look::row()))
+                                .px(px(look::GAP_8))
+                                .gap(px(look::GAP_4))
+                                .rounded(px(look::CONTROL_RADIUS))
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                                .child(
+                                    view()
+                                        .w(px(look::ICON))
+                                        .child(on.then(|| icon("check", look::ICON, p.muted))),
+                                )
+                                .child(widgets::line(label))
+                                .on_press(move || {
+                                    pick.0.general.font_menu.set(false);
+                                    pick.0.choose_typography(Typography {
+                                        code_font: font.clone(),
+                                        ..pick.1.clone()
+                                    });
+                                }),
+                        );
+                    }
+                    list = list.child(scroll().max_h(px(348.0)).child(items));
+                    if finding {
+                        list = list.child(
+                            view()
+                                .h(move || px(look::row()))
+                                .px(px(look::GAP_8))
+                                .justify_center()
+                                .child(text("Finding fonts…").text_color(p.muted)),
+                        );
+                    }
+                    list
+                }))
+        },
+    ))
+}
+
+#[allow(dead_code, reason = "⌘, opens General from the menus")]
+pub fn open() {
+    show_page(super::Page::General);
+}

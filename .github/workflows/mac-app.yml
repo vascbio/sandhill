@@ -14,9 +14,9 @@ on:
     branches: [main]
     # Path filters don't apply to tags: every version tag builds.
     tags: ["v*"]
-    paths: ["app/**", "crates/**", "docs/design/ui/icons/**", "tests/fixtures/**", ".github/workflows/mac-app.yml"]
+    paths: ["app/**", "crates/**", "notices/**", "docs/design/ui/icons/**", "tests/fixtures/**", ".github/workflows/mac-app.yml"]
   pull_request:
-    paths: ["app/**", "crates/**", "docs/design/ui/icons/**", "tests/fixtures/**", ".github/workflows/mac-app.yml"]
+    paths: ["app/**", "crates/**", "notices/**", "docs/design/ui/icons/**", "tests/fixtures/**", ".github/workflows/mac-app.yml"]
   # Can also be started by hand from the Actions tab.
   workflow_dispatch:
 
@@ -29,6 +29,7 @@ env:
   # as before ghostty-vt-sys 0.9, rather than linking Ghostty's prebuilt
   # library (Juanjose, 2026-11-24).
   GHOSTTY_VT_FROM_SOURCE: "1"
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
 
 jobs:
   macos:
@@ -128,11 +129,11 @@ jobs:
           cp docs/design/ui/icons/vendor/developer/LICENSE "$app/Contents/Resources/licenses/icons/Developer-Icons-LICENSE"
           cp docs/design/ui/icons/vendor/brands/oh-my-pi.LICENSE "$app/Contents/Resources/licenses/icons/Oh-My-Pi-LICENSE"
           cp docs/design/ui/icons/vendor/brands/pi.LICENSE "$app/Contents/Resources/licenses/icons/pi-LICENSE"
-          mkdir -p "$app/Contents/Resources/licenses/gpui-cn"
-          cp app/vendor/gpui-cn/LICENSE-APACHE "$app/Contents/Resources/licenses/gpui-cn/"
-          cp app/vendor/gpui-cn/LICENSE-MUXY "$app/Contents/Resources/licenses/gpui-cn/"
-          mkdir -p "$app/Contents/Resources/licenses/gpui-component"
-          cp app/vendor/gpui-component/LICENSE-APACHE "$app/Contents/Resources/licenses/gpui-component/"
+          # Keep the notices for the terminal code and colouring queries
+          # that Sandhill still uses.
+          mkdir -p "$app/Contents/Resources/licenses/gpui-cn" "$app/Contents/Resources/licenses/editor-queries"
+          cp app/terminal/LICENSE-APACHE app/terminal/LICENSE-MUXY "$app/Contents/Resources/licenses/gpui-cn/"
+          cp app/src/editor/queries/LICENSE-APACHE app/src/editor/queries/README.md "$app/Contents/Resources/licenses/editor-queries/"
           # Sandhill's own licence, the open-source Rust libraries built into
           # the app and the daemon, and the terminal engine's C/C++/Zig
           # libraries.
@@ -154,7 +155,7 @@ jobs:
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>0.1.0</string>
             <key>CFBundleVersion</key><string>${GITHUB_SHA::7}</string>
-            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>LSMinimumSystemVersion</key><string>14.0</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict>
           </plist>

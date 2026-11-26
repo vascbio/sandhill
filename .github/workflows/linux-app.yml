@@ -1,86 +1,15 @@
 name: Linux app
 
-# Checks the app in app/ on Ubuntu, and for a version tag builds an Ubuntu
-# package and adds it to the Mac app release. The Ubuntu version is on hold
-# while the Mac app is made stable (Juanjose, 2026-11-18), so this runs only when
-# started by hand from the Actions tab. To resume, restore the triggers:
-#   push: branches [main], tags ["v*"], with the paths filter;
-#   pull_request: the same paths.
+# The Linux desktop app is on hold while Sandhill is Mac-only. Keep the
+# manual entry until the Linux port has its own plan and build.
 on:
   workflow_dispatch:
 
-# Adding the package to the release needs to write to the repository.
 permissions:
-  contents: write
-env:
-  CARGO_TERM_COLOR: always
-  # Full debug info for GPUI exceeds the Ubuntu runner's disk space.
-  CARGO_PROFILE_DEV_DEBUG: 0
-  CARGO_PROFILE_TEST_DEBUG: 0
-  CARGO_INCREMENTAL: 0
+  contents: read
 
 jobs:
-  linux:
-    name: Linux (x86-64, app)
-    # The oldest supported Ubuntu, so the release build also runs on 26.04.
+  status:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Install the app's build libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwebkit2gtk-4.1-dev
-      - name: Install the Python kernel, and zig
-        # ghostty-vt-sys runs the program named by ZIG, as on the Mac.
-        run: |
-          python -m pip install ipykernel pandas ziglang==0.17.1
-          python -m ipykernel install --user
-          mkdir -p "$HOME/.local/bin"
-          printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' "$(command -v python)" > "$HOME/.local/bin/zig"
-          chmod +x "$HOME/.local/bin/zig"
-          echo "ZIG=$HOME/.local/bin/zig" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            . -> target
-            app -> target
-      - name: Build sandhilld
-        run: cargo build --locked --release -p sandhill-daemon
-      - name: Check the Linux app
-        working-directory: app
-        run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test
-      - uses: taiki-e/install-action@v2
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          tool: cargo-about@0.9.3,cargo-zigbuild@0.24.1
-      - name: Build the Ubuntu package
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          SANDHILL_COMMIT: ${{ github.sha }}
-        run: |
-          sudo apt-get install -y --no-install-recommends curl dpkg-dev jq librsvg2-bin unzip
-          rustup target add x86_64-unknown-linux-musl
-          export PATH="$HOME/.local/bin:$PATH"
-          bash packaging/linux/build-deb.sh "$RUNNER_TEMP/sandhill-deb"
-          dpkg-deb -I "$RUNNER_TEMP"/sandhill-deb/*.deb
-      - name: Add the Ubuntu package to the release
-        if: startsWith(github.ref, 'refs/tags/v')
-        timeout-minutes: 60
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # The workflows run in parallel. Let mac-app.yml create the release
-          # with the approved notes and DMG before uploading the Linux files.
-          until gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; do
-            sleep 15
-          done
-          gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP"/sandhill-deb/*.deb{,.sha256}
+      - run: echo "The Linux desktop app is on hold."

@@ -1,1434 +1,2469 @@
-//! The window's state and what it does: the connection, the project, the
-//! open notebook, the kernel's runs, the Console, Variables and Terminal.
-//! Drawing is in `view.rs`.
+//! One window's state and what it does: its connection to sandhilld, the
+//! open project and its file tree, the open notebook and its cells' runs.
+//! Ported from `app/src/workbench.rs`, `app/src/workbench/tabs.rs` and
+//! `app/src/workbench/runs.rs`, keeping their calls and their order.
+//!
+//! Everything here runs on nsh's engine thread; daemon calls are awaited
+//! there as tokio join handles, and the event stream as a tokio channel.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
 
-use gpui_kit::component::input::{EditorState, InputEvent, InputState, Position};
-use gpui_kit::*;
-use sandhill_link::Target;
+use nsh_core::prelude::*;
 use sandhill_proto::{
-    BLOB_KEY, Blob, CONFLICT_ERROR, Call, CellRef, DirEntry, EVENT_RUN_FINISHED, EVENT_RUN_STARTED,
-    EVENT_SESSION_ENDED, Event, FileOutputs, FileWritten, KernelspecInfo, PingReply, ProjectInfo,
-    RunStarted, SessionInfo, SessionStatus, Subscribed, TERMINAL_SHELL, TerminalEvent,
-    TerminalInfo, TerminalSubscribed, Variable, Variables,
+    BLOB_KEY, Blob, Call, CellRef, DirEntry, EntryKind, FileOutputs, FileText, KernelspecInfo,
+    ProjectInfo, RunStarted, SessionInfo, Subscribed,
 };
 use serde_json::Value;
-use tokio::runtime::Runtime;
 
-use crate::agents::Agents;
-use crate::daemon::{Daemon, Streams};
-use crate::editor::notebook::{self, CellKind, Format, Notebook};
-use crate::editor::pages::PageView;
-use crate::editor::shown::{Shown, page_title, show};
-use crate::editor::statements;
-use crate::panes::explorer::Explorer;
-use crate::panes::terminal::TerminalView;
-use crate::panes::tree::{self, Folder, Tree};
+use crate::daemon::{Arrived, Daemon};
+use crate::notebook::{self, Notebook};
 
-pub(crate) mod console;
-mod guide_figures;
-mod locked;
-mod missing_packages;
-mod panels;
-mod runs;
-mod tabs;
+/// Names the file tree never shows (`app/src/panes/tree.rs`).
+pub const HIDDEN: [&str; 4] = [".git", ".DS_Store", ".ipynb_checkpoints", ".Rproj.user"];
 
-/// Web pages kept hidden for drawing again.
-const PARKED_PAGES: usize = 24;
-/// Runs the Console keeps.
-const CONSOLE_RUNS: usize = 200;
-
-pub(crate) enum Link {
+#[derive(Clone, Debug, PartialEq)]
+pub enum Link {
     Connecting,
+    Ready,
     Failed(String),
-    Ready(Rc<Daemon>),
 }
 
-pub(crate) enum PreviewTab {
-    Media(Entity<crate::editor::media::MediaView>),
-    H5ad(Entity<crate::editor::h5ad::H5adView>),
+#[derive(Clone, Debug, PartialEq)]
+pub enum Folder {
+    Loading,
+    Ready(Vec<DirEntry>),
+    Failed(String),
 }
 
-impl PreviewTab {
-    pub(crate) fn media(&self) -> Option<&Entity<crate::editor::media::MediaView>> {
-        match self {
-            Self::Media(view) => Some(view),
-            Self::H5ad(_) => None,
-        }
-    }
-
-    pub(crate) fn element(&self) -> AnyElement {
-        match self {
-            Self::Media(view) => view.clone().into_any_element(),
-            Self::H5ad(view) => view.clone().into_any_element(),
-        }
-    }
-}
-
-#[derive(Clone, Default)]
-pub(crate) enum Session {
-    #[default]
+#[derive(Clone, Debug, PartialEq)]
+pub enum Session {
     None,
     Starting,
     Ready(String),
     Failed(String),
 }
 
-impl Session {
-    pub(crate) fn id(&self) -> Option<&str> {
-        match self {
-            Session::Ready(id) => Some(id),
-            _ => None,
+/// A picture or PDF open as a preview.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MediaDoc {
+    /// Its path in the project.
+    pub rel: String,
+    pub pdf: bool,
+    pub state: MediaState,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum MediaState {
+    Loading,
+    /// The cached copy's path.
+    Ready(String),
+    Failed(String),
+}
+
+/// A preview's toolbar (`app/src/editor/media.rs`): the zoom asked for
+/// (`None` fits), the page, the hand tool, and what the view reports.
+#[derive(Clone, Copy)]
+pub struct Preview {
+    pub zoom: Signal<Option<f64>>,
+    pub page: Signal<usize>,
+    pub hand: Signal<bool>,
+    pub shown: Signal<crate::media::native::State>,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Preview {
+            zoom: signal(None),
+            page: signal(0),
+            hand: signal(false),
+            shown: signal(crate::media::native::State::default()),
         }
     }
 }
 
-/// One piece of code a kernel ran, from a cell, the Console or an agent.
-#[derive(Default)]
-pub(crate) struct Run {
-    /// The actual code, if the journal or sidecar supplied it.
-    pub code: Option<SharedString>,
-    /// Session language retained even if its kernel later stops.
-    pub language: Option<&'static str>,
-    code_highlights: RefCell<Option<console::HighlightedCode>>,
-    /// The notebook cell it came from: (file, cell id).
-    pub cell: Option<(String, String)>,
-    /// Who ran it when it wasn't the user (an agent).
-    pub by: Option<String>,
-    /// Code a tool ran to look around (Variables); not shown.
-    pub quiet: bool,
-    events: BTreeMap<i64, (String, Value)>,
+impl Preview {
+    fn reset(&self) {
+        batch(|| {
+            self.zoom.set(None);
+            self.page.set(0);
+            self.hand.set(false);
+            self.shown.set(crate::media::native::State::default());
+        });
+    }
+}
+
+/// The answers to "Save changes to …?".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SaveAnswer {
+    Save,
+    Discard,
+    Cancel,
+}
+
+/// What a cell's latest run shows.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct RunView {
     pub outputs: Vec<Value>,
     pub finished: bool,
     pub status: Option<String>,
     pub execution_count: Option<u64>,
-    /// The kernel session it ran in.
-    pub session: String,
-    /// When it was sent, began (the kernel runs one thing at a time) and
-    /// finished, by the daemon's clock.
-    pub queued_ms: Option<i64>,
-    pub began_ms: Option<i64>,
+    pub started_ms: Option<i64>,
     pub finished_ms: Option<i64>,
-    /// When it began by this machine's clock, for the time shown while it
-    /// runs.
-    pub began_at: Option<std::time::Instant>,
-    /// Last event applied, and the journal snapshot shown while replay catches up.
-    last_seq: i64,
-    snapshot_seq: i64,
-    /// The output event prefix independently reconstructed from the journal.
-    output_replay_seq: i64,
-    /// The question the running code is waiting on, unanswered.
-    pub asking: Option<Question>,
-    missing_install: Option<Box<missing_packages::Attempt>>,
+    /// The code that made these outputs, when known ("edited since run").
+    pub code: Option<String>,
+    /// The session it ran in (the missing-packages check asks it).
+    pub session: String,
 }
 
-/// A question running code asked (`input()`, R's `browser()`), answered in
-/// the Console.
+/// An image fetched for the screen: a `data:` URL, or why it failed.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Question {
-    pub prompt: String,
-    /// Typed into a hidden field, and not shown after.
-    pub password: bool,
-}
-
-pub(crate) enum Plot {
+pub enum Picture {
     Loading,
-    Ready(Arc<Image>),
+    /// A `data:` URL (or a page's HTML), and an image's size in pixels.
+    Ready(String, Option<(u32, u32)>),
     Failed(String),
 }
 
-pub(crate) struct Open {
-    pub notebook: Notebook,
-    /// One editor per cell, text cells included.
-    pub editors: Vec<Entity<EditorState>>,
-    /// Edited since the last save.
-    pub dirty: bool,
-    /// Standalone Markdown stays source-first; preview reads the editor value.
-    pub(crate) markdown_preview: bool,
-    pub(crate) md_images: crate::editor::md_images::Cache,
-    /// Notebook editors stay alive while the whole Quarto source is shown.
-    pub(crate) quarto_view: Option<QuartoView>,
-    pub(crate) delimited_header: Option<Entity<EditorState>>,
-    pub(crate) mtime_ms: i64,
-    pub kernel: Option<String>,
-    pub session: Session,
-    /// Cells (by id) waiting for the kernel to start.
-    pub waiting: Vec<String>,
-    /// Cells sent to the daemon whose run id hasn't come back yet.
-    pub sending: HashSet<String>,
-    /// Each cell's latest run.
-    pub cell_runs: HashMap<String, String>,
-    /// Where the notebook was scrolled to while another tab was shown.
-    scroll: Point<Pixels>,
-    /// Text cells (by id) being edited; the others show their Markdown
-    /// formatted.
-    pub editing: HashSet<String>,
-    /// Cells (by id) whose outputs are folded away.
-    pub collapsed: HashSet<String>,
-    /// Cells deleted, latest last, with where they were and their text,
-    /// for bringing them back.
-    pub deleted: Vec<(usize, notebook::Cell, String)>,
-    /// Cells (by id) an agent changed, until the user keeps or undoes it.
-    pub agent_changes: HashMap<String, crate::agents::cell_ai::AgentChange>,
-    /// Cells an agent deleted, shown where they were with Undo.
-    pub agent_deleted: Vec<crate::agents::cell_ai::AgentDeleted>,
-    /// The cell an agent just added or changed, lit up for a moment.
-    pub lit: Option<(String, std::time::Instant)>,
-    /// The suggested next cell, and the cell the user ran last, which gets
-    /// one when its run ends well.
-    pub ghost: Option<crate::agents::ghost::Ghost>,
-    pub ghost_after: Option<String>,
-    /// A script's next journal slot (`console-<n>`).
-    next_slot: usize,
-    /// A script's code waiting for the kernel to start.
-    queued: Vec<String>,
-    /// The cell last edited or clicked into: where the user is.
-    pub current: Option<usize>,
-    pub(crate) _subscriptions: Vec<Subscription>,
-    pub(crate) history_edits: crate::editor::history::NotebookHistoryEdits,
-    missing: missing_packages::MissingBar,
-}
-
-pub(crate) struct QuartoView {
-    editors: Vec<Entity<EditorState>>,
-    current: Option<usize>,
-    scroll: Point<Pixels>,
-    ids: Vec<String>,
-}
-
-impl Open {
-    /// The code cells as the # menu names them, with their text as edited.
-    pub(crate) fn code_cells(&self, cx: &App) -> Vec<crate::agents::composer::DocCell> {
-        let mut chunks = 0;
-        self.notebook
-            .cells
-            .iter()
-            .zip(&self.editors)
-            .enumerate()
-            .filter(|(_, (cell, _))| cell.kind == CellKind::Code)
-            .map(|(i, (cell, editor))| {
-                chunks += 1;
-                let name = match self.notebook.format {
-                    Format::Ipynb => format!("cell {}", i + 1),
-                    _ if cell.id.starts_with("chunk-") => format!("chunk {chunks}"),
-                    _ => cell.id.clone(),
-                };
-                crate::agents::composer::DocCell {
-                    id: cell.id.clone(),
-                    name,
-                    code: editor.read(cx).value().to_string(),
-                }
-            })
-            .collect()
-    }
-
-    pub(crate) fn is_script(&self) -> bool {
-        self.notebook.format == Format::Script
-    }
-
-    pub(crate) fn single_editor(&self) -> bool {
-        self.notebook.single_editor()
-    }
-
-    pub(crate) fn sources(&self, cx: &App) -> Vec<String> {
-        self.editors
-            .iter()
-            .map(|e| e.read(cx).value().to_string())
-            .collect()
-    }
-}
-
-/// What a cell's editor needs to know about its document.
-pub(crate) struct DocKind {
-    pub path: String,
-    pub language: Option<String>,
-    pub format: Format,
-    pub script: bool,
-}
-
-impl DocKind {
-    pub(crate) fn of(nb: &Notebook) -> Self {
-        DocKind {
-            path: nb.path.clone(),
-            language: nb.language.clone(),
-            format: nb.format,
-            script: nb.single_editor(),
-        }
-    }
-}
-
-/// A gap between panes that can be dragged to resize them.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Split {
-    /// Between the left panel and the middle.
-    Files,
-    /// Under Variables, in the left panel.
-    Variables,
-    /// Between the middle and the AI pane.
-    Agents,
-    /// Above the Console, under the editor.
-    Console,
-}
-
-/// The tabs of the pane under the editor, as in the Tauri app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum ConsoleTab {
-    Console,
-    Terminal,
-    Jobs,
-}
-
-/// The left panel's top tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum TopTab {
-    #[serde(alias = "guide")]
-    Variables,
-    Kernels,
-    Help,
-    Packages,
-}
-
-/// The left panel's second tabs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum BottomTab {
-    Files,
-    Git,
-    Plots,
-    Viewer,
-}
-
-/// The body selected in the editor. File tabs keep their own paths.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EditorTab {
-    Document,
-    Guide,
-    Explorer,
-    Diff,
-    History,
-    Object(u64),
-}
-
-/// The Variables pane: the active kernel's variables, and the parts of
-/// those opened.
+/// Events of one run, by sequence number, until its outputs are built.
 #[derive(Default)]
-pub(crate) struct Vars {
-    pub session: Option<String>,
-    pub list: Vec<Variable>,
-    pub children: HashMap<Vec<String>, Vec<Variable>>,
-    pub expanded: HashSet<Vec<String>>,
-    pub loading: bool,
-    pub error: Option<String>,
+struct RunEvents {
+    events: BTreeMap<i64, (String, Value)>,
+    cell: Option<String>,
+    view: RunView,
 }
 
+/// The time from an event reaching a tokio thread to the screen's signal
+/// being set, for the phase 1 stop point.
+#[derive(Default)]
+pub struct Latency {
+    pub samples_us: Vec<u64>,
+}
+
+impl Latency {
+    pub fn summary(&self) -> Option<String> {
+        if self.samples_us.is_empty() {
+            return None;
+        }
+        let mut s = self.samples_us.clone();
+        s.sort_unstable();
+        let at = |q: f64| s[((s.len() - 1) as f64 * q).round() as usize] as f64 / 1000.0;
+        Some(format!(
+            "{} events: median {:.2} ms, 95% {:.2} ms, worst {:.2} ms",
+            s.len(),
+            at(0.5),
+            at(0.95),
+            at(1.0)
+        ))
+    }
+}
+
+/// One window's workbench. Cheap to copy around: signals are handles and the
+/// rest is shared.
+#[derive(Clone)]
 pub struct Workbench {
-    pub(crate) rt: Arc<Runtime>,
-    /// Counts connections, so a late reply for an old one is dropped.
-    pub(crate) generation: u64,
-    /// This window, for agents' edits that arrive from the daemon.
-    pub(crate) window_handle: AnyWindowHandle,
-    /// Where the user is, as last told the daemon (see `agents::edits`).
-    pub(crate) focus_sent: Option<sandhill_proto::Focus>,
-    pub(crate) focus_generation: u64,
-    /// A timer redraws running cells' times.
-    pub(crate) ticking: bool,
-    pub(crate) target: Target,
-    pub(crate) link: Link,
-    pub(crate) about: Option<PingReply>,
-    pub(crate) kernels: Vec<KernelspecInfo>,
-    /// Personal project state from the daemon; preserve unrelated saved keys.
-    project_state: Value,
-    /// The kernel picker's list is open.
-    pub(crate) kernel_menu: bool,
-    pub(crate) recent: Vec<ProjectInfo>,
-    pub(crate) project: Option<String>,
-    /// In-flight document requests. The token rejects replies after close/reopen.
-    pub(crate) document_loads: HashMap<String, u64>,
-    /// A tab is selectable before its document has arrived from the daemon.
-    pub(crate) opening_shown: Option<String>,
-    pub(crate) next_document_load: u64,
-    /// The project's folders, read as they are opened.
-    pub(crate) tree: Tree,
-    /// The notebook shown.
-    pub(crate) open: Option<Open>,
-    /// Notebooks open in other tabs.
-    pub(crate) others: Vec<Open>,
-    next_missing_request: u64,
-    missing_completion: (String, u64),
-    /// Sandhill's own R and Python are chosen on this tab's device, so
-    /// writes into the user's other R and Python are locked.
-    own_mode: bool,
-    /// The tabs' files, in the order they were opened.
-    pub(crate) tabs: Vec<String>,
-    /// Quarto presentation preference, including documents closed this session.
-    quarto_sources: HashSet<String>,
-    pub(crate) previews: HashMap<String, PreviewTab>,
-    pub(crate) preview_shown: Option<String>,
-    /// The Console's kernel when no notebook is open.
-    pub(crate) loose: Session,
-    pub(crate) loose_kernel: Option<String>,
-    /// Monotonic request token for retained Console starts.
-    loose_start: u64,
-    pub(crate) console_sessions: console::Sessions,
-    /// Every run seen, by id.
-    pub(crate) runs: HashMap<String, Run>,
-    /// The Console: the active kernel's runs, oldest first.
-    pub(crate) console: Vec<String>,
-    console_session: Option<String>,
-    pub(crate) console_input: Entity<EditorState>,
-    /// Takes the answer to a password question in place of the Console
-    /// input, which can't hide what is typed.
-    pub(crate) console_password: Entity<InputState>,
-    /// The run whose password question has the field, to move focus to it
-    /// and back once.
-    console_password_for: Option<String>,
-    /// The height the Console input was dragged to; `None` is its own.
-    pub(crate) console_input_height: Option<f32>,
-    pub(crate) language: crate::editor::language::Language,
-    pub(crate) console_scroll: ScrollHandle,
-    /// The right-click menu over the Console's runs.
-    pub(crate) console_menu: Option<crate::shell::text_menu::TextMenu>,
-    /// A reply's table being made for the Data Explorer: the run making it
-    /// and its name.
-    pub(crate) explore_after: Option<(String, String)>,
-    pub(crate) vars: Vars,
-    pub(crate) console_tab: ConsoleTab,
-    pub(crate) top_tab: TopTab,
-    pub(crate) bottom_tab: BottomTab,
-    /// The pane under the editor is shown (⌘J).
-    pub(crate) show_console: bool,
-    pub(crate) console_height: f32,
-    /// Normal height shares survive temporary collapse/vertical expansion.
-    pub(crate) console_share: f32,
-    pub(crate) left_vertical: crate::shell::pane_sizes::Vertical,
-    pub(crate) middle_vertical: crate::shell::pane_sizes::Vertical,
-    /// The Plots pane's history.
-    pub(crate) plot_history: crate::panes::plots::History,
-    pub(crate) help: crate::panes::help::Help,
-    pub(crate) packages: crate::panes::packages::Packages,
-    pub(crate) jobs: crate::panes::jobs::Jobs,
-    pub(crate) irkernel: crate::panes::irkernel::IrkernelOffers,
-    pub(crate) git: crate::git::pane::Git,
-    pub(crate) diff: Option<crate::git::diff::DiffTab>,
-    pub(crate) diff_shown: bool,
-    pub(crate) history: Option<crate::editor::history::HistoryTab>,
-    pub(crate) history_shown: bool,
-    pub(crate) pending_history: Option<(String, String)>,
-    pub(crate) terminal: Option<Entity<TerminalView>>,
-    pub(crate) terminal_problem: Option<String>,
-    terminal_starting: bool,
-    /// A terminal file link waiting for its document to finish opening.
-    pending_location: Option<(String, Option<u32>, Option<u32>)>,
-    /// Plots by blob hash (or by a hash of an inline value).
-    pub(crate) plots: HashMap<String, Plot>,
-    /// The web views drawn now, by page key (see `sync_pages`).
-    pub(crate) pages: HashMap<String, Entity<PageView>>,
-    /// Pages not drawn now, hidden, oldest first.
-    parked: Vec<(String, Entity<PageView>)>,
-    /// The Viewer's page, counting from the oldest; the latest when none.
-    pub(crate) viewer_index: Option<usize>,
-    /// The Viewer's own pages: previews and HTML files.
-    pub(crate) viewer_extra: Vec<crate::panes::viewer::Extra>,
-    /// The notebook's scrolling, and where pages under its cells send the
-    /// wheel's turns they don't use.
-    pub(crate) notebook_scroll: ScrollHandle,
-    pub(crate) notebook_scroll_target: std::cell::Cell<Option<usize>>,
-    /// Each cell's output box (by cell id), which scrolls on its own when
-    /// its outputs are long.
-    pub(crate) output_scrolls: std::cell::RefCell<HashMap<String, ScrollHandle>>,
-    /// The notebook's cells take the keys while no cell is being edited.
-    pub(crate) cells_focus: FocusHandle,
-    /// Where the open notebook's cells were at the last layout, and which
-    /// are drawn now: only those near the view (see `place_cells`).
-    pub(crate) placed: crate::editor::cell_view::Placed,
-    page_wheel: tokio::sync::mpsc::UnboundedSender<f32>,
-    /// The Data Explorer, a tab of its own in the middle.
-    pub(crate) explorer: Option<Entity<Explorer>>,
-    /// Data Explorers moved into windows of their own, which this project's
-    /// runs still reach and its closing closes.
-    pub(crate) popped_explorers: Vec<(AnyWindowHandle, WeakEntity<Explorer>)>,
-    /// The Data Explorer's tab is the one shown.
-    pub(crate) explorer_shown: bool,
-    /// The guided analysis or explored table behind the Guide tab.
-    pub(crate) quick: Option<crate::quick::Quick>,
-    pub(crate) objects: crate::panes::object_explorer::ObjectExplorers,
-    pub(crate) focus_mode: crate::shell::focus_mode::FocusMode,
-    pub(crate) notebook_ai_menu: bool,
-    /// The open text file's colouring menu (`colouring.rs`).
-    pub(crate) colouring_menu: bool,
-    /// Messages and running archive operations for this project.
-    pub(crate) notices: crate::view::notices::Notices,
-    /// The question shown while closing a file with a live kernel or
-    /// AI conversations.
-    pub(crate) closing: Option<crate::shell::close_file::CloseAsk>,
-    /// The project's settings (`.sandhill/project.toml`) and their dialog.
-    pub(crate) setup: crate::welcome::project_settings::Setup,
-    pub(crate) settings_env: Entity<InputState>,
-    /// The Variables tab's filter box.
-    pub(crate) vars_filter: Entity<InputState>,
-    /// Variables' Import menu and dialog.
-    pub(crate) import: crate::editor::import_dialog::Import,
-    pub(crate) delimited: Option<crate::editor::delimited::DelimitedDialog>,
-    pub(crate) popup_triggers: crate::shell::popup::PopupTriggers,
-    pub(crate) import_name: Entity<InputState>,
-    /// The left panel is shown (the title bar's first button).
-    pub(crate) show_files: bool,
-    /// Middle-column visibility and full-workspace pane expansion are session-only.
-    pub(crate) show_middle: bool,
-    pub(crate) maximized_panel: Option<crate::shell::pane_sizes::Panel>,
-    /// The AI pane, the right panel.
-    pub(crate) show_agents: bool,
-    pub(crate) agents: Option<Entity<Agents>>,
-    /// The project is in the guided layout (`shell::guided_layout`).
-    pub(crate) guided: bool,
-    /// The user chose Close Guide from the project menu.
-    pub(crate) guide_hidden_by_user: bool,
-    /// The Guide is selected in the editor, not just open in the capsule.
-    pub(crate) guide_selected: bool,
-    guide_figures: guide_figures::Cache,
-    /// A guided project's AI pane shows once a helper is signed in, until
-    /// the user shows or hides it.
-    pub(crate) agents_follow_ready: bool,
-    /// The panes as last remembered for this project.
-    pub(crate) panes_saved: Option<crate::shell::guided_layout::Panes>,
-    /// Whether the open project's folder is trusted (see `trust.rs`).
-    pub(crate) trust: crate::welcome::trust::FolderTrust,
-    /// Account limits belong to the connected device, not an open project.
-    pub(crate) quota: Option<Entity<crate::agents::quota::QuotaMonitor>>,
-    /// The left and right panels' shares of the window's width (a quarter
-    /// each; the middle takes the rest), set by dragging the gaps.
-    pub(crate) left_share: f32,
-    pub(crate) agents_share: f32,
-    /// Their widths now, from their shares and the window's width.
-    pub(crate) files_width: f32,
-    pub(crate) agents_width: f32,
-    /// The left panel's top pane, set by dragging the gap under it.
-    pub(crate) variables_height: f32,
-    /// The left panel's top pane's share of the panel's height (half at
-    /// first).
-    pub(crate) variables_share: f32,
-    /// Whether notebooks suggest the next cell after each run.
-    pub(crate) ghost_cells: bool,
-    /// An agent's edit is running a cell: no suggestion follows it.
-    pub(crate) agent_running: bool,
-    /// The gap being dragged.
-    pub(crate) dragging: Option<Split>,
-    /// Notebooks' runs show in the Console, and their plots in Plots (☰).
-    pub(crate) notebook_console: bool,
-    pub(crate) notebook_plots: bool,
-    /// The files pane's New, Rename and right-click menu.
-    pub(crate) files_ui: crate::panes::tree_actions::FilesUi,
-    pub(crate) name_input: Entity<InputState>,
-    /// ⌘K.
-    pub(crate) palette: crate::shell::command_palette::CommandPalette,
-    pub(crate) palette_input: Entity<InputState>,
-    pub(crate) find: crate::editor::find::Find,
-    pub(crate) outline: crate::editor::outline::Outline,
-    /// The ☰ menu is open.
-    pub(crate) main_menu: bool,
-    /// The window's own focus, so its shortcuts work before anything
-    /// else is clicked.
-    pub(crate) focus: FocusHandle,
-    /// The window, with its machine tabs and Start screen.
-    pub(crate) shell: WeakEntity<crate::shell::app_window::AppWindow>,
-    /// The machine's kernels and resources, and the left pane's menus.
-    pub(crate) machine: crate::panes::machine::MachineUi,
-    /// The connection's pop-up is open, and the daemon's log dialog.
-    pub(crate) connection_menu: bool,
-    pub(crate) log: Option<crate::connection::LogView>,
-    /// When the connection was made.
-    pub(crate) connected_ms: Option<i64>,
-    /// The project, kept while disconnected, and the documents to open
-    /// again once connected.
-    pub(crate) last_project: Option<String>,
-    pub(crate) reopen: Vec<String>,
-    _subscriptions: Vec<Subscription>,
+    pub host: String,
+    pub bottom: crate::panes::bottom::Bottom,
+    pub agents: crate::agents::Agents,
+    pub side: crate::panes::side::Side,
+    /// The Files pane's actions, the Viewer, Git and Packages
+    /// (`panes/files.rs`, `viewer.rs`, `git.rs`, `packages.rs`).
+    pub files: crate::panes::files::Files,
+    pub viewer: crate::panes::viewer::Viewer,
+    pub git: crate::panes::git::Git,
+    pub packages: crate::panes::packages::Packages,
+    /// The missing-packages bar, installs under errors and the lock's note
+    /// (`missing_packages.rs`, `locked.rs`).
+    pub missing: crate::missing_packages::Missing,
+    /// The CSV question and the import card (`panes/import`).
+    pub imports: crate::panes::import::Imports,
+    /// The project's running kernels (the Kernels tab) and the document's
+    /// kernel list (`panes/kernels`).
+    pub kernels_pane: crate::panes::kernels::Kernels,
+    /// The device menu's daemon details, usage and log (`device_menu.rs`).
+    pub device: crate::device_menu::Device,
+    /// The project's settings as last read or saved: the kernels it runs R
+    /// and Python in, and where documents run.
+    pub setup: Signal<Option<sandhill_proto::ProjectSetup>>,
+    /// The open document's kernel when a running one was taken back for it
+    /// (a live session wins over every other choice).
+    pub live_kernel: Signal<Option<String>>,
+    pub link: Signal<Link>,
+    /// The system the device's daemon reports ("macos", "linux"), for the
+    /// device capsule's logo (Juanjose, 2026-11-23); empty until it answers.
+    pub system: Signal<String>,
+    pub project: Signal<Option<ProjectInfo>>,
+    pub kernels: Signal<Vec<KernelspecInfo>>,
+    pub folders: Signal<HashMap<String, Folder>>,
+    pub open_folders: Signal<HashSet<String>>,
+    /// The shown document's path relative to the project (the tree's key).
+    pub open_file: Signal<Option<String>>,
+    /// The project's open documents, in their title bar order (today's
+    /// `tabs`); the shown one is `open_file`, the others are parked.
+    pub tabs: Signal<Vec<String>>,
+    /// The parked tabs with unsaved changes (their tabs' dots).
+    pub parked_dirty: Signal<HashSet<String>>,
+    /// The open document has changes not yet saved.
+    pub dirty: Signal<bool>,
+    /// A document to open once the save question about the open one is
+    /// answered.
+    pub asking_save: Signal<Option<String>>,
+    /// A save is under way.
+    pub saving: Signal<bool>,
+    /// The picture or PDF open as a preview, instead of a notebook.
+    pub media: Signal<Option<MediaDoc>>,
+    /// The preview's toolbar: what was asked, and what the view reports.
+    pub preview: Preview,
+    /// Pictures in rendered Markdown, fetched through the daemon.
+    pub md_images: crate::md_images::MdImages,
+    /// The open `.h5ad` file's summary.
+    pub h5ad: Signal<Option<crate::h5ad::H5adDoc>>,
+    /// Markdown shows rendered rather than as source.
+    pub markdown_rendered: Signal<bool>,
+    /// Bumped when the Wrap button changes a file type's choice, so open
+    /// editors read it again.
+    pub wrap_changes: Signal<u64>,
+    pub notebook: Signal<Option<Notebook>>,
+    pub doc_error: Signal<Option<String>>,
+    pub session: Signal<Session>,
+    /// The latest run of each cell, by cell id.
+    pub cell_runs: Signal<HashMap<String, RunView>>,
+    /// Cells sent to run whose run hasn't started yet.
+    pub waiting: Signal<Vec<String>>,
+    pub pictures: Signal<HashMap<String, Picture>>,
+    pub pages: Signal<HashMap<String, Picture>>,
+    /// A trust question for the open folder.
+    pub asking_trust: Signal<bool>,
+    /// Trusting the folder is under way, or failed.
+    pub trust_saving: Signal<bool>,
+    pub trust_error: Signal<Option<String>>,
+    /// Where the panes sit (`layout.rs`).
+    pub layout: crate::layout::Layout,
+    /// The title bar's menu is open.
+    pub main_menu: Signal<bool>,
+    /// Problems, notices and compress or extract progress (`notices.rs`).
+    pub notice: crate::notices::Notices,
+    /// The cell whose editor last took the keyboard focus.
+    pub focused_cell: Signal<Option<String>>,
+    /// The cell last clicked (its code or its output): both its frames
+    /// are drawn stronger (Juanjose, 2026-11-16).
+    pub selected_cell: Signal<Option<String>>,
+    /// Counts the times a cell's editor took the focus.
+    pub focuses: Signal<u64>,
+    /// Find and replace in the open document.
+    pub find: crate::editor::find::Find,
+    /// Completion and the language servers.
+    pub language: crate::editor::language::Language,
+    /// The outline of the open document.
+    pub outline: crate::editor::outline::Outline,
+    /// A file's history, shown in the editor pane while open.
+    pub history: crate::editor::history::History,
+    /// The cells' scroll view.
+    pub cells_scroll: ElementRef,
+    /// Each code cell's view, by cell id, for following the AI's edits.
+    pub cell_refs: Rc<RefCell<HashMap<String, ElementRef>>>,
+    /// The cell an agent just added or changed, lit up for a moment.
+    pub lit_cell: Signal<Option<String>>,
+    /// The window it is in.
+    pub window: Rc<RefCell<Option<nsh_core::element::desktop::WindowRef>>>,
+    /// The project's Explore a Table session or guided analysis, when it
+    /// has a Guide (`crate::quick`). Every write notifies: the session is
+    /// large and changes as a whole.
+    pub quick: Signal<Option<crate::quick::Quick>>,
+    /// The Guide tab, the guided layout and the guided analyses' state
+    /// (`guide`).
+    pub guide: crate::guide::Guide,
+    inner: Rc<Inner>,
+}
+
+struct Inner {
+    /// The window's owner: work started from a button lives as long as the
+    /// window, not as long as the button (nsh ends a task with its owner,
+    /// and a button redrawn as its label changes is a new owner).
+    owner: Owner,
+    daemon: RefCell<Option<Rc<Daemon>>>,
+    /// A folder chosen before the daemon was reached.
+    pending_folder: RefCell<Option<String>>,
+    /// Each cell's current text, as its editor last reported it.
+    sources: RefCell<HashMap<String, String>>,
+    /// The cells' text as last read or saved, in order.
+    saved: RefCell<Vec<String>>,
+    /// The open preview's cached copy, kept while it shows.
+    media_file: RefCell<Option<crate::media::cache::MediaFile>>,
+    /// The file's modification time as last read or saved: a save fails if
+    /// it changed on disk since.
+    mtime_ms: std::cell::Cell<i64>,
+    runs: RefCell<HashMap<String, RunEvents>>,
+    latency: RefCell<Latency>,
+    /// The next of a script's run slots (`console-N`), as today's app
+    /// journals a script's runs.
+    next_slot: std::cell::Cell<usize>,
+    /// Counts the connections made: an older one's work stops touching
+    /// the window once a newer one (Reconnect) or none (Disconnect) took
+    /// its place.
+    generation: std::cell::Cell<u64>,
+    /// The open documents not shown now, by path relative to the project:
+    /// what each holds (its text with unsaved edits, its kernel, its
+    /// outputs) until its tab is picked again.
+    parked: RefCell<HashMap<String, Parked>>,
+    /// A notebook's restored versions, for ⌘Z and ⇧⌘Z (today's
+    /// `NotebookHistoryEdits`): what each restore replaced.
+    restore_undo: RefCell<Vec<Shape>>,
+    restore_redo: RefCell<Vec<Shape>>,
+    /// What the close card's ticks stop, once the file has closed.
+    on_closed: RefCell<Option<Box<dyn FnOnce()>>>,
+}
+
+/// A notebook as it was around a restore: its cells (with their text), its
+/// outputs and whether it was unsaved, and the cells' text that must be
+/// showing for it to be swapped back (nothing typed since).
+pub struct Shape {
+    notebook: Notebook,
+    cell_runs: HashMap<String, RunView>,
+    dirty: bool,
+    expected: Vec<String>,
+}
+
+/// A document open in a tab while another shows. Its kernel keeps
+/// running; its outputs are read again from the daemon when it shows.
+struct Parked {
+    /// `None` for a preview or a summary: it is opened again.
+    notebook: Option<Notebook>,
+    sources: HashMap<String, String>,
+    saved: Vec<String>,
+    mtime_ms: i64,
+    dirty: bool,
+    session: Session,
+    live_kernel: Option<String>,
+    cell_runs: HashMap<String, RunView>,
+    runs: HashMap<String, RunEvents>,
+    markdown_rendered: bool,
+    /// Cells sent to run while its kernel was starting.
+    waiting: Vec<String>,
 }
 
 impl Workbench {
-    pub fn new(
-        rt: Arc<Runtime>,
-        target: Target,
-        project: Option<String>,
-        shell: WeakEntity<crate::shell::app_window::AppWindow>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let console_input = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language("text")
-                .line_number(false)
-                .folding(false)
-                .scroll_beyond_last_line(Some(0))
-                .soft_wrap(false)
-                .submit_on_enter(true)
-                .placeholder("Type code; Enter runs it")
+    pub fn new(host: String) -> Self {
+        let layout = crate::layout::Layout::new();
+        Workbench {
+            host,
+            bottom: crate::panes::bottom::Bottom::new(layout.console_tab),
+            agents: crate::agents::Agents::default(),
+            side: crate::panes::side::Side::default(),
+            files: crate::panes::files::Files::new(),
+            viewer: crate::panes::viewer::Viewer::new(),
+            git: crate::panes::git::Git::new(),
+            packages: crate::panes::packages::Packages::new(),
+            missing: crate::missing_packages::Missing::new(),
+            imports: crate::panes::import::Imports::new(),
+            kernels_pane: crate::panes::kernels::Kernels::new(),
+            device: crate::device_menu::Device::new(),
+            setup: signal(None),
+            live_kernel: signal(None),
+            link: signal(Link::Connecting),
+            system: signal(String::new()),
+            project: signal(None),
+            kernels: signal(Vec::new()),
+            folders: signal(HashMap::new()),
+            open_folders: signal(HashSet::new()),
+            open_file: signal(None),
+            tabs: signal(Vec::new()),
+            parked_dirty: signal(HashSet::new()),
+            dirty: signal(false),
+            asking_save: signal(None),
+            saving: signal(false),
+            media: signal(None),
+            preview: Preview::default(),
+            md_images: Default::default(),
+            h5ad: signal(None),
+            markdown_rendered: signal(false),
+            wrap_changes: signal(0),
+            notebook: signal(None),
+            doc_error: signal(None),
+            session: signal(Session::None),
+            cell_runs: signal(HashMap::new()),
+            waiting: signal(Vec::new()),
+            pictures: signal(HashMap::new()),
+            pages: signal(HashMap::new()),
+            asking_trust: signal(false),
+            trust_saving: signal(false),
+            trust_error: signal(None),
+            layout,
+            main_menu: signal(false),
+            notice: crate::notices::Notices::new(),
+            focused_cell: signal(None),
+            selected_cell: signal(None),
+            focuses: signal(0),
+            find: crate::editor::find::Find::new(),
+            language: crate::editor::language::Language::default(),
+            outline: crate::editor::outline::Outline::default(),
+            history: crate::editor::history::History::default(),
+            cells_scroll: element_ref(),
+            cell_refs: Rc::default(),
+            lit_cell: signal(None),
+            window: Rc::default(),
+            quick: signal_with(None, SignalEquals::Never),
+            guide: crate::guide::Guide::new(),
+            inner: Rc::new(Inner {
+                owner: Owner::current(),
+                daemon: RefCell::default(),
+                pending_folder: RefCell::default(),
+                sources: RefCell::default(),
+                saved: RefCell::default(),
+                media_file: RefCell::default(),
+                mtime_ms: std::cell::Cell::new(0),
+                runs: RefCell::default(),
+                latency: RefCell::default(),
+                next_slot: std::cell::Cell::new(0),
+                generation: std::cell::Cell::new(0),
+                parked: RefCell::default(),
+                restore_undo: RefCell::default(),
+                restore_redo: RefCell::default(),
+                on_closed: RefCell::default(),
+            }),
+        }
+    }
+
+    /// Runs `future` for as long as the window lives.
+    pub fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.inner.owner.run(|| {
+            spawn(future);
         });
-        // The language follows the Console's kernel; brackets follow it.
-        crate::editor::rainbow::attach(&console_input, cx);
-        let (help, help_subscriptions) = crate::panes::help::new_help(window, cx);
-        let (packages, package_subscriptions) = crate::panes::packages::new_packages(window, cx);
-        let (jobs, job_subscriptions) = crate::panes::jobs::new_jobs(window, cx);
-        let (git, git_subscriptions) = crate::git::pane::new_git(window, cx);
-        let (settings_env, settings_subscription) =
-            crate::welcome::project_settings::new_env_input(window, cx);
-        let (import_name, import_subscription) =
-            crate::editor::import_dialog::new_import_input(window, cx);
-        let (name_input, name_subscription) =
-            crate::panes::tree_actions::new_name_input(window, cx);
-        let (palette_input, palette_subscription) =
-            crate::shell::command_palette::new_palette_input(window, cx);
-        let (find, find_subscriptions) = crate::editor::find::new_find(window, cx);
-        let (outline, outline_subscription) = crate::editor::outline::new_outline(window, cx);
-        let vars_filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter"));
-        let vars_filter_subscription =
-            cx.subscribe(&vars_filter, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
+    }
+
+    /// `f` under the window's owner: signals made in it live as long as
+    /// the window, not as long as the button that asked.
+    pub fn in_window<R>(&self, f: impl FnOnce() -> R) -> R {
+        self.inner.owner.run(f)
+    }
+
+    pub fn daemon(&self) -> Option<Rc<Daemon>> {
+        self.inner.daemon.borrow().clone()
+    }
+
+    pub fn latency(&self) -> Option<String> {
+        self.inner.latency.borrow().summary()
+    }
+
+    pub fn project_path(&self) -> Option<String> {
+        self.project
+            .with_untracked(|p| p.as_ref().map(|p| p.path.clone()))
+    }
+
+    /// Connects to the daemon, then opens `folder` if one is given.
+    pub fn connect(&self, folder: Option<String>) {
+        crate::agents::watch_focus(self);
+        self.watch_guide();
+        crate::missing_packages::watch(self);
+        let live = self.clone();
+        effect(move || live.agents.refresh_start(&live));
+        self.link_up(folder);
+    }
+
+    /// The connection itself, made again by the device menu's Reconnect
+    /// and Connect (`device_menu.rs`) after [`Self::drop_connection`].
+    pub(crate) fn link_up(&self, folder: Option<String>) {
+        let generation = self.inner.generation.get() + 1;
+        self.inner.generation.set(generation);
+        let wb = self.clone();
+        let target = match sandhill_link::Target::parse(&self.host) {
+            Ok(t) => t,
+            Err(err) => {
+                self.link.set(Link::Failed(format!("{err:#}")));
+                return;
+            }
+        };
+        self.task(async move {
+            let current = move |wb: &Workbench| wb.inner.generation.get() == generation;
+            wb.link.set(Link::Connecting);
+            let connected = Daemon::connect(target).await;
+            if !current(&wb) {
+                if let Ok((daemon, _)) = connected {
+                    daemon.close();
+                }
+                return;
+            }
+            let (daemon, streams) = match connected {
+                Ok(c) => c,
+                Err(err) => {
+                    wb.link.set(Link::Failed(format!("{err:#}")));
+                    return;
+                }
+            };
+            let daemon = Rc::new(daemon);
+            *wb.inner.daemon.borrow_mut() = Some(daemon.clone());
+            wb.device.connected_ms.set(Some(now_ms()));
+            wb.link.set(Link::Ready);
+            let ping = daemon.call::<sandhill_proto::PingReply>(Call::Ping);
+            let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
+            drop(daemon);
+            let pending = wb.inner.pending_folder.borrow_mut().take();
+            if let Some(folder) = pending.or(folder) {
+                wb.open_project(folder);
+            }
+            if let Ok(about) = ping.await
+                && current(&wb)
+            {
+                wb.system.set(about.os.clone());
+                wb.device.about.set(Some(about));
+            }
+            if let Ok(k) = kernels.await
+                && current(&wb)
+            {
+                wb.kernels.set(k);
+            }
+            let terminal_wb = wb.clone();
+            let mut terminals = streams.terminals;
+            wb.task(async move {
+                while let Some(event) = terminals.recv().await {
+                    if !current(&terminal_wb) {
+                        break;
+                    }
+                    terminal_wb.agents.event(&event);
+                    terminal_wb.bottom.terminal_event(&terminal_wb, event);
                 }
             });
-        let console_password = cx.new(|cx| {
-            InputState::new(window, cx)
-                .masked(true)
-                .placeholder("Password")
-        });
-        let mut subscriptions = vec![
-            cx.subscribe_in(
-                &console_input,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter {
-                        secondary: false,
-                        shift: false,
-                    } = event
-                    {
-                        this.run_console(window, cx);
-                    }
-                },
-            ),
-            cx.subscribe_in(
-                &console_password,
-                window,
-                |this, _, event: &InputEvent, window, cx| {
-                    if let InputEvent::PressEnter { .. } = event {
-                        this.answer_console_password(window, cx);
-                    }
-                },
-            ),
-        ];
-        subscriptions.extend(help_subscriptions);
-        subscriptions.extend(package_subscriptions);
-        subscriptions.extend(job_subscriptions);
-        subscriptions.extend(git_subscriptions);
-        subscriptions.push(settings_subscription);
-        subscriptions.push(import_subscription);
-        subscriptions.push(name_subscription);
-        subscriptions.push(palette_subscription);
-        subscriptions.push(vars_filter_subscription);
-        subscriptions.extend(find_subscriptions);
-        subscriptions.push(outline_subscription);
-        subscriptions.push(
-            cx.observe_global::<crate::install_confirm::InstallCompletions>(
-                Self::packages_installed,
-            ),
-        );
-        // Quitting saves what was edited first, as closing a tab does.
-        subscriptions.push(cx.on_app_quit(|this, cx| {
-            let tasks = this.save_all_tasks(cx);
-            async move {
-                for task in tasks {
-                    task.await;
-                }
-            }
-        }));
-        let (page_wheel, mut wheel) = tokio::sync::mpsc::unbounded_channel::<f32>();
-        cx.spawn(async move |this, cx| {
-            while let Some(px) = wheel.recv().await {
-                let scrolled = this.update(cx, |this, cx| {
-                    let scroll = &this.notebook_scroll;
-                    let mut offset = scroll.offset();
-                    let max = scroll.max_offset().y;
-                    offset.y = (offset.y - gpui_kit::px(px)).clamp(-max, gpui_kit::px(0.));
-                    scroll.set_offset(offset);
-                    cx.notify();
-                });
-                if scrolled.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
-        let mut this = Workbench {
-            rt,
-            generation: 0,
-            window_handle: window.window_handle(),
-            focus_sent: None,
-            focus_generation: 0,
-            ticking: false,
-            target: target.clone(),
-            link: Link::Connecting,
-            about: None,
-            kernels: Vec::new(),
-            project_state: Value::Null,
-            kernel_menu: false,
-            irkernel: Default::default(),
-            recent: Vec::new(),
-            project: None,
-            document_loads: HashMap::new(),
-            opening_shown: None,
-            next_document_load: 0,
-            delimited: None,
-            popup_triggers: Default::default(),
-            tree: Tree::new(),
-            open: None,
-            others: Vec::new(),
-            next_missing_request: 0,
-            missing_completion: Default::default(),
-            own_mode: false,
-            tabs: Vec::new(),
-            quarto_sources: HashSet::new(),
-            previews: HashMap::new(),
-            preview_shown: None,
-            loose: Session::None,
-            loose_kernel: None,
-            loose_start: 0,
-            console_sessions: Default::default(),
-            runs: HashMap::new(),
-            console: Vec::new(),
-            console_session: None,
-            console_input,
-            console_password,
-            console_password_for: None,
-            console_input_height: crate::prefs::input_height("console"),
-            language: Default::default(),
-            console_scroll: ScrollHandle::new(),
-            console_menu: None,
-            explore_after: None,
-            vars: Vars::default(),
-            console_tab: ConsoleTab::Console,
-            top_tab: TopTab::Variables,
-            bottom_tab: BottomTab::Files,
-            show_console: true,
-            console_height: 260.,
-            console_share: 0.35,
-            left_vertical: Default::default(),
-            middle_vertical: Default::default(),
-            plot_history: Default::default(),
-            help,
-            packages,
-            jobs,
-            git,
-            diff: None,
-            diff_shown: false,
-            history: None,
-            history_shown: false,
-            pending_history: None,
-            terminal: None,
-            terminal_problem: None,
-            terminal_starting: false,
-            pending_location: None,
-            plots: HashMap::new(),
-            pages: HashMap::new(),
-            parked: Vec::new(),
-            viewer_index: None,
-            viewer_extra: Vec::new(),
-            notebook_scroll: ScrollHandle::new(),
-            notebook_scroll_target: Default::default(),
-            output_scrolls: Default::default(),
-            placed: Default::default(),
-            cells_focus: cx.focus_handle(),
-            page_wheel,
-            explorer: None,
-            popped_explorers: Vec::new(),
-            explorer_shown: false,
-            quick: None,
-            objects: Default::default(),
-            focus_mode: Default::default(),
-            notebook_ai_menu: false,
-            colouring_menu: false,
-            notices: Default::default(),
-            closing: None,
-            setup: Default::default(),
-            settings_env,
-            vars_filter,
-            import: Default::default(),
-            import_name,
-            show_files: true,
-            show_middle: true,
-            maximized_panel: None,
-            show_agents: true,
-            agents: None,
-            guided: false,
-            guide_hidden_by_user: false,
-            guide_selected: false,
-            guide_figures: Default::default(),
-            agents_follow_ready: false,
-            panes_saved: None,
-            trust: Default::default(),
-            quota: None,
-            left_share: 0.25,
-            agents_share: 0.25,
-            files_width: 280.,
-            agents_width: 560.,
-            variables_height: 250.,
-            variables_share: 0.5,
-            ghost_cells: crate::prefs::ghost_cells(),
-            agent_running: false,
-            dragging: None,
-            notebook_console: crate::prefs::notebook_console(),
-            notebook_plots: crate::prefs::notebook_plots(),
-            files_ui: Default::default(),
-            name_input,
-            palette: Default::default(),
-            palette_input,
-            find,
-            outline,
-            main_menu: false,
-            focus: cx.focus_handle(),
-            shell,
-            machine: Default::default(),
-            connection_menu: false,
-            log: None,
-            connected_ms: None,
-            last_project: None,
-            reopen: Vec::new(),
-            _subscriptions: subscriptions,
-        };
-        this.install_language(&this.console_input.clone(), None, cx);
-        this.connect(target, project, false, cx);
-        this
-    }
-
-    /// This tab's machine, as the window names it.
-    pub(crate) fn host(&self) -> String {
-        match &self.target {
-            Target::Local => sandhill_link::LOCAL.to_string(),
-            Target::Ssh(destination) => destination.to_string(),
-        }
-    }
-
-    /// Does something to the window, after this event: the window may be
-    /// about to change this workbench too.
-    pub(crate) fn with_shell(
-        &self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(
-            &mut crate::shell::app_window::AppWindow,
-            &mut Window,
-            &mut Context<crate::shell::app_window::AppWindow>,
-        ) + 'static,
-    ) {
-        let shell = self.shell.clone();
-        window.defer(cx, move |window, cx| {
-            shell.update(cx, |shell, cx| f(shell, window, cx)).ok();
-        });
-    }
-
-    /// Hides the web pages drawn, while another tab is shown: they are
-    /// native views over the window. Drawing the tab again shows them.
-    pub(crate) fn park_pages(&mut self, cx: &mut Context<Self>) {
-        let drawn: Vec<(String, Entity<PageView>)> = self.pages.drain().collect();
-        for (key, view) in drawn {
-            view.update(cx, |page, cx| page.hide(cx));
-            self.parked.push((key, view));
-        }
-        for view in self.previews.values().filter_map(PreviewTab::media) {
-            view.update(cx, |view, cx| view.hide(true, cx));
-        }
-    }
-
-    pub(crate) fn daemon(&self) -> Option<Rc<Daemon>> {
-        match &self.link {
-            Link::Ready(daemon) => Some(daemon.clone()),
-            _ => None,
-        }
-    }
-
-    /// Leaves the daemon: what was edited is saved, and everything read
-    /// from it is let go. Replies still on their way are dropped.
-    pub(crate) fn forget_connection(&mut self, cx: &mut Context<Self>) {
-        if !crate::welcome::resource_manager::host_blocked(&self.host(), cx)
-            && let Some(daemon) = self.daemon()
-        {
-            crate::shell::app_window::quit::retain_daemon(self.host(), daemon, cx);
-        }
-        if self.project.is_some() {
-            self.last_project = self.project.clone();
-        }
-        for path in self.tabs.clone() {
-            if self.open_at(&path).is_some_and(|o| o.dirty)
-                && let Some(task) = self.save_file(&path, cx)
-            {
-                task.detach();
-            }
-        }
-        self.close_language(None, cx);
-        self.generation += 1;
-        self.about = None;
-        self.kernels.clear();
-        self.recent.clear();
-        self.project = None;
-        self.guide_figures.clear();
-        if let Some(quick) = &mut self.quick {
-            quick.links = Default::default();
-        }
-        self.agents = None;
-        self.quota = None;
-        self.tree = Tree::new();
-        self.open = None;
-        self.others.clear();
-        self.tabs.clear();
-        self.previews.clear();
-        self.preview_shown = None;
-        self.loose = Session::None;
-        self.loose_kernel = None;
-        self.console_sessions = Default::default();
-        self.runs.clear();
-        self.console.clear();
-        self.console_session = None;
-        self.vars = Vars::default();
-        self.forget_jobs();
-        self.forget_git();
-        self.viewer_extra.clear();
-        self.setup = Default::default();
-        self.terminal = None;
-        self.terminal_problem = None;
-        self.terminal_starting = false;
-        self.explorer = None;
-        self.explorer_shown = false;
-        self.clear_object_explorers();
-        self.notebook_ai_menu = false;
-        self.diff = None;
-        self.diff_shown = false;
-        self.history = None;
-        self.history_shown = false;
-        self.pending_history = None;
-        self.machine = Default::default();
-        self.connection_menu = false;
-        self.log = None;
-        self.connected_ms = None;
-        self.focus_sent = None;
-    }
-
-    /// Connects to the daemon on `target`, leaving any earlier one.
-    pub(crate) fn connect(
-        &mut self,
-        target: Target,
-        project: Option<String>,
-        explicit: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if crate::shell::app_window::quit::active(cx)
-            || crate::welcome::start_screen::uninstall_running(cx)
-        {
-            return;
-        }
-        let host = match &target {
-            Target::Local => sandhill_link::LOCAL,
-            Target::Ssh(host) => host.as_str(),
-        };
-        if !explicit && crate::welcome::resource_manager::host_blocked(host, cx) {
-            if !matches!(self.link, Link::Ready(_)) {
-                self.link = Link::Failed(
-                    "Stopped or uninstalled. Connect explicitly to start again.".into(),
-                );
-            }
-            cx.notify();
-            return;
-        }
-        self.forget_connection(cx);
-        let generation = self.generation;
-        self.target = target.clone();
-        self.link = Link::Connecting;
-        let host = host.to_owned();
-        let connect = Daemon::connect(self.rt.clone(), target);
-        let window_handle = self.window_handle;
-        self.focus_sent = None;
-        cx.spawn(async move |this, cx| {
-            let result = connect.await;
-            let streams = this
-                .update(cx, |this, cx| {
-                    if this.generation != generation {
-                        return None;
-                    }
-                    let remembered = if result.is_ok() {
-                        crate::prefs::set_server_uninstalled(&host, false)
-                    } else {
-                        Ok(())
-                    };
-                    let streams = this.connected(result, project, cx);
-                    if let Err(error) = remembered {
-                        this.post_problem(error, cx);
-                    }
-                    cx.notify();
-                    streams
-                })
-                .ok()
-                .flatten();
-            let Some(Streams {
-                mut events,
-                mut terminals,
-                mut requests,
-                mut lsp,
-            }) = streams
-            else {
-                return;
-            };
-            let language_this = this.clone();
-            cx.spawn(async move |cx| {
-                while let Some(event) = lsp.recv().await {
-                    if language_this
-                        .update(cx, |this, cx| {
-                            if this.generation == generation {
-                                this.on_lsp_message(event, cx);
-                            }
-                        })
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            })
-            .detach();
-            let request_this = this.clone();
-            let handle = window_handle;
-            cx.spawn(async move |cx| {
-                while let Some(request) = requests.recv().await {
-                    let this = request_this.clone();
-                    let alive = cx.update_window(handle, |_, window, cx| {
-                        this.update(cx, |this, cx| {
-                            if this.generation == generation {
-                                this.on_request(request, window, cx)
-                            }
-                        })
-                    });
-                    if !matches!(alive, Ok(Ok(()))) {
-                        break;
-                    }
-                }
-            })
-            .detach();
-            let terminal_this = this.clone();
-            cx.spawn(async move |cx| {
-                while let Some(event) = terminals.recv().await {
-                    let alive = terminal_this.update(cx, |this, cx| {
-                        if this.generation == generation {
-                            this.on_terminal_event(event, cx)
+            // A project connection also carries Git questions and agent edits.
+            if let Some(mut requests) = streams.requests {
+                let request_wb = wb.clone();
+                wb.task(async move {
+                    while let Some(request) = requests.recv().await {
+                        if !current(&request_wb) {
+                            break;
                         }
-                    });
-                    if alive.is_err() {
-                        break;
-                    }
-                }
-            })
-            .detach();
-            while let Some(event) = events.recv().await {
-                let alive = this.update(cx, |this, cx| {
-                    if this.generation == generation {
-                        this.on_event(event, cx)
+                        if request.method == "git_credential"
+                            && request_wb.project_path().as_deref() == Some(&request.project)
+                        {
+                            crate::panes::git::credential(&request_wb, request.id, &request.params);
+                        } else {
+                            crate::agents::on_request(&request_wb, request);
+                        }
                     }
                 });
-                if alive.is_err() {
-                    break;
-                }
             }
-            this.update(cx, |this, cx| {
-                if this.generation == generation {
-                    this.link = Link::Failed("The connection to sandhilld ended".into());
-                    cx.notify();
+            let mut events = streams.sessions;
+            // The session events, as they come.
+            while let Some(Arrived { event, at }) = events.recv().await {
+                if !current(&wb) {
+                    return;
                 }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
+                wb.on_event(event);
+                let us = at.elapsed().as_micros() as u64;
+                wb.inner.latency.borrow_mut().samples_us.push(us);
+            }
+            if current(&wb) {
+                wb.link
+                    .set(Link::Failed("The connection to sandhilld ended".into()));
+            }
+        });
     }
 
-    fn connected(
-        &mut self,
-        result: anyhow::Result<(Daemon, Streams)>,
-        project: Option<String>,
-        cx: &mut Context<Self>,
-    ) -> Option<Streams> {
-        let (daemon, streams) = match result {
-            Ok(ok) => ok,
-            Err(err) => {
-                self.link = Link::Failed(format!("{err:#}"));
-                return None;
-            }
-        };
-        let daemon = Rc::new(daemon);
-        self.link = Link::Ready(daemon.clone());
-        let host = self.host();
-        let quota = cx.new(|cx| crate::agents::quota::QuotaMonitor::new(daemon.clone(), host, cx));
-        self.quota = Some(quota);
-        self.connected_ms = Some(chrono::Utc::now().timestamp_millis());
-        self.watch_machine(self.generation, cx);
-        self.read_env_mode(cx);
-        let ping = daemon.call::<PingReply>(Call::Ping);
-        let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListKernelspecs);
-        let recent = daemon.call::<Vec<ProjectInfo>>(Call::ListRecentProjects);
-        cx.spawn(async move |this, cx| {
-            let ping = ping.await;
-            let kernels = kernels.await;
-            let recent = recent.await;
-            this.update(cx, |this, cx| {
-                match ping {
-                    Ok(ping) => this.about = Some(ping),
-                    Err(err) => this.post_problem(format!("{err:#}"), cx),
-                }
-                match kernels {
-                    Ok(kernels) if this.setup.kernels.is_empty() => this.kernels = kernels,
-                    Ok(_) => {}
-                    Err(err) => this.post_problem(format!("Listing kernels failed: {err:#}"), cx),
-                }
-                this.recent = recent.unwrap_or_default();
-                if this.project.is_none() {
-                    this.load_irkernel_offers(cx);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-        if let Some(project) = project {
-            self.open_project(project, cx);
+    /// Leaves the connection (Reconnect, Disconnect, Restart sandhilld):
+    /// its work stops touching the window, and the link to the daemon
+    /// closes. Kernels and the daemon keep running.
+    /// Empties the window after Disconnect, as today's `forget_connection`:
+    /// no project, document, tree, kernels or pane contents until Connect.
+    pub(crate) fn empty_window(&self) {
+        batch(|| {
+            self.bottom.reset(self);
+            self.side.reset();
+            self.files.reset();
+            self.setup.set(None);
+            self.viewer.reset();
+            self.close_notebook();
+            // Every open tab goes too; Connect opens the shown one again.
+            self.tabs.set(Vec::new());
+            self.parked_dirty.set(HashSet::new());
+            self.inner.parked.borrow_mut().clear();
+            self.folders.set(HashMap::new());
+            self.open_folders.set(HashSet::new());
+            self.kernels.set(Vec::new());
+            self.project.set(None);
+        });
+    }
+
+    pub(crate) fn drop_connection(&self) {
+        self.inner.generation.set(self.inner.generation.get() + 1);
+        if let Some(daemon) = self.inner.daemon.borrow_mut().take() {
+            daemon.close();
         }
-        Some(streams)
+        self.language.forget_transport();
+        self.device.forget();
     }
 
-    /// The code cells of a document open in a tab, as edited there.
-    pub(crate) fn open_cells(
-        &self,
-        path: &str,
-        cx: &App,
-    ) -> Option<Vec<crate::agents::composer::DocCell>> {
-        self.open
+    /// Opens `path` as the window's project (`Call::OpenProject`), then its
+    /// settings' kernels and the tree's root. Chosen while the daemon is
+    /// still being reached, it opens once it is.
+    pub fn open_project(&self, path: String) {
+        let Some(daemon) = self.daemon() else {
+            *self.inner.pending_folder.borrow_mut() = Some(path);
+            return;
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let info = match daemon.call::<ProjectInfo>(Call::OpenProject { path }).await {
+                Ok(info) => info,
+                Err(err) => {
+                    wb.notice
+                        .problem(format!("Could not open the folder: {err:#}"));
+                    return;
+                }
+            };
+            if info.exists
+                && let Ok(k) = daemon
+                    .call::<Vec<KernelspecInfo>>(Call::ListProjectKernelspecs {
+                        path: info.path.clone(),
+                    })
+                    .await
+                && !k.is_empty()
+            {
+                wb.kernels.set(k);
+            }
+            batch(|| {
+                wb.asking_trust.set(!info.trusted);
+                wb.trust_error.set(None);
+                wb.bottom.reset(&wb);
+                wb.side.reset();
+                wb.files.reset();
+                wb.setup.set(None);
+                wb.viewer.reset();
+                wb.close_notebook();
+                wb.tabs.set(Vec::new());
+                wb.parked_dirty.set(HashSet::new());
+                wb.inner.parked.borrow_mut().clear();
+                wb.folders.set(HashMap::new());
+                wb.open_folders.set(HashSet::new());
+                wb.project.set(Some(info));
+            });
+            wb.agents.opened(&wb);
+            crate::panes::kernels::watch_memory(&wb);
+            wb.read_folder(String::new());
+            wb.read_setup();
+            wb.bottom.opened(&wb);
+            // An explored table or a guided analysis has a Guide.
+            wb.quick_opened();
+        });
+    }
+
+    /// Trusts the open folder, as Juanjose answered its question.
+    pub fn trust(&self) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        if self.trust_saving.get_untracked() {
+            return;
+        }
+        batch(|| {
+            self.trust_saving.set(true);
+            self.trust_error.set(None);
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let trusted = daemon
+                .call::<Value>(Call::TrustFolder { path: path.clone() })
+                .await;
+            wb.trust_saving.set(false);
+            if wb.project_path().as_deref() != Some(path.as_str()) {
+                return;
+            }
+            match trusted {
+                Ok(_) => {
+                    batch(|| {
+                        wb.asking_trust.set(false);
+                        wb.project.update(|p| {
+                            if let Some(p) = p {
+                                p.trusted = true;
+                            }
+                        });
+                    });
+                    wb.bottom.opened(&wb);
+                    wb.agents.catalogue(&wb);
+                    if wb.has_quick() {
+                        wb.quick_start();
+                    }
+                }
+                Err(err) => wb
+                    .trust_error
+                    .set(Some(format!("Could not trust the folder: {err:#}"))),
+            }
+        });
+    }
+
+    /// Whether the open project waits for trust, so nothing starts in it
+    /// (tracked).
+    pub fn restricted_signal(&self) -> Memo<bool> {
+        let project = self.project;
+        computed(move || project.with(|p| p.as_ref().is_some_and(|p| !p.trusted)))
+    }
+
+    pub fn trusted(&self) -> bool {
+        self.project
+            .with_untracked(|p| p.as_ref().is_some_and(|p| p.trusted))
+    }
+
+    pub(crate) fn join(&self, rel: &str) -> Option<String> {
+        let root = self.project_path()?;
+        Some(if rel.is_empty() {
+            root
+        } else {
+            format!("{}/{rel}", root.trim_end_matches('/'))
+        })
+    }
+
+    /// Lists a folder of the project (`Call::ListDir`), `""` for its root.
+    pub fn read_folder(&self, rel: String) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
+            return;
+        };
+        // A folder read again keeps its rows until the new list comes.
+        self.folders.update(|f| {
+            f.entry(rel.clone()).or_insert(Folder::Loading);
+        });
+        let sized = self.files.sort.get_untracked() == crate::tree::SortBy::Size;
+        let wb = self.clone();
+        self.task(async move {
+            let listed = daemon
+                .call::<Vec<DirEntry>>(Call::ListDir {
+                    path,
+                    // Folder sizes are only worked out when sorting by size.
+                    sizes: sized,
+                    marks: false,
+                })
+                .await;
+            let folder = match listed {
+                Ok(mut entries) => {
+                    entries.retain(|e| !HIDDEN.contains(&e.name.as_str()));
+                    sort_entries(&mut entries);
+                    Folder::Ready(entries)
+                }
+                Err(err) => Folder::Failed(format!("{err:#}")),
+            };
+            wb.folders.update(|f| {
+                f.insert(rel, folder);
+            });
+        });
+    }
+
+    pub fn toggle_folder(&self, rel: &str) {
+        let opening = !self.open_folders.with_untracked(|o| o.contains(rel));
+        self.open_folders.update(|o| {
+            if opening {
+                o.insert(rel.to_string());
+            } else {
+                o.remove(rel);
+            }
+        });
+        if opening && !self.folders.with_untracked(|f| f.contains_key(rel)) {
+            self.read_folder(rel.to_string());
+        }
+    }
+
+    pub(crate) fn close_notebook(&self) {
+        self.open_file.set(None);
+        self.notebook.set(None);
+        self.doc_error.set(None);
+        self.session.set(Session::None);
+        self.live_kernel.set(None);
+        self.cell_runs.set(HashMap::new());
+        self.waiting.set(Vec::new());
+        self.focused_cell.set(None);
+        self.selected_cell.set(None);
+        self.dirty.set(false);
+        self.media.set(None);
+        self.h5ad.set(None);
+        self.markdown_rendered.set(false);
+        self.preview.reset();
+        self.inner.media_file.borrow_mut().take();
+        self.find.clear();
+        self.outline.clear();
+        self.language.hover.close();
+        self.language.diagnostics.clear();
+        self.language.signature.hide();
+        self.inner.sources.borrow_mut().clear();
+        self.inner.saved.borrow_mut().clear();
+        self.inner.runs.borrow_mut().clear();
+        self.inner.restore_undo.borrow_mut().clear();
+        self.inner.restore_redo.borrow_mut().clear();
+    }
+
+    /// Opens a document from the tree, or shows its tab when it is open:
+    /// the shown one stays open in its tab, unsaved edits and kernel kept
+    /// (today's `tabs`).
+    pub fn open_file(&self, rel: String) {
+        self.layout.reveal_middle();
+        self.side.data.document();
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() == Some(rel.as_str()))
+        {
+            return;
+        }
+        if self.tabs.with_untracked(|t| t.contains(&rel)) {
+            self.show_tab(rel);
+            return;
+        }
+        self.open_file_now(rel);
+    }
+
+    /// The tab `rel` shown: the shown document parked, `rel`'s taken back.
+    pub fn show_tab(&self, rel: String) {
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() == Some(rel.as_str()))
+        {
+            return;
+        }
+        let parked = self.inner.parked.borrow_mut().remove(&rel);
+        match parked {
+            Some(parked) if parked.notebook.is_some() => {
+                self.park();
+                self.unpark(rel, parked);
+            }
+            // A preview, a summary or a tab still opening: read again.
+            _ => self.open_file_now(rel),
+        }
+    }
+
+    /// Before another document shows: the shown one's state, kept in its
+    /// tab, then the editor emptied.
+    fn park(&self) {
+        let Some(rel) = self.open_file.get_untracked() else {
+            return;
+        };
+        let parked = Parked {
+            notebook: self.notebook.get_untracked(),
+            sources: self.inner.sources.borrow().clone(),
+            saved: self.inner.saved.borrow().clone(),
+            mtime_ms: self.inner.mtime_ms.get(),
+            dirty: self.dirty.get_untracked(),
+            session: self.session.get_untracked(),
+            live_kernel: self.live_kernel.get_untracked(),
+            cell_runs: self.cell_runs.get_untracked(),
+            runs: std::mem::take(&mut *self.inner.runs.borrow_mut()),
+            markdown_rendered: self.markdown_rendered.get_untracked(),
+            waiting: self.waiting.get_untracked(),
+        };
+        if parked.dirty {
+            self.parked_dirty.update(|d| {
+                d.insert(rel.clone());
+            });
+        }
+        self.inner.parked.borrow_mut().insert(rel, parked);
+        self.close_notebook();
+    }
+
+    /// Shows parked document `rel` as it was left, its unsaved edits in
+    /// its editors and its outputs as its kernel's events left them.
+    fn unpark(&self, rel: String, parked: Parked) {
+        self.parked_dirty.update(|d| {
+            d.remove(&rel);
+        });
+        let Some(mut nb) = parked.notebook else {
+            return;
+        };
+        for cell in &mut nb.cells {
+            if let Some(source) = parked.sources.get(&cell.id) {
+                cell.source = source.clone();
+            }
+        }
+        *self.inner.sources.borrow_mut() = parked.sources;
+        *self.inner.saved.borrow_mut() = parked.saved;
+        self.inner.mtime_ms.set(parked.mtime_ms);
+        *self.inner.runs.borrow_mut() = parked.runs;
+        let session = parked.session.clone();
+        batch(|| {
+            self.open_file.set(Some(rel));
+            self.dirty.set(parked.dirty);
+            // A start still under way finishes for it (its queued cells
+            // then run).
+            self.session.set(session.clone());
+            self.waiting.set(parked.waiting);
+            self.live_kernel.set(parked.live_kernel);
+            self.cell_runs.set(parked.cell_runs);
+            self.markdown_rendered.set(parked.markdown_rendered);
+            self.notebook.set(Some(nb.clone()));
+        });
+        // Its kernel's events went on gathering while it was parked; the
+        // Console moves to it, as when a document is activated (today's
+        // `follow_console_session` when a tab shows).
+        if let Session::Ready(id) = session {
+            self.bottom.console.follow_document(self, id);
+        }
+        self.fetch_pictures_for_notebook();
+    }
+
+    /// Where a document opens: the shown one parked (unless it is `rel`),
+    /// the editor emptied, and `rel`'s tab added after the shown one.
+    pub(crate) fn begin_document(&self, rel: &str) {
+        let shown = self.open_file.get_untracked();
+        if shown.as_deref() != Some(rel) {
+            self.park();
+        }
+        self.close_notebook();
+        self.inner.parked.borrow_mut().remove(rel);
+        self.tabs.update(|tabs| {
+            if !tabs.iter().any(|t| t == rel) {
+                tabs.push(rel.to_string());
+            }
+        });
+        self.open_file.set(Some(rel.to_string()));
+    }
+
+    /// File → Close Tab (⌘W), or a title bar tab's close button: closes the
+    /// shown document, asking first about unsaved changes, its running
+    /// kernel and AI conversations about it (`window::close_card`).
+    pub fn close_file(&self) {
+        if self.open_file.with_untracked(Option::is_none) {
+            return;
+        }
+        if self.dirty.get_untracked() || crate::window::close_asks(self) {
+            // No document to open next: only close.
+            self.asking_save.set(Some(String::new()));
+            return;
+        }
+        self.close_shown();
+    }
+
+    /// Closes tab `rel`: shown first, then closed as [`Self::close_file`].
+    pub fn close_tab(&self, rel: String) {
+        if self
+            .open_file
+            .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+        {
+            let parked_clean = self
+                .inner
+                .parked
+                .borrow()
+                .get(&rel)
+                .is_none_or(|p| !p.dirty && !matches!(p.session, Session::Ready(_)));
+            if parked_clean && !crate::window::conversations_about(self, &rel) {
+                // Nothing to ask: it goes without showing.
+                self.inner.parked.borrow_mut().remove(&rel);
+                self.parked_dirty.update(|d| {
+                    d.remove(&rel);
+                });
+                self.tabs.update(|t| t.retain(|r| *r != rel));
+                return;
+            }
+            self.show_tab(rel);
+        }
+        self.close_file();
+    }
+
+    /// Unsaved changes in any open document, shown or parked.
+    pub fn any_unsaved(&self) -> bool {
+        self.dirty.get_untracked() || self.inner.parked.borrow().values().any(|p| p.dirty)
+    }
+
+    /// The open documents with unsaved changes, by path relative to the
+    /// project: the shown one first.
+    pub fn unsaved_tabs(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .open_file
+            .get_untracked()
+            .filter(|_| self.dirty.get_untracked())
+            .into_iter()
+            .collect();
+        out.extend(
+            self.inner
+                .parked
+                .borrow()
+                .iter()
+                .filter(|(_, p)| p.dirty)
+                .map(|(rel, _)| rel.clone()),
+        );
+        out
+    }
+
+    /// Saves every open document with unsaved changes, one tab after
+    /// another (each shown to be saved); `done(true)` once all are written.
+    pub fn save_all_then(&self, done: impl FnOnce(bool) + 'static) {
+        self.save_each(HashSet::new(), Box::new(done));
+    }
+
+    /// [`Self::save_all_then`]'s steps: each file tried once, so a file
+    /// that stays unsaved ends it rather than going round again.
+    fn save_each(&self, mut tried: HashSet<String>, done: Box<dyn FnOnce(bool)>) {
+        let unsaved = self.unsaved_tabs();
+        let Some(next) = unsaved.iter().find(|r| !tried.contains(*r)).cloned() else {
+            done(unsaved.is_empty());
+            return;
+        };
+        tried.insert(next.clone());
+        self.show_tab(next);
+        let wb = self.clone();
+        self.save_then(move |written| {
+            if written {
+                wb.save_each(tried, done);
+            } else {
+                done(false);
+            }
+        });
+    }
+
+    /// The shown notebook as it is now, its cells holding their current
+    /// text.
+    fn shape_now(&self) -> Option<Shape> {
+        let mut notebook = self.notebook.get_untracked()?;
+        for cell in &mut notebook.cells {
+            if let Some(text) = self.cell_source(&cell.id) {
+                cell.source = text;
+            }
+        }
+        Some(Shape {
+            notebook,
+            cell_runs: self.cell_runs.get_untracked(),
+            dirty: self.dirty.get_untracked(),
+            expected: Vec::new(),
+        })
+    }
+
+    /// Before a notebook version is restored: the notebook as it is, for
+    /// ⌘Z. The restore then calls [`Self::restored`].
+    pub(crate) fn before_restore(&self) -> Option<Shape> {
+        self.shape_now()
+    }
+
+    /// After a restore that showed `sources`: `before` goes on the undo
+    /// stack, and redo is forgotten.
+    pub(crate) fn restored(&self, mut before: Shape, sources: Vec<String>) {
+        before.expected = sources;
+        self.inner.restore_undo.borrow_mut().push(before);
+        self.inner.restore_redo.borrow_mut().clear();
+    }
+
+    /// ⌘Z (⇧⌘Z with `redo`) in a notebook: the last restore taken back (or
+    /// done again) when nothing was typed since; false otherwise, so the
+    /// editor's own undo runs.
+    pub fn undo_restore(&self, redo: bool) -> bool {
+        let stack = if redo {
+            &self.inner.restore_redo
+        } else {
+            &self.inner.restore_undo
+        };
+        let Some(top) = stack.borrow_mut().pop() else {
+            return false;
+        };
+        if self.current_sources() != top.expected {
+            stack.borrow_mut().push(top);
+            return false;
+        }
+        let Some(mut back) = self.shape_now() else {
+            stack.borrow_mut().push(top);
+            return false;
+        };
+        back.expected = top
+            .notebook
+            .cells
             .iter()
-            .chain(&self.others)
-            .find(|o| o.notebook.path == path)
-            .map(|o| o.code_cells(cx))
+            .map(|c| c.source.clone())
+            .collect();
+        if redo {
+            self.inner.restore_undo.borrow_mut().push(back);
+        } else {
+            self.inner.restore_redo.borrow_mut().push(back);
+        }
+        {
+            let mut sources = self.inner.sources.borrow_mut();
+            sources.clear();
+            for cell in &top.notebook.cells {
+                sources.insert(cell.id.clone(), cell.source.clone());
+            }
+        }
+        self.cell_runs.set(top.cell_runs);
+        self.dirty.set(top.dirty);
+        // The cells are made again from it.
+        let target = self.notebook;
+        let dirty = self.dirty;
+        let notebook = top.notebook;
+        target.set(None);
+        spawn(async move {
+            timer(std::time::Duration::ZERO).await;
+            target.set(Some(notebook));
+            dirty.set(top.dirty);
+        });
+        true
     }
 
-    fn open_project(&mut self, path: String, cx: &mut Context<Self>) {
+    /// Where Insert into Document puts code (today's `insertion_editor`):
+    /// the shown script, or the notebook's current code cell; none for a
+    /// text file, a preview, a summary, the Guide, a diff or history.
+    pub fn insertion_editor(&self) -> Option<Rc<nsh_base::EditorApi>> {
+        if self.media.with_untracked(Option::is_some)
+            || self.h5ad.with_untracked(Option::is_some)
+            || self.history.file.with_untracked(Option::is_some)
+            || self.git.diff_shown.get_untracked()
+            || self.guide.selected.get_untracked()
+        {
+            return None;
+        }
+        let nb = self.notebook.get_untracked()?;
+        if !nb.can_run() {
+            return None;
+        }
+        let ix = if nb.single_editor() {
+            0
+        } else {
+            let current = self
+                .focused_cell
+                .get_untracked()
+                .or_else(|| self.selected_cell.get_untracked())?;
+            nb.cells.iter().position(|c| c.id == current)?
+        };
+        if nb.cells.get(ix)?.kind != notebook::CellKind::Code {
+            return None;
+        }
+        self.find.editor(ix).map(|(api, _)| api)
+    }
+
+    /// Inserts `code` at the caret of [`Self::insertion_editor`]; whether
+    /// it could.
+    pub fn insert_into_document(&self, code: &str) -> bool {
+        let Some(api) = self.insertion_editor() else {
+            return false;
+        };
+        api.focus();
+        // Its own lines: what followed the caret stays on the next one.
+        let mut code = code.to_string();
+        if !code.ends_with('\n') {
+            code.push('\n');
+        }
+        api.insert(code);
+        true
+    }
+
+    /// The open document (shown or parked) whose kernel is `session`.
+    pub fn session_file(&self, session: &str) -> Option<String> {
+        if matches!(self.session.get_untracked(), Session::Ready(ref s) if s == session) {
+            return self.open_file.get_untracked();
+        }
+        self.inner
+            .parked
+            .borrow()
+            .iter()
+            .find(|(_, p)| matches!(&p.session, Session::Ready(s) if s == session))
+            .map(|(rel, _)| rel.clone())
+    }
+
+    /// The kernels of the open documents that are parked.
+    pub(crate) fn parked_sessions(&self) -> Vec<String> {
+        self.inner
+            .parked
+            .borrow()
+            .values()
+            .filter_map(|p| match &p.session {
+                Session::Ready(id) => Some(id.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The close card's ticked stops, run once the file has closed (not
+    /// when the save fails or the card is cancelled).
+    pub(crate) fn after_close(&self, stop: impl FnOnce() + 'static) {
+        *self.inner.on_closed.borrow_mut() = Some(Box::new(stop));
+    }
+
+    /// The shown document's tab closed (its kernel keeps running), and the
+    /// tab beside it shown, as browsers do.
+    pub(crate) fn close_shown(&self) {
+        let Some(rel) = self.open_file.get_untracked() else {
+            return;
+        };
+        let stop = self.inner.on_closed.borrow_mut().take();
+        if let Some(stop) = stop {
+            stop();
+        }
+        let mut next = None;
+        self.tabs.update(|tabs| {
+            if let Some(ix) = tabs.iter().position(|t| *t == rel) {
+                tabs.remove(ix);
+                next = tabs.get(ix.min(tabs.len().saturating_sub(1))).cloned();
+            }
+        });
+        self.close_notebook();
+        if let Some(next) = next {
+            self.show_tab(next);
+        }
+    }
+
+    /// Opens a picture or a PDF as a preview: a copy through the daemon,
+    /// shown by PDFKit (`media/`).
+    fn open_media(&self, rel: String, path: String) {
         let Some(daemon) = self.daemon() else {
             return;
         };
-        // A folder typed for a server can start with ~.
-        let path = match (path.strip_prefix('~'), &self.about) {
-            (Some(rest), Some(about)) if rest.is_empty() || rest.starts_with('/') => {
-                format!("{}{rest}", about.home)
-            }
-            _ => path,
-        };
-        let saves = self.save_all_tasks(cx);
-        let generation = self.generation;
-        let previous = self.project.clone();
-        let remote = !matches!(self.target, Target::Local);
-        let opened = daemon.call::<ProjectInfo>(Call::OpenProject { path: path.clone() });
-        cx.spawn(async move |this, cx| {
-            for save in saves {
-                save.await;
-            }
-            let opened = opened.await;
-            let (setup, kernels, record) = if let Ok(project) = &opened
-                && project.exists
-            {
-                use crate::quick::GuideRecord;
-                let setup = daemon.call::<sandhill_proto::ProjectSetup>(Call::GetProjectSettings {
-                    path: project.path.clone(),
-                });
-                let kernels = daemon.call::<Vec<KernelspecInfo>>(Call::ListProjectKernelspecs {
-                    path: project.path.clone(),
-                });
-                // The app cannot look for the Guide's record on a server's disk.
-                let records_dir = GuideRecord::directory();
-                let guide = remote.then(|| {
-                    daemon.call::<Vec<DirEntry>>(Call::ListDir {
-                        path: crate::panes::files::join_path(&project.path, records_dir),
-                        sizes: false,
-                        marks: false,
-                    })
-                });
-                let setup = setup.await.ok();
-                let kernels = kernels.await.ok();
-                let record = if let Some(guide) = guide {
-                    guide
-                        .await
-                        .ok()
-                        .and_then(|entries| GuideRecord::listed(&entries))
-                } else {
-                    GuideRecord::on_disk(&project.path)
-                };
-                (setup, kernels, record)
-            } else {
-                (None, None, None)
-            };
-            this.update_in(cx, |this, window, cx| {
-                if this.generation != generation || this.project != previous || this.any_dirty() {
-                    return;
-                }
-                match opened {
-                    Ok(project) if !project.exists => {
-                        this.post_problem(format!("{} doesn't exist", project.path), cx)
-                    }
-                    Ok(project) => {
-                        let answered = this.trust.state == crate::welcome::trust::Trust::Restricted
-                            && this.last_project.as_deref() == Some(&project.path);
-                        this.close_project(cx);
-                        this.last_project = Some(project.path.clone());
-                        this.open_panes(&this.host(), &project.path, record);
-                        this.project = Some(project.path);
-                        this.project_state = project.state;
-                        this.trust =
-                            crate::welcome::trust::FolderTrust::opened(project.trusted, answered);
-                        this.setup.setup = setup;
-                        if let Some(kernels) = kernels {
-                            this.setup.kernels = kernels.clone();
-                            this.kernels = kernels;
-                        }
-                        this.read_folder(String::new(), cx);
-                        this.load_irkernel_offers(cx);
-                        // After a reconnect, the documents open before.
-                        for rel in std::mem::take(&mut this.reopen) {
-                            this.open_file(rel, cx);
-                        }
-                        // An untrusted folder starts nothing until trusted.
-                        if project.trusted {
-                            this.start_project(window, cx);
-                        }
-                    }
-                    Err(err) => {
-                        this.post_problem(format!("Opening the project failed: {err:#}"), cx)
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// What a trusted project starts with: its AI pane, the Console's live
-    /// sessions, the kernel question the first time, and its terminal.
-    pub(crate) fn start_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (Some(daemon), Some(path)) = (self.daemon(), self.project.clone()) else {
-            return;
-        };
-        self.refresh_missing_documents(true, cx);
-        let workbench = cx.entity().downgrade();
-        let host = self.host();
-        let explore = self.quick.is_some();
-        let agents = cx.new(|cx| Agents::new(daemon, host, path, workbench, explore, window, cx));
-        if let Some(quota) = &self.quota {
-            quota.update(cx, |quota, cx| quota.set_agents(agents.clone(), cx));
-        }
-        self.agents = Some(agents);
-        if explore {
-            let agents = self
-                .agents
-                .as_ref()
-                .expect("the Explore agents were set up");
-            cx.observe(agents, |this, agents, cx| {
-                if let Some(quick) = &mut this.quick {
-                    let ready = agents.read(cx).explore_ready();
-                    if quick.ai_ready != ready {
-                        quick.ai_ready = ready;
-                        if this.agents_follow_ready {
-                            this.show_agents = ready;
-                        }
-                        cx.notify();
-                    }
-                }
-            })
-            .detach();
-            cx.observe_window_activation(window, |this, _, cx| {
-                if let Some(agents) = &this.agents {
-                    agents.update(cx, |agents, cx| agents.refresh_explore_status(cx));
-                }
-            })
-            .detach();
-            self.focus_sent = None;
-            self.report_focus(window, cx);
-            self.quick_start(window, cx);
-            return;
-        }
-        self.recover_console_sessions(cx);
-        self.read_setup(true, window, cx);
-        if self.console_tab == ConsoleTab::Terminal {
-            self.ensure_terminal(cx);
-        }
-        if self.bottom_tab == BottomTab::Git {
-            self.read_git_status(cx);
-        }
-    }
-
-    /// Reads the folders shown in the files pane again.
-    pub(crate) fn refresh_files(&mut self, cx: &mut Context<Self>) {
-        if self.guide_figures.clear_thumbnails() {
-            cx.notify();
-        }
-        for dir in self.tree.loaded() {
-            self.read_folder(dir, cx);
-        }
-    }
-
-    /// Reads one of the project's folders ("" for the project itself) into
-    /// the tree.
-    pub(crate) fn read_folder(&mut self, dir: String, cx: &mut Context<Self>) {
-        let (Some(daemon), Some(project)) = (self.daemon(), self.project.clone()) else {
-            return;
-        };
-        self.tree
-            .folders
-            .entry(dir.clone())
-            .or_insert(Folder::Loading);
-        let listed = daemon.call::<Vec<DirEntry>>(Call::ListDir {
-            path: tree::join(&project, &dir),
-            sizes: self.tree.sort == tree::SortBy::Size,
-            marks: false,
+        batch(|| {
+            self.begin_document(&rel);
+            self.media.set(Some(MediaDoc {
+                rel: rel.clone(),
+                pdf: crate::media::is_pdf(&rel),
+                state: MediaState::Loading,
+            }));
         });
-        cx.spawn(async move |this, cx| {
-            let listed = listed.await;
-            this.update(cx, |this, cx| {
-                if this.project.as_deref() != Some(&project) {
-                    return;
+        let wb = self.clone();
+        self.task(async move {
+            let loaded = crate::media::load(&daemon, path).await;
+            if wb
+                .open_file
+                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+            {
+                return;
+            }
+            let state = match loaded {
+                Ok(file) => {
+                    let at = file.path().to_string_lossy().into_owned();
+                    *wb.inner.media_file.borrow_mut() = Some(file);
+                    MediaState::Ready(at)
                 }
-                let folder = match listed {
-                    Ok(entries) => Folder::Ready(entries),
-                    Err(err) => Folder::Failed(format!("{err:#}")),
-                };
-                this.tree.folders.insert(dir, folder);
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+                Err(err) => MediaState::Failed(format!("{err:#}")),
+            };
+            wb.media.update(|m| {
+                if let Some(m) = m {
+                    m.state = state;
+                }
+            });
+        });
     }
 
-    /// Sorts the files another way, for every project from now on.
-    pub(crate) fn set_sort(&mut self, by: tree::SortBy, cx: &mut Context<Self>) {
-        self.files_ui.sort_menu = false;
-        cx.notify();
-        if self.tree.sort != by {
-            crate::shell::choices::choose(crate::shell::choices::Choice::Sort(by), cx);
+    /// "Open x with its default app?" (today's `offer_external`), then
+    /// the Mac's default app for it.
+    pub fn offer_external(&self, path: String) {
+        let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+        // A server's file is downloaded first and the copy opened, as the
+        // Files menu does; nothing runs on the server.
+        let remote = self.host != sandhill_link::LOCAL;
+        let (detail, action) = if remote {
+            (
+                "This file is on the server. Download a copy to this Mac and open that copy with its default app? No application will run on the server.",
+                "Download to This Mac and Open",
+            )
+        } else {
+            (
+                "This file is not supported by the editor. Open it with this Mac's default application?",
+                "Open with Default App",
+            )
+        };
+        let wb = self.clone();
+        self.task(async move {
+            let answer = nsh_base::alert_dialog()
+                .title(format!("Open “{name}” with its default app?"))
+                .description(detail)
+                .action("open", action)
+                .cancel("cancel", "Cancel")
+                .show()
+                .await;
+            if answer.ok().and_then(|a| a.action).as_deref() == Some("open") {
+                crate::panes::files::open_external(&wb, path);
+            }
+        });
+    }
+
+    /// Opens `path` (on this Mac) in its default app.
+    pub fn open_external(&self, path: String) {
+        let wb = self.clone();
+        self.task(async move {
+            if let Err(err) = open_path(std::path::PathBuf::from(&path)).await {
+                wb.notice
+                    .problem(format!("Could not open it with its default app: {err}"));
+            }
+        });
+    }
+
+    /// Opens `next` after the save question, or only closes for `""`.
+    fn go_on(&self, next: String) {
+        if next.is_empty() {
+            self.close_shown();
+        } else {
+            self.open_file_now(next);
         }
     }
 
-    /// Folder sizes are only worked out when sorting by size.
-    pub(crate) fn apply_sort(&mut self, by: tree::SortBy, cx: &mut Context<Self>) {
-        if self.tree.sort == by {
+    /// The save question's answers: save then go on, go on without saving,
+    /// or stay.
+    pub fn answer_save(&self, answer: SaveAnswer) {
+        let Some(next) = self.asking_save.get_untracked() else {
             return;
-        }
-        let sizes = by == tree::SortBy::Size || self.tree.sort == tree::SortBy::Size;
-        self.tree.sort = by;
-        if sizes {
-            self.refresh_files(cx);
-        }
-        cx.notify();
-    }
-
-    /// Opens or closes a folder in the files pane.
-    pub(crate) fn toggle_folder(&mut self, rel: String, cx: &mut Context<Self>) {
-        if !self.tree.open.remove(&rel) {
-            self.tree.open.insert(rel.clone());
-            if !matches!(self.tree.folders.get(&rel), Some(Folder::Ready(_))) {
-                self.read_folder(rel, cx);
+        };
+        match answer {
+            SaveAnswer::Cancel => {
+                self.inner.on_closed.borrow_mut().take();
+                self.asking_save.set(None)
+            }
+            SaveAnswer::Discard => {
+                self.asking_save.set(None);
+                self.dirty.set(false);
+                self.go_on(next);
+            }
+            SaveAnswer::Save => {
+                let wb = self.clone();
+                self.save_then(move |saved| {
+                    wb.asking_save.set(None);
+                    if saved {
+                        wb.go_on(next);
+                    } else {
+                        // Not written: the file stays open, nothing stops.
+                        wb.inner.on_closed.borrow_mut().take();
+                    }
+                });
             }
         }
-        cx.notify();
     }
 
-    /// Leaves the project: its notebooks are saved and closed (their
-    /// kernels keep running), and its terminal is let go.
-    pub(crate) fn close_project(&mut self, cx: &mut Context<Self>) {
-        // The caller must await saves before releasing a project. A conflict
-        // keeps the editable document and its unsaved source alive.
-        if self.any_dirty() {
+    /// Opens a notebook: its text (`ReadDocument`, falling back to
+    /// `ReadNotebook`) and its cells' latest runs (`FileOutputs`) together.
+    fn open_file_now(&self, rel: String) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.join(&rel)) else {
+            return;
+        };
+        // Pictures and PDFs open as previews.
+        if crate::media::is_media(&rel) {
+            self.open_media(rel, path);
             return;
         }
-        self.close_language(None, cx);
-        self.delimited = None;
-        self.open = None;
-        self.others.clear();
-        self.previews.clear();
-        self.preview_shown = None;
-        self.tabs.clear();
-        self.document_loads.clear();
-        self.opening_shown = None;
-        self.explorer = None;
-        self.explorer_shown = false;
-        self.close_popped_explorers(cx);
-        self.clear_object_explorers();
-        self.notebook_ai_menu = false;
-        self.loose = Session::None;
-        self.loose_kernel = None;
-        self.console_sessions = Default::default();
-        self.console_session = None;
-        self.console.clear();
-        self.project = None;
-        self.guide_figures.clear();
-        if let Some(quick) = &mut self.quick {
-            quick.links = Default::default();
+        // A CSV or TSV first asks how to open it: as text, or imported
+        // into a live session.
+        if notebook::format_of(&rel) == Some(notebook::Format::Delimited)
+            && !crate::panes::import::opens_as_text(self, &rel)
+        {
+            return;
         }
-        self.agents = None;
-        self.trust = Default::default();
-        self.tree = Tree::new();
-        self.terminal = None;
-        self.forget_jobs();
-        self.forget_git();
-        self.viewer_extra.clear();
-        self.setup = Default::default();
-        self.project_state = Value::Null;
-        self.files_ui = Default::default();
-        self.palette.shown = false;
-        cx.notify();
+        // HTML files show in the Viewer.
+        if crate::panes::viewer::is_html(&rel) {
+            crate::panes::viewer::open_html(self, path, rel);
+            return;
+        }
+        // AnnData: a read-only summary from the daemon (no kernel).
+        if crate::h5ad::is_h5ad(&rel) {
+            crate::h5ad::open(self, rel, path);
+            return;
+        }
+        // Binary kinds without a preview (Office files among them) go to
+        // the default app, if Juanjose says so.
+        if notebook::is_binary(&rel) {
+            self.offer_external(path);
+            return;
+        }
+        let format = notebook::format_of(&rel);
+        let is_notebook = matches!(
+            format,
+            Some(notebook::Format::Ipynb | notebook::Format::Quarto)
+        );
+        batch(|| self.begin_document(&rel));
+        let wb = self.clone();
+        let project = self.project_path();
+        self.task(async move {
+            // Every other file reads as text: a notebook whole, any other
+            // file at most its first 5 MB, after its first bytes are looked
+            // at when its kind is unknown or shared with a binary one.
+            if !is_notebook {
+                let known = format.is_some();
+                if !known || notebook::shared_with_binary(&path) {
+                    match crate::documents::sniff(&daemon, &path, known).await {
+                        Ok(true) => {}
+                        Ok(false) => {
+                            wb.close_shown();
+                            wb.offer_external(path);
+                            return;
+                        }
+                        Err(err) => {
+                            wb.doc_error.set(Some(format!("{err:#}")));
+                            return;
+                        }
+                    }
+                }
+            }
+            let outputs = is_notebook
+                .then(|| daemon.call::<FileOutputs>(Call::FileOutputs { file: path.clone() }));
+            let (text, truncated) = if is_notebook {
+                let text = match daemon
+                    .call::<FileText>(Call::ReadDocument {
+                        path: path.clone(),
+                        max_bytes: None,
+                    })
+                    .await
+                {
+                    Ok(t) => Ok(t),
+                    Err(_) if format == Some(notebook::Format::Ipynb) => {
+                        daemon
+                            .call::<FileText>(Call::ReadNotebook { path: path.clone() })
+                            .await
+                    }
+                    Err(_) => {
+                        daemon
+                            .call::<FileText>(Call::ReadFile { path: path.clone() })
+                            .await
+                    }
+                };
+                (text, false)
+            } else {
+                match crate::documents::read_text_preview(daemon.clone(), path.clone(), project)
+                    .await
+                {
+                    Ok((t, truncated)) => (Ok(t), truncated),
+                    Err(err) => (Err(err), false),
+                }
+            };
+            let mtime = text.as_ref().map(|t| t.mtime_ms).unwrap_or(0);
+            let nb = text.and_then(|t| notebook::parse(&path, &t.text));
+            let mut nb = match nb {
+                Ok(nb) => nb,
+                Err(err) => {
+                    wb.doc_error.set(Some(format!("{err:#}")));
+                    return;
+                }
+            };
+            nb.truncated = truncated;
+            // A colouring chosen for this file on this Mac wins over its
+            // type's (today's `show_notebook`).
+            let nb = match crate::settings::text_colouring(&wb.host, &nb.path) {
+                Some(choice) if nb.can_recolour() => nb.recoloured(&choice),
+                _ => nb,
+            };
+            if wb
+                .open_file
+                .with_untracked(|f| f.as_deref() != Some(rel.as_str()))
+            {
+                return;
+            }
+            {
+                let mut sources = wb.inner.sources.borrow_mut();
+                for cell in &nb.cells {
+                    sources.insert(cell.id.clone(), cell.source.clone());
+                }
+                *wb.inner.saved.borrow_mut() = nb.cells.iter().map(|c| c.source.clone()).collect();
+                wb.inner.mtime_ms.set(mtime);
+            }
+            let ids: HashSet<String> = nb.cells.iter().map(|c| c.id.clone()).collect();
+            wb.notebook.set(Some(nb.clone()));
+            // Saved outputs: each cell's latest run.
+            let saved = match outputs {
+                Some(outputs) => outputs.await.ok(),
+                None => None,
+            };
+            if let Some(saved) = saved {
+                // The kernel the notebook last ran in, if it still runs: it is
+                // the notebook's again, with its variables, as today's app
+                // adopts it (`show_saved_outputs`).
+                let latest = saved
+                    .cells
+                    .iter()
+                    .filter(|c| !c.session.is_empty())
+                    .max_by_key(|c| c.started_ms)
+                    .map(|c| c.session.clone());
+                if let Some(latest) = latest
+                    && wb.trusted()
+                {
+                    wb.adopt(&daemon, latest, saved.seq).await;
+                }
+                let mut views = HashMap::new();
+                for c in saved.cells.into_iter().filter(|c| ids.contains(&c.cell_id)) {
+                    views.insert(
+                        c.cell_id.clone(),
+                        RunView {
+                            outputs: c.outputs,
+                            finished: c.finished_ms.is_some(),
+                            status: c.status,
+                            execution_count: c.execution_count,
+                            code: c.code,
+                            started_ms: Some(c.started_ms),
+                            finished_ms: c.finished_ms,
+                            session: c.session,
+                        },
+                    );
+                }
+                wb.cell_runs.set(views);
+            }
+            wb.fetch_pictures_for_notebook();
+        });
     }
-}
 
-/// The highlighter for a kernel or file language.
-fn editor_language(language: Option<&str>) -> &'static str {
-    match language.map(str::to_ascii_lowercase).as_deref() {
-        Some("python") => "python",
-        Some("r") => "r",
-        Some("bash") => "bash",
-        Some("markdown") => "markdown",
-        Some("json") => "json",
-        Some("yaml") => "yaml",
-        Some("toml") => "toml",
-        _ => "text",
+    /// Makes `session` the notebook's kernel when it is still running,
+    /// subscribed from `since` so no output after the saved ones is missed.
+    async fn adopt(&self, daemon: &Daemon, session: String, since: i64) {
+        let running = daemon
+            .call::<Vec<SessionInfo>>(Call::ListSessions)
+            .await
+            .ok()
+            .and_then(|all| {
+                all.into_iter()
+                    .find(|s| s.id == session && s.status == sandhill_proto::SessionStatus::Running)
+            });
+        let Some(running) = running else {
+            return;
+        };
+        if !matches!(self.session.get_untracked(), Session::None) {
+            return;
+        }
+        let subscribed = daemon
+            .call::<Subscribed>(Call::Subscribe {
+                session: session.clone(),
+                since_seq: Some(since),
+            })
+            .await;
+        if subscribed.is_ok() {
+            // The document's kernel is the one running for it, remembered.
+            self.live_kernel.set(Some(running.kernel.clone()));
+            if let Some(path) = self
+                .notebook
+                .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+            {
+                self.remember_kernel(&path, &running.kernel);
+            }
+            self.session.set(Session::Ready(session.clone()));
+            self.bottom.console.follow_document(self, session);
+        }
     }
-}
 
-pub(crate) fn plot_key(value: &Value) -> String {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    match value[BLOB_KEY].as_str() {
-        Some(hash) => hash.to_string(),
-        None => {
-            let mut hasher = DefaultHasher::new();
-            value.to_string().hash(&mut hasher);
-            format!("inline-{:x}", hasher.finish())
+    /// Reads the project's settings (`GetProjectSettings`): the kernels its
+    /// documents start in, and where they run.
+    pub fn read_setup(&self) {
+        let (Some(daemon), Some(path)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let setup = daemon
+            .call::<sandhill_proto::ProjectSetup>(Call::GetProjectSettings { path: path.clone() });
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(setup) = setup.await
+                && wb.project_path().as_deref() == Some(path.as_str())
+            {
+                wb.setup.set(Some(setup));
+            }
+        });
+    }
+
+    /// The kernel the project runs `language` in: its settings', else the
+    /// environment its files point to (`ProjectSetup`'s `r` and `python`).
+    pub fn project_kernel(&self, language: Option<&str>) -> Option<String> {
+        self.setup.with(|s| {
+            let s = s.as_ref()?;
+            match language?.to_ascii_lowercase().as_str() {
+                "r" => s.r.clone(),
+                "python" => s.python.clone(),
+                _ => None,
+            }
+        })
+    }
+
+    /// The kernel a document used last time, from the project's state.
+    pub fn remembered_kernel(&self, path: &str) -> Option<String> {
+        self.project.with(|p| {
+            p.as_ref()?.state["documents"][path]["kernel"]
+                .as_str()
+                .map(str::to_string)
+        })
+    }
+
+    /// Remembers a document's kernel in the project's state
+    /// (`SaveProjectState`), as today's app does.
+    pub fn remember_kernel(&self, path: &str, kernel: &str) {
+        if self.remembered_kernel(path).as_deref() == Some(kernel) {
+            return;
+        }
+        let mut state = None;
+        self.project.update(|p| {
+            let Some(p) = p else { return };
+            if !p.state.is_object() {
+                p.state = serde_json::json!({});
+            }
+            if !p.state["documents"].is_object() {
+                p.state["documents"] = serde_json::json!({});
+            }
+            if !p.state["documents"][path].is_object() {
+                p.state["documents"][path] = serde_json::json!({});
+            }
+            p.state["documents"][path]["kernel"] = Value::String(kernel.to_string());
+            state = Some((p.path.clone(), p.state.clone()));
+        });
+        if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            daemon.fire(Call::SaveProjectState { path, state });
+        }
+    }
+
+    /// The open document's kernel (tracked), as today's app recovers it: a
+    /// running one taken back for it, else the one it used last time, else
+    /// the project's for its language, else the one it names or the first
+    /// for its language. A remembered kernel that has gone stays the choice
+    /// (starting it says so) rather than another taking its place.
+    pub fn document_kernel(&self) -> Option<String> {
+        let nb = self.notebook.get()?;
+        let live = self.live_kernel.get();
+        let remembered = self.remembered_kernel(&nb.path);
+        let project = self.project_kernel(nb.language.as_deref());
+        self.kernels.with(|k| {
+            notebook::recover_kernel(
+                &nb,
+                k,
+                live.as_deref(),
+                remembered.as_deref(),
+                project.as_deref(),
+            )
+        })
+    }
+
+    /// Why a kernel can't run the open document, if it can't.
+    pub fn kernel_unavailable(&self, name: &str) -> Option<String> {
+        let spec = self
+            .kernels
+            .with_untracked(|k| k.iter().find(|s| s.name == name).cloned());
+        let Some(spec) = spec else {
+            return Some(format!(
+                "Kernel “{name}” is unavailable on this machine. Select an installed kernel to run this document; its remembered choice has not been changed."
+            ));
+        };
+        let script_language = self.notebook.with_untracked(|n| {
+            n.as_ref()
+                .filter(|n| n.format == notebook::Format::Script)
+                .and_then(|n| n.language.clone())
+        });
+        if script_language.is_some_and(|l| !spec.language.eq_ignore_ascii_case(&l)) {
+            return Some(format!(
+                "Kernel “{name}” cannot run this script's language. Select a matching kernel."
+            ));
+        }
+        None
+    }
+
+    /// The kernel list's choice for the open document: remembered for it,
+    /// and its running kernel (if another) stopped, so the next run starts
+    /// the new one.
+    pub fn choose_kernel(&self, name: String) {
+        let Some(nb) = self.notebook.get_untracked() else {
+            return;
+        };
+        if !nb.can_run() {
+            return;
+        }
+        if let Some(reason) = self.kernel_unavailable(&name) {
+            self.notice.problem(reason);
+            return;
+        }
+        let before = untracked(|| self.document_kernel());
+        self.remember_kernel(&nb.path, &name);
+        if before.as_deref() == Some(name.as_str()) && self.live_kernel.get_untracked().is_none() {
+            return;
+        }
+        self.live_kernel.set(None);
+        let old = match self.session.get_untracked() {
+            Session::Ready(id) => Some(id),
+            _ => None,
+        };
+        batch(|| {
+            self.session.set(Session::None);
+            self.waiting.set(Vec::new());
+        });
+        if let (Some(old), Some(daemon)) = (old, self.daemon()) {
+            let stopped = daemon.call::<Value>(Call::Shutdown { session: old });
+            self.task(async move {
+                let _ = stopped.await;
+            });
+        }
+    }
+
+    /// A cell's (or the script's) text as its editor last reported it.
+    pub fn source_text(&self, id: &str) -> Option<String> {
+        self.inner.sources.borrow().get(id).cloned()
+    }
+
+    /// A cell's editor changed its text.
+    pub fn edited(&self, cell: &str, text: &str) {
+        self.inner
+            .sources
+            .borrow_mut()
+            .insert(cell.to_string(), text.to_string());
+        let dirty = self.current_sources() != *self.inner.saved.borrow();
+        if dirty != self.dirty.get_untracked() {
+            self.dirty.set(dirty);
+        }
+    }
+
+    /// The current text of one cell.
+    pub(crate) fn cell_source(&self, id: &str) -> Option<String> {
+        self.inner.sources.borrow().get(id).cloned()
+    }
+
+    /// Each cell's text now, in the notebook's order.
+    fn current_sources(&self) -> Vec<String> {
+        let sources = self.inner.sources.borrow();
+        self.notebook.with_untracked(|nb| {
+            nb.as_ref()
+                .map(|nb| {
+                    nb.cells
+                        .iter()
+                        .map(|c| {
+                            sources
+                                .get(&c.id)
+                                .cloned()
+                                .unwrap_or_else(|| c.source.clone())
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+    }
+
+    /// File → Save (⌘S): the open document written with its cells' text
+    /// (`app/src/workbench/tabs.rs` `save_file`).
+    pub fn save(&self) {
+        self.save_then(|_| {});
+    }
+
+    /// Saves, then calls `done` with whether it was written.
+    pub fn save_then(&self, done: impl FnOnce(bool) + 'static) {
+        let (Some(daemon), Some(nb)) = (self.daemon(), self.notebook.get_untracked()) else {
+            return done(false);
+        };
+        if self.saving.get_untracked() {
+            return done(false);
+        }
+        let sources = self.current_sources();
+        let text = match nb.render(&sources) {
+            Ok(text) => text,
+            Err(err) => {
+                self.notice.problem(format!("Saving failed: {err:#}"));
+                return done(false);
+            }
+        };
+        let path = nb.path.clone();
+        let expected_mtime_ms = Some(self.inner.mtime_ms.get());
+        let write = match nb.format {
+            notebook::Format::Ipynb => Call::WriteNotebook {
+                path: path.clone(),
+                text: text.clone(),
+                expected_mtime_ms,
+            },
+            _ => Call::WriteFile {
+                path: path.clone(),
+                text: text.clone(),
+                expected_mtime_ms,
+                base64: false,
+                create: false,
+            },
+        };
+        self.saving.set(true);
+        let written =
+            daemon.call_in_project::<sandhill_proto::FileWritten>(self.project_path(), write);
+        let wb = self.clone();
+        self.task(async move {
+            let written = written.await;
+            wb.saving.set(false);
+            let still_open = wb
+                .notebook
+                .with_untracked(|n| n.as_ref().is_some_and(|n| n.path == path));
+            match written {
+                Ok(written) if still_open => {
+                    wb.inner.mtime_ms.set(written.mtime_ms);
+                    *wb.inner.saved.borrow_mut() = sources;
+                    // Later saves start from what is on disk now (a Quarto
+                    // document's chunks moved with the text around them).
+                    let ids = |n: &notebook::Notebook| {
+                        n.cells.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
+                    };
+                    match notebook::parse_as(&path, &text, nb.format) {
+                        Ok(mut again) if ids(&again) == ids(&nb) => {
+                            again.language = nb.language.clone();
+                            wb.notebook.set(Some(again));
+                        }
+                        // Quarto prose is named by where it starts, which
+                        // moves as the code above it grows: the notebook as
+                        // read still renders the right text, so it stays.
+                        Ok(_) if nb.can_add_cells() => {}
+                        _ => wb.notice.problem(
+                            "Saved. The cells changed shape; reopen the file to edit further.",
+                        ),
+                    }
+                    let dirty = wb.current_sources() != *wb.inner.saved.borrow();
+                    wb.dirty.set(dirty);
+                    done(true);
+                }
+                Ok(_) => done(true),
+                Err(err) if format!("{err:#}").contains(sandhill_proto::CONFLICT_ERROR) => {
+                    wb.notice.problem(
+                        "Not saved: the file changed on disk. Reopen it to see the change.",
+                    );
+                    done(false);
+                }
+                Err(err) => {
+                    wb.notice.problem(format!("Saving failed: {err:#}"));
+                    done(false);
+                }
+            }
+        });
+    }
+
+    /// The project's running kernels on its device (today's
+    /// `project_kernels`): the open document's, the Console's, and any
+    /// other the Kernels pane last listed.
+    pub fn project_kernels(&self) -> Vec<String> {
+        let Some(project) = self.project_path() else {
+            return Vec::new();
+        };
+        let mut ids: Vec<String> = self.kernels_pane.sessions.with_untracked(|sessions| {
+            sessions
+                .iter()
+                .filter(|s| {
+                    s.status != sandhill_proto::SessionStatus::Ended
+                        && s.project.as_deref() == Some(project.as_str())
+                })
+                .map(|s| s.id.clone())
+                .collect()
+        });
+        if let Session::Ready(id) = self.session.get_untracked() {
+            ids.push(id);
+        }
+        ids.extend(self.parked_sessions());
+        ids.extend(self.bottom.console.live_ids());
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Runs a code cell, starting the notebook's kernel first if need be.
+    pub fn run_cell(&self, cell: String) {
+        self.layout.reveal_middle();
+        if !self.trusted() {
+            // In Restricted Mode nothing starts: it says so (today's
+            // `held_back`); the title bar's chip asks again.
+            self.notice
+                .notice(crate::window::restricted_text("run code"));
+            return;
+        }
+        match self.session.get_untracked() {
+            Session::Ready(session) => {
+                // Running a document moves the Console to its kernel, as
+                // starting one does (today's `bind_console_document`).
+                self.bottom.console.follow_document(self, session.clone());
+                self.execute(session, cell)
+            }
+            Session::Starting => self.waiting.update(|w| w.push(cell)),
+            Session::None | Session::Failed(_) => {
+                self.waiting.update(|w| w.push(cell));
+                self.start_session();
+            }
+        }
+    }
+
+    /// Runs `code` from the open script in its kernel, starting it if
+    /// needed (the Console follows it): journaled under the script and its
+    /// next slot, as today's `send_script_run`, so it shows in the Console.
+    pub fn run_script_code(&self, code: String) {
+        const SCRIPT_SLOTS: usize = 100;
+        let n = self.inner.next_slot.get();
+        self.inner.next_slot.set((n + 1) % SCRIPT_SLOTS);
+        let slot = format!("console-{n}");
+        self.inner.sources.borrow_mut().insert(slot.clone(), code);
+        self.bottom.tab.set(crate::layout::ConsoleTab::Console);
+        self.run_cell(slot);
+    }
+
+    /// Starts the notebook's kernel (`StartSession`) and subscribes to it
+    /// before anything runs, so no output is missed.
+    fn start_session(&self) {
+        let (Some(daemon), Some(nb), Some(project)) = (
+            self.daemon(),
+            self.notebook.get_untracked(),
+            self.project_path(),
+        ) else {
+            return;
+        };
+        let Some(kernel) = untracked(|| self.document_kernel()) else {
+            self.session
+                .set(Session::Failed("No R or Python kernel is installed".into()));
+            self.waiting.set(Vec::new());
+            return;
+        };
+        if let Some(reason) = self.kernel_unavailable(&kernel) {
+            self.session.set(Session::Failed(reason));
+            self.waiting.set(Vec::new());
+            return;
+        }
+        // Where documents run: their own folder, or the project's when its
+        // settings say so.
+        let cwd = if self.setup.with_untracked(|s| {
+            s.as_ref()
+                .is_some_and(|s| s.settings.documents == sandhill_proto::DocumentsRunIn::Project)
+        }) {
+            project.clone()
+        } else {
+            nb.folder().to_string()
+        };
+        self.session.set(Session::Starting);
+        let wb = self.clone();
+        let rel = self.open_file.get_untracked();
+        self.task(async move {
+            let started = daemon
+                .call::<SessionInfo>(Call::StartSession {
+                    kernel,
+                    cwd: Some(cwd),
+                    project: Some(project),
+                })
+                .await;
+            // A failed start is the document's that asked, shown or parked
+            // by now; its queued cells are dropped.
+            let failed = |wb: &Workbench, reason: String| {
+                if wb.open_file.get_untracked() == rel {
+                    wb.session.set(Session::Failed(reason));
+                    wb.waiting.set(Vec::new());
+                } else if let Some(doc) = rel.as_ref().and_then(|r| {
+                    wb.inner
+                        .parked
+                        .borrow_mut()
+                        .remove(r)
+                        .map(|d| (r.clone(), d))
+                }) {
+                    let (r, mut doc) = doc;
+                    doc.session = Session::Failed(reason);
+                    doc.waiting.clear();
+                    wb.inner.parked.borrow_mut().insert(r, doc);
+                }
+            };
+            let info = match started {
+                Ok(info) => info,
+                Err(err) => {
+                    failed(&wb, format!("{err:#}"));
+                    return;
+                }
+            };
+            if let Err(err) = daemon
+                .call::<Subscribed>(Call::Subscribe {
+                    session: info.id.clone(),
+                    since_seq: None,
+                })
+                .await
+            {
+                failed(&wb, format!("{err:#}"));
+                return;
+            }
+            if wb.open_file.get_untracked() != rel {
+                // Its tab was left while it started: the kernel is the
+                // parked document's, and the cells it queued run now, their
+                // runs kept in its tab.
+                let Some(r) = rel.clone() else {
+                    return;
+                };
+                let queued = {
+                    let mut parked = wb.inner.parked.borrow_mut();
+                    match parked.get_mut(&r) {
+                        Some(doc) => {
+                            doc.session = Session::Ready(info.id.clone());
+                            std::mem::take(&mut doc.waiting)
+                        }
+                        None => return,
+                    }
+                };
+                for cell in queued {
+                    wb.execute_parked(&r, info.id.clone(), cell);
+                }
+                return;
+            }
+            wb.session.set(Session::Ready(info.id.clone()));
+            wb.bottom.console.follow_document(&wb, info.id.clone());
+            let waiting = wb.waiting.get_untracked();
+            wb.waiting.set(Vec::new());
+            for cell in waiting {
+                wb.execute(info.id.clone(), cell);
+            }
+        });
+    }
+
+    fn execute(&self, session: String, cell: String) {
+        let Some(nb) = self.notebook.get_untracked() else {
+            return;
+        };
+        let code = self
+            .inner
+            .sources
+            .borrow()
+            .get(&cell)
+            .cloned()
+            .unwrap_or_default();
+        crate::missing_packages::cell_ran(self, &cell);
+        self.cell_runs.update(|r| {
+            r.insert(
+                cell.clone(),
+                RunView {
+                    code: Some(code.clone()),
+                    session: session.clone(),
+                    ..RunView::default()
+                },
+            );
+        });
+        self.send_run(session, cell, nb.path, code);
+    }
+
+    /// A cell queued in a parked tab, run once its kernel has started: its
+    /// text and its run kept in the tab (shown as they are when it is
+    /// picked again).
+    fn execute_parked(&self, rel: &str, session: String, cell: String) {
+        let path_code = {
+            let mut parked = self.inner.parked.borrow_mut();
+            parked.get_mut(rel).and_then(|doc| {
+                let path = doc.notebook.as_ref()?.path.clone();
+                let code = doc.sources.get(&cell).cloned().unwrap_or_default();
+                doc.cell_runs.insert(
+                    cell.clone(),
+                    RunView {
+                        code: Some(code.clone()),
+                        session: session.clone(),
+                        ..RunView::default()
+                    },
+                );
+                Some((path, code))
+            })
+        };
+        if let Some((path, code)) = path_code {
+            self.send_run(session, cell, path, code);
+        }
+    }
+
+    /// Asks the daemon to run `code` as `cell` of the document at `path`;
+    /// the run is kept with that document, shown or parked by then.
+    fn send_run(&self, session: String, cell: String, path: String, code: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let ran = code.clone();
+        let ran_in = session.clone();
+        let reply = daemon.call_in_order::<RunStarted>(Call::Execute {
+            session,
+            code,
+            cell: Some(CellRef {
+                file: path.clone(),
+                cell_id: cell.clone(),
+            }),
+            quiet: false,
+            by: None,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let shown = wb
+                .notebook
+                .with_untracked(|n| n.as_ref().map(|n| n.path.clone()))
+                == Some(path.clone());
+            let view = match reply.await {
+                Ok(started) if !shown => {
+                    // Its tab was left: the run is the parked document's.
+                    let mut parked = wb.inner.parked.borrow_mut();
+                    if let Some(doc) = parked
+                        .values_mut()
+                        .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == path))
+                    {
+                        let run = doc.runs.entry(started.run).or_default();
+                        run.cell = Some(cell.clone());
+                        run.view.code = Some(ran);
+                        run.view.session = ran_in;
+                        doc.cell_runs.insert(cell, run.view.clone());
+                    }
+                    return;
+                }
+                Ok(started) => {
+                    let mut runs = wb.inner.runs.borrow_mut();
+                    let run = runs.entry(started.run).or_default();
+                    run.cell = Some(cell.clone());
+                    run.view.code = Some(ran);
+                    run.view.session = ran_in;
+                    run.view.clone()
+                }
+                Err(err) => RunView {
+                    outputs: vec![serde_json::json!({
+                        "output_type": "error", "ename": "Error",
+                        "evalue": format!("{err:#}"), "traceback": []})],
+                    finished: true,
+                    status: Some("error".into()),
+                    ..RunView::default()
+                },
+            };
+            if shown {
+                wb.cell_runs.update(|r| {
+                    r.insert(cell, view);
+                });
+            } else if let Some(doc) = wb
+                .inner
+                .parked
+                .borrow_mut()
+                .values_mut()
+                .find(|d| d.notebook.as_ref().is_some_and(|n| n.path == path))
+            {
+                doc.cell_runs.insert(cell, view);
+            }
+        });
+    }
+
+    /// A session event: rebuilds the outputs of the run it belongs to with
+    /// the daemon's own output rules (`OutputBuilder`).
+    fn on_event(&self, event: sandhill_proto::Event) {
+        self.bottom.session_event(self, &event);
+        self.side.event(self, &event);
+        crate::missing_packages::event(self, &event);
+        let mine =
+            matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
+        if !mine {
+            // A parked document's kernel: its outputs go on gathering in
+            // its tab, so they show as they are when it is picked again.
+            let mut parked = self.inner.parked.borrow_mut();
+            if let Some(doc) = parked
+                .values_mut()
+                .find(|d| matches!(&d.session, Session::Ready(s) if *s == event.session))
+            {
+                if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
+                    doc.session = Session::Failed("The kernel stopped".into());
+                } else if let Some((cell, view, _)) = apply_event(&mut doc.runs, &event) {
+                    doc.cell_runs.insert(cell, view);
+                }
+            }
+            return;
+        }
+        if event.msg_type == sandhill_proto::EVENT_SESSION_ENDED {
+            self.session
+                .set(Session::Failed("The kernel stopped".into()));
+            return;
+        }
+        tracing::debug!(
+            target: "sandhill::events",
+            "{} {} run={:?} keys={:?}",
+            event.seq,
+            event.msg_type,
+            event.run,
+            event.content.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>())
+        );
+        let finished_now = event.msg_type == sandhill_proto::EVENT_RUN_FINISHED;
+        let applied = apply_event(&mut self.inner.runs.borrow_mut(), &event);
+        if let Some((cell, view, images)) = applied {
+            self.cell_runs.update(|r| {
+                r.insert(cell.clone(), view.clone());
+            });
+            if finished_now {
+                // Run All: a next-cell suggestion waits for the last cell.
+                let more = self.waiting.with_untracked(|w| !w.is_empty())
+                    || self
+                        .cell_runs
+                        .with_untracked(|r| r.iter().any(|(id, run)| *id != cell && !run.finished));
+                crate::agents::cell_ai::run_finished(self, &cell, &view, more);
+            }
+            if images {
+                self.fetch_pictures(&view.outputs);
+            }
+            if view.finished
+                && let Some(summary) = self.latency()
+            {
+                tracing::info!(target: "sandhill::latency", "{summary}");
+            }
+        }
+    }
+
+    /// Fetches the pictures and pages of every cell's outputs.
+    fn fetch_pictures_for_notebook(&self) {
+        let mut outputs: Vec<Value> = self
+            .cell_runs
+            .with_untracked(|r| r.values().flat_map(|v| v.outputs.clone()).collect());
+        if let Some(nb) = self.notebook.get_untracked() {
+            for cell in &nb.cells {
+                if !self.cell_runs.with_untracked(|r| r.contains_key(&cell.id)) {
+                    outputs.extend(cell.outputs.iter().cloned());
+                }
+            }
+        }
+        self.fetch_pictures(&outputs);
+    }
+
+    /// Makes `data:` URLs of the outputs' images and fetches pages kept as
+    /// blobs (`GetBlob`, near the open notebook).
+    pub(crate) fn fetch_pictures(&self, outputs: &[Value]) {
+        for output in outputs {
+            match notebook::show(output) {
+                notebook::Shown::Plot { mime, value } => {
+                    let key = notebook::image_key(&value);
+                    if self.pictures.with_untracked(|p| p.contains_key(&key)) {
+                        continue;
+                    }
+                    self.pictures.update(|p| {
+                        p.insert(key.clone(), Picture::Loading);
+                    });
+                    let wb = self.clone();
+                    let daemon = self.daemon();
+                    let near = self
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
+                    self.task(async move {
+                        let data = match value[BLOB_KEY].as_str() {
+                            Some(hash) => match daemon {
+                                Some(d) => d
+                                    .call::<Blob>(Call::GetBlob {
+                                        hash: hash.to_string(),
+                                        near,
+                                    })
+                                    .await
+                                    .map(|b| b.data),
+                                None => Err(anyhow::anyhow!("not connected")),
+                            },
+                            None => Ok(notebook::multiline(&value)),
+                        };
+                        let picture = match data {
+                            Ok(data) => {
+                                Picture::Ready(data_url(&mime, &data), pixel_size(&mime, &data))
+                            }
+                            Err(err) => Picture::Failed(format!("{err:#}")),
+                        };
+                        wb.pictures.update(|p| {
+                            p.insert(key, picture);
+                        });
+                    });
+                }
+                notebook::Shown::Page(
+                    page @ (notebook::Page::Blob(_)
+                    | notebook::Page::PlotlyBlob(_)
+                    | notebook::Page::File(_)),
+                ) => {
+                    let key = page_key(&page);
+                    if self.pages.with_untracked(|p| p.contains_key(&key)) {
+                        continue;
+                    }
+                    self.pages.update(|p| {
+                        p.insert(key.clone(), Picture::Loading);
+                    });
+                    let wb = self.clone();
+                    let daemon = self.daemon();
+                    let near = self
+                        .notebook
+                        .with_untracked(|n| n.as_ref().map(|n| n.path.clone()));
+                    self.task(async move {
+                        let Some(d) = daemon else {
+                            return;
+                        };
+                        let blob = |hash: String| {
+                            d.call::<Blob>(Call::GetBlob {
+                                hash,
+                                near: near.clone(),
+                            })
+                        };
+                        let got: anyhow::Result<String> = match page {
+                            // A blob's HTML.
+                            notebook::Page::Blob(hash) => blob(hash).await.map(|b| b.data),
+                            // A plotly figure kept as a blob, drawn by
+                            // plotly.js in a page of its own.
+                            notebook::Page::PlotlyBlob(hash) => blob(hash).await.and_then(|b| {
+                                let figure: Value = serde_json::from_str(&b.data)?;
+                                Ok(notebook::plotly_page(&figure))
+                            }),
+                            // An HTML file (R's viewer), served by the
+                            // daemon with the folder it is in.
+                            notebook::Page::File(path) => d
+                                .call::<sandhill_proto::PageUrl>(Call::ServePage { path })
+                                .await
+                                .map(|u| format!("http://127.0.0.1:{}{}", u.port, u.path)),
+                            _ => return,
+                        };
+                        let page = match got {
+                            Ok(v) => Picture::Ready(v, None),
+                            Err(err) => Picture::Failed(format!("{err:#}")),
+                        };
+                        wb.pages.update(|p| {
+                            p.insert(key, page);
+                        });
+                    });
+                }
+                _ => {}
+            }
         }
     }
 }
 
-/// A script's runs are journaled under `console-0` to `console-99` in turn
-/// (as in the Tauri app), so the daemon keeps at most this many.
-const SCRIPT_SLOTS: usize = 100;
-
-fn script_slot(cell_id: &str) -> Option<usize> {
-    cell_id.strip_prefix("console-")?.parse().ok()
+/// The key a fetched page is kept under in `Workbench::pages`.
+/// One kernel event added to the runs it belongs to: the cell it ran for,
+/// its run as it now reads, and whether pictures came.
+fn apply_event(
+    runs: &mut HashMap<String, RunEvents>,
+    event: &sandhill_proto::Event,
+) -> Option<(String, RunView, bool)> {
+    let run_id = event.run.clone()?;
+    let run = runs.entry(run_id).or_default();
+    let mut images = false;
+    match event.msg_type.as_str() {
+        sandhill_proto::EVENT_RUN_STARTED => {
+            run.view.started_ms = Some(event.ts_ms);
+            run.view.session.clone_from(&event.session);
+            if run.cell.is_none() {
+                run.cell = event.content["cell"]["cell_id"]
+                    .as_str()
+                    .map(str::to_string);
+            }
+        }
+        sandhill_proto::EVENT_RUN_FINISHED => {
+            run.view.finished = true;
+            run.view.finished_ms = Some(event.ts_ms);
+            run.view.status = event.content["status"].as_str().map(str::to_string);
+            run.view.execution_count = event.content["execution_count"].as_u64();
+        }
+        "status" | "execute_input" => return None,
+        other => {
+            images = matches!(
+                other,
+                "display_data" | "execute_result" | "update_display_data"
+            );
+            run.events
+                .insert(event.seq, (other.to_string(), event.content.clone()));
+            let mut builder = sandhill_daemon::outputs::OutputBuilder::new();
+            for (msg_type, content) in run.events.values() {
+                builder.push(msg_type, content);
+            }
+            run.view.outputs = builder.finish();
+        }
+    }
+    Some((run.cell.clone()?, run.view.clone(), images))
 }
 
-/// A script's file (`.R`, `.py`), whose runs are the Console's.
-pub(crate) fn is_script(file: &str) -> bool {
-    let lower = file.to_ascii_lowercase();
-    lower.ends_with(".r") || lower.ends_with(".py")
+pub fn page_key(page: &notebook::Page) -> String {
+    match page {
+        notebook::Page::Blob(hash) => hash.clone(),
+        notebook::Page::PlotlyBlob(hash) => format!("plotly:{hash}"),
+        notebook::Page::File(path) => format!("file:{path}"),
+        notebook::Page::Html(_) | notebook::Page::Url(_) => String::new(),
+    }
+}
+
+/// A `data:` URL for an image value: base64 for bitmaps (whitespace taken
+/// out, as Jupyter wraps it), the SVG text itself for SVG.
+pub fn data_url(mime: &str, data: &str) -> String {
+    if mime == "image/svg+xml" {
+        use std::fmt::Write;
+        let mut uri = String::from("data:image/svg+xml,");
+        for b in data.bytes() {
+            if b.is_ascii_alphanumeric() || b" -._~!$'()*+,;=:@/?".contains(&b) {
+                uri.push(b as char);
+            } else {
+                let _ = write!(uri, "%{b:02X}");
+            }
+        }
+        return uri;
+    }
+    let compact: String = data.chars().filter(|c| !c.is_whitespace()).collect();
+    format!("data:{mime};base64,{compact}")
+}
+
+/// A bitmap's size in pixels, from its header (PNG's IHDR, a GIF's screen
+/// descriptor); `None` for SVG and JPEG, which lay out once decoded.
+pub fn pixel_size(mime: &str, data: &str) -> Option<(u32, u32)> {
+    let compact: String = data
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(64)
+        .collect();
+    let bytes = sandhill_proto::decode_base64(&compact[..compact.len() / 4 * 4]).ok()?;
+    match mime {
+        "image/png" if bytes.len() >= 24 && &bytes[1..4] == b"PNG" => {
+            let be =
+                |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+            Some((be(16), be(20)))
+        }
+        "image/gif" if bytes.len() >= 10 => Some((
+            u16::from_le_bytes([bytes[6], bytes[7]]) as u32,
+            u16::from_le_bytes([bytes[8], bytes[9]]) as u32,
+        )),
+        _ => None,
+    }
+}
+
+/// Folders first, then names in Finder's order: case-insensitive, with runs
+/// of digits compared as numbers ("run2" before "run10").
+pub fn sort_entries(entries: &mut [DirEntry]) {
+    entries.sort_by(|a, b| {
+        let dir = |e: &DirEntry| e.kind != EntryKind::Dir;
+        dir(a).cmp(&dir(b)).then_with(|| natural(&a.name, &b.name))
+    });
+}
+
+/// Names as Finder compares them: ignoring case, and "run2" before "run10".
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return std::cmp::Ordering::Equal,
+            (None, _) => return std::cmp::Ordering::Less,
+            (_, None) => return std::cmp::Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let mut na = String::new();
+                while let Some(c) = a.peek().copied().filter(char::is_ascii_digit) {
+                    na.push(c);
+                    a.next();
+                }
+                let mut nb = String::new();
+                while let Some(c) = b.peek().copied().filter(char::is_ascii_digit) {
+                    nb.push(c);
+                    b.next();
+                }
+                let (ta, tb) = (na.trim_start_matches('0'), nb.trim_start_matches('0'));
+                let o = ta.len().cmp(&tb.len()).then_with(|| ta.cmp(tb));
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let o = x.to_lowercase().cmp(y.to_lowercase());
+                if o != std::cmp::Ordering::Equal {
+                    return o;
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
+/// Seconds as today's run line writes them: `0.4s`, `12s`, `3m 05s`.
+pub fn duration(ms: i64) -> String {
+    let secs = ms.max(0) as f64 / 1000.0;
+    if secs < 10. {
+        format!("{secs:.1}s")
+    } else if secs < 60. {
+        format!("{}s", secs.round() as u64)
+    } else {
+        let whole = secs.round() as u64;
+        format!("{}m {:02}s", whole / 60, whole % 60)
+    }
+}
+
+pub fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, dir: bool) -> DirEntry {
+        DirEntry {
+            name: name.into(),
+            kind: if dir { EntryKind::Dir } else { EntryKind::File },
+            size: 0,
+            mtime_ms: 0,
+            git: false,
+            sandhill: false,
+        }
+    }
+
+    #[test]
+    fn folders_come_first_then_names_in_finders_order() {
+        let mut e = vec![
+            entry("run10.txt", false),
+            entry("b", true),
+            entry("Run2.txt", false),
+            entry("A", true),
+        ];
+        sort_entries(&mut e);
+        let names: Vec<&str> = e.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["A", "b", "Run2.txt", "run10.txt"]);
+    }
+
+    #[test]
+    fn durations_read_as_the_run_line_writes_them() {
+        assert_eq!(duration(400), "0.4s");
+        assert_eq!(duration(12_300), "12s");
+        assert_eq!(duration(12_600), "13s");
+        assert_eq!(duration(185_000), "3m 05s");
+    }
 }

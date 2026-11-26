@@ -1,0 +1,578 @@
+//! The phase 1 path on nsh's headless driver, with no window: File → Open
+//! Folder… (the dialog answered with a project), Trust Folder, a notebook
+//! opened from the tree, its first cell run in a real Python kernel by a
+//! test-owned sandhilld, and the cell's text output shown.
+//!
+//! Skips (with a message) when sandhilld isn't built or no Python kernel is
+//! installed, as the workspace's kernel tests do.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{point, px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+/// The workspace's own build of sandhilld (`cargo build -p sandhill-daemon`).
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn has_python_kernel() -> bool {
+    std::process::Command::new("jupyter")
+        .args(["kernelspec", "list"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
+}
+
+#[test]
+fn open_a_folder_open_a_notebook_and_run_a_cell() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    if !has_python_kernel() {
+        eprintln!("skipping: no Python kernel (python3) is installed");
+        return;
+    }
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let socket = state.join("sandhilld.sock");
+    let project = dir.path().join("project");
+    let notebook_text = "# A check\n\nText with `notebook_inline`.\n\n```\nnotebook_example\n```";
+    std::fs::create_dir_all(project.join(".sandhill")).unwrap();
+    std::fs::write(
+        project.join(".sandhill/project.toml"),
+        "[kernels]\nr = \"detect\"\npython = \"detect\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("run.sh"),
+        "printf 'from a saved script\n' > job-result.txt",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("first.ipynb"),
+        serde_json::json!({
+            "cells": [
+                {"cell_type": "markdown", "id": "intro", "metadata": {}, "source": notebook_text},
+                {"cell_type": "code", "id": "hello", "metadata": {}, "outputs": [],
+                 "execution_count": null, "source": "x = 41\nprint('hello from nsh')\n6 * 7"},
+                {"cell_type": "code", "id": "again", "metadata": {}, "outputs": [],
+                 "execution_count": null, "source": "print('x is', x + 1)"}
+            ],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python", "display_name": "Python 3"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("second.ipynb"),
+        serde_json::json!({
+            "cells": [
+                {"cell_type": "markdown", "id": "t", "metadata": {}, "source": "# Second notebook"},
+                // A data frame's saved output, drawn as a grid.
+                {"cell_type": "code", "id": "df", "metadata": {}, "execution_count": 1,
+                 "source": "df", "outputs": [{"output_type": "execute_result", "execution_count": 1,
+                    "metadata": {}, "data": {
+                        "text/plain": "   gene  count\n0  CD3E     12",
+                        "text/html": "<table border=\"1\" class=\"dataframe\"><thead><tr><th></th><th>gene</th><th>count</th></tr></thead><tbody><tr><th>0</th><td>CD3E</td><td>12</td></tr><tr><th>1</th><td>MS4A1</td><td>7</td></tr></tbody></table><p>2 rows × 2 columns</p>"}}]}
+            ],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("report.qmd"),
+        "---\ntitle: A Quarto report\n---\n\n# A Quarto report\n\nSome words.\n\n```{python}\nprint('quarto', 3 + 4)\n```\n\nSome closing words.\n",
+    )
+    .unwrap();
+    std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
+    std::fs::write(
+        project.join("notes.md"),
+        "# Notes\n\nSome *words* and `markdown_inline`.\n\n```\nmarkdown_example\n```\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("table.xlsx"),
+        b"PK\x03\x04 not really a workbook",
+    )
+    .unwrap();
+    // A daemon of the test's own, in its own state folder.
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // SAFETY: this test is the only one in its process that reads them.
+    // The app's settings (questions asked, choices) go to a home of the
+    // test's own, never this Mac's user's; the daemon, already started,
+    // keeps the real one, so it finds the installed kernels.
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        // Glass and appearance as the defaults, whatever this Mac has set.
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::large_code_setting(&home);
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1400.0), px(900.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", long)
+        .unwrap();
+    // File → Open Folder…, its dialog answered with the project.
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("text:first.ipynb", long).unwrap();
+    // Restricted Mode first: the panes say so, and the title bar's chip
+    // asks again.
+    app.wait_for_within("id:trust-restricted", long).unwrap();
+    app.press("id:trust-restricted").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.wait_for_within("text:Restricted Mode: trust this folder to run code.", long)
+        .unwrap();
+    app.press("id:restricted-chip").unwrap();
+    app.wait_for_within("id:trust-folder", long).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", long).unwrap();
+    app.wait_for_gone("id:restricted-chip", long).unwrap();
+
+    // The notebook, from the tree.
+    app.press("text:first.ipynb").unwrap();
+    app.wait_for_within("text:A check", long).unwrap();
+    app.wait_for_within("id:run-1", long).unwrap();
+    for word in ["notebook_inline", "notebook_example"] {
+        support::code_span(app.screen(), &format!("id:cells >> text:/{word}/"), 15.0);
+    }
+
+    // Its code cell, run.
+    app.press("id:run-1").unwrap();
+    app.wait_for_within("text:hello from nsh", Duration::from_secs(120))
+        .unwrap();
+    app.wait_for_within("text:42", long).unwrap();
+    // The run line counts the run once it has finished.
+    app.wait_for_within("text:Output [1]", long).unwrap();
+
+    // A line typed at the top of the next cell, then Shift+Return there: the
+    // cell as edited runs, in the same kernel.
+    app.type_text("id:cell-2", "print('typed', x + 1)\n")
+        .unwrap();
+    app.press_key("shift+enter").unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+
+    // ⌘S writes the edited cell into the notebook on disk.
+    app.press_key("mod+s").unwrap();
+    let first = project.join("first.ipynb");
+    app.wait_until("the notebook saved", long, |_| {
+        std::fs::read_to_string(&first).is_ok_and(|t| t.contains("print('typed', x + 1)"))
+    })
+    .unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&first).unwrap()).unwrap();
+    assert_eq!(saved["cells"][2]["id"], "again", "cell ids are kept");
+    assert_eq!(
+        saved["cells"][0]["source"],
+        serde_json::json!(notebook_text.split_inclusive('\n').collect::<Vec<_>>())
+    );
+
+    // Another notebook: the title bar's tab follows it.
+    app.press("text:second.ipynb").unwrap();
+    app.wait_for_within("text:Second notebook", long).unwrap();
+    app.wait_for_within("id:table", long).unwrap();
+    app.wait_for_within("text:MS4A1", long).unwrap();
+    let tabs = app
+        .screen()
+        .texts()
+        .iter()
+        .filter(|t| **t == "second.ipynb")
+        .count();
+    // The tree's row, the title bar's tab, and the AI pane's "Look over
+    // second.ipynb for problems" starter (as today's app).
+    assert_eq!(
+        tabs, 3,
+        "the tree's row, the title bar's tab and the AI pane's starter"
+    );
+
+    // Back to the first: its kernel is still its own, with `x`, and its
+    // last cell is as saved.
+    app.press("id:file-tab-first.ipynb").unwrap();
+    app.wait_for_within("id:run-2", long).unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+    // The kernel's next run number: one past the highest shown.
+    let next = app
+        .screen()
+        .texts()
+        .iter()
+        .filter_map(|t| {
+            t.strip_prefix("Output [")?
+                .strip_suffix(']')?
+                .parse::<u64>()
+                .ok()
+        })
+        .max()
+        .unwrap_or(0)
+        + 1;
+    app.press("id:run-2").unwrap();
+    app.wait_for_within(&format!("text:Output [{next}]"), long)
+        .unwrap();
+    app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+
+    // Unsaved changes stay in their tab while another document opens;
+    // closing the tab asks (its kernel runs, so the close card), and Don't
+    // Save leaves the file as it was.
+    app.type_text("id:cell-1", "y = 1\n").unwrap();
+    app.press("text:report.qmd").unwrap();
+    app.wait_for_within("text:A Quarto report", long).unwrap();
+    app.press("id:file-tab-first.ipynb").unwrap();
+    app.wait_for_within("text:y = 1", long).unwrap();
+    app.press("id:close-first.ipynb").unwrap();
+    app.wait_for_within("text:Close first.ipynb?", long)
+        .unwrap();
+    app.press("id:save-discard").unwrap();
+    app.wait_for_gone("id:file-tab-first.ipynb", long).unwrap();
+    assert!(!std::fs::read_to_string(&first).unwrap().contains("y = 1"));
+    app.press("id:file-tab-report.qmd").unwrap();
+    app.wait_for_within("text:A Quarto report", long).unwrap();
+
+    // A Quarto document: prose and chunks, a chunk run, an edit saved with
+    // the prose and the chunk's options kept.
+    app.wait_for_within("id:run-1", long).unwrap();
+    app.press("id:run-1").unwrap();
+    app.wait_for_within("text:quarto 7", long).unwrap();
+    app.type_text("id:cell-1", "z = 3\n").unwrap();
+    app.press_key("mod+s").unwrap();
+    let report = project.join("report.qmd");
+    app.wait_until("the Quarto document saved", long, |_| {
+        std::fs::read_to_string(&report).is_ok_and(|t| t.contains("z = 3"))
+    })
+    .unwrap();
+    let text = std::fs::read_to_string(&report).unwrap();
+    assert!(text.starts_with("---\ntitle: A Quarto report\n---\n"));
+    assert!(text.contains("```{python}\nz = 3\nprint('quarto', 3 + 4)\n```"));
+    // The chunks kept their ids: later saves go on from the file as saved.
+    assert!(!app.shows("Saved. The cells changed shape; reopen the file to edit further."));
+    assert!(text.ends_with("Some closing words.\n"));
+
+    // Other kinds of file: a script in one editor, edited and saved;
+    // Markdown with its rendered view; a binary file offered to its
+    // default app (the question answered Cancel).
+    app.press("text:analysis.R").unwrap();
+    app.wait_for_within("id:document", long).unwrap();
+    app.type_text("id:document", "y <- 2\n").unwrap();
+    app.press("id:save").unwrap();
+    let script = project.join("analysis.R");
+    app.wait_until("the script saved", long, |_| {
+        std::fs::read_to_string(&script).is_ok_and(|t| t == "y <- 2\nx <- 1\n")
+    })
+    .unwrap();
+    app.press("text:notes.md").unwrap();
+    app.wait_for_within("id:markdown-view", long).unwrap();
+    app.press("id:markdown-view").unwrap();
+    app.wait_for_within("id:markdown-rendered", long).unwrap();
+    app.wait_for_within("text:Edit source", long).unwrap();
+    for word in ["markdown_inline", "markdown_example"] {
+        support::code_span(
+            app.screen(),
+            &format!("id:markdown-rendered >> text:/{word}/"),
+            15.0,
+        );
+    }
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    app.on_dialog(move |d| {
+        seen.lock()
+            .unwrap()
+            .push(d.title.clone().unwrap_or_default());
+        nsh_testing::DialogAnswer::Press("Cancel".into())
+    });
+    app.press("text:table.xlsx").unwrap();
+    app.wait_until("the default app question", long, |_| {
+        !asked.lock().unwrap().is_empty()
+    })
+    .unwrap();
+    assert_eq!(
+        asked.lock().unwrap()[0],
+        "Open “table.xlsx” with its default app?"
+    );
+
+    // The panes: a gap dragged, a pane collapsed, maximized and hidden, and
+    // each brought back.
+    let gap_x = |screen: &nsh_testing::Screen| {
+        screen
+            .layout_nodes()
+            .iter()
+            .find(|n| n.test_id.as_deref() == Some("split-files"))
+            .map(|n| n.bounds.origin.x.0)
+            .expect("the gap after the left panes")
+    };
+    let before = gap_x(app.screen());
+    app.drag(
+        "label:Left panes' width",
+        point(px(80.0), px(0.0)),
+        nsh_testing::DragOptions::default(),
+    )
+    .unwrap();
+    app.wait_until("the left panes 80 wider", long, |s| {
+        (gap_x(s) - before - 80.0).abs() < 2.0
+    })
+    .unwrap();
+    let console = "id:console-input";
+    app.wait_for_within(console, long).unwrap();
+    app.press("id:panel-console-false").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:panel-console-false").unwrap();
+    app.wait_for_within(console, long).unwrap();
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_gone("text:Variables", long).unwrap();
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_within("text:Variables", long).unwrap();
+    // Escape gives a maximized pane back too.
+    app.press("id:maximize-editor").unwrap();
+    app.wait_for_gone("text:Variables", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_within("text:Variables", long).unwrap();
+    // Opening a document shows the hidden middle column again.
+    app.press("id:toggle-editor").unwrap();
+    app.wait_for_gone(console, long).unwrap();
+    app.press("id:file-run.sh").unwrap();
+    app.wait_for_within(console, long).unwrap();
+    let agents = "id:agent-model";
+    app.wait_for_within(agents, long).unwrap();
+    app.press("id:toggle-agents").unwrap();
+    app.wait_for_gone(agents, long).unwrap();
+    app.press("id:toggle-agents").unwrap();
+    app.wait_for_within(agents, long).unwrap();
+    // The bottom tabs keep one Console per kernel and let both shells and
+    // background jobs use the same project connection.
+    app.press("text:first.ipynb").unwrap();
+    app.wait_until(
+        "the Console follows the notebook's kernel",
+        long,
+        |screen| {
+            screen
+                .texts()
+                .into_iter()
+                .any(|text| text.starts_with("first.ipynb · "))
+        },
+    )
+    .unwrap();
+    app.press("id:tab-console").unwrap();
+    app.type_text("id:console-input", "print('bottom console', x + 1)")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:bottom console 42", long).unwrap();
+    app.press_key("up").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_until("the recalled Console command ran again", long, |screen| {
+        screen
+            .texts()
+            .into_iter()
+            .filter(|text| *text == "bottom console 42")
+            .count()
+            == 2
+    })
+    .unwrap();
+
+    app.type_text(
+        "id:console-input",
+        "print('answer:', input('What is the answer?'))",
+    )
+    .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:What is the answer?", long)
+        .unwrap();
+    app.type_text("id:console-answer", "forty-two").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_until("the Console returned the kernel's answer", long, |screen| {
+        screen
+            .texts()
+            .into_iter()
+            .any(|text| text.contains("answer: forty-two"))
+    })
+    .unwrap();
+
+    // Variables and Help follow the current kernel, and the explorer only
+    // reads the rows the viewport needs.
+    app.press("id:tab-variables").unwrap();
+    app.wait_for_within("id:var-x", long).unwrap();
+    app.type_text("id:console-input", "?len").unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:help-document", long).unwrap();
+    app.wait_for_within("text:Return the number of items in a container.", long)
+        .unwrap();
+    support::code_span(app.screen(), "id:help-document >> text:/len\\(/", 15.0);
+
+    let pandas = std::process::Command::new("python3")
+        .args(["-c", "import pandas"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if pandas {
+        app.type_text(
+            "id:console-input",
+            "import pandas as pd; df = pd.DataFrame({'number': range(1000000), 'label': ['sample'] * 1000000}); print('table ready')",
+        ).unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within("text:table ready", long).unwrap();
+        app.press("id:tab-variables").unwrap();
+        app.wait_for_within("id:view-df", long).unwrap();
+        app.press("id:view-df").unwrap();
+        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.press("id:data-toggle-columns").unwrap();
+        app.wait_for_within("id:data-column-0", long).unwrap();
+        app.press("id:data-column-0").unwrap();
+        app.choose_menu_item("Pin").unwrap();
+        app.press("id:data-column-0").unwrap();
+        assert!(app.menu().unwrap().iter().any(|item| item.label == "Unpin"));
+        app.choose_menu_item("Sort Descending").unwrap();
+        app.wait_for_within("text:999999", long).unwrap();
+        app.press("id:data-column-0").unwrap();
+        app.choose_menu_item("Add Filter").unwrap();
+        app.type_text("id:data-filter-value", "700000").unwrap();
+        app.press("id:data-apply-filter").unwrap();
+        app.wait_for_within("text:1 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.wait_for_within("text:700000", long).unwrap();
+        app.press("text:Clear all").unwrap();
+        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.wheel("id:data-grid", point(px(0.0), px(880_000.0)))
+            .unwrap();
+        app.wait_until("a far-off row was fetched", long, |screen| {
+            screen
+                .texts()
+                .iter()
+                .filter_map(|value| value.parse::<usize>().ok())
+                .any(|row| (20_000..1_000_000).contains(&row))
+        })
+        .unwrap();
+        app.press("id:close-data-1").unwrap();
+    } else {
+        eprintln!("skipping the live data table: pandas is missing");
+    }
+
+    // Inline PNGs are sent by the Console control, and the zoom card can save
+    // the original to the project even when it cannot redraw it.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII=";
+    app.type_text(
+        "id:console-input",
+        &format!("from IPython.display import Image, display; import base64; display(Image(data=base64.b64decode('{png}')))"),
+    ).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("id:console-send-plot", long).unwrap();
+    app.press("id:console-send-plot").unwrap();
+    app.wait_for_within("id:plot-stage", long).unwrap();
+    app.press("id:plot-size").unwrap();
+    app.choose_menu_item("7 × 5 in").unwrap();
+    app.wait_for_within("text:7×5", long).unwrap();
+    app.press("id:plot-zoom").unwrap();
+    app.wait_for_within("id:plot-zoom-card", long).unwrap();
+    app.wait_until("plot capabilities loaded", long, |screen| {
+        screen
+            .texts()
+            .iter()
+            .any(|text| text.starts_with("Saved as drawn."))
+    })
+    .unwrap();
+    app.press("id:plot-save-file").unwrap();
+    app.wait_until("a PNG saved by the plot card", long, |_| {
+        std::fs::read(project.join("plot.png")).is_ok_and(|bytes| bytes.starts_with(b"\x89PNG"))
+    })
+    .unwrap();
+    app.press("id:plot-zoom-close").unwrap();
+
+    app.press("id:tab-terminal").unwrap();
+    app.wait_for_within("id:terminal-grid", long).unwrap();
+    app.press("id:terminal-new").unwrap();
+    app.wait_for_within("id:terminal-2", long).unwrap();
+    app.press("id:terminal-1").unwrap();
+    app.press("id:terminal-close").unwrap();
+    app.wait_for_gone("id:terminal-1", long).unwrap();
+    app.press("id:terminal-close").unwrap();
+    app.wait_for_gone("id:terminal-2", long).unwrap();
+
+    app.press("id:tab-jobs").unwrap();
+    app.press("id:job-new").unwrap();
+    app.type_text("id:job-command", "printf 'job done\\n'; sleep 1")
+        .unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within("text:Finished", long).unwrap();
+    app.wait_for_within("id:job-log", long).unwrap();
+    app.press("id:job-rerun").unwrap();
+    app.wait_for_within("text:Running", long).unwrap();
+    app.wait_for_within("text:Finished", long).unwrap();
+
+    app.press("id:tab-files").unwrap();
+    app.press("id:file-run.sh").unwrap();
+    app.wait_for_within("id:run-as-job", long).unwrap();
+    app.press("id:run-as-job").unwrap();
+    app.wait_until("the saved script ran as a job", long, |_| {
+        std::fs::read_to_string(project.join("job-result.txt"))
+            .is_ok_and(|text| text.trim() == "from a saved script")
+    })
+    .unwrap();
+
+    // Closing the project with its kernels running asks once (window.md):
+    // Cancel keeps it open; Close closes it, the kernels left running.
+    let close_asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let (seen, answer) = (
+        close_asked.clone(),
+        std::sync::Arc::new(std::sync::Mutex::new("Cancel".to_string())),
+    );
+    let pressed = answer.clone();
+    app.on_dialog(move |d| {
+        seen.lock()
+            .unwrap()
+            .push(d.title.clone().unwrap_or_default());
+        nsh_testing::DialogAnswer::Press(pressed.lock().unwrap().clone())
+    });
+    app.press("id:close-project-project").unwrap();
+    app.wait_until("the close question", long, |_| {
+        !close_asked.lock().unwrap().is_empty()
+    })
+    .unwrap();
+    assert_eq!(close_asked.lock().unwrap()[0], "Close project?");
+    app.wait_for_within("id:close-project-project", long)
+        .unwrap();
+    *answer.lock().unwrap() = "Close".to_string();
+    app.press("id:close-project-project").unwrap();
+    app.wait_for_gone("id:close-project-project", long).unwrap();
+    assert_eq!(close_asked.lock().unwrap().len(), 2);
+
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

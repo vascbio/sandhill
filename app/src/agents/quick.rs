@@ -1,327 +1,184 @@
-//! The Explore window owns its live card and the R session the templates use.
+//! Explore a Table's AI helper (`app/src/agents/quick.rs`): the agent's
+//! Explore tools (the session's state, suggested facts, making a plot),
+//! the card's suggestions and Accept. An AI suggestion takes a click
+//! before a plot uses it (`docs/decisions/window.md`). Explore
+//! conversations start with the session's tables as @ chips
+//! (`docs/decisions/agents.md`, Juanjose, 2026-11-19).
 
 use anyhow::Context as _;
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Sizable, v_flex};
-use gpui_kit::*;
-use sandhill_proto::{AgentInfo, DirEntry, EntryKind};
 use sandhill_proto::{
     AppRequest, Call, Known, QuickAgentTool, QuickCard, QuickFrom, QuickMake, QuickSuggestion,
     QuickTable, QuickTableKind,
 };
 use serde_json::{Value, json};
 
-use super::{Agents, Mention, Show, turned_off};
-use crate::look::{self, Palette};
-use crate::quick::single_cell;
 use crate::quick::{
     Quick, from_label, ids_label, kind_label, missing, plot_label, plots_for, values_label,
 };
 use crate::workbench::Workbench;
 
-const PROVIDERS: [&str; 2] = ["codex", "claude"];
+/// An explored session's tables, as the new conversation's @ chips, as
+/// today's app (`app/src/agents/quick.rs`): the table files at the top of
+/// the session's folder when it first loads, then each table added to it
+/// (docs/decisions/agents.md, Juanjose, 2026-11-19; guided analyses too,
+/// 2026-11-21). They are ordinary chips the user can remove, and messages
+/// still carry only what the box holds.
+pub fn seed_explore_files(wb: &Workbench) {
+    let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+        return;
+    };
+    let listed = daemon.call::<Vec<sandhill_proto::DirEntry>>(Call::ListDir {
+        path: project,
+        sizes: false,
+        marks: false,
+    });
+    let wb = wb.clone();
+    wb.clone().task(async move {
+        match listed.await {
+            Ok(entries) => {
+                let mut files: Vec<String> = entries
+                    .into_iter()
+                    .filter(|e| {
+                        e.kind == sandhill_proto::EntryKind::File && crate::quick::is_table(&e.name)
+                    })
+                    .map(|e| e.name)
+                    .collect();
+                files.sort_unstable();
+                add_explore_files(&wb, files);
+            }
+            Err(err) => wb.agents.problem.set(Some(format!(
+                "The session's tables couldn't be listed: {err:#}"
+            ))),
+        }
+    });
+}
 
-impl Agents {
-    pub(crate) fn explore_ready(&self) -> bool {
-        self.explore_ready.into_iter().any(|ready| ready)
+/// Tables added to an explored session join the new conversation's chips.
+pub fn add_explore_files(wb: &Workbench, files: Vec<String>) {
+    if wb.with_quick_untracked(|_| ()).is_none() || files.is_empty() {
+        return;
     }
+    wb.agents.drafts.update(|all| {
+        let draft = all.entry(None).or_default();
+        for file in files {
+            let chip = super::composer::Mention::file(&file).item;
+            if !draft
+                .refs
+                .iter()
+                .any(|item| super::composer::same_ref(item, &chip))
+            {
+                draft.refs.push(chip);
+            }
+        }
+    });
+}
 
-    fn explore_kind_ready(&self, kind: &str) -> bool {
-        PROVIDERS
-            .iter()
-            .position(|&provider| provider == kind)
-            .is_some_and(|i| self.explore_ready[i])
-    }
-
-    pub(super) fn pick_ready_explore_agent(&mut self, cx: &mut Context<Self>) {
-        if !self.explore {
+/// The agent's Explore tools, for the project's session.
+pub fn on_quick_request(wb: &Workbench, tool: QuickAgentTool, request: AppRequest) {
+    let Some(daemon) = wb.daemon() else { return };
+    let id = request.id;
+    let outcome = (|| -> anyhow::Result<Value> {
+        let quick = wb
+            .with_quick_untracked(Quick::clone)
+            .context("Open this session in Explore a Table first.")?;
+        match tool {
+            QuickAgentTool::State => Ok(with_clusters(state(&quick), &quick, wb)),
+            QuickAgentTool::Suggest => {
+                anyhow::ensure!(
+                    quick.card_read,
+                    "Wait for the Explore card to finish loading."
+                );
+                let mut input = serde_json::from_value::<QuickSuggestion>(request.params)
+                    .context("The suggestion does not match the Explore card's facts.")?;
+                let name = input.table.clone().or(quick.shown.clone());
+                let table = name
+                    .as_deref()
+                    .and_then(|name| quick.tables.iter().find(|table| table.name == name))
+                    .cloned();
+                anyhow::ensure!(
+                    input.table.is_none() || table.is_some(),
+                    "No loaded table has that name. Use a table name from quick_state."
+                );
+                let names = input.cluster_names.take();
+                let mut reply = Suggested::default();
+                wb.update_quick(|q| reply = suggest(&mut q.card, table.as_ref(), input));
+                // A single-cell analysis's cluster names wait in the Guide
+                // for Use.
+                if let Some(names) = names {
+                    let kind = quick.analysis.as_ref().map(|a| a.kind);
+                    let clusters = crate::quick::single_cell::analysis(&quick)
+                        .map(crate::quick::single_cell::clusters)
+                        .unwrap_or_default();
+                    let mut accepted = Vec::new();
+                    for mut name in names {
+                        match crate::quick::single_cell::validate_suggestion(kind, &clusters, &name)
+                        {
+                            Ok(()) => {
+                                name.name = name.name.trim().to_owned();
+                                accepted.push(name);
+                            }
+                            Err(reason) => reply.skipped.push(json!({
+                                "fact": "cluster_names", "cluster": name.cluster, "reason": reason,
+                            })),
+                        }
+                    }
+                    if !accepted.is_empty() {
+                        wb.guide.sc.update(|sc| {
+                            for name in accepted {
+                                sc.suggestions.insert(name.cluster.clone(), name);
+                            }
+                        });
+                        reply.set.push("cluster_names");
+                    }
+                }
+                Ok(reply.into_json())
+            }
+            QuickAgentTool::Make => {
+                let input = serde_json::from_value::<QuickMake>(request.params)
+                    .context("Choose a plot name listed by quick_state.")?;
+                wb.quick_run_plot(
+                    input.plot,
+                    input.table.as_deref(),
+                    input.gene.as_deref().unwrap_or_default(),
+                    Some(id),
+                )?;
+                Ok(Value::Null)
+            }
+        }
+    })();
+    let (result, error) = match outcome {
+        Ok(_) if tool == QuickAgentTool::Make => return, // The template answers when it finishes.
+        Ok(result)
+            if tool == QuickAgentTool::Suggest
+                && result["set"]
+                    .as_array()
+                    .is_some_and(|set| set.iter().any(|field| field != "cluster_names")) =>
+        {
+            wb.quick_save_card_answer(Some((id, result)));
             return;
         }
-        self.explore_ready = PROVIDERS.map(|kind| {
-            if turned_off(kind)
-                || !self
-                    .installed
-                    .iter()
-                    .any(|agent| agent.kind == kind && agent.path.is_some())
-            {
-                return false;
-            }
-            let account = crate::prefs::agent_account(&self.host, kind);
-            let id = account.as_deref().unwrap_or(kind);
-            self.accounts
-                .iter()
-                .any(|account| account.id == id && account.signed_in == Some(true))
-        });
-        if !self.explore_kind_ready(self.new_kind)
-            && self.new_choice.model.is_none()
-            && let Some(kind) = PROVIDERS
-                .into_iter()
-                .find(|kind| self.explore_kind_ready(kind))
-        {
-            self.choose_new_kind(kind, cx);
-        }
-    }
+        Ok(result) => (Some(result), None),
+        Err(err) => (None, Some(format!("{err:#}"))),
+    };
+    daemon.fire(Call::Answer { id, result, error });
+}
 
-    pub(crate) fn refresh_explore_status(&mut self, cx: &mut Context<Self>) {
-        let listed = self.daemon.call::<Vec<AgentInfo>>(Call::ListAgents);
-        self.refresh_accounts(cx);
-        cx.spawn(async move |this, cx| {
-            if let Ok(installed) = listed.await {
-                _ = this.update(cx, |this, cx| {
-                    for agent in &installed {
-                        if agent.path.is_some()
-                            && !turned_off(&agent.kind)
-                            && !this
-                                .installed
-                                .iter()
-                                .any(|old| old.kind == agent.kind && old.path == agent.path)
-                        {
-                            this.list_models(agent.kind.clone(), cx);
-                        }
-                    }
-                    this.installed = installed;
-                    this.pick_ready_explore_agent(cx);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
-    }
-
-    pub(super) fn read_explore_files(&mut self, cx: &mut Context<Self>) {
-        let listed = self.daemon.call::<Vec<DirEntry>>(Call::ListDir {
-            path: self.project.clone(),
-            sizes: false,
-            marks: false,
-        });
-        cx.spawn(async move |this, cx| {
-            let listed = listed.await;
-            _ = this.update(cx, |this, cx| {
-                match listed {
-                    Ok(entries) => {
-                        let mut files: Vec<_> = entries
-                            .into_iter()
-                            .filter(|e| {
-                                e.kind == EntryKind::File && crate::quick::is_table(&e.name)
-                            })
-                            .map(|e| e.name)
-                            .collect();
-                        files.sort_unstable();
-                        this.explore_files.get_or_insert_with(Vec::new);
-                        this.add_explore_files(files, cx);
-                    }
-                    Err(err) => {
-                        this.problem =
-                            Some(format!("The session's tables couldn't be listed: {err:#}"))
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    pub(crate) fn add_explore_files(&mut self, added: Vec<String>, cx: &mut Context<Self>) {
-        if let Some(files) = &mut self.explore_files {
-            for file in added {
-                if files.contains(&file) {
-                    continue;
-                }
-                if self.explore_seeded {
-                    let chip = Mention::file(&file).item;
-                    let refs = if self.draft_key == "new" {
-                        &mut self.refs
-                    } else {
-                        &mut self.drafts.entry("new".into()).or_default().1
-                    };
-                    if !refs
-                        .iter()
-                        .any(|item| super::composer::same_ref(item, &chip))
-                    {
-                        refs.push(chip);
-                    }
-                }
-                files.push(file);
-            }
-            cx.notify();
-        }
-    }
-
-    pub(super) fn seed_explore_draft(&mut self) {
-        if self.show == Show::New
-            && self.starting.is_none()
-            && !self.explore_seeded
-            && let Some(files) = &self.explore_files
-        {
-            for file in files {
-                let chip = Mention::file(file).item;
-                if !self
-                    .refs
-                    .iter()
-                    .any(|item| super::composer::same_ref(item, &chip))
-                {
-                    self.refs.push(chip);
-                }
-            }
-            self.explore_seeded = true;
-        }
-    }
-
-    pub(in crate::agents) fn explore_new_note(&self, name: &str) -> Option<String> {
-        if !self.explore {
-            return None;
-        }
-        if self.explore_files.is_none() {
-            return Some("Wait for Sandhill to list the session's tables.".into());
-        }
-        (self
-            .installed
-            .iter()
-            .any(|agent| agent.kind == self.new_kind && agent.path.is_some())
-            && !self.explore_kind_ready(self.new_kind))
-        .then(|| {
-            format!(
-                "Sign in to {name} in Welcome under Manage, then Agents, before sending a message."
-            )
-        })
-    }
-
-    pub(super) fn explore_notice(&self, p: &Palette, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.explore || self.explore_sent {
-            return None;
-        }
-        let provider = match self.box_kind() {
-            "claude" => "Anthropic (Claude Code)",
-            "codex" => "OpenAI (Codex)",
-            _ => return None,
-        };
-        Some(v_flex()
-            .flex_none()
-            .mx(px(look::PANE_PAD_X))
-            .mt(px(look::GAP_4))
-            .gap(px(look::GAP_4))
-            .text_size(px(look::small()))
-            .text_color(p.muted)
-            .child(format!("Your messages, and any part of your tables the AI reads, are sent to {provider}."))
-            .child(Button::new("explore-without-ai").small().ghost().label("Continue Without AI")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    if let Some(workbench) = this.workbench.upgrade() {
-                        workbench.update(cx, |workbench, cx| {
-                            workbench.show_agents = false;
-                            workbench.agents_follow_ready = false;
-                            window.focus(&workbench.focus, cx);
-                            cx.notify();
-                        });
-                    }
-                })))
-            .into_any_element())
+/// Accept or Accept All on the card's suggestions.
+pub fn quick_accept(wb: &Workbench, pick: Option<(Option<String>, &'static str)>) {
+    let mut changed = false;
+    wb.update_quick(|quick| {
+        changed = accept(
+            &mut quick.card,
+            pick.as_ref()
+                .map(|(table, field)| (table.as_deref(), *field)),
+        )
+    });
+    if changed {
+        wb.quick_save_card();
     }
 }
 
-impl Workbench {
-    pub(crate) fn on_quick_request(
-        &mut self,
-        tool: QuickAgentTool,
-        request: AppRequest,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(daemon) = self.daemon() else { return };
-        let id = request.id;
-        let outcome = (|| -> anyhow::Result<Value> {
-            let quick = self
-                .quick
-                .as_mut()
-                .context("Open this session in Explore a Table first.")?;
-            match tool {
-                QuickAgentTool::State => Ok(state(quick, cx)),
-                QuickAgentTool::Suggest => {
-                    anyhow::ensure!(
-                        quick.card_read,
-                        "Wait for the Explore card to finish loading."
-                    );
-                    let mut input = serde_json::from_value::<QuickSuggestion>(request.params)
-                        .context("The suggestion does not match the Explore card's facts.")?;
-                    let name = input.table.as_deref().or(quick.shown.as_deref());
-                    let table =
-                        name.and_then(|name| quick.tables.iter().find(|table| table.name == name));
-                    anyhow::ensure!(
-                        input.table.is_none() || table.is_some(),
-                        "No loaded table has that name. Use a table name from quick_state."
-                    );
-                    let names = input.cluster_names.take();
-                    let mut reply = suggest(&mut quick.card, table, input);
-                    if let Some(names) = names {
-                        let kind = quick.analysis.as_ref().map(|a| a.kind);
-                        let clusters = single_cell::analysis(quick)
-                            .map(single_cell::clusters)
-                            .unwrap_or_default();
-                        let mut accepted = false;
-                        for mut name in names {
-                            match single_cell::validate_suggestion(kind, &clusters, &name) {
-                                Ok(()) => {
-                                    name.name = name.name.trim().to_owned();
-                                    quick.sc.suggestions.insert(name.cluster.clone(), name);
-                                    accepted = true;
-                                }
-                                Err(reason) => reply.skipped.push(json!({
-                                    "fact": "cluster_names", "cluster": name.cluster, "reason": reason,
-                                })),
-                            }
-                        }
-                        if accepted {
-                            reply.set.push("cluster_names");
-                            cx.notify();
-                        }
-                    }
-                    Ok(reply.into_json())
-                }
-                QuickAgentTool::Make => {
-                    let input = serde_json::from_value::<QuickMake>(request.params)
-                        .context("Choose a plot name listed by quick_state.")?;
-                    self.quick_run_plot(
-                        input.plot,
-                        input.table.as_deref(),
-                        input.gene.as_deref().unwrap_or_default(),
-                        Some(id),
-                        cx,
-                    )?;
-                    Ok(Value::Null)
-                }
-            }
-        })();
-        let (result, error) = match outcome {
-            Ok(_) if tool == QuickAgentTool::Make => return, // The template answers when it finishes.
-            Ok(result)
-                if tool == QuickAgentTool::Suggest
-                    && result["set"]
-                        .as_array()
-                        .is_some_and(|set| set.iter().any(|field| field != "cluster_names")) =>
-            {
-                self.quick_save_card_answer(Some((id, result)), cx);
-                cx.notify();
-                return;
-            }
-            Ok(result) => (Some(result), None),
-            Err(err) => (None, Some(format!("{err:#}"))),
-        };
-        daemon.fire(Call::Answer { id, result, error });
-    }
-
-    pub(crate) fn quick_accept(
-        &mut self,
-        pick: Option<(Option<&str>, &str)>,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(quick) = &mut self.quick
-            && accept(&mut quick.card, pick)
-        {
-            self.quick_save_card_answer(None, cx);
-            cx.notify();
-        }
-    }
-}
-
-fn state(quick: &Quick, cx: &App) -> Value {
+fn state(quick: &Quick) -> Value {
     let card = &quick.card;
     let templates: Vec<_> = quick
         .tables
@@ -346,7 +203,7 @@ fn state(quick: &Quick, cx: &App) -> Value {
             Some(json!({"table": table.name, "plots": plots}))
         })
         .collect();
-    let mut state = json!({
+    let state = json!({
         "card": {
             "tables": card.tables,
             "organism": card.organism,
@@ -364,12 +221,26 @@ fn state(quick: &Quick, cx: &App) -> Value {
         "ready": quick.card_read && quick.loaded_in.is_some() && quick.busy.is_none(),
         "error": quick.error,
     });
-    if let Some(analysis) = single_cell::analysis(quick) {
-        state["clusters"] = Value::Array(single_cell::clusters(analysis).into_iter().map(|cluster| {
-            let label = quick.sc.names.get(&cluster.cluster).map(|field| field.label(cx))
-                .filter(|label| !label.is_empty());
-            json!({"cluster": cluster.cluster, "cells": cluster.cells, "top_markers": cluster.genes, "name": label})
-        }).collect());
+    state
+}
+
+/// A single-cell analysis's clusters join the state: their cells, top
+/// markers and the name typed so far.
+fn with_clusters(mut state: Value, quick: &Quick, wb: &Workbench) -> Value {
+    if let Some(analysis) = crate::quick::single_cell::analysis(quick) {
+        let names = wb.guide.sc.with_untracked(|sc| sc.names.clone());
+        state["clusters"] = Value::Array(
+            crate::quick::single_cell::clusters(analysis)
+                .into_iter()
+                .map(|cluster| {
+                    let label = names
+                        .get(&cluster.cluster)
+                        .map(|field| field.label())
+                        .filter(|label| !label.is_empty());
+                    json!({"cluster": cluster.cluster, "cells": cluster.cells, "top_markers": cluster.genes, "name": label})
+                })
+                .collect(),
+        );
     }
     state
 }
@@ -525,14 +396,14 @@ fn suggest(card: &mut QuickCard, loaded: Option<&QuickTable>, input: QuickSugges
     reply
 }
 
-pub(crate) struct Suggestion<'a> {
+pub struct Suggestion<'a> {
     pub table: Option<&'a str>,
     pub field: &'static str,
     pub label: &'static str,
     pub value: String,
 }
 
-pub(crate) fn suggestions(card: &QuickCard) -> Vec<Suggestion<'_>> {
+pub fn suggestions(card: &QuickCard) -> Vec<Suggestion<'_>> {
     let mut rows = Vec::new();
     macro_rules! row {
         ($table:expr, $field:ident, $known:expr, $label:literal, $text:expr) => {
@@ -665,6 +536,29 @@ fn accept(card: &mut QuickCard, pick: Option<(Option<&str>, &str)>) -> bool {
         }
     }
     changed
+}
+
+impl super::Agents {
+    /// A signed-in Codex or Claude helper is ready for an explored table or
+    /// a guided analysis (`app/src/agents/quick.rs` `explore_ready`):
+    /// installed, not turned off, and its account signed in. Tracked.
+    pub fn explore_ready(&self, host: &str) -> bool {
+        let installed = self.installed.get();
+        let accounts = self.accounts.get();
+        ["codex", "claude"].into_iter().any(|kind| {
+            if super::turned_off(kind)
+                || !installed
+                    .iter()
+                    .any(|agent| agent.kind == kind && agent.path.is_some())
+            {
+                return false;
+            }
+            let id = crate::settings::agent_account(host, kind).unwrap_or_else(|| kind.to_string());
+            accounts
+                .iter()
+                .any(|account| account.id == id && account.signed_in == Some(true))
+        })
+    }
 }
 
 #[cfg(test)]

@@ -1,17 +1,16 @@
-//! The call-signature hint: which call the cursor is in, the hint's text from
-//! a language server or the kernel, and the small popup above the cursor.
-use super::providers;
-use crate::look::{self, Palette};
-use crate::workbench::Workbench;
-use gpui_kit::component::input::EditorState;
-use gpui_kit::*;
+//! The signature hint: after `(` or `,` in a call, the called function's
+//! parameters above the caret line, the one being typed in bold
+//! (`app/src/editor/language/signature.rs`; the finding of the call and the
+//! reading of the answers are its own, unchanged, with their tests).
+
+use std::ops::Range;
+
 use lsp_types::{ParameterLabel, SignatureHelp};
 use serde_json::Value;
-use std::ops::Range;
 
 /// The call around the cursor, from the text before the cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct CallSite {
+pub struct CallSite {
     /// Byte offset of the call's `(`.
     pub open: usize,
     /// The callee as written: `getKEGG`, `np.mean`, `stats::lm`.
@@ -32,7 +31,7 @@ const KEYWORDS: &[&str] = &[
 
 /// The innermost call whose parentheses hold the end of `before`. Strings
 /// keep their call (`library("gg`); a comment or a bracket has none.
-pub(crate) fn call_site(before: &str, r: bool) -> Option<CallSite> {
+pub fn call_site(before: &str, r: bool) -> Option<CallSite> {
     // (bracket, its byte, commas so far, where the current argument starts)
     let mut stack: Vec<(char, usize, usize, usize)> = Vec::new();
     let mut quote: Option<(char, bool)> = None;
@@ -132,7 +131,7 @@ fn argument_name(argument: &str) -> Option<String> {
 
 /// A signature with its parameters as byte ranges of `label`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Hint {
+pub struct Hint {
     pub label: String,
     pub params: Vec<Range<usize>>,
     pub active: Option<usize>,
@@ -150,7 +149,7 @@ impl Hint {
 }
 
 /// `textDocument/signatureHelp`'s answer, if it has a signature.
-pub(crate) fn from_lsp(value: Value, call: &CallSite) -> Option<Hint> {
+pub fn from_lsp(value: Value, call: &CallSite) -> Option<Hint> {
     let help = serde_json::from_value::<Option<SignatureHelp>>(value).ok()??;
     let chosen = help.active_signature.unwrap_or(0) as usize;
     let signature = help
@@ -201,7 +200,7 @@ pub(crate) fn from_lsp(value: Value, call: &CallSite) -> Option<Hint> {
 
 /// A kernel's `inspect_reply` text: IPython's `Signature:` line, or an R
 /// function's `function (…)` header.
-pub(crate) fn from_inspect(text: &str, call: &CallSite) -> Option<Hint> {
+pub fn from_inspect(text: &str, call: &CallSite) -> Option<Hint> {
     let text = strip_ansi(text);
     let label = if text.trim_start().starts_with("function") {
         let open = text.find('(')?;
@@ -342,358 +341,282 @@ fn active_parameter(
         .filter(|_| call.named.is_none())
 }
 
-#[derive(Default)]
-pub(crate) struct State {
-    shown: Option<Shown>,
-    /// The last call asked about: editor, `(`, argument and its name.
-    asked: Option<(EntityId, usize, usize, Option<String>)>,
-    /// Escape closed the hint for this call; it stays closed there.
-    dismissed: Option<(EntityId, usize)>,
-    task: Option<Task<()>>,
+// ---- Following the caret, and the hint --------------------------------
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Duration;
+
+use nsh_base::{Editor, EditorApi, EditorSelection};
+use nsh_core::prelude::*;
+use sandhill_proto::{Call, InspectReply};
+use serde_json::json;
+
+use super::Source;
+use super::doc::position_byte;
+use crate::look::{self, palette};
+use crate::workbench::Workbench;
+
+/// The longest a hint is before it wraps.
+const MAX_HINT_WIDTH: f32 = 640.0;
+
+/// What a hint was asked for: the document, the cell, the call's `(`, the
+/// argument and its name.
+type Asked = (String, usize, usize, usize, Option<String>);
+
+/// One window's signature hint.
+#[derive(Clone)]
+pub struct SignatureHint {
+    /// The hint shown, and the caret line's box it sits above.
+    pub shown: Signal<Option<(Hint, Bounds<Points>)>>,
+    /// What was last asked: the document, the call's `(`, the argument.
+    asked: Rc<RefCell<Option<Asked>>>,
 }
 
-struct Shown {
-    editor: WeakEntity<EditorState>,
-    id: EntityId,
-    open: usize,
-    hint: Hint,
+impl Default for SignatureHint {
+    fn default() -> Self {
+        SignatureHint {
+            shown: signal(None),
+            asked: Rc::default(),
+        }
+    }
 }
 
-impl Workbench {
-    /// Follows an editor's text and cursor: a `(` or `,` asks for the
-    /// call's signature, moving within the call updates it, and leaving the
-    /// call (or closing it with `)`) hides it.
-    pub(super) fn follow_signature(
-        &mut self,
-        editor: &Entity<EditorState>,
-        console: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let id = editor.entity_id();
-        let state = &self.language.signature;
-        let mine = state.shown.as_ref().is_some_and(|shown| shown.id == id)
-            || state.asked.as_ref().is_some_and(|asked| asked.0 == id);
-        let input = editor.read(cx);
-        let language = input.language_name();
-        let r = language.eq_ignore_ascii_case("r");
-        if !r && !language.eq_ignore_ascii_case("python") {
-            if mine {
-                self.hide_signature(cx);
-            }
+impl SignatureHint {
+    pub fn hide(&self) {
+        self.asked.replace(None);
+        self.shown.set(None);
+    }
+}
+
+/// The caret moved or the text changed in an editor whose text is
+/// `source`'s: after `(` or `,` the call's signature is asked for; moving
+/// within the call updates it; leaving the call, `)`, or a selection hides
+/// it (`follow_signature`).
+pub fn follow(
+    wb: &Workbench,
+    api: ComponentRef<Editor>,
+    source: Option<Source>,
+    at: &[EditorSelection],
+) {
+    let hint = wb.language.signature.clone();
+    let Some(source) = source else {
+        return;
+    };
+    let r = source.language == "r";
+    let Some(sel) = at.last().copied() else {
+        return;
+    };
+    let mine = hint
+        .asked
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.0 == source.path && a.1 == source.cell);
+    if sel.anchor != sel.head {
+        if mine {
+            hint.hide();
+        }
+        return;
+    }
+    // The editor's own text: its change may not have reached the
+    // workbench yet.
+    let Some(text) = api.api::<EditorApi>().map(|a| a.value()) else {
+        return;
+    };
+    let mut source = source;
+    if let Some((_, t)) = source.cells.iter_mut().find(|(c, _)| *c == source.cell) {
+        t.clone_from(&text);
+    }
+    let cursor = position_byte(
+        &text,
+        lsp_types::Position::new(sel.head.line, sel.head.column),
+    );
+    let trigger = text[..cursor]
+        .chars()
+        .rev()
+        .find(|c| !c.is_whitespace())
+        .is_some_and(|c| matches!(c, '(' | ','));
+    if !mine && !trigger {
+        return;
+    }
+    let Some(call) = call_site(&text[..cursor], r) else {
+        if mine {
+            hint.hide();
+        }
+        return;
+    };
+    let same_call = hint
+        .asked
+        .borrow()
+        .as_ref()
+        .is_some_and(|a| a.0 == source.path && a.1 == source.cell && a.2 == call.open);
+    if !same_call && !trigger {
+        if mine {
+            hint.hide();
+        }
+        return;
+    }
+    let key = (
+        source.path.clone(),
+        source.cell,
+        call.open,
+        call.index,
+        call.named.clone(),
+    );
+    if hint.asked.borrow().as_ref() == Some(&key) {
+        return;
+    }
+    hint.asked.replace(Some(key.clone()));
+    let wb = wb.clone();
+    spawn(async move {
+        let found = ask(&wb, &source, &text, cursor, &call).await;
+        if hint.asked.borrow().as_ref() != Some(&key) {
             return;
         }
-        let selection = input.selected_range();
-        let cursor = input.cursor();
-        let text = input.text().clone();
-        if !selection.is_empty() || cursor > text.len() || !text.is_char_boundary(cursor) {
-            if mine {
-                self.hide_signature(cx);
-            }
-            return;
-        }
-        let trigger = text
-            .chars_at(cursor)
-            .reversed()
-            .find(|ch| !ch.is_whitespace())
-            .is_some_and(|ch| matches!(ch, '(' | ','));
-        if !mine && !trigger {
-            return;
-        }
-        let before = text.slice(0..cursor).to_string();
-        let Some(call) = call_site(&before, r) else {
-            if mine {
-                self.hide_signature(cx);
-            }
+        let Some(api) = api.api::<EditorApi>() else {
             return;
         };
-        let state = &mut self.language.signature;
-        if state.dismissed == Some((id, call.open)) {
+        let Some(line) = api.caret_bounds().map(|b| b.page_bounds) else {
             return;
+        };
+        match found {
+            Some(found) => hint.shown.set(Some((found, line))),
+            // Keep the last answer for this call rather than flicker.
+            None if same_call => {}
+            None => hint.shown.set(None),
         }
-        let same_call = state
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.id == id && shown.open == call.open);
-        if mine && !same_call && state.shown.is_some() {
-            state.shown = None;
-            cx.notify();
-        }
-        if !same_call && !trigger {
-            return;
-        }
-        let key = (id, call.open, call.index, call.named.clone());
-        if state.asked.as_ref() == Some(&key) {
-            return;
-        }
-        state.asked = Some(key.clone());
-        let text = text.to_string();
-        let work = providers::signature_help(
-            cx.entity().downgrade(),
-            editor.downgrade(),
-            console,
-            text,
-            cursor,
-            call.clone(),
-            cx,
-        );
-        let editor = editor.downgrade();
-        state.task = Some(cx.spawn(async move |this, cx| {
-            let hint = work.await;
-            let _ = this.update(cx, |this, cx| {
-                let state = &mut this.language.signature;
-                if state.asked.as_ref() != Some(&key) {
-                    return;
-                }
-                match hint {
-                    Some(hint) => {
-                        state.shown = Some(Shown {
-                            editor,
-                            id,
-                            open: call.open,
-                            hint,
-                        })
-                    }
-                    // Keep the last answer for this call rather than flicker.
-                    None if state
-                        .shown
-                        .as_ref()
-                        .is_some_and(|shown| shown.id == id && shown.open == call.open) => {}
-                    None => state.shown = None,
-                }
-                cx.notify();
-            });
-        }));
-    }
+    });
+}
 
-    /// The editor lost focus: its hint goes.
-    pub(super) fn blur_signature(&mut self, id: EntityId, cx: &mut Context<Self>) {
-        let state = &self.language.signature;
-        if state.shown.as_ref().is_some_and(|shown| shown.id == id)
-            || state.asked.as_ref().is_some_and(|asked| asked.0 == id)
+/// The call's signature: from the language server, else from the
+/// kernel's `inspect` (retried while the kernel is busy).
+async fn ask(
+    wb: &Workbench,
+    source: &Source,
+    text: &str,
+    cursor: usize,
+    call: &CallSite,
+) -> Option<Hint> {
+    let daemon = wb.daemon()?;
+    let document = source.document();
+    if let (Some(transport), Some(position)) = (
+        wb.language.transport(wb, &daemon),
+        document.position(source.cell, cursor),
+    ) {
+        let project = source.project.clone();
+        let job = crate::daemon::runtime().spawn(async move {
+            transport
+                .request(
+                    project,
+                    document,
+                    "textDocument/signatureHelp",
+                    json!({"position": position}),
+                )
+                .await
+        });
+        if let Ok(Ok(value)) = job.await
+            && let Some(hint) = from_lsp(value, call)
         {
-            self.hide_signature(cx);
+            return Some(hint);
         }
     }
-
-    /// Hides the hint without remembering the call (it may return).
-    pub(super) fn hide_signature(&mut self, cx: &mut Context<Self>) {
-        let state = &mut self.language.signature;
-        state.asked = None;
-        state.task = None;
-        if state.shown.take().is_some() {
-            cx.notify();
-        }
-    }
-
-    /// Escape: hides the hint and keeps it closed for this call.
-    pub(crate) fn dismiss_signature(&mut self, cx: &mut Context<Self>) -> bool {
-        let state = &mut self.language.signature;
-        let Some(shown) = state.shown.take() else {
-            return false;
-        };
-        state.dismissed = Some((shown.id, shown.open));
-        state.asked = None;
-        state.task = None;
-        cx.notify();
-        true
-    }
-
-    pub(crate) fn render_signature(&self, cx: &App) -> Option<AnyElement> {
-        let shown = self.language.signature.shown.as_ref()?;
-        let hint = &shown.hint;
-        let bold = HighlightStyle {
-            font_weight: Some(FontWeight::BOLD),
-            ..Default::default()
-        };
-        Some(
-            deferred(AboveCaret {
-                editor: shown.editor.clone(),
-                label: hint.label.clone().into(),
-                active: hint
-                    .active
-                    .and_then(|active| hint.params.get(active))
-                    .map(|range| (range.clone(), bold)),
-                palette: *Palette::get(cx),
-                content: None,
+    let session = source
+        .kernel_session
+        .clone()
+        .or_else(|| source.lsp_session.clone())?;
+    let cursor_pos = text[..call.name_end].chars().count();
+    for attempt in 0..4 {
+        let reply = daemon
+            .call::<InspectReply>(Call::Inspect {
+                session: session.clone(),
+                code: text.to_string(),
+                cursor_pos,
             })
-            .with_priority(2)
-            .into_any_element(),
-        )
-    }
-}
-
-/// The widest a hint grows before its signature wraps.
-const MAX_HINT_WIDTH: Pixels = px(640.);
-/// The height below the caret line at which Kit's completion menu may open
-/// above the caret instead (its list's 240px, the popover's padding and
-/// border, and its 4px gap; `caret_anchored.rs` flips when the menu doesn't
-/// fit below and there is more room above).
-const MENU_ROOM: Pixels = px(256.);
-/// The hint never covers the window's title bar.
-const TOP: f32 = look::TITLE_BAR + 4.;
-
-/// Where a hint `height` tall goes for a caret line at `caret_top`: its
-/// bottom just above the line, else just below it. With the completion
-/// menu open it stays above (the menu opens below), and hides when the
-/// menu may flip above or there is no room above.
-fn hint_top(
-    caret_top: Pixels,
-    line_height: Pixels,
-    height: Pixels,
-    viewport_height: Pixels,
-    menu_open: bool,
-) -> Option<Pixels> {
-    let below = caret_top + line_height + px(4.);
-    let above = caret_top - px(4.);
-    let fits_above = above - height >= px(TOP);
-    if menu_open {
-        let room_below = viewport_height - below;
-        let menu_may_flip = room_below < MENU_ROOM && above > room_below;
-        return (fits_above && !menu_may_flip).then(|| above - height);
-    }
-    Some(if fits_above { above - height } else { below })
-}
-
-/// Places the hint just above the editor's caret line, from the caret
-/// geometry of the editor's current frame (it runs in deferred prepaint).
-/// The popup is built here at its text's width (capped), so a wrapped
-/// signature is measured at the width it paints at and grows upward.
-struct AboveCaret {
-    editor: WeakEntity<EditorState>,
-    label: SharedString,
-    active: Option<(Range<usize>, HighlightStyle)>,
-    palette: Palette,
-    content: Option<AnyElement>,
-}
-
-impl Element for AboveCaret {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        (window.request_layout(Style::default(), [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut Self::RequestLayoutState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let Some(editor) = self.editor.upgrade() else {
-            return;
-        };
-        let editor = editor.read(cx);
-        let Some(geometry) = editor.prepaint_caret_geometry() else {
-            return;
-        };
-        let menu_open = editor.completion_menu_state().open;
-        let viewport = window.viewport_size();
-        let mut style = window.text_style();
-        style.font_family = look::mono();
-        let text_width = window
-            .text_system()
-            .shape_line(
-                self.label.clone(),
-                px(look::small()),
-                &[style.to_run(self.label.len())],
-                None,
-            )
-            .width;
-        // Padding (8px a side), the popup's border, and a pixel of rounding.
-        let width = (text_width + px(19.))
-            .min(MAX_HINT_WIDTH)
-            .min(viewport.width - px(16.))
-            .max(px(0.));
-        let mut content = crate::agents::composer_view::popup(&self.palette)
-            .id("signature-hint")
-            .w(width)
-            .px(px(8.))
-            .py(px(4.))
-            .font_family(look::mono())
-            .text_size(px(look::small()))
-            .child(StyledText::new(self.label.clone()).with_highlights(self.active.clone()))
-            .into_any_element();
-        let size = content.layout_as_root(
-            Size {
-                width: AvailableSpace::Definite(width),
-                height: AvailableSpace::Definite(viewport.height),
-            },
-            window,
-            cx,
-        );
-        let caret = geometry.cursor_bounds().origin;
-        let Some(y) = hint_top(
-            caret.y + geometry.scroll_offset().y,
-            geometry.line_height(),
-            size.height,
-            viewport.height,
-            menu_open,
-        ) else {
-            return;
-        };
-        let x = (caret.x - px(8.))
-            .min(viewport.width - size.width - px(8.))
-            .max(px(8.));
-        content.prepaint_at(point(x, y), window, cx);
-        self.content = Some(content);
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
-        _: &mut Self::RequestLayoutState,
-        _: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if let Some(content) = self.content.as_mut() {
-            content.paint(window, cx);
+            .await;
+        match reply {
+            Ok(reply) => {
+                return reply
+                    .found
+                    .then(|| reply.data["text/plain"].as_str().map(str::to_string))
+                    .flatten()
+                    .and_then(|t| from_inspect(&t, call));
+            }
+            Err(err) if attempt < 3 && format!("{err:#}").contains("kernel_busy") => {
+                timer(Duration::from_millis(150)).await;
+            }
+            Err(_) => return None,
         }
     }
+    None
+}
+
+/// The hint over the caret line: the signature in the code font at the
+/// popups' size, the parameter being typed in bold; above the line when it
+/// fits under the title bar, else below.
+pub fn hint_box(wb: &Workbench) -> AnyElement {
+    let shown = wb.language.signature.shown;
+    when(
+        move || shown.with(Option::is_some),
+        move || {
+            let p = palette();
+            let line = move || shown.with(|s| s.as_ref().map(|(_, b)| *b).unwrap_or_default());
+            let spans = move || {
+                let Some((hint, _)) = shown.get() else {
+                    return Vec::new();
+                };
+                let active = hint.active.and_then(|i| hint.params.get(i).cloned());
+                let mut out = Vec::new();
+                let mut at = 0;
+                if let Some(range) = active.filter(|r| r.end <= hint.label.len()) {
+                    out.push(text(hint.label[..range.start].to_string()).into_element());
+                    out.push(
+                        text(hint.label[range.clone()].to_string())
+                            .font_weight(FontWeight::BOLD)
+                            .into_element(),
+                    );
+                    at = range.end;
+                }
+                out.push(text(hint.label[at..].to_string()).into_element());
+                out
+            };
+            overlay()
+                .anchor_bounds(line)
+                .placement(move || {
+                    if line().origin.y.0 - look::TITLE_BAR - 4.0 > 40.0 {
+                        nsh_core::overlay::Placement::Top
+                    } else {
+                        nsh_core::overlay::Placement::Bottom
+                    }
+                })
+                .align(nsh_core::overlay::Align::Start)
+                .offset(px(4.0))
+                .child(
+                    view()
+                        .max_w(px(MAX_HINT_WIDTH))
+                        .px(px(8.0))
+                        .py(px(4.0))
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.glass_edge)
+                        .rounded(px(look::RADIUS))
+                        .shadow_md()
+                        .test_id("signature-hint")
+                        .child(
+                            text("")
+                                .font_family(look::mono_family)
+                                .text_size(move || px(look::small()))
+                                .text_color(p.text)
+                                .child(dynamic(spans)),
+                        ),
+                )
+        },
+    )
+    .into_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CallSite, call_site, from_inspect, hint_top};
-    use gpui_kit::px;
-
-    #[test]
-    fn hint_sits_above_the_caret_line_and_avoids_the_menu() {
-        let at =
-            |caret: f32, menu| hint_top(px(caret), px(18.), px(40.), px(800.), menu).map(f32::from);
-        // Its bottom 4px above the caret line, however tall it is.
-        assert_eq!(at(100., false), Some(56.));
-        // No room above: below the caret line.
-        assert_eq!(at(20., false), Some(42.));
-        // Room above only by covering the title bar: below.
-        assert_eq!(at(70., false), Some(92.));
-        // The menu opens below; the hint stays above, or hides.
-        assert_eq!(at(100., true), Some(56.));
-        assert_eq!(at(20., true), None);
-        // Near the bottom the menu may open above: no hint.
-        assert_eq!(at(700., true), None);
-        assert_eq!(at(700., false), Some(656.));
-    }
+    use super::{CallSite, call_site, from_inspect};
 
     fn call(before: &str, r: bool) -> Option<(String, usize, Option<String>)> {
         call_site(before, r).map(|call| (call.name, call.index, call.named))

@@ -1,17 +1,30 @@
-//! One docked source-only search session across the document's cell editors.
-use crate::look::{self, Palette, bar_button, icon_button};
-use crate::workbench::Workbench;
-use gpui_kit::component::input::{
-    EditorState, Input, InputEvent, InputState, RangeDecoration, RangeDecorationCollection,
-    RangeDecorationStyle,
-};
-use gpui_kit::component::{Sizable, h_flex, v_flex};
-use gpui_kit::prelude::FluentBuilder;
-use gpui_kit::*;
-use std::ops::Range;
+//! Find and replace in the open document's source, across its cell editors
+//! (or a script's one editor): a port of `app/src/editor/find.rs`.
+//!
+//! A bar under the editor's action row: the query ("Find in source"), "N of
+//! M", the case ("Aa") and whole-word ("Word") toggles, previous and next,
+//! and with ⌥⌘F a second row to replace. ⌘F opens it with the selection as
+//! the query, ⌘G and ⇧⌘G go to the next and previous match (wrapping),
+//! Return and Shift+Return in the query do the same, Escape closes it.
+//!
+//! Each editor highlights the matches itself (nsh's `search`); Sandhill
+//! keeps the one list of matches across the editors, in order, and moves
+//! between them by selecting the match in its editor.
 
+use std::cell::RefCell;
+use std::ops::Range;
+use std::rc::Rc;
+
+use nsh_base::{EditorApi, EditorPosition, EditorSearch, EditorSelection};
+use nsh_core::prelude::*;
+
+use crate::icons::icon;
+use crate::look::{self, palette};
+
+/// One match: the editor it is in (its place in the document's order) and
+/// its bytes in that editor's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Match {
+pub struct Match {
     pub cell: usize,
     pub range: Range<usize>,
 }
@@ -20,9 +33,10 @@ fn word(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
 }
 
-/// Case conversion retains an explicit map back to original UTF-8 offsets.
-/// A lowercase expansion must never produce a match for half a character.
-pub(crate) fn matches(sources: &[String], query: &str, case: bool, whole: bool) -> Vec<Match> {
+/// Every match of `query` in `sources`, in order, not overlapping.
+/// Case conversion keeps a map back to the original UTF-8 offsets; a
+/// lowercase expansion never matches half a character.
+pub fn matches(sources: &[String], query: &str, case: bool, whole: bool) -> Vec<Match> {
     if query.is_empty() {
         return Vec::new();
     }
@@ -62,558 +76,566 @@ pub(crate) fn matches(sources: &[String], query: &str, case: bool, whole: bool) 
     result
 }
 
-pub(crate) struct Find {
-    pub open: bool,
-    pub replace: bool,
-    pub case: bool,
-    pub whole: bool,
-    pub query: Entity<InputState>,
-    pub replacement: Entity<InputState>,
-    path: Option<String>,
-    matches: Vec<Match>,
-    current: usize,
-    highlights: Vec<(Entity<EditorState>, RangeDecorationCollection)>,
-    undo: Vec<Transaction>,
-    redo: Vec<Transaction>,
-    pub replaying: bool,
-    navigated: bool,
+/// The position of byte `at` of `text` in an editor (UTF-16 columns).
+pub fn position(text: &str, at: usize) -> EditorPosition {
+    let before = &text[..at.min(text.len())];
+    let line = before.matches('\n').count() as u32;
+    let start = before.rfind('\n').map_or(0, |n| n + 1);
+    EditorPosition::new(line, before[start..].encode_utf16().count() as u32)
 }
 
-struct Change {
-    editor: Entity<EditorState>,
-    before: String,
-    after: String,
-}
-struct Transaction {
-    path: String,
-    changes: Vec<Change>,
+/// An editor the search covers.
+#[derive(Clone)]
+struct Target {
+    order: usize,
+    editor: ComponentRef<nsh_base::Editor>,
+    view: ElementRef,
 }
 
-pub(crate) fn new_find(
-    window: &mut Window,
-    cx: &mut Context<Workbench>,
-) -> (Find, Vec<Subscription>) {
-    let query = cx.new(|cx| InputState::new(window, cx).placeholder("Find in source"));
-    let replacement = cx.new(|cx| InputState::new(window, cx).placeholder("Replace with"));
-    let change = cx.subscribe(&query, |this, _, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            this.find.current = 0;
-            this.find.navigated = false;
-            this.refresh_find(cx);
-        }
-    });
-    let enter = cx.subscribe_in(&query, window, |this, _, event: &InputEvent, window, cx| {
-        if let InputEvent::PressEnter { shift, .. } = event {
-            this.find_next(*shift, window, cx);
-        }
-    });
-    (
+/// One window's find session.
+#[derive(Clone)]
+pub struct Find {
+    pub open: Signal<bool>,
+    pub replacing: Signal<bool>,
+    pub query: Signal<String>,
+    pub replacement: Signal<String>,
+    pub case: Signal<bool>,
+    pub word: Signal<bool>,
+    /// The matches, across the editors in order.
+    pub found: Signal<Vec<Match>>,
+    /// The match "N of M" counts from (0 until one is gone to).
+    pub current: Signal<usize>,
+    /// Whether Next or Previous was used since the query changed.
+    navigated: Signal<bool>,
+    targets: Rc<RefCell<Vec<Target>>>,
+    /// The editor that last took the keyboard (its order).
+    focused: Rc<std::cell::Cell<Option<usize>>>,
+    has_focus: Rc<std::cell::Cell<bool>>,
+    /// Counts editors taking and giving up the keyboard (after they bind
+    /// their own keys), so the editor keys follow.
+    pub focus_ticks: Signal<u64>,
+    query_input: ElementRef,
+}
+
+impl Default for Find {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Find {
+    pub fn new() -> Find {
         Find {
-            open: false,
-            replace: false,
-            case: false,
-            whole: false,
-            query,
-            replacement,
-            path: None,
-            matches: Vec::new(),
-            current: 0,
-            highlights: Vec::new(),
-            undo: Vec::new(),
-            redo: Vec::new(),
-            replaying: false,
-            navigated: false,
-        },
-        vec![change, enter],
-    )
-}
-
-impl Workbench {
-    pub(crate) fn sync_find_document(&mut self, cx: &mut Context<Self>) {
-        if self
-            .open
-            .as_ref()
-            .is_some_and(|open| open.notebook.truncated)
-        {
-            self.find.replace = false;
-        }
-        let path = self.open.as_ref().map(|open| open.notebook.path.clone());
-        if path != self.find.path {
-            self.find.path = path;
-            self.find.current = 0;
-            self.find.navigated = false;
-            self.outline.open = false;
-            self.refresh_find(cx);
+            open: signal(false),
+            replacing: signal(false),
+            query: signal(String::new()),
+            replacement: signal(String::new()),
+            case: signal(false),
+            word: signal(false),
+            found: signal(Vec::new()),
+            current: signal(0),
+            navigated: signal(false),
+            targets: Rc::default(),
+            focused: Rc::default(),
+            has_focus: Rc::default(),
+            focus_ticks: signal(0),
+            query_input: element_ref(),
         }
     }
 
-    pub(crate) fn refresh_find(&mut self, cx: &mut Context<Self>) {
-        for (_, collection) in self.find.highlights.drain(..) {
-            collection.dispose(cx);
-        }
-        self.find.matches.clear();
-        if !self.find.open {
-            cx.notify();
-            return;
-        }
-        let Some(open) = &self.open else {
-            return;
-        };
-        let sources: Vec<_> = open
-            .editors
-            .iter()
-            .map(|editor| editor.read(cx).value().to_string())
-            .collect();
-        let query = self.find.query.read(cx).value();
-        self.find.matches = matches(&sources, &query, self.find.case, self.find.whole);
-        self.find.current = self
-            .find
-            .current
-            .min(self.find.matches.len().saturating_sub(1));
-        for (cell, editor) in open.editors.iter().enumerate() {
-            let decorations = self
-                .find
-                .matches
-                .iter()
-                .filter(|matched| matched.cell == cell)
-                .map(|matched| {
-                    RangeDecoration::new(matched.range.clone())
-                        .with_style(RangeDecorationStyle::Fill)
-                })
-                .collect();
-            let collection = editor.update(cx, |editor, cx| {
-                editor.create_range_decorations_collection(decorations, cx)
-            });
-            self.find.highlights.push((editor.clone(), collection));
-        }
-        cx.notify();
-    }
-
-    fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let selected = self.open.as_ref().and_then(|open| {
-            open.editors
-                .iter()
-                .find(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
-                .map(|editor| editor.read(cx).selected_value())
-        });
-        if let Some(selected) = selected.filter(|value| !value.is_empty()) {
-            self.find.current = 0;
-            self.find.navigated = false;
-            self.find
-                .query
-                .update(cx, |query, cx| query.set_value(selected, window, cx));
-        }
-        self.find.open = true;
-        self.find.replace = replace
-            && self
-                .open
-                .as_ref()
-                .is_some_and(|open| !open.notebook.truncated);
-        self.refresh_find(cx);
-        self.find
-            .query
-            .update(cx, |input, cx| input.focus(window, cx));
-    }
-
-    pub(crate) fn find_next(
-        &mut self,
-        previous: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.find.open && !self.find.query.read(cx).value().is_empty() {
-            self.find.open = true;
-            self.refresh_find(cx);
-        }
-        if self.find.matches.is_empty() {
-            return;
-        }
-        let count = self.find.matches.len();
-        // The selected occurrence is authoritative after a mouse selection or
-        // an outline jump, not a stale per-cell engine index.
-        let selected = self.open.as_ref().and_then(|open| {
-            self.find.matches.iter().position(|matched| {
-                let editor = open.editors[matched.cell].read(cx);
-                editor.focus_handle(cx).is_focused(window)
-                    && editor.selected_range() == matched.range
-            })
-        });
-        self.find.current = match selected {
-            Some(ix) if previous => (ix + count - 1) % count,
-            Some(ix) => (ix + 1) % count,
-            None if self.find.navigated => {
-                if previous {
-                    (self.find.current + count - 1) % count
-                } else {
-                    (self.find.current + 1) % count
-                }
-            }
-            None if previous => count - 1,
-            None => self.find.current.min(count - 1),
-        };
-        self.reveal_find(window, cx);
-    }
-
-    fn reveal_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(matched) = self.find.matches.get(self.find.current).cloned() else {
-            return;
-        };
-        let line = self
-            .open
-            .as_ref()
-            .map(|open| {
-                open.editors[matched.cell].read(cx).value()[..matched.range.start]
-                    .bytes()
-                    .filter(|b| *b == b'\n')
-                    .count()
-            })
-            .unwrap_or(0);
-        self.jump_to_source(matched.cell, line, Some(matched.range), window, cx);
-        self.find.navigated = true;
-    }
-
-    fn replace_find(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.find.replaying {
-            return;
-        }
-        self.refresh_find(cx);
-        let Some(open) = &self.open else {
-            return;
-        };
-        if open.notebook.truncated {
-            return;
-        }
-        let replacement = self.find.replacement.read(cx).value();
-        let selected: Vec<_> = if all {
-            self.find.matches.clone()
-        } else {
-            self.find
-                .matches
-                .get(self.find.current)
-                .cloned()
-                .into_iter()
-                .collect()
-        };
-        let mut changes = Vec::new();
-        for (cell, editor) in open.editors.iter().enumerate() {
-            let before = editor.read(cx).value().to_string();
-            let mut after = before.clone();
-            for matched in selected.iter().rev().filter(|matched| matched.cell == cell) {
-                after.replace_range(matched.range.clone(), &replacement);
-            }
-            if after != before {
-                changes.push(Change {
-                    editor: editor.clone(),
-                    before,
-                    after,
-                });
-            }
-        }
-        let path = open.notebook.path.clone();
-        if changes.is_empty() {
-            return;
-        }
-        for change in &changes {
-            change.editor.update(cx, |editor, cx| {
-                editor.replace_all(change.after.clone(), window, cx)
-            });
-        }
-        // Every editor records exactly one atomic native edit. Notebook Undo
-        // replays those same native entries together, preserving earlier edits.
-        if !open.single_editor() {
-            self.find.undo.push(Transaction { path, changes });
-            self.find.redo.clear();
-        }
-        if let Some(open) = self.open.as_mut() {
-            open.dirty = true;
-        }
-        self.refresh_find(cx);
-        if all && let Some(first) = selected.first() {
-            self.jump_to_source(first.cell, 0, None, window, cx);
-        }
-        if !all {
-            self.reveal_find(window, cx);
-        }
-    }
-
-    pub(crate) fn find_keys(
-        &mut self,
-        event: &KeyDownEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let Some(open) = &self.open else {
-            return false;
-        };
-        if self.guide_active()
-            || self.objects.is_shown()
-            || self.explorer_shown
-            || self.diff_shown
-            || self.history_shown
-            || self.preview_shown.is_some()
-        {
-            return false;
-        }
-        let focused = self.focus.is_focused(window)
-            || self.cells_focus.is_focused(window)
-            || open
-                .editors
-                .iter()
-                .any(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
-            || self.find.query.read(cx).focus_handle(cx).is_focused(window)
-            || self
-                .find
-                .replacement
-                .read(cx)
-                .focus_handle(cx)
-                .is_focused(window);
-        let key = &event.keystroke;
-        if key.key == "escape" && self.find.open {
-            self.find.open = false;
-            self.refresh_find(cx);
-            if let Some(open) = &self.open
-                && let Some(editor) = open.editors.get(open.current.unwrap_or(0))
-            {
-                editor.update(cx, |editor, cx| editor.focus(window, cx));
-            }
-            return true;
-        }
-        if !focused || !key.modifiers.platform || key.modifiers.control {
-            return false;
-        }
-        if key.key.eq_ignore_ascii_case("f") && !key.modifiers.shift {
-            self.open_find(key.modifiers.alt, window, cx);
-            return true;
-        }
-        if key.key.eq_ignore_ascii_case("g") && !key.modifiers.alt {
-            self.find_next(key.modifiers.shift, window, cx);
-            return true;
-        }
-        if key.key.eq_ignore_ascii_case("z") && !key.modifiers.alt {
-            return self.notebook_find_history(key.modifiers.shift, window, cx);
-        }
-        false
-    }
-
-    pub(crate) fn notebook_find_history(
-        &mut self,
-        redo: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if self.find.replaying {
-            return false;
-        }
-        if !self.cells_focus.is_focused(window)
-            && !self.open.as_ref().is_some_and(|open| {
-                open.editors
-                    .iter()
-                    .any(|editor| editor.read(cx).focus_handle(cx).is_focused(window))
-            })
-        {
-            return false;
-        }
-        let Some(open) = &self.open else {
-            return false;
-        };
-        if open.notebook.truncated {
-            return false;
-        }
-        let stack = if redo {
-            &self.find.redo
-        } else {
-            &self.find.undo
-        };
-        let Some(index) = stack
-            .iter()
-            .rposition(|transaction| transaction.path == open.notebook.path)
-        else {
-            return false;
-        };
-        let transaction = &stack[index];
-        if transaction.changes.iter().any(|change| {
-            !open.editors.contains(&change.editor)
-                || &*change.editor.read(cx).value()
-                    != if redo {
-                        change.before.as_str()
-                    } else {
-                        change.after.as_str()
-                    }
-        }) {
-            return false;
-        }
-        self.find.replaying = true;
-        cx.notify();
-        let this = cx.entity().downgrade();
-        // Virtualized and rendered-Markdown cells must mount their editors
-        // before native Undo can be sent to their focus handles.
-        window.on_next_frame(move |window, _| {
-            window.on_next_frame(move |window, cx| {
-                let _ = this.update(cx, |this, cx| {
-                    let stack = if redo {
-                        &this.find.redo
-                    } else {
-                        &this.find.undo
-                    };
-                    let ready = stack.get(index).is_some_and(|transaction| {
-                        this.open
-                            .as_ref()
-                            .is_some_and(|open| open.notebook.path == transaction.path)
-                            && transaction.changes.iter().all(|change| {
-                                this.open
-                                    .as_ref()
-                                    .is_some_and(|open| open.editors.contains(&change.editor))
-                                    && &*change.editor.read(cx).value()
-                                        == if redo {
-                                            change.before.as_str()
-                                        } else {
-                                            change.after.as_str()
-                                        }
-                            })
-                    });
-                    if !ready {
-                        this.find.replaying = false;
-                        cx.notify();
-                        return;
-                    }
-                    let transaction = if redo {
-                        this.find.redo.remove(index)
-                    } else {
-                        this.find.undo.remove(index)
-                    };
-                    for change in &transaction.changes {
-                        let focus = change.editor.read(cx).focus_handle(cx);
-                        if redo {
-                            focus.dispatch_action(&gpui_kit::component::input::Redo, window, cx);
-                        } else {
-                            focus.dispatch_action(&gpui_kit::component::input::Undo, window, cx);
-                        }
-                    }
-                    if redo {
-                        this.find.undo.push(transaction);
-                    } else {
-                        this.find.redo.push(transaction);
-                    }
-                    this.find.replaying = false;
-                    this.refresh_find(cx);
-                });
-            });
-        });
-        true
-    }
-
-    pub(crate) fn render_find(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.find.open {
+    /// What each editor highlights: the query while the bar is open.
+    pub fn search(&self) -> Option<EditorSearch> {
+        if !self.open.get() {
             return None;
         }
-        let p = *Palette::get(cx);
-        let count = self.find.matches.len();
-        let row = h_flex()
-            .flex_wrap()
-            .gap(px(4.))
-            .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(60.))
-                    .child(Input::new(&self.find.query).small()),
-            )
-            .child(div().flex_none().text_color(p.muted).child(format!(
-                "{} of {}",
-                if count == 0 { 0 } else { self.find.current + 1 },
-                count
-            )))
-            .child(
-                bar_button("find-case", "Aa", None, &p)
-                    .when(self.find.case, |d| d.bg(p.ink(10.)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.find.case = !this.find.case;
-                        this.refresh_find(cx);
-                    })),
-            )
-            .child(
-                bar_button("find-word", "Word", None, &p)
-                    .when(self.find.whole, |d| d.bg(p.ink(10.)))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.find.whole = !this.find.whole;
-                        this.refresh_find(cx);
-                    })),
-            )
-            .child(
-                icon_button("find-prev", "arrow.up", &p, false)
-                    .tooltip(|w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(crate::look::keys(
-                            "Previous match (⇧⌘G)",
-                        ))
-                        .build(w, cx)
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.find_next(true, window, cx))),
-            )
-            .child(
-                icon_button("find-next", "chevron.down", &p, false)
-                    .tooltip(|w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(crate::look::keys(
-                            "Next match (⌘G)",
-                        ))
-                        .build(w, cx)
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| this.find_next(false, window, cx))),
-            )
-            .child(
-                icon_button("find-close", "close", &p, false).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.find.open = false;
-                        this.refresh_find(cx);
-                    },
-                )),
-            );
-        Some(
-            v_flex()
-                .flex_none()
-                .gap(px(4.))
-                .p(px(6.))
-                .border_b_1()
-                .border_color(p.line)
-                .text_size(px(look::small()))
-                .child(row)
-                .when(
-                    self.find.replace
-                        && self
-                            .open
-                            .as_ref()
-                            .is_some_and(|open| !open.notebook.truncated),
-                    |d| {
-                        d.child(
-                            h_flex()
-                                .gap(px(4.))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(Input::new(&self.find.replacement).small()),
-                                )
-                                .child(bar_button("find-replace", "Replace", None, &p).on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.replace_find(false, window, cx)
-                                    }),
-                                ))
-                                .child(
-                                    bar_button("find-replace-all", "Replace all", None, &p)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.replace_find(true, window, cx)
-                                        })),
-                                ),
-                        )
-                    },
-                )
-                .into_any_element(),
-        )
+        let query = self.query.get();
+        if query.is_empty() {
+            return None;
+        }
+        let mut s = EditorSearch::new(query);
+        s.case_sensitive = self.case.get();
+        s.whole_word = self.word.get();
+        Some(s)
     }
+
+    /// Lets the search cover `editor`, the `order`th of the document's
+    /// editors: it highlights the matches and is reached by Next. Its view
+    /// (which the scroll views around it reveal) wraps it, filling what it
+    /// is put in.
+    pub fn attach(
+        &self,
+        editor: nsh_base::EditorElement,
+        api: ComponentRef<nsh_base::Editor>,
+        order: usize,
+    ) -> View {
+        let holder = element_ref();
+        {
+            let mut targets = self.targets.borrow_mut();
+            targets.retain(|t| t.order != order);
+            targets.push(Target {
+                order,
+                editor: api,
+                view: holder,
+            });
+            targets.sort_by_key(|t| t.order);
+        }
+        let this = self.clone();
+        view()
+            .flex_1()
+            .element_ref(&holder)
+            .child(editor.search(move || this.search()))
+    }
+
+    /// The `order`th editor took the keyboard.
+    pub fn focused(&self, order: usize) {
+        self.focused.set(Some(order));
+        self.has_focus.set(true);
+        self.tick();
+    }
+
+    fn tick(&self) {
+        let ticks = self.focus_ticks;
+        spawn(async move {
+            timer(std::time::Duration::ZERO).await;
+            ticks.update(|n| *n += 1);
+        });
+    }
+
+    /// The `order`th editor gave the keyboard up.
+    pub fn blurred(&self, order: usize) {
+        if self.focused.get() == Some(order) {
+            self.has_focus.set(false);
+            self.tick();
+        }
+    }
+
+    /// The place of the editor that has the keyboard now, if one does.
+    pub fn focused_order(&self) -> Option<usize> {
+        self.has_focus.get().then(|| self.focused.get()).flatten()
+    }
+
+    /// The editor that has the keyboard now, if one does.
+    pub fn focused_editor(&self) -> Option<Rc<EditorApi>> {
+        if !self.has_focus.get() {
+            return None;
+        }
+        self.editor(self.focused.get()?).map(|(api, _)| api)
+    }
+
+    /// The text selected in the editor that last had the keyboard.
+    pub fn selected_text(&self) -> Option<String> {
+        let order = self.focused.get()?;
+        let target = self
+            .targets
+            .borrow()
+            .iter()
+            .find(|t| t.order == order)
+            .cloned()?;
+        Some(target.editor.api::<EditorApi>()?.selected_text())
+    }
+
+    /// Forgets the editors (another document opened).
+    pub fn clear(&self) {
+        self.targets.borrow_mut().clear();
+        self.focused.set(None);
+        // The editors went without telling they lost the keyboard: the
+        // editor keys unbind.
+        self.has_focus.set(false);
+        self.tick();
+        self.hide();
+        self.found.set(Vec::new());
+        self.current.set(0);
+        self.navigated.set(false);
+    }
+
+    fn apis(&self) -> Vec<(usize, Rc<EditorApi>)> {
+        self.targets
+            .borrow()
+            .iter()
+            .filter_map(|t| Some((t.order, t.editor.api::<EditorApi>()?)))
+            .collect()
+    }
+
+    /// Finds again: the query, the options or a text changed.
+    pub fn refresh(&self) {
+        if !self.open.get_untracked() {
+            return;
+        }
+        let apis = self.apis();
+        let sources: Vec<String> = apis.iter().map(|(_, a)| a.value()).collect();
+        let found = matches(
+            &sources,
+            &self.query.get_untracked(),
+            self.case.get_untracked(),
+            self.word.get_untracked(),
+        );
+        // `cell` becomes the editor's order, as attached.
+        let found: Vec<Match> = found
+            .into_iter()
+            .map(|m| Match {
+                cell: apis[m.cell].0,
+                range: m.range,
+            })
+            .collect();
+        let n = found.len();
+        self.found.set(found);
+        if self.current.get_untracked() >= n {
+            self.current.set(0);
+        }
+    }
+
+    /// Opens the bar (with the replace row for ⌥⌘F), the selected text of
+    /// a focused editor as the query, and puts the keyboard in the query.
+    pub fn show(&self, replace: bool, selected: Option<String>) {
+        batch(|| {
+            self.open.set(true);
+            if replace {
+                self.replacing.set(true);
+            }
+            if let Some(s) = selected.filter(|s| !s.is_empty() && !s.contains('\n')) {
+                self.query.set(s);
+                self.current.set(0);
+                self.navigated.set(false);
+            }
+        });
+        self.refresh();
+        self.query_input.focus();
+    }
+
+    /// Closes the bar and its highlights.
+    pub fn hide(&self) {
+        batch(|| {
+            self.open.set(false);
+            self.replacing.set(false);
+        });
+    }
+
+    /// Sets the query, as typing it in the bar does.
+    pub fn set_query(&self, query: &str) {
+        self.query.set(query.to_string());
+        self.requery();
+    }
+
+    /// The `order`th editor's methods and view, while it is shown.
+    pub fn editor(&self, order: usize) -> Option<(Rc<EditorApi>, ElementRef)> {
+        let target = self
+            .targets
+            .borrow()
+            .iter()
+            .find(|t| t.order == order)
+            .cloned()?;
+        Some((target.editor.api::<EditorApi>()?, target.view))
+    }
+
+    /// The query, case or word changed.
+    fn requery(&self) {
+        self.current.set(0);
+        self.navigated.set(false);
+        self.refresh();
+    }
+
+    /// Goes to the next match (`forward`) or the previous one, wrapping.
+    pub fn step(&self, forward: bool) {
+        if !self.open.get_untracked() {
+            if self.query.get_untracked().is_empty() {
+                return;
+            }
+            self.open.set(true);
+        }
+        self.refresh();
+        let n = self.found.with_untracked(Vec::len);
+        if n == 0 {
+            return;
+        }
+        let at = self.current.get_untracked().min(n - 1);
+        let next = match (self.navigated.get_untracked(), forward) {
+            (false, true) => at,
+            (false, false) => n - 1,
+            (true, true) => (at + 1) % n,
+            (true, false) => (at + n - 1) % n,
+        };
+        self.current.set(next);
+        self.navigated.set(true);
+        self.reveal(next);
+    }
+
+    /// Selects match `i` in its editor and scrolls it into view.
+    fn reveal(&self, i: usize) {
+        let Some(m) = self.found.with_untracked(|f| f.get(i).cloned()) else {
+            return;
+        };
+        let target = self
+            .targets
+            .borrow()
+            .iter()
+            .find(|t| t.order == m.cell)
+            .cloned();
+        let Some(target) = target else {
+            return;
+        };
+        let Some(api) = target.editor.api::<EditorApi>() else {
+            return;
+        };
+        let text = api.value();
+        let (start, end) = (position(&text, m.range.start), position(&text, m.range.end));
+        api.set_selections(vec![EditorSelection::new(start, end)]);
+        api.reveal_position(start, true);
+        // A cell's editor grows with its text inside the cells' scroll view:
+        // that one scrolls to it.
+        let mut options = nsh_core::RevealOptions::default();
+        options.vertical = nsh_core::ScrollAlignment::Nearest;
+        target.view.reveal(options);
+    }
+
+    /// Replaces the current match (`all`: every match) with the replacement.
+    pub fn replace(&self, all: bool) {
+        let with = self.replacement.get_untracked();
+        if all {
+            for (_, api) in self.apis() {
+                api.replace_all(with.clone());
+            }
+            self.refresh();
+            return;
+        }
+        if !self.navigated.get_untracked() {
+            self.step(true);
+        }
+        let Some(m) = self
+            .found
+            .with_untracked(|f| f.get(self.current.get_untracked()).cloned())
+        else {
+            return;
+        };
+        if let Some((_, api)) = self.apis().into_iter().find(|(o, _)| *o == m.cell) {
+            api.replace(with);
+        }
+        self.refresh();
+        // On to the match after the replaced one, now at the same place.
+        let n = self.found.with_untracked(Vec::len);
+        if n > 0 {
+            let at = self.current.get_untracked().min(n - 1);
+            self.current.set(at);
+            self.reveal(at);
+        }
+    }
+
+    /// The bar's height, for what lays out under it.
+    pub fn height(&self) -> f32 {
+        if !self.open.get() {
+            return 0.0;
+        }
+        let row = look::control_card();
+        let rows = if self.replacing.get() {
+            2.0 * row + 4.0
+        } else {
+            row
+        };
+        rows + 2.0 * 6.0 + 0.5
+    }
+}
+
+/// Binds ⌘F, ⌥⌘F, ⌘G and ⇧⌘G for the window, wherever the keyboard is;
+/// they act on the find of the project in front (`front`).
+pub fn bind_keys(front: impl Fn() -> Option<Find> + 'static) {
+    let options = KeyOptions {
+        when: nsh_core::keymap::When::Always,
+        ..Default::default()
+    };
+    let front = Rc::new(front);
+    let f = front.clone();
+    on_key_with("mod+f", options, move |_| {
+        if let Some(f) = f() {
+            f.show(false, f.selected_text());
+        }
+    });
+    let f = front.clone();
+    on_key_with("alt+mod+f", options, move |_| {
+        if let Some(f) = f() {
+            f.show(true, f.selected_text());
+        }
+    });
+    let f = front.clone();
+    on_key_with("mod+g", options, move |_| {
+        if let Some(f) = f() {
+            f.step(true);
+        }
+    });
+    on_key_with("shift+mod+g", options, move |_| {
+        if let Some(f) = front() {
+            f.step(false);
+        }
+    });
+}
+
+/// A field of the bar.
+fn field(placeholder: &str) -> nsh_core::element::Input {
+    let p = palette();
+    nsh_core::element::input()
+        .placeholder(placeholder.to_string())
+        .flex_1()
+        .min_w(px(60.0))
+        .h(px(look::control_row() + 2.0))
+        .px(px(look::GAP_6))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.bg)
+        .text_size(move || px(look::small()))
+}
+
+/// A text button of the bar ("Aa", "Word", "Replace"), filled while `on`.
+fn toggle(label: &str, on: impl Fn() -> bool + 'static) -> View {
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::control_row()))
+        .px(px(look::TAB_PAD))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(move || if on() { p.ink(10.0) } else { p.ink(0.0) })
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::tab_text()))
+                .text_color(p.muted),
+        )
+}
+
+/// An icon button of the bar, 22 × 20.
+fn icon_button(name: &str, label: &str) -> View {
+    let p = palette();
+    view()
+        .w(px(22.0))
+        .h(move || px(look::control_row()))
+        .items_center()
+        .justify_center()
+        .rounded(px(look::CONTROL_RADIUS))
+        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .label(label.to_string())
+        .tooltip(look::tip(label))
+        .child(icon(name, look::ICON, p.muted))
+}
+
+/// The bar, under the editor's action row while find is open.
+pub fn find_bar(find: &Find) -> AnyElement {
+    let find = find.clone();
+    let open = find.open;
+    when(
+        move || open.get(),
+        move || {
+            let p = palette();
+            let f = find.clone();
+            let query = {
+                let (on_change, on_key) = (f.clone(), f.clone());
+                field("Find in source")
+                    .value(move || f.query.get())
+                    .element_ref(&f.query_input)
+                    .test_id("find-query")
+                    .on_change(move |q: &str| {
+                        // Only a new query starts over (a field reports
+                        // its text again as it loses the keyboard).
+                        if on_change.query.with_untracked(|old| old != q) {
+                            on_change.query.set(q.to_string());
+                            on_change.requery();
+                        }
+                    })
+                    .on_key_down(move |k: &nsh_core::KeyEvent| match k.key.as_ref() {
+                        "Enter" => on_key.step(!k.modifiers.shift),
+                        "Escape" => on_key.hide(),
+                        _ => {}
+                    })
+            };
+            let f = find.clone();
+            let (found, current) = (f.found, f.current);
+            let count = text(move || {
+                let n = found.with(Vec::len);
+                let at = if n == 0 {
+                    0
+                } else {
+                    current.get().min(n - 1) + 1
+                };
+                format!("{at} of {n}")
+            })
+            .test_id("find-count")
+            .text_size(move || px(look::small()))
+            .text_color(p.muted);
+            let (c, w) = (f.case, f.word);
+            let (fc, fw, prev, next, close) =
+                (f.clone(), f.clone(), f.clone(), f.clone(), f.clone());
+            let first = view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(query)
+                .child(count)
+                .child(toggle("Aa", move || c.get()).on_press(move || {
+                    fc.case.update(|v| *v = !*v);
+                    fc.requery();
+                }))
+                .child(toggle("Word", move || w.get()).on_press(move || {
+                    fw.word.update(|v| *v = !*v);
+                    fw.requery();
+                }))
+                .child(
+                    icon_button("arrow.up", "Previous match (⇧⌘G)")
+                        .test_id("find-previous")
+                        .on_press(move || prev.step(false)),
+                )
+                .child(
+                    icon_button("chevron.down", "Next match (⌘G)")
+                        .test_id("find-next")
+                        .on_press(move || next.step(true)),
+                )
+                .child(
+                    icon_button("close", "Close find")
+                        .test_id("find-close")
+                        .on_press(move || close.hide()),
+                );
+            let f = find.clone();
+            let replacing = f.replacing;
+            let second = when(
+                move || replacing.get(),
+                move || {
+                    let (r, one, all) = (f.clone(), f.clone(), f.clone());
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_4))
+                        .child(
+                            field("Replace with")
+                                .value(move || r.replacement.get())
+                                .test_id("find-replacement")
+                                .on_change(move |t: &str| r.replacement.set(t.to_string())),
+                        )
+                        .child(
+                            toggle("Replace", || false)
+                                .test_id("find-replace")
+                                .on_press(move || one.replace(false)),
+                        )
+                        .child(
+                            toggle("Replace all", || false)
+                                .test_id("find-replace-all")
+                                .on_press(move || all.replace(true)),
+                        )
+                },
+            );
+            view()
+                .gap(px(look::GAP_4))
+                .p(px(look::GAP_6))
+                .border_b(px(0.5))
+                .border_b_color(p.glass_edge)
+                .child(first)
+                .child(second)
+        },
+    )
+    .into_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Match, matches};
+    use super::*;
+
     #[test]
     fn whole_word_unicode_and_case() {
         let source = vec!["cat cats Cat _cat cat_ 猫cat cat猫 café CAFÉ".into()];
@@ -628,6 +650,7 @@ mod tests {
         assert_eq!(matches(&source, "café", false, true).len(), 2);
         assert!(matches(&["İ".into()], "i", false, false).is_empty());
     }
+
     #[test]
     fn global_index_preserves_cell_and_byte_offsets() {
         let sources = vec!["é x x".into(), "".into(), "x".into()];
@@ -649,5 +672,14 @@ mod tests {
             ]
         );
         assert!(matches(&sources, "", true, false).is_empty());
+    }
+
+    #[test]
+    fn positions_count_utf16_columns() {
+        let text = "ab\né😀x";
+        assert_eq!(position(text, 0), EditorPosition::new(0, 0));
+        assert_eq!(position(text, 3), EditorPosition::new(1, 0));
+        // é is one unit, 😀 two.
+        assert_eq!(position(text, text.len() - 1), EditorPosition::new(1, 3));
     }
 }

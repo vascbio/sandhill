@@ -98,7 +98,7 @@ pub fn statements(text: &str, language: &str) -> Vec<Statement> {
 }
 
 /// Indented suites at every nesting depth, not only runnable top-level statements.
-pub(crate) fn python_folds(text: &str) -> Vec<(usize, usize)> {
+pub fn python_folds(text: &str) -> Vec<(usize, usize)> {
     let source: Vec<_> = text.split('\n').collect();
     let lines = scan(&source, true);
     let mut result = Vec::new();
@@ -129,7 +129,7 @@ pub(crate) fn python_folds(text: &str) -> Vec<(usize, usize)> {
 
 /// Uses the same statement boundaries as Run line, so unrelated earlier plots
 /// and text inside comments cannot switch an ordinary pipe into a ggplot plus.
-pub(crate) fn ggplot_chain(text: &str, cursor: usize) -> bool {
+pub fn ggplot_chain(text: &str, cursor: usize) -> bool {
     let before = &text[..cursor.min(text.len())];
     let line = before.bytes().filter(|b| *b == b'\n').count();
     let source: Vec<_> = before.split('\n').collect();
@@ -176,7 +176,7 @@ pub(crate) fn ggplot_chain(text: &str, cursor: usize) -> bool {
     contains(tree.root_node(), &statement)
 }
 
-pub(crate) fn python_declarations(text: &str) -> Vec<(usize, String)> {
+pub fn python_declarations(text: &str) -> Vec<(usize, String)> {
     let source: Vec<_> = text.split('\n').collect();
     scan(&source, true)
         .iter()
@@ -194,7 +194,7 @@ pub(crate) fn python_declarations(text: &str) -> Vec<(usize, String)> {
         .collect()
 }
 
-pub(crate) fn comment_lines(text: &str, python: bool) -> Vec<bool> {
+pub fn comment_lines(text: &str, python: bool) -> Vec<bool> {
     let source: Vec<_> = text.split('\n').collect();
     scan(&source, python)
         .iter()

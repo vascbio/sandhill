@@ -1,5 +1,5 @@
 //! Shared Python hosts and session-attached R hosts, with ordered full-text sync.
-use super::virtual_doc::Document;
+use super::doc::Document;
 use anyhow::{Result, anyhow};
 use sandhill_proto::client::Client;
 use sandhill_proto::{Call, LspMessage, LspStarted};
@@ -20,7 +20,7 @@ struct Host {
 /// Daemon language hosts by project, language and (for R) Ark session.
 type HostKey = (String, String, Option<String>);
 
-pub(crate) struct Transport {
+pub struct Transport {
     client: Arc<Client>,
     hosts: tokio::sync::Mutex<HashMap<HostKey, Host>>,
     replies: Replies,
@@ -174,7 +174,12 @@ impl Transport {
         }
         match host.documents.get_mut(&document.path) {
             Some((previous, version)) => {
-                if previous.text != document.text || previous.uri != document.uri {
+                // A new edit can return to the already-sent text before
+                // the typing pause ends. It still needs a fresh report.
+                if previous.revision < document.revision
+                    || previous.text != document.text
+                    || previous.uri != document.uri
+                {
                     *version += 1;
                     self.send(&id, json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":document.uri,"version":*version},"contentChanges":[{"text":document.text}]}})).await?;
                 }

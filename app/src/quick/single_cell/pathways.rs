@@ -1,7 +1,7 @@
-//! scop Pathways takes the saved condition comparison and the sample organism.
+//! scop Pathways takes the saved condition comparison and the sample
+//! organism (`app/src/quick/single_cell/pathways.rs`).
 
-use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::{App, Context, Entity, Window};
+use nsh_core::prelude::*;
 use sandhill_proto::{
     GuidedAnalysis, GuidedStatus, GuidedStep, GuidedStepId, QuickCard, QuickComparison,
     QuickCutoffs, QuickRequest, ScEnrichMethod, ScPathwaysSettings,
@@ -9,13 +9,12 @@ use sandhill_proto::{
 use serde::Deserialize;
 
 use super::compare::compare_settings;
-use super::{COMPARED, analysis, facts_list, field, nonnegative};
+use super::{COMPARED, facts_list, nonnegative};
 use crate::quick::guided::{finished, step, step_mut};
-use crate::workbench::Workbench;
 
-pub(crate) const RERUN_COMPARE: &str =
+pub const RERUN_COMPARE: &str =
     "Run Compare conditions again to make the saved results that Pathways now needs.";
-pub(crate) const DATABASES: [(&str, &str); 7] = [
+pub const DATABASES: [(&str, &str); 7] = [
     ("GO_BP", "GO biological process"),
     ("GO_CC", "GO cellular component"),
     ("GO_MF", "GO molecular function"),
@@ -25,64 +24,52 @@ pub(crate) const DATABASES: [(&str, &str); 7] = [
     ("TRRUST", "TRRUST (human only)"),
 ];
 
-pub(crate) struct PathwaysForm {
+#[derive(Clone)]
+pub struct PathwaysForm {
     pub method: ScEnrichMethod,
     pub db: String,
     pub simplify: bool,
-    pub term_padj: Entity<InputState>,
-    pub min_size: Entity<InputState>,
-    pub max_size: Entity<InputState>,
+    pub term_padj: Signal<String>,
+    pub min_size: Signal<String>,
+    pub max_size: Signal<String>,
 }
 
 impl PathwaysForm {
-    pub(super) fn new(
-        analysis: &GuidedAnalysis,
-        window: &mut Window,
-        cx: &mut Context<Workbench>,
-    ) -> Self {
+    /// The form with the choices the step last ran with, else scop's.
+    pub fn new(analysis: &GuidedAnalysis) -> Self {
         let (defaults, saved) = (ScPathwaysSettings::default(), recorded_settings(analysis));
         let s = saved.unwrap_or(&defaults);
-        let term_padj = field(window, cx, "", s.term_padj.to_string());
-        let min_size = field(window, cx, "", s.min_size.to_string());
-        let max_size = field(window, cx, "", s.max_size.to_string());
-        for input in [&term_padj, &min_size, &max_size] {
-            cx.subscribe_in(input, window, |this, _, event: &InputEvent, _, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.sc_pathways_choice_changed(cx);
-                }
-            })
-            .detach();
-        }
         Self {
             method: s.method,
             db: s.db.clone(),
             simplify: s.simplify,
-            term_padj,
-            min_size,
-            max_size,
+            term_padj: signal(s.term_padj.to_string()),
+            min_size: signal(s.min_size.to_string()),
+            max_size: signal(s.max_size.to_string()),
         }
     }
 
-    pub(crate) fn can_simplify(&self) -> bool {
+    pub fn can_simplify(&self) -> bool {
         self.db.starts_with("GO_")
     }
 
-    pub(crate) fn value(&self, cx: &App) -> Option<ScPathwaysSettings> {
-        let min_size = self.min_size.read(cx).value().trim().parse().ok()?;
-        let max_size = self.max_size.read(cx).value().trim().parse().ok()?;
+    /// The choices as typed, or `None` while one doesn't read.
+    pub fn value(&self) -> Option<ScPathwaysSettings> {
+        let min_size = self.min_size.get_untracked().trim().parse().ok()?;
+        let max_size = self.max_size.get_untracked().trim().parse().ok()?;
         let size_ok = min_size > 0 && min_size <= max_size;
         Some(ScPathwaysSettings {
             method: self.method,
             db: self.db.clone(),
             simplify: self.can_simplify() && self.simplify,
-            term_padj: nonnegative(&self.term_padj.read(cx).value(), 1.0).filter(|&n| n > 0.0)?,
+            term_padj: nonnegative(&self.term_padj.get_untracked(), 1.0).filter(|&n| n > 0.0)?,
             min_size: size_ok.then_some(min_size)?,
             max_size,
         })
     }
 }
 
-fn recorded_settings(analysis: &GuidedAnalysis) -> Option<&ScPathwaysSettings> {
+pub fn recorded_settings(analysis: &GuidedAnalysis) -> Option<&ScPathwaysSettings> {
     match step(analysis, GuidedStepId::Pathways)?.requests.last()? {
         QuickRequest::ScPathways { settings, .. } => Some(settings),
         _ => None,
@@ -91,7 +78,7 @@ fn recorded_settings(analysis: &GuidedAnalysis) -> Option<&ScPathwaysSettings> {
 
 /// Results from the old enrichment template remain in the record but cannot
 /// stand in for a scop Pathways run.
-pub(in crate::quick) fn outdate_legacy(analysis: &mut GuidedAnalysis) {
+pub fn outdate_legacy(analysis: &mut GuidedAnalysis) {
     if analysis.kind == sandhill_proto::GuidedKind::SingleCell
         && let Some(step) = step_mut(analysis, GuidedStepId::Pathways)
         && finished(step.status)
@@ -104,13 +91,13 @@ pub(in crate::quick) fn outdate_legacy(analysis: &mut GuidedAnalysis) {
     }
 }
 
-pub(crate) struct Source<'a> {
+pub struct Source<'a> {
     pub organism: &'a str,
     changed: bool,
     cutoffs: QuickCutoffs,
 }
 
-pub(crate) fn source<'a>(
+pub fn source<'a>(
     analysis: &'a GuidedAnalysis,
     card: &'a QuickCard,
 ) -> Result<Source<'a>, &'static str> {
@@ -148,7 +135,7 @@ pub(crate) fn source<'a>(
 }
 
 impl Source<'_> {
-    pub(crate) fn blocked(&self, method: ScEnrichMethod, db: &str) -> Option<&'static str> {
+    pub fn blocked(&self, method: ScEnrichMethod, db: &str) -> Option<&'static str> {
         if db == "TRRUST" && self.organism != "human" {
             Some("TRRUST is available for human genes only.")
         } else if !self.changed && method == ScEnrichMethod::Ora {
@@ -160,7 +147,7 @@ impl Source<'_> {
         }
     }
 
-    fn request(&self, settings: ScPathwaysSettings) -> QuickRequest {
+    pub fn request(&self, settings: ScPathwaysSettings) -> QuickRequest {
         QuickRequest::ScPathways {
             input: COMPARED.into(),
             organism: self.organism.into(),
@@ -172,7 +159,7 @@ impl Source<'_> {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct PathwayResult {
+pub struct PathwayResult {
     pub cell_type: String,
     #[serde(flatten)]
     pub pair: QuickComparison,
@@ -182,67 +169,21 @@ pub(crate) struct PathwayResult {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct TermTable {
+pub struct TermTable {
     pub direction: String,
     pub table: String,
     pub file: String,
 }
 
-pub(crate) fn results(step: &GuidedStep) -> Vec<PathwayResult> {
+pub fn results(step: &GuidedStep) -> Vec<PathwayResult> {
     facts_list(&step.facts["pathways"])
 }
 
-fn outdate_choices(analysis: &mut GuidedAnalysis) {
+pub fn outdate_choices(analysis: &mut GuidedAnalysis) {
     if let Some(pathways) =
         step_mut(analysis, GuidedStepId::Pathways).filter(|s| finished(s.status))
     {
         pathways.status = GuidedStatus::OutOfDate;
-    }
-}
-
-impl Workbench {
-    fn sc_pathways_choice_changed(&mut self, cx: &mut Context<Self>) {
-        if let Some(q) = &self.quick
-            && let Some(a) = analysis(q)
-            && let Some(form) = &q.sc.pathways
-            && step(a, GuidedStepId::Pathways).is_some_and(|s| finished(s.status))
-            && form.value(cx).as_ref() != recorded_settings(a)
-        {
-            self.guided_update(outdate_choices, cx);
-        }
-        cx.notify();
-    }
-
-    pub(crate) fn sc_change_pathways(
-        &mut self,
-        change: impl FnOnce(&mut PathwaysForm),
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(form) = self.quick_mut().and_then(|q| q.sc.pathways.as_mut()) {
-            change(form);
-            self.sc_pathways_choice_changed(cx);
-        }
-    }
-
-    pub(crate) fn sc_run_pathways(&mut self, cx: &mut Context<Self>) {
-        let Some(q) = self.quick.as_ref() else { return };
-        let Some(a) = analysis(q) else { return };
-        let Some(settings) = q.sc.pathways.as_ref().and_then(|form| form.value(cx)) else {
-            return;
-        };
-        let source = match source(a, &q.card) {
-            Ok(source) => source,
-            Err(reason) => return self.guided_fail(reason, cx),
-        };
-        if let Some(reason) = source.blocked(settings.method, &settings.db) {
-            return self.guided_fail(reason, cx);
-        }
-        self.sc_run_step(
-            GuidedStepId::Pathways,
-            "Finding enriched pathways…",
-            source.request(settings),
-            cx,
-        );
     }
 }
 

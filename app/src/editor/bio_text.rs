@@ -1,13 +1,13 @@
-//! Lossless, bounded highlighting for bioinformatics and workflow text.
-//! Decorations never replace editor text. Limit work and range count so long
-//! sequences and giant records cannot stall editing or allocate millions of marks.
+//! Lossless, bounded highlighting for bioinformatics and workflow text
+//! (`docs/decisions/files.md`, Juanjose 2026-11-13): FASTA and FASTQ bases,
+//! genomics tables' columns, Newick and Nexus trees, and Nextflow, WDL
+//! and BibTeX keywords. Ported unchanged from today's
+//! `app/src/editor/bio_text.rs`; only the drawing differs (the editor's
+//! decorations, through `colour::Piece`). Work and marks are limited so
+//! long sequences can't stall editing.
 use std::ops::Range;
 
-use gpui_kit::component::input::{EditorState, InputEvent, TextDecoration};
-use gpui_kit::*;
-
-use crate::look::Palette;
-use crate::workbench::Workbench;
+use super::colour::{self, Look, Piece};
 
 const HIGHLIGHT_BYTES: usize = 262_144;
 const MAX_MARKS: usize = 50_000;
@@ -369,61 +369,93 @@ fn marks(text: &str, language: &str) -> Vec<Mark> {
     }
 }
 
-fn decorate(editor: &Entity<EditorState>, language: &str, cx: &App) -> Vec<TextDecoration> {
-    let rope = editor.read(cx).text();
-    let end = rope.char_to_byte_idx(rope.byte_to_char_idx(rope.len().min(HIGHLIGHT_BYTES)));
-    let text = rope.slice(..end).to_string();
-    let p = Palette::get(cx);
-    marks(&text, language)
-        .into_iter()
-        .map(|mark| {
-            let color = match mark.ink {
-                Ink::Muted => p.muted,
-                Ink::Header => p.ansi[4],
-                Ink::Base(index) => p.ansi[[2, 4, 3, 1, 8][index as usize]],
-                Ink::Column(column) => p.ansi[[4, 2, 5, 6, 3, 1][column % 6]],
-                Ink::Keyword => p.ansi[5],
-                Ink::String => p.ansi[2],
-                Ink::Number => p.ansi[3],
-            };
-            TextDecoration::new(
-                mark.range,
-                HighlightStyle {
-                    color: Some(color),
-                    ..Default::default()
-                },
-            )
-        })
-        .collect()
+/// The languages coloured here (a colouring's key).
+pub fn colours(language: &str) -> bool {
+    matches!(
+        language,
+        "fasta" | "fastq" | "bio-table" | "tree" | "nextflow" | "wdl" | "bibtex" | "csv" | "tsv"
+    )
 }
 
-pub(crate) fn decorate_editor(
-    editor: &Entity<EditorState>,
-    language: Option<&str>,
-    cx: &mut Context<Workbench>,
-) -> Vec<Subscription> {
-    let Some(language @ ("fasta" | "fastq" | "bio-table" | "tree" | "nextflow" | "wdl" | "bibtex")) =
-        language
-    else {
-        return Vec::new();
-    };
-    let language = language.to_owned();
-    let collection = editor.update(cx, |state, cx| {
-        state.create_decorations_collection(Vec::new(), cx)
-    });
-    collection.set(decorate(editor, &language, cx), cx);
-    let body = editor.clone();
-    let theme_collection = collection.clone();
-    let theme_language = language.clone();
-    let theme = cx.observe_global::<Palette>(move |_, cx| {
-        theme_collection.set(decorate(&body, &theme_language, cx), cx);
-    });
-    let changes = cx.subscribe(editor, move |_, editor, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change) {
-            collection.set(decorate(&editor, &language, cx), cx);
+/// `text`'s pieces as `language` (one of [`colours`]'), with today's
+/// terminal colours: the first 256 KB, at most 50,000 marks.
+pub fn pieces(text: &str, language: &str) -> Vec<Piece> {
+    let mut end = text.len().min(HIGHLIGHT_BYTES);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let text = &text[..end];
+    if let sep @ ("csv" | "tsv") = language {
+        return colour::pieces(
+            text,
+            &delimited_spans(text, if sep == "csv" { b',' } else { b'\t' }),
+        );
+    }
+    let spans: Vec<(Range<usize>, Look)> = marks(text, language)
+        .into_iter()
+        .map(|mark| {
+            let ink = match mark.ink {
+                Ink::Muted => colour::Ink::Ansi(8),
+                Ink::Header => colour::Ink::Ansi(4),
+                Ink::Base(index) => colour::Ink::Ansi([2, 4, 3, 1, 8][index as usize]),
+                Ink::Column(column) => colour::Ink::Ansi([4, 2, 5, 6, 3, 1][column % 6]),
+                Ink::Keyword => colour::Ink::Ansi(5),
+                Ink::String => colour::Ink::Ansi(2),
+                Ink::Number => colour::Ink::Ansi(3),
+            };
+            (mark.range, Look::coloured(ink))
+        })
+        .collect();
+    colour::pieces(text, &spans)
+}
+
+/// A CSV or TSV file's fields coloured by column, the header row bold
+/// (today's `app/src/editor/delimited.rs`: quote-aware, a quote opening
+/// only at a field's start, doubled quotes staying in the field).
+pub(crate) fn delimited_spans(text: &str, sep: u8) -> Vec<(Range<usize>, Look)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut i = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let mut field_start = i;
+    let mut column = 0;
+    let mut quoted = false;
+    let mut header = true;
+    let mut push = |range: Range<usize>, column: usize, header: bool| {
+        if range.is_empty() || out.len() >= MAX_MARKS {
+            return;
         }
-    });
-    vec![theme, changes]
+        let look = Look::coloured(colour::Ink::Ansi([4, 2, 5, 6, 3, 1][column % 6]));
+        out.push((range, if header { look.bolded() } else { look }));
+    };
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            if quoted && bytes.get(i + 1) == Some(&b'"') {
+                i += 2;
+                continue;
+            }
+            if quoted || i == field_start {
+                quoted = !quoted;
+            }
+        } else if !quoted && (b == sep || b == b'\r' || b == b'\n') {
+            push(start..i, column, header);
+            if b == sep {
+                column += 1;
+            } else {
+                header = false;
+                column = 0;
+                if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
+                    i += 1;
+                }
+            }
+            start = i + 1;
+            field_start = start;
+        }
+        i += 1;
+    }
+    push(start..text.len(), column, header);
+    out
 }
 
 #[cfg(test)]
@@ -571,5 +603,16 @@ mod tests {
                     .all(|m| cut.get(m.range.clone()).is_some())
             );
         }
+    }
+
+    #[test]
+    fn csv_fields_take_their_columns_colour_and_quotes_hold_commas() {
+        use super::delimited_spans;
+        let spans = delimited_spans("a,b\n\"x,y\",2\n", b',');
+        let ranges: Vec<_> = spans.iter().map(|(r, _)| r.clone()).collect();
+        assert_eq!(ranges, vec![0..1, 2..3, 4..9, 10..11]);
+        assert!(spans[0].1.bold && !spans[2].1.bold);
+        assert_eq!(spans[0].1.ink, spans[2].1.ink);
+        assert_ne!(spans[0].1.ink, spans[1].1.ink);
     }
 }
