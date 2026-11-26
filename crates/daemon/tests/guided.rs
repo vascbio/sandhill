@@ -108,7 +108,7 @@ impl TestR {
     async fn missing(&self, packages: &[&str]) -> Vec<String> {
         let names: Vec<String> = packages.iter().map(|p| format!("'{p}'")).collect();
         let script = format!(
-            "cat(Filter(function(p) !requireNamespace(p, quietly = TRUE), c({})), sep = '\\n')",
+            "cat(Filter(function(p) !requireNamespace(p, quietly = TRUE) || (p == 'PubOmixR' && packageVersion(p) < '0.2.0'), c({})), sep = '\\n')",
             names.join(", ")
         );
         let output = self.script().args(["-e", &script]).output().await.unwrap();
@@ -883,7 +883,18 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
                 "|log2 fold change| above 1",
                 &format!("against the {} genes tested", thousands(tested)),
                 "Gene Ontology biological process terms from org.Hs.eg.db",
-                "PubOmixR 0.1.0",
+                &format!(
+                    "PubOmixR {}",
+                    String::from_utf8(
+                        r.script()
+                            .args(["-e", "cat(as.character(packageVersion('PubOmixR')))"])
+                            .output()
+                            .await
+                            .unwrap()
+                            .stdout
+                    )
+                    .unwrap()
+                ),
             ] {
                 assert!(methods.contains(said), "{said}: {methods}");
             }
@@ -1173,6 +1184,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
 }
 
 const SC_PACKAGES: &[&str] = &[
+    "PubOmixR",
     "IRkernel",
     "jsonlite",
     "Matrix",
@@ -3606,4 +3618,106 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
         "Kang 2018 CD14+ Monocytes interferon GO BP term #{}: {term}, padj {padj:.3e}",
         rank + 1
     );
+}
+
+/// Exercise the actual installed namespace, daemon and kernel output together.
+/// Set SANDHILL_PUBOMIXR_SOURCE if the checkout is not beside Sandhill.
+#[tokio::test]
+async fn pubomixr_styles_a_grouped_plot_in_a_real_r_session() {
+    let dir = common::tempdir().unwrap();
+    let Some(r) = TestR::find(dir.path(), "the PubOmixR plot").await else {
+        return;
+    };
+    let source = std::env::var_os("SANDHILL_PUBOMIXR_SOURCE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../PubOmixR"));
+    if !source.join("DESCRIPTION").is_file() {
+        eprintln!(
+            "skipping the PubOmixR plot: set SANDHILL_PUBOMIXR_SOURCE to the local 0.2.0 checkout"
+        );
+        return;
+    }
+    let missing = r
+        .missing(&[
+            "IRkernel",
+            "ggplot2",
+            "ggsci",
+            "ComplexHeatmap",
+            "circlize",
+            "png",
+        ])
+        .await;
+    if !missing.is_empty() {
+        eprintln!("skipping the PubOmixR plot: R lacks {}", missing.join(", "));
+        return;
+    }
+    let library = dir.path().join("library");
+    fs::create_dir(&library).unwrap();
+    let mut install = r.command(&r.r);
+    install
+        .args(["CMD", "INSTALL", "-l"])
+        .arg(&library)
+        .arg(source)
+        .kill_on_drop(true);
+    let installed = tokio::time::timeout(Duration::from_secs(180), install.output())
+        .await
+        .expect("R package installation timed out")
+        .unwrap();
+    assert!(
+        installed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&installed.stderr)
+    );
+    let project = dir.path().join("project");
+    fs::create_dir(&project).unwrap();
+    let (mut daemon, mut client) = r.start(dir.path()).await;
+    client
+        .trust_folder(project.to_str().unwrap())
+        .await
+        .unwrap();
+    let session = client
+        .start_session("ir", project.to_str())
+        .await
+        .unwrap()
+        .id;
+    client.subscribe(&session, None).await.unwrap();
+    let code = format!(
+        r#"lib <- {}
+.libPaths(c(lib, .libPaths()))
+stopifnot(normalizePath(find.package("PubOmixR")) == normalizePath(file.path(lib, "PubOmixR")),
+          getNamespaceVersion("PubOmixR") == "0.2.0")
+ggplot2::ggplot(iris, ggplot2::aes(Petal.Length, Petal.Width, colour = Species)) +
+  ggplot2::geom_point() + PubOmixR::theme_pubomixr() + PubOmixR::scale_colour_pubomixr()"#,
+        serde_json::json!(library)
+    );
+    let run = client.execute(&session, &code, None).await.unwrap().run;
+    tokio::time::timeout(Duration::from_secs(90), async {
+        loop {
+            let event = client.next_event().await.unwrap();
+            if event.run.as_ref() == Some(&run) {
+                assert_ne!(event.msg_type, "error", "{}", event.content);
+                if event.msg_type == sandhill_proto::EVENT_RUN_FINISHED {
+                    assert_eq!(event.content["status"], "ok");
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("the grouped plot timed out");
+    let plots = client.session_plots(&session, None).await.unwrap().plots;
+    let plot = plots
+        .iter()
+        .find(|p| p.run == run)
+        .expect("the grouped plot");
+    let png = client
+        .get_blob(plot.data["image/png"][BLOB_KEY].as_str().unwrap())
+        .await
+        .unwrap();
+    assert!(
+        png.data.starts_with("iVBORw0KGgo"),
+        "the plot contains a PNG"
+    );
+    client.shutdown(&session).await.unwrap();
+    daemon.kill().await.unwrap();
 }

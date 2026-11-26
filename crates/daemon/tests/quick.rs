@@ -155,7 +155,11 @@ async fn a_dropped_results_table_becomes_a_volcano_plot() {
     })
     .await;
     let volcano = match volcano {
-        Err(err) if format!("{err:#}").contains("Missing R packages") => {
+        Err(err)
+            if ["Missing R packages", "Install PubOmixR", "Update PubOmixR"]
+                .iter()
+                .any(|message| format!("{err:#}").contains(message)) =>
+        {
             eprintln!("skipping: {err:#}");
             return;
         }

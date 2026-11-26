@@ -770,26 +770,21 @@ sandhill_quick <- local({
   }
 
 
-  # The look of PubOmixR (Juanjose's package, Juanjose 2026-11-19): theme_classic at
-  # 13 pt, a thin black frame, black axis text, no grid, the title centred
-  # and the legend below. Up is red, down blue, as in its volcano plots.
-  col_up <- "#E41A1C"
-  col_up_light <- "#FB9A99"
-  col_down <- "#1F78B4"
-  col_down_light <- "#A6CEE3"
-  col_ns <- "grey70"
-  border_width <- 0.2
+  need_plot_style <- function() {
+    if (!requireNamespace("PubOmixR", quietly = TRUE)) {
+      fail("Install PubOmixR 0.2.0 or later for this R in Getting Ready to draw this plot.")
+    }
+    # Check the running namespace: replacing the files on disk cannot refresh it.
+    if (numeric_version(getNamespaceVersion("PubOmixR")) < "0.2.0") {
+      if (utils::packageVersion("PubOmixR", lib.loc = .libPaths()) >= "0.2.0") {
+        fail("PubOmixR was updated. Restart this R session to draw the plot.")
+      }
+      fail("Update PubOmixR to 0.2.0 or later in Getting Ready, then restart this R session to draw the plot.")
+    }
+  }
+
   plot_theme <- function(angled_x = FALSE, legend = "bottom") {
-    theme <- ggplot2::theme_classic(base_size = 13) +
-      ggplot2::theme(plot.title = ggplot2::element_text(hjust = 0.5),
-                     axis.line = ggplot2::element_blank(),
-                     panel.border = ggplot2::element_rect(colour = "black", fill = NA, linewidth = border_width),
-                     axis.text = ggplot2::element_text(size = 13, colour = "black"),
-                     axis.ticks = ggplot2::element_line(colour = "black", linewidth = border_width),
-                     axis.ticks.length = ggplot2::unit(4, "pt"),
-                     panel.grid.major = ggplot2::element_blank(),
-                     panel.grid.minor = ggplot2::element_blank(),
-                     legend.position = legend)
+    theme <- PubOmixR::theme_pubomixr() + ggplot2::theme(legend.position = legend)
     if (angled_x) theme <- theme + ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 45, hjust = 1))
     theme
   }
@@ -907,7 +902,6 @@ sandhill_quick <- local({
       change_labels <- c(paste("Higher in", comparison$higher), paste("Higher in", comparison$lower), "Not changed")
     }
     keys <- c("up", "down", "unchanged")
-    colours <- stats::setNames(c(col_up, col_down, col_ns), keys)
     top_up <- best(up, 10L)
     top_down <- best(down, 10L)
     facts <- list(tested = sum(tested), up = length(up), down = length(down), missing = sum(!tested),
@@ -918,15 +912,12 @@ sandhill_quick <- local({
       d <- data.frame(change = factor(keys[1:2], levels = rev(keys[1:2])), n = c(length(up), length(down)))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = n, y = change, fill = change)) + ggplot2::geom_col(width = 0.65) +
         ggplot2::scale_y_discrete(labels = stats::setNames(change_labels, keys)) +
-        ggplot2::scale_fill_manual(values = colours, guide = "none") + ggplot2::labs(x = "Genes", y = NULL)
+        PubOmixR::scale_fill_pubomixr("change", guide = "none") + ggplot2::labs(x = "Genes", y = NULL)
       return(finish_plot(p, facts, render))
     }
 
     rows <- which(tested)
     if (plot == "volcano") {
-      if (!"title_wrap" %in% names(formals(PubOmixR::vizVolcano))) {
-        fail("Update PubOmixR in Updates on the R and Python page, then restart the R session to draw this plot.")
-      }
       # PubOmixR counts changed genes by the same rule and titles each
       # high-change shaded region with the name of the group higher there,
       # wrapped when it is long.
@@ -956,18 +947,13 @@ sandhill_quick <- local({
       ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
       ggplot2::geom_point(size = 1.2, alpha = 0.7) + ggplot2::labs(x = "Average expression", y = fc_label)
     if (!isTRUE(s$mean_log)) p <- p + ggplot2::scale_x_log10()
-    finish_plot(p + ggplot2::scale_colour_manual(name = NULL, values = colours, limits = keys,
+    finish_plot(p + PubOmixR::scale_colour_pubomixr("change", name = NULL, limits = keys,
                                                  labels = change_labels), facts, render)
   }
 
-  # Groups and other categories take ggsci's D3 colours (Juanjose,
-  # 2026-11-21): category10, category20 past ten, then more hues.
   group_palette <- function(groups) {
-    levels <- levels(groups)
-    n <- length(levels)
-    colours <- if (n <= 10L) ggsci::pal_d3("category10")(max(n, 1L))[seq_len(n)] else
-      c(ggsci::pal_d3("category20")(20L), if (n > 20L) grDevices::hcl.colors(n - 20L, "Dark 3"))[seq_len(n)]
-    stats::setNames(colours, levels)
+    labels <- levels(groups)
+    stats::setNames(PubOmixR::pubomixr_palette(n = length(labels)), labels)
   }
 
   sample_groups <- function(samples, s) {
@@ -1045,9 +1031,7 @@ sandhill_quick <- local({
     }
     annotation <- if (!is.null(group)) setNames(data.frame(group, row.names = colnames(x)), plot_group_name(group_name))
     colours <- if (!is.null(group)) setNames(list(group_palette(group)), plot_group_name(group_name))
-    # PubOmixR's blue-to-red scale, reversing the GSEA ridge fill gradient
-    # in .viz_gsea_ridge (R/vizEnrichment.R).
-    stops <- c(col_down, col_down_light, "white", col_up_light, col_up)
+    stops <- PubOmixR::pubomixr_palette("continuous")
     gradient <- grDevices::colorRampPalette(stops)(100L)
     if (is.null(range)) range <- c(-bound, bound)
     breaks <- seq(range[1L], range[2L], length.out = length(gradient) + 1L)
@@ -1069,10 +1053,10 @@ sandhill_quick <- local({
       millions <- colSums(expr$x) / 1e6
       d <- data.frame(sample = factor(names(millions), levels = names(millions)), millions = unname(millions))
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = millions)) + ggplot2::labs(x = NULL, y = "Total counts (millions)")
-      if (is.null(group)) p <- p + ggplot2::geom_col(fill = col_down) else {
+      if (is.null(group)) p <- p + ggplot2::geom_col(fill = PubOmixR::pubomixr_palette("change")[["down"]]) else {
         d$group <- group
         p <- p + ggplot2::geom_col(data = d, ggplot2::aes(fill = group)) +
-          ggplot2::scale_fill_manual(name = plot_group_name(s$group_name), values = group_palette(group))
+          PubOmixR::scale_fill_pubomixr(name = plot_group_name(s$group_name))
       }
       size <- function(i) list(sample = names(millions)[i], millions = unname(millions[i]))
       return(finish_plot(p, list(smallest = size(which.min(millions)), largest = size(which.max(millions))),
@@ -1087,11 +1071,11 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = sample, y = count)) +
         ggplot2::labs(title = "Count distribution", x = NULL, y = "log2(raw count + 1)")
       if (is.null(group)) {
-        p <- p + ggplot2::geom_boxplot(fill = col_down, outlier.size = 0.5)
+        p <- p + ggplot2::geom_boxplot(fill = PubOmixR::pubomixr_palette("change")[["down"]], outlier.size = 0.5)
       } else {
         d$group <- rep(group, each = nrow(x))
         p <- p + ggplot2::geom_boxplot(data = d, ggplot2::aes(fill = group), outlier.size = 0.5) +
-          ggplot2::scale_fill_manual(name = plot_group_name(s$group_name), values = group_palette(group))
+          PubOmixR::scale_fill_pubomixr(name = plot_group_name(s$group_name))
       }
       return(finish_plot(p, list(genes = nrow(x), samples = ncol(x)), render, angled_x = TRUE))
     }
@@ -1116,7 +1100,7 @@ sandhill_quick <- local({
       p <- ggplot2::ggplot(d, ggplot2::aes(x = group, y = value)) +
         ggplot2::geom_col(data = means, ggplot2::aes(y = mean, fill = group), width = 0.65, alpha = 0.55) +
         ggplot2::geom_point(position = ggplot2::position_jitter(width = 0.12, height = 0, seed = 42L), size = 2) +
-        ggplot2::scale_fill_manual(values = group_palette(group), guide = "none") +
+        PubOmixR::scale_fill_pubomixr(guide = "none") +
         ggplot2::labs(x = label, y = axis_label, title = labels[row])
       facts <- list(gene = labels[row], means = lapply(seq_len(nrow(means)), function(i) {
         list(group = as.character(means$group[i]), mean = means$mean[i], n = means$n[i])
@@ -1159,10 +1143,10 @@ sandhill_quick <- local({
     d <- data.frame(sample = colnames(x), pc1 = pc$x[, 1L], pc2 = pc$x[, 2L])
     p <- ggplot2::ggplot(d, ggplot2::aes(x = pc1, y = pc2)) +
       ggplot2::labs(x = sprintf("PC1 (%.1f%%)", percent[1L]), y = sprintf("PC2 (%.1f%%)", percent[2L]), subtitle = corrected$note)
-    if (is.null(group)) p <- p + ggplot2::geom_point(colour = col_down, size = 2.6) else {
+    if (is.null(group)) p <- p + ggplot2::geom_point(colour = PubOmixR::pubomixr_palette("change")[["down"]], size = 2.6) else {
       d$group <- group
       p <- p + ggplot2::geom_point(data = d, ggplot2::aes(colour = group), size = 2.6) +
-        ggplot2::scale_colour_manual(name = plot_group_name(s$group_name), values = group_palette(group))
+        PubOmixR::scale_colour_pubomixr(name = plot_group_name(s$group_name))
     }
     p <- p + ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3)
     finish_plot(p, list(pc1 = percent[1L], pc2 = percent[2L], genes = length(selected), batch = corrected$note), render)
@@ -1187,7 +1171,7 @@ sandhill_quick <- local({
       })
     if (plot == "enrich_bar") {
       d$significance <- -log10(pmax(d$padj, 1e-300))
-      p <- p + ggplot2::geom_col(data = d, ggplot2::aes(x = significance), fill = col_up, width = 0.7, orientation = "y") +
+      p <- p + ggplot2::geom_col(data = d, ggplot2::aes(x = significance), fill = PubOmixR::pubomixr_palette("change")[["up"]], width = 0.7, orientation = "y") +
         ggplot2::labs(x = "-log10 adjusted p-value")
     } else {
       count <- column(tab, s$count, "gene counts", optional = TRUE, numeric = TRUE)[rows]
@@ -1215,7 +1199,7 @@ sandhill_quick <- local({
                                      shape = 21, colour = "black", stroke = 0.5) +
           ggplot2::scale_size_continuous(name = "Gene count", range = c(3, 8))
       }
-      p <- p + ggplot2::scale_fill_gradientn(name = "Adjusted p-value", colours = c(col_up, "#FFFFFF"),
+      p <- p + ggplot2::scale_fill_gradientn(name = "Adjusted p-value", colours = c(PubOmixR::pubomixr_palette("change")[["up"]], "#FFFFFF"),
                                              trans = "log10", guide = ggplot2::guide_colourbar(reverse = TRUE),
                                              labels = function(x) parse(text = ifelse(is.na(x) | x <= 0, "NA",
                                                                                       paste0("10^{", floor(log10(x)), "}")))) +
@@ -2469,7 +2453,7 @@ sandhill_quick <- local({
       list(cluster = id, cells = total, samples = as.list(stats::setNames(sizes, colnames(by_sample))))
     })
     elbow <- Seurat::ElbowPlot(sc, ndims = ncol(pca)) +
-      ggplot2::geom_vline(xintercept = dims, linetype = "dashed", colour = col_down) +
+      ggplot2::geom_vline(xintercept = dims, linetype = "dashed", colour = PubOmixR::pubomixr_palette("change")[["down"]]) +
       ggplot2::labs(title = paste0("PCA elbow plot: ", dims, " dimensions used"), x = "Principal component")
     render(elbow + plot_theme(), "pca-elbow", "PCA elbow plot")
     cluster_labels <- paste("Cluster", levels(cluster))
@@ -3078,10 +3062,11 @@ sandhill_quick <- local({
         bars <- summary[!is.na(summary$comparison), ]
         bars$folder <- factor(rep(folders[compared], each = length(higher)), levels = folders)
         bars$comparison <- factor(bars$comparison, levels = comparison_labels)
-        bars <- rbind(transform(bars, change = "Higher", genes = higher), transform(bars, change = "Lower", genes = lower))
+        bars <- rbind(transform(bars, change = "up", genes = higher), transform(bars, change = "down", genes = lower))
+        bars$change <- factor(bars$change, levels = c("up", "down"))
         p <- ggplot2::ggplot(bars, ggplot2::aes(folder, genes, fill = change)) +
           ggplot2::geom_col(position = "dodge") + ggplot2::scale_x_discrete(labels = type_labels) +
-          ggplot2::scale_fill_manual(values = c(Higher = col_up, Lower = col_down)) +
+          PubOmixR::scale_fill_pubomixr("change", limits = c("up", "down"), labels = c("Higher", "Lower")) +
           ggplot2::labs(title = "Genes higher and lower by cell type", subtitle = if (length(higher) == 1L) comparison_labels,
                         x = NULL, y = "Genes", fill = NULL)
         if (length(higher) > 1L) p <- p + ggplot2::facet_wrap(ggplot2::vars(comparison))
@@ -3099,7 +3084,7 @@ sandhill_quick <- local({
         ggplot2::geom_point(ggplot2::aes(colour = condition), size = 2.6) +
         ggrepel::geom_text_repel(ggplot2::aes(label = sample), max.overlaps = Inf, seed = 42L, size = 3) +
         ggplot2::geom_text(data = unavailable, ggplot2::aes(label = text)) +
-        ggplot2::scale_colour_manual(values = group_palette(group), drop = FALSE) +
+        PubOmixR::scale_colour_pubomixr(limits = levels(group), drop = FALSE) +
         ggplot2::facet_wrap(ggplot2::vars(folder), scales = "free", labeller = ggplot2::as_labeller(type_labels)) +
         ggplot2::labs(title = "Sample PCA by cell type", x = "PC1", y = "PC2", colour = "Condition")
       render(p + plot_theme(), "sample-pca-by-cell-type", "Sample PCA by cell type")
@@ -3504,6 +3489,7 @@ sandhill_quick <- local({
     if (request$action == "differential") return(differential(request))
     if (request$action == "quality") return(quality_checks(request))
     if (request$action == "sc_read") return(sc_read(request))
+    if (request$action %in% c("sc_quality", "sc_cluster", "sc_markers", "sc_names", "sc_compare")) need_plot_style()
     if (request$action == "sc_quality") return(sc_quality(request, render))
     if (request$action == "sc_cluster") return(sc_cluster(request, render))
     if (request$action == "sc_markers") return(sc_markers(request, render))
@@ -3530,6 +3516,7 @@ sandhill_quick <- local({
     }
 
     plot <- request$plot
+    if (plot != "top_genes") need_plot_style()
     s <- request$settings
     groups <- if (!is.null(s$groups) && length(s$groups)) "ggsci"
     need_packages(switch(plot, top_genes = character(), results_heatmap = , variable_heatmap = ,
