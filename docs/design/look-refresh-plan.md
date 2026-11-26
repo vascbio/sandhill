@@ -617,12 +617,215 @@ opening with another app) and the file windows.
 | Guide and guided analysis | `guide/mod.rs:286`, `quick/guided/view.rs:533` | Picked step in the accent's soft fill | Neutral selection (question 7); F: its rail is already one sheet |
 | Explored table and quick views | `quick/view/mod.rs:93`, `quick/samples_view.rs:47` | Grey-filled panel cards | Groups unified |
 
+## Text
+
+Juanjose, 2026-11-26: "Are all the font size and font family optimized?"
+They are consistent but not tuned. The family is right and stays: the
+interface uses the system font, and code uses SF Mono or the font picked
+on General (`look.md`, 2026-11-18). What is not tuned is the sizes, line
+spacing, weights and digits. Drawings, today against tuned, in dark and
+light: `docs/design/ui/look-refresh/text-page.html`.
+
+### What the code shows today
+
+Read from `app-next/src` and our copy of nsh-base; nothing was run.
+
+| Role | Size | Weight | Line spacing | Colour |
+| --- | --- | --- | --- | --- |
+| Welcome's page titles | `title() + 8` = 24 | bold | nsh's default, 1.2 | text |
+| Card and dialog titles | `title()` = 16 | semibold (one has none, one is bold) | 1.2 | text |
+| Help's page title | `chrome()` = 15 | semibold | 1.2 | text |
+| Rows: file names, packages, Git, Welcome rows | `chrome()` = 15 (inherited) | regular, or medium for packages and branches | 1.2 | text |
+| Rows: Variables, Kernels, Jobs, menus | `small()` = 13 | medium for a variable's name, else regular | 1.2 | text |
+| Tabs, the AI pane's title, strip buttons (Run All, Save) | `tab_text()` = 14 | regular | 1.2 | text or muted |
+| Secondary text, buttons, pills, menus, popups, tooltips, notices | `small()` = 13 | regular | 1.2 | muted or faint |
+| Section headings in panes and popups | 13 | semibold, or none (Files menu, kernel picker, "COLUMNS") | 1.2 | text, muted or faint; "USAGE", "KERNELS" and "COLUMNS" in capitals |
+| Welcome page descriptions | `tab_text()` = 14 | regular | 1.2 | muted |
+| Documents (AI replies and messages, Help, notebook text, the completion documentation) | 15 (13 in popups) | regular | **1.7** (nsh-base's reading type) | text; notebook text sets none |
+| Document headings 1, 2, 3, 4–6 | 27, 20, 17, 15, **fixed** | semibold, tracked tighter | 1.25 to 1.35 | text |
+| Code in documents | the text's size (2026-11-25) | regular | 1.6 in blocks | text |
+| Scripts, notebook cells, outputs, the Console | `code()` (General's code size) | regular | 4/3 | — |
+| The Terminal | `code()` | regular | 4/3 | — (it ignores General's code font) |
+| The Data Explorer's cells | 13 in the code font | regular | rows 22 | text |
+| Kind letters in the completion list | 10 | bold | — | kind colour |
+
+What this adds up to:
+
+- **Three interface sizes a point apart**: 13 (`small()`, about 226
+  uses), 14 (`tab_text()`, 15) and 15 (`chrome()`, 12, plus everything
+  that inherits it). Then 16 for card titles and 24 for Welcome's titles.
+  Everything moves with General's Interface size (12 to 18).
+- **Two line spacings, neither chosen for its place**: documents 1.7,
+  very open in a 315-point AI pane; everything else nsh's default 1.2,
+  tight when a description or notice wraps. `look::line_height()`
+  (4/3) is used only for code and Help's tables.
+- **Document headings don't follow the Interface size**: at size 18 a
+  fourth-level heading (15) is smaller than the text under it (18).
+- **No fixed-width digits anywhere**. Only text in the code font (the
+  run line, the Data Explorer, notebook tables) has equal digits. File
+  sizes, durations, percentages, `+12 −3` and counts wobble, and
+  durations come in two formats ("0.2s", "1m 05s" against "12 s",
+  "5 min"), file sizes in four.
+- **Weights follow an unwritten rule unevenly**: bold for page titles
+  and single letters, semibold for headings and titles, medium for some
+  row names. The same kind of name is 13 medium in Variables and 15
+  regular in Files; a kernel's name is 14 in the notebook's picker and 13
+  everywhere else.
+- **Small sizes**: three literal sizes (the 10-point kind letter and two
+  9-point "◢" resize grips, which are glyphs, not words) and two
+  different `tiny()` helpers (13 − 1 and 13 − 2).
+- **Some sizes don't follow a live change** of the Interface size: tab
+  labels and tooltips (`look.rs`), Welcome's page titles, and a few
+  others are given their size once instead of as a closure.
+- Help shows its page's title twice (its header and the document's first
+  heading).
+
+### The proposed scale
+
+One set of named roles in `look.rs`, each a size, a line spacing and a
+weight, replacing the bare `small()`, `tab_text()` and `chrome()` calls.
+Every size still moves with General's Interface size by the same number
+of points, as today; document headings start following it too; nothing
+is drawn under 10 points, the smallest the Mac itself uses. At the
+default size 15:
+
+| Role | `look.rs` | For | Size | Line | Weight |
+| --- | --- | --- | --- | --- | --- |
+| Page title | `page_title()` | Welcome's page titles | 26 | 32 | bold |
+| Title | `title()` | Cards, dialogs, Help's page title, empty states | 17 | 22 | semibold |
+| Heading 1, 2, 3, 4–6 | `heading(n)` | Notebook text, rendered Markdown, Help | 24, 19, 16, 15 | 1.25 to 1.4 | semibold |
+| Heading in a reply | `heading(n)` in the AI pane | Replies, the completion documentation | one step smaller (19, 16, 15) | | semibold |
+| Reading | `reading()` | Replies, messages, Help, notebook text | 15 | **1.5** (22.5) | regular |
+| Body | `body()` (today `chrome()`) | Rows, controls, fields | 15 | **4/3** (20) | regular |
+| Label | `label()` (today `tab_text()`) | Tabs, segmented controls, strip buttons, the AI pane's title | 14 | 4/3 | regular |
+| Small | `small()` | Secondary text, menus, popups, tooltips, notices, buttons | 13 | 4/3 | regular |
+| Group heading | `group_heading()` | Group names in panes, popups and Welcome | 13 | 4/3 | semibold, muted, never in capitals |
+| Caption | `caption()` | Sizes, times and counts beside a name; run lines | 13 | 4/3 | regular, faint, fixed-width digits |
+| Badge | `badge()` | The letters in kind badges | 10, moving half as fast, never under 9 | 14 | semibold |
+| Code | `code()` | Scripts, notebook cells, outputs, the Console, the Terminal | General's code size | 4/3 | regular |
+| Code in text | inside `reading()` | Code spans and blocks in documents | the text's size, or one point smaller (question 12) | 1.6 in blocks | regular |
+
+- **Clearer steps**: secondary text 13, body 15, titles 17, page titles
+  26, with headings 24, 19 and 16 in documents. 13, 14 and 15 stay as
+  they are, so menus, popups and labels keep their settled 13 and nothing
+  in rows shrinks.
+- **Line spacing**: 1.5 for text one reads (tighter than today's 1.7,
+  which leaves gaps in a narrow pane); 4/3 for the interface (looser than
+  today's 1.2 where a line wraps). Rows keep their fixed heights, so no
+  row grows.
+- **Fixed-width digits** (the font's tabular figures) wherever numbers
+  sit in a column or change in place: file sizes, Variables' dimensions,
+  the Data Explorer, durations and timers, percentages, `+12 −3`, the
+  device menu's rings, Usage's tables, steppers. Prose keeps the normal
+  digits. One format for durations ("0.4s", "41s", "1m 56s") and one for
+  file sizes ("214 B", "4.1 KB", "18.7 MB").
+- **The Data Explorer's cells** move from the code font to the
+  interface font with fixed-width digits, as the Tauri design had it, so
+  gene names read naturally and numbers still line up (part of question
+  11).
+- **One rule for weights**: bold only for Welcome's page titles;
+  semibold for titles, document headings, group headings and the project
+  capsules (settled 2026-11-14); medium for the name of a thing in a row
+  that describes it (a variable, a package, a Recent project, a History
+  conversation, a branch) and for table headers; regular for everything
+  else, including files and folders in the tree, as Finder has them.
+  Weight never changes on hover or selection, so nothing shifts
+  sideways.
+- **The tiny labels**: the kind letter becomes `badge()`; the two "◢"
+  grips become a drawn icon; both `tiny()` helpers go (`caption()`
+  replaces them).
+- **Letter spacing**: none of Sandhill's own; document headings keep
+  nsh's slight tightening.
+- **Live sizes**: every size is given as a closure, so tabs, tooltips and
+  Welcome's titles follow a change of the Interface size at once.
+- **At Interface size 12** every role is 3 points smaller (body 12,
+  small and caption 10, label 11, title 14, page title 23, headings 21,
+  16 and 13). **At 18** every role is 3 points larger (body 18, small 16,
+  title 20, page title 29, headings 27, 22 and 19). Line spacing keeps
+  its ratio. The kind letter goes from 9 to 11.
+
+**The "+2 over the Tauri sizes" rule.** The Tauri design used 13 for
+interface text, 11 for popups, 12 for chat steps and nothing under 10;
+Sandhill added 2 (15, 13, 14). The scale keeps that for body, small and
+labels. It departs in four places, said plainly: titles 17 (today 16;
+Tauri had no title size), page titles 26 (today 24), document headings
+24, 19 and 16 (today nsh's 27, 20 and 17, which were never part of the
+rule), and line spacing (1.5 and 4/3 instead of nsh's 1.7 and 1.2). The
+bolder scale (question 9's third answer) would also go under the rule:
+small 12, captions 11, titles 18, page titles 28.
+
+### What nsh 0.7.1 can do
+
+Read from the pinned crates and our vendored copies; nothing was run.
+
+| Need | nsh 0.7.1 |
+| --- | --- |
+| Fixed-width digits | **Possible now**: `.tabular_nums()` (OpenType `tnum`, passed to CoreText); a Data Explorer column takes it as a cell class. Measure once on screen that the digits change width |
+| Other font features (slashed zero, case forms) | Not possible without changing nsh-core (not vendored) |
+| Letter spacing | **Possible now** (`.letter_spacing()`, or in ems through a class); not inside text fields |
+| Line height per element | **Possible now** (`.line_height()` in points or as a multiple) |
+| Document line spacing, heading sizes, gaps | Line spacing and heading looks can be overridden per part, but heading sizes and gaps are constants that don't follow the body size. **A small change to our vendored nsh-base** (`text_view/view.rs`: scale `Heading::of` and the gaps by the body size, and make the 1.7 a setting) does both. Two part styles on one element lose Rust-built values when merged; use `TextViewParts` |
+| Weights | **Possible now**: nine steps; medium and semibold are distinct instances of the system font (through the system-font path; probably also through the named-family path Sandhill uses, to confirm on screen) |
+| Optical sizes (SF Text against Display) | No API; the Mac switches by itself at about 20 points through the system-font path, very probably through ours. One app-wide rule could go in our vendored nsh-platform-macos if needed |
+| Uppercase, small caps | Possible now; not used (group headings stop using capitals) |
+| The Mac's own text size setting | Not passed on; Sandhill's Interface size stays the way (it grows rows too) |
+
+### Decisions that change
+
+- **`look.md`, Fonts (2026-11-18)**: "All interface text sizes, and the
+  heights of rows, tabs and buttons, move together with the interface
+  size" stays, and gains: "Text has named roles (page title, title,
+  headings, reading, body, label, small, group heading, caption, badge,
+  code), each a size, a line spacing and a weight
+  (`docs/design/look-refresh-plan.md`, Text). Text one reads is spaced
+  1.5, the interface 4/3. Numbers in columns and counters use the font's
+  fixed-width digits. Document headings follow the interface size;
+  nothing is drawn under 10 points."
+- **`look.md`, The Mac app** ("every font size 2px larger" than Tauri):
+  "… every font size 2px larger, for body, small text and labels (15, 13,
+  14); titles (17), page titles (26) and document headings follow the
+  Text scale."
+- **`look.md`, Popups and dropdowns** ("one small text size … 13px"):
+  unchanged with the gentle scale; 12 with the bolder one.
+- **`look.md`, Consistency (2026-11-15)** ("Labels of 12 or 12.5px
+  become 13px"): unchanged with the gentle scale (13 stays the smallest
+  interface text); with the bolder one, small text 12 and captions 11.
+- **`look.md`, Code in documents (2026-11-25)**: with question 12's
+  recommended answer, "… at the size of the surrounding text, drawn one
+  point smaller so it looks the same size".
+- **`editor-and-kernels.md`, Data explorer** (no font rule yet): with
+  question 11's recommended answer, "cells in the interface font with
+  fixed-width digits".
+
+### Risks
+
+- **Rows growing**: none; rows have fixed heights. Text that wraps (a
+  description, a notice, a tooltip) gets about 10% taller lines; replies
+  and Help get about 12% shorter ones.
+- **Truncation in narrow panes**: titles at 17 and page titles at 26 are
+  a little wider; card titles and the AI pane's title already end with an
+  ellipsis. Document headings get smaller (27 to 24), which helps.
+- **Welcome's layout**: page titles grow 2 points; the 720-point page
+  column is unchanged.
+- **Medium weight** must be checked on screen through the font path
+  Sandhill uses; if it draws as regular, names fall back to semibold.
+- **Fixed-width digits** are slightly wider for "1"; a column of sizes
+  needs a few points more.
+
+### Things noticed (not changed by this plan)
+
+- The Terminal ignores General's code font (it takes nsh's own monospace
+  font), unlike the editor, the Console and outputs. A bug fix for
+  `app-next/`.
+- Help shows its page's title twice.
+- Notebook text cells set no text colour of their own, unlike replies
+  and Help.
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
 Sandhill Next (built only when Juanjose asks). Every step is a commit of its
 own and needs only the steps before it. The main window comes first
-(1 to 9), then every other surface (10 to 17).
+(1 to 9), then every other surface (10 to 17), then text (18 to 22).
 
 1. **Pane buttons on reach** (D). Check: move the pointer over each bar;
    collapse, fill and maximize a pane and see its buttons stay.
@@ -667,6 +870,24 @@ own and needs only the steps before it. The main window comes first
 17. **Motion for all of these**, with E's one helper: menus and popups
     open and close, cards rise, notices slide up. Check with Reduce
     Motion on and off.
+18. **Text roles in `look.rs`**, at today's sizes: every `small()`,
+    `tab_text()` and `chrome()` call moved to its role, every size given
+    as a closure, both `tiny()` helpers gone. Nothing should look
+    different. Check: change General's Interface size while a project is
+    open and see tabs, tooltips and Welcome's titles follow at once.
+19. **Line spacing and document headings**: 1.5 for reading text, 4/3
+    for the interface, headings that follow the Interface size (the small
+    change in our vendored nsh-base), Help's title once. Check: a reply,
+    Help and a notebook text cell at Interface sizes 12, 15 and 18.
+20. **Titles and weights**: titles 17, page titles 26, one look for group
+    headings (no capitals), the weight rule, the kind badge. Check:
+    Welcome, a card, the device menu, the completion list.
+21. **Digits**: fixed-width digits in columns and counters, one duration
+    format and one file-size format, the Data Explorer's cells in the
+    interface font. Check: Files' sizes, a running "Working for …", a
+    filtered table.
+22. **Code beside text**, if Juanjose picks the optical match. Check: a reply
+    with inline code and a code block.
 
 ## How each is tested
 
@@ -691,6 +912,12 @@ own and needs only the steps before it. The main window comes first
   card and tooltip is built from the one floating surface (no `bg`,
   border or shadow of its own), and that a row question keeps its row's
   height and answers Escape with Cancel.
+- Text (steps 18 to 22): tests that every role has its size, line
+  spacing and weight at Interface sizes 12, 15 and 18, that nothing is
+  under 10, that document headings stay larger than the text under them
+  at every size, and that durations and file sizes have one format each
+  (the cases above). A check that no text in `app-next/src` sets a size
+  of its own outside `look.rs`.
 - Then on Juanjose's screen, the checks listed under each step above.
 
 ## Things noticed along the way (not changed by this plan)
@@ -708,7 +935,8 @@ own and needs only the steps before it. The main window comes first
 ## Questions for Juanjose
 
 On the page they are tagged Q-A to Q-H, in this order (1 is Q-A, 8 is
-Q-H), each under the drawing it is about.
+Q-H), each under the drawing it is about. Questions 9 to 12 (Text) are on
+`docs/design/ui/look-refresh/text-page.html`, tagged Q-A to Q-D there.
 
 1. **Floating panes or one sheet (F)?**
    1. **Recommended:** keep the floating glass panes, and get the calm
@@ -747,6 +975,24 @@ Q-H), each under the drawing it is about.
       darker than the pane under them.
    2. **Recommended:** one shared surface, lighter than the panes in dark,
       with one edge and one shadow.
+9. **The type scale** (Text):
+   1. As today.
+   2. **Recommended:** a gentle tuning: 13, 14 and 15 kept; titles 17,
+      page titles 26, document headings 24, 19 and 16 following the
+      Interface size; the weight rule.
+   3. A bolder one: small text 12, captions 11, titles 18, page titles 28.
+10. **Line spacing**:
+    1. As today: 1.7 for documents, 1.2 for everything else.
+    2. **Recommended:** 1.5 for text one reads, 4/3 for the interface.
+11. **Fixed-width digits**:
+    1. As today.
+    2. **Recommended:** in columns and counters, with one format for
+       durations and file sizes, and the Data Explorer's cells in the
+       interface font.
+12. **Code beside text** (spans and blocks in documents):
+    1. The same size as the text, as decided on 2026-11-25.
+    2. **Recommended:** an optical match, one point smaller (14 beside 15),
+       still following the text's size.
 
 ## Juanjose's answers (2026-11-26)
 
