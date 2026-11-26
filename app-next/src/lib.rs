@@ -57,9 +57,12 @@ use tracing_subscriber::EnvFilter;
 /// The folder named on the command line.
 static FOLDER: OnceLock<Option<String>> = OnceLock::new();
 
-/// Without a folder: the projects open at the last quit, when there were
-/// some (`docs/decisions/window.md`, Juanjose, 2026-11-12).
-static RESTORE: OnceLock<Option<settings::Places>> = OnceLock::new();
+/// The saved list is a snapshot for sorting Recent throughout this launch.
+static LAST_OPEN_PROJECTS: OnceLock<Vec<settings::Place>> = OnceLock::new();
+
+pub(crate) fn last_open_projects() -> &'static [settings::Place] {
+    LAST_OPEN_PROJECTS.get().map_or(&[], Vec::as_slice)
+}
 
 /// The app's root when a folder is given: it opens the main window, on that
 /// folder (an empty project without one). Since nsh 0.7 the root itself is
@@ -71,23 +74,15 @@ pub fn App() -> impl IntoElement {
     // windows (inert without SANDHILL_NEXT_CHECKS).
     checks::start_reader();
     glass::follow_setting();
-    match RESTORE.get().cloned().flatten() {
-        Some(places) if folder.is_none() => {
-            desktop::open_window(shell::restore_spec(places));
-        }
-        _ => {
-            desktop::open_window(shell::window_spec(Some((
-                sandhill_link::LOCAL.to_string(),
-                folder,
-            ))));
-        }
-    }
+    desktop::open_window(shell::window_spec(Some((
+        sandhill_link::LOCAL.to_string(),
+        folder,
+    ))));
     desktop::on_reopen(reopen);
     view()
 }
 
-/// The app's root when no folder is given: it opens Welcome, as today's app
-/// starts (`docs/decisions/window.md`).
+/// The app's root for an ordinary launch: it opens Welcome alone.
 #[component]
 pub fn WelcomeApp() -> impl IntoElement {
     checks::start_reader();
@@ -132,16 +127,9 @@ pub fn run() -> std::process::ExitCode {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or(p)
     });
+    let starts_on_welcome = folder.is_none();
     let _ = FOLDER.set(folder);
-
-    // Without a folder, the projects of the last quit, else Welcome alone.
-    let restore = FOLDER
-        .get()
-        .is_some_and(Option::is_none)
-        .then(settings::restored_projects)
-        .flatten();
-    let _ = RESTORE.set(restore.clone());
-    let starts_on_welcome = FOLDER.get().is_some_and(Option::is_none) && restore.is_none();
+    let _ = LAST_OPEN_PROJECTS.set(settings::last_open_projects());
     let mut options = AppOptions::default();
     options.app_id = "dev.sandhill.ide.next".into();
     options.title = "Sandhill Next".into();

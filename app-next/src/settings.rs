@@ -3,8 +3,7 @@
 //! JSON object) and `~/.sandhill/app/servers.json` (a pretty-printed
 //! array), read and written as `app/src/prefs.rs` does, with the same keys
 //! and shapes; and the main window's projects (`gpui-windows.json`), so
-//! whichever app quit last decides what reopens (the coordinator for Juanjose,
-//! 2026-11-25, as the plan shares settings).
+//! Welcome can find the last open projects from either app.
 //!
 //! The one writer of those files: it reads the whole object, changes one
 //! key, keeps every other (keys only the GPUI app knows stay), and puts the
@@ -481,13 +480,13 @@ pub struct Places {
     pub current: Option<Place>,
 }
 
-/// The projects open at the last quit, from either app; none when the file
-/// is missing or unreadable or there are no saved projects.
-pub(crate) fn restored_projects() -> Option<Places> {
+/// The projects open at the last quit, from either app, for Recent.
+pub(crate) fn last_open_projects() -> Vec<Place> {
     file("gpui-windows.json")
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
         .and_then(|v| merge_windows(windows_from(&v)))
+        .map_or_else(Vec::new, |places| places.tabs)
 }
 
 /// Bring older lists with several windows into the one main window, in the
@@ -849,7 +848,7 @@ mod tests {
     }
 
     #[test]
-    fn startup_combines_saved_windows_and_uses_welcome_for_an_empty_list() {
+    fn recent_can_combine_projects_from_multiple_saved_windows() {
         let v = json!({ "windows": [
             { "tabs": [{ "host": "local", "path": "/a" }], "current": "local" },
             { "tabs": [{ "host": "local", "path": "/a" }, { "host": "lab", "path": "/b" }],

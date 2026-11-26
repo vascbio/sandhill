@@ -593,8 +593,17 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 .iter()
                 .any(|o| o.host == e.host && o.path == e.path)
     });
-    recently.sort_by_key(|e| std::cmp::Reverse(e.opened_ms));
-    recently.truncate(RECENTLY);
+    let last_open = crate::last_open_projects();
+    let was_open = |e: &Entry| {
+        last_open
+            .iter()
+            .any(|p| p.host == e.host && p.path == e.path)
+    };
+    let recent_limit = RECENTLY.max(recently.iter().filter(|e| was_open(e)).count());
+    pinned.sort_by_key(|e| !was_open(e));
+    running.sort_by_key(|e| !was_open(e));
+    recently.sort_by_key(|e| (!was_open(e), std::cmp::Reverse(e.opened_ms)));
+    recently.truncate(recent_limit);
     let mut summary = Vec::new();
     if !open.is_empty() {
         summary.push(format!("{} open", open.len()));

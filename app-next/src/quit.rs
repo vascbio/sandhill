@@ -195,7 +195,7 @@ pub fn request() {
 
 thread_local! {
     /// The app is quitting: the main window's projects are not saved as it
-    /// closes, so they reopen next time (today's `Windows.quitting`).
+    /// closes, so Recent can remember them (today's `Windows.quitting`).
     static QUITTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 

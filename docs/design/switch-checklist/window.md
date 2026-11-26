@@ -142,14 +142,12 @@ How each was checked:
   Not checkable here (one screen allowed). Juanjose: open Sandhill Next.app on
   the Studio Display, move the main window to the U28H75x, press the house
   button: Welcome should open on the U28H75x.
-- ✅ **Sandhill starts with the projects open at the last quit, else with
-  Welcome alone** (2026-11-12). Sandhill Next never wrote or read the window
-  list. Since `7184cef` it shares today's `~/.sandhill/app/gpui-windows.json`
-  in the same shape, so whichever app quit last decides what reopens
-  (decided by the coordinator for Juanjose, 2026-11-25). live: two projects
-  open, Keep Running and Quit, start again: both reopened, the front one in
-  front; closing both, then starting: Welcome alone. Unit test of today's
-  file shape.
+- ⏸ **Sandhill starts on Welcome alone** (Juanjose, 2026-11-25). The shared
+  window list puts the last open projects first in their Recent groups.
+  Juanjose: with two projects open and a kernel running, choose Keep Running
+  and Quit. Open Sandhill Next again. Only Welcome should open, both
+  projects should be near the top of Recent, and the kernel should still
+  be running when you open its project.
 - ✅ **`+` and the house button bring Welcome up beside the main window; the
   project chosen opens there, closing Welcome** (2026-11-13). live (`welcome
   show`, `welcome open`), test (`welcome.rs`). Welcome hides rather than

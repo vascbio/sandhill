@@ -24,7 +24,7 @@ use crate::welcome::{self, host_label};
 use crate::workbench::{Link, Workbench};
 
 /// An open project: its device, and the folder it was opened with (`None`
-/// for an empty project, as a launch without a folder makes).
+/// for an empty project).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub id: u64,
@@ -63,9 +63,6 @@ thread_local! {
     static SHELL: RefCell<Option<Shell>> = const { RefCell::new(None) };
     /// Projects asked for before the main window was made.
     static PENDING: RefCell<Vec<(String, Option<String>)>> = const { RefCell::new(Vec::new()) };
-    /// The project to bring to the front once the projects of the last
-    /// quit have opened (`restore_spec`).
-    static RESTORE_FRONT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
 }
 
 fn next_id() -> u64 {
@@ -423,21 +420,6 @@ pub fn window_spec(first: Option<(String, Option<String>)>) -> desktop::Window {
     )
 }
 
-/// The main window at launch with the projects open at the last quit
-/// (`gpui-windows.json`, either app's), the one in front last shown.
-pub fn restore_spec(places: crate::settings::Places) -> desktop::Window {
-    PENDING.with(|p| {
-        p.borrow_mut().extend(
-            places
-                .tabs
-                .into_iter()
-                .map(|place| (place.host, Some(place.path))),
-        )
-    });
-    RESTORE_FRONT.with(|f| *f.borrow_mut() = places.current.map(|p| (p.host, p.path)));
-    window_spec(None)
-}
-
 /// Brings the main window forward, un-minimized, when it is open (a Dock
 /// click, `lib.rs`). Whether it was.
 pub fn focus_main() -> bool {
@@ -539,26 +521,14 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
     if pending.is_empty() {
         pending.push((sandhill_link::LOCAL.to_string(), None));
     }
-    let front = RESTORE_FRONT.with(|f| f.borrow_mut().take());
-    let mut front_id = None;
     for (host, folder) in pending {
         let id = next_id();
-        if front
-            .as_ref()
-            .is_some_and(|(h, p)| *h == host && Some(p) == folder.as_ref())
-        {
-            front_id = Some(id);
-        }
         shell.entries.update(|e| e.push(Entry { id, host, folder }));
         shell.show(id);
     }
-    if let Some(id) = front_id {
-        shell.show(id);
-    }
     SHELL.with(|s| *s.borrow_mut() = Some(shell.clone()));
-    // The projects are saved as they change, for the next start (today's
-    // `Windows::save`, shared with today's app); not while quitting, so the
-    // projects open at the quit reopen.
+    // Keep the shared list current, and retain the last open projects when
+    // quitting so Welcome can put them near the top of Recent next time.
     let saver = shell.clone();
     let saved: Rc<RefCell<Option<crate::settings::Places>>> = Rc::default();
     effect(move || {

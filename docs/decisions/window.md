@@ -61,8 +61,10 @@ differs, this wins.
   never drawn inside the main window. A new Sandhill window (the main
   window, Welcome, a Data Explorer of its own) opens on the screen of the
   Sandhill window used last (Juanjose, 2026-11-22: with two monitors the main
-  window opened on the other one). Sandhill
-  starts with the projects open at the last quit, else with Welcome alone;
+  window opened on the other one). Sandhill starts on Welcome alone.
+  The projects open at the last quit appear first in their Recent groups,
+  one click away, and their kernels keep running if Keep Running was
+  chosen (Juanjose, 2026-11-25).
   `+` brings Welcome up beside the main window, as does the house button
   beside the theme switch (Juanjose, 2026-11-13), and the project chosen opens
   there, closing Welcome; closing the main window (or its last project)
