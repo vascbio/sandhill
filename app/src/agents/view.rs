@@ -3013,7 +3013,7 @@ fn menu_row_base(label: &str, press: impl Fn() + 'static) -> View {
 fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
     menu_row_base(label, press).child(
         widgets::line(label)
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::label()))
             .text_color(palette().text),
     )
 }

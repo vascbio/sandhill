@@ -435,8 +435,9 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 .min_w(px(0.0))
                 .gap(px(look::GAP_2))
                 .child(
+                    // A row's leading name: medium (the Text design).
                     widgets::line(e.name.clone())
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .font_weight(FontWeight::MEDIUM)
                         .text_color(name_color),
                 )
                 .child(under),

@@ -721,7 +721,7 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
         .child(
             text(format!("#{}", index + 1))
                 .font_family(look::mono_family)
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::caption()))
                 .text_color(p.faint),
         )
         .child(
@@ -735,13 +735,13 @@ fn run_line(wb: &Workbench, index: usize, cell: &notebook::Cell, current: Signal
                 }
             })
             .font_family(look::mono_family)
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::caption()))
             .text_color(p.faint),
         )
         .child(
             text(move || status().0)
                 .font_family(look::mono_family)
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::caption()))
                 .text_color(move || {
                     let run = runs.with(|r| r.get(&id3).cloned());
                     match status_text(run.as_ref()).1 {

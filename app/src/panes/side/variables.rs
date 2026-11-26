@@ -337,7 +337,10 @@ fn row(
     };
     row = row
         .child(
-            note(variable.name.clone(), p.text)
+            // A row's leading name: body, medium (the Text design).
+            text(variable.name.clone())
+                .text_size(move || px(look::body()))
+                .text_color(p.text)
                 .font_weight(FontWeight::MEDIUM)
                 .number_of_lines(1),
         )

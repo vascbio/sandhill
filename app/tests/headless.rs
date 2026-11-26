@@ -497,6 +497,29 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.wait_for_within("text:1 of 1000000 rows · 2 columns", long)
             .unwrap();
         app.wait_for_within("text:700000", long).unwrap();
+        // Cells in the interface font at the label size (14 at this
+        // test's Interface size of 15) with digits of one width, not the
+        // code font (Menlo here); headers medium (the Text design).
+        let cell = app
+            .screen()
+            .span_style("id:data-grid >> text:700000 >> nth=0")
+            .unwrap();
+        assert_ne!(
+            cell.font_family,
+            Some(nsh_core::FontFamily::new("Menlo")),
+            "{cell:?}"
+        );
+        assert_eq!(cell.font_size, px(14.0), "{cell:?}");
+        assert_ne!(
+            cell.font_variant.0 & nsh_core::FontVariant::TABULAR_NUMS,
+            0,
+            "{cell:?}"
+        );
+        let header = app
+            .screen()
+            .span_style("id:data-grid >> text:number")
+            .unwrap();
+        assert_eq!(header.font_weight, 500, "{header:?}");
         app.press("text:Clear all").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();

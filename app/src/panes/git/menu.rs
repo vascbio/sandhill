@@ -327,7 +327,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
         .border_color(p.glass_edge)
         .shadow([crate::welcome::widgets::popup_shadow(false)])
         .dark(|s| s.shadow([crate::welcome::widgets::popup_shadow(true)]))
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::label()))
         .text_color(p.text)
         .test_id("git-menu")
         .child(scroll().child(list))

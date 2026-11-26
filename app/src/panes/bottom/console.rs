@@ -1562,7 +1562,7 @@ fn popup_row(label: String) -> View {
         .child(
             text(label)
                 .number_of_lines(1)
-                .text_size(move || px(look::small())),
+                .text_size(move || px(look::label())),
         )
 }
 

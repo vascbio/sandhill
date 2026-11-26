@@ -148,8 +148,11 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                             })
                             .data_start(move || page.with(|v| v.as_ref().map_or(0, |p| p.offset)))
                             .row_height(move || px(look::dense_row()))
-                            .font_family(|| Some(look::mono_family()))
-                            .font_size(move || px(look::small()))
+                            // The interface font at the label size, digits
+                            // of one width (the Text design): gene names
+                            // read as words, numbers still line up.
+                            .font_family(|| Some(SharedString::from(look::UI_FONT)))
+                            .font_size(move || px(look::label()))
                             .cell_selectable(true)
                             .selection(move || selection.get())
                             .on_selection_change(move |current: &Option<DataTableSelection>| {
@@ -170,10 +173,13 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                     .items_center()
                                     .gap(px(look::GAP_2));
                                 row = row.child(
-                                    note(title, p.text)
+                                    text(title)
                                         .flex_1()
                                         .min_w(px(0.0))
-                                        .number_of_lines(1),
+                                        .number_of_lines(1)
+                                        .text_size(move || px(look::label()))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(p.muted),
                                 );
                                 if let Some(id) = id {
                                     row = row.child(dynamic(move || {
@@ -278,7 +284,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
 fn grid_classes() -> DataTableClasses {
     let mut style = DataTableClasses::default();
     style.header_cell = Some(format!("px-[{}px]", look::GAP_4).into());
-    style.cell = Some(format!("px-[{}px]", look::GAP_6).into());
+    style.cell = Some(format!("px-[{}px] tabular-nums", look::GAP_6).into());
     // Selected cells and rows in the accent; a whole column's in a lighter
     // tint of it (Juanjose, 2026-11-14; today's `sel` and `accent_soft`).
     style.cell_selected = Some("bg-[#14284426] dark:bg-[#8dacd540]".into());

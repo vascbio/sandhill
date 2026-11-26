@@ -630,7 +630,7 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
             text(move || crate::units::file_size(row.with(|r| r.size)))
                 .tabular_nums()
                 .flex_none()
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::caption()))
                 .text_color(p.faint),
         )
         // Open in a tab: a hollow ring, or the shown one's kernel dot

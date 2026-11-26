@@ -39,7 +39,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Xcode's Default colours and italic rules. nsh's controls and Sandhill's own share
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
-  20px pills in a 24px track, title-bar capsules 26px; tracks and capsules
+  pills `look::tab_h()` high in a `look::tab_track()` track, title-bar
+  capsules `look::control_card()` (19, 23 and 25 at the default size;
+  Juanjose, 2026-11-26, the Text design); their text is the label size. Tracks and capsules
   are a faint neutral wash with no edge, and only the picked tab is raised
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
   The active project's capsule is not raised; its name is in the text colour,
@@ -52,12 +54,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   approved, done pane by pane): every pane's bar has the same backdrop
   whether it floats or is stacked, tabs share one padding
   (`look::TAB_PAD`), bar icons sit edge to edge, and kernel pickers are
-  round capsules with the neutral wash, no edge. Labels of 12 or 12.5px
-  become 13px; questions about one row are asked in that row.
+  round capsules with the neutral wash, no edge. Labels use the label size
+  (13 at the default); secondary text and captions the small size (12)
+  (Juanjose, 2026-11-26, the Text design); questions about one row are asked
+  in that row.
 
 ## Popups and dropdowns
-- Popups and dropdowns all use one small text size: 11px in the Tauri
-  design, so 13px in the app after the +2px rule.
+- Menu items and dropdown rows use the label size (13 at the default);
+  their details, tooltips and notices the small size (12) (Juanjose,
+  2026-11-26, the Text design; one 13px size before).
   Clicking the same dropdown trigger again closes it; outside clicks and
   Escape dismiss it.
 

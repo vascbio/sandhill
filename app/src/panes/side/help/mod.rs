@@ -568,7 +568,8 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
                 page.title.clone()
             })
             .text_color(p.text)
-            .text_size(move || px(look::body()))
+            .text_size(move || px(look::title()))
+            .line_height(look::title_line())
             .font_weight(FontWeight::SEMIBOLD),
         )
         .child(

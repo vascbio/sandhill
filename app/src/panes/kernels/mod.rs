@@ -554,7 +554,7 @@ fn kernel_row(
                 .child(
                     text(label)
                         .flex_none()
-                        .text_size(move || px(look::small()))
+                        .text_size(move || px(look::label()))
                         .text_color(if used.is_empty() { p.muted } else { p.text }),
                 )
                 .child(busy.then(|| look::dot(p.busy).size(px(6.0))))
@@ -801,7 +801,7 @@ fn list(wb: &Workbench) -> View {
         .border_color(p.glass_edge)
         .rounded(px(look::RADIUS))
         .shadow_lg()
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::label()))
         .text_color(p.text)
         .test_id("kernel-menu")
         .on_press(|| {})

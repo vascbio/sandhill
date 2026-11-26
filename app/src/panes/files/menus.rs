@@ -76,7 +76,7 @@ fn popup() -> View {
         .border_color(p.glass_edge)
         .rounded(px(look::RADIUS))
         .shadow_lg()
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::label()))
         .text_color(p.text)
         // A press inside stays inside.
         .on_press(|| {})
@@ -85,8 +85,9 @@ fn popup() -> View {
 fn heading(label: String) -> View {
     view().px(px(look::GAP_8)).py(px(look::GAP_4)).child(
         text(label)
-            .text_size(move || px(look::small()))
-            .text_color(palette().faint),
+            .text_size(move || px(look::group_heading()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(palette().muted),
     )
 }
 

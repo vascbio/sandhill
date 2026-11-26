@@ -814,7 +814,11 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .test_id(id)
         .child(icon(icon_name, look::ICON, p.muted))
-        .child(text(label.to_string()).number_of_lines(1));
+        .child(
+            text(label.to_string())
+                .number_of_lines(1)
+                .text_size(move || px(look::label())),
+        );
     if enabled {
         row.cursor_pointer()
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))

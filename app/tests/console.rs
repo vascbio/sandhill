@@ -326,6 +326,13 @@ fn console_completes_with_python_and_ark() {
         let hint = "id:signature-hint";
         app.type_text("id:console-input", "abs(").unwrap();
         hint_after_list(&mut app, wait);
+        // Code, a point under the code size (14 by default).
+        let size = app
+            .screen()
+            .span_style("id:signature-hint >> text:/^abs/")
+            .unwrap()
+            .font_size;
+        assert_eq!(size, px(13.0));
         // Above the input's edge, not over it.
         let place =
             |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;

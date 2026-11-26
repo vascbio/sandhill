@@ -16,7 +16,7 @@ use super::{
 };
 use crate::icons::icon;
 use crate::look;
-use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button, tiny};
+use crate::quick::view::{GUIDE_FORM_FIELD, gp, line, small_button};
 use crate::quick::{Edit, Quick, factors, sheet_columns};
 use crate::welcome::widgets::{self, Kind, Size, Tip as _};
 use crate::workbench::Workbench;
@@ -679,7 +679,10 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                                 .rounded_full()
                                 .bg(p.ink(look::ROW_HOVER))
                                 .px(px(look::GAP_6))
-                                .child(line("Reference", p.muted).text_size(move || px(tiny())))
+                                .child(
+                                    line("Reference", p.muted)
+                                        .text_size(move || px(look::caption())),
+                                )
                         }))
                         .child(note(sample_count(count)))
                         .child(arrow("↑", "Move up", index.saturating_sub(1), index == 0))

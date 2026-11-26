@@ -682,8 +682,8 @@ fn waits_for_list(line: Bounds<Points>, list_open: bool, window_height: f32, row
     !hint_above(line) || list_may_go_above
 }
 
-/// The hint over the caret line: the signature in the code font at the
-/// popups' size, the parameter being typed in bold; above the line when it
+/// The hint over the caret line: the signature in the code font, a point
+/// under the code size (the Text design), the parameter being typed in bold; above the line when it
 /// fits under the title bar, else below.
 pub fn hint_box(wb: &Workbench) -> AnyElement {
     let shown = wb.language.signature.shown;
@@ -790,7 +790,7 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                     .child(
                         text("")
                             .font_family(look::mono_family)
-                            .text_size(move || px(look::small()))
+                            .text_size(move || px((look::code() - 1.0).max(look::LEAST_TEXT)))
                             .text_color(p.text)
                             .child(dynamic(spans)),
                     ),

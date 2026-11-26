@@ -538,7 +538,7 @@ impl Table {
         index.key = "_index".into();
         index.title = Some("#".into());
         // Room for a million-row index and the padding used in each cell.
-        index.width = Some(px(7.0 * look::small() * 0.66 + 2.0 * look::GAP_8));
+        index.width = Some(px(7.0 * look::label() * 0.66 + 2.0 * look::GAP_8));
         index.resizable = Some(false);
         index.selectable = Some(false);
         index.fixed = true.into();

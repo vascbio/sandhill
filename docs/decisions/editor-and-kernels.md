@@ -220,6 +220,10 @@ by sentence); where an older plan differs, this wins.
   replaces click-to-sort; pinned columns stay left while scrolling sideways.
   The project keeps each table's pins and dragged widths with its sorting,
   filters and hidden columns, by column name; Reset View forgets them.
+  Cells use the interface font at the label size with fixed-width digits
+  (gene names read as words, numbers still line up); headers are the
+  label size, medium, muted (Juanjose, 2026-11-26, the Text design; the code
+  font before).
   The action row (Juanjose, 2026-11-14; `docs/design/done/data-explorer-redesign-plan.md`)
   holds, left, the column panel toggle, the table's name (code on hover) and
   a status dot (green live, amber running, red error); right, in a fixed

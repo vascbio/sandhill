@@ -15,7 +15,7 @@ use super::logic::{
     self, WORKTREE, avatar, badges, coauthors_of, file_mark, layout_graph, line_counts, split_path,
     staged_files, time_ago, unstaged_files,
 };
-use super::{chart, clear, sel, tiny, tip_lines, tool_button};
+use super::{chart, clear, sel, tip_lines, tool_button};
 use crate::icons::{file_icon, icon, picture};
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
@@ -480,7 +480,7 @@ fn rows(wb: &Workbench) -> View {
                     .justify_center()
                     .child(
                         text(face.initials)
-                            .text_size(move || px(tiny()))
+                            .text_size(move || px(look::caption()))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(avatar_text(colors)),
                     );

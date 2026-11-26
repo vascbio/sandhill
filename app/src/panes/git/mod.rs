@@ -38,11 +38,6 @@ pub(crate) fn head_height() -> f32 {
     look::row()
 }
 
-/// Badges and counts (today's `look::tiny()`).
-pub(crate) fn tiny() -> f32 {
-    look::small() - 2.0
-}
-
 /// Turns git's output into the note shown after an action.
 pub(crate) type DoneNote = Box<dyn Fn(&str) -> Option<String>>;
 

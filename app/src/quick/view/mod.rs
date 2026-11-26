@@ -38,11 +38,6 @@ pub(crate) fn gp() -> Palette {
     widgets::wp()
 }
 
-/// `look::tiny()`: badges and where a fact came from.
-pub(crate) fn tiny() -> f32 {
-    look::small() - 1.0
-}
-
 /// A small labelled button (Kit's `.small()`), faded and inert when not
 /// `on`.
 pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + 'static) -> View {

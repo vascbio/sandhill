@@ -8,7 +8,7 @@ use sandhill_proto::{
     Known, QuickCardTable, QuickColumnKind, QuickCutoffs, QuickFrom, QuickTableKind, QuickValues,
 };
 
-use super::{FACT_LABEL, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button, tiny};
+use super::{FACT_LABEL, GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
 use crate::icons::icon;
 use crate::look;
 use crate::quick::{
@@ -305,7 +305,7 @@ fn fact(
                     } else {
                         from_label(from)
                     })
-                    .text_size(move || px(tiny()))
+                    .text_size(move || px(look::caption()))
                     .text_color(p.faint)
                 })),
         )

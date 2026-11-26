@@ -663,11 +663,12 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                     .child(
                         text(label.to_string())
                             .flex_1()
-                            .text_size(move || px(look::small())),
+                            .text_size(move || px(look::label())),
                     )
                     .child(
                         text(keys.to_string())
-                            .text_size(move || px(look::small()))
+                            .tabular_nums()
+                            .text_size(move || px(look::label()))
                             .text_color(p.faint),
                     )
             };
@@ -1390,14 +1391,14 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
     if primary {
         b.bg(p.accent).child(
             text(label.to_string())
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::label()))
                 .text_color(look::primary_text()),
         )
     } else {
         b.border_1()
             .border_color(p.line)
             .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-            .child(text(label.to_string()).text_size(move || px(look::small())))
+            .child(text(label.to_string()).text_size(move || px(look::label())))
     }
 }
 

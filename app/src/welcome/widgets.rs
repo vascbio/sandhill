@@ -92,7 +92,7 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
     }
     b.child(
         text(label.to_string())
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::label()))
             .text_color(fg)
             .number_of_lines(1),
     )
@@ -355,7 +355,8 @@ pub fn stepper(
             text(format!("{value}"))
                 .min_w(px(28.0))
                 .text_center()
-                .text_size(move || px(look::small())),
+                .tabular_nums()
+                .text_size(move || px(look::label())),
         )
         .child(
             enabled(
@@ -483,7 +484,11 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
         .role(AccessibilityRole::Menuitem)
         .label(label.to_string())
         .child(icon(name, look::ICON, p.muted))
-        .child(text(label.to_string()).text_color(p.muted));
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::label()))
+                .text_color(p.muted),
+        );
     if usable {
         row.cursor_pointer()
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
