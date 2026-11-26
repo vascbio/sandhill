@@ -71,6 +71,7 @@ pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
         })
         .collect();
     let (lsp_session, kernel_session) = sessions(wb, &language);
+    let revision = wb.language.diagnostics.revision(&nb.path, &language);
     Some(Source {
         project,
         path: nb.path.clone(),
@@ -80,6 +81,7 @@ pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
         cell: cell?,
         lsp_session,
         kernel_session,
+        revision,
     })
 }
 
@@ -87,6 +89,7 @@ pub fn cell_source(wb: &Workbench, id: &str) -> Option<Source> {
 /// language server once typing stops.
 pub fn edited(wb: &Workbench, id: &str) {
     wb.language.docs.typing();
+    wb.language.hover.close();
     if let Some(source) = cell_source(wb, id) {
         wb.language.diagnostics.edited(wb, source, false);
     }

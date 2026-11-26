@@ -174,7 +174,12 @@ impl Transport {
         }
         match host.documents.get_mut(&document.path) {
             Some((previous, version)) => {
-                if previous.text != document.text || previous.uri != document.uri {
+                // A new edit can return to the already-sent text before
+                // the typing pause ends. It still needs a fresh report.
+                if previous.revision < document.revision
+                    || previous.text != document.text
+                    || previous.uri != document.uri
+                {
                     *version += 1;
                     self.send(&id, json!({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":document.uri,"version":*version},"contentChanges":[{"text":document.text}]}})).await?;
                 }

@@ -6,7 +6,7 @@
 use lsp_types::{Position, Range};
 use std::sync::{Arc, atomic::AtomicBool};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellSource {
     pub cell: usize,
     pub text: String,

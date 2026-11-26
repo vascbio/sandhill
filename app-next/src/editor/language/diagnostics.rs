@@ -6,12 +6,13 @@
 //!   when an editor first shows it;
 //! - a report counts only for the text it was made for, and for R only
 //!   from the document's own Ark session;
+//! - an edit clears marks for the replaced text immediately;
 //! - it is shown once 500 ms have passed since the last edit, cut at the
 //!   cells' edges, each cell's marks replacing its old ones;
 //! - the pointer over a mark shows its message at once (the explanation
 //!   box, `hover.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -35,25 +36,67 @@ const SETTLE: Duration = Duration::from_millis(500);
 pub struct Diagnostics {
     /// Each editor's marks, by (file, cell).
     pub marks: Signal<HashMap<(String, usize), Vec<EditorDiagnostic>>>,
-    /// The documents as last sent, by their address on the server.
-    sent: Rc<RefCell<HashMap<String, Document>>>,
-    /// Edits counted per file, and when the last one was.
-    revisions: Rc<RefCell<HashMap<String, (u64, Instant)>>>,
+    /// The current editor text, including edits still waiting to be sent.
+    documents: Rc<RefCell<HashMap<String, (Document, Instant)>>>,
+    revision: Rc<Cell<u64>>,
 }
 
 impl Default for Diagnostics {
     fn default() -> Self {
         Diagnostics {
             marks: signal(HashMap::new()),
-            sent: Rc::default(),
-            revisions: Rc::default(),
+            documents: Rc::default(),
+            revision: Rc::default(),
         }
     }
 }
 
 impl Diagnostics {
-    fn revision(&self, path: &str) -> u64 {
-        self.revisions.borrow().get(path).map_or(0, |(r, _)| *r)
+    pub(super) fn revision(&self, path: &str, language: &str) -> u64 {
+        self.documents
+            .borrow()
+            .values()
+            .find(|(doc, _)| doc.path == path && doc.language == language)
+            .map_or(0, |(doc, _)| doc.revision)
+    }
+
+    fn is_current(&self, document: &Document) -> bool {
+        self.documents
+            .borrow()
+            .get(&document.uri)
+            .is_some_and(|(latest, _)| latest.revision == document.revision)
+    }
+
+    fn record(&self, mut document: Document) -> Document {
+        let mut documents = self.documents.borrow_mut();
+        let previous = documents.get(&document.uri);
+        if let Some((previous, _)) = previous
+            && previous.text == document.text
+            && previous.cells == document.cells
+            && previous.session == document.session
+        {
+            return previous.clone();
+        }
+        document.revision = self.revision.get() + 1;
+        self.revision.set(document.revision);
+        let had_marks = previous.is_some_and(|(previous, _)| {
+            self.marks.with_untracked(|marks| {
+                previous
+                    .cells
+                    .iter()
+                    .any(|cell| marks.contains_key(&(previous.path.clone(), cell.cell)))
+            })
+        });
+        let previous = documents.insert(document.uri.clone(), (document.clone(), Instant::now()));
+        drop(documents);
+        if had_marks && let Some((previous, _)) = previous {
+            self.marks.update(|marks| {
+                for cell in previous.cells {
+                    marks.remove(&(previous.path.clone(), cell.cell));
+                }
+            });
+        }
+        document
     }
 
     /// The marks of `source`'s editor.
@@ -65,21 +108,13 @@ impl Diagnostics {
 
     /// `source`'s text changed (or first showed): sent once typing stops.
     pub fn edited(&self, wb: &crate::workbench::Workbench, source: Source, now: bool) {
-        let revision = {
-            let mut revisions = self.revisions.borrow_mut();
-            let entry = revisions
-                .entry(source.path.clone())
-                .or_insert((0, Instant::now()));
-            entry.0 += 1;
-            entry.1 = Instant::now();
-            entry.0
-        };
+        let document = self.record(source.document());
         let (this, wb) = (self.clone(), wb.clone());
         spawn(async move {
             if !now {
                 timer(SYNC_PAUSE).await;
             }
-            if this.revision(&source.path) != revision {
+            if !this.is_current(&document) {
                 return;
             }
             let Some(daemon) = wb.daemon() else {
@@ -88,11 +123,7 @@ impl Diagnostics {
             let Some(transport) = wb.language.transport(&wb, &daemon) else {
                 return;
             };
-            let document = source.document();
-            this.sent
-                .borrow_mut()
-                .insert(document.uri.clone(), document.clone());
-            let project = source.project.clone();
+            let project = source.project;
             crate::daemon::runtime().spawn(async move {
                 if let Err(err) = transport.sync(project, document, false).await {
                     tracing::debug!(target: "sandhill::completion", "sync: {err:#}");
@@ -110,7 +141,7 @@ impl Diagnostics {
         let Some(uri) = m["params"]["uri"].as_str() else {
             return;
         };
-        let Some(document) = self.sent.borrow().get(uri).cloned() else {
+        let Some((document, edited)) = self.documents.borrow().get(uri).cloned() else {
             return;
         };
         // Only for the text it was made for, and R's from its own session.
@@ -130,17 +161,11 @@ impl Diagnostics {
         ) else {
             return;
         };
-        let (revision, edited) = self
-            .revisions
-            .borrow()
-            .get(&document.path)
-            .copied()
-            .unwrap_or((0, Instant::now() - SETTLE));
         let wait = SETTLE.saturating_sub(edited.elapsed());
         let this = self.clone();
         spawn(async move {
             timer(wait).await;
-            if this.revision(&document.path) != revision {
+            if !this.is_current(&document) {
                 return;
             }
             let mut by_cell: HashMap<usize, Vec<EditorDiagnostic>> = HashMap::new();
@@ -151,10 +176,12 @@ impl Diagnostics {
             }
             this.marks.update(|marks| {
                 for source in &document.cells {
-                    marks.insert(
-                        (document.path.clone(), source.cell),
-                        by_cell.remove(&source.cell).unwrap_or_default(),
-                    );
+                    let key = (document.path.clone(), source.cell);
+                    if let Some(found) = by_cell.remove(&source.cell) {
+                        marks.insert(key, found);
+                    } else {
+                        marks.remove(&key);
+                    }
                 }
             });
         });
@@ -162,7 +189,11 @@ impl Diagnostics {
 
     /// Another project opened: nothing is marked.
     pub fn clear(&self) {
-        self.sent.borrow_mut().clear();
+        for (_, (document, _)) in self.documents.borrow_mut().drain() {
+            document
+                .alive
+                .store(false, std::sync::atomic::Ordering::Release);
+        }
         self.marks.set(HashMap::new());
     }
 }
@@ -187,4 +218,102 @@ fn mark(d: &Diagnostic, range: lsp_types::Range) -> EditorDiagnostic {
         NumberOrString::String(s) => SharedString::from(s.clone()),
     });
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nsh_base::editor::{Editor, EditorApi, EditorCompletionItem, EditorCompletionRequest};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+    use serde_json::json;
+
+    const PATH: &str = "/fixture/script.R";
+
+    fn document(text: &str) -> Document {
+        Document::new(PATH, "r", true, Some("ark".into()), [(0, text.to_owned())])
+    }
+
+    fn report(document: &Document, diagnostics: Value) -> LspMessage {
+        LspMessage {
+            lsp: "fixture".into(),
+            message: json!({
+                "method": "textDocument/publishDiagnostics",
+                "params": {"uri": document.uri, "diagnostics": diagnostics},
+                "_sandhill": {"textHash": document.text_hash(), "session": document.session},
+            }),
+        }
+    }
+
+    #[component]
+    fn CompletionWithDiagnostics() -> impl IntoElement {
+        let diagnostics = Diagnostics::default();
+        let before = diagnostics.record(document("libr"));
+        let old_warning = json!([{
+            "range": {"start": {"line": 0, "character": 0},
+                      "end": {"line": 0, "character": 4}},
+            "message": "No symbol named 'libr' in scope."
+        }]);
+        diagnostics.message(report(&before, old_warning.clone()));
+
+        let edits = diagnostics.clone();
+        let editor = crate::editor::code_editor("r", "libr", move |text| {
+            let current = edits.record(document(text));
+            // Simulate a delayed report arriving before the edit is sent.
+            edits.message(report(&before, old_warning.clone()));
+            assert!(!edits.is_current(&before));
+            assert!(edits.is_current(&current));
+            assert_eq!(current.text, "library(tidyverse)");
+        });
+        let api: ComponentRef<Editor> = editor.api;
+        let marks = diagnostics.clone();
+        view()
+            .child(
+                view().test_id("script").child(
+                    editor
+                        .element
+                        .h(px(300.0))
+                        .diagnostics(move || marks.of(PATH, 0))
+                        .completion(true)
+                        .on_completion_request(move |request: &EditorCompletionRequest| {
+                            let mut item = EditorCompletionItem::default();
+                            item.label = "library(tidyverse)".into();
+                            api.api::<EditorApi>().unwrap().present_completions(
+                                request.id,
+                                vec![item],
+                                None,
+                            );
+                        }),
+                ),
+            )
+            .child(text(move || {
+                format!("Diagnostics: {}", diagnostics.of(PATH, 0).len())
+            }))
+            .child(
+                view()
+                    .test_id("complete")
+                    .size(px(20.0))
+                    .on_press(move || api.api::<EditorApi>().unwrap().show_completions()),
+            )
+    }
+
+    #[test]
+    fn accepting_completion_replaces_the_document_and_rejects_old_diagnostics() {
+        let mut config =
+            EngineConfig::new(nsh_testing::windowed_root::<CompletionWithDiagnostics>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        let limit = Duration::from_secs(2);
+        app.wait_for_within("text:Diagnostics: 1", limit).unwrap();
+        app.type_text("id:script", "").unwrap();
+        app.press_key("mod+right").unwrap();
+        app.press("id:complete").unwrap();
+        app.wait_for_within("text:library(tidyverse)", limit)
+            .unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within("text:Diagnostics: 0", limit).unwrap();
+        app.run_for(SETTLE).unwrap();
+        app.wait_for_within("text:Diagnostics: 0", limit).unwrap();
+    }
 }

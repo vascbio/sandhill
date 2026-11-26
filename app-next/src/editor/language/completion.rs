@@ -58,6 +58,8 @@ pub struct Source {
     pub lsp_session: Option<String>,
     /// A kernel that answers completion requests (not Ark).
     pub kernel_session: Option<String>,
+    /// The edit count when the source was read.
+    pub revision: u64,
 }
 
 impl Source {
@@ -69,7 +71,7 @@ impl Source {
     }
 
     pub(crate) fn document(&self) -> Document {
-        Document::new(
+        let mut document = Document::new(
             &self.path,
             &self.language,
             self.script,
@@ -79,7 +81,9 @@ impl Source {
                 None
             },
             self.cells.clone(),
-        )
+        );
+        document.revision = self.revision;
+        document
     }
 }
 
@@ -725,6 +729,7 @@ mod tests {
                                 cell: 0,
                                 lsp_session: None,
                                 kernel_session: None,
+                                revision: 0,
                             };
                             let text = source.text();
                             let cursor = utf16_byte(text, request.offset);
