@@ -20,7 +20,8 @@
 //! The environment follows:
 //! - the color scheme: the app's appearance (`nsh.json` `"appearance"`,
 //!   `setColorScheme`; [`set_appearance`]) when it forces one, else the
-//!   root view's effective appearance (the window's, the system's), live;
+//!   application's effective appearance for the standalone runner, or the
+//!   root view's for an embedded surface, live;
 //! - the locale (`Intl`'s default): `NSLocale.currentLocale` (the region
 //!   format of System Settings), live;
 //! - the locale settings (`localeSettings()`), read together with the other
@@ -144,8 +145,8 @@ struct System {
     surfaces: Vec<Weak<Surface>>,
     /// Notification observers, kept for as long as the thread runs.
     observers: Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
-    /// Observes `NSWorkspace.voiceOverEnabled`.
-    voice_over: Option<Retained<Observer>>,
+    /// Observes VoiceOver and the application's effective appearance.
+    settings_observer: Option<Retained<Observer>>,
     /// The dialogs shown or waiting to show, oldest first.
     dialogs: Vec<Shown>,
 }
@@ -190,16 +191,15 @@ pub(crate) fn appearance_changed(surface: &Rc<Surface>) {
     update(surface);
 }
 
-/// The color scheme: the app's appearance, else the root view's.
+/// The color scheme: the chosen appearance, else AppKit's. The standalone
+/// runner can have a hidden host window, so follow the application itself.
 pub(crate) fn color_scheme(surface: &Surface) -> ColorScheme {
-    let system = if surface
-        .root
-        .ns()
-        .effectiveAppearance()
-        .name()
-        .to_string()
-        .contains("Dark")
-    {
+    let appearance = if surface.standalone.get() {
+        NSApplication::sharedApplication(surface.mtm).effectiveAppearance()
+    } else {
+        surface.root.ns().effectiveAppearance()
+    };
+    let system = if appearance.name().to_string().contains("Dark") {
         ColorScheme::Dark
     } else {
         ColorScheme::Light
@@ -336,12 +336,11 @@ fn install(mtm: MainThreadMarker) {
             },
         ])
         .collect();
-    // VoiceOver posts no notification: its setting is observed.
     // SAFETY: NSObject's initializer.
     let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
+    let app = NSApplication::sharedApplication(mtm);
     // SAFETY: the observer is kept (and never removed) while the thread
-    // runs; `voiceOverEnabled` is a KVO-compliant property of the
-    // workspace.
+    // runs. AppKit supports observing both properties on the main thread.
     unsafe {
         workspace.addObserver_forKeyPath_options_context(
             &observer,
@@ -349,11 +348,17 @@ fn install(mtm: MainThreadMarker) {
             NSKeyValueObservingOptions::New,
             std::ptr::null_mut(),
         );
+        app.addObserver_forKeyPath_options_context(
+            &observer,
+            ns_string!("effectiveAppearance"),
+            NSKeyValueObservingOptions::New,
+            std::ptr::null_mut(),
+        );
     }
     SYSTEM.with(|s| {
         let mut s = s.borrow_mut();
         s.observers = observers;
-        s.voice_over = Some(observer);
+        s.settings_observer = Some(observer);
     });
 }
 
@@ -841,11 +846,15 @@ pub(crate) fn set_appearance(surface: &Rc<Surface>, appearance: nsh_core::platfo
     if surface.appearance.replace(appearance) == appearance {
         return;
     }
-    surface
-        .root
-        .ns()
-        .setAppearance(ns_appearance(appearance).as_deref());
-    crate::window::set_appearance(surface, ns_appearance(appearance).as_deref());
+    let native = ns_appearance(appearance);
+    let root = surface.root.ns();
+    root.setAppearance(native.as_deref());
+    if surface.standalone.get()
+        && let Some(window) = root.window()
+    {
+        window.setAppearance(native.as_deref());
+    }
+    crate::window::set_appearance(surface, native.as_deref());
     update(surface);
 }
 

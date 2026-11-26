@@ -28,6 +28,7 @@ pub(crate) fn run(
             "data-pin" => side
                 .data
                 .check_pin(wb, value.parse().map_err(|_| "Expected a column number.")?),
+            "data-pop-out" => side.data.check_pop_out(wb)?,
             // A Help page, as F1 or a search result opens it.
             "help-topic" => side.help.ask(
                 wb,

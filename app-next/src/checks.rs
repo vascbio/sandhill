@@ -49,6 +49,9 @@
 //!   reports are at least 1650 × 962); `frames`: log each visible window's
 //!   title, frame and content size in points, as AppKit has them;
 //! - `place-main W H`: put the visible check windows on the U28H75x;
+//! - `appearance`: log the theme used to draw and each visible window's
+//!   AppKit appearance alongside the application's inherited appearance;
+//! - `data-pop-out`: open the active Data Explorer table in its own window;
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
 //! - `views`: log the views under each window's content view (the glass
@@ -541,6 +544,14 @@ async fn run(dir: &std::path::Path, line: &str) {
             log(dir, &format!("frames: {}", listed.unwrap_or_default()));
             return;
         }
+        "appearance" => {
+            let theme = if dark() { "dark" } else { "light" };
+            match run_on_main_thread(native_appearance).await {
+                Ok(native) => log(dir, &format!("appearance: nsh={theme} | {native}")),
+                Err(err) => log(dir, &format!("appearance: {err:?}")),
+            }
+            return;
+        }
         "views" => {
             let listed = run_on_main_thread(crate::glass::describe).await;
             log(dir, &format!("views: {}", listed.unwrap_or_default()));
@@ -631,6 +642,21 @@ fn frames() -> String {
         })
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+fn native_appearance() -> String {
+    use nsh_platform_macos::objc2::MainThreadMarker;
+    use nsh_platform_macos::objc2_app_kit::{NSAppearanceCustomization, NSApplication};
+    let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+    let mut report = vec![format!("AppKit app={}", app.effectiveAppearance().name())];
+    report.extend(app.windows().iter().filter(|w| w.isVisible()).map(|w| {
+        format!(
+            "{:?}={}",
+            w.title().to_string(),
+            w.effectiveAppearance().name()
+        )
+    }));
+    report.join(" | ")
 }
 
 /// Places only this check process’s visible windows on the first display.

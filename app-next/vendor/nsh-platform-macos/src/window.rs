@@ -1532,8 +1532,6 @@ fn open_window(surface: &Rc<Surface>, view: &NshView, open: &OpenWindow) {
         let windows = surface.windows.borrow();
         let w = windows.get(&id).expect("just inserted");
         apply(surface, id, &window, kind, &w.held, a);
-        // It takes the app's appearance, as the main window's root does.
-        window.setAppearance(surface.root.ns().appearance().as_deref());
         crate::window_state::observe(surface, Target::Own(id), &w.watch, Some(&window));
     }
     // The mode it opens in: zoomed now, in full screen once it shows.

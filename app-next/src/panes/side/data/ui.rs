@@ -419,7 +419,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
         )
 }
 
-fn pop_out(wb: &Workbench, table: &Table) {
+pub(super) fn pop_out(wb: &Workbench, table: &Table) {
     let p = look::palette();
     let open = table.0.detached;
     let wb = wb.clone();

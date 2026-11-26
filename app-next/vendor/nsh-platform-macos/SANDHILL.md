@@ -14,5 +14,9 @@ Used through `[patch.crates-io]` in `app-next/Cargo.toml`.
   can move. The wheel bridge passes unused steps out to the containing
   scroll views. Sandhill uses this for the capped scroll boxes around cell
   outputs.
+- `src/system.rs` and `src/window.rs`: the standalone runner observes
+  AppKit's application appearance so System keeps following macOS when the
+  host window is hidden. Explicit Light and Dark apply to windows opened
+  later too, and switching back to System clears the host's override.
 
 Return to the crates.io release once upstream offers the same behavior.

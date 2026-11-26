@@ -189,6 +189,12 @@ impl Explorer {
         }
     }
 
+    pub(crate) fn check_pop_out(&self, wb: &Workbench) -> Result<(), String> {
+        let table = self.active_table().ok_or("No active table.")?;
+        ui::pop_out(wb, &table);
+        Ok(())
+    }
+
     fn active_table(&self) -> Option<Table> {
         let id = self.active.get_untracked()?;
         self.tabs
