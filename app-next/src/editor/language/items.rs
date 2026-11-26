@@ -171,6 +171,11 @@ pub fn map_completion(
                 }
             }
         }
+    } else {
+        item.text_edit = Some(CompletionTextEdit::Edit(TextEdit {
+            range: token,
+            new_text: inserted_text(item).to_string(),
+        }));
     }
     if let Some(edits) = &mut item.additional_text_edits {
         for edit in edits {

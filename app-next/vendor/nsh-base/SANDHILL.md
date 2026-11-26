@@ -22,6 +22,11 @@ unchanged, except the files below.
   own panel (Markdown, one fixed size with a resize corner, shown after a
   pause in typing or at once on Tab, filled by asking the language server).
   Without the context the list is exactly as before.
+  Explicit replacement ranges are carried through typing and deletion,
+  including edits made while the server's answer is pending. The range
+  starts before text typed at its start and ends after text typed at its end.
+- `src/editor/controller.rs`: passes typing changes to completion so the
+  list can track those ranges.
 - `src/editor/mod.rs`: exports `EditorCompletionLook`; and
   `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
   so the CSV's pinned header row follows the text's scrolling (added

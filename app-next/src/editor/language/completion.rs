@@ -405,16 +405,7 @@ async fn fetch(
     let cursor = position.unwrap_or_default();
     let mut found: Vec<CompletionItem> = Vec::new();
     for mut item in lsp_items.unwrap_or_default() {
-        if item.text_edit.is_none() {
-            let new_text = item
-                .insert_text
-                .clone()
-                .unwrap_or_else(|| item.label.clone());
-            item.text_edit = Some(CompletionTextEdit::Edit(lsp_types::TextEdit {
-                range: token,
-                new_text,
-            }));
-        } else if !items::map_completion(&mut item, &document, source.cell, cursor, token) {
+        if !items::map_completion(&mut item, &document, source.cell, cursor, token) {
             continue;
         }
         if python {
@@ -469,11 +460,15 @@ fn list_item(shown: &Shown, at: usize) -> EditorCompletionItem {
     out.detail = item.detail.clone().map(SharedString::from);
     out.filter_text = item.filter_text.clone().map(SharedString::from);
     out.sort_text = Some(SharedString::from(format!("{at:05}")));
-    if let Some(CompletionTextEdit::Edit(edit)) = &item.text_edit {
-        out.insert_text = Some(SharedString::from(edit.new_text.clone()));
+    if let Some(edit) = &item.text_edit {
+        let (range, new_text) = match edit {
+            CompletionTextEdit::Edit(edit) => (edit.range, &edit.new_text),
+            CompletionTextEdit::InsertAndReplace(edit) => (edit.replace, &edit.new_text),
+        };
+        out.insert_text = Some(SharedString::from(new_text.clone()));
         out.range = Some(EditorRange::new(
-            EditorPosition::new(edit.range.start.line, edit.range.start.character),
-            EditorPosition::new(edit.range.end.line, edit.range.end.character),
+            EditorPosition::new(range.start.line, range.start.character),
+            EditorPosition::new(range.end.line, range.end.character),
         ));
     }
     out
@@ -675,6 +670,9 @@ pub fn tab(lang: &Language, api: &EditorApi) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lsp_types::{InsertReplaceEdit, InsertTextFormat, Range};
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
 
     #[test]
     fn the_call_around_the_caret_is_found() {
@@ -691,5 +689,155 @@ mod tests {
         assert_eq!(utf16_byte("aé😀b", 2), 3);
         assert_eq!(utf16_byte("aé😀b", 4), 7);
         assert_eq!(utf16_byte("ab", 9), 2);
+    }
+
+    #[derive(Clone, PartialEq, Props)]
+    struct CompletionFixture {
+        before: String,
+        language: String,
+        item: Value,
+        delay_ms: u32,
+    }
+
+    #[component]
+    fn Fixture(props: CompletionFixture) -> impl IntoElement {
+        let api = component_ref::<Editor>();
+        let value = signal(props.before.clone());
+        view()
+            .child(
+                view().test_id("fixture-editor").child(
+                    nsh_base::editor::editor()
+                        .default_value(props.before)
+                        .component_ref(&api)
+                        .h(px(300.0))
+                        .auto_close(true)
+                        .completion(true)
+                        .completion_trigger_characters(vec![SharedString::from("(")])
+                        .on_change(move |s: &SharedString| value.set(s.to_string()))
+                        .on_completion_request(move |request: &EditorCompletionRequest| {
+                            let mut item = serde_json::from_value(props.item.clone()).unwrap();
+                            let source = Source {
+                                project: "/fixture".into(),
+                                path: "/fixture/script".into(),
+                                language: props.language.clone(),
+                                script: true,
+                                cells: vec![(0, api.api::<EditorApi>().unwrap().value())],
+                                cell: 0,
+                                lsp_session: None,
+                                kernel_session: None,
+                            };
+                            let text = source.text();
+                            let cursor = utf16_byte(text, request.offset);
+                            let token = Range::new(
+                                component_position(
+                                    text,
+                                    items::word_start(text, cursor, props.language == "r"),
+                                ),
+                                component_position(text, cursor),
+                            );
+                            assert!(items::map_completion(
+                                &mut item,
+                                &source.document(),
+                                0,
+                                token.end,
+                                token,
+                            ));
+                            let accept = items::finish(&mut item, text, props.language == "python");
+                            let shown = Shown {
+                                item,
+                                accept,
+                                source,
+                            };
+                            let id = request.id;
+                            let delay = Duration::from_millis(props.delay_ms.into());
+                            spawn(async move {
+                                timer(delay).await;
+                                api.api::<EditorApi>().unwrap().present_completions(
+                                    id,
+                                    vec![list_item(&shown, 0)],
+                                    None,
+                                );
+                            });
+                        }),
+                ),
+            )
+            .child(text(move || format!("Buffer: {:?}", value.get())))
+    }
+
+    fn start_fixture(fixture: CompletionFixture) -> Headless {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root_with::<Fixture>(move || {
+            fixture.clone()
+        }));
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.clock = nsh_core::time::Clock::manual(std::time::SystemTime::UNIX_EPOCH);
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("id:fixture-editor").unwrap();
+        app.type_text("id:fixture-editor", "").unwrap();
+        app.press_key("mod+right").unwrap();
+        app
+    }
+
+    #[test]
+    fn ark_function_completion_replaces_letters_typed_after_the_list_opens() {
+        // Ark's ordinary function items supply a snippet and no textEdit.
+        let mut app = start_fixture(CompletionFixture {
+            before: "li".into(),
+            language: "r".into(),
+            item: json!({"label": "library", "insertText": "library($0)", "insertTextFormat": InsertTextFormat::SNIPPET}),
+            delay_ms: 0,
+        });
+        app.type_text("id:fixture-editor", "b").unwrap();
+        app.wait_for("text:library").unwrap();
+        app.type_text("id:fixture-editor", "r").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(r#"text:Buffer: "library()""#).unwrap();
+    }
+
+    #[test]
+    fn ark_package_completion_replaces_the_whole_prefix_inside_library() {
+        let delay = Duration::from_secs(1);
+        let mut app = start_fixture(CompletionFixture {
+            before: "library".into(),
+            language: "r".into(),
+            item: json!({"label": "tidyverse", "kind": CompletionItemKind::MODULE}),
+            delay_ms: 1000,
+        });
+        app.type_text("id:fixture-editor", "(t").unwrap();
+        app.run_for(delay).unwrap();
+        app.wait_for("text:tidyverse").unwrap();
+        app.type_text("id:fixture-editor", "idyv").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(r#"text:Buffer: "library(tidyverse)""#)
+            .unwrap();
+    }
+
+    #[test]
+    fn python_completion_respects_the_server_replacement_after_typing() {
+        let mut app = start_fixture(CompletionFixture {
+            before: "\"😀\"; pri".into(),
+            language: "python".into(),
+            item: json!(CompletionItem {
+                label: "print".into(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                text_edit: Some(CompletionTextEdit::InsertAndReplace(InsertReplaceEdit {
+                    insert: Range::new(
+                        lsp_types::Position::new(0, 6),
+                        lsp_types::Position::new(0, 10),
+                    ),
+                    replace: Range::new(
+                        lsp_types::Position::new(0, 6),
+                        lsp_types::Position::new(0, 10),
+                    ),
+                    new_text: "print".into(),
+                })),
+                ..Default::default()
+            }),
+            delay_ms: 0,
+        });
+        app.type_text("id:fixture-editor", "n").unwrap();
+        app.wait_for("text:print").unwrap();
+        app.type_text("id:fixture-editor", "t").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for(r#"text:Buffer: "\"😀\"; print()""#).unwrap();
     }
 }

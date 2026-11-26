@@ -725,33 +725,30 @@ impl Ed {
             st.composition = None;
             st.editing(1, |e| e.insert(text))
         };
-        let edited = matches!(outcome, Outcome::Edited(_));
-        self.after_typing(outcome);
-        if edited {
-            self.completion_typed(text);
+        if let Outcome::Edited(changes) = outcome {
+            self.after_typing(&changes);
+            self.completion_typed(text, &changes);
         }
     }
 
     /// [`Self::after`] for typing, which keeps the sink as it is (the text
     /// it holds is what was just typed, which an input method may still
     /// replace).
-    fn after_typing(&self, outcome: Outcome) {
-        if let Outcome::Edited(changes) = outcome {
-            {
-                let mut st = self.st.borrow_mut();
-                st.changed(&changes);
-                self.sel_history.borrow_mut().reset(&st.selections);
-            }
-            self.bump_text();
-            self.bump_selection();
-            self.marks_rev.update(|r| *r += 1);
-            self.report_text();
-            self.report_selections();
-            self.report_search();
-            self.schedule_highlight();
-            self.show_caret();
-            self.restart_blink();
+    fn after_typing(&self, changes: &[super::buffer::Change]) {
+        {
+            let mut st = self.st.borrow_mut();
+            st.changed(changes);
+            self.sel_history.borrow_mut().reset(&st.selections);
         }
+        self.bump_text();
+        self.bump_selection();
+        self.marks_rev.update(|r| *r += 1);
+        self.report_text();
+        self.report_selections();
+        self.report_search();
+        self.schedule_highlight();
+        self.show_caret();
+        self.restart_blink();
     }
 
     /// The sink's text changed to `text`: what was typed (or replaced by an

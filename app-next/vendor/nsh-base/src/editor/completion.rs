@@ -40,7 +40,7 @@ use nsh_core::{
 
 use super::{
     EditorEvent, EditorPart, EditorPosition, EditorRange,
-    buffer::Change,
+    buffer::{Bias, Buffer, Change, map_offset},
     controller::Ed,
     hooks::{rows_in_view, utf16_offset},
     state::State,
@@ -201,7 +201,10 @@ impl EditorCompletionKind {
 pub struct EditorCompletionLook {
     /// The kind column's width and what it shows for an item's kind (a
     /// badge), in place of the kind's short label.
-    pub kind: Option<(Points, Rc<dyn Fn(Option<EditorCompletionKind>) -> AnyElement>)>,
+    pub kind: Option<(
+        Points,
+        Rc<dyn Fn(Option<EditorCompletionKind>) -> AnyElement>,
+    )>,
     /// What shows beside the list for the selected item, in place of its
     /// `documentation` as plain text: the app's own panel, or nothing.
     pub documentation: Option<Rc<dyn Fn(&EditorCompletionItem) -> Option<AnyElement>>>,
@@ -464,6 +467,8 @@ fn holds(st: &State, query_start: usize) -> bool {
 #[derive(Debug)]
 struct Menu {
     items: Vec<EditorCompletionItem>,
+    /// Byte ranges carried forward through edits made while this list shows.
+    ranges: Vec<Option<Range<usize>>>,
     /// The app's list is not all there is: typing on asks again.
     incomplete: bool,
     /// The items the query matches, best first.
@@ -484,7 +489,19 @@ struct Session {
     trigger: EditorCompletionTrigger,
     /// The buffer's version the session was last checked at.
     version: u64,
+    pending: Option<Pending>,
     menu: Option<Menu>,
+}
+
+/// The coordinates in a late answer still describe the text we asked about.
+#[derive(Debug)]
+struct Pending {
+    buffer: Buffer,
+    changes: Vec<Change>,
+}
+
+fn carry_range(range: &Range<usize>, changes: &[Change]) -> Range<usize> {
+    map_offset(changes, range.start, Bias::Left)..map_offset(changes, range.end, Bias::Right)
 }
 
 /// An inline completion: asked for, or shown.
@@ -635,11 +652,12 @@ impl Ed {
     // What the editor does.
 
     /// Text was typed at the carets (and changed the text).
-    pub(crate) fn completion_typed(&self, text: &str) {
+    pub(crate) fn completion_typed(&self, text: &str, changes: &[Change]) {
         if !self.completion_on() || self.completion.inner.borrow().inserting {
             return;
         }
         self.hide_inline_completion();
+        self.carry_completion_ranges(changes);
         enum Next {
             Request(usize, EditorCompletionTrigger, Option<String>, bool),
             Refine,
@@ -743,6 +761,7 @@ impl Ed {
             self.hide_completions();
             return;
         }
+        self.carry_completion_ranges(changes);
         let again = {
             let inner = self.completion.inner.borrow();
             inner.session.as_ref().and_then(|s| {
@@ -755,6 +774,21 @@ impl Ed {
         match again {
             Some((start, trigger)) => self.request_completions(start, trigger, None, true),
             None => self.refine_completions(),
+        }
+    }
+
+    fn carry_completion_ranges(&self, changes: &[Change]) {
+        let mut inner = self.completion.inner.borrow_mut();
+        let Some(session) = &mut inner.session else {
+            return;
+        };
+        if let Some(pending) = &mut session.pending {
+            pending.changes.extend_from_slice(changes);
+        }
+        if let Some(menu) = &mut session.menu {
+            for range in menu.ranges.iter_mut().flatten() {
+                *range = carry_range(range, changes);
+            }
         }
     }
 
@@ -803,10 +837,15 @@ impl Ed {
             let id = inner.last_id;
             let caret = st.primary_head();
             let version = st.buffer.version();
+            let pending = Some(Pending {
+                buffer: st.buffer.snapshot(),
+                changes: Vec::new(),
+            });
             match &mut inner.session {
                 Some(s) if again => {
                     s.id = id;
                     s.version = version;
+                    s.pending = pending;
                 }
                 _ => {
                     inner.session = Some(Session {
@@ -814,6 +853,7 @@ impl Ed {
                         query_start,
                         trigger,
                         version,
+                        pending,
                         menu: None,
                     });
                 }
@@ -874,8 +914,22 @@ impl Ed {
             return;
         }
         if let Some(s) = &mut self.completion.inner.borrow_mut().session {
+            let Some(pending) = s.pending.take() else {
+                return;
+            };
+            let ranges = items
+                .iter()
+                .map(|item| {
+                    item.range.map(|r| {
+                        let a = pending.buffer.offset_of(r.start);
+                        let b = pending.buffer.offset_of(r.end);
+                        carry_range(&(a.min(b)..a.max(b)), &pending.changes)
+                    })
+                })
+                .collect();
             s.menu = Some(Menu {
                 items,
+                ranges,
                 incomplete,
                 hits: Vec::new(),
                 selected: 0,
@@ -1004,13 +1058,9 @@ impl Ed {
             };
             let item = menu.items[hit.index].clone();
             let caret = st.primary_head();
-            let range = match item.range {
-                Some(r) => {
-                    let (a, b) = (st.offset_of(r.start), st.offset_of(r.end));
-                    a.min(b)..a.max(b)
-                }
-                None => s.query_start..caret,
-            };
+            let range = menu.ranges[hit.index]
+                .clone()
+                .unwrap_or(s.query_start..caret);
             let text = item
                 .insert_text
                 .clone()
@@ -1632,22 +1682,24 @@ fn documentation(ed: Ed) -> impl IntoElement {
             let hit = menu.hits.get(menu.selected)?;
             menu.items[hit.index].documentation.clone()?
         };
-        Some(parts(
-            view()
-                .max_w(px(DOCUMENTATION_WIDTH))
-                .px(px(8.0))
-                .py(px(6.0))
-                .bg(move || theme().popover)
-                .text_color(move || theme().popover_foreground)
-                .border_1()
-                .border_color(move || theme().border)
-                .rounded(move || Length::from((theme().radius - px(2.0)).max(px(0.0))))
-                .shadow_md()
-                .child(text(doc.to_string())),
-            props,
-            &[EditorPart::CompletionDocumentation],
+        Some(
+            parts(
+                view()
+                    .max_w(px(DOCUMENTATION_WIDTH))
+                    .px(px(8.0))
+                    .py(px(6.0))
+                    .bg(move || theme().popover)
+                    .text_color(move || theme().popover_foreground)
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .rounded(move || Length::from((theme().radius - px(2.0)).max(px(0.0))))
+                    .shadow_md()
+                    .child(text(doc.to_string())),
+                props,
+                &[EditorPart::CompletionDocumentation],
+            )
+            .into_element(),
         )
-        .into_element())
     })
 }
 
