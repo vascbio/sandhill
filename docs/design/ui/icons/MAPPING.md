@@ -5,10 +5,8 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 
 | Sandhill ID | Legacy mockup IDs | Source | Substitution note |
 |---|---|---|---|
-| `sidebar.left` | i-sbl | `lucide/icons/panel-left.svg` |  |
-| `sidebar.middle` |  | `lucide/icons/columns-3.svg` |  |
 | `layout.left` |  | `sandhill/icons/layout-columns.svg` | The title bar's left-panes toggle: a window in three columns (Juanjose, 2026-11-26). |
-| `layout.left.on` |  | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
+| `layout.left.on` | i-sbl | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
 | `layout.middle` |  | `sandhill/icons/layout-columns.svg` | The title bar's middle-column toggle: the same window. |
 | `layout.middle.on` |  | `sandhill/icons/layout-middle-on.svg` | The middle column filled while it shows. |
 | `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's AI pane toggle: the same window. |
@@ -32,12 +30,9 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `device.cloud` | i-cloud | `lucide/icons/cloud.svg` |  |
 | `folder` | i-folder | `lucide/icons/folder.svg` |  |
 | `settings` | i-gear | `lucide/icons/settings.svg` |  |
-| `window.minimize` | i-minw | `sandhill/icons/pane-collapse.svg` | A pane folded to its title row: a short window (Juanjose, 2026-11-14). |
-| `window.maximize` | i-maxw | `sandhill/icons/pane-fill.svg` | A pane filling its column: a tall window with its title bar. |
-| `window.restore` | i-restw | `sandhill/icons/pane-restore.svg` | Two overlapping windows: back to the split, from a folded or filled pane. |
-| `pane.fold` |  | `lucide/icons/arrow-up-to-line.svg` | An arrow up to a line: a pane folds to its title row (Juanjose, 2026-11-26). |
-| `pane.fill` |  | `lucide/icons/move-vertical.svg` | Up and down: a pane fills its column. |
-| `pane.split` |  | `lucide/icons/rows-2.svg` | A box split in two: back to the split. |
+| `pane.fold` | i-minw | `lucide/icons/arrow-up-to-line.svg` | An arrow up to a line: a pane folds to its title row (Juanjose, 2026-11-26). |
+| `pane.fill` | i-maxw | `lucide/icons/move-vertical.svg` | Up and down: a pane fills its column. |
+| `pane.split` | i-restw | `lucide/icons/rows-2.svg` | A box split in two: back to the split. |
 | `titlebar.minimize` |  | `lucide/icons/minus.svg` | Linux window buttons, drawn by Sandhill on the right as Ubuntu puts them (Juanjose, 2026-11-18). |
 | `titlebar.maximize` |  | `lucide/icons/square.svg` | One window: maximise. |
 | `titlebar.restore` |  | `lucide/icons/copy.svg` | Two overlapping windows: back from maximised, as GNOME's restore. |
@@ -85,8 +80,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `run.above` | i-above | `lucide/icons/arrow-up-from-line.svg` | Upward arrow from the current-cell boundary represents running cells above; no compound play-and-arrow artwork is added. |
 | `run.below` |  | `lucide/icons/arrow-down-from-line.svg` | Downward arrow from the current-cell boundary represents running this cell and below; distinct from the upward Run all above glyph. |
 | `outputs.clear` |  | `lucide/icons/eraser.svg` | Generic eraser represents clearing notebook outputs. |
-| `stop` | i-stop | `lucide/icons/square.svg` |  |
-| `stop.filled` |  | `sandhill/icons/stop-filled.svg` | A filled square, as on any player (Juanjose, 2026-11-26); `stop` takes it when the app changes over. |
+| `stop` | i-stop | `sandhill/icons/stop-filled.svg` | A filled square, as on any player (Juanjose, 2026-11-26). |
 | `interrupt` |  | `lucide/icons/pause.svg` | Pause bars represent interrupting execution; Stop uses the distinct square glyph. |
 | `power` |  | `lucide/icons/power.svg` |  |
 | `terminal` | i-term | `lucide/icons/square-terminal.svg` |  |

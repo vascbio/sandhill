@@ -14,6 +14,7 @@ use super::{
     QualitySample, analysis, clusters, input_names, organism, quality_samples, read_samples,
     ready_before,
 };
+use crate::look::Off as _;
 use crate::look;
 use crate::quick::guided::view::{
     Shown, bold, column, number_tile, result_table, result_tiles, row, sample_checks, step_figures,
@@ -757,7 +758,13 @@ fn pathways_body(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                     pick.sc_change_pathways(|f| f.db = db.into())
                 }
             });
-            dbs = dbs.child(if usable { chip } else { chip.opacity(0.5) });
+            // Unusable, it is disabled for real: faint, and it takes no
+            // click (it only faded, and still took one).
+            dbs = dbs.child(if usable {
+                chip
+            } else {
+                chip.off_when(|| true)
+            });
         }
         let can_simplify = form.can_simplify();
         let changed = || {

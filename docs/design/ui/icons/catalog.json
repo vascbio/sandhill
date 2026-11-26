@@ -1,22 +1,6 @@
 {
   "version": "2026-11-06",
   "icons": {
-    "sidebar.left": {
-      "file": "system/sidebar.left.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Show or hide the files pane",
-      "v31": [
-        "i-sbl"
-      ]
-    },
-    "sidebar.middle": {
-      "file": "system/sidebar.middle.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Show or hide the editor",
-      "v31": []
-    },
     "layout.left": {
       "file": "system/layout.left.svg",
       "kind": "system",
@@ -27,7 +11,10 @@
       "file": "system/layout.left.on.svg",
       "kind": "system",
       "group": "window",
-      "label": "Left panes (shown)"
+      "label": "Left panes (shown)",
+      "v31": [
+        "i-sbl"
+      ]
     },
     "layout.middle": {
       "file": "system/layout.middle.svg",
@@ -215,50 +202,32 @@
         "i-gear"
       ]
     },
-    "window.minimize": {
-      "file": "system/window.minimize.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Minimise pane",
-      "v31": [
-        "i-minw"
-      ]
-    },
-    "window.maximize": {
-      "file": "system/window.maximize.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Maximise pane",
-      "v31": [
-        "i-maxw"
-      ]
-    },
-    "window.restore": {
-      "file": "system/window.restore.svg",
-      "kind": "system",
-      "group": "window",
-      "label": "Restore pane",
-      "v31": [
-        "i-restw"
-      ]
-    },
     "pane.fold": {
       "file": "system/pane.fold.svg",
       "kind": "system",
       "group": "window",
-      "label": "Fold pane to its title"
+      "label": "Fold pane to its title",
+      "v31": [
+        "i-minw"
+      ]
     },
     "pane.fill": {
       "file": "system/pane.fill.svg",
       "kind": "system",
       "group": "window",
-      "label": "Fill the column"
+      "label": "Fill the column",
+      "v31": [
+        "i-maxw"
+      ]
     },
     "pane.split": {
       "file": "system/pane.split.svg",
       "kind": "system",
       "group": "window",
-      "label": "Restore pane heights"
+      "label": "Restore pane heights",
+      "v31": [
+        "i-restw"
+      ]
     },
     "titlebar.minimize": {
       "file": "system/titlebar.minimize.svg",
@@ -651,12 +620,6 @@
       "v31": [
         "i-stop"
       ]
-    },
-    "stop.filled": {
-      "file": "system/stop.filled.svg",
-      "kind": "system",
-      "group": "run",
-      "label": "Stop (filled)"
     },
     "interrupt": {
       "file": "system/interrupt.svg",

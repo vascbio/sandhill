@@ -138,7 +138,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   points. The title bar's file tabs and project capsules keep their own
   close until Juanjose decides. Checkbox boxes are the text's size, their tick
   `icon_tick()`; Variables' chevrons sit in a leaf-wide slot, so names
-  line up. Remove Atom Material entirely. File and folder icons keep Gruvbox's
+  line up. A button the keyboard brings the focus to shows an accent ring,
+  the accent's only use on icons (2026-11-26). One icon, one meaning
+  (2026-11-26, step 27 of the plan): stop is a filled square; the Data
+  Explorer opens a new window with `window.pop-out` and shows columns with
+  `column.select`, and its statistics chevron turns down when open;
+  Usage is a gauge, the daemon's log a page with lines, Manage Resources
+  `cpu`, shutting down a kernel `power`; next and previous match are
+  arrows down and up; a result is `step.done` or `step.failed` (`check`
+  only for a picked item); this Mac is the monitor on a stand everywhere;
+  R and Python is `package`; a favourite's star fills. The old pane-height
+  drawings and sidebar toggles are retired. File pictures in tabs and
+  project capsules sit `icon_gap()` from their names (step 28). Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each
   Gruvbox hue in the matching Xcode Default/Apple colour (blue `#41a1c0`,
   red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal `#67b7a4`, orange

@@ -726,7 +726,7 @@ pub(crate) fn device_mark(host: &str, kind: &str) -> &'static str {
     match kind {
         "macos" => "device.mac",
         "linux" => "device.linux",
-        _ if host == sandhill_link::LOCAL => "device.laptop",
+        _ if host == sandhill_link::LOCAL => "device.mac",
         _ => "device.server",
     }
 }
@@ -818,6 +818,7 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
     }
     let lead = view()
         .relative()
+        .test_id("capsule-picture")
         .size(move || px(look::icon()))
         .flex_none()
         .items_center()
@@ -844,6 +845,8 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
                 close_button
                     .clone()
                     .absolute()
+                    .top(move || px((look::icon() - 16.0) / 2.0))
+                    .left(move || px((look::icon() - 16.0) / 2.0))
                     .opacity(0.0)
                     .group_hover_named("capsule", |s| s.opacity(1.0)),
             ),
@@ -854,7 +857,8 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
             .text_size(move || px(look::small()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(if picked { p.text } else { p.muted })
-            .pl(px(look::GAP_4))
+            // The icon gap from its picture, with the capsule's own gap.
+            .ml(move || px(look::icon_gap() - look::GAP_2))
             .max_w(px(180.0))
             .number_of_lines(1),
     );

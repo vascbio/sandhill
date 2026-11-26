@@ -2638,26 +2638,37 @@ fn model_popup(wb: &Workbench) -> AnyElement {
                 .child(checked.then(|| icon("check", look::icon, palette().text)))
                 .child(fav_key.map(|key| {
                     let favourites = a.favourites;
-                    icon_button(
-                        "star",
+                    // A favourite's star fills, in the text colour (it never
+                    // filled, and showed a wash instead).
+                    look::picked_icon_button(
+                        if starred { "star.filled" } else { "star" },
+                        false,
+                        move || starred,
+                    )
+                    .label(
                         if starred {
                             "Remove from favourites"
                         } else {
                             "Add to favourites"
-                        },
-                        "agent-toggle-favourite",
-                        move || {
-                            favourites.update(|list| {
-                                if let Some(index) = list.iter().position(|item| item == &key) {
-                                    list.remove(index);
-                                } else {
-                                    list.push(key.clone());
-                                }
-                                crate::settings::set_agent_favourites(list);
-                            });
-                        },
+                        }
+                        .to_owned(),
                     )
-                    .style_when(move || starred, |s| s.bg(palette().ink(look::MENU_TINT)))
+                    .test_id("agent-toggle-favourite")
+                    .tooltip(look::tip(if starred {
+                        "Remove from favourites"
+                    } else {
+                        "Add to favourites"
+                    }))
+                    .on_press(move || {
+                        favourites.update(|list| {
+                            if let Some(index) = list.iter().position(|item| item == &key) {
+                                list.remove(index);
+                            } else {
+                                list.push(key.clone());
+                            }
+                            crate::settings::set_agent_favourites(list);
+                        });
+                    })
                 })),
         );
     }

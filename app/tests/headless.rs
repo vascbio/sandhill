@@ -238,6 +238,25 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("id:file-tab-first.ipynb").unwrap();
     app.wait_for_within("id:run-2", long).unwrap();
     app.wait_for_within("text:typed 42\nx is 42", long).unwrap();
+    // A file tab's picture is the text's size, its name 6 from it (the
+    // icon gap at this test's Interface size; look refresh step 28).
+    {
+        let s = app.screen();
+        let pic = s
+            .layout("id:file-tab-first.ipynb >> id:tab-picture")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        let label = s
+            .layout("id:file-tab-first.ipynb >> text:first.ipynb")
+            .unwrap()
+            .unwrap()
+            .bounds;
+        // Interface size 15 here: a 15-point picture, 6 from its name.
+        assert_eq!(pic.size.width.0, 15.0, "{pic:?}");
+        let gap = label.origin.x.0 - (pic.origin.x.0 + pic.size.width.0);
+        assert!((gap - 6.0).abs() < 0.5, "the name {gap} from its picture");
+    }
     // The kernel's next run number: one past the highest shown.
     let next = app
         .screen()

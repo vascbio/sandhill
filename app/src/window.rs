@@ -314,15 +314,18 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                     .on_press(move || {
                         close.close_tab(close_rel.clone());
                     });
-                let icon_pic = picture(&crate::icons::file_icon(&rel), look::icon);
+                let icon_pic =
+                    picture(&crate::icons::file_icon(&rel), look::icon).test_id("tab-picture");
                 let trailing = front || unsaved;
                 let lead = if trailing {
                     icon_pic.into_element()
                 } else {
-                    // The close button over the icon, under the pointer.
+                    // The close button over the icon, under the pointer;
+                    // the slot is the picture's size, so the name sits the
+                    // icon gap from it (the close circle centred over it).
                     view()
                         .relative()
-                        .size(move || px(look::icon_large()))
+                        .size(move || px(look::icon()))
                         .items_center()
                         .justify_center()
                         .child(view().group_hover(|s| s.opacity(0.0)).child(icon_pic))
@@ -330,8 +333,8 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                             close_button
                                 .clone()
                                 .absolute()
-                                .top(px(0.0))
-                                .left(px(0.0))
+                                .top(move || px((look::icon() - 16.0) / 2.0))
+                                .left(move || px((look::icon() - 16.0) / 2.0))
                                 .opacity(0.0)
                                 .group_hover(|s| s.opacity(1.0)),
                         )

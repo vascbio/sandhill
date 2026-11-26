@@ -99,6 +99,12 @@ fn icon_buttons_follow_one_rule_for_states() {
     assert_eq!(side(&app, "id:round"), (25.0, 25.0));
     assert_eq!(side(&app, "id:close"), (20.0, 20.0));
 
+    // The keyboard reaches it: Tab brings the focus (where its accent
+    // ring shows) and Space presses it.
+    app.press_key("tab").unwrap();
+    app.press_key("space").unwrap();
+    app.wait_for_within("text:pressed 1", wait).unwrap();
+
     // At rest: nothing behind it. Pointed at: an 8% wash.
     assert_eq!(alpha(&app, "id:rest"), None, "rest");
     app.hover("id:rest").unwrap();
@@ -124,7 +130,7 @@ fn icon_buttons_follow_one_rule_for_states() {
     })
     .unwrap();
     app.press("id:rest").unwrap();
-    app.wait_for_within("text:pressed 1", wait).unwrap();
+    app.wait_for_within("text:pressed 2", wait).unwrap();
 
     // On: 10%, and 14% while pointed at.
     app.press("id:turn-on").unwrap();
@@ -159,5 +165,5 @@ fn icon_buttons_follow_one_rule_for_states() {
     );
     let _ = app.press("id:off");
     std::thread::sleep(Duration::from_millis(200));
-    assert!(app.screen().matches("text:pressed 1").unwrap());
+    assert!(app.screen().matches("text:pressed 2").unwrap());
 }

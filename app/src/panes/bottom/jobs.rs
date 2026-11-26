@@ -453,8 +453,9 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             look::dot(p.busy)
         } else {
             let success = job.exit.as_ref().and_then(|e| e.code) == Some(0);
+            // A result's marks (`check` is only for a picked item).
             view().child(icon(
-                if success { "check" } else { "close" },
+                if success { "step.done" } else { "step.failed" },
                 look::icon,
                 if success { p.ok } else { p.err },
             ))

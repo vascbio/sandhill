@@ -1,18 +1,18 @@
 # Sandhill icons
 
-Sandhill's 194 shared interface, file, folder, language and integration icons
+Sandhill's 188 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
 Juanjose on 2026-11-06, 18 file icons drawn for Sandhill in Gruvbox's
 document style (Juanjose, 2026-11-14; R, R Markdown, Quarto and Jupyter redrawn
-in two colours and four bioinformatics folders added on 2026-11-16), and three pane-height controls drawn in
-Lucide's stroke style (Juanjose, 2026-11-14). The look refresh (Juanjose,
+in two colours and four bioinformatics folders added on 2026-11-16). The look refresh (Juanjose,
 2026-11-26) adds the new pane buttons, a down arrow, a gauge and a page
 with lines from Lucide, and draws the title bar's three layout toggles
 (each with an "on" version, its column filled) and a filled stop in
-Lucide's style; the app starts using them in later steps of
-`../../look-refresh-plan.md`, and the icons they replace stay until then. Posit Assistant and Antigravity use Juanjose's supplied brand
+Lucide's style; the 2026-11-14 pane-height drawings and the old sidebar
+toggles are retired, and `stop` is the filled square
+(`../../look-refresh-plan.md`, step 27). Posit Assistant and Antigravity use Juanjose's supplied brand
 references, and Oh My Pi and pi their official MIT-licensed marks, instead of
 generic symbols. This replaces Atom Material completely.
 The title bar uses Simple Icons' Tux for Linux and Lucide's monitor on a
@@ -26,7 +26,7 @@ Open [`preview.html`](preview.html) for every icon in light and dark themes;
 
 | Output folder | Purpose | Count |
 |---|---|---|
-| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 125 |
+| `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 119 |
 | `bio/` | File types, including bioinformatics formats | 43 |
 | `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders, each in its own colour | 14 |
 | `agents/` | Agent integrations | 8 |

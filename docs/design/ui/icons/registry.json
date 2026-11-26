@@ -1,32 +1,6 @@
 {
  "version": "2026-11-06",
  "icons": {
-  "sidebar.left": {
-   "file": "system/sidebar.left.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Show or hide the files pane",
-   "v31": [
-    "i-sbl"
-   ],
-   "paint": "stroke",
-   "source": {
-    "library": "lucide",
-    "path": "icons/panel-left.svg"
-   }
-  },
-  "sidebar.middle": {
-   "file": "system/sidebar.middle.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Show or hide the editor",
-   "v31": [],
-   "paint": "stroke",
-   "source": {
-    "library": "lucide",
-    "path": "icons/columns-3.svg"
-   }
-  },
   "layout.left": {
    "file": "system/layout.left.svg",
    "kind": "system",
@@ -44,6 +18,9 @@
    "kind": "system",
    "group": "window",
    "label": "Left panes (shown)",
+   "v31": [
+    "i-sbl"
+   ],
    "paint": "stroke",
    "source": {
     "library": "sandhill",
@@ -361,56 +338,14 @@
     "path": "icons/settings.svg"
    }
   },
-  "window.minimize": {
-   "file": "system/window.minimize.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Minimise pane",
-   "v31": [
-    "i-minw"
-   ],
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/pane-collapse.svg",
-    "note": "A pane folded to its title row: a short window (Juanjose, 2026-11-14)."
-   }
-  },
-  "window.maximize": {
-   "file": "system/window.maximize.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Maximise pane",
-   "v31": [
-    "i-maxw"
-   ],
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/pane-fill.svg",
-    "note": "A pane filling its column: a tall window with its title bar."
-   }
-  },
-  "window.restore": {
-   "file": "system/window.restore.svg",
-   "kind": "system",
-   "group": "window",
-   "label": "Restore pane",
-   "v31": [
-    "i-restw"
-   ],
-   "paint": "stroke",
-   "source": {
-    "library": "sandhill",
-    "path": "icons/pane-restore.svg",
-    "note": "Two overlapping windows: back to the split, from a folded or filled pane."
-   }
-  },
   "pane.fold": {
    "file": "system/pane.fold.svg",
    "kind": "system",
    "group": "window",
    "label": "Fold pane to its title",
+   "v31": [
+    "i-minw"
+   ],
    "paint": "stroke",
    "source": {
     "library": "lucide",
@@ -423,6 +358,9 @@
    "kind": "system",
    "group": "window",
    "label": "Fill the column",
+   "v31": [
+    "i-maxw"
+   ],
    "paint": "stroke",
    "source": {
     "library": "lucide",
@@ -435,6 +373,9 @@
    "kind": "system",
    "group": "window",
    "label": "Restore pane heights",
+   "v31": [
+    "i-restw"
+   ],
    "paint": "stroke",
    "source": {
     "library": "lucide",
@@ -1081,20 +1022,9 @@
    ],
    "paint": "stroke",
    "source": {
-    "library": "lucide",
-    "path": "icons/square.svg"
-   }
-  },
-  "stop.filled": {
-   "file": "system/stop.filled.svg",
-   "kind": "system",
-   "group": "run",
-   "label": "Stop (filled)",
-   "paint": "stroke",
-   "source": {
     "library": "sandhill",
     "path": "icons/stop-filled.svg",
-    "note": "A filled square, as on any player (Juanjose, 2026-11-26); `stop` takes it when the app changes over."
+    "note": "A filled square, as on any player (Juanjose, 2026-11-26)."
    }
   },
   "interrupt": {
@@ -2751,7 +2681,7 @@
   },
   "sandhill": {
    "name": "Sandhill",
-   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style, the pane height controls, and (2026-11-26) the title bar's layout toggles and a filled stop.",
+   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
    "license": "GPL-3.0-or-later, as Sandhill"
   }
  }

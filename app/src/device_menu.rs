@@ -1219,20 +1219,14 @@ fn actions_view(shell: &Shell, wb: &Workbench) -> AnyElement {
         }
         let host = wb.host.clone();
         list = list.child(
-            item(
-                "c-resources",
-                "device.server",
-                "Manage resources and storage…",
-                true,
-            )
-            .on_press(move || {
+            item("c-resources", "cpu", "Manage resources and storage…", true).on_press(move || {
                 close.set(false);
                 crate::welcome::show_device_resources(&host);
             }),
         );
         let log_wb = wb.clone();
         list.child(
-            item("c-log", "file.new", "Open the sandhilld log", ready).on_press(move || {
+            item("c-log", "doc.log", "Open the sandhilld log", ready).on_press(move || {
                 if log_wb.link.get_untracked() == Link::Ready {
                     close.set(false);
                     read_log(&log_wb);

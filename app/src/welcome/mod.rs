@@ -677,8 +677,9 @@ pub fn host_label(host: &str) -> String {
 }
 
 pub fn device_icon(host: &str) -> &'static str {
+    // This Mac is the monitor on a stand, as in the title bar.
     if host == sandhill_link::LOCAL {
-        "device.laptop"
+        "device.mac"
     } else {
         "device.server"
     }
@@ -1215,7 +1216,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             "Start an Analysis",
             &[Page::Explore],
         ))
-        .child(page_row(w, Page::Ready, "step.done", "R and Python", &[]))
+        .child(page_row(w, Page::Ready, "package", "R and Python", &[]))
         .child(sidebar_heading("Devices").mt(px(look::GAP_12)));
     let machines = w.machines.get();
     for device in w.hosts() {
@@ -1300,7 +1301,7 @@ fn sidebar_rows(w: &Welcome) -> View {
         .child(page_row(w, Page::Accounts, "agent", "Agents", &[]))
         .child(page_row(w, Page::Skills, "skill", "Skills", &[]))
         .child(page_row(w, Page::Connectors, "link", "Connectors", &[]))
-        .child(page_row(w, Page::Usage, "history", "Usage", &[]))
+        .child(page_row(w, Page::Usage, "usage", "Usage", &[]))
 }
 
 /// The crane, the version and the line under it, at the sidebar's foot.

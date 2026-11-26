@@ -577,7 +577,7 @@ pub fn find_bar(find: &Find) -> AnyElement {
                         .on_press(move || prev.step(false)),
                 )
                 .child(
-                    icon_button("chevron.down", "Next match (⌘G)")
+                    icon_button("arrow.down", "Next match (⌘G)")
                         .test_id("find-next")
                         .on_press(move || next.step(true)),
                 )

@@ -1020,7 +1020,8 @@ fn icon_button_as(
                 (false, false) => 0.0,
             })
         })
-        .active(move |s| s.text_color(p.text).bg(p.ink(PRESSED_TINT)));
+        .active(move |s| s.text_color(p.text).bg(p.ink(PRESSED_TINT)))
+        .focus_visible(focus_ring);
     let b = if round {
         b.rounded_full()
     } else {
@@ -1034,6 +1035,36 @@ fn icon_button_as(
             icon
         },
     ))
+}
+
+/// A row's fold chevron as a button: small and muted, the text colour on
+/// a wash under the pointer, pointing down while `open`, answering in 20
+/// points.
+pub fn chevron_button(open: impl Fn() -> bool + 'static) -> View {
+    let p = palette();
+    view()
+        .w(px(20.0))
+        .h(move || px(tab_track()))
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .rounded(px(CONTROL_RADIUS))
+        .text_color(p.muted)
+        .hover(move |s| s.text_color(p.text).bg(p.ink(BUTTON_HOVER)))
+        .active(move |s| s.text_color(p.text).bg(p.ink(PRESSED_TINT)))
+        .focus_visible(focus_ring)
+        .child(crate::icons::glyph_of(
+            move || {
+                if open() {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                }
+                .to_string()
+            },
+            icon_small,
+        ))
 }
 
 /// A button's disabled state, one for all (the shared rules): faint, no
@@ -1081,6 +1112,13 @@ pub fn close_button() -> View {
                 .group_active(move |s| s.bg(p.ink(PRESSED_TINT)).text_color(p.text))
                 .child(crate::icons::glyph("close", icon_small)),
         )
+        .focus_visible(move |s| focus_ring(s).rounded_full())
+}
+
+/// The ring a button shows while the keyboard has brought the focus to
+/// it: the accent, its only use on icons (the shared rules).
+pub fn focus_ring(s: nsh_core::element::StyleRefinement) -> nsh_core::element::StyleRefinement {
+    s.ring(px(2.0)).ring_color(palette().accent)
 }
 
 /// What an empty pane says, centred (Juanjose, 2026-11-26;

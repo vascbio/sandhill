@@ -474,7 +474,7 @@ pub fn pane(wb: &Workbench) -> View {
                                     .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                                     .test_id("kernels-unused")
                                     .on_press(move || k.asking.set(Some(UNUSED.into())))
-                                    .child(icon("delete", look::icon, p.muted))
+                                    .child(icon("power", look::icon, p.muted))
                                     .child(
                                         // An action row: the label size.
                                         text(if n == 1 {
@@ -603,7 +603,7 @@ fn kernel_row(
                 ),
         )
         .child(
-            look::icon_button("delete", false, || false)
+            look::icon_button("power", false, || false)
                 .test_id(&format!("kernel-stop-{}", s.kernel))
                 .tooltip(look::tip("Shut down this session"))
                 .on_press(move || ask.0.asking.set(Some(ask.1.clone()))),

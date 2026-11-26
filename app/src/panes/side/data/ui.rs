@@ -381,7 +381,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
         .gap(px(look::GAP_6))
         .test_id("data-strip")
         .child(
-            icon_action("sidebar.left", "Show or hide columns")
+            icon_action("column.select", "Show or hide columns")
                 .test_id("data-toggle-columns")
                 .on_press(move || panel.update(|show| *show = !*show)),
         )
@@ -457,7 +457,7 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
                 .on_press(move || reload.1.refresh(&reload.0, false, true)),
         )
         .child(
-            icon_action("window.restore", "Open in a new window")
+            icon_action("window.pop-out", "Open in a new window")
                 .style_when(move || s_detached.get(), |s| s.hidden())
                 .on_press(move || pop_out(&new_window.0, &new_window.1)),
         )
@@ -878,7 +878,7 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
                     .text_color(p.muted),
                 )
                 .child(
-                    icon_action("more", "Show or hide columns")
+                    icon_action("column.select", "Show or hide columns")
                         .element_ref(&more_ref)
                         .on_press(move || {
                             let show = opening.clone();
@@ -942,14 +942,18 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
             tool_row()
                 .h(px(look::row() + look::GAP_4))
                 .child(
-                    icon_action("chevron.right", "Column statistics").on_press(move || {
-                        if expanded.get_untracked() == Some(col) {
-                            expanded.set(None);
-                        } else {
-                            expanded.set(Some(col));
-                            fold.1.summary(&fold.0, col);
-                        }
-                    }),
+                    // Turns down while its statistics show (it never did).
+                    look::chevron_button(move || expanded.get() == Some(col))
+                        .label("Column statistics".to_string())
+                        .tooltip(look::tip("Column statistics"))
+                        .on_press(move || {
+                            if expanded.get_untracked() == Some(col) {
+                                expanded.set(None);
+                            } else {
+                                expanded.set(Some(col));
+                                fold.1.summary(&fold.0, col);
+                            }
+                        }),
                 )
                 .child(
                     note(badge, p.accent)

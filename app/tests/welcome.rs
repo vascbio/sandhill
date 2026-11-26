@@ -172,6 +172,24 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     app.wait_for_within("id:project-capsule-gbm", long).unwrap();
     app.wait_for_within("id:project-capsule-atac", long)
         .unwrap();
+    // Each capsule's picture is the text's size, its name 6 from it (the
+    // icon gap; look refresh step 28).
+    for name in ["gbm", "atac"] {
+        let s = app.screen();
+        let pic = s
+            .layout(&format!("id:project-capsule-{name} >> id:capsule-picture"))
+            .unwrap()
+            .unwrap()
+            .bounds;
+        let label = s
+            .layout(&format!("id:project-capsule-{name} >> text:{name}"))
+            .unwrap()
+            .unwrap()
+            .bounds;
+        assert_eq!(pic.size.width.0, 14.0, "{name}");
+        let gap = label.origin.x.0 - (pic.origin.x.0 + pic.size.width.0);
+        assert!((gap - 6.0).abs() < 0.5, "{name}: {gap}");
+    }
     app.press("id:project-capsule-gbm").unwrap();
     app.wait_for_within("text:analysis.R", long).unwrap();
     app.wait_for_gone("text:peaks.bed", long).unwrap();
