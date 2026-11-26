@@ -111,11 +111,16 @@ itself was checked in code and by the window's views (`views`), not by eye.
 - ✅ **The crane: navy, teal feather, red crown on `#F5F5F7`** (2026-11-14).
   code (the same `app/assets/brand/icon.png`), live.
 - ⏸ **The Dock icon follows the theme on macOS 26 and later** (2026-11-14).
-  `make-app.sh` uses the same `Assets.car`, `icon.icns` and icon keys as
-  Sandhill.app. Juanjose can open the rebuilt Sandhill Next.app and, under
-  System Settings → Appearance, set Icon & Widget Style to Dark → Auto.
-  Switching Appearance from Light to Dark should turn the Dock tile
-  from white with a navy crane to navy with a white crane.
+  Both bundles use Xcode's icon name for the catalog and fallback.
+  The catalog contains distinct light, dark and mono entries. On macOS
+  27.2.1, Icon Services rendered both light and dark when asked explicitly,
+  in the previous bundles and in a test bundle with the rebuilt catalog.
+  The Dock's automatic choice still needs a live check.
+  Juanjose: quit the old build and open the rebuilt Sandhill Next.app.
+  In System Settings → Appearance, with Icon & widget style set to
+  Dark → Auto, switch Appearance from Light to Dark and back. The Dock
+  tile should change between white with a navy crane and navy with a
+  white crane.
 - ⚠️ **Fonts: the system font for the interface; SF Mono by default; General
   picks any monospaced font, the code size (10 to 24) and the interface
   size (12 to 18), both 15; sizes and row heights move together**

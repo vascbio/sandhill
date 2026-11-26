@@ -116,7 +116,7 @@ jobs:
           cp app/target/release/sandhill "$app/Contents/MacOS/"
           # The app finds sandhilld next to itself.
           cp target/release/sandhilld "$app/Contents/MacOS/"
-          cp app/assets/icon/icon.icns "$app/Contents/Resources/"
+          cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
           # The icon macOS 26 and later draw for light, dark, tinted and clear
           # (CFBundleIconName); older macOS keeps icon.icns.
           cp app/assets/icon/Assets.car "$app/Contents/Resources/"
@@ -149,7 +149,7 @@ jobs:
             <key>CFBundleDisplayName</key><string>Sandhill</string>
             <key>CFBundleIdentifier</key><string>dev.sandhill.ide</string>
             <key>CFBundleExecutable</key><string>sandhill</string>
-            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundleIconFile</key><string>Sandhill</string>
             <key>CFBundleIconName</key><string>Sandhill</string>
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>0.1.0</string>

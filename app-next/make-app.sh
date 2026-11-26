@@ -24,9 +24,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licenses/icons"
 cp app/target/release/sandhill-next "$app/Contents/MacOS/"
 # The app finds sandhilld next to itself.
 cp target/release/sandhilld "$app/Contents/MacOS/"
-# Use the same icon catalog, fallback and Info.plist icon keys as today's
-# app (.github/workflows/mac-app.yml). macOS chooses the Dock appearance.
-cp app/assets/icon/Assets.car app/assets/icon/icon.icns "$app/Contents/Resources/"
+# Use the resource name and plist keys emitted by Xcode's asset compiler.
+# macOS chooses the Dock appearance from the catalog.
+cp app/assets/icon/Assets.car "$app/Contents/Resources/"
+cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
 
 # Share the release workflow's Linux daemon build and its pinned ty and
 # Ruff downloads, including the Apple silicon builds used on this Mac.
@@ -102,7 +103,7 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key><string>Sandhill Next</string>
   <key>CFBundleIdentifier</key><string>dev.sandhill.ide.next</string>
   <key>CFBundleExecutable</key><string>sandhill-next</string>
-  <key>CFBundleIconFile</key><string>icon.icns</string>
+  <key>CFBundleIconFile</key><string>Sandhill</string>
   <key>CFBundleIconName</key><string>Sandhill</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>

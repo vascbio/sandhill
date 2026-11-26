@@ -96,8 +96,8 @@ def icon_package():
 
     document = {
         "fill-specializations": [
-            {"value": {"linear-gradient": [srgb("#FFFFFF"), srgb("#ECECF0")]}},
-            {"appearance": "dark", "value": {"linear-gradient": [srgb("#1F3A5F"), srgb(NAVY)]}},
+            {"value": {"solid": srgb(WHITE)}},
+            {"appearance": "dark", "value": {"solid": srgb(NAVY)}},
         ],
         "groups": [{
             # Front to back.

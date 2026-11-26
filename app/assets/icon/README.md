@@ -17,9 +17,12 @@ in `icon.icns` come from `source-small.svg`. It also writes
 `../brand/icon.png`, which the Start screen shows, and compiles
 `Sandhill.icon` (also from `build.py`) into `Assets.car` with Xcode's
 `actool` (Xcode 26 or later). The bundle (`.github/workflows/mac-app.yml`)
-puts both in Sandhill.app: `CFBundleIconName` names the `Assets.car` icon,
-which macOS 26 and later draw in light, dark, tinted and clear, and older
-macOS uses `icon.icns`.
+and `app-next/make-app.sh` bundle the catalog and the fallback
+`Sandhill.icns`. Both icon keys in `Info.plist` use Xcode's resource name,
+`Sandhill`. macOS 26 and later draw the catalog's light, dark, tinted and
+clear appearances. The generator checks that the compiled catalog contains
+distinct light and dark entries as well as the entry used for tinted and
+clear.
 
 Until October 2026 the icon was Juanjose's painting of two cranes at sunset; it is
 in the git history.

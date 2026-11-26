@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const icons = dirname(fileURLToPath(import.meta.url));
+const iconName = "Sandhill";
 
 const source = (name) => {
   const svg = readFileSync(join(icons, name), "utf8");
@@ -62,19 +63,40 @@ try {
 // that). Needs Xcode 26 or later.
 const car = mkdtempSync(join(tmpdir(), "sandhill-car-"));
 try {
+  const plist = join(car, "partial.plist");
+  const catalog = join(car, "Assets.car");
   execFileSync(
     "xcrun",
     [
-      "actool", join(icons, "Sandhill.icon"),
+      "actool", join(icons, `${iconName}.icon`),
       "--compile", car,
       "--platform", "macosx",
       "--minimum-deployment-target", "12.0",
-      "--app-icon", "Sandhill",
-      "--output-partial-info-plist", join(car, "partial.plist"),
+      "--app-icon", iconName,
+      "--output-partial-info-plist", plist,
     ],
     { stdio: "inherit" },
   );
-  copyFileSync(join(car, "Assets.car"), join(icons, "Assets.car"));
+  // The two bundle scripts use the icon keys that Xcode emits. Keep the
+  // hand-drawn .icns as the fallback under the same resource name.
+  for (const key of ["CFBundleIconName", "CFBundleIconFile"]) {
+    const value = execFileSync("plutil", ["-extract", key, "raw", "-o", "-", plist], {
+      encoding: "utf8",
+    }).trim();
+    if (value !== iconName) throw new Error(`${key} must name ${iconName}, got ${value}`);
+  }
+  const assets = JSON.parse(execFileSync("assetutil", ["--info", catalog], { encoding: "utf8" }));
+  const variants = new Map(
+    assets
+      .filter((entry) => entry.Name === iconName && entry.AssetType === "IconImageStack")
+      .map((entry) => [entry.Appearance, entry.SHA1Digest]),
+  );
+  const light = variants.get("NSAppearanceNameAqua");
+  const dark = variants.get("NSAppearanceNameDarkAqua");
+  if (!light || !dark || light === dark || !variants.get("ISAppearanceTintable")) {
+    throw new Error("The Mac icon catalog needs distinct light and dark icon stacks and a mono stack");
+  }
+  copyFileSync(catalog, join(icons, "Assets.car"));
 } finally {
   rmSync(car, { recursive: true, force: true });
 }
