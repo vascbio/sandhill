@@ -235,14 +235,12 @@ pub fn stack(wb: &Workbench) -> AnyElement {
 fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
     let p = palette();
     let Item { id, kind } = item.get_untracked();
-    let surface = view()
+    // The floating surface (Juanjose, 2026-11-26; the shared rules), each
+    // card with a small mark of its kind.
+    let surface = look::float_on(view(), look::RADIUS)
         .flex_none()
         .w_full()
         .p(px(look::GAP_8))
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.glass_edge)
-        .bg(p.bg)
         .text_size(move || px(look::small()));
     match kind {
         Kind::Problem(text) => {
@@ -252,6 +250,7 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_6))
+                .child(mark("warning", p.err, "problem-mark"))
                 .child(message(&text, p.err))
                 .child(
                     close("dismiss-problem", "Dismiss problem")
@@ -263,9 +262,13 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
             let fading = move || item.with(|i| matches!(i.kind, Kind::Notice { fading: true, .. }));
             surface
                 .test_id("notice-card")
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
                 .transition_opacity()
                 .duration(FADE_TIME.as_millis() as f32)
                 .opacity(move || if fading() { 0.0_f32 } else { 1.0 })
+                .child(mark("step.done", p.faint, "notice-mark"))
                 .child(message(&text, p.muted))
                 .into_element()
         }
@@ -279,6 +282,15 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
             archive::card(wb, surface, id, task).into_element()
         }
     }
+}
+
+/// A card's mark of its kind: a problem's warning in the error colour, a
+/// notice's tick, an archive's folder, faint.
+pub fn mark(name: &str, color: AdaptiveColor, id: &str) -> View {
+    view()
+        .flex_none()
+        .test_id(id)
+        .child(crate::icons::icon(name, look::ICON, color))
 }
 
 /// Up to three lines, the whole on hover.

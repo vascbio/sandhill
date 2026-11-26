@@ -157,6 +157,7 @@ pub fn card(
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_6))
+                .child(crate::notices::mark("folder", p.faint, "archive-mark"))
                 .child(
                     text(move || format!("{}…", task().label))
                         .flex_1()

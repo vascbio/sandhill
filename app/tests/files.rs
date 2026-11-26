@@ -214,6 +214,19 @@ fn files_actions_the_viewer_and_the_csv_question() {
             .y
     };
     assert!(top(&app, "id:notice-card") > top(&app, "id:problem-card"));
+    // Each card floats (white in light, as the headless driver draws)
+    // with a small mark of its kind (Juanjose, 2026-11-26).
+    for (card, mark) in [
+        ("id:problem-card", "id:problem-mark"),
+        ("id:notice-card", "id:notice-mark"),
+    ] {
+        let style = app.screen().view_style(card).unwrap().unwrap();
+        assert_eq!(style.background_color, Some(0xFFFFFFFF), "{card}");
+        assert!(
+            app.screen().matches(&format!("{card} >> {mark}")).unwrap(),
+            "{mark}"
+        );
+    }
     // The stack is as tall as its cards: the pane under it still takes
     // the pointer above them.
     let bounds =

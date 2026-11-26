@@ -13,7 +13,9 @@ differs, this wins.
   the bottom of the window. A small popup stack over the bottom right
   shows problems until dismissed with ×, notices for a few seconds, and
   compress or extract progress until the task ends. The newest is at the
-  bottom. The device menu starts with resource rings, CPU and memory
+  bottom. Each card floats on the shared surface and has a small mark of
+  its kind: a problem's warning in red, a notice's tick and an archive's
+  folder, faint (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`). The device menu starts with resource rings, CPU and memory
   first, for the project's device. Selecting a ring opens its details.
   Below are the device and its connection, its running kernels and the
   files using them, and its existing connection actions. Resource usage

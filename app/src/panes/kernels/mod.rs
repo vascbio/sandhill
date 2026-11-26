@@ -370,11 +370,12 @@ fn ask_row(
                 .child(lang.map(|l| picture(l, look::ICON))),
         )
         .child(
+            // The question reads as its row's name does: the label size.
             text(title)
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)
-                .text_size(move || px(look::small())),
+                .text_size(move || px(look::label())),
         )
         .child(cancel)
         .child(
@@ -471,12 +472,13 @@ pub fn pane(wb: &Workbench) -> View {
                                     .on_press(move || k.asking.set(Some(UNUSED.into())))
                                     .child(icon("delete", look::ICON, p.muted))
                                     .child(
+                                        // An action row: the label size.
                                         text(if n == 1 {
                                             "Shut down the unused session".to_string()
                                         } else {
                                             format!("Shut down {n} unused sessions")
                                         })
-                                        .text_size(move || px(look::small()))
+                                        .text_size(move || px(look::label()))
                                         .text_color(p.muted),
                                     ),
                             );
