@@ -31,24 +31,20 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn has_python_kernel() -> bool {
-    std::process::Command::new("jupyter")
-        .args(["kernelspec", "list"])
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
-}
-
 #[test]
 fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let Some(exe) = sandhilld() else {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    if !has_python_kernel() {
-        eprintln!("skipping: no Python kernel (python3) is installed");
-        return;
-    }
     let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let Some(python) = support::python_kernel(&home) else {
+        eprintln!("skipping: python3 cannot import ipykernel");
+        return;
+    };
+    let has_pandas = support::python_has_pandas(&python, &home);
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
@@ -119,17 +115,14 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
-    // The app's settings (questions asked, choices) go to a home of the
-    // test's own, never this Mac's user's; the daemon, already started,
-    // keeps the real one, so it finds the installed kernels.
-    let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_DAEMON", &exe);
@@ -434,11 +427,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
     support::code_span(app.screen(), "id:help-document >> text:/len\\(/", 15.0);
 
-    let pandas = std::process::Command::new("python3")
-        .args(["-c", "import pandas"])
-        .status()
-        .is_ok_and(|s| s.success());
-    if pandas {
+    if has_pandas {
         app.type_text(
             "id:console-input",
             "import pandas as pd; df = pd.DataFrame({'number': range(1000000), 'label': ['sample'] * 1000000}); print('table ready')",
@@ -480,7 +469,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         .unwrap();
         app.press("id:close-data-1").unwrap();
     } else {
-        eprintln!("skipping the live data table: pandas is missing");
+        eprintln!("skipping the live data table: the test's Python cannot import pandas");
     }
 
     // Inline PNGs are sent by the Console control, and the zoom card can save

@@ -32,13 +32,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn has_python_kernel() -> bool {
-    std::process::Command::new("jupyter")
-        .args(["kernelspec", "list"])
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
-}
-
 fn assert_full_offer(app: &Headless, prompt: &str) {
     let layout = |selector: &str| app.screen().layout(selector).unwrap().unwrap();
     let bar = layout("id:document-missing-packages").bounds;
@@ -58,11 +51,13 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    if !has_python_kernel() {
-        eprintln!("skipping: no Python kernel (python3) is installed");
+    let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    if support::python_kernel(&home).is_none() {
+        eprintln!("skipping: python3 cannot import ipykernel");
         return;
     }
-    let dir = common::tempdir().unwrap();
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
@@ -85,16 +80,14 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
-    // The app's settings go to a home of the test's own; the daemon, already
-    // started, keeps the real one, so it finds the installed kernels.
-    let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
     unsafe {
         std::env::set_var("HOME", &home);
         std::env::set_var("SANDHILL_DAEMON", &exe);

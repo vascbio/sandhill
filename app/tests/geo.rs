@@ -148,20 +148,29 @@ fn a_geo_study_becomes_a_guided_analysis() {
     std::fs::create_dir_all(&documents).unwrap();
     // R for the Guide's session: this Mac's R, when it has IRkernel, given
     // to the test home as a kernel (nothing is installed).
-    let r_has_kernel = std::process::Command::new("Rscript")
-        .args([
+    let r = support::interpreter_probe(
+        "Rscript",
+        &[
+            "--vanilla",
             "-e",
-            "quit(status = !requireNamespace('IRkernel', quietly = TRUE))",
-        ])
-        .status()
-        .is_ok_and(|s| s.success());
-    if r_has_kernel {
-        let spec = home.join("Library/Jupyter/kernels/ir");
+            "if (!requireNamespace('IRkernel', quietly = TRUE)) quit(status = 1); cat(file.path(R.home('bin'), 'R'))",
+        ],
+        &home,
+    )
+    .filter(|output| output.status.success())
+    .map(|output| PathBuf::from(std::str::from_utf8(&output.stdout).unwrap().trim()));
+    if let Some(r) = &r {
+        assert!(r.is_file(), "R is missing at {}", r.display());
+        let spec = home.join("jupyter/kernels/ir");
         std::fs::create_dir_all(&spec).unwrap();
         std::fs::write(
             spec.join("kernel.json"),
-            r#"{"argv": ["R", "--slave", "-e", "IRkernel::main()", "--args", "{connection_file}"],
-  "display_name": "R", "language": "R"}"#,
+            serde_json::json!({
+                "argv": [r, "--vanilla", "--slave", "-e", "IRkernel::main()", "--args", "{connection_file}"],
+                "display_name": "R",
+                "language": "R"
+            })
+            .to_string(),
         )
         .unwrap();
     }
@@ -170,6 +179,7 @@ fn a_geo_study_becomes_a_guided_analysis() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
         .env("SANDHILL_GEO_WEB", &origin)
         .env("SANDHILL_GEO_FTP", &origin)
         .env("SANDHILL_GEO_EUTILS", &origin)
@@ -286,25 +296,12 @@ fn a_geo_study_becomes_a_guided_analysis() {
     )
     .unwrap();
 
-    // The Guide opens on Your samples once R has read the counts; with no
-    // R kernel reachable from the test home, the rest is skipped.
+    // The Guide opens on Your samples. The table needs the R kernel to read
+    // the counts. If R is available, a missing table is a test failure.
     app.wait_for_within("text:Your samples", long).unwrap();
-    std::thread::sleep(Duration::from_secs(3));
-    let no_kernel = app
-        .screen()
-        .texts()
-        .iter()
-        .any(|t| t.contains("has no IRkernel") || t.contains("none installed"));
-    if no_kernel
-        || app
-            .wait_for_within("id:quick-keep-all-samples", long)
-            .is_err()
-    {
-        eprintln!(
-            "skipping Your samples: no R session ({:?})",
-            app.screen().texts()
-        );
-    } else {
+    if r.is_some() {
+        app.wait_for_within("id:quick-keep-all-samples", long)
+            .unwrap();
         app.wait_for_within("text:/^12 samples · 3 conditions \\(/", long)
             .unwrap();
         // Levels… from the factor's menu: the reference, then a level moved.
@@ -329,6 +326,8 @@ fn a_geo_study_becomes_a_guided_analysis() {
         app.choose_menu_item("Combine Factors…").unwrap();
         app.wait_for_within("text:Combine factors", long).unwrap();
         app.press("id:quick-sample-panel-done").unwrap();
+    } else {
+        eprintln!("skipping the Your samples table: Rscript cannot load IRkernel");
     }
 
     drop(app);

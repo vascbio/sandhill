@@ -2,10 +2,65 @@
 //! test uses what it needs.
 #![allow(dead_code)]
 
+use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
-use std::process::Child;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Output, Stdio};
 use std::time::{Duration, Instant};
+
+/// Runs an interpreter probe with the same home as the test daemon.
+pub fn interpreter_probe(program: impl AsRef<OsStr>, args: &[&str], home: &Path) -> Option<Output> {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(args)
+        .env("HOME", home)
+        .current_dir(home)
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        match tokio::time::timeout(Duration::from_secs(15), command.output()).await {
+            Ok(output) => output.ok(),
+            Err(_) => panic!("interpreter probe timed out: {command:?}"),
+        }
+    })
+}
+
+/// Gives the daemon a `python3` kernel backed by the exact Python we probe.
+/// The daemon gets `home/jupyter` as JUPYTER_PATH, ahead of other registrations.
+pub fn python_kernel(home: &Path) -> Option<PathBuf> {
+    let output = interpreter_probe(
+        "python3",
+        &["-c", "import ipykernel, sys; print(sys.executable)"],
+        home,
+    )?;
+    if !output.status.success() {
+        return None;
+    }
+    let python = PathBuf::from(std::str::from_utf8(&output.stdout).unwrap().trim());
+    assert!(python.is_absolute());
+    let kernel = home.join("jupyter/kernels/python3");
+    std::fs::create_dir_all(&kernel).unwrap();
+    std::fs::write(
+        kernel.join("kernel.json"),
+        serde_json::json!({
+            "argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+            "display_name": "Test Python",
+            "language": "python"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    Some(python)
+}
+
+pub fn python_has_pandas(python: &Path, home: &Path) -> bool {
+    interpreter_probe(python, &["-c", "import pandas"], home)
+        .is_some_and(|output| output.status.success())
+}
 
 /// Waits until the test's own daemon (`serve`) accepts connections on
 /// `socket`, for up to a minute, and fails if it ends first.

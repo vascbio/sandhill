@@ -87,10 +87,8 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         &std::env::var_os("PATH").unwrap_or_default(),
     )))
     .unwrap();
-    let has_kernel = Command::new(&python)
-        .args(["-c", "import ipykernel"])
-        .status()
-        .is_ok_and(|s| s.success());
+    let has_kernel = support::interpreter_probe(&python, &["-c", "import ipykernel"], &home)
+        .is_some_and(|output| output.status.success());
     let jupyter = root.join("jupyter");
     let kernel = jupyter.join("kernels/python3");
     if has_kernel {

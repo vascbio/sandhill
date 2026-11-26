@@ -37,13 +37,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn has_python_kernel() -> bool {
-    std::process::Command::new("jupyter")
-        .args(["kernelspec", "list"])
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
-}
-
 #[test]
 fn the_device_menu_measures_and_lists_the_device() {
     let Some(exe) = sandhilld() else {
@@ -51,6 +44,9 @@ fn the_device_menu_measures_and_lists_the_device() {
         return;
     };
     let dir = common::tempdir().unwrap();
+    let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let python = support::python_kernel(&home).is_some();
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
@@ -77,21 +73,20 @@ fn the_device_menu_measures_and_lists_the_device() {
         .arg("--state-dir")
         .arg(&state)
         .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
     // SAFETY: this test is the only one in its process that reads them.
-    // The app's settings go to a home of the test's own; the daemon, already
-    // started, keeps the real one, so it finds the installed kernels.
-    let home = dir.path().join("home");
-    std::fs::create_dir_all(&home).unwrap();
     let checks = dir.path().join("checks");
     std::fs::create_dir_all(&checks).unwrap();
     unsafe {
         std::env::set_var("SANDHILL_CHECKS", &checks);
         std::env::set_var("HOME", &home);
+        std::env::set_var("JUPYTER_PATH", home.join("jupyter"));
         std::env::set_var("SANDHILL_DAEMON", &exe);
         std::env::set_var("SANDHILL_SOCKET", &socket);
         std::env::set_var("SANDHILL_STATE_DIR", &state);
@@ -192,7 +187,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.wait_for_gone("id:log-card", long).unwrap();
 
     // A running kernel shows under KERNELS, with the document using it.
-    if has_python_kernel() {
+    if python {
         app.on_pick_paths(vec![project.clone()]).unwrap();
         app.press_key("mod+o").unwrap();
         app.wait_for_within("text:first.ipynb", long).unwrap();
@@ -224,9 +219,8 @@ fn the_device_menu_measures_and_lists_the_device() {
         app.press_key("escape").unwrap();
         app.wait_for_gone("id:device-menu", long).unwrap();
     } else {
-        eprintln!("skipping the KERNELS part: no Python kernel (python3) is installed");
+        eprintln!("skipping the KERNELS part: python3 cannot import ipykernel");
     }
-    let python = has_python_kernel();
 
     // Disconnect: the daemon stays, the menu offers Connect, and usage
     // isn't measured.
