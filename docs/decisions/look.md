@@ -117,10 +117,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Fonts (Juanjose, 2026-11-18): the interface always uses the system font, and
   is not a choice. Code uses SF Mono, the Mac's own code font, by default;
   Welcome → General can pick any installed monospaced font instead, and set
-  the code size (10 to 24) and the interface size (12 to 18), both 15 by
-  default. All interface text sizes, and the heights of rows, tabs and
-  buttons, move together with the interface size; the sizes are named by
-  role in `look.rs` (Juanjose, 2026-11-26). The system font and SF Mono are
+  the code size (10 to 24) and the interface size (12 to 18), both 14 by
+  default (Juanjose, 2026-11-26, the Text design of
+  `docs/design/look-refresh-plan.md`; 15 before: a 15 saved before this
+  change is moved to 14 once, recorded as `fonts.version: 2`, and a 15
+  chosen afterwards stays). Text has named roles in `look.rs` (page title
+  26, title 17, headings, reading 15 in the editor and 14 in side panes,
+  body 14, label 13, small 12, group heading 12, caption 12, badge 10,
+  code 14), all moving with the interface size except code, which moves
+  with the code size; heights of rows, tabs and buttons move with them
+  and are given at size 15, so they are a point shorter at 14 (rows 27,
+  strips 28, tabs 19). Reading text is spaced 1.5 and capped at 72
+  characters in the editor; interface text 1.35; code 1.43. Nothing is
+  drawn under 10 points. The system font and SF Mono are
   reached through AppKit's system-font routes (`system-ui` and
   `ui-monospace`), which bring their optical sizes, Apple's letter spacing
   and every weight (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`).

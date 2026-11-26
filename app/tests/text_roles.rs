@@ -53,7 +53,7 @@ fn tabs_tooltips_and_welcome_titles_follow_the_interface_size_at_once() {
     std::fs::create_dir_all(&app_dir).unwrap();
     std::fs::write(
         app_dir.join("gpui.json"),
-        r#"{"fonts":{"interfaceSize":15,"codeSize":15}}"#,
+        r#"{"fonts":{"interfaceSize":14,"codeSize":14,"version":2}}"#,
     )
     .unwrap();
     let mut config = EngineConfig::new(windowed_root::<Sizes>());
@@ -63,17 +63,18 @@ fn tabs_tooltips_and_welcome_titles_follow_the_interface_size_at_once() {
     let wait = Duration::from_secs(5);
     app.wait_for_within("id:tab >> text:Variables", wait)
         .unwrap();
-    // Today's sizes at the default of 15.
-    assert_eq!(size(&app, "id:tab >> text:Variables"), 14.0);
-    assert_eq!(size(&app, "id:tip >> text:A tooltip"), 13.0);
-    assert_eq!(size(&app, "text:Recent"), 24.0);
+    // The Text design's sizes at the default of 14: label 13, small 12,
+    // page title 26.
+    assert_eq!(size(&app, "id:tab >> text:Variables"), 13.0);
+    assert_eq!(size(&app, "id:tip >> text:A tooltip"), 12.0);
+    assert_eq!(size(&app, "text:Recent"), 26.0);
 
     app.press("id:bigger").unwrap();
     app.wait_until("the sizes follow", wait, |screen| {
         let size = |selector: &str| screen.span_style(selector).unwrap().font_size.0;
         size("id:tab >> text:Variables") == 16.0
             && size("id:tip >> text:A tooltip") == 15.0
-            && size("text:Recent") == 26.0
+            && size("text:Recent") == 29.0
     })
     .unwrap();
 }

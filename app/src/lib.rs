@@ -101,6 +101,8 @@ fn reopen() {
 /// Makes what every window needs before the first one opens: the tokio
 /// runtime of the daemon link.
 pub fn init() -> anyhow::Result<()> {
+    // Before any window reads the sizes.
+    settings::move_old_default_sizes();
     daemon::init_runtime()
 }
 

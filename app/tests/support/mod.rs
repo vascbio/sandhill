@@ -123,7 +123,8 @@ pub fn large_code_setting(home: &Path) {
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(
         app.join("gpui.json"),
-        r#"{"fonts":{"interfaceSize":15,"codeSize":24,"code":"Menlo"}}"#,
+        // `version: 2`: sizes chosen after the default became 14, kept.
+        r#"{"fonts":{"interfaceSize":15,"codeSize":24,"code":"Menlo","version":2}}"#,
     )
     .unwrap();
 }

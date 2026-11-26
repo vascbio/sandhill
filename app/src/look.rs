@@ -39,9 +39,20 @@ fn live() -> Live {
     })
 }
 
-/// The interface size minus 15, added to every row size.
-fn shift() -> f32 {
-    ui_size() - crate::settings::DEFAULT_SIZE
+/// The Interface size the row, strip and tab heights below are given at:
+/// 15, the old default, so they come out a point shorter at today's 14
+/// (the plan's Text design, step 19). Not the default: changing that alone
+/// would move no height.
+const HEIGHTS_AT: f32 = 15.0;
+
+/// A height given at Interface size 15, at size `n`.
+fn at_size(base: f32, n: f32) -> f32 {
+    base + n - HEIGHTS_AT
+}
+
+/// A height given at Interface size 15, at today's size.
+fn sized(base: f32) -> f32 {
+    at_size(base, ui_size())
 }
 
 /// General's Interface size, 12 to 18 (live).
@@ -77,11 +88,11 @@ pub fn line_height(s: f32) -> f32 {
 // ---- Text roles ----------------------------------------------------------
 //
 // Text sizes are named by what the text is (Juanjose, 2026-11-26;
-// `docs/design/look-refresh-plan.md`, Text, step 18), each a function of
-// General's Interface size `n`, so a size given as a closure
-// (`move || px(look::small())`) follows a change at once. They keep the
-// sizes the app has had (15 at the default `n`): the new scale is a later
-// step.
+// `docs/design/look-refresh-plan.md`, Text, steps 18 and 19), each a
+// function of General's Interface size `n` (14 by default), so a size given
+// as a closure (`move || px(look::small())`) follows a change at once.
+// Built on macOS's own text styles, a point up, titles on Apple's sizes;
+// nothing is drawn under 10.
 
 /// What a piece of text is, for its size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,12 +111,17 @@ pub enum Role {
     Small,
     /// A group's heading in panes, popups and Welcome (semibold).
     GroupHeading,
+    /// Sizes, times, counts, run lines (faint, fixed-width digits).
+    Caption,
     /// Kind letters in completion.
     Badge,
 }
 
+/// The smallest text Sandhill draws.
+pub const LEAST_TEXT: f32 = 10.0;
+
 impl Role {
-    pub const ALL: [Role; 8] = [
+    pub const ALL: [Role; 9] = [
         Role::PageTitle,
         Role::Title,
         Role::Body,
@@ -113,19 +129,24 @@ impl Role {
         Role::Label,
         Role::Small,
         Role::GroupHeading,
+        Role::Caption,
         Role::Badge,
     ];
 
-    /// Its size at Interface size `n`.
+    /// Its size at Interface size `n`: page title n + 12 (26 at 14, Apple's
+    /// Large Title), title n + 3 (17, Title 2), body and reading n, label
+    /// n − 1 (13, the Mac's own), small, group heading and caption n − 2,
+    /// badge 10; never under 10.
     pub fn at(self, n: f32) -> f32 {
         match self {
-            Role::PageTitle => n + 9.0,
-            Role::Title => n + 1.0,
+            Role::PageTitle => n + 12.0,
+            Role::Title => n + 3.0,
             Role::Body | Role::Reading => n,
             Role::Label => n - 1.0,
-            Role::Small | Role::GroupHeading => n - 2.0,
-            Role::Badge => 10.0,
+            Role::Small | Role::GroupHeading | Role::Caption => n - 2.0,
+            Role::Badge => LEAST_TEXT,
         }
+        .max(LEAST_TEXT)
     }
 
     /// Its size now.
@@ -161,6 +182,10 @@ pub fn small() -> f32 {
 /// A group's heading (semibold).
 pub fn group_heading() -> f32 {
     Role::GroupHeading.size()
+}
+/// Sizes, times, counts and run lines (faint, fixed-width digits).
+pub fn caption() -> f32 {
+    Role::Caption.size()
 }
 /// Kind letters in completion.
 pub fn badge() -> f32 {
@@ -201,28 +226,28 @@ pub fn help_text() -> nsh_base::TextViewElement {
 }
 
 pub fn tab_h() -> f32 {
-    20.0 + shift()
+    sized(20.0)
 }
 pub fn tab_track() -> f32 {
-    24.0 + shift()
+    sized(24.0)
 }
 /// A pane's tab strip.
 pub fn strip() -> f32 {
-    29.0 + shift()
+    sized(29.0)
 }
 pub fn control_row() -> f32 {
-    20.0 + shift()
+    sized(20.0)
 }
 pub fn control_card() -> f32 {
-    26.0 + shift()
+    sized(26.0)
 }
 /// A table's row under a cell.
 pub fn dense_row() -> f32 {
-    22.0 + shift()
+    sized(22.0)
 }
 /// A list row (the file tree).
 pub fn row() -> f32 {
-    28.0 + shift()
+    sized(28.0)
 }
 
 pub const TITLE_BAR: f32 = 31.0;
@@ -284,33 +309,45 @@ pub fn column_widths(width: f32, left_share: f32, right_share: f32) -> (f32, f32
 
 #[cfg(test)]
 mod text_role_tests {
-    use super::Role;
+    use super::{Role, at_size};
 
-    /// The sizes each role had before roles had names (step 18 of the look
-    /// refresh renames them and must change no size): `chrome()` 15,
-    /// `tab_text()` 14, `small()` 13, `title()` 16, Welcome's titles
-    /// `title() + 8`, the kind letter 10, each moving with the Interface
-    /// size from its default of 15.
-    fn before(role: Role, n: f32) -> f32 {
-        let shift = n - 15.0;
-        match role {
-            Role::PageTitle => 16.0 + shift + 8.0,
-            Role::Title => 16.0 + shift,
-            Role::Body | Role::Reading => 15.0 + shift,
-            Role::Label => 14.0 + shift,
-            Role::Small | Role::GroupHeading => 13.0 + shift,
-            Role::Badge => 10.0,
+    #[test]
+    fn the_scale_is_the_text_designs() {
+        // (page title, title, body, reading, label, small, group heading,
+        // caption, badge), from `plan-page.html`'s Text table and its
+        // "How it scales".
+        let table = [
+            (12.0, [24.0, 15.0, 12.0, 12.0, 11.0, 10.0, 10.0, 10.0, 10.0]),
+            (14.0, [26.0, 17.0, 14.0, 14.0, 13.0, 12.0, 12.0, 12.0, 10.0]),
+            (18.0, [30.0, 21.0, 18.0, 18.0, 17.0, 16.0, 16.0, 16.0, 10.0]),
+        ];
+        for (n, sizes) in table {
+            for (role, size) in Role::ALL.into_iter().zip(sizes) {
+                assert_eq!(role.at(n), size, "{role:?} at {n}");
+            }
+        }
+        for n in 12..=18 {
+            for role in Role::ALL {
+                assert!(role.at(n as f32) >= 10.0, "{role:?} at {n} is under 10");
+            }
         }
     }
 
     #[test]
-    fn every_role_keeps_todays_size_at_every_interface_size() {
-        for n in 12..=18 {
-            let n = n as f32;
-            for role in Role::ALL {
-                assert_eq!(role.at(n), before(role, n), "{role:?} at {n}");
-                assert!(role.at(n) >= 10.0, "{role:?} at {n} is under 10");
-            }
+    fn heights_are_a_point_shorter_at_the_new_default() {
+        // Row 27, strip 28, tab 19, track 23, capsule 25, dense row 21 at
+        // 14; today's at 15.
+        for (base, at14) in [
+            (28.0, 27.0),
+            (29.0, 28.0),
+            (20.0, 19.0),
+            (24.0, 23.0),
+            (26.0, 25.0),
+            (22.0, 21.0),
+        ] {
+            assert_eq!(at_size(base, 14.0), at14);
+            assert_eq!(at_size(base, 15.0), base);
+            assert_eq!(at_size(base, 18.0), base + 3.0);
         }
     }
 }

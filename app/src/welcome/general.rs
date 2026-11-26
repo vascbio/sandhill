@@ -369,7 +369,7 @@ fn fonts_group(w: &Welcome) -> View {
             .into_element(),
             widgets::settings_row(
                 "Defaults",
-                Some("SF Mono for code, and 15 for both sizes."),
+                Some("SF Mono for code, and 14 for both sizes."),
             )
             .child(
                 widgets::enabled(widgets::button("Restore", None, Kind::Plain, Size::Row), !default)

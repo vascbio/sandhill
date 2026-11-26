@@ -578,7 +578,12 @@ pub struct Typography {
     pub ui_size: f32,
 }
 
-pub const DEFAULT_SIZE: f32 = 15.0;
+/// The default Interface and code size: 14 (Juanjose, 2026-11-26; the Text
+/// design of `docs/design/look-refresh-plan.md`; 15 before).
+pub const DEFAULT_SIZE: f32 = 14.0;
+/// The version of the saved `fonts`: 2 since the default became 14, so a
+/// 15 saved after that is told from the old default.
+const FONTS_VERSION: u64 = 2;
 pub const CODE_SIZES: std::ops::RangeInclusive<f32> = 10.0..=24.0;
 pub const UI_SIZES: std::ops::RangeInclusive<f32> = 12.0..=18.0;
 
@@ -609,8 +614,40 @@ pub fn save_typography(picked: &Typography) {
             "code": picked.code_font,
             "codeSize": picked.code_size,
             "interfaceSize": picked.ui_size,
+            "version": FONTS_VERSION,
         }),
     );
+}
+
+/// Once, on the first start after the default became 14 (the plan's
+/// "After the update"): General saves all three font choices whenever one
+/// changes, so a saved 15 can't be told from the old default. A saved
+/// Interface or code size of 15 becomes 14, any other is kept, and the
+/// file records that this was done (`fonts.version: 2`); from then on a 15
+/// chosen on General stays. Called at start-up, before any window reads
+/// the sizes.
+pub fn move_old_default_sizes() {
+    let mut all = read();
+    let Some(fonts) = all.get_mut("fonts").and_then(Value::as_object_mut) else {
+        // Nothing saved: the sizes are the new default already.
+        return;
+    };
+    if fonts
+        .get("version")
+        .and_then(Value::as_u64)
+        .is_some_and(|v| v >= FONTS_VERSION)
+    {
+        return;
+    }
+    for key in ["interfaceSize", "codeSize"] {
+        if fonts.get(key).and_then(Value::as_f64) == Some(15.0) {
+            fonts.insert(key.into(), json!(DEFAULT_SIZE));
+        }
+    }
+    fonts.insert("version".into(), json!(FONTS_VERSION));
+    if let Err(err) = write_file("gpui.json", all.to_string().as_bytes()) {
+        tracing::warn!("Cannot save Sandhill's settings: {err}");
+    }
 }
 
 pub fn file_history_limits() -> sandhill_proto::FileHistoryLimits {
@@ -979,6 +1016,42 @@ mod tests {
             assert!(editor_soft_wrap("python"));
             assert!(glass_saved());
             assert_eq!(typography().code_size, DEFAULT_SIZE);
+        });
+    }
+
+    fn fonts_file(home: &Path, fonts: Value) {
+        let app = home.join(".sandhill/app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("gpui.json"), json!({ "fonts": fonts }).to_string()).unwrap();
+    }
+
+    #[test]
+    fn a_saved_15_moves_to_14_once_and_other_sizes_stay() {
+        with_home(|home| {
+            // No file: 14 for both.
+            move_old_default_sizes();
+            assert_eq!(typography().ui_size, 14.0);
+            assert_eq!(typography().code_size, 14.0);
+            // The old default, saved: each 15 moves, each other size stays.
+            fonts_file(home, json!({"interfaceSize": 15, "codeSize": 15}));
+            move_old_default_sizes();
+            assert_eq!((typography().ui_size, typography().code_size), (14.0, 14.0));
+            fonts_file(home, json!({"interfaceSize": 17, "codeSize": 15}));
+            move_old_default_sizes();
+            assert_eq!((typography().ui_size, typography().code_size), (17.0, 14.0));
+            fonts_file(home, json!({"interfaceSize": 15, "codeSize": 12}));
+            move_old_default_sizes();
+            assert_eq!((typography().ui_size, typography().code_size), (14.0, 12.0));
+            assert_eq!(read()["fonts"]["version"], json!(2));
+            // 15 chosen on General afterwards stays, start after start.
+            save_typography(&Typography {
+                code_font: None,
+                code_size: 15.0,
+                ui_size: 15.0,
+            });
+            move_old_default_sizes();
+            move_old_default_sizes();
+            assert_eq!((typography().ui_size, typography().code_size), (15.0, 15.0));
         });
     }
 }
