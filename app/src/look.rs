@@ -253,10 +253,12 @@ pub const OUTPUT_MAX_HEIGHT: f32 = 480.0;
 /// A web page under a cell.
 pub const PAGE_HEIGHT: f32 = 420.0;
 
-/// The interface font, the Mac's.
-pub const UI_FONT: &str = ".AppleSystemUIFont";
-/// The code font: SF Mono.
-pub const MONO_FONT: &str = ".AppleSystemUIFontMonospaced";
+/// The interface font, the Mac's, through AppKit's system-font route
+/// (`systemFontOfSize:weight:`), which brings its optical sizes, Apple's
+/// letter spacing and every weight.
+pub const UI_FONT: &str = "system-ui";
+/// The code font: SF Mono, through `monospacedSystemFontOfSize:weight:`.
+pub const MONO_FONT: &str = "ui-monospace";
 
 /// The window's three column widths (left, middle, right) for `width`, as
 /// `app/src/view/layout.rs` divides it: shares of 0.25, 0.5 and 0.25, the left

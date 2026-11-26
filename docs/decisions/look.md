@@ -109,7 +109,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Welcome → General can pick any installed monospaced font instead, and set
   the code size (10 to 24) and the interface size (12 to 18), both 15 by
   default. All interface text sizes, and the heights of rows, tabs and
-  buttons, move together with the interface size. Maple Mono NF is no
+  buttons, move together with the interface size; the sizes are named by
+  role in `look.rs` (Juanjose, 2026-11-26). The system font and SF Mono are
+  reached through AppKit's system-font routes (`system-ui` and
+  `ui-monospace`), which bring their optical sizes, Apple's letter spacing
+  and every weight (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`).
+  Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.
   Code in documents (Juanjose, 2026-11-25): code spans and blocks use the
