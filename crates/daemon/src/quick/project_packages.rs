@@ -845,7 +845,7 @@ mod tests {
             fs::create_dir_all(&package).unwrap();
             fs::write(
                 package.join("DESCRIPTION"),
-                format!("Package: {name}\nVersion: {version}\n{extra}"),
+                format!("Package: {name}\nVersion: {version}\nBuilt: R 4.6.2; ; ; unix\n{extra}"),
             )
             .unwrap();
         }

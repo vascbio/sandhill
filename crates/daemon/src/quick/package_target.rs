@@ -47,8 +47,10 @@ pub(crate) fn session_code(language: &str, names: &[String]) -> String {
   cat("SANDHILL_R\t", file.path(R.home("bin"), "R"), "\n", sep = "")
   {LIBRARIES_CODE}
   x <- c({names})
-  present <- vapply(x, function(p) nzchar(system.file(package = p)), TRUE)
-  for (p in x[!present]) cat("SANDHILL_MISSING\t", p, "\n", sep = "")
+  if (length(x)) {{
+    present <- union(loadedNamespaces(), rownames(utils::installed.packages()))
+    for (p in setdiff(x, present)) cat("SANDHILL_MISSING\t", p, "\n", sep = "")
+  }}
 }}, envir = base::new.env(parent = base::baseenv()))"#
         )
     } else {
@@ -212,12 +214,9 @@ pub(crate) fn r_files(
         .into_iter()
         .filter(|name| {
             !R_BASE.contains(&name.as_str())
-                && !libraries.iter().any(|lib| {
-                    Path::new(&lib.path)
-                        .join(name)
-                        .join("DESCRIPTION")
-                        .is_file()
-                })
+                && !libraries
+                    .iter()
+                    .any(|lib| super::record::package_version(Path::new(&lib.path), name).is_some())
         })
         .collect();
     Ok(Checked { target, absent })

@@ -170,19 +170,13 @@ fn missing_where(
             if have.contains(name.as_str()) || seen.contains(&name) {
                 continue;
             }
-            let description = library.join(&name).join("DESCRIPTION");
-            if !permits(&description) {
-                continue;
-            }
-            let Ok(description) = fs::read_to_string(description) else {
+            let Some(description) = record::r_package_description(library, &name, &permits) else {
                 continue;
             };
-            if record::r_field(&description, "Package") != Some(name.as_str())
-                || matches!(
-                    record::r_field(&description, "Priority"),
-                    Some("base" | "recommended")
-                )
-            {
+            if matches!(
+                record::r_field(&description, "Priority"),
+                Some("base" | "recommended")
+            ) {
                 continue;
             }
             seen.insert(name.clone());
@@ -247,7 +241,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(
             dir.join("DESCRIPTION"),
-            format!("Package: {name}\nVersion: 1.0\n{extra}"),
+            format!("Package: {name}\nVersion: 1.0\nBuilt: R 4.6.2; ; ; unix\n{extra}"),
         )
         .unwrap();
     }

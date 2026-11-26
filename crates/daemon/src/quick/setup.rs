@@ -385,11 +385,8 @@ fn parse_installed(out: &str, permits: impl Fn(&Path) -> bool) -> Listed {
         .iter()
         .filter_map(|&(name, ..)| {
             libraries.iter().find_map(|library| {
-                let path = Path::new(&library.path).join(name).join("DESCRIPTION");
-                if !permits(&path) {
-                    return None;
-                }
-                let description = std::fs::read_to_string(path).ok()?;
+                let description =
+                    record::r_package_description(Path::new(&library.path), name, &permits)?;
                 let version = record::r_field(&description, "Version")?;
                 Some((name.to_owned(), version.to_owned(), library.path.clone()))
             })
@@ -487,7 +484,7 @@ mod tests {
             std::fs::create_dir_all(&package).unwrap();
             std::fs::write(
                 package.join("DESCRIPTION"),
-                format!("Package: {name}\nVersion: {version}\n"),
+                format!("Package: {name}\nVersion: {version}\nBuilt: R 4.6.2; ; ; unix\n"),
             )
             .unwrap();
         }

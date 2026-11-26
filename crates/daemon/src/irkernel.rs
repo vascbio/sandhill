@@ -392,9 +392,8 @@ pub(crate) fn check_library_code() -> &'static str {
   .libPaths(unique(c(lib, .libPaths())))"#
 }
 
-/// R code printing each of R's libraries as `SANDHILL_LIBPATH`, its path,
-/// whether the user can write to it and how many packages it holds.
-pub(crate) const LIBRARIES_CODE: &str = "for (l in .libPaths()) { cat('SANDHILL_LIBPATH', l, if (file.access(l, 2) == 0) 'yes' else 'no', length(list.files(l)), sep = '\\t'); cat('\\n') }";
+/// R code printing the library paths and whether the user can write to them.
+pub(crate) const LIBRARIES_CODE: &str = "for (l in .libPaths()) { cat('SANDHILL_LIBPATH', l, if (file.access(l, 2) == 0) 'yes' else 'no', 0L, sep = '\\t'); cat('\\n') }";
 
 // Automatic discovery inspects a library only after Rust has checked its path.
 pub(crate) const LIBRARY_PATHS_CODE: &str =
@@ -428,7 +427,10 @@ pub fn libraries(r: &Path) -> Result<Vec<RLibrary>> {
         .stderr(Stdio::null())
         .output()
         .with_context(|| format!("couldn't run {}", r.display()))?;
-    Ok(parse_libraries(&String::from_utf8_lossy(&out.stdout)))
+    Ok(crate::quick::environments::discovered_libraries(
+        &String::from_utf8_lossy(&out.stdout),
+        |_| true,
+    ))
 }
 
 /// The job that adds IRkernel to the R at `r`, into `library` when R

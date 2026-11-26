@@ -1342,7 +1342,7 @@ mod tests {
         for (name, current) in [("selected", "1"), ("unticked", "1"), ("changed", "2")] {
             write(
                 &library.join(name).join("DESCRIPTION"),
-                format!("Package: {name}\nVersion: {current}\n"),
+                format!("Package: {name}\nVersion: {current}\nBuilt: R 4.6.2; ; ; unix\n"),
             );
         }
         write(

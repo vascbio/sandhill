@@ -217,7 +217,7 @@ pub(super) struct RPackage {
     pub description: String,
 }
 
-pub(super) fn discovered_libraries(
+pub(crate) fn discovered_libraries(
     out: &str,
     permits: impl Fn(&Path) -> bool,
 ) -> Vec<sandhill_proto::RLibrary> {
@@ -228,10 +228,8 @@ pub(super) fn discovered_libraries(
             if !permits(path) {
                 return None;
             }
-            library.packages = fs::read_dir(path)
+            library.packages = record::r_package_descriptions(path, &permits)
                 .ok()?
-                .flatten()
-                .filter(|entry| !entry.file_name().as_encoded_bytes().starts_with(b"."))
                 .count()
                 .try_into()
                 .unwrap_or(u32::MAX);
@@ -254,23 +252,10 @@ fn r_packages_where(
         .iter()
         .filter(|library| permits(Path::new(&library.path)))
         .flat_map(|library| {
-            fs::read_dir(&library.path)
+            record::r_package_descriptions(Path::new(&library.path), permits)
                 .into_iter()
                 .flatten()
-                .flatten()
-                .filter_map(move |entry| {
-                    let name = entry.file_name().into_string().ok()?;
-                    if !record::r_name(&name) {
-                        return None;
-                    }
-                    let manifest = entry.path().join("DESCRIPTION");
-                    if !permits(&manifest) {
-                        return None;
-                    }
-                    let description = fs::read_to_string(manifest).ok()?;
-                    if record::r_field(&description, "Package")? != name {
-                        return None;
-                    }
+                .filter_map(move |(name, description)| {
                     Some(RPackage {
                         name,
                         version: record::r_field(&description, "Version")?.into(),
@@ -954,8 +939,38 @@ mod tests {
     use std::path::Path;
 
     use super::{
-        Environment, activation_for, bioconductor, kit_packages, r_packages, status, wrong_r_build,
+        Environment, activation_for, bioconductor, discovered_libraries, kit_packages, r_packages,
+        record, status, wrong_r_build,
     };
+
+    #[test]
+    fn r_library_counts_only_installed_packages() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path();
+        for name in ["example", "translations", "empty"] {
+            fs::create_dir(library.join(name)).unwrap();
+        }
+        fs::write(
+            library.join("example/DESCRIPTION"),
+            "Package: example\nVersion: 1.0\nBuilt: R 4.6.2; ; ; unix\n",
+        )
+        .unwrap();
+        fs::write(
+            library.join("translations/DESCRIPTION"),
+            "Package: translations\nVersion: 4.6.2\nLicense: Part of R 4.6.2\n",
+        )
+        .unwrap();
+        let out = format!("SANDHILL_LIBPATH\t{}\tno\t0\n", library.display());
+        let libraries = discovered_libraries(&out, |_| true);
+        assert_eq!(libraries[0].packages, 1);
+        let packages = r_packages(&libraries);
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].name, "example");
+        assert_eq!(
+            record::r_packages(library).unwrap(),
+            [("example".into(), "1.0".into())].into()
+        );
+    }
 
     #[test]
     fn kit_packages_report_missing_members_and_installed_metadata() {
@@ -1031,7 +1046,7 @@ mod tests {
                 fs::create_dir_all(path.join(package)).unwrap();
                 fs::write(
                     path.join(package).join("DESCRIPTION"),
-                    format!("Package: {package}\nVersion: {version}\n"),
+                    format!("Package: {package}\nVersion: {version}\nBuilt: R 4.6.2; ; ; unix\n"),
                 )
                 .unwrap();
             }

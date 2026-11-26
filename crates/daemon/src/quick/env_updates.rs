@@ -1,6 +1,5 @@
 //! Package updates without an open session.
 
-use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
@@ -102,10 +101,8 @@ fn pubomixr_updates(libraries: &[RLibrary]) -> Vec<PackageUpdate> {
         .filter(|library| library.writable)
         .filter_map(|library| {
             let description =
-                fs::read_to_string(Path::new(&library.path).join("PubOmixR/DESCRIPTION")).ok()?;
-            if record::r_field(&description, "Package") != Some("PubOmixR")
-                || record::r_field(&description, "RemoteSha") == Some(sha)
-            {
+                record::r_package_description(Path::new(&library.path), "PubOmixR", |_| true)?;
+            if record::r_field(&description, "RemoteSha") == Some(sha) {
                 return None;
             }
             Some(PackageUpdate {
@@ -345,6 +342,7 @@ fn python_updates(env: &Environment) -> Result<Vec<PackageUpdate>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn pubomixr_updates_by_commit_even_at_the_same_package_version() {
@@ -352,7 +350,7 @@ mod tests {
         let package = lib.path().join("PubOmixR");
         fs::create_dir(&package).unwrap();
         let manifest = package.join("DESCRIPTION");
-        let base = "Package: PubOmixR\nVersion: 0.1.0\n";
+        let base = "Package: PubOmixR\nVersion: 0.1.0\nBuilt: R 4.6.2; ; ; unix\n";
         let mut library = RLibrary {
             path: lib.path().to_string_lossy().into_owned(),
             writable: true,

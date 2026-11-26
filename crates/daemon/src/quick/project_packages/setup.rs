@@ -901,7 +901,7 @@ mod tests {
         fs::create_dir_all(lib.join("renv")).unwrap();
         fs::write(
             lib.join("renv/DESCRIPTION"),
-            "Package: renv\nVersion: 1.1\nRepository: CRAN\n",
+            "Package: renv\nVersion: 1.1\nBuilt: R 4.6.2; ; ; unix\nRepository: CRAN\n",
         )
         .unwrap();
         let r = root.join("R/bin/R");

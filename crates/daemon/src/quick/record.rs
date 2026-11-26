@@ -262,22 +262,48 @@ pub(super) fn r_name(name: &str) -> bool {
         && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'.')
 }
 
+pub(super) fn r_package_description(
+    library: &Path,
+    name: &str,
+    permits: impl Fn(&Path) -> bool,
+) -> Option<String> {
+    if !r_name(name) {
+        return None;
+    }
+    let manifest = library.join(name).join("DESCRIPTION");
+    if !permits(&manifest) {
+        return None;
+    }
+    let bytes = fs::read(manifest).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    // R adds Built when installing a package. Its installed-package metadata
+    // is absent from source folders and other entries in an R library.
+    if r_field(&text, "Package")? != name || r_field(&text, "Built")?.is_empty() {
+        return None;
+    }
+    r_field(&text, "Version")?;
+    Some(text.into_owned())
+}
+
+pub(super) fn r_package_descriptions(
+    library: &Path,
+    permits: impl Fn(&Path) -> bool,
+) -> std::io::Result<impl Iterator<Item = (String, String)>> {
+    Ok(fs::read_dir(library)?.filter_map(move |entry| {
+        let name = entry.ok()?.file_name().into_string().ok()?;
+        let description = r_package_description(library, &name, &permits)?;
+        Some((name, description))
+    }))
+}
+
 pub(super) fn package_version(library: &Path, name: &str) -> Option<String> {
-    let text = fs::read_to_string(library.join(name).join("DESCRIPTION")).ok()?;
-    (r_field(&text, "Package")? == name).then_some(())?;
+    let text = r_package_description(library, name, |_| true)?;
     Some(r_field(&text, "Version")?.into())
 }
 
 pub(super) fn r_packages(library: &Path) -> Result<Versions> {
-    Ok(fs::read_dir(library)?
-        .filter_map(|dir| {
-            let name = dir.ok()?.file_name().into_string().ok()?;
-            if !r_name(&name) {
-                return None;
-            }
-            let version = package_version(library, &name)?;
-            Some((name, version))
-        })
+    Ok(r_package_descriptions(library, |_| true)?
+        .filter_map(|(name, description)| Some((name, r_field(&description, "Version")?.into())))
         .collect())
 }
 

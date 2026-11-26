@@ -175,7 +175,7 @@ async fn uninstall_removes_selected_package_reports_and_exits_before_the_folder_
     fs::create_dir_all(library.join("sample")).unwrap();
     fs::write(
         library.join("sample/DESCRIPTION"),
-        "Package: sample\nVersion: 1.0\n",
+        "Package: sample\nVersion: 1.0\nBuilt: R 4.6.2; ; ; unix\n",
     )
     .unwrap();
     let extras = home.join("project/.sandhill");

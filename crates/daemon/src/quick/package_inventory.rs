@@ -537,7 +537,7 @@ mod tests {
             fs::create_dir(&dir).unwrap();
             fs::write(
                 dir.join("DESCRIPTION"),
-                format!("Package: {name}\nVersion: 1.0\n{metadata}"),
+                format!("Package: {name}\nVersion: 1.0\nBuilt: R 4.6.2; ; ; unix\n{metadata}"),
             )
             .unwrap();
         }
