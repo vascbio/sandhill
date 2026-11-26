@@ -448,6 +448,7 @@ colour, edge, corner or shadow of its own.
 | Empty states | What is missing, one line on what will appear, and the next step as a button (idea D). |
 | Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮, size buttons) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). |
 | Motion | Hover reveals fade in 0.12 s. Menus, dropdowns and popups fade in over 0.16 s and grow from 96% from what opened them, then fade out over 0.12 s. Cards fade and rise 4 points over 0.2 s. Notices slide up 8 points and fade. The picked tab or row slides over 0.2 s on a soft spring. Popups that follow typing (completion, signature) never move while one types; the hover box only fades. Nothing moves with Reduce Motion (idea E). |
+| A limit | The floating colour is fixed (`#1C1C1C` in dark). The side panes are glass, so over a bright desktop they come out lighter than over a dark one, close to that colour; there the hairline edge and the shadow do the separating. If that isn't enough, the floating colour can be worked out from the pane surface instead. |
 | The Mac's own | Menus the Mac draws (the editor's and the AI's right-click menus, the Data Explorer's column, Export and Filter menus, a few ⋯ menus in Welcome and the guided views), alerts and file windows stay as macOS draws them. |
 | One sheet (F) | Applies to the project window only. Welcome, the Data Explorer and the Guide already are one sheet with a line; floating surfaces always float. |
 
@@ -704,6 +705,9 @@ own and needs only the steps before it. The main window comes first
   removed and added (idea A fixes this).
 
 ## Questions for Juanjose
+
+On the page they are tagged Q-A to Q-H, in this order (1 is Q-A, 8 is
+Q-H), each under the drawing it is about.
 
 1. **Floating panes or one sheet (F)?**
    1. **Recommended:** keep the floating glass panes, and get the calm

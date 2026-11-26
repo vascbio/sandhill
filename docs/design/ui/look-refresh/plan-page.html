@@ -448,7 +448,7 @@
   </header>
 
   <div class="gx-callout">
-    <p><b>The plan</b> is <code>docs/design/look-refresh-plan.md</code>: for each idea, what exists today, what changes, which settled decisions it rewrites and the risks; then the order to build in small steps you can each open and check. Everything here can be built with nsh 0.7.1 as it is, with no change to our copy of it, and no idea adds a status bar.</p>
+    <p><b>The plan</b> is <code>docs/design/look-refresh-plan.md</code>: for each idea, what exists today, what changes, which settled decisions it rewrites and the risks; then the order to build in small steps you can each open and check. Everything here can be built with nsh 0.7.1 as it is (at most one small change in our copy of it, if the completion list's colours can't be set through nsh's theme), and no idea adds a status bar.</p>
   </div>
 
   <h2>The whole window, three ways</h2>
@@ -571,11 +571,11 @@
         <figure class="gx-figure"><div class="gx-frame"><div data-draw="mid-today"></div></div><figcaption>Today: the editor and Console with nothing open and no kernel</figcaption></figure>
       </section>
       <section data-tab="Proposed">
-        <figure class="gx-figure"><div class="gx-frame"><div data-draw="mid-new"></div></div><figcaption>Proposed, with question 4's recommended offer in the Console</figcaption></figure>
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="mid-new"></div></div><figcaption>Proposed, with Q-D's recommended offer in the Console</figcaption></figure>
       </section>
     </gx-tabs>
   </gx-wide>
-  <p class="how">An empty Variables pane today says "No kernel running." at its top left. Which kernel the next step starts is a real choice: your rule of 2026-11-13 says the Console's picker starts a kernel when picked and has <b>no Start button</b>, and kernels have one name format ("R 4.6.2 · Ark"). A bare "Start R" is unclear on a Mac with several Rs.</p>
+  <p class="how">An empty Variables pane today says "No kernel running." at its top left. Which kernel the next step starts is a real choice: a settled rule says the Console's picker starts a kernel when picked and has <b>no Start button</b>, and kernels have one name format ("R 4.6.2 · Ark"). A bare "Start R" is unclear on a Mac with several Rs.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:430px">
       <section data-question="Q-D" data-choice="named kernel">
@@ -709,7 +709,7 @@
     </div>
   </gx-wide>
   <gx-question tag="Q-H" title="Should everything that floats share one surface, lighter than the panes in dark?">
-    <p>Switch the page to dark to see the difference best. Light mode barely changes.</p>
+    <p>Switch the page to dark to see the difference best. Light mode barely changes. One honest limit: over a bright desktop the glass side panes come out lighter than in these drawings, close to the floating colour, so there the hairline edge and the shadow do the separating.</p>
     <gx-choice value="as today">As today</gx-choice>
     <gx-choice value="lighter floating surface" recommended>One lighter floating surface</gx-choice>
   </gx-question>
@@ -794,14 +794,14 @@
         <tr><td>A</td><td>agents.md, Conversation tools (2026-11-16)</td><td>Adds the story of the steps, the fold and the card; Copy and ⋯ on step code stay.</td></tr>
         <tr><td>B</td><td>agents.md, Message box (2026-11-16)</td><td>The model pill carries the effort; Send and Stop are round; the empty box names @ # /.</td></tr>
         <tr><td>B</td><td>agents.md, New conversation (2026-11-14)</td><td>Its @ / # / Enter hint line goes (the hints are in the box). "No @ shown in the box" (2026-11-12) stands.</td></tr>
-        <tr><td>B</td><td>agents.md, Usage (2026-11-23)</td><td>"Not shown in the main window" becomes one line under the AI pane's box (question 2).</td></tr>
+        <tr><td>B</td><td>agents.md, Usage (2026-11-23)</td><td>"Not shown in the main window" becomes one line under the AI pane's box (Q-B).</td></tr>
         <tr><td>C</td><td>None</td><td>A new bullet describes History.</td></tr>
         <tr><td>D</td><td>window.md, pane sizes (2026-11-13)</td><td>Size buttons show on reach, always when a pane isn't at its usual size.</td></tr>
-        <tr><td>D</td><td>editor-and-kernels.md, Console (no Start button)</td><td>Empty panes offer the named kernel (question 4); the picker unchanged.</td></tr>
+        <tr><td>D</td><td>editor-and-kernels.md, Console (no Start button)</td><td>Empty panes offer the named kernel (Q-D); the picker unchanged.</td></tr>
         <tr><td>E</td><td>None</td><td>A new Motion bullet in look.md.</td></tr>
         <tr><td>F</td><td>look.md, Glass (2026-11-05, 2026-11-16, 2026-11-24)</td><td>Only if you pick one sheet: floating panes become one sheet with hairlines.</td></tr>
-        <tr><td>Others</td><td>look.md, Popups and dropdowns</td><td>Gains the one floating surface and its motion (question 8).</td></tr>
-        <tr><td>Others</td><td>look.md, Tabs and capsules (2026-11-14)</td><td>"Only the picked tab is raised" extends to selected rows (question 7).</td></tr>
+        <tr><td>Others</td><td>look.md, Popups and dropdowns</td><td>Gains the one floating surface and its motion (Q-H).</td></tr>
+        <tr><td>Others</td><td>look.md, Tabs and capsules (2026-11-14)</td><td>"Only the picked tab is raised" extends to selected rows (Q-G).</td></tr>
         <tr><td>Others</td><td>window.md, Welcome (2026-11-13 to 11-25)</td><td>Recent's rows say their state in quiet words; ⋯ shows on reach, like ×.</td></tr>
         <tr><td>Others</td><td>window.md, notices (2026-11-23)</td><td>Each notice gains a small mark of its kind.</td></tr>
         <tr><td>Others</td><td>editor-and-kernels.md, Completion (2026-11-14)</td><td>The documentation sits in the same floating surface as the list; sizes unchanged.</td></tr>
