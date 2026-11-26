@@ -165,6 +165,8 @@ enum Read {
         run: String,
         /// The run's image, else its last.
         key: Option<String>,
+        /// The other sessions to look in when this one hasn't it.
+        rest: Vec<String>,
     },
 }
 
@@ -220,6 +222,7 @@ impl Plots {
                 Read::Zoom {
                     run,
                     key: Some(key),
+                    rest: Vec::new(),
                 },
             );
         }
@@ -238,19 +241,38 @@ impl Plots {
             self.open(wb, &item);
             return;
         }
-        match wb.bottom.console.shown_session() {
-            Some(session) => self.read(
-                wb,
-                &session,
-                Read::Zoom {
-                    run: run.to_string(),
-                    key: None,
-                },
-            ),
-            None => wb
-                .notice
-                .problem("The plot is no longer in the kernel's history."),
-        }
+        // The Console's session first, then the project's others the
+        // daemon runs: the agent's run may have gone to any of them.
+        let (Some(daemon), Some(project)) = (wb.daemon(), wb.project_path()) else {
+            return;
+        };
+        let listed = daemon.call::<Vec<sandhill_proto::SessionInfo>>(Call::ListSessions);
+        let (state, wb, run) = (self.clone(), wb.clone(), run.to_string());
+        wb.clone().task(async move {
+            let mut sessions: Vec<String> = wb.bottom.console.shown_session().into_iter().collect();
+            for info in listed.await.unwrap_or_default() {
+                if info.status == sandhill_proto::SessionStatus::Running
+                    && info.project.as_deref() == Some(project.as_str())
+                    && !sessions.contains(&info.id)
+                {
+                    sessions.push(info.id);
+                }
+            }
+            match sessions.split_first() {
+                Some((first, rest)) => state.read(
+                    &wb,
+                    first,
+                    Read::Zoom {
+                        run,
+                        key: None,
+                        rest: rest.to_vec(),
+                    },
+                ),
+                None => wb
+                    .notice
+                    .problem("The plot is no longer in the kernel's history."),
+            }
+        });
     }
 
     fn read(&self, wb: &Workbench, session: &str, purpose: Read) {
@@ -320,7 +342,7 @@ impl Plots {
                                 .as_ref()
                                 .is_none_or(|key| key == &notebook::image_key(&item.image))
                     }
-                    Read::Zoom { run, key } => {
+                    Read::Zoom { run, key, .. } => {
                         &item.plot.run == run
                             && key
                                 .as_ref()
@@ -331,10 +353,20 @@ impl Plots {
                     found.push(item);
                 }
             }
-            if let Read::Zoom { .. } = &purpose {
+            if let Read::Zoom { run, key, rest } = &purpose {
                 if let Some(item) = found.last() {
                     state.fetch(&wb, &found);
                     state.open(&wb, item);
+                } else if let Some((next, rest)) = rest.split_first() {
+                    state.read(
+                        &wb,
+                        next,
+                        Read::Zoom {
+                            run: run.clone(),
+                            key: key.clone(),
+                            rest: rest.to_vec(),
+                        },
+                    );
                 } else {
                     wb.notice
                         .problem("The plot is no longer in the kernel's history.");

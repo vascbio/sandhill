@@ -711,8 +711,9 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         Item::Step { key, step } => {
             let part = chat::WorkPart::Step { key, step };
             let mut lines = view();
+            let now = signal(crate::workbench::now_ms());
             for line in chat::story::lines(&[part], crate::workbench::now_ms()) {
-                lines = lines.child(story_line(wb, line));
+                lines = lines.child(story_line(wb, line, now));
             }
             lines.into_element()
         }
@@ -1045,19 +1046,17 @@ fn work(
         .child(when(
             move || open.get(),
             move || {
-                let wb = workbench.clone();
-                let parts = parts.clone();
-                view()
+                // Made once; only the header and a running step's time
+                // follow the clock, so an opened step keeps its selection
+                // and scroll while the agent works.
+                let mut list = view()
                     .test_id("agent-steps")
                     .gap(px(look::GAP_4 + 1.0))
-                    .pl(px(look::GAP_2))
-                    .child(dynamic(move || {
-                        let mut list = view().gap(px(look::GAP_4 + 1.0));
-                        for line in chat::story::lines(&parts, now.get()) {
-                            list = list.child(story_line(&wb, line));
-                        }
-                        list
-                    }))
+                    .pl(px(look::GAP_2));
+                for line in chat::story::lines(&parts, untracked(|| now.get())) {
+                    list = list.child(story_line(&workbench, line, now));
+                }
+                list
             },
         ));
     for ask in asks {
@@ -1068,7 +1067,7 @@ fn work(
 
 /// One line of a turn's story: its mark, its words, the lines it added and
 /// removed and how long it ran; a click shows its code and output.
-fn story_line(wb: &Workbench, line: chat::story::Line) -> View {
+fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View {
     use chat::story::{Line, Mark};
     let p = palette();
     let (keys, steps, mark, words, added, removed, ms) = match line {
@@ -1136,7 +1135,29 @@ fn story_line(wb: &Workbench, line: chat::story::Line) -> View {
                 .text_color(p.err),
         );
     }
-    if let Some(ms) = ms {
+    // A running step's time goes on with the clock.
+    let running_since = (mark == Mark::Running)
+        .then(|| {
+            steps
+                .first()
+                .filter(|s| chat::story::runs_code(s))
+                .and_then(|s| s.at_ms)
+        })
+        .flatten();
+    if let Some(since) = running_since {
+        words_row = words_row.child(
+            text(move || {
+                let took = now.get() - since;
+                if took >= chat::story::SHOWN_FROM_MS {
+                    chat::story::duration(took)
+                } else {
+                    String::new()
+                }
+            })
+            .text_size(move || px(look::small()))
+            .text_color(p.muted),
+        );
+    } else if let Some(ms) = ms {
         words_row = words_row.child(
             text(chat::story::duration(ms))
                 .text_size(move || px(look::small()))

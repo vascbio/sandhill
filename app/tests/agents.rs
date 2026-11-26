@@ -288,6 +288,11 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.wait_for_within("id:agent-made >> text:1 plot", wait)
             .unwrap();
         app.wait_for_within("id:agent-made-plot", wait).unwrap();
+        // A click opens the plot, found by its run.
+        app.press("id:agent-made-plot").unwrap();
+        app.wait_for_within("id:plot-zoom-close", wait).unwrap();
+        app.press("id:plot-zoom-close").unwrap();
+        app.wait_for_gone("id:plot-zoom-close", wait).unwrap();
         app.press("text:sample.ipynb").unwrap();
         app.wait_for_within("id:cell-0", wait).unwrap();
         app.type_text("id:agent-composer", "Add to the open notebook")

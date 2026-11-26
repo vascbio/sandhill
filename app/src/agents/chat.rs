@@ -584,6 +584,17 @@ fn arrange_work(
             other => after.push(other),
         }
     }
+    // A finished turn whose last step came after its answer (a to-do list,
+    // its thinking) still shows the answer outside the fold.
+    if state.ended()
+        && !after.iter().any(|item| matches!(item, Item::Reply { .. }))
+        && let Some(at) = parts
+            .iter()
+            .rposition(|part| matches!(part, WorkPart::Reply { .. }))
+        && let WorkPart::Reply { key, text } = parts.remove(at)
+    {
+        after.insert(0, Item::Reply { key, text });
+    }
     // A finished turn that made something ends with one card.
     let made = state
         .ended()

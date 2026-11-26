@@ -581,3 +581,32 @@ fn a_turn_that_changed_a_file_ends_with_its_card() {
     assert!(plots.is_empty());
     assert_eq!((files[0].added, files[0].removed), (Some(1), Some(1)));
 }
+
+#[test]
+fn an_answer_before_a_last_step_still_shows_outside_the_fold() {
+    let chat = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Read", "input": {"file_path": "/p/a.csv"}, "at_ms": 2_000}),
+            json!({"kind": "step_done", "id": "s1", "output": {}, "at_ms": 2_500}),
+            json!({"kind": "text", "message": "m", "text": "Here is the answer.", "at_ms": 3_000}),
+            json!({"kind": "step", "id": "s2", "tool": "TodoWrite", "input": {"todos": []}, "at_ms": 4_000}),
+            json!({"kind": "step_done", "id": "s2", "output": {}, "at_ms": 4_100}),
+            json!({"kind": "stop", "at_ms": 5_000}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "footer"]);
+    let Item::Reply { text, .. } = &chat.items[2] else {
+        panic!()
+    };
+    assert_eq!(text, "Here is the answer.");
+    // While the turn goes on, what it said stays where it came.
+    let going = build(
+        &turn(vec![
+            json!({"kind": "text", "message": "m", "text": "Reading first.", "at_ms": 3_000}),
+            json!({"kind": "step", "id": "s2", "tool": "Read", "input": {"file_path": "/p/b"}, "at_ms": 4_000}),
+        ]),
+        true,
+    );
+    assert_eq!(kinds(&going), ["user", "work"]);
+}

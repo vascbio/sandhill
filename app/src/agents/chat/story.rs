@@ -141,7 +141,7 @@ fn reads(step: &Step) -> Option<Vec<String>> {
 }
 
 /// Whether a step runs code (its duration is worth showing).
-fn runs_code(step: &Step) -> bool {
+pub fn runs_code(step: &Step) -> bool {
     matches!(step.tool.as_str(), "Bash")
         || step
             .tool
