@@ -752,9 +752,10 @@ Q-H), each under the drawing it is about.
 
 Given on the plan page.
 
-1. **Floating panes or one sheet (F):** left unanswered. The floating
-   glass panes stay as settled (`look.md`, 2026-11-05) and F is not
-   built; it is asked again only if Juanjose brings it up.
+1. **Floating panes or one sheet (F):** "Keep the floating panes for
+   now" (Juanjose, 2026-11-26, after seeing the one-sheet drawings). The
+   floating glass panes stay as settled (`look.md`, 2026-11-05) and F is
+   not built.
 2. **The allowance line:** always, when something is known (the limit
    closest to running out, the share left and when it resets; amber
    under 30% left). It adds no requests to an agent.
