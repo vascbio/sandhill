@@ -7,6 +7,12 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 |---|---|---|---|
 | `sidebar.left` | i-sbl | `lucide/icons/panel-left.svg` |  |
 | `sidebar.middle` |  | `lucide/icons/columns-3.svg` |  |
+| `layout.left` |  | `sandhill/icons/layout-columns.svg` | The title bar's left-panes toggle: a window in three columns (Juanjose, 2026-11-26). |
+| `layout.left.on` |  | `sandhill/icons/layout-left-on.svg` | The left panes' column filled while they show. |
+| `layout.middle` |  | `sandhill/icons/layout-columns.svg` | The title bar's middle-column toggle: the same window. |
+| `layout.middle.on` |  | `sandhill/icons/layout-middle-on.svg` | The middle column filled while it shows. |
+| `layout.right` |  | `sandhill/icons/layout-columns.svg` | The title bar's AI pane toggle: the same window. |
+| `layout.right.on` |  | `sandhill/icons/layout-right-on.svg` | The AI pane's column filled while it shows. |
 | `pane.maximize` |  | `lucide/icons/maximize.svg` | Corners out: the pane fills the window (Juanjose, 2026-11-13). |
 | `pane.restore` |  | `lucide/icons/minimize.svg` | Corners in: back from filling the window. |
 | `welcome` |  | `lucide/icons/house.svg` |  |
@@ -29,6 +35,9 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `window.minimize` | i-minw | `sandhill/icons/pane-collapse.svg` | A pane folded to its title row: a short window (Juanjose, 2026-11-14). |
 | `window.maximize` | i-maxw | `sandhill/icons/pane-fill.svg` | A pane filling its column: a tall window with its title bar. |
 | `window.restore` | i-restw | `sandhill/icons/pane-restore.svg` | Two overlapping windows: back to the split, from a folded or filled pane. |
+| `pane.fold` |  | `lucide/icons/arrow-up-to-line.svg` | An arrow up to a line: a pane folds to its title row (Juanjose, 2026-11-26). |
+| `pane.fill` |  | `lucide/icons/move-vertical.svg` | Up and down: a pane fills its column. |
+| `pane.split` |  | `lucide/icons/rows-2.svg` | A box split in two: back to the split. |
 | `titlebar.minimize` |  | `lucide/icons/minus.svg` | Linux window buttons, drawn by Sandhill on the right as Ubuntu puts them (Juanjose, 2026-11-18). |
 | `titlebar.maximize` |  | `lucide/icons/square.svg` | One window: maximise. |
 | `titlebar.restore` |  | `lucide/icons/copy.svg` | Two overlapping windows: back from maximised, as GNOME's restore. |
@@ -48,6 +57,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `doc.save-all` | i-saveall | `lucide/icons/save-all.svg` |  |
 | `doc.download` | i-save | `lucide/icons/download.svg` |  |
 | `file.new` | i-filenew | `lucide/icons/file-plus.svg` |  |
+| `doc.log` |  | `lucide/icons/file-text.svg` | A page with lines: the background program's log (Juanjose, 2026-11-26). |
 | `folder.new` | i-foldernew | `lucide/icons/folder-plus.svg` |  |
 | `files` | i-files | `lucide/icons/files.svg` |  |
 | `refresh` | i-restart | `lucide/icons/refresh-cw.svg` |  |
@@ -76,6 +86,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `run.below` |  | `lucide/icons/arrow-down-from-line.svg` | Downward arrow from the current-cell boundary represents running this cell and below; distinct from the upward Run all above glyph. |
 | `outputs.clear` |  | `lucide/icons/eraser.svg` | Generic eraser represents clearing notebook outputs. |
 | `stop` | i-stop | `lucide/icons/square.svg` |  |
+| `stop.filled` |  | `sandhill/icons/stop-filled.svg` | A filled square, as on any player (Juanjose, 2026-11-26); `stop` takes it when the app changes over. |
 | `interrupt` |  | `lucide/icons/pause.svg` | Pause bars represent interrupting execution; Stop uses the distinct square glyph. |
 | `power` |  | `lucide/icons/power.svg` |  |
 | `terminal` | i-term | `lucide/icons/square-terminal.svg` |  |
@@ -99,6 +110,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `sparkle.ai` | i-spark4 | `lucide/icons/sparkle.svg` |  |
 | `agent` | i-agent | `lucide/icons/bot.svg` | Generic robot represents an agent without implying any AI vendor identity. |
 | `history` | i-clock | `lucide/icons/rotate-ccw-clock.svg` |  |
+| `usage` |  | `lucide/icons/gauge.svg` | A gauge: Welcome's Usage (Juanjose, 2026-11-26). |
 | `context.show` | i-eye | `lucide/icons/eye.svg` |  |
 | `context.hide` | i-eyeoff | `lucide/icons/eye-off.svg` |  |
 | `attach` | i-clip | `lucide/icons/paperclip.svg` |  |
@@ -117,6 +129,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `chevron.down` | i-chev | `lucide/icons/chevron-down.svg` |  |
 | `chevron.right` | i-chevr | `lucide/icons/chevron-right.svg` |  |
 | `arrow.up` | i-up | `lucide/icons/arrow-up.svg` |  |
+| `arrow.down` |  | `lucide/icons/arrow-down.svg` |  |
 | `file.r` |  | `sandhill/icons/r.svg` | The R logo's ring and R in two colours (Juanjose, 2026-11-16), geometry from Developer Icons' r.svg. |
 | `file.python` |  | `gruvbox/icons/python.svg` |  |
 | `file.shell` |  | `gruvbox/icons/console.svg` | Generic shell-script artwork represents sh, Bash and zsh. |

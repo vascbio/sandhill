@@ -9,6 +9,7 @@
    "v31": [
     "i-sbl"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/panel-left.svg"
@@ -20,9 +21,82 @@
    "group": "window",
    "label": "Show or hide the editor",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/columns-3.svg"
+   }
+  },
+  "layout.left": {
+   "file": "system/layout.left.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Show or hide the left panes",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-columns.svg",
+    "note": "The title bar's left-panes toggle: a window in three columns (Juanjose, 2026-11-26)."
+   }
+  },
+  "layout.left.on": {
+   "file": "system/layout.left.on.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Left panes (shown)",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-left-on.svg",
+    "note": "The left panes' column filled while they show."
+   }
+  },
+  "layout.middle": {
+   "file": "system/layout.middle.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Show or hide the middle column",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-columns.svg",
+    "note": "The title bar's middle-column toggle: the same window."
+   }
+  },
+  "layout.middle.on": {
+   "file": "system/layout.middle.on.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Middle column (shown)",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-middle-on.svg",
+    "note": "The middle column filled while it shows."
+   }
+  },
+  "layout.right": {
+   "file": "system/layout.right.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Show or hide the AI pane",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-columns.svg",
+    "note": "The title bar's AI pane toggle: the same window."
+   }
+  },
+  "layout.right.on": {
+   "file": "system/layout.right.on.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "AI pane (shown)",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/layout-right-on.svg",
+    "note": "The AI pane's column filled while it shows."
    }
   },
   "pane.maximize": {
@@ -31,6 +105,7 @@
    "group": "window",
    "label": "Maximize",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/maximize.svg",
@@ -43,6 +118,7 @@
    "group": "window",
    "label": "Restore",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/minimize.svg",
@@ -55,6 +131,7 @@
    "group": "window",
    "label": "Welcome",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/house.svg"
@@ -68,6 +145,7 @@
    "v31": [
     "i-sbr"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/panel-right.svg"
@@ -81,6 +159,7 @@
    "v31": [
     "i-sidebar"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/panel-left.svg"
@@ -94,6 +173,7 @@
    "v31": [
     "i-panel"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/panel-bottom.svg"
@@ -107,6 +187,7 @@
    "v31": [
     "i-right"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/panel-right.svg"
@@ -120,6 +201,7 @@
    "v31": [
     "i-chat"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/messages-square.svg"
@@ -133,6 +215,7 @@
    "v31": [
     "i-search"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/search.svg"
@@ -146,6 +229,7 @@
    "v31": [
     "i-menu"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/menu.svg"
@@ -159,6 +243,7 @@
    "v31": [
     "i-more"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/ellipsis.svg"
@@ -172,6 +257,7 @@
    "v31": [
     "i-plus"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/plus.svg"
@@ -185,6 +271,7 @@
    "v31": [
     "i-monitor"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/monitor.svg",
@@ -196,9 +283,11 @@
    "kind": "system",
    "group": "window",
    "label": "Linux",
+   "paint": "fill",
    "source": {
     "library": "simple-icons",
     "path": "icons/linux.svg",
+    "paint": "fill",
     "note": "Tux, the Linux mascot, in the surrounding text colour."
    }
   },
@@ -210,6 +299,7 @@
    "v31": [
     "i-laptop"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/laptop.svg"
@@ -223,6 +313,7 @@
    "v31": [
     "i-server"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/server.svg"
@@ -236,6 +327,7 @@
    "v31": [
     "i-cloud"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/cloud.svg"
@@ -249,6 +341,7 @@
    "v31": [
     "i-folder"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/folder.svg"
@@ -262,6 +355,7 @@
    "v31": [
     "i-gear"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/settings.svg"
@@ -275,6 +369,7 @@
    "v31": [
     "i-minw"
    ],
+   "paint": "stroke",
    "source": {
     "library": "sandhill",
     "path": "icons/pane-collapse.svg",
@@ -289,6 +384,7 @@
    "v31": [
     "i-maxw"
    ],
+   "paint": "stroke",
    "source": {
     "library": "sandhill",
     "path": "icons/pane-fill.svg",
@@ -303,10 +399,47 @@
    "v31": [
     "i-restw"
    ],
+   "paint": "stroke",
    "source": {
     "library": "sandhill",
     "path": "icons/pane-restore.svg",
     "note": "Two overlapping windows: back to the split, from a folded or filled pane."
+   }
+  },
+  "pane.fold": {
+   "file": "system/pane.fold.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Fold pane to its title",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/arrow-up-to-line.svg",
+    "note": "An arrow up to a line: a pane folds to its title row (Juanjose, 2026-11-26)."
+   }
+  },
+  "pane.fill": {
+   "file": "system/pane.fill.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Fill the column",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/move-vertical.svg",
+    "note": "Up and down: a pane fills its column."
+   }
+  },
+  "pane.split": {
+   "file": "system/pane.split.svg",
+   "kind": "system",
+   "group": "window",
+   "label": "Restore pane heights",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/rows-2.svg",
+    "note": "A box split in two: back to the split."
    }
   },
   "titlebar.minimize": {
@@ -315,6 +448,7 @@
    "group": "window",
    "label": "Minimise the window (Linux)",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/minus.svg",
@@ -327,6 +461,7 @@
    "group": "window",
    "label": "Maximise the window (Linux)",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square.svg",
@@ -339,6 +474,7 @@
    "group": "window",
    "label": "Restore the window from maximised (Linux)",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/copy.svg",
@@ -351,6 +487,7 @@
    "group": "window",
    "label": "Close the window (Linux)",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/x.svg"
@@ -362,6 +499,7 @@
    "group": "window",
    "label": "Pan preview",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/hand.svg",
@@ -374,6 +512,7 @@
    "group": "window",
    "label": "Switch to the light theme",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/sun.svg"
@@ -385,6 +524,7 @@
    "group": "window",
    "label": "Switch to the dark theme",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/moon.svg"
@@ -398,6 +538,7 @@
    "v31": [
     "i-undo"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/undo-2.svg"
@@ -411,6 +552,7 @@
    "v31": [
     "i-redo"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/redo-2.svg"
@@ -424,6 +566,7 @@
    "v31": [
     "i-cut"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/scissors.svg"
@@ -437,6 +580,7 @@
    "v31": [
     "i-copy"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/copy.svg"
@@ -450,6 +594,7 @@
    "v31": [
     "i-paste"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/clipboard.svg"
@@ -463,6 +608,7 @@
    "v31": [
     "i-pencil"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/pen-line.svg"
@@ -476,6 +622,7 @@
    "v31": [
     "i-editsq"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square-pen.svg"
@@ -487,6 +634,7 @@
    "group": "edit",
    "label": "Wrap long lines",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/text-wrap.svg"
@@ -500,6 +648,7 @@
    "v31": [
     "i-savedoc"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/save.svg"
@@ -513,6 +662,7 @@
    "v31": [
     "i-saveall"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/save-all.svg"
@@ -526,6 +676,7 @@
    "v31": [
     "i-save"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/download.svg"
@@ -539,9 +690,22 @@
    "v31": [
     "i-filenew"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/file-plus.svg"
+   }
+  },
+  "doc.log": {
+   "file": "system/doc.log.svg",
+   "kind": "system",
+   "group": "files",
+   "label": "Log",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/file-text.svg",
+    "note": "A page with lines: the background program's log (Juanjose, 2026-11-26)."
    }
   },
   "folder.new": {
@@ -552,6 +716,7 @@
    "v31": [
     "i-foldernew"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/folder-plus.svg"
@@ -565,6 +730,7 @@
    "v31": [
     "i-files"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/files.svg"
@@ -578,6 +744,7 @@
    "v31": [
     "i-restart"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/refresh-cw.svg"
@@ -591,6 +758,7 @@
    "v31": [
     "i-filter"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/funnel.svg"
@@ -604,6 +772,7 @@
    "v31": [
     "i-sort"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-down-a-z.svg"
@@ -617,6 +786,7 @@
    "v31": [
     "i-table"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/table-2.svg"
@@ -628,6 +798,7 @@
    "group": "files",
    "label": "Import a dataset into a session",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/import.svg",
@@ -642,6 +813,7 @@
    "v31": [
     "i-outline"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/list-tree.svg"
@@ -655,6 +827,7 @@
    "v31": [
     "i-share"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/share-2.svg"
@@ -668,6 +841,7 @@
    "v31": [
     "i-upload"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/upload.svg"
@@ -681,6 +855,7 @@
    "v31": [
     "i-trash"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/trash.svg"
@@ -694,6 +869,7 @@
    "v31": [
     "i-pkg"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/package.svg"
@@ -707,6 +883,7 @@
    "v31": [
     "i-lockk"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/link.svg"
@@ -720,6 +897,7 @@
    "v31": [
     "i-lock"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/lock-keyhole.svg"
@@ -733,6 +911,7 @@
    "v31": [
     "i-star"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/star.svg"
@@ -746,6 +925,7 @@
    "v31": [
     "i-starf"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/star.svg",
@@ -760,6 +940,7 @@
    "v31": [
     "i-pin"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/pin.svg"
@@ -770,6 +951,7 @@
    "kind": "system",
    "group": "files",
    "label": "Unpin",
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/pin-off.svg"
@@ -780,6 +962,7 @@
    "kind": "system",
    "group": "files",
    "label": "Column menu",
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/ellipsis-vertical.svg",
@@ -791,6 +974,7 @@
    "kind": "system",
    "group": "window",
    "label": "Open in a new window",
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square-arrow-out-up-right.svg"
@@ -801,6 +985,7 @@
    "kind": "system",
    "group": "files",
    "label": "Select column",
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/columns-2.svg"
@@ -811,6 +996,7 @@
    "kind": "system",
    "group": "files",
    "label": "Clear sorting",
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-down-up.svg"
@@ -824,6 +1010,7 @@
    "v31": [
     "i-globe"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/globe.svg"
@@ -837,6 +1024,7 @@
    "v31": [
     "i-play"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/play.svg"
@@ -850,6 +1038,7 @@
    "v31": [
     "i-above"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-up-from-line.svg",
@@ -862,6 +1051,7 @@
    "group": "run",
    "label": "Run this cell and below",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-down-from-line.svg",
@@ -874,6 +1064,7 @@
    "group": "run",
    "label": "Clear outputs",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/eraser.svg",
@@ -888,9 +1079,22 @@
    "v31": [
     "i-stop"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square.svg"
+   }
+  },
+  "stop.filled": {
+   "file": "system/stop.filled.svg",
+   "kind": "system",
+   "group": "run",
+   "label": "Stop (filled)",
+   "paint": "stroke",
+   "source": {
+    "library": "sandhill",
+    "path": "icons/stop-filled.svg",
+    "note": "A filled square, as on any player (Juanjose, 2026-11-26); `stop` takes it when the app changes over."
    }
   },
   "interrupt": {
@@ -899,6 +1103,7 @@
    "group": "run",
    "label": "Interrupt",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/pause.svg",
@@ -911,6 +1116,7 @@
    "group": "run",
    "label": "Start or shut down",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/power.svg"
@@ -924,6 +1130,7 @@
    "v31": [
     "i-term"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square-terminal.svg"
@@ -937,6 +1144,7 @@
    "v31": [
     "i-sessions"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/square-stack.svg",
@@ -951,6 +1159,7 @@
    "v31": [
     "i-chip"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/cpu.svg"
@@ -964,6 +1173,7 @@
    "v31": [
     "i-mem"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/memory-stick.svg"
@@ -977,6 +1187,7 @@
    "v31": [
     "i-gpu"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/gpu.svg"
@@ -990,6 +1201,7 @@
    "v31": [
     "i-disk"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/hard-drive.svg"
@@ -1003,6 +1215,7 @@
    "v31": [
     "i-left"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-left.svg"
@@ -1016,6 +1229,7 @@
    "v31": [
     "i-rt"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-right.svg"
@@ -1029,6 +1243,7 @@
    "v31": [
     "i-zoom"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/zoom-in.svg"
@@ -1042,6 +1257,7 @@
    "v31": [
     "i-help"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/circle-question-mark.svg"
@@ -1055,6 +1271,7 @@
    "v31": [
     "i-git"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/git-graph.svg",
@@ -1069,6 +1286,7 @@
    "v31": [
     "i-branch"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/git-branch.svg"
@@ -1082,6 +1300,7 @@
    "v31": [
     "i-stash"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/archive.svg",
@@ -1096,6 +1315,7 @@
    "v31": [
     "i-pull"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-down-to-line.svg",
@@ -1110,6 +1330,7 @@
    "v31": [
     "i-push"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-up-to-line.svg",
@@ -1124,6 +1345,7 @@
    "v31": [
     "i-tag"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/tag.svg"
@@ -1137,6 +1359,7 @@
    "v31": [
     "i-check"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/check.svg"
@@ -1150,6 +1373,7 @@
    "v31": [
     "i-sparkle"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/sparkles.svg"
@@ -1163,6 +1387,7 @@
    "v31": [
     "i-spark4"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/sparkle.svg"
@@ -1176,6 +1401,7 @@
    "v31": [
     "i-agent"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/bot.svg",
@@ -1190,9 +1416,22 @@
    "v31": [
     "i-clock"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/rotate-ccw-clock.svg"
+   }
+  },
+  "usage": {
+   "file": "system/usage.svg",
+   "kind": "system",
+   "group": "resources",
+   "label": "Usage",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/gauge.svg",
+    "note": "A gauge: Welcome's Usage (Juanjose, 2026-11-26)."
    }
   },
   "context.show": {
@@ -1203,6 +1442,7 @@
    "v31": [
     "i-eye"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/eye.svg"
@@ -1216,6 +1456,7 @@
    "v31": [
     "i-eyeoff"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/eye-off.svg"
@@ -1229,6 +1470,7 @@
    "v31": [
     "i-clip"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/paperclip.svg"
@@ -1242,6 +1484,7 @@
    "v31": [
     "i-send"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/send.svg"
@@ -1255,6 +1498,7 @@
    "v31": [
     "i-hand"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/hand.svg"
@@ -1268,6 +1512,7 @@
    "v31": [
     "i-plan"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/list-checks.svg"
@@ -1281,6 +1526,7 @@
    "v31": [
     "i-bolt"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/zap.svg"
@@ -1294,6 +1540,7 @@
    "v31": [
     "i-brain"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/brain.svg"
@@ -1307,6 +1554,7 @@
    "v31": [
     "i-compact"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/minimize-2.svg",
@@ -1321,6 +1569,7 @@
    "v31": [
     "i-wand"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/wand-sparkles.svg"
@@ -1334,6 +1583,7 @@
    "v31": [
     "i-shield"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/shield-check.svg"
@@ -1347,6 +1597,7 @@
    "v31": [
     "i-ccheck"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/circle-check.svg"
@@ -1360,6 +1611,7 @@
    "v31": [
     "i-cx"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/circle-x.svg"
@@ -1371,6 +1623,7 @@
    "group": "agent",
    "label": "Needs attention",
    "v31": [],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/triangle-exclamation-point.svg"
@@ -1384,6 +1637,7 @@
    "v31": [
     "i-x"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/x.svg"
@@ -1397,6 +1651,7 @@
    "v31": [
     "i-chev"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/chevron-down.svg"
@@ -1410,6 +1665,7 @@
    "v31": [
     "i-chevr"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/chevron-right.svg"
@@ -1423,9 +1679,21 @@
    "v31": [
     "i-up"
    ],
+   "paint": "stroke",
    "source": {
     "library": "lucide",
     "path": "icons/arrow-up.svg"
+   }
+  },
+  "arrow.down": {
+   "file": "system/arrow.down.svg",
+   "kind": "system",
+   "group": "arrows",
+   "label": "Down",
+   "paint": "stroke",
+   "source": {
+    "library": "lucide",
+    "path": "icons/arrow-down.svg"
    }
   },
   "file.r": {
@@ -2483,7 +2751,7 @@
   },
   "sandhill": {
    "name": "Sandhill",
-   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style, the pane height controls.",
+   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style, the pane height controls, and (2026-11-26) the title bar's layout toggles and a filled stop.",
    "license": "GPL-3.0-or-later, as Sandhill"
   }
  }

@@ -97,6 +97,16 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Tux for Linux, credited to Larry Ewing and The GIMP in the notices, and a
   drawn Mac for macOS; never Apple's logo, which Apple's trademark rules
   keep out of other companies' apps.
+  How a control icon is painted (Juanjose, 2026-11-26;
+  `docs/design/look-refresh-plan.md`, step 23): `registry.json` says it
+  for each, `stroke` (one line width, set once on the icon's group) or
+  `fill` (Tux alone), and `build.py` refuses a stroked icon with a width on
+  a part, so the app can write one line for every size. The set has the
+  plan's new icons (the pane buttons' arrow up to a line, up-and-down arrow
+  and box split in two, a down arrow, a gauge, a page with lines, the title
+  bar's three layout toggles and their "on" versions, and a filled stop as
+  `stop.filled`); the app takes them up, and retires the icons they
+  replace, in the plan's later steps.
   Vendor pinned sources with upstream licenses and notices. Keep Sandhill's
   crane: navy `#142844` with the palette's teal feather and red crown on
   neutral white `#F5F5F7`, no cream (Juanjose, 2026-11-14). The Dock icon

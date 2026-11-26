@@ -17,6 +17,42 @@
       "label": "Show or hide the editor",
       "v31": []
     },
+    "layout.left": {
+      "file": "system/layout.left.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Show or hide the left panes"
+    },
+    "layout.left.on": {
+      "file": "system/layout.left.on.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Left panes (shown)"
+    },
+    "layout.middle": {
+      "file": "system/layout.middle.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Show or hide the middle column"
+    },
+    "layout.middle.on": {
+      "file": "system/layout.middle.on.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Middle column (shown)"
+    },
+    "layout.right": {
+      "file": "system/layout.right.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Show or hide the AI pane"
+    },
+    "layout.right.on": {
+      "file": "system/layout.right.on.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "AI pane (shown)"
+    },
     "pane.maximize": {
       "file": "system/pane.maximize.svg",
       "kind": "system",
@@ -206,6 +242,24 @@
         "i-restw"
       ]
     },
+    "pane.fold": {
+      "file": "system/pane.fold.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Fold pane to its title"
+    },
+    "pane.fill": {
+      "file": "system/pane.fill.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Fill the column"
+    },
+    "pane.split": {
+      "file": "system/pane.split.svg",
+      "kind": "system",
+      "group": "window",
+      "label": "Restore pane heights"
+    },
     "titlebar.minimize": {
       "file": "system/titlebar.minimize.svg",
       "kind": "system",
@@ -360,6 +414,12 @@
       "v31": [
         "i-filenew"
       ]
+    },
+    "doc.log": {
+      "file": "system/doc.log.svg",
+      "kind": "system",
+      "group": "files",
+      "label": "Log"
     },
     "folder.new": {
       "file": "system/folder.new.svg",
@@ -592,6 +652,12 @@
         "i-stop"
       ]
     },
+    "stop.filled": {
+      "file": "system/stop.filled.svg",
+      "kind": "system",
+      "group": "run",
+      "label": "Stop (filled)"
+    },
     "interrupt": {
       "file": "system/interrupt.svg",
       "kind": "system",
@@ -795,6 +861,12 @@
         "i-clock"
       ]
     },
+    "usage": {
+      "file": "system/usage.svg",
+      "kind": "system",
+      "group": "resources",
+      "label": "Usage"
+    },
     "context.show": {
       "file": "system/context.show.svg",
       "kind": "system",
@@ -954,6 +1026,12 @@
       "v31": [
         "i-up"
       ]
+    },
+    "arrow.down": {
+      "file": "system/arrow.down.svg",
+      "kind": "system",
+      "group": "arrows",
+      "label": "Down"
     },
     "file.r": {
       "file": "bio/r.svg",

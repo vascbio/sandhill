@@ -5,6 +5,8 @@ Run from any directory: python3 docs/design/ui/icons/build.py
 No network, npm package, JetBrains plugin or font is needed. Edit catalog.json
 for labels/lookup rules and *-sources.json for artwork selection. Original
 SVGs and licenses live under vendor/. The crane/app icon is separate.
+registry.json says how each control icon is painted (`paint`), and the build
+fails on a stroked icon with more than one line width.
 """
 import copy
 import html
@@ -336,6 +338,33 @@ def body(svg):
     return "".join(ET.tostring(node, encoding="unicode") for node in svg)
 
 
+def check_line(ident, svg, paint):
+    """How a control icon is painted (Juanjose, 2026-11-26): `stroke`, one line
+    width set once on its group, so the app can write the line for each
+    size; or `fill`, no line at all (only Tux). Parts may fill (the tag's
+    hole, the favourite star, the filled stop) but never set a width."""
+    def width(node):
+        style = re.search(r"stroke-width\s*:\s*([^;]+)", node.get("style") or "")
+        return node.get("stroke-width") or (style and style[1].strip())
+
+    groups = [node for node in svg if node.tag == f"{{{NS}}}g"]
+    if len(groups) != 1:
+        raise ValueError(f"{ident}: a control icon is one group, not {len(groups)}")
+    group = groups[0]
+    parts = [node for node in group.iter() if node is not group and width(node)]
+    if paint == "stroke":
+        if group.get("stroke") != "currentColor" or not width(group):
+            raise ValueError(f"{ident}: a stroked icon sets its line on its group")
+        if parts:
+            raise ValueError(f"{ident}: a line width on a part ({len(parts)}), not only its group")
+    elif paint == "fill":
+        if width(group) or parts or any(
+                node.get("stroke") not in (None, "none") for node in group.iter()):
+            raise ValueError(f"{ident}: a filled icon has no line")
+    else:
+        raise ValueError(f"{ident}: paint is stroke or fill, not {paint!r}")
+
+
 def preview(reg):
     groups = {}
     for ident, item in reg["icons"].items():
@@ -439,6 +468,8 @@ def main():
         if item["kind"] in ("file", "folder") and source["library"] in REPAINTED:
             repaint(svg, in_palette)
         if item["kind"] == "system":
+            item["paint"] = source.get("paint", "stroke")
+            check_line(ident, svg, item["paint"])
             svg.set("aria-hidden", "true")
         else:
             # SVG images do not inherit the app's text colour. Give generic

@@ -36,7 +36,7 @@
   },
   "sandhill": {
     "name": "Sandhill",
-    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style, the pane height controls.",
+    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style, the pane height controls, and (2026-11-26) the title bar's layout toggles and a filled stop.",
     "license": "GPL-3.0-or-later, as Sandhill"
   }
 }
