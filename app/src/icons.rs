@@ -134,7 +134,12 @@ pub fn icon(name: &str, size: impl IconSize, color: AdaptiveColor) -> Svg {
 /// colours it (`look::icon_button`, `look::close_button`).
 pub fn glyph(name: &str, size: impl IconSize) -> Svg {
     let name = name.to_string();
-    svg(move || lined(&name, size.points()))
+    glyph_of(move || name.clone(), size)
+}
+
+/// [`glyph`] whose icon can change (a layout toggle's filled column).
+pub fn glyph_of(name: impl Fn() -> String + 'static, size: impl IconSize) -> Svg {
+    svg(move || lined(&name(), size.points()))
         .size(move || px(size.points()))
         .flex_none()
 }

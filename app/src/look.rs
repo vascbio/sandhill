@@ -962,17 +962,34 @@ pub const PRESSED_TINT: f32 = 14.0;
 /// with [`Off::off_when`]: faint, no wash, no presses. The accent is
 /// never its colour.
 pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> View {
-    icon_button_as(name, round, on, true)
+    let name = name.to_string();
+    icon_button_as(move || name.clone(), round, on, true)
 }
 
 /// [`icon_button`] whose `picked` shows in the text colour alone, with no
 /// wash: a favourite's filled star, or the title bar's layout toggles,
 /// whose shape shows they are on.
 pub fn picked_icon_button(name: &str, round: bool, picked: impl Fn() -> bool + 'static) -> View {
+    let name = name.to_string();
+    icon_button_as(move || name.clone(), round, picked, false)
+}
+
+/// [`picked_icon_button`] whose icon follows `name` (the title bar's
+/// layout toggles: the column filled while it shows).
+pub fn picked_icon_button_of(
+    name: impl Fn() -> String + 'static,
+    round: bool,
+    picked: impl Fn() -> bool + 'static,
+) -> View {
     icon_button_as(name, round, picked, false)
 }
 
-fn icon_button_as(name: &str, round: bool, on: impl Fn() -> bool + 'static, wash_on: bool) -> View {
+fn icon_button_as(
+    name: impl Fn() -> String + 'static,
+    round: bool,
+    on: impl Fn() -> bool + 'static,
+    wash_on: bool,
+) -> View {
     let p = palette();
     let on = std::rc::Rc::new(on);
     let hovered = signal(false);
@@ -1009,7 +1026,7 @@ fn icon_button_as(name: &str, round: bool, on: impl Fn() -> bool + 'static, wash
     } else {
         b.rounded(px(CONTROL_RADIUS))
     };
-    b.child(crate::icons::glyph(
+    b.child(crate::icons::glyph_of(
         name,
         if round {
             icon_large as fn() -> f32

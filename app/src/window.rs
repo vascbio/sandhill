@@ -64,28 +64,18 @@ fn title_bar(wb: &Workbench) -> View {
         .child(restricted_chip(wb))
         .child(crate::shell::project_capsules(wb))
         .child(view().flex_1())
+        // Three groups set apart by space, with no capsule or divider:
+        // Home; the left panes, middle column and AI pane, drawn as one
+        // family; search and menu (Juanjose, 2026-11-26, question 16: six
+        // buttons, the theme in the menu).
         .child(
             view()
                 .flex_row()
                 .items_center()
                 .flex_none()
+                .gap(px(TITLE_GROUP_GAP))
                 .px(px(look::GAP_2))
-                .child(dynamic(|| {
-                    // The theme it switches to.
-                    let dark = nsh_core::element::dark();
-                    look::icon_button(
-                        if dark { "theme.light" } else { "theme.dark" },
-                        true,
-                        || false,
-                    )
-                    .test_id("theme")
-                    .tooltip(look::tip(if dark {
-                        "Switch to the light theme"
-                    } else {
-                        "Switch to the dark theme"
-                    }))
-                    .on_press(move || toggle_appearance(dark))
-                }))
+                .test_id("title-buttons")
                 .child(
                     look::icon_button("welcome", true, || false)
                         .test_id("welcome")
@@ -93,52 +83,136 @@ fn title_bar(wb: &Workbench) -> View {
                         .on_press(move || show_welcome(&welcome)),
                 )
                 .child(
-                    look::icon_button("sidebar.left", true, move || l.show_files.get())
-                        .test_id("toggle-files")
-                        .tooltip(look::tip("Show or hide the left panes"))
-                        .on_press(move || l.toggle_column(Panel::LeftTop)),
+                    title_group()
+                        .child(
+                            layout_toggle("left", move || l.show_files.get())
+                                .test_id("toggle-files")
+                                .tooltip(look::tip("Show or hide the left panes"))
+                                .on_press(move || l.toggle_column(Panel::LeftTop)),
+                        )
+                        .child(
+                            layout_toggle("middle", move || l.show_middle.get())
+                                .test_id("toggle-editor")
+                                .tooltip(look::tip("Show or hide the editor"))
+                                .on_press(move || l.toggle_column(Panel::Editor)),
+                        )
+                        .child(
+                            layout_toggle("right", move || l.show_agents.get())
+                                .test_id("toggle-agents")
+                                .tooltip(look::tip("Show or hide the AI pane"))
+                                .on_press(move || l.toggle_column(Panel::Agents)),
+                        ),
                 )
                 .child(
-                    look::icon_button("sidebar.middle", true, move || l.show_middle.get())
-                        .test_id("toggle-editor")
-                        .tooltip(look::tip("Show or hide the editor"))
-                        .on_press(move || l.toggle_column(Panel::Editor)),
-                )
-                .child(
-                    look::icon_button("chat", true, move || l.show_agents.get())
-                        .test_id("toggle-agents")
-                        .tooltip(look::tip("Show or hide the AI pane"))
-                        .on_press(move || l.toggle_column(Panel::Agents)),
-                )
-                .child(look::capsule_divider())
-                .child(
-                    look::icon_button("search", true, || false)
-                        .test_id("palette")
-                        .tooltip(look::tip("Go to a file or run a command ⌘K"))
-                        .on_press(move || {
-                            search
-                                .notice
-                                .notice("Go to File or Command comes with the editor's phase.")
-                        }),
-                )
-                .child(
-                    look::icon_button("menu", true, move || menu.get())
-                        .test_id("main-menu")
-                        .tooltip(look::tip("Menu"))
-                        .on_press(move || menu.update(|m| *m = !*m)),
+                    title_group()
+                        .child(
+                            look::icon_button("search", true, || false)
+                                .test_id("palette")
+                                .tooltip(look::tip("Go to a file or run a command ⌘K"))
+                                .on_press(move || {
+                                    search.notice.notice(
+                                        "Go to File or Command comes with the editor's phase.",
+                                    )
+                                }),
+                        )
+                        .child(
+                            look::icon_button("menu", true, move || menu.get())
+                                .test_id("main-menu")
+                                .tooltip(look::tip("Menu"))
+                                .on_press(move || menu.update(|m| *m = !*m)),
+                        ),
                 ),
         )
 }
 
-/// The title bar's theme button: light to dark and back, kept for next
-/// time in the settings both apps share.
-fn toggle_appearance(dark: bool) {
-    let next = if dark { "light" } else { "dark" };
-    crate::settings::save_appearance(Some(next));
-    set_color_scheme(if dark {
-        Appearance::Light
-    } else {
-        Appearance::Dark
+/// The space between the title bar's groups of buttons, and between the
+/// buttons of a group.
+const TITLE_GROUP_GAP: f32 = 10.0;
+const TITLE_BUTTON_GAP: f32 = 2.0;
+
+fn title_group() -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .gap(px(TITLE_BUTTON_GAP))
+}
+
+/// A title-bar layout toggle: a window in three columns, `column` filled
+/// while it shows, so the shape says it is on (no wash; the shared rules).
+fn layout_toggle(column: &'static str, shown: impl Fn() -> bool + Copy + 'static) -> View {
+    look::picked_icon_button_of(
+        move || {
+            if shown() {
+                format!("layout.{column}.on")
+            } else {
+                format!("layout.{column}")
+            }
+        },
+        true,
+        shown,
+    )
+}
+
+/// The ☰ menu's Appearance row, with what is chosen at its right; it opens
+/// System, Light and Dark under it, the chosen one checked.
+fn appearance_rows(menu: Signal<bool>) -> AnyElement {
+    let p = palette();
+    let choices = signal(false);
+    dynamic(move || {
+        let _ = crate::settings::changed();
+        let chosen = crate::settings::appearance();
+        let name = match chosen.as_deref() {
+            Some("light") => "Light",
+            Some("dark") => "Dark",
+            _ => "System",
+        };
+        let showing = choices.get();
+        let mut rows = view().gap(px(look::GAP_2)).child(
+            look::menu_row(Some("theme.dark"), "Appearance", Some(name), false)
+                .test_id("mm-appearance")
+                .child(icon(
+                    if showing {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    look::icon_small,
+                    p.faint,
+                ))
+                .on_press(move || choices.update(|c| *c = !*c)),
+        );
+        if showing {
+            for (label, theme) in [
+                ("System", None),
+                ("Light", Some("light")),
+                ("Dark", Some("dark")),
+            ] {
+                let picked = chosen.as_deref() == theme;
+                rows = rows.child(
+                    look::menu_row(picked.then_some("check"), label, None, false)
+                        .pl(move || px(look::GAP_6 + look::icon() + look::icon_gap()))
+                        .test_id(&format!("mm-appearance-{}", label.to_lowercase()))
+                        .on_press(move || {
+                            menu.set(false);
+                            choose_appearance(theme);
+                        }),
+                );
+            }
+        }
+        rows
+    })
+    .into_element()
+}
+
+/// The ☰ menu's Appearance: System, Light or Dark, kept for next time in
+/// the settings both apps share (as General's Theme).
+fn choose_appearance(theme: Option<&str>) {
+    crate::settings::save_appearance(theme);
+    set_color_scheme(match theme {
+        Some("light") => Appearance::Light,
+        Some("dark") => Appearance::Dark,
+        _ => Appearance::System,
     });
 }
 
@@ -718,7 +792,11 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                                             }),
                                     )
                             })
-                        })),
+                        }))
+                        // The theme, moved here from the title bar (Juanjose,
+                        // 2026-11-26, question 16); General has it too.
+                        .child(look::menu_separator())
+                        .child(appearance_rows(open)),
                 )
         },
     )
@@ -1064,12 +1142,15 @@ pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
             let collapsed = l.collapsed(panel);
             let expanded = l.expanded(panel);
             let button = |fill: bool, restore: bool| {
+                // Each a different gesture (Juanjose, 2026-11-26, the icon
+                // design): an arrow up to a line collapses, an up-and-down
+                // arrow fills, a box split in two restores the split.
                 let (symbol, tip) = if restore {
-                    ("window.restore", "Restore pane heights")
+                    ("pane.split", "Restore pane heights")
                 } else if fill {
-                    ("window.maximize", "Fill the column")
+                    ("pane.fill", "Fill the column")
                 } else {
-                    ("window.minimize", "Collapse to title row")
+                    ("pane.fold", "Collapse to title row")
                 };
                 look::icon_button(symbol, false, || false)
                     .test_id(&format!("panel-{}-{fill}", panel.id()))

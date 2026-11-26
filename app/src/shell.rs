@@ -771,8 +771,9 @@ pub fn project_capsules(wb: &Workbench) -> AnyElement {
             }
             row
         }))
+        // A round title-bar button like the others (it was 22 wide).
         .child(
-            look::icon_button("add", false, || false)
+            look::icon_button("add", true, || false)
                 .test_id("new-project")
                 .tooltip(look::tip("Open a project"))
                 .on_press(move || welcome::show_device(&add_host)),

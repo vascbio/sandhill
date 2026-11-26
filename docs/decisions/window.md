@@ -29,12 +29,14 @@ differs, this wins.
   left column when the AI pane is hidden; one column always stays, and
   opening or running a document shows the middle again (Juanjose, 2026-11-13).
   Pane height and size icons (Juanjose, 2026-11-13, redrawn 2026-11-14 after
-  his RStudio-like references): a short window (title row only) collapses a pane to its
-  title row, a tall window with a title bar fills its column, and two
-  overlapping windows restore the split, so the two buttons never match;
-  corners out/in
-  maximize to and restore from the window. The left and middle toggles keep
-  plain outline icons. The AI pane's header shows the conversation's name as
+  his RStudio-like references, redrawn again 2026-11-26, the icon design):
+  an arrow up to a line collapses a pane to its title row, an up-and-down
+  arrow fills its column, and a box split in two restores the split, so
+  the two buttons never match; corners out and in maximize to and restore
+  from the window. They always show, muted at rest. The title bar's left
+  panes, middle column and AI pane toggles are one family, drawn for
+  Sandhill: a window in three columns, the column the button shows filled
+  while it shows (the shape says it is on, with no wash). The AI pane's header shows the conversation's name as
   plain text, not a tab; AI replies colour code blocks in Python, R, shell,
   JSON, YAML, TOML, Markdown, SQL, diff, HTML, CSS and JavaScript.
 
@@ -44,9 +46,12 @@ differs, this wins.
   a divider and open file tabs; inactive ones show the name and file icons.
   File labels are not repeated in the editor pane. The title bar starts
   after the Mac's traffic lights with the current device's capsule, then
-  Restricted when shown, then the project capsules. The right end has the
-  theme switch, Home, left panes, middle column, AI pane, search and menu,
-  without an enclosing capsule. Linux keeps its window controls at the far
+  Restricted when shown, then the project capsules and a round +. The
+  right end has Home; the left panes, middle column and AI pane toggles;
+  then search and menu: three groups set apart by space (10 points, 2
+  between the buttons of a group), with no capsule or divider (Juanjose,
+  2026-11-26, question 16: six buttons). The theme is in the ☰ menu
+  (Appearance: System, Light or Dark) and on General. Linux keeps its window controls at the far
   right (Juanjose, 2026-11-23; `docs/design/no-status-bar-plan.md`). One device
   at a time (Juanjose, 2026-11-23; `docs/design/device-switch-plan.md`): the
   current device is the active project's; only its projects' capsules
@@ -70,7 +75,7 @@ differs, this wins.
   one click away, and their kernels keep running if Keep Running was
   chosen (Juanjose, 2026-11-25).
   `+` brings Welcome up beside the main window, as does the house button
-  beside the theme switch (Juanjose, 2026-11-13), and the project chosen opens
+  (Juanjose, 2026-11-13), and the project chosen opens
   there, closing Welcome; closing the main window (or its last project)
   brings Welcome back; closing Welcome alone quits (with the background-work
   question). Welcome's sidebar and content reach the window top; the sidebar
