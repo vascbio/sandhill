@@ -178,7 +178,7 @@ fn appearance_rows(menu: Signal<bool>) -> AnyElement {
                         "chevron.right"
                     },
                     look::icon_small,
-                    p.faint,
+                    p.muted,
                 ))
                 .on_press(move || choices.update(|c| *c = !*c)),
         );

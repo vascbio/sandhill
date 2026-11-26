@@ -6,7 +6,11 @@
 
 #![cfg(target_os = "macos")]
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use nsh_core::MountItem;
+use nsh_core::canvas::{CanvasOp, Paint};
 
 use nsh_core::{platform::Os, prelude::*};
 use nsh_engine::EngineConfig;
@@ -71,6 +75,21 @@ fn icon_buttons_follow_one_rule_for_states() {
     config.environment.os = Os::MacOs;
     config.viewport = nsh_core::geometry::size(px(400.0), px(120.0));
     let mut app = Headless::start(config).unwrap();
+    // The stroke colours of the drawings sent from now on: the icon takes
+    // its button's text colour (it has none of its own).
+    let strokes = Arc::new(Mutex::new(Vec::<u32>::new()));
+    let record = strokes.clone();
+    app.observe(move |_, batch| {
+        for item in &batch.items {
+            if let MountItem::Canvas { drawing, .. } = item {
+                for op in &drawing.ops {
+                    if let CanvasOp::StrokeStyle(Paint::Color(c)) = op {
+                        record.lock().unwrap().push(c.0);
+                    }
+                }
+            }
+        }
+    });
     let wait = Duration::from_secs(5);
     app.wait_for_within("id:rest", wait).unwrap();
 
@@ -90,6 +109,18 @@ fn icon_buttons_follow_one_rule_for_states() {
             .background_color
             .map(|c| c & 0xff)
             == Some(20)
+    })
+    .unwrap();
+    // Its icon is drawn again in the text colour (near black in light),
+    // then muted again once the pointer leaves.
+    let dark = |c: u32| (c >> 24) < 0x40;
+    app.wait_until("the icon in the text colour", wait, |_| {
+        strokes.lock().unwrap().last().is_some_and(|c| dark(*c))
+    })
+    .unwrap();
+    app.hover("id:away").unwrap();
+    app.wait_until("the icon muted again", wait, |_| {
+        strokes.lock().unwrap().last().is_some_and(|c| !dark(*c))
     })
     .unwrap();
     app.press("id:rest").unwrap();

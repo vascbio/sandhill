@@ -1156,7 +1156,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                     } else {
                         "chevron.right"
                     },
-                    look::icon,
+                    look::icon_small,
                     p.muted,
                 ))
                 .child(
@@ -1179,7 +1179,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             for path in &device.projects {
                 block = block.child(
                     widgets::small(path.clone(), p.muted)
-                        .pl(px(look::icon() + look::GAP_4))
+                        .pl(move || px(look::icon() + look::GAP_4))
                         .font_family(look::mono_family),
                 );
             }

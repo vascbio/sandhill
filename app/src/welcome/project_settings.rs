@@ -639,7 +639,7 @@ fn select(
         .test_id(&format!("settings-{language}"))
         .child(picture(lead, look::icon))
         .child(widgets::line(shown).text_size(move || px(look::label())))
-        .child(icon("chevron.down", look::icon_small, p.faint))
+        .child(icon("chevron.down", look::icon_small, p.muted))
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);
     if open {

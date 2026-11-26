@@ -499,7 +499,7 @@ pub(crate) fn disclosure_icon(open: bool) -> nsh_core::element::Svg {
         } else {
             "chevron.right"
         },
-        look::icon,
+        look::icon_small,
         wp().muted,
     )
 }

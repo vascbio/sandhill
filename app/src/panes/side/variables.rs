@@ -317,15 +317,14 @@ fn row(
         // The chevron, small and muted, in its slot (the width of a
         // leaf's space), so every name lines up (it was a 22-wide button
         // beside a 12-wide space).
+        // Pressed in a 20-point area around the slot (over the gaps beside
+        // it), so nothing to press is smaller than 20.
         row.child(
             view()
+                .relative()
                 .w(move || px(look::icon_small()))
                 .flex_none()
                 .items_center()
-                .cursor_pointer()
-                .role(AccessibilityRole::Button)
-                .label(if open { "Fold" } else { "Show parts" }.to_string())
-                .test_id(&format!("var-fold-{}", path.join(".")))
                 .child(icon(
                     if open {
                         "chevron.down"
@@ -335,19 +334,32 @@ fn row(
                     look::icon_small,
                     p.muted,
                 ))
-                .on_press(move || {
-                    let vars = &wb_toggle.side.variables;
-                    if open {
-                        vars.expanded.update(|all| {
-                            all.remove(&toggle_path);
-                        });
-                    } else {
-                        vars.expanded.update(|all| {
-                            all.insert(toggle_path.clone());
-                        });
-                        vars.load(&wb_toggle, toggle_path.clone());
-                    }
-                }),
+                .child(
+                    view()
+                        .absolute()
+                        .top(px(0.0))
+                        .left(move || px((look::icon_small() - 20.0) / 2.0))
+                        .w(px(20.0))
+                        .h(move || px(look::dense_row()))
+                        .mt(move || px((look::icon_small() - look::dense_row()) / 2.0))
+                        .cursor_pointer()
+                        .role(AccessibilityRole::Button)
+                        .label(if open { "Fold" } else { "Show parts" }.to_string())
+                        .test_id(&format!("var-fold-{}", path.join(".")))
+                        .on_press(move || {
+                            let vars = &wb_toggle.side.variables;
+                            if open {
+                                vars.expanded.update(|all| {
+                                    all.remove(&toggle_path);
+                                });
+                            } else {
+                                vars.expanded.update(|all| {
+                                    all.insert(toggle_path.clone());
+                                });
+                                vars.load(&wb_toggle, toggle_path.clone());
+                            }
+                        }),
+                ),
         )
     } else {
         row.child(view().w(move || px(look::icon_small())).flex_none())

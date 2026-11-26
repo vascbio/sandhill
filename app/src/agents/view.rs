@@ -18,6 +18,7 @@ use super::{
     chat::{self, Ask, Item},
     composer, kind_of, turned_off,
 };
+use crate::look::Off as _;
 use crate::{
     icons::{agent as agent_mark, icon},
     look::{self, palette},
@@ -135,22 +136,18 @@ fn header(wb: &Workbench) -> AnyElement {
                 let a = this.clone();
                 move || a.select(None)
             }))
+            // On while History shows (the one button's on state).
             .child(
-                icon_button(
-                    "history",
-                    "Conversations",
-                    "agent-history",
-                    toggle(&this, Menu::History),
-                )
-                .style_when(
-                    move || history_open,
-                    |s| s.bg(palette().ink(look::ROW_HOVER)),
-                ),
+                look::icon_button("history", false, move || history_open)
+                    .label("Conversations".to_owned())
+                    .test_id("agent-history")
+                    .tooltip(look::tip("Conversations"))
+                    .on_press(toggle(&this, Menu::History)),
             );
         if let Some(c) = &c {
             if c.screen.is_some() && !matches!(c.info.kind.as_str(), "posit" | "openscience") {
                 let wb = workbench.clone();
-                strip = strip.child(widgets::enabled(
+                strip = strip.child(
                     icon_button(
                         if terminal { "chat" } else { "terminal" },
                         if terminal {
@@ -160,9 +157,9 @@ fn header(wb: &Workbench) -> AnyElement {
                         },
                         "agent-terminal-toggle",
                         move || wb.agents.toggle_view(&wb),
-                    ),
-                    !busy,
-                ));
+                    )
+                    .off_when(move || busy),
+                );
             }
             strip = strip.child(icon_button(
                 "settings",
@@ -1170,7 +1167,7 @@ fn work(
                     "chevron.right"
                 },
                 look::icon_small,
-                p.faint,
+                p.muted,
             )
         }));
     let header = if state.ended() {

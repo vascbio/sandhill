@@ -464,7 +464,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         view()
             .absolute()
             .bottom(px(0.0))
-            .left(px(look::PANE_PAD_X + look::icon() + look::GAP_8))
+            .left(move || px(look::PANE_PAD_X + look::icon() + look::GAP_8))
             .right(px(look::PANE_PAD_X))
             .h(px(1.0))
             .bg(p.line)

@@ -542,7 +542,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 .gap(px(look::GAP_2));
             for (i, (label, to)) in crumbs(&path, home.as_deref()).into_iter().enumerate() {
                 if i > 0 {
-                    trail = trail.child(icon("chevron.right", look::icon_small, p.faint));
+                    trail = trail.child(icon("chevron.right", look::icon_small, p.muted));
                 }
                 let last = to == path;
                 let go = trail_d.clone();
@@ -576,18 +576,19 @@ pub fn card(d: &FolderDialog) -> AnyElement {
         .child(dynamic(move || {
             let on = hidden.get();
             let d = hidden_d.clone();
-            let mut b =
-                widgets::icon_button(if on { "context.hide" } else { "context.show" }, false)
-                    .tip(if on {
-                        "Hide names starting with a dot"
-                    } else {
-                        "Show names starting with a dot"
-                    })
-                    .on_press(move || d.toggle_hidden());
-            if on {
-                b = b.bg(picked_bg);
-            }
-            b
+            // On is the one button's on state (it painted its own wash).
+            look::icon_button(
+                if on { "context.hide" } else { "context.show" },
+                false,
+                move || on,
+            )
+            .test_id("chooser-hidden")
+            .tip(if on {
+                "Hide names starting with a dot"
+            } else {
+                "Show names starting with a dot"
+            })
+            .on_press(move || d.toggle_hidden())
         }));
     let esc_d = d.clone();
     let field = widgets::field(d.field, "Filter, or type a path such as ~/data")

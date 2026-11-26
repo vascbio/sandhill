@@ -1121,13 +1121,13 @@ fn header(wb: &Workbench) -> AnyElement {
             )
             .child(
                 text(line)
-                    .pl(px(look::icon_large() + look::GAP_4))
+                    .pl(move || px(look::icon_large() + look::GAP_4))
                     .text_color(p.faint),
             );
         if let Link::Failed(err) = link {
             header = header.child(
                 text(err)
-                    .pl(px(look::icon_large() + look::GAP_4))
+                    .pl(move || px(look::icon_large() + look::GAP_4))
                     .text_color(p.err),
             );
         }

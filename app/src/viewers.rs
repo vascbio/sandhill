@@ -494,7 +494,7 @@ fn colouring_button(wb: &Workbench) -> Option<View> {
     let menu = wb.clone();
     Some(
         bar_button(None, label)
-            .child(icon("chevron.down", look::icon_small, palette().faint))
+            .child(icon("chevron.down", look::icon_small, palette().muted))
             .test_id("text-colouring")
             .tooltip(look::tip("Colour this file as"))
             .on_press(move || colouring_menu(&menu)),

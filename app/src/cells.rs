@@ -401,7 +401,7 @@ fn kernel_capsule(
                             Session::None => p.faint,
                         }),
                 )
-                .child(icon("chevron.down", look::icon_small, p.faint)),
+                .child(icon("chevron.down", look::icon_small, p.muted)),
         )
         .child(crate::panes::kernels::picker(wb, anchor))
 }

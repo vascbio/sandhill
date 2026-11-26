@@ -409,7 +409,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
         .element_ref(&w.general.font_trigger)
         .test_id("general-code-font")
         .child(widgets::line(shown).text_size(move || px(look::label())))
-        .child(icon("chevron.down", look::icon_small, p.faint))
+        .child(icon("chevron.down", look::icon_small, p.muted))
         .on_press(move || {
             let opening = !toggle.general.font_menu.get_untracked();
             toggle.general.font_menu.set(opening);

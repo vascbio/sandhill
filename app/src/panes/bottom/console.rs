@@ -1024,7 +1024,7 @@ pub(super) fn tools(wb: &Workbench) -> View {
                                 }
                             }),
                     )
-                    .child(icon("chevron.down", look::icon_small, p.faint))
+                    .child(icon("chevron.down", look::icon_small, p.muted))
             },
         ))
         .child(dynamic(move || {

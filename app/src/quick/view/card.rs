@@ -315,8 +315,8 @@ fn fact(
             } else {
                 "chevron.right"
             },
-            look::icon,
-            p.faint,
+            look::icon_small,
+            p.muted,
         ));
     let mut fact = view().child(row);
     if open {
