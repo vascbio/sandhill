@@ -579,7 +579,7 @@ fn a_turn_that_changed_a_file_ends_with_its_card() {
         panic!()
     };
     assert!(plots.is_empty());
-    assert_eq!((files[0].added, files[0].removed), (Some(1), Some(1)));
+    assert_eq!(super::story::total(&files[0].changes), (Some(1), Some(1)));
 }
 
 #[test]

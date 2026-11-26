@@ -86,19 +86,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                     _ => None,
                 })
                 .ok_or("no card with changed files")?;
-            let root = format!(
-                "{}/",
-                wb.project_path().unwrap_or_default().trim_end_matches('/')
-            );
-            let files = files
-                .into_iter()
-                .map(|f| {
-                    (
-                        f.path.strip_prefix(&root).unwrap_or(&f.path).to_string(),
-                        f.diff,
-                    )
-                })
-                .collect();
+            let files = super::earlier::review(wb, &files);
             let agent = super::kind_of(&c.info.kind).map_or("the agent", |k| k.name);
             crate::panes::git::diff::open_review(wb, agent.to_string(), files, 0);
         }

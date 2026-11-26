@@ -947,16 +947,9 @@ fn made_card(
         .current()
         .and_then(|c| super::kind_of(&c.info.kind).map(|k| k.name.to_string()))
         .unwrap_or_else(|| "the agent".into());
-    // Each file from the project, with its changes, for Review.
-    let project = wb.project_path().unwrap_or_default();
-    let root = format!("{}/", project.trim_end_matches('/'));
-    let review: Vec<(String, String)> = files
-        .iter()
-        .map(|f| {
-            let rel = f.path.strip_prefix(&root).unwrap_or(&f.path).to_string();
-            (rel, f.diff.clone())
-        })
-        .collect();
+    // Each file from the project, with its changes, for Review: made when
+    // it is pressed, with what file history has found by then.
+    let files = std::rc::Rc::new(files);
     let mut head = view()
         .flex_row()
         .items_center()
@@ -971,11 +964,12 @@ fn made_card(
                 .text_size(move || px(look::small()))
                 .text_color(p.muted),
         );
-    if !review.is_empty() {
-        let (w, agent, review) = (wb.clone(), agent.clone(), review.clone());
+    if !files.is_empty() {
+        let (w, agent, files) = (wb.clone(), agent.clone(), files.clone());
         head = head.child(
             button("Review", move || {
-                crate::panes::git::diff::open_review(&w, agent.clone(), review.clone(), 0)
+                let review = super::earlier::review(&w, &files);
+                crate::panes::git::diff::open_review(&w, agent.clone(), review, 0)
             })
             .test_id("agent-made-review"),
         );
@@ -1026,7 +1020,7 @@ fn made_card(
     }
     for (at, file) in files.iter().enumerate() {
         let name = chat::step_details::base_name(&file.path);
-        let (w, agent, review) = (wb.clone(), agent.clone(), review.clone());
+        let (w, agent, all) = (wb.clone(), agent.clone(), files.clone());
         let mut row = view()
             .flex_row()
             .items_center()
@@ -1039,7 +1033,8 @@ fn made_card(
             .test_id("agent-made-file")
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .on_press(move || {
-                crate::panes::git::diff::open_review(&w, agent.clone(), review.clone(), at)
+                let review = super::earlier::review(&w, &all);
+                crate::panes::git::diff::open_review(&w, agent.clone(), review, at)
             })
             .child(crate::icons::picture(
                 &crate::icons::file_icon(&name),
@@ -1053,7 +1048,27 @@ fn made_card(
                     .text_size(move || px(look::small()))
                     .text_color(p.text),
             );
-        if let Some(added) = file.added {
+        if let Some(counts) = change_counts(wb, &file.changes, look::GAP_6, true) {
+            row = row.child(counts);
+        }
+        card = card.child(row);
+    }
+    card.into_element()
+}
+
+/// "+12 −3": the lines changes added and removed, at once when the steps
+/// say, else once file history has answered (nothing shows meanwhile).
+/// `zero_removed` shows "−0" too.
+fn change_counts(
+    wb: &Workbench,
+    changes: &[chat::story::Change],
+    gap: f32,
+    zero_removed: bool,
+) -> Option<AnyElement> {
+    let row = move |(added, removed): (Option<usize>, Option<usize>)| {
+        let p = palette();
+        let mut row = view().flex_row().items_center().gap(px(gap));
+        if let Some(added) = added {
             row = row.child(
                 text(format!("+{added}"))
                     .tabular_nums()
@@ -1061,7 +1076,7 @@ fn made_card(
                     .text_color(p.ok),
             );
         }
-        if let Some(removed) = file.removed {
+        if let Some(removed) = removed.filter(|n| zero_removed || *n > 0) {
             row = row.child(
                 text(format!("−{removed}"))
                     .tabular_nums()
@@ -1069,9 +1084,16 @@ fn made_card(
                     .text_color(p.err),
             );
         }
-        card = card.child(row);
+        row
+    };
+    if changes.iter().all(|c| c.earlier.is_none()) {
+        let counts = chat::story::total(changes);
+        return (counts.0.is_some() || counts.1.is_some_and(|n| zero_removed || n > 0))
+            .then(|| row(counts).into_element());
     }
-    card.into_element()
+    super::earlier::ask(wb, changes);
+    let (wb, changes) = (wb.clone(), changes.to_vec());
+    Some(dynamic(move || row(super::earlier::counts(&wb, &changes))).into_element())
 }
 
 /// A turn's work as a short story (Juanjose, 2026-11-26;
@@ -1193,7 +1215,7 @@ fn work(
 fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View {
     use chat::story::{Line, Mark};
     let p = palette();
-    let (keys, steps, mark, words, added, removed, ms) = match line {
+    let (keys, steps, mark, words, changes, ms) = match line {
         Line::Reply { text, .. } => {
             return view().child(reply_text(wb, move || text.clone()));
         }
@@ -1202,10 +1224,9 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
             steps,
             mark,
             text,
-            added,
-            removed,
+            changes,
             ms,
-        } => (keys, steps, mark, text, added, removed, ms),
+        } => (keys, steps, mark, text, changes, ms),
     };
     let open_steps = wb.agents.open_steps;
     let key = keys.first().cloned().unwrap_or_default();
@@ -1244,21 +1265,8 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
                 .text_size(move || px(look::small()))
                 .text_color(p.text),
         );
-    if let Some(added) = added {
-        words_row = words_row.child(
-            text(format!("+{added}"))
-                .tabular_nums()
-                .text_size(move || px(look::small()))
-                .text_color(p.ok),
-        );
-    }
-    if let Some(removed) = removed.filter(|n| *n > 0) {
-        words_row = words_row.child(
-            text(format!("−{removed}"))
-                .tabular_nums()
-                .text_size(move || px(look::small()))
-                .text_color(p.err),
-        );
+    if let Some(counts) = change_counts(wb, &changes, look::GAP_4, false) {
+        words_row = words_row.child(counts);
     }
     // A running step's time goes on with the clock.
     let running_since = (mark == Mark::Running)
@@ -1326,7 +1334,27 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
 
 /// A step's code, diff and output, as a click on its line shows them.
 fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
-    let info = chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
+    let mut info =
+        chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
+    // A change to a file shows the same count and hunks as its line and
+    // the turn's card.
+    let changes: Vec<chat::story::Change> = chat::story::changes(step)
+        .into_iter()
+        .map(|(_, change)| change)
+        .collect();
+    if !changes.is_empty() {
+        super::earlier::ask(wb, &changes);
+        let changes = super::earlier::known_now(wb, &changes);
+        info.detail = match chat::story::total(&changes) {
+            (Some(added), Some(removed)) if removed > 0 => Some(format!("+{added} −{removed}")),
+            (Some(added), _) => Some(format!("+{added}")),
+            _ => None,
+        };
+        let diff = chat::story::joined(&changes);
+        if !diff.is_empty() {
+            info.diff = Some(diff.lines().map(str::to_string).collect());
+        }
+    }
     let mut detail = popup().test_id("agent-step-detail");
     if let Some(text) = &info.detail {
         detail = detail.child(small(text.clone()).select_text());

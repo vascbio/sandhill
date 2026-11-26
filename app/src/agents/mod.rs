@@ -7,6 +7,7 @@ pub mod chat;
 pub mod checks;
 pub mod composer;
 mod context_panel;
+mod earlier;
 mod edits;
 pub mod history;
 mod mentions;
@@ -260,6 +261,8 @@ pub struct Agents {
     pub(crate) open_steps: Signal<std::collections::HashSet<String>>,
     /// What History is searched for.
     pub(crate) history_search: Signal<String>,
+    /// What file history said each step replaced (`earlier`).
+    pub(crate) earlier: Signal<earlier::Lookups>,
 }
 
 impl Default for Agents {
@@ -303,6 +306,7 @@ impl Default for Agents {
             open_turns: signal(Default::default()),
             open_steps: signal(Default::default()),
             history_search: signal(String::new()),
+            earlier: signal(Default::default()),
             editor_changes: signal(0),
         }
     }

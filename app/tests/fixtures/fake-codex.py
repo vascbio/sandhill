@@ -172,6 +172,20 @@ elif "app-server" in sys.argv:
             elif text == "Add to the open notebook":
                 reply = tool("add_cell", {"code": "print('from the agent')", "run": True})
                 answer = "Added a cell." if reply and reply and not reply["isError"] else f"Notebook problem: {reply}"
+            elif text == "Tidy the first cell":
+                # Sandhill's edit_cell, for real: the window saves the edit
+                # after the step began, so the story must compare with the
+                # version kept before it.
+                arguments = {"file": "sample.ipynb", "cell": "first",
+                             "code": "x = 2\ny = x * 3\nz = y - 1", "run": False}
+                item = {"type": "mcpToolCall", "id": "tidy-call", "server": "sandhill",
+                        "tool": "edit_cell", "arguments": arguments}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                reply = tool("edit_cell", arguments)
+                item["status"] = "failed" if not reply or reply["isError"] else "completed"
+                item["result"] = reply
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                answer = "Tidied the first cell." if item["status"] == "completed" else f"Notebook problem: {reply}"
             elif text.startswith("Show me `mean(x)`"):
                 steps = [
                     {"type": "commandExecution", "id": "sample-command",

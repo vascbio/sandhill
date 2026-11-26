@@ -367,6 +367,45 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         let saved: Value =
             serde_json::from_slice(&std::fs::read(project.join("sample.ipynb")).unwrap()).unwrap();
         assert_eq!(saved["cells"].as_array().unwrap().len(), 2);
+        // Sandhill's edit_cell says only the cell's new code: its lines
+        // added and removed come from the version file history kept before
+        // the step (the window's save of the edit comes after it), and
+        // show on the card, in the story and in Review alike.
+        app.type_text("id:agent-composer", "Tidy the first cell")
+            .unwrap();
+        app.press("id:agent-send").unwrap();
+        app.wait_for_within("text:Tidied the first cell.", wait)
+            .unwrap();
+        let last = |app: &Headless, id: &str| {
+            let n = app.screen().count(&format!("id:{id}")).unwrap();
+            format!("id:{id} >> nth={}", n - 1)
+        };
+        app.wait_for_within("id:agent-made-file >> text:sample.ipynb", wait)
+            .unwrap();
+        let card = last(&app, "agent-made-file");
+        assert!(
+            app.screen()
+                .matches(&format!("{card} >> text:sample.ipynb"))
+                .unwrap()
+        );
+        app.wait_for_within(&format!("{card} >> text:+3"), wait)
+            .unwrap();
+        app.wait_for_within(&format!("{card} >> text:−1"), wait)
+            .unwrap();
+        let work = last(&app, "agent-work");
+        app.press(&work).unwrap();
+        app.wait_for_within("text:Edited first in sample.ipynb", wait)
+            .unwrap();
+        app.wait_for_within("id:agent-steps >> text:+3", wait)
+            .unwrap();
+        let review = last(&app, "agent-made-review");
+        app.press(&review).unwrap();
+        app.wait_for_within("id:diff-body >> text:/y = x \\* 3/", wait)
+            .unwrap();
+        app.wait_for_within("id:diff-body >> text:x = 1", wait)
+            .unwrap();
+        app.press("id:diff-close").unwrap();
+        app.wait_for_gone("id:diff-body", wait).unwrap();
     } else {
         eprintln!("skipping the live-kernel portion: Python has no ipykernel");
     }

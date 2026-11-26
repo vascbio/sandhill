@@ -5,6 +5,13 @@
 //! it runs; reads in a row joined into one line; the lines an edit added
 //! and removed counted by comparing lines (`similar`). A step the app can't
 //! word keeps its tool's name.
+//!
+//! What an edit replaced comes from the agent's own account when it gives
+//! one (Claude Code's hunks, numbered from the file, and a cell's earlier
+//! source), else from file history: the version kept last before the step
+//! began ([`Earlier`]). With neither, a new text counts as all added.
+
+use std::borrow::Cow;
 
 use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
@@ -34,8 +41,8 @@ pub enum Line {
         steps: Vec<Step>,
         mark: Mark,
         text: String,
-        added: Option<usize>,
-        removed: Option<usize>,
+        /// The lines it changed, file by file ([`total`] adds them up).
+        changes: Vec<Change>,
         /// How long it took (or has run), when it is a run of code.
         ms: Option<i64>,
     },
@@ -76,7 +83,8 @@ pub fn lines(parts: &[WorkPart], now_ms: i64) -> Vec<Line> {
                     *text = format!("Read {}", names_list(&joined));
                     continue;
                 }
-                let (text, added, removed) = words(step, mark);
+                let text = words(step, mark);
+                let changes = changes(step).into_iter().map(|(_, c)| c).collect();
                 let ms = runs_code(step)
                     .then(|| match mark {
                         Mark::Running => step.at_ms.map(|at| (now_ms - at).max(0)),
@@ -89,8 +97,7 @@ pub fn lines(parts: &[WorkPart], now_ms: i64) -> Vec<Line> {
                     steps: vec![step.clone()],
                     mark,
                     text,
-                    added,
-                    removed,
+                    changes,
                     ms,
                 });
             }
@@ -154,18 +161,17 @@ pub fn runs_code(step: &Step) -> bool {
             })
 }
 
-/// The step's line: its words, and the lines it added and removed.
-fn words(step: &Step, mark: Mark) -> (String, Option<usize>, Option<usize>) {
+/// The step's line in words.
+fn words(step: &Step, mark: Mark) -> String {
     if mark == Mark::Waiting {
-        return ("Waiting for you".into(), None, None);
+        return "Waiting for you".into();
     }
     let past = mark != Mark::Running;
     let input = &step.input;
     let tense = |sentence: &str| tensed(sentence, past);
     let name = |key: &str| base_name(input[key].as_str().unwrap_or_default());
     let view = step_view(&step.tool, input, step.output.as_ref(), None);
-    let (added, removed) = counts(step).unzip();
-    let text = match step.tool.as_str() {
+    match step.tool.as_str() {
         "Read" => tense(&format!("Read {}", name("file_path"))),
         "Bash" => match s(&input["description"]).filter(|d| !d.is_empty()) {
             Some(description) => tense(&description),
@@ -232,8 +238,7 @@ fn words(step: &Step, mark: Mark) -> (String, Option<usize>, Option<usize>) {
                 }
             }
         },
-    };
-    (text, added, removed)
+    }
 }
 
 fn language(input: &Value) -> Option<String> {
@@ -321,46 +326,22 @@ const VERBS: &[(&str, &str, &str)] = &[
     ("Write", "Wrote", "Writing"),
 ];
 
-/// The lines a step added and removed, when it changes a file's text:
-/// counted by comparing lines, so a one-line fix is +1 −1 however much
-/// text the agent quoted around it.
-pub fn counts(step: &Step) -> Option<(usize, usize)> {
-    let input = &step.input;
-    match step.tool.as_str() {
-        "Edit" => Some(line_changes(
-            input["old_string"].as_str().unwrap_or_default(),
-            input["new_string"].as_str().unwrap_or_default(),
-        )),
-        "MultiEdit" => Some(
-            input["edits"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|e| {
-                    line_changes(
-                        e["old_string"].as_str().unwrap_or_default(),
-                        e["new_string"].as_str().unwrap_or_default(),
-                    )
-                })
-                .fold((0, 0), |(a, r), (a2, r2)| (a + a2, r + r2)),
-        ),
-        // A whole file written: every line added (its earlier version, if
-        // any, isn't known here).
-        "Write" => Some((lines_of(input["content"].as_str().unwrap_or_default()), 0)),
-        "apply_patch" => {
-            let view = step_view(&step.tool, input, None, None);
-            view.added.zip(view.removed)
-        }
-        "mcp__sandhill__add_cell" => {
-            Some((lines_of(input["code"].as_str().unwrap_or_default()), 0))
-        }
-        _ => None,
+/// The lines changes added and removed together: nothing while one still
+/// waits for file history ([`Change::known`]), or when one can't say.
+pub fn total(changes: &[Change]) -> (Option<usize>, Option<usize>) {
+    if changes.is_empty() || changes.iter().any(|c| c.earlier.is_some()) {
+        return (None, None);
     }
+    (
+        changes.iter().map(|c| c.added).sum(),
+        changes.iter().map(|c| c.removed).sum(),
+    )
 }
 
 /// The lines added and removed between `old` and `new`.
 pub fn line_changes(old: &str, new: &str) -> (usize, usize) {
-    let diff = TextDiff::from_lines(old, new);
+    let (old, new) = (ended(old), ended(new));
+    let diff = TextDiff::from_lines(old.as_ref(), new.as_ref());
     diff.iter_all_changes()
         .fold((0, 0), |(added, removed), change| match change.tag() {
             ChangeTag::Insert => (added + 1, removed),
@@ -369,11 +350,13 @@ pub fn line_changes(old: &str, new: &str) -> (usize, usize) {
         })
 }
 
-fn lines_of(text: &str) -> usize {
-    if text.is_empty() {
-        0
+/// `text` ending with a line break, so "x = 1" and "x = 1\n" count as the
+/// same line: a cell's code is kept with or without one.
+fn ended(text: &str) -> Cow<'_, str> {
+    if text.is_empty() || text.ends_with('\n') {
+        Cow::Borrowed(text)
     } else {
-        text.lines().count()
+        Cow::Owned(format!("{text}\n"))
     }
 }
 
@@ -421,20 +404,90 @@ pub struct MadePlot {
     pub mime: String,
 }
 
-/// A file a turn changed: its lines added and removed (when known) and
-/// the changes as a unified diff, for Review.
+/// The lines one step changed in one file: how many it added and removed
+/// (when known) and the changes as unified hunks, for Review.
 #[derive(Debug, Clone, PartialEq)]
-pub struct MadeFile {
-    /// As the agent gave it (absolute, or from the project).
-    pub path: String,
+pub struct Change {
     pub added: Option<usize>,
     pub removed: Option<usize>,
     /// Its hunks, `@@ … @@` and lines, as `git diff` writes them.
     pub diff: String,
+    /// What it replaced, when only file history can say, and the text the
+    /// step wrote there. Until [`Change::known`], it shows no counts.
+    pub earlier: Option<(Earlier, String)>,
+}
+
+/// What a step replaced, to look up in file history: the file (or one of
+/// its cells) as kept last before the step began.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Earlier {
+    /// As the agent gave it (absolute, or from the project).
+    pub path: String,
+    /// When the step began: a version kept from then on may be its own.
+    pub before_ms: i64,
+    /// The cell, for a cell's edit; else the whole file.
+    pub cell: Option<String>,
+}
+
+impl Change {
+    /// Every line of `text` added (`+`) or removed (`-`).
+    fn whole(text: &str, sign: char, cell: Option<&str>) -> Change {
+        let lines: Vec<&str> = text.lines().collect();
+        let n = lines.len();
+        Change {
+            added: Some(if sign == '+' { n } else { 0 }),
+            removed: Some(if sign == '-' { n } else { 0 }),
+            diff: whole(&lines, sign, cell),
+            earlier: None,
+        }
+    }
+
+    /// `old` replaced by `new`.
+    fn between(old: &str, new: &str, cell: Option<&str>) -> Change {
+        let (added, removed) = line_changes(old, new);
+        Change {
+            added: Some(added),
+            removed: Some(removed),
+            diff: unified(old, new, cell),
+            earlier: None,
+        }
+    }
+
+    /// Once file history has answered: compared with the text it kept
+    /// (`kept`), or as the step alone says when it kept none.
+    pub fn known(&self, kept: Option<&str>) -> Change {
+        match (&self.earlier, kept) {
+            (Some((earlier, new)), Some(old)) => Change::between(old, new, earlier.cell.as_deref()),
+            _ => Change {
+                earlier: None,
+                ..self.clone()
+            },
+        }
+    }
+}
+
+/// A file a turn changed: each step's change to it, in turn.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadeFile {
+    /// As the agent gave it (absolute, or from the project).
+    pub path: String,
+    pub changes: Vec<Change>,
+}
+
+/// Changes' hunks, one step's after another.
+pub fn joined(changes: &[Change]) -> String {
+    let mut diff = String::new();
+    for change in changes {
+        if !diff.is_empty() && !diff.ends_with('\n') {
+            diff.push('\n');
+        }
+        diff.push_str(&change.diff);
+    }
+    diff
 }
 
 /// What a turn's finished steps made: plots, and the files they changed,
-/// each file once with its changes added up.
+/// each file once.
 pub fn made(parts: &[WorkPart]) -> (Vec<MadePlot>, Vec<MadeFile>) {
     let mut plots_made = Vec::new();
     let mut files: Vec<MadeFile> = Vec::new();
@@ -446,70 +499,64 @@ pub fn made(parts: &[WorkPart]) -> (Vec<MadePlot>, Vec<MadeFile>) {
             continue;
         }
         plots_made.extend(plots(step));
-        for change in file_changes(step) {
-            match files.iter_mut().find(|f| f.path == change.path) {
-                Some(file) => {
-                    file.added = file.added.zip(change.added).map(|(a, b)| a + b);
-                    file.removed = file.removed.zip(change.removed).map(|(a, b)| a + b);
-                    if !file.diff.is_empty() && !file.diff.ends_with('\n') {
-                        file.diff.push('\n');
-                    }
-                    file.diff.push_str(&change.diff);
-                }
-                None => files.push(change),
+        for (path, change) in changes(step) {
+            if path.is_empty() {
+                continue;
+            }
+            match files.iter_mut().find(|f| f.path == path) {
+                Some(file) => file.changes.push(change),
+                None => files.push(MadeFile {
+                    path,
+                    changes: vec![change],
+                }),
             }
         }
     }
     (plots_made, files)
 }
 
-/// The files one step changed.
-fn file_changes(step: &Step) -> Vec<MadeFile> {
+/// The files one step changed, each with its change; the path is empty
+/// when the step doesn't say which file.
+pub fn changes(step: &Step) -> Vec<(String, Change)> {
     let input = &step.input;
     let path = |key: &str| input[key].as_str().unwrap_or_default().to_string();
-    let added_all = |path: String, text: &str| {
-        let lines: Vec<&str> = text.lines().collect();
-        MadeFile {
-            path,
-            added: Some(lines.len()),
-            removed: Some(0),
-            diff: whole(&lines, '+'),
-        }
-    };
     match step.tool.as_str() {
         "Edit" | "MultiEdit" => {
-            let edits: Vec<&Value> = if step.tool == "Edit" {
-                vec![input]
-            } else {
-                input["edits"].as_array().into_iter().flatten().collect()
-            };
-            let mut diff = String::new();
-            for edit in edits {
-                let old = edit["old_string"].as_str().unwrap_or_default();
-                let new = edit["new_string"].as_str().unwrap_or_default();
-                diff.push_str(&unified(old, new));
-            }
-            let (added, removed) = counts(step).unzip();
-            vec![MadeFile {
-                path: path("file_path"),
-                added,
-                removed,
-                diff,
-            }]
+            // Claude Code's hunks count every replacement (`replace_all`)
+            // and any change the user made to its proposal; the passage it
+            // quoted is the fallback, numbered from the passage.
+            let change = reported(step).unwrap_or_else(|| {
+                let edits: Vec<&Value> = if step.tool == "Edit" {
+                    vec![input]
+                } else {
+                    input["edits"].as_array().into_iter().flatten().collect()
+                };
+                let mut all = Change {
+                    added: Some(0),
+                    removed: Some(0),
+                    diff: String::new(),
+                    earlier: None,
+                };
+                for edit in edits {
+                    let one = Change::between(
+                        edit["old_string"].as_str().unwrap_or_default(),
+                        edit["new_string"].as_str().unwrap_or_default(),
+                        None,
+                    );
+                    all.added = all.added.zip(one.added).map(|(a, b)| a + b);
+                    all.removed = all.removed.zip(one.removed).map(|(a, b)| a + b);
+                    all.diff.push_str(&one.diff);
+                }
+                all
+            });
+            vec![(path("file_path"), change)]
         }
-        "Write" => vec![added_all(
-            path("file_path"),
-            input["content"].as_str().unwrap_or_default(),
-        )],
-        // Its new source only: the cell's earlier text isn't known here.
-        "NotebookEdit" => vec![MadeFile {
-            added: None,
-            removed: None,
-            ..added_all(
-                path("notebook_path"),
-                input["new_source"].as_str().unwrap_or_default(),
-            )
-        }],
+        "Write" => {
+            let file = path("file_path");
+            let change = written(step, &file, input["content"].as_str().unwrap_or_default());
+            vec![(file, change)]
+        }
+        "NotebookEdit" => vec![(path("notebook_path"), notebook_edit(step))],
         "apply_patch" => input["changes"]
             .as_array()
             .into_iter()
@@ -518,48 +565,224 @@ fn file_changes(step: &Step) -> Vec<MadeFile> {
                 let raw = change["diff"].as_str().unwrap_or_default();
                 let lines: Vec<&str> = raw.lines().collect();
                 let diff = match change["kind"].as_str() {
-                    Some("add") => whole(&lines, '+'),
-                    Some("delete") => whole(&lines, '-'),
+                    Some("add") => whole(&lines, '+', None),
+                    Some("delete") => whole(&lines, '-', None),
                     _ => raw.to_string(),
                 };
                 let (added, removed) = diff_counts(&diff);
-                MadeFile {
-                    path: change["path"].as_str().unwrap_or_default().to_string(),
-                    added: Some(added),
-                    removed: Some(removed),
-                    diff,
-                }
+                (
+                    change["path"].as_str().unwrap_or_default().to_string(),
+                    Change {
+                        added: Some(added),
+                        removed: Some(removed),
+                        diff,
+                        earlier: None,
+                    },
+                )
             })
             .collect(),
         tool => {
             let file = s(&input["file"])
                 .or_else(|| step_view(&step.tool, input, step.output.as_ref(), None).file);
-            match (tool.strip_prefix("mcp__sandhill__"), file) {
-                (Some("add_cell"), Some(file)) => {
-                    vec![added_all(file, input["code"].as_str().unwrap_or_default())]
+            let code = input["code"].as_str().unwrap_or_default();
+            match tool.strip_prefix("mcp__sandhill__") {
+                Some("add_cell") => {
+                    vec![(file.unwrap_or_default(), Change::whole(code, '+', None))]
                 }
-                (Some("edit_cell"), Some(file)) => vec![MadeFile {
-                    added: None,
-                    removed: None,
-                    ..added_all(file, input["code"].as_str().unwrap_or_default())
-                }],
+                // Sandhill's tool says only the cell's new code: its earlier
+                // code is the cell in the version file history kept last.
+                Some("edit_cell") => {
+                    let cell = input["cell"].as_str();
+                    let earlier =
+                        file.clone()
+                            .zip(cell)
+                            .zip(step.at_ms)
+                            .map(|((path, cell), at)| {
+                                let earlier = Earlier {
+                                    path,
+                                    before_ms: at,
+                                    cell: Some(cell.to_string()),
+                                };
+                                (earlier, code.to_string())
+                            });
+                    let change = Change {
+                        added: None,
+                        removed: None,
+                        earlier,
+                        ..Change::whole(code, '+', cell)
+                    };
+                    vec![(file.unwrap_or_default(), change)]
+                }
                 _ => Vec::new(),
             }
         }
     }
 }
 
-/// Every line of a new (`+`) or removed (`-`) text, as one hunk.
-fn whole(lines: &[&str], sign: char) -> String {
+/// Claude Code's own account of an edit or a write: the hunks it applied,
+/// numbered from the file (`structuredPatch`), and the lines they add and
+/// remove.
+fn reported(step: &Step) -> Option<Change> {
+    let hunks = step.output.as_ref()?.get("structuredPatch")?.as_array()?;
+    if hunks.is_empty() {
+        return None;
+    }
+    let (mut diff, mut added, mut removed) = (String::new(), 0, 0);
+    for hunk in hunks {
+        let n = |key: &str| hunk[key].as_u64().unwrap_or(0);
+        diff.push_str(&format!(
+            "@@ -{},{} +{},{} @@\n",
+            n("oldStart"),
+            n("oldLines"),
+            n("newStart"),
+            n("newLines")
+        ));
+        for line in hunk["lines"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            match line.chars().next() {
+                Some('+') => added += 1,
+                Some('-') => removed += 1,
+                _ => {}
+            }
+            diff.push_str(line);
+            diff.push('\n');
+        }
+    }
+    Some(Change {
+        added: Some(added),
+        removed: Some(removed),
+        diff,
+        earlier: None,
+    })
+}
+
+/// A whole file written. Claude Code says what it replaced (its hunks; a
+/// new file is all added). Otherwise it is compared with the version file
+/// history kept last before the step, or counted as all added when none
+/// was kept (the plan's rule).
+fn written(step: &Step, file: &str, content: &str) -> Change {
+    if let Some(change) = reported(step) {
+        return change;
+    }
+    let output = step.output.as_ref();
+    let kind = output.and_then(|o| o["type"].as_str());
+    if kind == Some("create") {
+        return Change::whole(content, '+', None);
+    }
+    // No hunks, and the same text as before: nothing changed.
+    if kind == Some("update") && output.and_then(|o| o["originalFile"].as_str()) == Some(content) {
+        return Change {
+            added: Some(0),
+            removed: Some(0),
+            diff: String::new(),
+            earlier: None,
+        };
+    }
+    let all_added = Change::whole(content, '+', None);
+    // An existing file too big for Claude Code to compare, or text the log
+    // shortened: its lines can't be counted.
+    let unknown = kind == Some("update") || shortened(content);
+    let fallback = if unknown {
+        Change {
+            added: None,
+            removed: None,
+            ..all_added
+        }
+    } else {
+        all_added
+    };
+    // File history keeps a notebook as its cells, not as the file.
+    let earlier = step
+        .at_ms
+        .filter(|_| !shortened(content) && !is_notebook(file) && !file.is_empty())
+        .map(|at| {
+            let earlier = Earlier {
+                path: file.to_string(),
+                before_ms: at,
+                cell: None,
+            };
+            (earlier, content.to_string())
+        });
+    Change {
+        earlier,
+        ..fallback
+    }
+}
+
+/// A notebook cell Claude Code changed, compared with the cell's earlier
+/// source, which it reports (`old_source`): a new cell is all added and a
+/// deleted one all removed. Its hunks count from the cell, named after the
+/// `@@`.
+fn notebook_edit(step: &Step) -> Change {
+    let input = &step.input;
+    let output = step.output.as_ref();
+    let new = input["new_source"].as_str().unwrap_or_default();
+    let cell = input["cell_id"].as_str();
+    let old = output.and_then(|o| o["old_source"].as_str());
+    match (input["edit_mode"].as_str().unwrap_or("replace"), old) {
+        ("insert", _) => Change::whole(new, '+', output.and_then(|o| o["cell_id"].as_str())),
+        ("delete", Some(old)) => Change::whole(old, '-', cell),
+        ("delete", None) => Change {
+            added: None,
+            removed: None,
+            diff: String::new(),
+            earlier: None,
+        },
+        (_, Some(old)) => Change::between(old, new, cell),
+        // An older Claude Code: the cell as file history kept it.
+        (_, None) => {
+            let earlier = cell.zip(step.at_ms).map(|(cell, at)| {
+                let earlier = Earlier {
+                    path: input["notebook_path"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_string(),
+                    before_ms: at,
+                    cell: Some(cell.to_string()),
+                };
+                (earlier, new.to_string())
+            });
+            Change {
+                added: None,
+                removed: None,
+                earlier,
+                ..Change::whole(new, '+', cell)
+            }
+        }
+    }
+}
+
+fn is_notebook(path: &str) -> bool {
+    path.rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("ipynb"))
+}
+
+/// Whether the log shortened `text` ("… 120 more lines …").
+fn shortened(text: &str) -> bool {
+    text.lines()
+        .any(|line| line.starts_with("… ") && line.ends_with(" more lines …"))
+}
+
+/// Every line of a new (`+`) or removed (`-`) text, as one hunk; a cell's
+/// is named after the `@@`.
+fn whole(lines: &[&str], sign: char, cell: Option<&str>) -> String {
     if lines.is_empty() {
         return String::new();
     }
     let n = lines.len();
     let mut out = if sign == '+' {
-        format!("@@ -0,0 +1,{n} @@\n")
+        format!("@@ -0,0 +1,{n} @@")
     } else {
-        format!("@@ -1,{n} +0,0 @@\n")
+        format!("@@ -1,{n} +0,0 @@")
     };
+    if let Some(cell) = cell {
+        out.push_str(&format!(" cell {cell}"));
+    }
+    out.push('\n');
     for line in lines {
         out.push(sign);
         out.push_str(line);
@@ -568,13 +791,28 @@ fn whole(lines: &[&str], sign: char) -> String {
     out
 }
 
-/// `old` to `new` as unified hunks. Their line numbers count from the
-/// passage the agent quoted, not the file.
-fn unified(old: &str, new: &str) -> String {
-    TextDiff::from_lines(old, new)
+/// `old` to `new` as unified hunks, numbered from the start of `old`: a
+/// whole file's lines, else the passage's, or the cell's (named after the
+/// `@@`).
+fn unified(old: &str, new: &str, cell: Option<&str>) -> String {
+    let (old, new) = (ended(old), ended(new));
+    let diff = TextDiff::from_lines(old.as_ref(), new.as_ref())
         .unified_diff()
         .context_radius(3)
-        .to_string()
+        .to_string();
+    match cell {
+        None => diff,
+        Some(cell) => diff
+            .lines()
+            .map(|line| {
+                if line.starts_with("@@") {
+                    format!("{line} cell {cell}\n")
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect(),
+    }
 }
 
 /// The lines a unified diff adds and removes.
@@ -596,6 +834,14 @@ fn diff_counts(diff: &str) -> (usize, usize) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The lines a step added and removed, when the step alone says: a
+    /// one-line fix is +1 −1 however much text the agent quoted around it.
+    fn counts(step: &Step) -> Option<(usize, usize)> {
+        let changes: Vec<Change> = changes(step).into_iter().map(|(_, c)| c).collect();
+        let (added, removed) = total(&changes);
+        added.zip(removed)
+    }
 
     fn step(tool: &str, input: Value, status: StepStatus) -> Step {
         Step {
@@ -767,8 +1013,10 @@ mod tests {
             StepStatus::Done,
         );
         assert_eq!(counts(&edit), Some((1, 1)));
-        let (_, added, removed) = words(&edit, Mark::Done);
-        assert_eq!((added, removed), (Some(1), Some(1)));
+        let Line::Step { changes: shown, .. } = &lines(&[part(edit)], 0)[0] else {
+            panic!()
+        };
+        assert_eq!(total(shown), (Some(1), Some(1)));
         // A Codex patch counts its own lines; a new file adds them all.
         let patch = step(
             "apply_patch",
@@ -777,12 +1025,195 @@ mod tests {
             StepStatus::Done,
         );
         assert_eq!(counts(&patch), Some((2, 1)));
+        // A file written by an agent that doesn't say what it replaced
+        // waits for file history; with none kept, all its lines are added.
         let write = step(
             "Write",
             json!({"file_path": "/p/n.R", "content": "x\ny\nz"}),
             StepStatus::Done,
         );
-        assert_eq!(counts(&write), Some((3, 0)));
+        assert_eq!(counts(&write), None);
+        let (_, change) = changes(&write).remove(0);
+        assert_eq!(total(&[change.known(None)]), (Some(3), Some(0)));
+    }
+
+    #[test]
+    fn claude_codes_own_hunks_count_and_number_from_the_file() {
+        // `replace_all` changed two places, and a removed SQL comment
+        // ("-- old") reads "--- old" in its hunk.
+        let mut edit = step(
+            "Edit",
+            json!({"file_path": "/p/a.R", "old_string": "x", "new_string": "y", "replace_all": true}),
+            StepStatus::Done,
+        );
+        edit.output = Some(json!({
+            "filePath": "/p/a.R",
+            "structuredPatch": [
+                {"oldStart": 120, "oldLines": 3, "newStart": 120, "newLines": 3,
+                 "lines": [" a <- 1", "-x <- 2", "+y <- 2", " b <- 3"]},
+                {"oldStart": 300, "oldLines": 2, "newStart": 300, "newLines": 1,
+                 "lines": ["-x <- 4", "--- old", "+y <- 4"]}
+            ]
+        }));
+        assert_eq!(counts(&edit), Some((2, 3)));
+        let (path, change) = changes(&edit).remove(0);
+        assert_eq!(path, "/p/a.R");
+        assert_eq!(
+            change.diff,
+            "@@ -120,3 +120,3 @@\n a <- 1\n-x <- 2\n+y <- 2\n b <- 3\n\
+             @@ -300,2 +300,1 @@\n-x <- 4\n--- old\n+y <- 4\n"
+        );
+        // Without its account (another agent), the quoted passage.
+        edit.output = Some(json!({}));
+        assert_eq!(counts(&edit), Some((1, 1)));
+    }
+
+    #[test]
+    fn a_whole_file_written_counts_against_what_it_replaced() {
+        let write = |output: Option<Value>| {
+            let mut step = step(
+                "Write",
+                json!({"file_path": "/p/a.R", "content": "a\nB\nc\nd\n"}),
+                StepStatus::Done,
+            );
+            step.output = output;
+            step
+        };
+        // Claude Code's hunks for an existing file.
+        let updated = write(Some(json!({"type": "update", "originalFile": "a\nb\nc\n",
+            "structuredPatch": [{"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 4,
+                "lines": [" a", "-b", "+B", " c", "+d"]}]})));
+        assert_eq!(counts(&updated), Some((2, 1)));
+        // A new file is all added; the same text again, nothing.
+        let created = write(Some(
+            json!({"type": "create", "originalFile": null, "structuredPatch": []}),
+        ));
+        assert_eq!(counts(&created), Some((4, 0)));
+        let same = write(Some(
+            json!({"type": "update", "originalFile": "a\nB\nc\nd\n", "structuredPatch": []}),
+        ));
+        assert_eq!(counts(&same), Some((0, 0)));
+        // Too big for Claude Code to compare: file history, else unknown.
+        let big = write(Some(
+            json!({"type": "update", "originalFile": null, "structuredPatch": []}),
+        ));
+        let (_, change) = changes(&big).remove(0);
+        assert!(change.earlier.is_some());
+        assert_eq!(total(&[change.known(None)]), (None, None));
+        // No account at all (pi, Antigravity): the version file history
+        // kept before the step began, compared line by line, numbered from
+        // the file.
+        let (_, change) = changes(&write(None)).remove(0);
+        let (earlier, new) = change.earlier.clone().unwrap();
+        assert_eq!(
+            earlier,
+            Earlier {
+                path: "/p/a.R".into(),
+                before_ms: 1_000,
+                cell: None
+            }
+        );
+        assert_eq!(new, "a\nB\nc\nd\n");
+        let known = change.known(Some("a\nb\nc\n"));
+        assert_eq!(total(std::slice::from_ref(&known)), (Some(2), Some(1)));
+        assert!(
+            known.diff.starts_with("@@ -1,3 +1,4 @@\n a\n-b\n+B\n"),
+            "{}",
+            known.diff
+        );
+        assert_eq!(total(&[change.known(None)]), (Some(4), Some(0)));
+        // File history keeps a notebook as its cells, and a shortened text
+        // can't be counted.
+        let mut notebook = write(None);
+        notebook.input["file_path"] = json!("/p/a.ipynb");
+        assert_eq!(changes(&notebook)[0].1.earlier, None);
+        let mut cut = write(None);
+        cut.input["content"] = json!("a\n… 120 more lines …\nz\n");
+        assert_eq!(counts(&cut), None);
+        assert_eq!(changes(&cut)[0].1.earlier, None);
+    }
+
+    #[test]
+    fn notebook_edits_count_from_the_cells_earlier_source() {
+        let edit = |mode: &str, output: Value| {
+            let mut step = step(
+                "NotebookEdit",
+                json!({"notebook_path": "/p/a.ipynb", "cell_id": "load",
+                    "new_source": "x = 2\ny = x * 3", "edit_mode": mode}),
+                StepStatus::Done,
+            );
+            step.output = Some(output);
+            step
+        };
+        // A cell's source without its last line break is the same line.
+        let replaced = edit(
+            "replace",
+            json!({"old_source": "x = 1\n", "cell_id": "load"}),
+        );
+        assert_eq!(counts(&replaced), Some((2, 1)));
+        let (path, change) = changes(&replaced).remove(0);
+        assert_eq!(path, "/p/a.ipynb");
+        // Numbered from the cell, which the hunk names.
+        assert!(
+            change
+                .diff
+                .starts_with("@@ -1 +1,2 @@ cell load\n-x = 1\n+x = 2\n"),
+            "{}",
+            change.diff
+        );
+        assert_eq!(
+            counts(&edit("insert", json!({"cell_id": "new"}))),
+            Some((2, 0))
+        );
+        let deleted = edit("delete", json!({"old_source": "a\nb\nc"}));
+        assert_eq!(counts(&deleted), Some((0, 3)));
+        // An older Claude Code: the cell as file history kept it.
+        let older = edit("replace", json!({}));
+        assert_eq!(counts(&older), None);
+        let (_, change) = changes(&older).remove(0);
+        assert_eq!(
+            change.earlier.as_ref().unwrap().0.cell.as_deref(),
+            Some("load")
+        );
+        assert_eq!(total(&[change.known(Some("x = 1"))]), (Some(2), Some(1)));
+    }
+
+    #[test]
+    fn sandhills_edit_cell_waits_for_file_history() {
+        let edit = step(
+            "mcp__sandhill__edit_cell",
+            json!({"file": "analysis.qmd", "cell": "load", "code": "x <- 2\ny <- x * 3\n"}),
+            StepStatus::Done,
+        );
+        let line = &lines(&[part(edit.clone())], 0)[0];
+        assert_eq!(
+            texts(std::slice::from_ref(line)),
+            ["Edited load in analysis.qmd"]
+        );
+        let Line::Step { changes: found, .. } = line else {
+            panic!()
+        };
+        // Nothing shows until file history answers.
+        assert_eq!(total(found), (None, None));
+        assert_eq!(
+            found[0].earlier.as_ref().unwrap().0,
+            Earlier {
+                path: "analysis.qmd".into(),
+                before_ms: 1_000,
+                cell: Some("load".into())
+            }
+        );
+        let known = found[0].known(Some("x <- 1\n"));
+        assert_eq!(total(std::slice::from_ref(&known)), (Some(2), Some(1)));
+        assert!(
+            known.diff.starts_with("@@ -1 +1,2 @@ cell load\n"),
+            "{}",
+            known.diff
+        );
+        // None kept: no counts, as before.
+        assert_eq!(total(&[found[0].known(None)]), (None, None));
+        let (_, files) = made(&[part(edit)]);
+        assert_eq!(files[0].path, "analysis.qmd");
     }
 
     #[test]
@@ -884,13 +1315,12 @@ mod tests {
         assert_eq!(plots[0].run.as_deref(), Some("r1"));
         // Each file once, its changes added up; a failed step made nothing.
         assert_eq!(files.len(), 2);
-        assert_eq!(
-            (files[0].path.as_str(), files[0].added, files[0].removed),
-            ("/p/a.qmd", Some(2), Some(1))
-        );
-        assert!(files[0].diff.starts_with("@@ "), "{}", files[0].diff);
-        assert!(files[0].diff.contains("-y <- 2\n+y <- 3"));
-        assert_eq!((files[1].added, files[1].removed), (Some(2), Some(0)));
-        assert_eq!(files[1].diff, "@@ -0,0 +1,2 @@\n+a\n+b\n");
+        assert_eq!(files[0].path, "/p/a.qmd");
+        assert_eq!(total(&files[0].changes), (Some(2), Some(1)));
+        let diff = joined(&files[0].changes);
+        assert!(diff.starts_with("@@ "), "{diff}");
+        assert!(diff.contains("-y <- 2\n+y <- 3"));
+        assert_eq!(total(&files[1].changes), (Some(2), Some(0)));
+        assert_eq!(joined(&files[1].changes), "@@ -0,0 +1,2 @@\n+a\n+b\n");
     }
 }

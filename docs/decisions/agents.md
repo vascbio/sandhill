@@ -123,6 +123,18 @@ differs, this wins.
   code, diff and output with Copy and ⋯. Review opens the changes in the
   editor's comparison view (Git's), one file after another; a click on a
   plot opens it, a click on a file shows its changes.
+  What an edit replaced (2026-11-26) comes from the agent's own account
+  when it gives one: Claude Code's hunks, numbered from the file (so
+  Review's line numbers are the file's, and an edit of every match counts
+  every match), and a notebook cell's earlier source. Otherwise it comes
+  from file history: the version kept last before the step began, for a
+  whole file written by an agent that doesn't say (pi, Antigravity) and
+  for a cell changed with Sandhill's `edit_cell`. A file never opened or
+  saved in Sandhill has no such version: a written file then counts as all
+  added, a changed cell shows no counts. No count shows until it is known.
+  A cell's changes are numbered from the cell, which the hunk names. The
+  line, the card, an opened step and Review show the same counts and
+  hunks.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,
