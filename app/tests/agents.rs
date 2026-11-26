@@ -155,6 +155,22 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // new conversation's box is gone, and Send waits for words (Juanjose,
     // 2026-11-26).
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
+    let bounds =
+        |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+    let (hint, composer, pills) = (
+        bounds(&app, "id:agent-box-hint"),
+        bounds(&app, "id:agent-composer"),
+        bounds(&app, "id:agent-model"),
+    );
+    // Under "Ask Codex…" and clear of the row of pills.
+    assert!(
+        hint.origin.y.0 >= composer.origin.y.0 + 14.0,
+        "{hint:?} {composer:?}"
+    );
+    assert!(
+        hint.origin.y.0 + hint.size.height.0 <= pills.origin.y.0,
+        "{hint:?} {pills:?}"
+    );
     assert!(
         !app.screen()
             .shows("@ Files and variables   # Notebook cells   / Commands and skills   Enter Send")

@@ -56,7 +56,7 @@ impl Group {
 }
 
 /// What History knows of one conversation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub id: String,
     pub name: String,

@@ -74,7 +74,12 @@ impl Allowance {
 /// conversation's `agent.status`), else from the account's saved check
 /// (`saved`, its `usage`). `None` when nothing is known or every known
 /// window has reset since.
-pub fn allowance(status: Option<&Value>, saved: Option<&Value>, now_ms: i64) -> Option<Allowance> {
+pub fn allowance(
+    status: Option<&Value>,
+    running: bool,
+    saved: Option<&Value>,
+    now_ms: i64,
+) -> Option<Allowance> {
     if let Some(status) = status
         && let Some(mut live) = closest(
             &status["rate_limits"],
@@ -82,8 +87,11 @@ pub fn allowance(status: Option<&Value>, saved: Option<&Value>, now_ms: i64) -> 
             now_ms,
         )
     {
-        // What the agent reported while it ran needs no age.
-        live.checked_ms = None;
+        // What the agent reports while it runs needs no age; once it has
+        // ended, its last report is a check like any other.
+        if running {
+            live.checked_ms = None;
+        }
         return Some(live);
     }
     let saved = saved?;
@@ -185,7 +193,7 @@ mod tests {
             .unwrap()
             .timestamp_millis();
         let now = reset - (2 * 3600 + 40 * 60) * 1000;
-        let line = allowance(Some(&status), None, now).unwrap();
+        let line = allowance(Some(&status), true, None, now).unwrap();
         // What is left, not what was used.
         assert_eq!(line.words(now), "5-hour: 69% left · resets in 2h 40m");
         assert_eq!(line.level(), Level::Quiet);
@@ -201,15 +209,17 @@ mod tests {
                               "window_minutes": 10080, "observed_at_ms": NOW - 1000}
             }})
         };
-        let low = allowance(Some(&window(82.0)), None, NOW).unwrap();
+        let low = allowance(Some(&window(82.0)), true, None, NOW).unwrap();
         assert_eq!(low.words(NOW), "5-hour: 18% left · resets in 52m");
         assert_eq!(low.level(), Level::Low);
         assert_eq!(
-            allowance(Some(&window(93.0)), None, NOW).unwrap().level(),
+            allowance(Some(&window(93.0)), true, None, NOW)
+                .unwrap()
+                .level(),
             Level::Critical
         );
         // The weekly limit when it is the closer one.
-        let weekly = allowance(Some(&window(10.0)), None, NOW).unwrap();
+        let weekly = allowance(Some(&window(10.0)), true, None, NOW).unwrap();
         assert_eq!(weekly.words(NOW), "Weekly: 80% left · resets in 3d 0h");
     }
 
@@ -218,7 +228,7 @@ mod tests {
         let saved = json!({"observed_at_ms": NOW - 3 * 3_600_000, "rate_limits": {
             "primary": {"used_percentage": 40, "resets_at": (NOW + 3_600_000) / 1000, "window_minutes": 300}
         }});
-        let line = allowance(None, Some(&saved), NOW).unwrap();
+        let line = allowance(None, false, Some(&saved), NOW).unwrap();
         assert_eq!(
             line.words(NOW),
             "5-hour: 60% left · resets in 1h 0m · checked 3h 0m ago"
@@ -226,24 +236,27 @@ mod tests {
         // The conversation's own report wins over a saved check.
         let status = json!({"rate_limits": {"primary": {"used_percentage": 50,
             "resets_at": (NOW + 3_600_000) / 1000, "window_minutes": 300, "observed_at_ms": NOW}}});
-        let line = allowance(Some(&status), Some(&saved), NOW).unwrap();
+        let line = allowance(Some(&status), true, Some(&saved), NOW).unwrap();
         assert_eq!(line.words(NOW), "5-hour: 50% left · resets in 1h 0m");
+        // An ended conversation's last report says how old it is.
+        let line = allowance(Some(&status), false, Some(&saved), NOW + 120_000).unwrap();
+        assert!(line.words(NOW + 120_000).ends_with(" · checked 2m ago"));
     }
 
     #[test]
     fn nothing_known_or_a_reset_window_shows_no_line() {
-        assert_eq!(allowance(None, None, NOW), None);
+        assert_eq!(allowance(None, false, None, NOW), None);
         assert_eq!(
-            allowance(Some(&json!({"model": "x"})), Some(&json!({})), NOW),
+            allowance(Some(&json!({"model": "x"})), true, Some(&json!({})), NOW),
             None
         );
         // Reset since it was reported.
         let reset = json!({"rate_limits": {"primary": {"used_percentage": 99,
             "resets_at": (NOW - 1000) / 1000, "window_minutes": 300, "observed_at_ms": NOW - 9_000_000}}});
-        assert_eq!(allowance(Some(&reset), None, NOW), None);
+        assert_eq!(allowance(Some(&reset), true, None, NOW), None);
         // Claude Code without a reset time, seen longer ago than its window.
         let old = json!({"quota_observed_at_ms": NOW - 6 * 3_600_000,
             "rate_limits": {"five_hour": {"used_percentage": 80}}});
-        assert_eq!(allowance(Some(&old), None, NOW), None);
+        assert_eq!(allowance(Some(&old), true, None, NOW), None);
     }
 }

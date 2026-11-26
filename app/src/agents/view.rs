@@ -312,9 +312,11 @@ fn history_list(wb: &Workbench) -> AnyElement {
         .bg(palette().cap_bg)
         .child(icon("search", look::ICON, palette().muted))
         .child(field);
-    let list = dynamic(move || {
-        let now = crate::workbench::now_ms();
-        let all: Vec<super::history::Summary> = a.conversations.with(|all| {
+    // Made again only when the conversations change, not at each key
+    // typed in the search.
+    let conversations = a.conversations;
+    let summaries = computed(move || {
+        conversations.with(|all| {
             all.iter()
                 .map(|c| super::history::Summary {
                     id: c.info.id.clone(),
@@ -334,8 +336,12 @@ fn history_list(wb: &Workbench) -> AnyElement {
                     chat: c.chart(),
                     file: super::history::file_of(&c.info.options, c.info.agent.as_ref()),
                 })
-                .collect()
-        });
+                .collect::<Vec<_>>()
+        })
+    });
+    let list = dynamic(move || {
+        let now = crate::workbench::now_ms();
+        let all = summaries.get();
         let empty = all.is_empty();
         let groups = super::history::groups(&all, &search.get(), now);
         let mut body = view().w_full();
@@ -1725,7 +1731,8 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
         now.set(crate::workbench::now_ms())
     });
     let at = now.get();
-    let found = super::allowance::allowance(status.as_ref(), saved.as_ref(), at)?;
+    let running = c.as_ref().is_some_and(|c| c.info.running);
+    let found = super::allowance::allowance(status.as_ref(), running, saved.as_ref(), at)?;
     let p = palette();
     let color = match found.level() {
         super::allowance::Level::Quiet => p.muted,
