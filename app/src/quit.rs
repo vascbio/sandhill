@@ -357,7 +357,7 @@ pub fn card(here: impl Fn() -> bool + 'static) -> AnyElement {
 
 fn card_view(s: &State) -> View {
     let p = palette();
-    on_key("escape", |_| answer(Answer::Cancel));
+    look::on_escape(|| answer(Answer::Cancel));
     on_key("enter", |_| answer(Answer::Keep));
     // Space answers Keep too (`key_answer`), as in today's app.
     on_key("space", |_| answer(Answer::Keep));

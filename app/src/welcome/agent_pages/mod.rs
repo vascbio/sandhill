@@ -180,10 +180,14 @@ fn confirm_row(
     cancel: impl Fn() + 'static,
     confirm: impl Fn() + 'static,
 ) -> View {
+    // Escape is Cancel (the shared rules).
+    let cancel = std::rc::Rc::new(cancel);
+    let escape = cancel.clone();
+    look::on_escape(move || escape());
     row()
         .flex_wrap()
         .child(muted(label).flex_1())
-        .child(button("Cancel", cancel))
+        .child(button("Cancel", move || cancel()))
         .child(if destructive {
             danger(verb, confirm)
         } else {

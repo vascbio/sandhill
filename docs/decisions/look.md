@@ -84,7 +84,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   happen, then Cancel and the verb, red only when it removes or stops
   something; Escape is Cancel (Jobs, Plots, Usage, Kernels' "didn't
   stop", the diff's Throw away and Git's questions put right,
-  2026-11-26). Popups over the editor float too: the completion list and
+  2026-11-26). Escape is Cancel for every question, in a row or on a
+  card, wherever the keyboard is, a text box included (`look::on_escape`;
+  Git asked while the commit message kept the keys, 2026-11-26); the
+  Files delete and Welcome's sample and Recent deletes took the neutral
+  tint. Popups over the editor float too: the completion list and
   its documentation joined in one box, the hover box, the signature hint,
   and one tooltip (6-point corners) wherever a tooltip shows.
   Clicking the same dropdown trigger again closes it; outside clicks and

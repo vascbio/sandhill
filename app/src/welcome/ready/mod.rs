@@ -1284,6 +1284,8 @@ fn interrupted(w: &Welcome, found: &QuickReadiness, busy: bool) -> Option<View> 
         };
         let undo = matches!(call, Call::UndoInterrupted { .. });
         let (cancel_w, go_w) = (w.clone(), w.clone());
+        let escape = w.clone();
+        look::on_escape(move || escape.ready.confirm.set(None));
         rows.push(
             view()
                 .child(line)
@@ -2157,6 +2159,8 @@ fn record_rows(w: &Welcome, found: &QuickReadiness, busy: bool) -> Vec<AnyElemen
     }
     let action = if asking {
         let (cancel, go) = (w.clone(), w.clone());
+        let escape = w.clone();
+        look::on_escape(move || escape.ready.clear_review());
         row_d(
             format!(
                 "Remove {count} selected {}?",

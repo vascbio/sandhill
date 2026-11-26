@@ -624,8 +624,17 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                     let (w2, d) = (wb.clone(), hunk.clone());
                     if tab.confirm && tab.pending == hunk {
                         // Asked in its row (the shared rules): what will
-                        // happen, Cancel, then the red verb.
+                        // happen, Cancel, then the red verb; Escape is
+                        // Cancel.
                         let cancel = wb.git.diff;
+                        look::on_escape(move || {
+                            cancel.update(|t| {
+                                if let Some(t) = t {
+                                    t.confirm = false;
+                                    t.pending.clear();
+                                }
+                            })
+                        });
                         row = row
                             .bg(p.ink(look::ROW_HOVER))
                             .child(

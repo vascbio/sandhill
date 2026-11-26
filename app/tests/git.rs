@@ -164,6 +164,13 @@ fn start_a_repository_stage_commit_and_see_the_history() {
     app.wait_for_within("text:x <- 1", long).unwrap();
 
     // Thrown away after its question: the file is as committed again.
+    // Escape is Cancel; then asked again and answered.
+    app.press("id:git-discard-0").unwrap();
+    app.wait_for_within("text:Throw away the changes to analysis.R?", long)
+        .unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:Throw away the changes to analysis.R?", long)
+        .unwrap();
     app.press("id:git-discard-0").unwrap();
     app.wait_for_within("text:Throw away the changes to analysis.R?", long)
         .unwrap();

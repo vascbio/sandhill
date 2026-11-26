@@ -427,7 +427,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
             let esc = wb.clone();
             let cancel_button = wb.clone();
             let saving = wb.saving;
-            on_key("escape", move |_| esc.answer_save(SaveAnswer::Cancel));
+            look::on_escape(move || esc.answer_save(SaveAnswer::Cancel));
             let closing = asking.with_untracked(|a| a.as_deref() == Some(""));
             let dirty = wb.dirty.get_untracked();
             let name = wb

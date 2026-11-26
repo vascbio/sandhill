@@ -664,7 +664,12 @@ fn files(w: &Welcome, page: View) -> View {
         for (ix, path) in s.samples.get().into_iter().enumerate() {
             let mut line = row().child(widgets::line(path).flex_1());
             line = if removing == Some(ix) {
-                line.child(text("Remove this sample?"))
+                let escape = s;
+                look::on_escape(move || escape.removing_sample.set(None));
+                // The light neutral tint (the shared rules).
+                line.bg(wp().ink(look::ROW_HOVER))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .child(text("Remove this sample?"))
                     .child(button(
                         "Cancel",
                         &format!("analysis-cancel-remove-{ix}"),

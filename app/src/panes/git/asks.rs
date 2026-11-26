@@ -381,7 +381,9 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
             };
         // Cancel first, then the verbs, red only when they remove
         // something (the shared rules; the verb came first, in the
-        // accent).
+        // accent); Escape is Cancel.
+        let escape = wb.clone();
+        look::on_escape(move || answer(&escape, "cancel"));
         let w = wb.clone();
         let mut row = view()
             .flex_row()

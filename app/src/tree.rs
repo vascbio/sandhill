@@ -464,13 +464,16 @@ fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
 fn delete_ask(wb: &Workbench, r: &Row) -> View {
     use crate::welcome::widgets::{Kind, Size, button};
     let p = palette();
-    let (no, yes) = (wb.clone(), wb.clone());
+    let (no, yes, escape) = (wb.clone(), wb.clone(), wb.clone());
+    // Escape is Cancel; the light neutral tint (the shared rules; it was
+    // the error colour's).
+    look::on_escape(move || files::answer_delete(&escape, false));
     line_box(r.depth)
         .pl(px(indent(r.depth) + look::ICON + look::GAP_4))
-        .bg(p.err.opacity(0.08))
+        .bg(p.ink(look::ROW_HOVER))
         .test_id("files-delete-ask")
         .child(
-            text(format!("Delete {}?", r.name))
+            text(format!("Delete {}? It can't be put back.", r.name))
                 .flex_1()
                 .min_w(px(0.0))
                 .number_of_lines(1)

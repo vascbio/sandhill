@@ -490,10 +490,13 @@ pub fn recent(w: &Welcome) -> Option<View> {
         let mut item = view().w_full().child(row);
         if deleting.as_deref() == Some(&path) {
             let (yes, delete_path) = (w.clone(), path.clone());
+            let escape = e.deleting;
+            look::on_escape(move || escape.set(None));
             item = item.child(
                 view()
                     .flex_row()
                     .items_center()
+                    .bg(wp().ink(look::ROW_HOVER))
                     .px(px(look::PANE_PAD_X))
                     .pb(px(look::GAP_8))
                     .gap(px(look::GAP_8))

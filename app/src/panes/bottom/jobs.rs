@@ -492,7 +492,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             // Cancel, then the red verb (it was the accent button painted
             // red, navy text on red in dark); Escape is Cancel.
             let escape = cancel;
-            on_key("escape", move |_| escape.set(None));
+            look::on_escape(move || escape.set(None));
             return line
                 .bg(p.ink(look::ROW_HOVER))
                 .child(

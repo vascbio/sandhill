@@ -238,6 +238,13 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     // away after the menu was opened is already gone on the device, so
     // this exercises the action without writing to the Mac account's Trash.
     let second_row = format!("id:project-{}", second.display());
+    // Escape is Cancel, as in every question asked in a row.
+    app.right_click(&second_row).unwrap();
+    app.press("text:Delete Folder…").unwrap();
+    app.wait_for_within("text:Delete atac?", long).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:Delete atac?", long).unwrap();
+    assert!(second.is_dir());
     app.right_click(&second_row).unwrap();
     app.press("text:Delete Folder…").unwrap();
     app.wait_for_within("text:Delete atac?", long).unwrap();

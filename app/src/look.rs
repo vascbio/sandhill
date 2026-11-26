@@ -643,6 +643,21 @@ impl Floats for View {
     }
 }
 
+/// Escape is Cancel for every question, in a row or on a card, wherever
+/// the keyboard focus is, a text box included (a commit message keeps the
+/// focus while Git asks): the one rule (Juanjose, 2026-11-26). Bound while the
+/// question shows, so call it where the question is built.
+pub fn on_escape(cancel: impl Fn() + 'static) {
+    on_key_with(
+        "escape",
+        KeyOptions {
+            when: nsh_core::keymap::When::Always,
+            ..Default::default()
+        },
+        move |_| cancel(),
+    );
+}
+
 /// The floating surface, 12-point corners.
 pub fn float_surface() -> View {
     float_on(view(), RADIUS)

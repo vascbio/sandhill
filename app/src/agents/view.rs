@@ -212,6 +212,7 @@ fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
         let workbench = wb.clone();
         let info = c.info.clone();
         let confirm = a.confirm_remove;
+        look::on_escape(move || confirm.set(false));
         return body
             .child(small(label))
             .child(

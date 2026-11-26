@@ -322,6 +322,8 @@ fn delete_confirm(w: &Welcome, host: &str, path: &str) -> Option<View> {
     };
     let (cancel, delete) = (w.clone(), w.clone());
     let (host, path) = (host.to_string(), path.to_string());
+    let escape = cancel.clone();
+    look::on_escape(move || escape.deleting.set(None));
     Some(
         view()
             .flex_row()

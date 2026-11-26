@@ -444,6 +444,8 @@ pub fn pane(wb: &Workbench) -> View {
                         let k = wb.kernels_pane.clone();
                         if asking.as_deref() == Some(UNUSED) {
                             let (wb2, ids) = (wb.clone(), unused.clone());
+                            let escape = k.asking;
+                            look::on_escape(move || escape.set(None));
                             list = list.child(ask_row(
                                 if n == 1 {
                                     "Shut down 1 unused session?".into()
@@ -504,6 +506,12 @@ fn kernel_row(
     if let Some(why) = failed.get(&s.id) {
         let (again, force) = ((wb.clone(), s.id.clone()), (wb.clone(), s.id.clone()));
         let (dismiss, id) = (k.failed, s.id.clone());
+        let (escape, escape_id) = (k.failed, s.id.clone());
+        look::on_escape(move || {
+            escape.update(|f| {
+                f.remove(&escape_id);
+            })
+        });
         // Cancel first, as every question in a row has (it had none): the
         // kernel stays, its row back to normal.
         let cancel = button("Cancel", None, Kind::Plain, Size::Row)
@@ -526,6 +534,8 @@ fn kernel_row(
     }
     if asking.as_deref() == Some(s.id.as_str()) {
         let (wb2, id) = (wb.clone(), s.id.clone());
+        let escape = k.asking;
+        look::on_escape(move || escape.set(None));
         return ask_row(
             format!("Shut down {label}?"),
             lang,

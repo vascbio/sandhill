@@ -281,7 +281,7 @@ pub fn pane(wb: &Workbench) -> View {
             let clear = clear.clone();
             // Asked in its row (the shared rules): what will happen, Cancel,
             // then the red verb (it was red text); Escape is Cancel.
-            on_key("escape", move |_| confirm.set(false));
+            look::on_escape(move || confirm.set(false));
             tool_row().bg(p.ink(look::ROW_HOVER))
                 .child(note("Clear plot history? Every plot in the list goes.", p.text).flex_1())
                 .child(crate::window::button("Cancel", false).on_press(move || confirm.set(false)))
