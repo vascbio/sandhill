@@ -19,8 +19,9 @@ differs, this wins.
   shows the agent centred (mark, name, model and account, the project's live
   sessions as chips), then over the message box "Start with" rows that only
   fill the box (an open file or a live table as @ chips, never sent by
-  themselves), "Continue" with the three latest conversations, and the @ / #
-  / Enter hints.
+  themselves) and "Continue" with the three latest conversations; the @ /
+  # / / hints are in the empty box itself (Juanjose, 2026-11-26), not in a line
+  over it.
   Explore a Table conversations (Juanjose, 2026-11-19) start with the session's
   tables as visible, removable @ chips; elsewhere messages still carry
   only what the user adds. Guided analyses (Juanjose, 2026-11-21;
@@ -59,7 +60,10 @@ differs, this wins.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:
   + (opens the @ list), the mode, "Code File/Console", the context ring,
-  the model and the send/stop button. Modes are each agent's own, in its
+  the model (the agent's mark, the name and the effort as small bars) and
+  a round send button (a round stop while the agent works). The empty box
+  says what @, # and / do (Juanjose, 2026-11-26;
+  `docs/design/look-refresh-plan.md`). Modes are each agent's own, in its
   own words, starting in its own default (Claude Code: Manual, Accept
   edits, Plan mode, Auto mode, Bypass permissions; Codex: Read Only,
   Default, Approve for me, Full Access, Plan mode; Antigravity: Default,

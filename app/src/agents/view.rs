@@ -637,9 +637,6 @@ fn start(wb: &Workbench) -> AnyElement {
                 .child(center)
                 .child(rows)
                 .child(explore_notice(&wb, &kind))
-                .child(small(
-                    "@ Files and variables   # Notebook cells   / Commands and skills   Enter Send",
-                ))
         }))
         .into_element()
 }
@@ -1608,6 +1605,7 @@ fn composer_box(wb: &Workbench) -> View {
         handle_keys(&key_wb, reference, event)
     }));
     let hint = a.clone();
+    let empty_box = a.clone();
     // The text's height: its own (44 to 196 points), or taller when the
     // box was dragged up by its top edge, kept across launches
     // (docs/decisions/editor-and-kernels.md, Juanjose, 2026-11-16).
@@ -1700,7 +1698,27 @@ fn composer_box(wb: &Workbench) -> View {
         }))
         .child(
             view()
+                .relative()
                 .px(px(look::GAP_8))
+                // While the box is empty, what @, # and / do, under the
+                // placeholder (Juanjose, 2026-11-26; idea B): one place for the
+                // hints.
+                .child(when(
+                    move || empty_box.draft().text.is_empty(),
+                    move || {
+                        text("@ files and variables · # cells · / commands")
+                            .test_id("agent-box-hint")
+                            .absolute()
+                            .left(px(look::GAP_8))
+                            .right(px(look::GAP_8))
+                            .top(move || {
+                                px(look::GAP_8 + look::line_height(look::chrome()) + look::GAP_2)
+                            })
+                            .number_of_lines(1)
+                            .text_size(move || px(look::small()))
+                            .text_color(palette().faint)
+                    },
+                ))
                 .on_layout(move |frame: &Bounds<Points>| text_frame.set(frame.size.height.0))
                 .min_h(move || px(dragged.get().unwrap_or(BOX_LEAST).max(BOX_LEAST)))
                 .max_h(move || px(dragged.get().unwrap_or(BOX_MOST).max(BOX_LEAST)))
@@ -2018,9 +2036,9 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             },
         ));
     }
-    actions = actions.child(view().flex_1().min_w(px(0.0)));
     // How full the conversation is, once the agent has said: a ring drawn
-    // to the amount and the percentage (Juanjose, 2026-11-16).
+    // to the amount and the percentage (Juanjose, 2026-11-16), with the pills
+    // at the left (Juanjose, 2026-11-26).
     if let Some(percent) = percent {
         actions = actions.child(
             look::capsule(look::control_row())
@@ -2037,56 +2055,54 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 .on_press(toggle(a, Menu::Context)),
         );
     }
+    actions = actions.child(view().flex_1().min_w(px(0.0)));
+    // The model: the agent's mark, its name and the effort as small bars
+    // (Juanjose, 2026-11-26; idea B).
     let model_wb = wb.clone();
     let tab = kind.clone();
-    actions = actions.child(
-        look::capsule(look::control_row())
-            .px(px(look::GAP_6))
-            .gap(px(look::GAP_4))
-            .cursor_pointer()
-            .role(AccessibilityRole::Button)
-            .label("Model and effort")
-            .test_id("agent-model")
-            .min_w(px(0.0))
-            .child(agent_mark(&kind, look::ICON_SMALL, palette().text))
-            .child(
-                small(composer::short_model(&model.label))
-                    .number_of_lines(1)
-                    .min_w(px(0.0)),
-            )
-            .child(icon("chevron.down", look::ICON_SMALL, palette().muted))
-            .on_press(move || {
-                let a = &model_wb.agents;
-                let opening = a.menu.get_untracked() != Some(Menu::Models);
-                if opening {
-                    a.model_tab.set(tab.clone());
-                    a.load_models(&model_wb, &tab);
-                }
-                a.menu.set(opening.then_some(Menu::Models));
-            }),
-    );
+    let mut model_pill = look::capsule(look::control_row())
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_4))
+        .cursor_pointer()
+        .role(AccessibilityRole::Button)
+        .label("Model and effort")
+        .test_id("agent-model")
+        .min_w(px(0.0))
+        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+        .child(agent_mark(&kind, look::ICON_SMALL, palette().text))
+        .child(
+            small(composer::short_model(&model.label))
+                .text_color(palette().text)
+                .number_of_lines(1)
+                .min_w(px(0.0)),
+        );
+    if let Some((level, levels)) = effort_level(&models, &model, &options) {
+        model_pill = model_pill.child(effort_ticks(level, levels));
+    }
+    actions = actions.child(model_pill.on_press(move || {
+        let a = &model_wb.agents;
+        let opening = a.menu.get_untracked() != Some(Menu::Models);
+        if opening {
+            a.model_tab.set(tab.clone());
+            a.load_models(&model_wb, &tab);
+        }
+        a.menu.set(opening.then_some(Menu::Models));
+    }));
     let send_wb = wb.clone();
-    let send = icon_button(
-        if active { "stop" } else { "send" },
-        if active { "Stop" } else { "Send" },
-        "agent-send",
-        move || {
-            let a = &send_wb.agents;
-            if let Some(c) = a.current().filter(Conversation::active) {
-                a.stop(&send_wb, &c);
-            } else {
-                a.send(&send_wb);
-            }
-        },
-    );
-    actions = actions.child(widgets::enabled(
-        send,
-        on && !pending
-            && (active || {
-                let draft = a.draft();
-                !draft.text.trim().is_empty() || !draft.refs.is_empty()
-            }),
-    ));
+    let ready = on
+        && !pending
+        && (active || {
+            let draft = a.draft();
+            !draft.text.trim().is_empty() || !draft.refs.is_empty()
+        });
+    actions = actions.child(send_button(active, ready, move || {
+        let a = &send_wb.agents;
+        if let Some(c) = a.current().filter(Conversation::active) {
+            a.stop(&send_wb, &c);
+        } else {
+            a.send(&send_wb);
+        }
+    }));
     let mut body = view().child(actions);
     if !on {
         return body.child(small(
@@ -2112,6 +2128,86 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         );
     }
     body
+}
+
+/// The effort chosen and how many levels the agent has, for the model
+/// pill's bars (the same levels as the effort bar).
+fn effort_level(
+    models: &composer::Models,
+    model: &composer::ModelChoice,
+    options: &sandhill_proto::AgentOptions,
+) -> Option<(usize, usize)> {
+    let chosen = models
+        .variant_effort(model.id.as_deref())
+        .or(options.effort.as_deref())
+        .unwrap_or(&models.recommended)
+        .to_string();
+    let levels = models.efforts.len();
+    (levels > 0).then(|| {
+        let at = models
+            .efforts
+            .iter()
+            .position(|level| *level == chosen)
+            .unwrap_or(0);
+        (at, levels)
+    })
+}
+
+/// The effort as small rising bars, those up to `level` filled.
+fn effort_ticks(level: usize, levels: usize) -> View {
+    let p = palette();
+    let mut ticks = view()
+        .flex_row()
+        .items_end()
+        .gap(px(look::GAP_2))
+        .h(px(11.0))
+        .ml(px(look::GAP_2))
+        .flex_none()
+        .test_id("agent-effort-ticks");
+    for i in 0..levels {
+        let height = 5.0 + 6.0 * i as f32 / (levels.max(2) - 1) as f32;
+        ticks = ticks.child(
+            view()
+                .w(px(3.0))
+                .h(px(height.round()))
+                .rounded(px(1.0))
+                .bg(if i <= level { p.muted } else { p.faint }),
+        );
+    }
+    ticks
+}
+
+/// The round send button (Juanjose, 2026-11-26; idea B): filled with the
+/// accent once there is something to send, faint while the box is empty,
+/// a round stop while the agent works.
+fn send_button(active: bool, ready: bool, press: impl Fn() + 'static) -> View {
+    let p = palette();
+    let b = view()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .flex_none()
+        .size(move || px(look::control_card()))
+        .rounded_full()
+        .ml(px(look::GAP_2))
+        .test_id("agent-send")
+        .role(AccessibilityRole::Button)
+        .label(if active { "Stop" } else { "Send" })
+        .tooltip(look::tip(if active { "Stop" } else { "Send" }));
+    let b = if active {
+        b.bg(p.text).child(icon("stop", look::ICON_SMALL, p.bg))
+    } else if ready {
+        b.bg(p.accent)
+            .child(icon("arrow.up", look::ICON, look::primary_text()))
+    } else {
+        b.bg(p.cap_bg).child(icon("arrow.up", look::ICON, p.faint))
+    };
+    if ready {
+        b.cursor_pointer().on_press(press)
+    } else {
+        // Faint, not faded: it takes no presses.
+        b.disabled(true)
+    }
 }
 
 fn composer_popup(

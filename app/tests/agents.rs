@@ -151,6 +151,22 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_within("id:trust-folder", wait).unwrap();
     app.press("id:trust-folder").unwrap();
     app.wait_for_within("id:agent-composer", wait).unwrap();
+    // The empty box says what @, # and / do; the separate hint line over a
+    // new conversation's box is gone, and Send waits for words (Juanjose,
+    // 2026-11-26).
+    app.wait_for_within("id:agent-box-hint", wait).unwrap();
+    assert!(
+        !app.screen()
+            .shows("@ Files and variables   # Notebook cells   / Commands and skills   Enter Send")
+    );
+    assert!(!app.screen().enabled("id:agent-send").unwrap());
+    app.wait_for_within("id:agent-model >> id:agent-effort-ticks", wait)
+        .unwrap();
+    app.type_text("id:agent-composer", "x").unwrap();
+    app.wait_for_gone("id:agent-box-hint", wait).unwrap();
+    assert!(app.screen().enabled("id:agent-send").unwrap());
+    app.press_key("backspace").unwrap();
+    app.wait_for_within("id:agent-box-hint", wait).unwrap();
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:agent-model-option", wait).unwrap();
     app.wait_for_within("id:agent-effort-bar", wait).unwrap();
