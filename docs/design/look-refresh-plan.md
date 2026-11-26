@@ -751,13 +751,13 @@ Interface size, 14 by default:
 | Reading, in the editor | `reading_doc()` | n + 1 = **15** | **1.5** (23), at most **72 characters** a line | regular | Notebook text cells, Markdown and other rendered documents |
 | Reading, in side panes | `reading()` | n = **14** | **1.5** (21) | regular | AI replies and messages, Help, the AI pane's message box |
 | Body | `body()` | n = **14** | 1.35 (19) | regular | Rows, fields, the leading name in a row |
-| Label | `label()` | n − 1 = **13** | 1.3 (17) | regular | Tabs, buttons, menu items, segmented controls, title-bar capsules, table cells |
+| Label | `label()` | n − 1 = **13** | 1.35 (18) | regular | Tabs, buttons, menu items, segmented controls, title-bar capsules, table cells |
 | Small | `small()` | n − 2 = **12** | 1.35 (16) | regular | Secondary text, descriptions, tooltips, notices, pills, the details after a name |
 | Group heading | `group_heading()` | n − 2 = **12** | 16 | semibold, muted, never capitals | Groups in panes, popups and Welcome |
 | Caption | `caption()` | n − 2 = **12** | 16 | regular, faint, fixed-width digits | Sizes, times, counts, run lines |
 | Badge | `badge()` | **10**, never smaller | 12 | semibold | Kind letters in completion |
 | Code | `code()` | General's code size, **14** by default | **1.43** (20) | regular | Scripts, notebook code cells, outputs, the Console, the Terminal, completion items |
-| Code in reading text | inside `reading…()` | spans **0.9 ×** the text (13.5 beside 15, 12.5 beside 14); blocks **one point under** the text (14, 13) | 1.5 in blocks | regular | Code in replies, Help, notebook text, documentation popups |
+| Code in reading text | inside `reading…()` | **one point under** the text, spans and blocks alike (13 beside 14, 14 beside 15) | 1.5 in blocks | regular | Code in replies, Help, notebook text, documentation popups |
 
 Why these numbers, in plain words:
 - **Rows and controls at 14 and 13, not 15 and 14.** The side panes are
@@ -772,7 +772,7 @@ Why these numbers, in plain words:
   code cells start, so left edges line up; code cells keep the full
   width.
 - **1.5 between lines of text one reads** (today 1.7, which leaves gaps
-  in a narrow pane), and 1.3 to 1.35 for interface text that wraps (today
+  in a narrow pane), and 1.35 for interface text that wraps (today
   1.2, cramped).
 - **Code at 14 with 20-point lines.** SF Mono looks about a point larger
   than SF Pro of the same size, so code at 14 sits well beside 13- and
@@ -781,9 +781,10 @@ Why these numbers, in plain words:
   editor, notebook cells, outputs, the Console and the Terminal, so
   output and input match.
 - **Code inside reading text follows the text, not General's code size**
-  (a 24-point code size must never blow up a reply), drawn slightly
-  smaller (0.9 for words in a sentence, one point under for blocks) so it
-  looks the same size as the text around it. Completion items show code
+  (a 24-point code size must never blow up a reply), drawn one point
+  under it, words in a sentence and blocks alike, because SF Mono looks
+  about a point larger than SF Pro of the same size. (Stardust uses 0.85
+  to 0.92 of the text; one point under is about 0.93.) Completion items show code
   as it is typed, so they use the code size; their documentation and the
   hover box are reading text at 13; the signature hint is code at one
   point under the code size.
@@ -838,7 +839,7 @@ Read from the pinned crates and our vendored copies; nothing was run.
 | Weights (regular, medium, semibold, bold) | **Possible now**: nine distinct steps |
 | Line spacing per role | **Possible now** (`.line_height()`, in points or as a multiple) |
 | Fixed-width digits | **Possible now** (`.tabular_nums()`; a Data Explorer column takes it as a cell class). Check once on screen that digit widths change |
-| Documents: 1.5 spacing, headings that follow the size, the 72-character cap, code at 0.9 and one point under | **A small change to our vendored nsh-base** (`text_view/view.rs`): make the 1.7 a setting, scale `Heading::of` and the gaps by the body size, give code spans and blocks their own ratio; the cap is a `max_w` on the document's column. Use `TextViewParts` rather than two part styles on one element (merging loses Rust-built styles) |
+| Documents: 1.5 spacing, headings that follow the size, the 72-character cap, code one point under the text | **A small change to our vendored nsh-base** (`text_view/view.rs`): make the 1.7 a setting, scale `Heading::of` and the gaps by the body size, give code spans and blocks their own ratio; the cap is a `max_w` on the document's column. Use `TextViewParts` rather than two part styles on one element (merging loses Rust-built styles) |
 | The Terminal following General's code font | **Possible now**: give the terminal view `look::mono_family()` (it takes nsh's theme font today) |
 | Optical sizes (SF Text and Display) | Automatic through the system-font route; no setting needed |
 | The Mac's own text-size setting | Not passed on; General's Interface size stays the way (it grows rows too) |
@@ -864,14 +865,14 @@ Each changes only once Juanjose approves; the new wording:
   12, badge 10, code 14), all moving with the interface size except
   code, which moves with the code size; heights of rows, tabs and buttons
   move with them. Reading text is spaced 1.5 and capped at 72 characters
-  in the editor; interface text 1.3 to 1.35; code 1.43. Numbers in
+  in the editor; interface text 1.35; code 1.43. Numbers in
   columns and counters use fixed-width digits. Nothing is drawn under 10
   points."
 - **`look.md`, Code in documents (2026-11-25)**: "code spans and blocks
   use the chosen code font at the size of the surrounding text" becomes
   "… in the chosen code font, following the surrounding text, not the
-  code size: spans at 0.9 of its size, blocks one point under it, so code
-  looks the same size as the text."
+  code size, one point under it, so code looks the same size as the
+  text."
 - **`look.md`, Popups and dropdowns** ("one small text size: … 13px"):
   becomes "Menu items and dropdown rows use the label size (13 at the
   default); their details, tooltips and notices the small size (12)."
@@ -983,7 +984,7 @@ own and needs only the steps before it. The main window comes first
     15 shows 14, one with 17 keeps 17.
 20. **Documents** (the small change in our vendored nsh-base): 1.5
     spacing, 14 in side panes and 15 in the editor with the 72-character
-    cap, headings that follow the size, code at 0.9 and one point under,
+    cap, headings that follow the size, code one point under the text,
     Help's title once. Check: a reply, Help and a notebook text cell at
     Interface sizes 12, 14 and 18.
 21. **Digits**: fixed-width digits in columns and counters, one duration

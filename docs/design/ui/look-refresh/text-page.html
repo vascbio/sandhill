@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
-<title>Sandhill Next look refresh: text</title>
+<title>Sandhill Next look refresh: text, optimized</title>
 <style>
   /* ---- Sandhill Next, drawn from app-next/src/look.rs. Pane surfaces are
      sampled from screenshots of the real window (glass flattened). ---- */
@@ -97,106 +97,132 @@
   .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
   .how b { color: var(--gx-fg); font-weight: 600; }
   .gx-card td, .gx-card th { overflow-wrap: anywhere; }
-  /* ---- The type scales. Each role is a size, a line height and a weight; every
-     size moves with General's Interface size (--ty-s), and none goes under 10. ---- */
-  .ty-today { --ty-s: 0px;
-    --ty-cap: 13px; --ty-cap-lh: 16px; --ty-sm: 13px; --ty-sm-lh: 16px; --ty-lab: 14px; --ty-lab-lh: 17px; --ty-body: 15px; --ty-body-lh: 18px;
-    --ty-read: 15px; --ty-read-lh: 25.5px; --ty-read-k: 1.7; --ty-read-gap: 11px; --ty-head: 13px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
-    --ty-ttl: 16px; --ty-ttl-lh: 19px; --ty-helpttl: 15px; --ty-page: 24px; --ty-page-lh: 29px; --ty-page-w: 700; --ty-desc: 14px; --ty-desc-lh: 17px;
-    --ty-h1: 27px; --ty-h1-lh: 34px; --ty-h1-w: 600; --ty-h1-tr: -0.02em; --ty-h2: 20px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 0;
-    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: "SF Mono", ui-monospace, Menlo, monospace; --ty-nm-w: 600; --ty-num: normal; --ty-code-k: 1; --ty-run: 13px; }
-  .ty-gentle { --ty-s: 0px;
-    --ty-cap: 13px; --ty-cap-lh: 17px; --ty-sm: 13px; --ty-sm-lh: 17px; --ty-lab: 14px; --ty-lab-lh: 19px; --ty-body: 15px; --ty-body-lh: 20px;
-    --ty-read: 15px; --ty-read-lh: 22.5px; --ty-read-k: 1.5; --ty-read-gap: 10px; --ty-head: 13px; --ty-head-lh: 18px; --ty-head-col: var(--mu);
-    --ty-ttl: 17px; --ty-ttl-lh: 22px; --ty-helpttl: 17px; --ty-page: 26px; --ty-page-lh: 32px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
-    --ty-h1: 24px; --ty-h1-lh: 30px; --ty-h1-w: 600; --ty-h1-tr: -0.015em; --ty-h2: 19px; --ty-h2-lh: 25px; --ty-h3: 16px; --ty-h3-lh: 22px; --ty-h-tr: -0.01em; --ty-hs: 1;
-    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 12px; }
-  .ty-bold { --ty-s: 0px;
-    --ty-cap: 11px; --ty-cap-lh: 15px; --ty-sm: 12px; --ty-sm-lh: 16px; --ty-lab: 13px; --ty-lab-lh: 18px; --ty-body: 15px; --ty-body-lh: 20px;
-    --ty-read: 15px; --ty-read-lh: 24px; --ty-read-k: 1.6; --ty-read-gap: 12px; --ty-head: 12px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
-    --ty-ttl: 18px; --ty-ttl-lh: 24px; --ty-helpttl: 18px; --ty-page: 28px; --ty-page-lh: 34px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
-    --ty-h1: 28px; --ty-h1-lh: 34px; --ty-h1-w: 700; --ty-h1-tr: -0.02em; --ty-h2: 21px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 1;
-    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 11px; }
-  .ty-today { --ty-badge-w: 700; --ty-th-w: 400; --ty-th-col: var(--fg); --ty-vname: var(--ty-sm); --ty-vname-lh: var(--ty-sm-lh); }
-  .ty-gentle, .ty-bold { --ty-badge-w: 600; --ty-th-w: 500; --ty-th-col: var(--mu); --ty-vname: var(--ty-body); --ty-vname-lh: var(--ty-body-lh); }
-  .mk .t-vname { font-size: calc(var(--ty-vname) + var(--ty-s)); line-height: calc(var(--ty-vname-lh) + var(--ty-s) * 1.33); }
-  .lh-today { --ty-read-lh: 25.5px; --ty-read-k: 1.7; --ty-read-gap: 11px; }
-  .num-today { --ty-num: normal; }
-  .code-optical { --ty-code-k: 0.933; }
-  .is12 { --ty-s: -3px; } .is18 { --ty-s: 3px; }
-  .mk .t-cap { font-size: max(10px, calc(var(--ty-cap) + var(--ty-s))); line-height: calc(var(--ty-cap-lh) + var(--ty-s) * 1.33); }
-  .mk .t-sm { font-size: max(10px, calc(var(--ty-sm) + var(--ty-s))); line-height: calc(var(--ty-sm-lh) + var(--ty-s) * 1.33); }
-  .mk .t-lab { font-size: max(10px, calc(var(--ty-lab) + var(--ty-s))); line-height: calc(var(--ty-lab-lh) + var(--ty-s) * 1.33); }
-  .mk .t-body { font-size: calc(var(--ty-body) + var(--ty-s)); line-height: calc(var(--ty-body-lh) + var(--ty-s) * 1.33); }
-  .mk .t-desc { font-size: calc(var(--ty-desc) + var(--ty-s)); line-height: calc(var(--ty-desc-lh) + var(--ty-s) * 1.33); margin: 4px 0 4px; }
-  .mk .t-read { font-size: calc(var(--ty-read) + var(--ty-s)); line-height: calc((var(--ty-read) + var(--ty-s)) * var(--ty-read-k)); }
-  .mk .t-head { font-size: max(10px, calc(var(--ty-head) + var(--ty-s))); line-height: calc(var(--ty-head-lh) + var(--ty-s) * 1.33); font-weight: 600; color: var(--ty-head-col); }
-  .mk .t-ttl { font-size: calc(var(--ty-ttl) + var(--ty-s)); line-height: calc(var(--ty-ttl-lh) + var(--ty-s) * 1.33); font-weight: 600; }
-  .mk .t-page { font-size: calc(var(--ty-page) + var(--ty-s)); line-height: calc(var(--ty-page-lh) + var(--ty-s) * 1.2); font-weight: var(--ty-page-w); }
-  .mk .t-h1 { font-size: calc(var(--ty-h1) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h1-lh) + var(--ty-s) * var(--ty-hs) * 1.25); font-weight: var(--ty-h1-w); letter-spacing: var(--ty-h1-tr); margin: 0 0 6px; }
-  .mk .t-h2 { font-size: calc(var(--ty-h2) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h2-lh) + var(--ty-s) * var(--ty-hs) * 1.3); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 14px 0 4px; }
-  .mk .t-h3 { font-size: calc(var(--ty-h3) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h3-lh) + var(--ty-s) * var(--ty-hs) * 1.4); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 10px 0 2px; }
-  .mk .t-badge { font-size: max(10px, calc(var(--ty-badge) + var(--ty-s) / 2)); line-height: 14px; }
-  .mk .t-cell { font-family: var(--ty-cell-font); font-size: calc(var(--ty-cell) + var(--ty-s)); line-height: var(--ty-cell-lh); }
-  .mk .dt tbody tr:nth-child(even) td { background: var(--ty-stripe); }
-  .mk { --ty-stripe: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --ty-stripe: rgba(10,10,10,.025); }
-  .mk .t-code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 15px; line-height: 20px; }
-  .mk .t-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--ty-run) + var(--ty-s))); line-height: 18px; }
-  .mk .nm { font-weight: var(--ty-nm-w); }
-  .mk .vnm { font-weight: 500; }
-  .mk .t-helpttl { font-size: calc(var(--ty-helpttl) + var(--ty-s)); line-height: 1.25; font-weight: 600; }
-  .stl { list-style: none; margin: -2px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 5px; }
-  .stl li { display: flex; gap: 8px; align-items: flex-start; }
-  .stl li > .i { margin-top: 2px; color: var(--fa); }
-  .stl em { font-style: normal; color: var(--mu); margin-left: 4px; }
-  .mk .num, .mk .num * { font-variant-numeric: var(--ty-num); }
-  .mk p, .mk li, .mk ul { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; }
-  .mk .prose p { margin: 0 0 var(--ty-read-gap); }
-  .mk .prose ul { margin: 0 0 var(--ty-read-gap); padding-left: 20px; }
+  .i-editor-wrap { -webkit-mask-image: url(../icons/system/editor.wrap.svg); mask-image: url(../icons/system/editor.wrap.svg); }
+  .i-folder { -webkit-mask-image: url(../icons/system/folder.svg); mask-image: url(../icons/system/folder.svg); }
+  /* ---- Two type settings. Every drawing below is the same markup; only these change. ---- */
+  .today { --t2-s: 0px; --t2-ui-k: 1.2; --t2-rk: 1.7; --t2-num: normal;
+    --t2-body: 15px; --t2-vname: 13px; --t2-vname-w: 500; --t2-detail: 13px; --t2-lab: 13px; --t2-tab: 14px; --t2-bar: 14px;
+    --t2-cap: 13px; --t2-sm: 13px; --t2-head: 13px; --t2-head-col: var(--mu); --t2-ttl: 16px; --t2-helpttl: 15px;
+    --t2-page: 24px; --t2-desc: 14px; --t2-rside: 15px; --t2-rdoc: 15px; --t2-measure: none; --t2-docs: 13px;
+    --t2-h1: 27px; --t2-h2: 20px; --t2-h3: 17px; --t2-sh1: 27px; --t2-sh2: 20px; --t2-hk: 1.3; --t2-htr: -0.012em;
+    --t2-code: 15px; --t2-code-lh: 20px; --t2-ick: 1; --t2-cbd: 0px; --t2-cbk: 1.6; --t2-run: 13px;
+    --t2-step: 13px; --t2-stepnm-w: 600; --t2-pill: 13px; --t2-badge: 10px; --t2-badge-w: 700;
+    --t2-cell: 13px; --t2-cell-font: "SF Mono", ui-monospace, Menlo, monospace; --t2-th-w: 400; --t2-th-col: var(--fg);
+    --t2-row: 28px; --t2-strip: 29px; --t2-tabh: 20px; --t2-track: 24px; --t2-capsule: 26px; --t2-dense: 22px;
+    --t2-compose: 15px; --t2-captxt: 13px; --t2-doctab: 14px; }
+  .opt { --t2-s: 0px; --t2-ui-k: 1.35; --t2-rk: 1.5; --t2-num: tabular-nums;
+    --t2-body: 14px; --t2-vname: 14px; --t2-vname-w: 500; --t2-detail: 12px; --t2-lab: 13px; --t2-tab: 13px; --t2-bar: 13px;
+    --t2-cap: 12px; --t2-sm: 12px; --t2-head: 12px; --t2-head-col: var(--mu); --t2-ttl: 17px; --t2-helpttl: 17px;
+    --t2-page: 26px; --t2-desc: 13px; --t2-rside: 14px; --t2-rdoc: 15px; --t2-measure: 32em; --t2-docs: 13px;
+    --t2-h1: 22px; --t2-h2: 17px; --t2-h3: 15px; --t2-sh1: 17px; --t2-sh2: 15px; --t2-hk: 1.25; --t2-htr: 0em;
+    --t2-code: 14px; --t2-code-lh: 20px; --t2-ick: 0.9; --t2-cbd: 1px; --t2-cbk: 1.5; --t2-run: 12px;
+    --t2-step: 12px; --t2-stepnm-w: 500; --t2-pill: 12px; --t2-badge: 10px; --t2-badge-w: 600;
+    --t2-cell: 13px; --t2-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --t2-th-w: 500; --t2-th-col: var(--mu);
+    --t2-row: 27px; --t2-strip: 28px; --t2-tabh: 19px; --t2-track: 23px; --t2-capsule: 25px; --t2-dense: 21px;
+    --t2-compose: 14px; --t2-captxt: 13px; --t2-doctab: 13px; }
+  .today { --t2-nm-w: 600; } .opt { --t2-nm-w: 500; }
+  .mk .x-nm { font-weight: var(--t2-nm-w); }
+  .opt.at15 { --t2-s: 1px; }
+  .mk p, .mk li, .mk ul, .mk ol, .mk h1, .mk h2, .mk h3 { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; font-weight: inherit; margin: 0; padding: 0; border: 0; }
+  .mk .x-body { font-size: calc(var(--t2-body) + var(--t2-s)); line-height: calc((var(--t2-body) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-vname { font-size: calc(var(--t2-vname) + var(--t2-s)); font-weight: var(--t2-vname-w); }
+  .mk .x-detail { font-size: max(10px, calc(var(--t2-detail) + var(--t2-s))); }
+  .mk .x-lab { font-size: calc(var(--t2-lab) + var(--t2-s)); line-height: calc((var(--t2-lab) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-tab { font-size: calc(var(--t2-tab) + var(--t2-s)); }
+  .mk .x-bar { font-size: calc(var(--t2-bar) + var(--t2-s)); }
+  .mk .x-cap { font-size: max(10px, calc(var(--t2-cap) + var(--t2-s))); color: var(--fa); font-variant-numeric: var(--t2-num); }
+  .mk .x-sm { font-size: max(10px, calc(var(--t2-sm) + var(--t2-s))); line-height: calc((var(--t2-sm) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-head { font-size: max(10px, calc(var(--t2-head) + var(--t2-s))); line-height: 1.35; font-weight: 600; color: var(--t2-head-col); }
+  .mk .x-ttl { font-size: calc(var(--t2-ttl) + var(--t2-s)); line-height: 1.3; font-weight: 600; }
+  .mk .x-helpttl { font-size: calc(var(--t2-helpttl) + var(--t2-s)); line-height: 1.3; font-weight: 600; }
+  .mk .x-page { font-size: calc(var(--t2-page) + var(--t2-s)); line-height: 1.22; font-weight: 700; }
+  .mk .x-desc { font-size: calc(var(--t2-desc) + var(--t2-s)); line-height: calc((var(--t2-desc) + var(--t2-s)) * var(--t2-ui-k)); color: var(--mu); }
+  .mk .x-rside { font-size: calc(var(--t2-rside) + var(--t2-s)); line-height: calc((var(--t2-rside) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-rdoc { font-size: calc(var(--t2-rdoc) + var(--t2-s)); line-height: calc((var(--t2-rdoc) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-rdoc .measure { max-width: var(--t2-measure); }
+  .mk .x-docs { font-size: calc(var(--t2-docs) + var(--t2-s)); line-height: calc((var(--t2-docs) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-h1 { font-size: calc(var(--t2-h1) + var(--t2-s)); line-height: 1.25; font-weight: 600; letter-spacing: -0.012em; margin: 0 0 8px; }
+  .mk .x-h2 { font-size: calc(var(--t2-h2) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 14px 0 6px; }
+  .mk .x-h3 { font-size: calc(var(--t2-h3) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 12px 0 4px; }
+  .mk .x-sh1 { font-size: calc(var(--t2-sh1) + var(--t2-s)); line-height: 1.25; font-weight: 600; letter-spacing: var(--t2-htr); margin: 6px 0 6px; }
+  .mk .x-sh2 { font-size: calc(var(--t2-sh2) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 12px 0 4px; }
+  .mk .x-code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: var(--t2-code); line-height: var(--t2-code-lh); white-space: pre; }
+  .mk .x-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--t2-run) + var(--t2-s))); color: var(--fa); white-space: pre; font-variant-numeric: var(--t2-num); }
+  .mk .x-step { font-size: max(10px, calc(var(--t2-step) + var(--t2-s))); }
+  .mk .x-stepnm { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--t2-step) + var(--t2-s))); font-weight: var(--t2-stepnm-w); color: var(--mu); }
+  .mk .x-pill { font-size: max(10px, calc(var(--t2-pill) + var(--t2-s))); }
+  .mk .x-badge { font-size: var(--t2-badge); font-weight: var(--t2-badge-w); }
+  .mk .x-cell { font-family: var(--t2-cell-font); font-size: calc(var(--t2-cell) + var(--t2-s)); }
+  .mk .x-th { font-size: calc(var(--t2-lab) + var(--t2-s)); font-weight: var(--t2-th-w); color: var(--t2-th-col); }
+  .mk .x-compose { font-size: calc(var(--t2-compose) + var(--t2-s)); line-height: calc((var(--t2-compose) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-captxt { font-size: calc(var(--t2-captxt) + var(--t2-s)); }
+  .mk .x-doctab { font-size: calc(var(--t2-doctab) + var(--t2-s)); }
+  .mk .num, .mk .num * { font-variant-numeric: var(--t2-num); }
+  .mk .ic { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc(1em - var(--t2-cbd)); background: var(--code); border-radius: 4px; padding: 0 4px; }
+  .mk .cb { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc(1em - var(--t2-cbd)); line-height: var(--t2-cbk); background: var(--code); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; }
+  .mk .prose p { margin: 0 0 10px; }
+  .mk .prose ul { margin: 0 0 10px; padding-left: 20px; list-style: disc; }
   .mk .prose li { margin: 0 0 2px; }
-  .mk .prose code.ic, .mk .prose pre.cb { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc((var(--ty-read) + var(--ty-s)) * var(--ty-code-k)); }
-  .mk .prose code.ic { background: var(--code); border-radius: 4px; padding: 0 4px; }
-  .mk .prose pre.cb { margin: 0 0 var(--ty-read-gap); padding: 8px 10px; border-radius: 6px; background: var(--code); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .mk .t-docs { font-size: max(10px, calc(var(--ty-sm) + var(--ty-s))); line-height: calc(var(--ty-sm-lh) + var(--ty-s) * 1.33 + 1px); }
 
-  /* ---- The drawings ---- */
+  /* ---- Drawing parts (sizes from the type settings) ---- */
   .solo { background: var(--wall); padding: 3px; border-radius: 15px; box-shadow: var(--winsh); }
-  .pane { position: relative; background: var(--side); border: 1px solid var(--pedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--panesh); }
+  .pane { position: relative; background: var(--side); border: 1px solid var(--pedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--panesh); min-height: 0; }
   .pane.ed { background: var(--ed); }
   .mk .flex { flex: 1; min-width: 0; }
   .mk .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .strip { flex: none; height: calc(29px + var(--ty-s)); display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; }
+  .strip { flex: none; height: calc(var(--t2-strip) + var(--t2-s)); display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; }
   .strip .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
   .tsc { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tsc::-webkit-scrollbar { display: none; }
-  .track { display: inline-flex; align-items: center; gap: 1px; height: calc(24px + var(--ty-s)); padding: 0 2px; border-radius: 99px; background: var(--cap-bg); }
-  .tab { height: calc(20px + var(--ty-s)); display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; color: var(--mu); white-space: nowrap; }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: calc(var(--t2-track) + var(--t2-s)); padding: 0 2px; border-radius: 99px; background: var(--cap-bg); }
+  .tab { height: calc(var(--t2-tabh) + var(--t2-s)); display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; color: var(--mu); white-space: nowrap; }
   .tab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
   .ib { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--mu); flex: none; }
-  .vlist { padding: 4px 0; }
-  .vr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--ty-s)); padding: 0 12px; white-space: nowrap; }
-  .vr > .fa { flex: none; }
-  .fr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--ty-s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+  .pb { display: inline-flex; flex: none; }
+  .tl { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; color: var(--mu); white-space: nowrap; flex: none; }
+  .kpick { display: inline-flex; align-items: center; gap: 5px; height: calc(22px + var(--t2-s)); padding: 0 6px 0 8px; border-radius: 99px; background: var(--cap-bg); white-space: nowrap; flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c2, var(--fa)); flex: none; display: inline-block; }
+  .fld { flex: 1; min-width: 0; height: calc(24px + var(--t2-s)); display: flex; align-items: center; padding: 0 8px; border-radius: 6px; background: var(--field); border: 1px solid var(--cline); color: var(--mu); }
+  .filter { display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px 12px; }
+  .vr { display: flex; align-items: baseline; gap: 6px; height: calc(var(--t2-row) + var(--t2-s)); padding: 0 12px; white-space: nowrap; }
+  .vr > .i { align-self: center; }
+  .vr > .fa { flex: none; color: var(--fa); }
+  .fr { display: flex; align-items: center; gap: 6px; height: calc(var(--t2-row) + var(--t2-s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
   .fr.on { background: var(--sel); }
-  .fr .sz { margin-left: auto; color: var(--fa); flex: none; text-align: right; min-width: 56px; }
+  .fr .sz { margin-left: auto; flex: none; text-align: right; }
   .fr .sp { width: 12px; flex: none; }
-  .tx { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .vlist { padding: 4px 0; }
+  .tx { padding: 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: hidden; }
   .me { align-self: flex-end; max-width: 88%; padding: 8px; border-radius: 12px; background: var(--bub); }
-  .wk { display: flex; align-items: center; gap: 5px; }
-  .made { border: 1px solid var(--cline); border-radius: 10px; }
-  .mhead { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; }
-  .mhead > span:first-child { flex: 1; min-width: 0; }
-  .frow { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--cline); }
-  .add { color: var(--add); } .del { color: var(--del); }
-  .acts { display: flex; align-items: center; gap: 2px; margin: -2px 0 0 -4px; }
+  .refs { align-self: flex-end; color: var(--mu); margin-top: -4px; }
+  .rawsteps { display: flex; flex-direction: column; }
+  .rawstep { display: flex; align-items: baseline; gap: 6px; padding: 1px 6px; white-space: nowrap; overflow: hidden; }
+  .foot { display: flex; align-items: center; gap: 4px; color: var(--mu); }
+  .foot .i { color: var(--fa); }
   .chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .pl { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 99px; background: var(--cap-bg); color: var(--mu); white-space: nowrap; }
-  .btn { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 6px; background: var(--cap-bg); color: var(--fg); white-space: nowrap; flex: none; }
-  .nb { padding: 18px 28px 10px; }
-  .cellbox { margin: 4px 28px 0; padding: 10px 14px; border-radius: 12px; background: var(--code); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 99px; background: var(--cap-bg); color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.fgc { color: var(--fg); }
+  .ca .pl { flex: 0 1 auto; min-width: 28px; }
+  .ca .pl.model { flex-shrink: 1000; min-width: 44px; }
+  .ca .pl.ctx { flex: none; }
+  .pl .nmx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .cbox { flex: none; margin: 0 6px 6px; border: 1px solid var(--box); border-radius: 12px; }
+  .ct { min-height: 44px; padding: 8px 8px 0; color: var(--mu); }
+  .ca { display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--mu) 0 46%, var(--hov) 46% 100%); -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); }
+  .nb { padding: 16px 28px 6px; }
+  .cellbox { margin: 4px 28px 0; padding: 10px 14px; border-radius: 12px; background: var(--code); overflow: hidden; text-overflow: ellipsis; }
   [data-gx-theme=light] .cellbox { box-shadow: inset 0 0 0 1px var(--cline); }
-  .runl { margin: 4px 38px 14px; color: var(--fa); white-space: pre; }
+  .outbox { margin: 0 38px 0; padding: 6px 12px 10px; border: 1px solid var(--cline); border-top: 0; border-radius: 0 0 10px 10px; }
+  .k2 { color: var(--k); font-weight: 600; } .s2 { color: var(--s); } .n2 { color: var(--n); } .fn2 { color: var(--fn); } .cm2 { color: var(--cm); } .ar2 { color: var(--ar); font-style: italic; }
+  .gut { display: flex; }
+  .gut .ln { color: var(--fa); text-align: right; padding: 0 14px 0 10px; flex: none; }
+  .con { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .cout { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px 0; }
+  .cin { flex: none; margin: 6px 8px 8px; height: 36px; border: 1px solid var(--box); border-radius: 10px; }
   .hp { padding: 10px 12px 12px; }
+  .argrow { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--cline); }
+  .argrow .ic { flex: none; }
   .wpage { padding: 22px 26px 24px; background: var(--wpage); border-radius: 12px; }
   .wgl { margin: 16px 0 6px 2px; }
   .wgrp { border: 1px solid var(--cline); border-radius: 12px; }
@@ -211,318 +237,318 @@
   .stp i.b { width: 22px; height: 18px; border-radius: 5px; background: var(--cap-bg); display: inline-flex; align-items: center; justify-content: center; font-style: normal; }
   .stage { padding: 14px; background: var(--side); border-radius: 12px; }
   .surf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); }
-  .menu { width: 236px; flex: none; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
-  .mi { display: flex; align-items: center; gap: 6px; min-height: calc(24px + var(--ty-s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .menu { width: 240px; flex: none; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .mi { display: flex; align-items: center; gap: 6px; min-height: calc(24px + var(--t2-s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
   .mi > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mi > .i { color: var(--mu); } .mi .ky { margin-left: auto; padding-left: 12px; color: var(--fa); flex: none; }
   .mi.hl { background: var(--hov); } .mi .sp14 { width: 14px; flex: none; }
   .msep { height: 1px; background: var(--cline); margin: 3px 6px; }
-  .mh { padding: 4px 6px 1px; }
-  .cjoin { display: flex; width: 400px; flex: none; }
-  .clist { width: 230px; flex: none; padding: 4px; border-right: 1px solid var(--cline); }
+  .cjoin { display: flex; width: 430px; flex: none; }
+  .clist { width: 250px; flex: none; padding: 4px; border-right: 1px solid var(--cline); }
   .ci { display: flex; align-items: center; gap: 6px; padding: 0 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; }
   .ci .dim { color: var(--mu); overflow: hidden; text-overflow: ellipsis; }
   .ci.sel { background: var(--hov); }
-  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font-family: -apple-system, system-ui, sans-serif; font-weight: var(--ty-badge-w); line-height: 14px; text-align: center; color: var(--ty-kc); background: color-mix(in srgb, var(--ty-kc) 20%, transparent); }
+  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font-family: -apple-system, system-ui, sans-serif; line-height: 14px; text-align: center; color: var(--kc); background: color-mix(in srgb, var(--kc) 20%, transparent); }
   .cdoc { flex: 1; min-width: 0; padding: 8px 10px; }
   .dt { overflow-x: auto; scrollbar-width: none; }
   .dt table { border-collapse: collapse; width: 100%; margin: 0; background: none; border: 0; }
   .dt th, .dt td { padding: 0 12px; white-space: nowrap; text-align: right; border: 0; background: none; color: var(--fg); text-transform: none; letter-spacing: 0; }
-  .dt th { font-weight: var(--ty-th-w); height: 30px; border-bottom: 1px solid var(--cline); color: var(--ty-th-col); }
+  .dt th { height: 28px; border-bottom: 1px solid var(--cline); }
+  .dt td { height: var(--t2-dense); }
   .dt th.l, .dt td.l { text-align: left; }
   .dt td.fa { color: var(--fa); }
+  .mk .dt tbody tr:nth-child(even) td { background: var(--stripe2); }
+  .mk { --stripe2: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --stripe2: rgba(10,10,10,.025); }
   .dfoot { padding: 5px 12px; border-top: 1px solid var(--cline); }
-  .pairs { width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px 22px; align-items: start; }
-  .pairs > * { min-width: 0; margin: 0; }
+  /* The whole window */
+  .win { width: 1280px; height: 800px; border-radius: 12px; background: var(--wall); box-shadow: var(--winsh); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .tb { flex: none; height: 31px; padding: 4px 6px 0 78px; display: flex; align-items: center; gap: 6px; position: relative; white-space: nowrap; }
+  .lights { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .capx { display: inline-flex; align-items: center; height: calc(var(--t2-capsule) + var(--t2-s)); border-radius: 99px; background: var(--cap-bg); flex: none; white-space: nowrap; }
+  .dev { padding: 0 8px; gap: 4px; }
+  .proj { padding: 0 3px 0 7px; gap: 2px; }
+  .proj .pn { font-weight: 600; padding: 0 2px 0 4px; }
+  .xc { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .cdiv { width: 1px; height: 14px; margin: 0 3px; background: var(--div); flex: none; display: inline-block; }
+  .ttab { display: inline-flex; align-items: center; gap: 4px; height: calc(var(--t2-tabh) + var(--t2-s)); padding: 0 8px; border-radius: 99px; color: var(--mu); }
+  .ttab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 3px; }
+  .rb { width: 28px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .rb.on { color: var(--fg); }
+  .cols { flex: 1; min-height: 0; display: flex; gap: 3px; padding: 3px 7px 7px; }
+  .col { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; }
+  .c-side { width: 315px; flex: none; } .c-mid { flex: 1; }
+  .g1 { flex: 1 1 0; } .g62 { flex: 62 1 0; } .g38 { flex: 38 1 0; }
+  /* Layout */
   .duo { display: flex; flex-wrap: wrap; gap: 18px 22px; justify-content: center; align-items: flex-start; }
   .duo > * { margin: 0; min-width: 0; max-width: 100%; }
   [data-draw] { width: max-content; margin: 0 auto; }
+  .why { margin: 0; padding-left: 18px; }
+  .why li { margin: 4px 0; }
   /* The specimen */
-  .spec { width: 440px; padding: 6px 14px; border-radius: 12px; background: var(--side); box-shadow: var(--winsh); }
+  .spec { width: 470px; padding: 6px 14px; border-radius: 12px; background: var(--side); box-shadow: var(--winsh); }
   .sprow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--cline); }
   .sprow:first-child { border-top: 0; }
-  .spname { width: 170px; flex: none; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; color: var(--mu); }
+  .spname { width: 176px; flex: none; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; color: var(--mu); }
   .spname b { color: var(--fg); font-size: 13px; font-weight: 600; }
   .spval { font-variant-numeric: tabular-nums; color: var(--fa); }
-  .spsample { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .spsample.t-code { white-space: normal; }
-  .mk .spsample.t-h1, .mk .spsample.t-h2, .mk .spsample.t-h3 { margin: 0; }
-  .spsample.t-badge { letter-spacing: .3em; }
-  .spsample.t-cap { color: var(--fa); font-variant-numeric: var(--ty-num); }
+  .spsample { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+  .mk .spsample.x-h1, .mk .spsample.x-h2, .mk .spsample.x-sh1 { margin: 0; }
+  .mk .spsample.x-code { white-space: normal; }
+  .mk .cout, .mk .gut > span:last-child { text-overflow: ellipsis; overflow: hidden; }
 </style>
 </head>
 <body>
 <gx-questions submit="Send to the coordinator">
   <header>
     <span class="gx-eyebrow">Sandhill Next · look and feel · text</span>
-    <h1>Text: the sizes, weights and spacing, tuned</h1>
-    <p class="gx-lede">Today the text is consistent but not tuned: three sizes a point apart, line spacing either very open or tight, digits that wobble. This is the "Text" part of the look refresh, drawn at real size beside today.</p>
+    <h1>Text: one design, optimized</h1>
+    <p class="gx-lede">Every size, spacing, weight and font chosen afresh, built on the Mac's own text styles, drawn at real size against today in dark and light.</p>
     <div class="gx-chips">
-      <span class="gx-chip">Design only</span>
+      <span class="gx-chip">The Mac's own fonts, nothing bundled</span>
+      <span class="gx-chip">Body 14 · code 14</span>
       <span class="gx-chip">Built after the switch</span>
-      <span class="gx-chip">System font kept</span>
-      <span class="gx-chip"><b>4</b> questions</span>
+      <span class="gx-chip"><b>2</b> questions</span>
     </div>
   </header>
 
   <div class="gx-callout">
-    <p><b>What the code shows today.</b> Three interface sizes a point apart, 13, 14 and 15 (13 alone in about 226 places), then 16 for card titles and 24 for Welcome's page titles; all move with General's Interface size. Two line spacings: documents 1.7 (nsh's reading type), everything else 1.2; the 4/3 rule is used only for code. Document headings stay at 27, 20 and 17 whatever the Interface size. No fixed-width digits, and durations and file sizes each come in several formats. Weights follow an unwritten rule unevenly (a name is 13 medium in Variables, 15 regular in Files), section headings come in three colours, two of them in capitals. Help shows its title twice, and the Terminal ignores General's code font.</p>
+    <p><b>What changes, and why</b></p>
+    <ul class="why">
+      <li><b>Rows and controls at 14 and 13</b> (today 15 and 14): one point above the Mac's own 13, so dense panes stay easy to read while more fits; today Sandhill reads larger than every app beside it, Monocode and Stardust included.</li>
+      <li><b>Reading text sized by line length</b>: 14 in the AI pane and Help, where 15 gave only about 43 characters a line; 15 in notebooks, capped at 72 characters (today a line runs to about 100).</li>
+      <li><b>1.5 between lines you read</b> (today 1.7, gappy in a narrow pane), <b>1.35 for interface text</b> that wraps (today 1.2, cramped).</li>
+      <li><b>Code at 14 with 20-point lines</b>, one size for the editor, notebooks, the Console and the Terminal; 80 columns fit at a 1,512-wide window. Code inside a reply, Help or notebook text follows the text, one point under it, so it looks the same size.</li>
+      <li><b>Titles on Apple's sizes</b> (17, 22, 26), <b>one weight rule</b>, <b>fixed-width digits</b> in columns and counters.</li>
+      <li><b>The Mac's own fonts</b>, SF Pro and SF Mono: drawn best on a Mac, Chinese included, and 0 MB. A bundled JetBrains Mono would add about 0.6 MB, Inter about 1.8 MB.</li>
+    </ul>
   </div>
 
-  <h2>The scale</h2>
-  <p class="how">Every role by name, at Interface size 15. Proposed: a clearer step from secondary text to body to titles; reading text (replies, Help, notebook text) <b>tightened from 1.7 to 1.5</b> and interface text <b>loosened from 1.2 to 4/3</b>; fixed-width digits; and one rule for weights. The name that leads a row is 15 everywhere (Variables, Kernels and Jobs move up from 13; their details stay 13). The numbers under each name are read from the drawing itself (size / line height · weight).</p>
-  <gx-wide><div data-draw="spec" style="width:100%"></div></gx-wide>
-
-  <p class="how">The same conversation in three scales. <b>Today</b>. <b>A gentle tuning</b> keeps 13, 14 and 15 for small text, labels and body (13 stays the smallest interface text), and changes titles, headings, line spacing, digits and weights. <b>A bolder one</b> also drops secondary text to 12 and captions to 11, and makes titles larger.</p>
-  <gx-wide>
-    <div class="gx-options" style="--gx-option-min:420px">
-      <section data-question="Q-A" data-choice="today"><h3>A. Today</h3><div class="gx-frame"><div data-draw="conv-today"></div></div></section>
-      <section data-question="Q-A" data-choice="gentle"><span class="gx-ribbon">Recommended</span><h3>B. A gentle tuning</h3><div class="gx-frame"><div data-draw="conv-new"></div></div></section>
-      <section data-question="Q-A" data-choice="bolder"><h3>C. A bolder one</h3><div class="gx-frame"><div data-draw="conv-bold"></div></div></section>
-    </div>
-  </gx-wide>
-  <gx-question tag="Q-A" title="Which type scale should Sandhill use?">
-    <p>B keeps the settled 13 points for menus, popups and labels and the "+2 over the Tauri sizes" spirit. C goes under them (12 in menus, 11 for captions) to make the steps more visible.</p>
-    <gx-choice value="today">A. Today</gx-choice>
-    <gx-choice value="gentle" recommended>B. A gentle tuning</gx-choice>
-    <gx-choice value="bolder">C. A bolder one</gx-choice>
-  </gx-question>
-
-  <h2>Today against the gentle tuning, everywhere</h2>
-  <p class="how">Each place at real size. Switch Dark / Light at the top.</p>
-  <gx-wide>
+  <h2>The whole window</h2>
+  <p class="how">The same window and layout, so text is the only difference.</p>
+  <gx-wide size="full">
     <gx-tabs>
-      <section data-tab="Panes"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-new"></div></div><figcaption>Tuned: names 15 medium; details and sizes stay 13, with fixed-width digits</figcaption></figure></div></section>
-      <section data-tab="Notebook"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-new"></div></div><figcaption>Tuned: headings a clear step apart, roomier lines</figcaption></figure></div></section>
-      <section data-tab="Help"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-today"></div></div><figcaption>Today: the title shows twice</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-new"></div></div><figcaption>Tuned: one title, roomier lines</figcaption></figure></div></section>
-      <section data-tab="Welcome"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-today"></div></div><figcaption>General, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-new"></div></div><figcaption>General, tuned</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-today"></div></div><figcaption>Recent, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-new"></div></div><figcaption>Recent, tuned</figcaption></figure></div></section>
-      <section data-tab="Popups"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="pop-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="pop-new"></div></div><figcaption>Tuned: the kind badges' letters readable</figcaption></figure></div></section>
-      <section data-tab="Table"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="tab-today"></div></div><figcaption>Today: the code font at 13</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="tab-new"></div></div><figcaption>Tuned: the interface font, digits still lined up</figcaption></figure></div></section>
+      <section data-tab="Optimized"><figure class="gx-figure"><div class="gx-frame"><div data-draw="win-opt"></div></div><figcaption>Optimized: body 14, labels 13, reading 15 in the notebook and 14 in the AI pane, code 14</figcaption></figure></section>
+      <section data-tab="Today"><figure class="gx-figure"><div class="gx-frame"><div data-draw="win-today"></div></div><figcaption>Today: body 15, tabs 14, reading 15 at 1.7, code 15</figcaption></figure></section>
     </gx-tabs>
   </gx-wide>
 
-  <h2>Line spacing for reading text</h2>
-  <p class="how">Today there are two spacings. Documents (replies, Help, notebook text) use nsh's reading type, 1.7 times the size: 25.5 points for 15-point text, very open in a narrow pane. Everything else uses 1.2, a little tight when a line wraps. Proposed: <b>1.5 for text you read</b>, and <b>4/3 for the interface</b> (the code's rule today). Rows keep their fixed heights.</p>
+  <h2>Up close, today against optimized</h2>
+  <p class="how">Each place at real size.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Panes"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-opt"></div></div><figcaption>Optimized: names 14, details 12, sizes with fixed-width digits</figcaption></figure></div></section>
+      <section data-tab="Conversation"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-opt"></div></div><figcaption>Optimized: reading 14 at 1.5, code one point under the text</figcaption></figure></div></section>
+      <section data-tab="Notebook"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-opt"></div></div><figcaption>Optimized: headings 22 and 17, prose capped at 72 characters, code 14</figcaption></figure></div></section>
+      <section data-tab="Script"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="script-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="script-opt"></div></div><figcaption>Optimized: code 14 at 20-point lines</figcaption></figure></div></section>
+      <section data-tab="Console and Terminal"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="con-today"></div></div><figcaption>Today (the Terminal ignores General's code font)</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="con-opt"></div></div><figcaption>Optimized: one code size and font for both</figcaption></figure></div></section>
+      <section data-tab="Help"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-today"></div></div><figcaption>Today: the title shows twice</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-opt"></div></div><figcaption>Optimized: one title (17), reading 14 at 1.5</figcaption></figure></div></section>
+      <section data-tab="Welcome"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-today"></div></div><figcaption>General, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-opt"></div></div><figcaption>General, optimized (the new defaults, 14 and 14)</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-today"></div></div><figcaption>Recent, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-opt"></div></div><figcaption>Recent, optimized</figcaption></figure></div></section>
+      <section data-tab="Popups"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="pop-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="pop-opt"></div></div><figcaption>Optimized: menu items 13, completion at the code size, its documentation as reading text</figcaption></figure></div></section>
+      <section data-tab="Table"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="tab-today"></div></div><figcaption>Today: the code font</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="tab-opt"></div></div><figcaption>Optimized: the interface font, digits still lined up</figcaption></figure></div></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>The default size</h2>
+  <p class="how">The one place where your eyes decide. The design holds at either size; General's Interface size and Code size change it at any time, and anyone who saved today's 15 is moved to the new default.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:420px">
-      <section data-question="Q-B" data-choice="as today"><h3>A. As today (1.7)</h3><div class="gx-frame"><div data-draw="read-today"></div></div></section>
-      <section data-question="Q-B" data-choice="1.5"><span class="gx-ribbon">Recommended</span><h3>B. 1.5 for reading, 4/3 for the interface</h3><div class="gx-frame"><div data-draw="read-new"></div></div></section>
+      <section data-question="Q-A" data-choice="14"><span class="gx-ribbon">Recommended</span><h3>A. 14, as drawn</h3><div class="gx-frame"><div data-draw="size14"></div></div></section>
+      <section data-question="Q-A" data-choice="15"><h3>B. 15, as today</h3><div class="gx-frame"><div data-draw="size15"></div></div></section>
     </div>
   </gx-wide>
-  <gx-question tag="Q-B" title="How should lines of text be spaced?">
-    <gx-choice value="as today">A. As today (1.7 for reading, 1.2 elsewhere)</gx-choice>
-    <gx-choice value="1.5" recommended>B. 1.5 for reading, 4/3 for the interface</gx-choice>
+  <gx-question tag="Q-A" title="Which default text size should Sandhill start with?">
+    <p>A matches the Mac (one point above its 13) and fits more in each pane. B keeps today's size with the new design; every role is one point larger. Code follows the same choice.</p>
+    <gx-choice value="14" recommended>A. 14, as drawn</gx-choice>
+    <gx-choice value="15">B. 15, as today</gx-choice>
   </gx-question>
 
-  <h2>Fixed-width digits</h2>
-  <p class="how">The system font's digits have different widths, so a column of sizes or p-values wobbles and a running timer jitters. Fixed-width digits (the same font, its tabular figures) line up. Only where numbers sit in columns or change in place; prose keeps the normal digits.</p>
+  <h2>The scale, by role</h2>
+  <p class="how">Each role's size / line height · weight is read from the drawing itself. Every interface role moves with General's Interface size; code moves with the Code size; nothing goes under 10.</p>
   <gx-wide>
-    <div class="gx-options" style="--gx-option-min:420px">
-      <section data-question="Q-C" data-choice="as today"><h3>A. As today</h3><div class="gx-frame"><div data-draw="dig-today"></div></div></section>
-      <section data-question="Q-C" data-choice="fixed width"><span class="gx-ribbon">Recommended</span><h3>B. Fixed-width digits</h3><div class="gx-frame"><div data-draw="dig-new"></div></div></section>
+    <div class="duo">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="spec-today"></div></div><figcaption>Today</figcaption></figure>
+      <section data-question="Q-B" data-choice="as drawn"><span class="gx-ribbon">Recommended</span><h3>Optimized, as drawn</h3><div class="gx-frame"><div data-draw="spec-opt"></div></div></section>
     </div>
   </gx-wide>
-  <gx-question tag="Q-C" title="Should numbers in columns and counters use fixed-width digits?">
-    <p>With B, the Data Explorer's cells can also move from the code font to the interface font, as the Tauri design had it: names read naturally and the numbers still line up.</p>
-    <gx-choice value="as today">A. As today</gx-choice>
-    <gx-choice value="fixed width" recommended>B. Fixed-width digits</gx-choice>
+  <gx-question tag="Q-B" title="Build this text design as drawn?">
+    <p>The full design, with the decisions it replaces, is in docs/design/look-refresh-plan.md under Text.</p>
+    <gx-choice value="as drawn" recommended>Build it as drawn</gx-choice>
+    <gx-choice value="change something">Change something<small>Say what in the note.</small></gx-choice>
   </gx-question>
-
-  <h2>Code beside text</h2>
-  <p class="how">On 2026-11-25 you decided that code in documents uses the size of the text around it. SF Mono's letters are wider and taller than the interface font's, so at the same size code looks a little bigger. An optical match draws it one point smaller (14 beside 15), which reads as the same size.</p>
-  <gx-wide>
-    <div class="gx-options" style="--gx-option-min:420px">
-      <section data-question="Q-D" data-choice="same size"><h3>A. The same size, as decided</h3><div class="gx-frame"><div data-draw="code-same"></div></div></section>
-      <section data-question="Q-D" data-choice="optical match"><span class="gx-ribbon">Recommended</span><h3>B. An optical match (one point smaller)</h3><div class="gx-frame"><div data-draw="code-optical"></div></div></section>
-    </div>
-  </gx-wide>
-  <gx-question tag="Q-D" title="Should code inside reading text be drawn one point smaller so it looks the same size?">
-    <p>It still follows the text's size (and General's Interface size), only optically matched. Scripts, notebook code cells, the Console and the Terminal keep General's code size.</p>
-    <gx-choice value="same size">A. The same size, as decided</gx-choice>
-    <gx-choice value="optical match" recommended>B. An optical match</gx-choice>
-  </gx-question>
-
-  <h2>At Interface size 12, 15 and 18</h2>
-  <p class="how">General's Interface size moves every role together, as today, and rows grow with it. Proposed: document headings follow it too (today they stay at 27, 20 and 17, so at size 18 a fourth-level heading is smaller than the text under it), and nothing goes under 10 points, the smallest the Mac itself uses.</p>
-  <gx-wide>
-    <div class="pairs" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))">
-      <figure class="gx-figure"><div class="gx-frame"><div data-draw="is12"></div></div><figcaption>Interface size 12</figcaption></figure>
-      <figure class="gx-figure"><div class="gx-frame"><div data-draw="is15"></div></div><figcaption>15 (the default)</figcaption></figure>
-      <figure class="gx-figure"><div class="gx-frame"><div data-draw="is18"></div></div><figcaption>18</figcaption></figure>
-    </div>
-  </gx-wide>
-
-  <h2>Settled decisions this changes</h2>
-  <p class="how">All of it can be built with nsh 0.7.1 as it is (fixed-width digits, line spacing per element and the nine weights are there), plus one small change in our copy of nsh-base so document headings and their spacing follow the Interface size. Built after the switch, with the rest of the refresh.</p>
-  <div class="gx-card">
-    <table>
-      <thead><tr><th>Decision</th><th>Becomes</th></tr></thead>
-      <tbody><tr><td>look.md, Fonts (2026-11-18)</td><td>The system font, General's sizes and rows moving together stand. Adds the named roles, two line spacings (1.5 reading, 4/3 interface), fixed-width digits in columns and counters, and a 10-point floor.</td></tr><tr><td>look.md, The Mac app (every size 2px over Tauri)</td><td>Stands for small, labels and body (13, 14, 15). Titles (17), page titles (26) and document headings (24, 19, 16, following Interface size) are the scale's own.</td></tr><tr><td>look.md, Popups and dropdowns (13)</td><td>Unchanged with B. With C, 12.</td></tr><tr><td>look.md, Consistency (2026-11-15): labels of 12 or 12.5 become 13</td><td>Unchanged with B: 13 stays the smallest interface text. With C, small 12 and captions 11.</td></tr><tr><td>look.md, Code in documents (2026-11-25)</td><td>With Q-D's B: drawn one point smaller than the text around it, so it looks the same size.</td></tr><tr><td>editor-and-kernels.md, Data explorer (no font rule yet)</td><td>With Q-C's B: cells in the interface font with fixed-width digits, as the Tauri design had it.</td></tr></tbody>
-    </table>
-  </div>
 </gx-questions>
 <script>
 (function () {
   var ic = function (n, c) { return '<i class="i i-' + n.replace(/\./g, '-') + (c ? ' ' + c : '') + '"></i>'; };
   var fi = function (n, c) { return '<span class="fi fi-' + n + (c ? ' ' + c : '') + '"></span>'; };
   var ib = function (n) { return '<span class="ib">' + ic(n) + '</span>'; };
+  var pb = function (one) { return '<span class="pb">' + (one ? ib('pane.maximize') : ib('window.minimize') + ib('window.maximize') + ib('pane.maximize')) + '</span>'; };
   var track = function (tabs, on) {
-    return '<span class="tsc"><span class="track">' + tabs.map(function (t) { return '<span class="tab t-lab' + (t === on ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</span></span>';
+    return '<span class="tsc"><span class="track">' + tabs.map(function (t) { return '<span class="tab x-tab' + (t === on ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</span></span>';
   };
-  var solo = function (ty, w, inner, extra) { return '<div class="mk solo ' + ty + (extra ? ' ' + extra : '') + '" style="width:' + w + 'px">' + inner + '</div>'; };
+  var kernel = function () { return '<span class="kpick x-bar">' + fi('r', 's14') + 'R 4.6.2 · Ark<span class="dot" style="--c2:var(--ok)"></span>' + ic('chevron.down', 's12 mu') + '</span>'; };
+  var solo = function (ty, w, inner) { return '<div class="mk solo ' + ty + '" style="width:' + w + 'px">' + inner + '</div>'; };
 
-  /* Variables and Files */
-  function panes(ty) {
-    var vr = function (n, t, s) { return '<div class="vr">' + ic('chevron.right', 's12 fa') + '<span class="vnm t-vname">' + n + '</span><span class="fa t-sm">' + t + '</span><span class="mu t-sm ell num">' + s + '</span></div>'; };
-    var fr = function (o) { return '<div class="fr' + (o.on ? ' on' : '') + '">' + (o.dir ? ic('chevron.right', 's12 fa') : '<span class="sp"></span>') + fi(o.icon) + '<span class="t-body ell">' + o.name + '</span><span class="sz t-cap num">' + (o.size || '') + '</span></div>'; };
-    return solo(ty, 372, '<div class="pane"><div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span></div>' +
-      '<div class="vlist">' + vr('counts', 'data.frame', '21437 × 6') + vr('dds', 'DESeqDataSet', '21437 × 6') + vr('res', 'DESeqResults', '21437 × 6') + vr('samples', 'data.frame', '6 × 2') + vr('top', 'data.frame', '412 × 7') + '</div></div>' +
-      '<div style="height:3px"></div><div class="pane"><div class="strip">' + track(['Files', 'Git', 'Plots', 'Viewer'], 'Files') + '<span class="flex"></span></div><div class="vlist">' +
+  /* ---------- Panes ---------- */
+  function vars() {
+    var vr = function (n, t, s) { return '<div class="vr">' + ic('chevron.right', 's12 fa') + '<span class="x-vname">' + n + '</span><span class="fa x-detail">' + t + '</span><span class="mu x-detail ell num">' + s + '</span></div>'; };
+    return '<div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span>' + pb() + '</div>' +
+      '<div class="filter"><span class="fld x-lab">Filter variables</span>' + ib('data.import') + ib('refresh') + '</div><div class="vlist">' +
+      vr('counts', 'data.frame', '21437 × 6') + vr('dds', 'DESeqDataSet', '21437 × 6') + vr('res', 'DESeqResults', '21437 × 6') + vr('samples', 'data.frame', '6 × 2; columns: sample, condition') + vr('top', 'data.frame', '412 × 7') + '</div>';
+  }
+  function files() {
+    var fr = function (o) { return '<div class="fr' + (o.on ? ' on' : '') + '">' + (o.dir ? ic('chevron.right', 's12 fa') : '<span class="sp"></span>') + fi(o.icon) + '<span class="x-body ell">' + o.name + '</span><span class="sz x-cap">' + (o.size || '') + '</span></div>'; };
+    return '<div class="strip">' + track(['Files', 'Git', 'Plots', 'Viewer'], 'Files') + '<span class="flex"></span>' + ib('sort') + ib('add') + ib('refresh') + pb() + '</div><div class="vlist">' +
       fr({ dir: 1, icon: 'data', name: 'data' }) + fr({ dir: 1, icon: 'results', name: 'results' }) + fr({ icon: 'quarto', name: 'analysis.qmd', size: '4.1 KB', on: 1 }) +
-      fr({ icon: 'table', name: 'counts.csv', size: '18.7 MB' }) + fr({ icon: 'md', name: 'README.md', size: '1.2 KB' }) + fr({ icon: 'table', name: 'samples.csv', size: '214 B' }) + '</div></div>');
+      fr({ icon: 'table', name: 'counts.csv', size: '18.7 MB' }) + fr({ icon: 'md', name: 'README.md', size: '1.2 KB' }) + fr({ icon: 'table', name: 'samples.csv', size: '214 B' }) + '</div>';
   }
 
-  /* The conversation */
-  function conversation(ty) {
-    return solo(ty, 372, '<div class="pane"><div class="strip">' + ic('codex') + '<span class="t-lab ttl">Compare treated and control</span></div><div class="tx">' +
-      '<div class="me t-read">Compare treated and control, and plot the genes that change.</div>' +
-      '<div class="wk t-sm mu">Worked for <span class="num">1m 56s</span>' + ic('chevron.down', 's12') + '</div>' +
-      '<ul class="stl t-sm">' +
-        '<li>' + ic('step.done') + '<span>Read samples.csv and counts.csv</span></li>' +
-        '<li>' + ic('step.done') + '<span>Ran DESeq2 in the Console<em class="num">41s</em></span></li>' +
-        '<li>' + ic('step.done') + '<span>Edited analysis.qmd <span class="add num">+12</span> <span class="del num">−3</span></span></li>' +
-        '<li>' + ic('step.done') + '<span>Ran cell 3 and made 1 plot<em class="num">6s</em></span></li></ul>' +
-      '<div class="t-read prose"><p>412 genes differ between treated and control (adjusted p below 0.05, more than 2-fold):</p>' +
-      '<ul><li><span class="num">231</span> are higher when treated, led by <code class="ic">ISG15</code> and <code class="ic">MX1</code>;</li><li><span class="num">181</span> are lower, led by <code class="ic">CCL2</code>.</li></ul>' +
-      '<p>The plot comes from this call in cell 3:</p><pre class="cb">vizVolcano(res, padj = 0.05)</pre></div>' +
-      '<div class="made"><div class="mhead t-sm"><span class="mu">1 plot · 1 file changed</span><span class="btn t-sm">Review</span></div>' +
-      '<div class="frow t-sm">' + fi('quarto') + '<span class="flex">analysis.qmd</span><span class="add num">+12</span><span class="del num">−3</span></div></div>' +
-      '<div class="acts t-sm mu">' + ib('edit.copy') + ib('edit.compose') + '<span class="num" style="padding-left:4px">22:14</span></div>' +
-      '<div class="chips"><span class="pl t-sm">Run pathway enrichment</span><span class="pl t-sm">List the top 20 genes</span></div></div></div>');
+  /* ---------- Editor ---------- */
+  function notebook() {
+    return '<div class="strip"><span class="tl x-bar">' + ic('run') + 'Run All</span>' + kernel() + '<span class="flex"></span><span class="tl x-bar" style="color:var(--fa)">' + ic('doc.save') + 'Save</span>' + ib('outline') + pb() + '</div>' +
+      '<div class="nb x-rdoc prose"><div class="measure"><h1 class="x-h1">Treated vs control</h1><p>Six samples, three treated with interferon and three controls, read from <code class="ic">counts.csv</code>. Genes with fewer than ten reads in every sample are left out before the comparison.</p>' +
+      '<h2 class="x-h2">What changed</h2><ul><li>Interferon-stimulated genes rise, <code class="ic">ISG15</code> most of all.</li><li>Chemokines such as <code class="ic">CCL2</code> fall.</li></ul></div></div>' +
+      '<div class="cellbox x-code">res &lt;- <span class="fn2">results</span>(dds, <span class="ar2">name</span> = <span class="s2">"condition_treated_vs_control"</span>)\n<span class="fn2">summary</span>(res, <span class="ar2">alpha</span> = <span class="n2">0.05</span>)</div>' +
+      '<div class="outbox"><div class="x-run" style="margin-bottom:6px">#3  Output [5]  41.2s</div><div class="x-code">adjusted p-value &lt; 0.05\nLFC &gt; 0 (up)       : 231, 1.1%\nLFC &lt; 0 (down)     : 181, 0.84%</div></div>';
+  }
+  function script() {
+    var lines = ['<span class="cm2"># Differential expression, treated vs control</span>', '<span class="fn2">library</span>(DESeq2)', '',
+      'counts &lt;- <span class="fn2">read.csv</span>(<span class="s2">"counts.csv"</span>, <span class="ar2">row.names</span> = <span class="n2">1</span>)',
+      'samples &lt;- <span class="fn2">read.csv</span>(<span class="s2">"samples.csv"</span>)',
+      'dds &lt;- <span class="fn2">DESeqDataSetFromMatrix</span>(counts, samples, ~ condition)',
+      'dds &lt;- <span class="fn2">DESeq</span>(dds)', 'res &lt;- <span class="fn2">results</span>(dds, <span class="ar2">alpha</span> = <span class="n2">0.05</span>)',
+      'top &lt;- <span class="fn2">subset</span>(res, padj &lt; <span class="n2">0.05</span> &amp; <span class="fn2">abs</span>(log2FoldChange) &gt; <span class="n2">1</span>)'];
+    return '<div class="strip"><span class="tl x-bar">' + ic('run') + 'Run line</span><span class="tl x-bar">' + ic('run') + 'Run as job</span>' + ib('editor.wrap') + '<span class="tl x-bar" style="color:var(--fa)">' + ic('doc.save') + 'Save</span><span class="flex"></span><span class="x-cap num" style="padding-right:6px">9 ln</span>' + ib('outline') + pb() + '</div>' +
+      '<div style="padding:8px 0">' + lines.map(function (l, i) { return '<div class="gut x-code"><span class="ln">' + (i + 1) + '</span><span>' + l + '</span></div>'; }).join('') + '</div>';
+  }
+  function consolePane() {
+    return '<div class="con"><div class="strip">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' + kernel() + ib('refresh') + ib('power') + ib('more') + pb() + '</div>' +
+      '<div class="cout x-code"><span class="mu">&gt;</span> <span class="fn2">summary</span>(res, <span class="ar2">alpha</span> = <span class="n2">0.05</span>)\n\nout of 21437 with nonzero total read count\nadjusted p-value &lt; 0.05\nLFC &gt; 0 (up)       : 231, 1.1%\nLFC &lt; 0 (down)     : 181, 0.84%\nlow counts [2]     : 4122, 19%</div><div class="cin"></div></div>';
+  }
+  function terminalPane() {
+    return '<div class="con"><div class="strip">' + track(['Console', 'Terminal', 'Jobs'], 'Terminal') + '<span class="flex"></span>' + pb() + '</div>' +
+      '<div class="cout x-code"><span class="mu">~/ifn-response %</span> Rscript analysis.R\nconverting counts to integer mode\nestimating size factors\nestimating dispersions\nfitting model and testing\n<span class="mu">~/ifn-response %</span> ls results\nde_treated_vs_control.csv  volcano.pdf\n<span class="mu">~/ifn-response %</span> </div></div>';
   }
 
-  /* A notebook's text cell */
-  function notebook(ty) {
-    return solo(ty, 636, '<div class="pane ed"><div class="nb prose t-read">' +
-      '<h1 class="t-h1">Treated vs control</h1><p>Six samples, three treated with interferon and three controls, read from <code class="ic">counts.csv</code>. Genes with fewer than ten reads in every sample are left out.</p>' +
-      '<h2 class="t-h2">What changed</h2><ul><li>Interferon-stimulated genes rise, <code class="ic">ISG15</code> most of all.</li><li>Chemokines such as <code class="ic">CCL2</code> fall.</li></ul>' +
-      '<h3 class="t-h3">Method</h3><p>DESeq2 with <code class="ic">~ condition</code>, then shrunken fold changes.</p></div>' +
-      '<div class="cellbox t-code">res &lt;- <span class="fn">results</span>(dds, <span class="ar">name</span> = <span class="s">"condition_treated_vs_control"</span>)</div><div class="runl t-run num">#3  Output [5]  41.2s</div></div>');
+  /* ---------- AI ---------- */
+  function conversation() {
+    return '<div class="strip">' + ic('codex') + '<span class="ttl x-tab">Compare treated and control</span>' + ib('add') + ib('history') + ib('settings') + pb(true) + '</div><div class="tx">' +
+      '<div class="me x-rside">Compare treated and control, and plot the genes that change.</div><div class="refs x-sm">analysis.qmd</div>' +
+      '<div class="rawsteps"><div class="rawstep"><span class="x-stepnm">run_code</span><span class="x-step ell">Fit DESeq2 on the counts</span></div><div class="rawstep"><span class="x-stepnm">add_cell</span><span class="x-step ell">Add a cell to analysis.qmd</span></div></div>' +
+      '<div class="x-rside prose"><p>412 genes differ between treated and control (adjusted p below 0.05, more than 2-fold):</p><ul><li><span class="num">231</span> are higher when treated, led by <code class="ic">ISG15</code> and <code class="ic">MX1</code>;</li><li><span class="num">181</span> are lower, led by <code class="ic">CCL2</code>.</li></ul>' +
+      '<p>The plot is cell 3:</p><div class="cb">vizVolcano(res, padj = 0.05)</div></div>' +
+      '<div class="foot x-sm">' + ic('check', 's12') + '<span class="num">1m 56s · 22:14</span></div>' +
+      '<div class="chips"><span class="pl x-pill">Run pathway enrichment</span><span class="pl x-pill">List the top 20 genes</span></div></div>' +
+      '<div class="cbox"><div class="ct x-compose">Ask Codex...</div><div class="ca">' + ib('add') + '<span class="pl x-pill"><span class="nmx">Default</span></span><span class="pl x-pill"><span class="nmx">Code File</span></span><span class="flex"></span><span class="pl x-pill num ctx"><span class="ring"></span>46%</span><span class="pl fgc x-pill model">' + ic('codex', 's12') + '<span class="nmx">GPT-6.2-Sol</span>' + ic('chevron.down', 's12 mu') + '</span>' + '<span class="ib" style="color:var(--fa)">' + ic('send') + '</span></div></div>';
+  }
+  function help(isToday) {
+    return '<div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Help') + '<span class="flex"></span>' + pb() + '</div><div class="hp x-rside prose">' +
+      '<div class="x-sm mu">base 4.6.2</div><div class="x-helpttl">Arithmetic Mean</div><div class="x-lab" style="margin:2px 0 4px">Source</div>' +
+      (isToday ? '<h1 class="x-sh1">Arithmetic Mean</h1>' : '') +
+      '<h2 class="x-sh2">Description</h2><p>Generic function for the (trimmed) arithmetic mean.</p><h2 class="x-sh2">Usage</h2><div class="cb">mean(x, trim = 0, na.rm = FALSE, ...)</div>' +
+      '<h2 class="x-sh2">Arguments</h2><div class="argrow"><code class="ic">x</code><span>An R object: numeric or logical vectors, dates and date-times.</span></div><div class="argrow"><code class="ic">trim</code><span>The fraction (0 to 0.5) of observations trimmed from each end.</span></div></div>';
   }
 
-  /* Help */
-  function help(ty, tuned) {
-    return solo(ty, 372, '<div class="pane"><div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Help') + '<span class="flex"></span></div><div class="hp prose t-read">' +
-      '<div class="t-sm mu">base 4.6.2</div><div class="t-helpttl">Arithmetic Mean</div><div class="t-sm" style="margin:2px 0 6px">Source</div>' +
-      (tuned ? '' : '<h1 class="t-h1">Arithmetic Mean</h1>') +
-      '<h2 class="t-h2">Description</h2><p>Generic function for the (trimmed) arithmetic mean.</p><h2 class="t-h2">Usage</h2><pre class="cb">mean(x, trim = 0, na.rm = FALSE, ...)</pre>' +
-      '<h2 class="t-h2">Value</h2><p>If <code class="ic">trim</code> is zero (the default), the arithmetic mean of the values in <code class="ic">x</code> is computed, as a numeric or complex vector of length one.</p></div></div>');
+  /* ---------- Welcome, popups, table ---------- */
+  function general() {
+    var row = function (t, d, ctl) { return '<div class="wrow"><div class="t"><span class="x-body">' + t + '</span><span class="x-sm mu">' + d + '</span></div>' + ctl + '</div>'; };
+    return '<div class="wpage"><div class="x-page">General</div><div class="x-desc" style="margin:4px 0">Choices for every project on this Mac. The buttons beside the editor, notebooks and panes change the same choices.</div>' +
+      '<div class="x-head wgl">Fonts</div><div class="wgrp">' + row('Code font', 'Any monospaced font on this Mac. The interface always uses the system font.', '<span class="seg x-lab"><span class="on">System (SF Mono)</span></span>') +
+      row('Code size', 'Scripts, notebook code cells, the Console and the Terminal.', '<span class="stp x-lab num"><i class="b">−</i><span class="sizec">15</span><i class="b">+</i></span>') +
+      row('Interface size', 'Text in menus, panes, tabs, buttons and documents.', '<span class="stp x-lab num"><i class="b">−</i><span class="sizei">15</span><i class="b">+</i></span>') + '</div></div>';
   }
-
-  /* Welcome: General and Recent */
-  function general(ty) {
-    var row = function (t, d, ctl) { return '<div class="wrow"><div class="t"><span class="t-body">' + t + '</span><small class="t-sm mu">' + d + '</small></div>' + ctl + '</div>'; };
-    return solo(ty, 640, '<div class="wpage"><div class="t-page">General</div><div class="t-desc mu">Choices for every project on this Mac. The buttons beside the editor, notebooks and panes change the same choices.</div>' +
-      '<div class="t-head wgl">Appearance</div><div class="wgrp">' + row('Theme', 'System follows the Mac’s light or dark appearance.', '<span class="seg t-lab"><span class="on">System</span><span>Light</span><span>Dark</span></span>') +
-      row('Code size', 'Scripts, notebook code cells, the Console and the terminal.', '<span class="stp t-lab num"><i class="b">−</i>15<i class="b">+</i></span>') + '</div></div>');
+  function recent() {
+    var row = function (n, p, st) { return '<div class="wrow">' + fi('project') + '<div class="t"><span class="x-body x-nm">' + n + '</span><span class="path x-sm">' + p + '</span></div><span class="x-cap num">' + st + '</span></div>'; };
+    return '<div class="wpage"><div class="x-page">Recent</div><div class="x-desc" style="margin:4px 0">1 open · 1 running</div>' +
+      '<div class="x-head wgl">Opened before</div><div class="wgrp">' + row('gbm-rnaseq', '~/Projects/gbm-rnaseq', '3 days ago') + row('scrna-atlas', '~/Projects/scrna-atlas', 'Nov 19') + '</div></div>';
   }
-  function recent(ty) {
-    var row = function (n, p, st) { return '<div class="wrow">' + fi('project') + '<div class="t"><span class="nm t-body">' + n + '</span><small class="path t-sm">' + p + '</small></div><span class="t-sm mu num">' + st + '</span></div>'; };
-    return solo(ty, 640, '<div class="wpage"><div class="t-page">Recent</div><div class="t-desc mu">1 open · 1 running</div>' +
-      '<div class="t-head wgl">Opened before</div><div class="wgrp">' + row('gbm-rnaseq', '~/Projects/gbm-rnaseq', '3 days ago') + row('scrna-atlas', '~/Projects/scrna-atlas', 'Nov 19') + '</div></div>');
-  }
-
-  /* A menu and the completion popup */
-  function popups(ty) {
-    var mi = function (lead, label, keys, hl) { return '<div class="mi t-sm' + (hl ? ' hl' : '') + '">' + (lead ? ic(lead) : '<span class="sp14"></span>') + '<span>' + label + '</span>' + (keys ? '<span class="ky num">' + keys + '</span>' : '') + '</div>'; };
+  function popups() {
+    var mi = function (lead, label, keys, hl) { return '<div class="mi x-lab' + (hl ? ' hl' : '') + '">' + (lead ? ic(lead) : '<span class="sp14"></span>') + '<span>' + label + '</span>' + (keys ? '<span class="ky num">' + keys + '</span>' : '') + '</div>'; };
     var menu = '<div class="surf menu">' + mi('folder', 'Open project…', '⌘O') + mi('check', 'Show editor', '', true) + mi('check', 'Show console') + '<div class="msep"></div>' + mi('settings', 'Project settings…') + mi('close', 'Close project') + '</div>';
-    var b = function (k, c) { return '<span class="bdg t-badge" style="--ty-kc:' + c + '">' + k + '</span>'; };
-    var ci = function (k, c, n, r, sel) { return '<div class="ci t-code' + (sel ? ' sel' : '') + '">' + b(k, c) + '<span>' + n + '</span><span class="dim">' + r + '</span></div>'; };
+    var b = function (k, c) { return '<span class="bdg x-badge" style="--kc:' + c + '">' + k + '</span>'; };
+    var ci = function (k, c, n, r, sel) { return '<div class="ci x-code' + (sel ? ' sel' : '') + '">' + b(k, c) + '<span>' + n + '</span><span class="dim">' + r + '</span></div>'; };
     var comp = '<div class="surf cjoin"><div class="clist">' + ci('v', '#3fa37c', 'res', 'DESeqResults') + ci('f', '#a777e3', 'results', '(object, …)', 1) + ci('f', '#a777e3', 'resultsNames', '(object)') + ci('f', '#a777e3', 'rescale', '(x, to, …)') + '</div>' +
-      '<div class="cdoc t-sm"><b style="font-weight:600">results</b> <span class="mu">{DESeq2}</span><div class="prose t-docs" style="margin-top:4px">Extract a results table from a DESeq analysis.</div></div></div>';
-    return solo(ty, 700, '<div class="stage" style="display:flex;gap:14px;align-items:flex-start">' + menu + comp + '</div>');
+      '<div class="cdoc x-docs prose"><p><b style="font-weight:600">results</b> <span class="mu">{DESeq2}</span></p><p>Extract a results table from a DESeq analysis, as in <code class="ic">results(dds)</code>.</p></div></div>';
+    return '<div class="stage" style="display:flex;gap:14px;align-items:flex-start">' + menu + comp + '</div>';
   }
-
-  /* The Data Explorer's table */
-  function table(ty) {
+  function table() {
     var rows = [['ISG15', '1532.4', '2.61', '4.5e-120'], ['IFI6', '2210.9', '2.43', '1.3e-87'], ['MX1', '980.2', '2.95', '1.1e-81'], ['OAS1', '640.7', '2.37', '2.8e-70'],
       ['IFIT1', '1201.3', '3.12', '3.8e-64'], ['RSAD2', '412.8', '3.40', '1.6e-55'], ['CCL2', '88.4', '-2.21', '2.3e-35'], ['STAT1', '2988.0', '1.52', '3.1e-33']];
-    return solo(ty, 560, '<div class="pane ed"><div class="dt"><table><thead><tr><th class="l t-sm">#</th><th class="l t-sm">gene</th><th class="t-sm">baseMean</th><th class="t-sm">log2FoldChange</th><th class="t-sm">padj</th></tr></thead><tbody>' +
-      rows.map(function (r, i) { return '<tr><td class="l fa t-cell num">' + (i + 1) + '</td><td class="l t-cell">' + r[0] + '</td><td class="t-cell num">' + r[1] + '</td><td class="t-cell num">' + r[2] + '</td><td class="t-cell num">' + r[3] + '</td></tr>'; }).join('') +
-      '</tbody></table></div><div class="dfoot t-sm mu num">21437 of 21437 rows · 7 columns</div></div>');
+    return '<div class="pane ed"><div class="dt"><table><thead><tr><th class="l x-th">#</th><th class="l x-th">gene</th><th class="x-th">baseMean</th><th class="x-th">log2FoldChange</th><th class="x-th">padj</th></tr></thead><tbody>' +
+      rows.map(function (r, i) { return '<tr><td class="l fa x-cell num">' + (i + 1) + '</td><td class="l x-cell">' + r[0] + '</td><td class="x-cell num">' + r[1] + '</td><td class="x-cell num">' + r[2] + '</td><td class="x-cell num">' + r[3] + '</td></tr>'; }).join('') +
+      '</tbody></table></div><div class="dfoot x-sm mu num">21437 of 21437 rows · 7 columns</div></div>';
   }
 
-  /* Reading text alone, for the line-spacing question */
-  function reading(ty) {
-    return solo(ty, 372, '<div class="pane"><div class="hp prose t-read"><h2 class="t-h2" style="margin-top:0">Value</h2>' +
-      '<p>If <code class="ic">trim</code> is zero (the default), the arithmetic mean of the values in <code class="ic">x</code> is computed, as a numeric or complex vector of length one. If <code class="ic">x</code> is not logical, numeric or complex, <code class="ic">NA_real_</code> is returned, with a warning.</p>' +
-      '<p>If <code class="ic">trim</code> is non-zero, a symmetrically trimmed mean is computed with a fraction of <code class="ic">trim</code> observations deleted from each end before the mean is computed.</p></div></div>');
+  /* ---------- The whole window ---------- */
+  function titlebar() {
+    return '<div class="tb"><span class="lights"><i></i><i></i><i></i></span>' +
+      '<span class="capx dev x-captxt">' + ic('device.mac', 's12') + '<span>This Mac</span><span class="dot" style="--c2:var(--ok)"></span></span>' +
+      '<span class="capx proj">' + fi('project') + '<span class="pn x-captxt">ifn-response</span><span class="xc">' + ic('close', 's12') + '</span><span class="cdiv"></span>' +
+      '<span class="ttab on x-doctab">' + fi('quarto') + '<span>analysis.qmd</span><span class="xc">' + ic('close', 's12') + '</span></span><span class="ttab x-doctab">' + fi('rscript') + '<span>analysis.R</span></span></span>' +
+      '<span class="rb">' + ic('add', 's16') + '</span><span class="flex"></span>' +
+      '<span class="rb">' + ic('theme.light', 's16 dk-only') + ic('theme.dark', 's16 lt-only') + '</span><span class="rb">' + ic('welcome', 's16') + '</span><span class="rb on">' + ic('sidebar.left', 's16') + '</span><span class="rb on">' + ic('sidebar.middle', 's16') + '</span><span class="rb on">' + ic('chat', 's16') + '</span><span class="cdiv"></span><span class="rb">' + ic('search', 's16') + '</span><span class="rb">' + ic('menu', 's16') + '</span></div>';
   }
-  /* Digits, for the fixed-width question */
-  function digits(ty) {
-    var fr = function (icon, n, s) { return '<div class="fr">' + fi(icon) + '<span class="t-body ell">' + n + '</span><span class="sz t-cap num">' + s + '</span></div>'; };
-    var rows = [['1.1', '4.5e-120', '11.2s'], ['21.7', '1.3e-87', '1m 04s'], ['111.0', '1.1e-81', '0.4s'], ['7.4', '2.8e-70', '41.2s']];
-    return solo(ty, 372, '<div class="pane"><div class="vlist">' + fr('table', 'counts.csv', '18.7 MB') + fr('table', 'samples.csv', '214 B') + fr('quarto', 'analysis.qmd', '4.1 KB') + fr('md', 'README.md', '11.1 KB') + '</div>' +
-      '<div class="dt" style="border-top:1px solid var(--cline)"><table><thead><tr><th class="t-sm">baseMean</th><th class="t-sm">padj</th><th class="t-sm">took</th></tr></thead><tbody>' +
-      rows.map(function (r) { return '<tr><td class="t-cell num">' + r[0] + '</td><td class="t-cell num">' + r[1] + '</td><td class="t-cell num">' + r[2] + '</td></tr>'; }).join('') + '</tbody></table></div></div>');
-  }
-  /* Code beside text, for the optical question */
-  function codeText(ty) {
-    return solo(ty, 372, '<div class="pane"><div class="tx"><div class="t-read prose"><p>Run <code class="ic">results(dds, name = "condition_treated_vs_control")</code> to get the table, then sort it by <code class="ic">padj</code>:</p>' +
-      '<pre class="cb">res[order(res$padj), ]</pre></div></div></div>');
+  function win(ty) {
+    return '<div class="mk win ' + ty + '">' + titlebar() + '<div class="cols">' +
+      '<div class="col c-side"><div class="pane g1">' + vars() + '</div><div class="pane g1">' + files() + '</div></div>' +
+      '<div class="col c-mid"><div class="pane ed g62">' + notebook() + '</div><div class="pane g38">' + consolePane() + '</div></div>' +
+      '<div class="col c-side"><div class="pane g1">' + conversation() + '</div></div></div></div>';
   }
 
-  /* The scale, every role */
+  /* ---------- The specimen ---------- */
   var ROLES = [
-    ['Page title', 'Welcome’s page titles', 't-page', 'General'],
-    ['Title', 'Cards, dialogs, a Help page, empty states', 't-ttl', 'Quit Sandhill?'],
-    ['Heading 1', 'Notebook text, Help (replies a step smaller)', 't-h1', 'Treated vs control'],
-    ['Heading 2', 'The same', 't-h2', 'What changed'],
-    ['Heading 3', 'The same', 't-h3', 'Method'],
-    ['Body', 'Rows, controls, messages', 't-body', 'counts.csv'],
-    ['Reading', 'Replies, Help, notebook text', 't-read', 'Genes with fewer than ten reads are left out.'],
-    ['Label', 'Tabs, segmented controls, pane titles', 't-lab', 'Variables'],
-    ['Small', 'Secondary text, menus, popups, buttons', 't-sm', 'Open project…'],
-    ['Heading (group)', 'Group names in panes, popups, Welcome', 't-head', 'Appearance'],
-    ['Caption', 'Sizes, times, counts beside a name', 't-cap', '18.7 MB · 3 days ago'],
-    ['Badge', 'Letters in kind badges', 't-badge', 'f v M'],
-    ['Code', 'Editor, Console, Terminal (General’s code size)', 't-code', 'mean(x, na.rm = TRUE)']
+    ['Page title', 'Welcome’s page titles', 'x-page', 'General'],
+    ['Title', 'Cards, dialogs, Help’s page title', 'x-ttl', 'Quit Sandhill?'],
+    ['Heading 1, in the editor', 'Notebook text, Markdown', 'x-h1', 'Treated vs control'],
+    ['Heading 2, in the editor', 'The same', 'x-h2', 'What changed'],
+    ['Reading, in the editor', 'Notebook text (at most 72 a line)', 'x-rdoc', 'Genes with fewer than ten reads are left out.'],
+    ['Reading, in side panes', 'AI replies, Help', 'x-rside', 'Genes with fewer than ten reads are left out.'],
+    ['Body', 'Rows, fields', 'x-body', 'counts.csv'],
+    ['Label', 'Tabs, buttons, menus, table cells', 'x-lab', 'Open project…'],
+    ['Small', 'Secondary text, tooltips, notices', 'x-sm', 'Scripts, notebook code cells, the Console'],
+    ['Group heading', 'Groups in panes, popups, Welcome', 'x-head', 'Appearance'],
+    ['Caption', 'Sizes, times, counts', 'x-cap', '18.7 MB · 1m 56s'],
+    ['Badge', 'Kind letters in completion', 'x-badge', 'f v M'],
+    ['Code', 'Editor, notebook cells, Console, Terminal', 'x-code', 'mean(x, na.rm = TRUE)']
   ];
-  function specimen() {
-    var cells = function (ty) {
-      return '<div class="mk spec ' + ty + '">' + ROLES.map(function (r) {
-        return '<div class="sprow"><div class="spname"><b>' + r[0] + '</b><small>' + r[1] + '</small><span class="spval ' + r[2] + '-v"></span></div><div class="spsample ' + r[2] + '">' + r[3] + '</div></div>';
-      }).join('') + '</div>';
-    };
-    return '<div class="pairs">' + '<figure class="gx-figure"><div class="gx-frame">' + cells('ty-today') + '</div><figcaption>Today</figcaption></figure>' +
-      '<figure class="gx-figure"><div class="gx-frame">' + cells('ty-gentle') + '</div><figcaption>Proposed (a gentle tuning)</figcaption></figure></div>';
+  function specimen(ty) {
+    return '<div class="mk spec ' + ty + '">' + ROLES.map(function (r) {
+      return '<div class="sprow"><div class="spname"><b>' + r[0] + '</b><small>' + r[1] + '</small><span class="spval"></span></div><div class="spsample ' + r[2] + '">' + r[3] + '</div></div>';
+    }).join('') + '</div>';
   }
 
   var D = {
-    'spec': specimen,
-    'panes-today': function () { return panes('ty-today'); }, 'panes-new': function () { return panes('ty-gentle'); },
-    'conv-today': function () { return conversation('ty-today'); }, 'conv-new': function () { return conversation('ty-gentle'); }, 'conv-bold': function () { return conversation('ty-bold'); },
-    'nb-today': function () { return notebook('ty-today'); }, 'nb-new': function () { return notebook('ty-gentle'); },
-    'help-today': function () { return help('ty-today', false); }, 'help-new': function () { return help('ty-gentle', true); },
-    'gen-today': function () { return general('ty-today'); }, 'gen-new': function () { return general('ty-gentle'); },
-    'rec-today': function () { return recent('ty-today'); }, 'rec-new': function () { return recent('ty-gentle'); },
-    'pop-today': function () { return popups('ty-today'); }, 'pop-new': function () { return popups('ty-gentle'); },
-    'tab-today': function () { return table('ty-today'); }, 'tab-new': function () { return table('ty-gentle'); },
-    'read-today': function () { return reading('ty-gentle lh-today'); }, 'read-new': function () { return reading('ty-gentle'); },
-    'dig-today': function () { return digits('ty-gentle num-today'); }, 'dig-new': function () { return digits('ty-gentle'); },
-    'code-same': function () { return codeText('ty-gentle'); }, 'code-optical': function () { return codeText('ty-gentle code-optical'); },
-    'is12': function () { return panes('ty-gentle is12'); }, 'is15': function () { return panes('ty-gentle'); }, 'is18': function () { return panes('ty-gentle is18'); }
+    'win-today': function () { return win('today'); }, 'win-opt': function () { return win('opt'); },
+    'panes-today': function () { return solo('today', 372, '<div class="pane">' + vars() + '</div><div style="height:3px"></div><div class="pane">' + files() + '</div>'); },
+    'panes-opt': function () { return solo('opt', 372, '<div class="pane">' + vars() + '</div><div style="height:3px"></div><div class="pane">' + files() + '</div>'); },
+    'conv-today': function () { return solo('today', 372, '<div class="pane">' + conversation() + '</div>'); },
+    'conv-opt': function () { return solo('opt', 372, '<div class="pane">' + conversation() + '</div>'); },
+    'nb-today': function () { return solo('today', 636, '<div class="pane ed">' + notebook() + '</div>'); },
+    'nb-opt': function () { return solo('opt', 636, '<div class="pane ed">' + notebook() + '</div>'); },
+    'script-today': function () { return solo('today', 636, '<div class="pane ed">' + script() + '</div>'); },
+    'script-opt': function () { return solo('opt', 636, '<div class="pane ed">' + script() + '</div>'); },
+    'con-today': function () { return solo('today', 636, '<div class="pane" style="height:250px">' + consolePane() + '</div><div style="height:3px"></div><div class="pane" style="height:250px">' + terminalPane() + '</div>'); },
+    'con-opt': function () { return solo('opt', 636, '<div class="pane" style="height:250px">' + consolePane() + '</div><div style="height:3px"></div><div class="pane" style="height:250px">' + terminalPane() + '</div>'); },
+    'help-today': function () { return solo('today', 372, '<div class="pane">' + help(true) + '</div>'); },
+    'help-opt': function () { return solo('opt', 372, '<div class="pane">' + help(false) + '</div>'); },
+    'gen-today': function () { return solo('today', 640, general()); }, 'gen-opt': function () { return solo('opt', 640, general()).replace(/>15</g, '>14<'); },
+    'rec-today': function () { return solo('today', 640, recent()); }, 'rec-opt': function () { return solo('opt', 640, recent()); },
+    'pop-today': function () { return solo('today', 720, popups()); }, 'pop-opt': function () { return solo('opt', 720, popups()); },
+    'tab-today': function () { return solo('today', 560, table()); }, 'tab-opt': function () { return solo('opt', 560, table()); },
+    'size14': function () { return solo('opt', 372, '<div class="pane">' + conversation() + '</div>'); },
+    'size15': function () { return solo('opt at15', 372, '<div class="pane">' + conversation() + '</div>'); },
+    'spec-today': function () { return specimen('today'); }, 'spec-opt': function () { return specimen('opt'); }
   };
   Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) {
     var f = D[el.getAttribute('data-draw')];
     if (f) el.innerHTML = f();
   });
-  /* Show each role's numbers under its name, read from the drawing itself. */
   Array.prototype.forEach.call(document.querySelectorAll('.spec'), function (spec) {
     Array.prototype.forEach.call(spec.querySelectorAll('.sprow'), function (row) {
-      var sample = row.querySelector('.spsample'), out = row.querySelector('.spval');
-      var cs = getComputedStyle(sample);
-      out.textContent = Math.round(parseFloat(cs.fontSize)) + ' / ' + Math.round(parseFloat(cs.lineHeight)) + ' · ' + cs.fontWeight;
+      var cs = getComputedStyle(row.querySelector('.spsample'));
+      var lh = parseFloat(cs.lineHeight);
+      row.querySelector('.spval').textContent = (Math.round(parseFloat(cs.fontSize) * 10) / 10) + (isNaN(lh) ? '' : ' / ' + Math.round(lh)) + ' · ' + cs.fontWeight;
     });
   });
 })();
