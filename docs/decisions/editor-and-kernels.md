@@ -157,7 +157,7 @@ by sentence); where an older plan differs, this wins.
   status bar. Documentation and Help pages show prose in the interface font
   and code in the code font with highlighting, as AI replies do (plain
   docstrings are converted; R help `<pre>` blocks are R code). Code spans
-  and blocks use the code font and size from General (Juanjose, 2026-11-25).
+  and blocks follow the document font rule in [Look](look.md).
   The hover popup's corner away
   from the text drags to resize it for the session. Every suggestion shows
   its documentation: items that come without it (Ark's, kernels') are

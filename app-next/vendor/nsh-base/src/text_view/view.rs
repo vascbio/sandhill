@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use nsh_core::{
-    ResizeMode,
+    LineHeight, ResizeMode,
     color::Hsla,
     element::{Reactive, Renderer, Style, StyleRefinement},
     geometry::{DefiniteLength, Length},
@@ -108,14 +108,10 @@ pub struct TextViewProps {
     /// a link reports the link (`onLinkPress`), on another the image
     /// (`onImagePress`).
     pub render_image: Prop<Option<Renderer<Image>>>,
-    /// The prose's size in points, in place of the reading size (15)
-    /// (Sandhill: documentation popups and Help, Juanjose 2026-11-15).
+    /// The document's body size in points, in place of the reading size
+    /// (15). When set, code inherits the surrounding text's size.
     #[prop(skip_none)]
     pub body_size: Prop<Option<f32>>,
-    /// The code's size in points (code blocks and code in text), in place
-    /// of 13 (Sandhill, as `body_size`).
-    #[prop(skip_none)]
-    pub code_size: Prop<Option<f32>>,
     /// The font for code blocks and inline code, in place of the theme's
     /// monospaced font (Sandhill).
     #[prop(skip_none)]
@@ -548,8 +544,7 @@ struct Cx {
     /// The line height of the text being made, which images in it are
     /// sized by.
     line: std::cell::Cell<f32>,
-    /// The code's size (`code_size`, else 13).
-    code: f32,
+    body_size: Option<f32>,
     code_family: Option<SharedString>,
     /// The URL and title of the link the content being made is in: a press
     /// on an image there is the link's, and its hint the link's.
@@ -566,6 +561,7 @@ impl Cx {
         plugins: Rc<MarkdownPlugins>,
         math_loaded: Signal<bool>,
     ) -> Self {
+        let body_size = props.body_size.get();
         Self {
             classes: props.classes.get(),
             styles: props.styles.get(),
@@ -587,8 +583,8 @@ impl Cx {
             caret_placed: Rc::default(),
             list_depth: std::cell::Cell::new(0),
             task: std::cell::Cell::new(0),
-            line: std::cell::Cell::new(props.body_size.get().unwrap_or(BODY_SIZE) * BODY_LINE),
-            code: props.code_size.get().unwrap_or(CODE_SIZE),
+            line: std::cell::Cell::new(body_size.unwrap_or(BODY_SIZE) * BODY_LINE),
+            body_size,
             code_family: props.code_family.get(),
             link: std::cell::RefCell::new(None),
             links: props.links.get(),
@@ -604,7 +600,7 @@ impl Cx {
     /// Inline code has a faint rounded background.
     fn code_span(&self, span: Text) -> Text {
         span.font_family(self.code_font())
-            .text_size(px(self.code))
+            .when(self.body_size.is_none(), |s| s.text_size(px(CODE_SIZE)))
             .bg(move || theme().foreground.opacity(0.06))
             .rounded(px(4.0))
     }
@@ -899,8 +895,8 @@ impl Cx {
                             .child(
                                 text(tex.clone())
                                     .font_family(self.code_font())
-                                    .text_size(px(self.code))
-                                    .line_height(px(self.code * CODE_LINE))
+                                    .when(self.body_size.is_none(), |t| t.text_size(px(CODE_SIZE)))
+                                    .line_height(LineHeight::Multiple(CODE_LINE))
                                     .when(self.selectable, |t| t.select_text()),
                             ),
                         Part::MathBlock,
@@ -1292,8 +1288,8 @@ impl Cx {
             .border_1()
             .border_color(move || theme().border)
             .bg(move || theme().muted)
-            .text_size(px(self.code))
-            .line_height(px(self.code * CODE_LINE));
+            .when(self.body_size.is_none(), |b| b.text_size(px(CODE_SIZE)))
+            .line_height(LineHeight::Multiple(CODE_LINE));
         let body = self.part(body, Part::CodeBlockCode);
         let content = if code.wrap {
             body.w_full().min_w_0().into_element()

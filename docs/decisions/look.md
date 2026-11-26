@@ -116,6 +116,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   buttons, move together with the interface size. Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.
+  Code in documents (Juanjose, 2026-11-25): code spans and blocks use the
+  chosen code font at the size of the surrounding text. This applies to
+  rendered Markdown, notebook text cells, Help, completion and hover
+  popups, and AI replies. Scripts and notebook code cells use General's
+  code size.
   Agent marks have no background (Juanjose, 2026-11-12): OpenAI's logo for Codex
   and Synthetic Sciences' mark for OpenScience, in the text colour; Posit's
   mark for Posit Assistant; Oh My Pi's gradient π; Antigravity uses his

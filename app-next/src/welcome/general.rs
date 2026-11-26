@@ -348,7 +348,7 @@ fn fonts_group(w: &Welcome) -> View {
             .into_element(),
             widgets::settings_row(
                 "Code size",
-                Some("The editor, notebooks, the Console, the terminal, and code in Help and AI replies."),
+                Some("Scripts, notebook code cells, the Console and the terminal."),
             )
             .child(widgets::stepper(now.code_size, prefs::CODE_SIZES, move |size| {
                 code_w.choose_typography(Typography {
@@ -359,7 +359,7 @@ fn fonts_group(w: &Welcome) -> View {
             .into_element(),
             widgets::settings_row(
                 "Interface size",
-                Some("Text in menus, panes, tabs and buttons; rows and buttons grow to fit."),
+                Some("Text in menus, panes, tabs, buttons and rendered documents. Rows and buttons grow to fit."),
             )
             .child(widgets::stepper(now.ui_size, prefs::UI_SIZES, move |size| {
                 ui_w.choose_typography(Typography {
