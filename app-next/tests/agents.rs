@@ -12,7 +12,7 @@ use std::{
 
 use nsh_core::{
     element::Root,
-    geometry::{px, size},
+    geometry::{point, px, size},
     platform::Os,
 };
 use nsh_engine::EngineConfig;
@@ -180,6 +180,34 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
+
+    // The user's selectable message opens Sandhill's menu. Copy uses the
+    // whole message without a selection and only the highlighted text with one.
+    let message = "id:agent-transcript >> text:Say hello";
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Copy Message").unwrap();
+    assert_eq!(app.screen().clipboard(), Some("Say hello"));
+    app.type_text("id:agent-composer", "before after").unwrap();
+    for _ in 0..6 {
+        app.press_key("left").unwrap();
+    }
+    app.drag(message, point(px(-60.0), px(0.0)), Default::default())
+        .unwrap();
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Copy").unwrap();
+    let picked = app.screen().clipboard().unwrap().to_owned();
+    assert!(!picked.is_empty() && "Say hello".starts_with(&picked) && picked != "Say hello");
+    app.right_click(message).unwrap();
+    app.choose_menu_item("Send to Message Box").unwrap();
+    // It puts the selection at the caret on a new line and focuses the box.
+    app.press_key("mod+a").unwrap();
+    app.press_key("mod+c").unwrap();
+    assert_eq!(
+        app.screen().clipboard(),
+        Some(format!("before\n{picked} after").as_str())
+    );
+    app.press_key("backspace").unwrap();
+
     app.press("id:agent-new").unwrap();
     app.press("id:agent-history").unwrap();
     app.press("id:agent-history-item").unwrap();

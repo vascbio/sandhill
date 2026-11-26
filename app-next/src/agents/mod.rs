@@ -228,6 +228,7 @@ pub struct Agents {
     compact_note: Signal<String>,
     /// The message box's dragged height, if it was dragged.
     box_height: Signal<Option<f32>>,
+    composer: ComponentRef<nsh_base::rich_editor::view::RichEditor>,
     /// The agent's work on the open notebook (`cell_ai`).
     pub(crate) cell_ai: cell_ai::CellAi,
     preferences: Signal<u64>,
@@ -270,6 +271,7 @@ impl Default for Agents {
             summary: signal(None),
             compact_note: signal(String::new()),
             box_height: signal(settings::agent_input_height()),
+            composer: component_ref(),
             cell_ai: cell_ai::CellAi::default(),
             preferences: signal(0),
             confirm_remove: signal(false),

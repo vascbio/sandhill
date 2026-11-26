@@ -800,33 +800,21 @@ fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
     if markdown {
         return reply_text(wb, move || body.clone());
     }
-    let selected = signal(String::new());
-    let copy = body.clone();
-    let context = message_menu(wb.agents.clone(), selected, move || copy.clone());
-    {
-        use nsh_base::text_view::{Block, Document, Inline};
-        let doc = Document::new(
-            body.split('\n')
-                .map(|line| Block::paragraph(vec![Inline::text(line)]))
-                .collect(),
-        );
-        view()
-            .on_context_menu(context)
-            .child(
-                text_view()
-                    .document(Some(doc))
-                    .font_family(look::UI_FONT)
-                    .text_size(move || px(look::chrome()))
-                    .text_color(palette().text)
-                    .selectable(true)
-                    .on_selection_change(
-                        move |event: &nsh_base::text_view::TextViewSelectionEvent| {
-                            selected.set(event.text.to_string())
-                        },
-                    ),
-            )
-            .into_element()
-    }
+    use nsh_base::text_view::{Block, Document, Inline};
+    let doc = Document::new(
+        body.split('\n')
+            .map(|line| Block::paragraph(vec![Inline::text(line)]))
+            .collect(),
+    );
+    selectable_message(wb, move || body.clone())
+        .child(
+            text_view()
+                .document(Some(doc))
+                .font_family(look::UI_FONT)
+                .text_size(move || px(look::chrome()))
+                .text_color(palette().text),
+        )
+        .into_element()
 }
 
 /// A reply's suggestion, picked: it fills the box and sends nothing.
@@ -834,9 +822,29 @@ pub(super) fn pick_next(a: &Agents, suggestion: &str) {
     a.update_draft(|draft| draft.text = suggestion.to_owned());
 }
 
-/// Send to Message Box: the selection, else the whole message, added to
-/// what the box holds on a line of its own; nothing is sent.
+/// Send to Message Box inserts the text at the caret and focuses the box.
 pub(super) fn send_to_box(a: &Agents, text: &str) {
+    if let Some(api) = a.composer.api::<RichEditorApi>() {
+        let doc = api.doc_json();
+        let sel = api.selection();
+        let mut value = plain(&doc);
+        let from = caret(&doc, sel.from);
+        let to = caret(&doc, sel.to);
+        let before = &value[..from];
+        let separator = if before.trim_end_matches(' ').is_empty() || before.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        let insertion = format!("{separator}{text}");
+        value.replace_range(from..to, &insertion);
+        if api.set_doc_json(document(&value)).is_ok() {
+            let position = editor_position(&value[..from + insertion.len()]);
+            api.set_selection(position, position);
+            api.focus();
+        }
+        return;
+    }
     a.update_draft(|draft| {
         if draft.text.trim().is_empty() {
             draft.text = text.to_owned();
@@ -846,42 +854,40 @@ pub(super) fn send_to_box(a: &Agents, text: &str) {
     });
 }
 
-fn message_menu(
-    a: Agents,
-    selected: Signal<String>,
-    text: impl Fn() -> String + 'static,
-) -> impl Fn(&ContextMenuEvent) {
-    move |event| {
-        let selected = selected.get_untracked();
-        let full = text();
-        let value = if selected.is_empty() {
-            full.clone()
-        } else {
-            selected
-        };
-        let composer = a.clone();
-        let fill = value.clone();
-        drop(popup_menu_at(
-            vec![
-                MenuItem::new("Copy").on_select(move || {
-                    drop(set_clipboard(value.clone()));
-                }),
-                MenuItem::new("Send to Message Box")
-                    .on_select(move || send_to_box(&composer, &fill)),
-            ],
-            event.page_position,
-        ));
-    }
+fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> View {
+    let a = wb.agents.clone();
+    let selected = signal(String::new());
+    // Put selection and the menu on the same view. Individually selectable
+    // TextView blocks open the system menu before a parent hears the click.
+    view()
+        .selectable(true)
+        .on_text_selection_change(move |event: &TextSelectionEvent| {
+            selected.set(event.text.clone())
+        })
+        .on_context_menu(move |event: &ContextMenuEvent| {
+            let selection = selected.get_untracked();
+            let whole = selection.is_empty();
+            let value = if whole { text() } else { selection };
+            let copy = MenuItem::new(if whole { "Copy Message" } else { "Copy" });
+            let copy = if whole { copy } else { copy.shortcut("mod+c") };
+            let composer = a.clone();
+            let fill = value.clone();
+            drop(popup_menu_at(
+                vec![
+                    copy.on_select(move || drop(set_clipboard(value.clone()))),
+                    MenuItem::new("Send to Message Box")
+                        .on_select(move || send_to_box(&composer, &fill)),
+                ],
+                event.page_position,
+            ));
+        })
 }
 
 fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> AnyElement {
-    let selected = signal(String::new());
-    let context = message_menu(wb.agents.clone(), selected, body.clone());
     let state = wb.agents.clone();
     let workbench = wb.clone();
     let table_wb = wb.clone();
-    view()
-        .on_context_menu(context)
+    selectable_message(wb, body.clone())
         .child(
             text_view()
                 .markdown(move || Some(SharedString::from(body())))
@@ -893,15 +899,11 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
                 .text_size(move || px(look::chrome()))
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
-                .selectable(true)
                 .on_link_press({
                     let wb = wb.clone();
                     move |event: &nsh_base::TextViewLinkPressEvent| {
                         open_reply_link(&wb, event.url.as_ref())
                     }
-                })
-                .on_selection_change(move |event: &nsh_base::text_view::TextViewSelectionEvent| {
-                    selected.set(event.text.to_string())
                 })
                 .code_block_actions(vec![
                     TextViewCodeAction::new("copy"),
@@ -1130,7 +1132,7 @@ const BOX_MOST: f32 = 196.0;
 
 fn composer_box(wb: &Workbench) -> View {
     let a = wb.agents.clone();
-    let reference = component_ref::<RichEditor>();
+    let reference = a.composer;
     let anchor = element_ref();
     let box_frame = signal(Bounds::<Points>::default());
     let draft = a.draft();
@@ -1344,10 +1346,14 @@ fn caret(doc: &Value, head: u32) -> usize {
 
 fn replace_text(api: &RichEditorApi, value: &str) {
     if api.set_doc_json(document(value)).is_ok() {
-        let end =
-            value.encode_utf16().count() + value.bytes().filter(|ch| *ch == b'\n').count() + 1;
-        api.set_selection(end as u32, end as u32);
+        let end = editor_position(value);
+        api.set_selection(end, end);
     }
+}
+
+/// A caret position after this prefix, counting UTF-16 and paragraph edges.
+fn editor_position(before: &str) -> u32 {
+    (before.encode_utf16().count() + before.bytes().filter(|ch| *ch == b'\n').count() + 1) as u32
 }
 
 fn composer_changed(wb: &Workbench, reference: ComponentRef<RichEditor>) {
