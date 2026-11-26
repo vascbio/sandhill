@@ -6,8 +6,8 @@
 //! problem stays until its ×, the compression's notice goes by itself and
 //! shows below it, the newest at the bottom), an HTML file shown in the
 //! Viewer, and a CSV asking how to open it, answered
-//! View as text. With a Python kernel installed, Variables' Import reads
-//! the CSV through the one import card into a Console session, and the
+//! View as text. With a Python kernel and pandas, Variables' Import reads
+//! the CSV through the one import card into a Console session. The
 //! Kernels tab shuts that session down after asking in its row. Move to
 //! Trash is left out: it would use this Mac's Trash.
 //!
@@ -37,13 +37,6 @@ fn sandhilld() -> Option<PathBuf> {
     path.exists().then_some(path)
 }
 
-fn has_python_kernel() -> bool {
-    std::process::Command::new("jupyter")
-        .args(["kernelspec", "list"])
-        .output()
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
-}
-
 #[test]
 fn files_actions_the_viewer_and_the_csv_question() {
     let Some(exe) = sandhilld() else {
@@ -52,11 +45,12 @@ fn files_actions_the_viewer_and_the_csv_question() {
     };
     let dir = common::tempdir().unwrap();
     let home = dir.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let python = support::python_kernel(&home);
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
     std::fs::create_dir_all(project.join("data")).unwrap();
-    std::fs::create_dir_all(&home).unwrap();
     std::fs::write(project.join("data/counts.csv"), "gene,count\nCD3E,12\n").unwrap();
     std::fs::write(project.join("a.txt"), "some words\n").unwrap();
     std::fs::write(project.join("bad.zip"), "not a zip").unwrap();
@@ -70,6 +64,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
         .arg(&state)
         .arg("serve")
         .env("HOME", &home)
+        .env("JUPYTER_PATH", home.join("jupyter"))
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -273,7 +268,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
 
     // Variables' Import: a way to read, the file from the Open window, then
     // the import card, whose Import runs in the Console's session.
-    if has_python_kernel() {
+    if let Some(python) = python {
         app.press("id:tab-console").unwrap();
         app.press("id:console-kernel").unwrap();
         app.wait_for_within("id:kernel-python3", long).unwrap();
@@ -283,20 +278,43 @@ fn files_actions_the_viewer_and_the_csv_question() {
             .unwrap();
         app.wait_for_within("id:variables-import", Duration::from_secs(120))
             .unwrap();
-        app.on_pick_paths(vec![project.join("data/counts.csv")])
-            .unwrap();
-        app.press("id:variables-import").unwrap();
-        app.choose_menu_item("From text (pandas)… · pd.read_csv()")
-            .unwrap();
-        app.wait_for_within("id:import-card", long).unwrap();
-        app.wait_for_within("text:From text (pandas) into Python", long)
-            .unwrap();
-        app.wait_for_within("id:import-run", long).unwrap();
-        app.press("id:import-run").unwrap();
-        app.wait_for_gone("id:import-card", long).unwrap();
-        app.wait_for_within("text:counts", Duration::from_secs(120))
-            .unwrap();
-        app.wait_for_within("text:DataFrame", long).unwrap();
+        let import_csv = |app: &mut Headless| {
+            app.on_pick_paths(vec![project.join("data/counts.csv")])
+                .unwrap();
+            app.press("id:variables-import").unwrap();
+            app.choose_menu_item("From text (pandas)… · pd.read_csv()")
+                .unwrap();
+            app.wait_for_within("id:import-card", long).unwrap();
+            app.wait_for_within("text:From text (pandas) into Python", long)
+                .unwrap();
+            app.wait_for_within("id:import-run", long).unwrap();
+            app.press("id:import-run").unwrap();
+            app.wait_for_gone("id:import-card", long).unwrap();
+        };
+        if support::python_has_pandas(&python, &home) {
+            import_csv(&mut app);
+            app.wait_for_within("text:counts", Duration::from_secs(120))
+                .unwrap();
+            app.wait_for_within("text:DataFrame", long).unwrap();
+        } else {
+            eprintln!(
+                "skipping the CSV-to-DataFrame check: the test's Python cannot import pandas"
+            );
+            app.type_text("id:console-input", "counts = 1").unwrap();
+            app.press_key("enter").unwrap();
+            app.wait_for_within("id:var-counts", long).unwrap();
+        }
+
+        // A second import would replace counts. Its error must be visible
+        // even when another tab had covered the Console.
+        app.press("id:tab-jobs").unwrap();
+        app.wait_for_gone("id:console-input", long).unwrap();
+        import_csv(&mut app);
+        app.wait_for_within(
+            "text:/ValueError: Import would replace an existing variable/",
+            Duration::from_secs(15),
+        )
+        .unwrap();
 
         // The Kernels tab: the running kernel, what uses it, and Shut down
         // asked in its row.
@@ -309,7 +327,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
         app.wait_for_within("text:No kernels running", long)
             .unwrap();
     } else {
-        eprintln!("skipping the import: no Python kernel (python3) is installed");
+        eprintln!("skipping the CSV import and kernel shutdown: python3 cannot import ipykernel");
     }
 
     drop(app);

@@ -25,6 +25,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, FileBytes, KernelspecInfo, RunStarted, SessionInfo, SessionStatus};
 
 use crate::icons::{file_icon, folder_icon, picture};
+use crate::layout::{ConsoleTab, Panel};
 use crate::look::{self, palette};
 use crate::panes::side::variables::import_code::{
     generated_import_code, importable, imports_for, valid_variable, variable_name,
@@ -552,6 +553,7 @@ pub fn run_import(wb: &Workbench) {
         }
     });
     let cards = wb.imports.card;
+    let workbench = wb.clone();
     wb.task(async move {
         let started = async {
             let sessions = daemon.call::<Vec<SessionInfo>>(Call::ListSessions).await?;
@@ -566,7 +568,7 @@ pub fn run_import(wb: &Workbench) {
             }
             daemon
                 .call_in_order::<RunStarted>(Call::Execute {
-                    session,
+                    session: session.clone(),
                     code,
                     cell: None,
                     quiet: false,
@@ -576,7 +578,19 @@ pub fn run_import(wb: &Workbench) {
         }
         .await;
         match started {
-            Ok(_) => cards.set(None),
+            Ok(_) => {
+                // The kernel may report an error after it accepts the run.
+                let layout = workbench.layout;
+                layout.reveal_middle();
+                layout.show_console.set(true);
+                layout.reveal(Panel::Console);
+                workbench.bottom.tab.set(ConsoleTab::Console);
+                workbench
+                    .bottom
+                    .console
+                    .follow_document(&workbench, session);
+                cards.set(None);
+            }
             Err(err) => cards.update(|c| {
                 if let Some(c) = c {
                     c.running = false;
