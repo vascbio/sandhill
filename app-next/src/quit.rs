@@ -19,7 +19,9 @@ use sandhill_proto::Call;
 
 use crate::daemon::Daemon;
 use crate::look::{self, palette};
+use crate::shell::Shell;
 use crate::welcome::{self, host_label};
+use crate::workbench::Workbench;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Phase {
@@ -89,6 +91,7 @@ type Links = Rc<std::cell::RefCell<Vec<(String, Rc<Daemon>)>>>;
 #[derive(Clone)]
 struct State {
     phase: Signal<Phase>,
+    attempt: Signal<u64>,
     /// Connected devices, by host.
     targets: Signal<Vec<String>>,
     daemons: Links,
@@ -101,6 +104,7 @@ fn state() -> State {
     thread_local! {
         static STATE: State = Owner::detached().run(|| State {
             phase: signal(Phase::Idle),
+            attempt: signal(0),
             targets: signal(Vec::new()),
             daemons: Rc::default(),
             error: signal(None),
@@ -122,6 +126,18 @@ pub fn install() {
     desktop::on_quit_request(request);
 }
 
+fn open_workbenches() -> Vec<Workbench> {
+    let Some(shell) = Shell::current_shell() else {
+        return Vec::new();
+    };
+    shell.entries.with_untracked(|entries| {
+        entries
+            .iter()
+            .filter_map(|entry| shell.workbench(entry.id))
+            .collect()
+    })
+}
+
 /// Every connected device, Welcome's and the main window's, once each.
 fn connected() -> Vec<(String, Rc<Daemon>)> {
     let mut out: Vec<(String, Rc<Daemon>)> = Vec::new();
@@ -134,10 +150,10 @@ fn connected() -> Vec<(String, Rc<Daemon>)> {
         for (host, daemon) in w.connected_daemons() {
             add(host, daemon);
         }
-        for (wb, host, _) in w.projects_open() {
-            if let Some(daemon) = wb.daemon() {
-                add(host, daemon);
-            }
+    }
+    for wb in open_workbenches() {
+        if let Some(daemon) = wb.daemon() {
+            add(wb.host.clone(), daemon);
         }
     }
     out
@@ -152,14 +168,9 @@ pub fn request() {
     }
     // An explored table with something made and not kept asks first
     // (Juanjose, 2026-11-19), shown in front.
-    let open: Vec<_> = welcome::Welcome::current()
-        .map(|w| w.projects_open())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(wb, ..)| wb)
-        .collect();
+    let open = open_workbenches();
     if let Some(wb) = open.iter().find(|wb| wb.quick_would_ask()) {
-        if let Some(shell) = crate::shell::Shell::current_shell()
+        if let Some(shell) = Shell::current_shell()
             && let Some(id) = shell.id_of(wb)
         {
             shell.show(id);
@@ -177,7 +188,7 @@ pub fn request() {
         s.phase.set(Phase::Asking);
     });
     // In the main window when it is open, else in Welcome.
-    if crate::shell::Shell::current_shell().is_none() {
+    if !crate::shell::focus_main() {
         welcome::show();
     }
 }
@@ -196,10 +207,7 @@ pub fn quitting() -> bool {
 fn finish() {
     QUITTING.with(|q| q.set(true));
     // Explored tables end their sessions; other projects ignore this.
-    for (wb, ..) in welcome::Welcome::current()
-        .map(|w| w.projects_open())
-        .unwrap_or_default()
-    {
+    for wb in open_workbenches() {
         wb.quick_close_requested();
     }
     state().phase.set(Phase::Idle);
@@ -214,6 +222,7 @@ pub fn answer(answer: Answer) {
         return;
     }
     if answer == Answer::Cancel {
+        desktop::cancel_quit_request();
         batch(|| {
             s.phase.set(Phase::Idle);
             s.error.set(None);
@@ -234,85 +243,103 @@ pub fn answer(answer: Answer) {
         )));
         return;
     }
+    let attempt = s.attempt.get_untracked() + 1;
     batch(|| {
+        s.attempt.set(attempt);
         s.phase.set(Phase::Saving);
         s.error.set(None);
         s.details.set(None);
     });
-    let dirty: Vec<_> = welcome::Welcome::current()
-        .map(|w| w.projects_open())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(wb, ..)| wb)
-        .filter(|wb| wb.any_unsaved())
-        .collect();
-    spawn(async move {
-        // Edited documents first; a failure keeps the app open.
-        for wb in &dirty {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            wb.save_all_then(move |saved| {
-                let _ = tx.send(saved);
-            });
-            let _ = rx.await;
+    // The button is replaced as the card changes phase. Run the quit
+    // attempt for the app's lifetime so that redraw cannot cancel it.
+    Owner::detached().run(|| spawn(complete(s, attempt, answer)));
+}
+
+async fn complete(s: State, attempt: u64, answer: Answer) {
+    let still_saving =
+        || s.phase.get_untracked() == Phase::Saving && s.attempt.get_untracked() == attempt;
+    if !still_saving() {
+        return;
+    }
+    let open = open_workbenches();
+    for wb in &open {
+        if !wb.any_unsaved() {
+            continue;
         }
-        if s.phase.get_untracked() != Phase::Saving {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        wb.save_all_then(move |saved| {
+            let _ = tx.send(saved);
+        });
+        let saved = tokio::select! {
+            result = rx => result.unwrap_or(false),
+            _ = timer(Duration::from_secs(60)) => false,
+        };
+        if !still_saving() {
             return;
         }
-        if dirty.iter().any(|wb| wb.any_unsaved()) {
-            batch(|| {
-                s.phase.set(Phase::Asking);
-                s.error.set(Some(
-                    "Some edited documents could not be saved, so nothing was stopped.".into(),
-                ));
-            });
+        if !saved {
+            save_failed(&s);
             return;
         }
-        if answer == Answer::Keep {
-            finish();
-            return;
-        }
-        s.phase.set(Phase::Stopping);
-        let daemons = s.daemons.borrow().clone();
-        let mut failures = Vec::new();
-        for (host, daemon) in daemons {
-            let result = daemon
-                .call_within::<serde_json::Value>(
-                    Call::StopResources {
-                        force: answer == Answer::Force,
-                    },
-                    Duration::from_secs(60),
-                )
-                .await;
-            match result {
-                Ok(value) if welcome::resources_stopped(&value) => {
-                    if let Err(error) = daemon.stop_confirmed().await {
-                        failures.push(format!(
-                            "{}: resources stopped, but daemon stop was not confirmed: {error:#}",
-                            target_label(&host)
-                        ));
-                    }
+    }
+    if open.iter().any(|wb| wb.any_unsaved()) {
+        save_failed(&s);
+        return;
+    }
+    if answer == Answer::Keep {
+        finish();
+        return;
+    }
+    s.phase.set(Phase::Stopping);
+    let daemons = s.daemons.borrow().clone();
+    let mut failures = Vec::new();
+    for (host, daemon) in daemons {
+        let result = daemon
+            .call_within::<serde_json::Value>(
+                Call::StopResources {
+                    force: answer == Answer::Force,
+                },
+                Duration::from_secs(60),
+            )
+            .await;
+        match result {
+            Ok(value) if welcome::resources_stopped(&value) => {
+                if let Err(error) = daemon.stop_confirmed().await {
+                    failures.push(format!(
+                        "{}: resources stopped, but daemon stop was not confirmed: {error:#}",
+                        target_label(&host)
+                    ));
                 }
-                Ok(value) => failures.push(format!(
-                    "{}: {}",
-                    target_label(&host),
-                    welcome::stop_failure(&value)
-                )),
-                Err(error) => failures.push(format!(
-                    "{}: resource stop was not confirmed: {error:#}",
-                    target_label(&host)
-                )),
             }
+            Ok(value) => failures.push(format!(
+                "{}: {}",
+                target_label(&host),
+                welcome::stop_failure(&value)
+            )),
+            Err(error) => failures.push(format!(
+                "{}: resource stop was not confirmed: {error:#}",
+                target_label(&host)
+            )),
         }
-        if failures.is_empty() {
-            finish();
-        } else {
-            batch(|| {
-                s.phase.set(Phase::StopFailed);
-                s.error
-                    .set(Some("Some background work could not be stopped.".into()));
-                s.details.set(Some(failures.join("\n")));
-            });
-        }
+    }
+    if failures.is_empty() {
+        finish();
+    } else {
+        batch(|| {
+            s.phase.set(Phase::StopFailed);
+            s.error
+                .set(Some("Some background work could not be stopped.".into()));
+            s.details.set(Some(failures.join("\n")));
+        });
+    }
+}
+
+fn save_failed(s: &State) {
+    batch(|| {
+        s.phase.set(Phase::Asking);
+        s.error.set(Some(
+            "Some edited documents could not be saved, so nothing was stopped.".into(),
+        ));
     });
 }
 
