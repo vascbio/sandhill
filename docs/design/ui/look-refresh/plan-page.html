@@ -1,0 +1,876 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill Next look refresh: the plan in pictures</title>
+<style>
+  /* ---- Page bits (the kit paints the page itself) ---- */
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .changes { margin: 10px 0 0; font-size: 13px; line-height: 1.5; color: var(--gx-muted); }
+  .changes b { color: var(--gx-fg); font-weight: 600; }
+  .demo-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 12px; font-size: 13px; color: var(--gx-muted); }
+  .center { display: flex; justify-content: center; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px 22px; align-items: start; }
+  .pairs > * { min-width: 0; margin: 0; }
+
+  /* ---- Sandhill Next, drawn from app-next/src/look.rs. Pane surfaces are
+     sampled from screenshots of the real window (glass flattened). ---- */
+  .mk { --wall: #2b2b2b; --side: #181818; --ed: #0c0c0c; --pedge: rgba(255,255,255,.055); --sline: rgba(38,38,38,.9); --hair: #262626;
+    --fg: #fafafa; --mu: #a3a3a3; --fa: #5c5c5c; --ac: #8dacd5; --acfg: #142844; --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20);
+    --hov: rgba(250,250,250,.08); --div: rgba(250,250,250,.16); --bub: rgba(250,250,250,.08); --box: rgba(250,250,250,.24);
+    --code: #1f1f1f; --cline: #262626; --sel: #2c343c; --field: rgba(250,250,250,.05);
+    --ok: #4ade80; --warn: #facc15; --busy: #22d3ee; --err: #f87171; --add: #4ade80; --del: #f87171; --pop: #0a0a0a; --popline: #262626;
+    --k: #fc5fa3; --s: #fc6a5d; --n: #d0bf69; --fn: #67b7a4; --cm: #6c7986; --ar: #41a1c0;
+    --winsh: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42); --panesh: inset 0 1px 0 rgba(250,250,250,.05), 0 1px 2px rgba(10,10,10,.09);
+    --lift: 0 10px 26px -12px rgba(10,10,10,.7); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    color: var(--fg); font: 15px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .mk { --wall: #f0f0f0; --side: #f9f9f9; --ed: #ffffff; --pedge: rgba(0,0,0,.06); --sline: rgba(229,229,229,.9); --hair: #e2e2e2;
+    --fg: #0a0a0a; --mu: #737373; --fa: #a3a3a3; --ac: #142844; --acfg: #ffffff; --cap: rgba(10,10,10,.055); --capon: #ffffff;
+    --hov: rgba(10,10,10,.08); --div: rgba(10,10,10,.16); --bub: rgba(10,10,10,.06); --box: rgba(10,10,10,.24);
+    --code: #f5f5f5; --cline: #e5e5e5; --sel: #cbced3; --field: rgba(10,10,10,.04);
+    --ok: #22c55e; --warn: #eab308; --busy: #06b6d4; --err: #ef4444; --add: #15803d; --del: #dc2626; --pop: #ffffff; --popline: #e5e5e5;
+    --k: #9b2393; --s: #c41a16; --n: #1c00cf; --fn: #326d74; --cm: #5d6c79; --ar: #0f68a0;
+    --winsh: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); --panesh: inset 0 1px 0 rgba(255,255,255,.75), 0 1px 2px rgba(10,10,10,.03);
+    --lift: 0 10px 26px -12px rgba(10,10,10,.22); --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); }
+  .mk *, .mk *::before, .mk *::after { box-sizing: border-box; }
+  .mk .mu { color: var(--mu); } .mk .fa { color: var(--fa); }
+  .mk .flex { flex: 1; min-width: 0; }
+  .mk .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .lt-only { display: none !important; }
+  [data-gx-theme=light] .lt-only { display: inline-block !important; }
+  [data-gx-theme=light] .dk-only { display: none !important; }
+
+  /* Icons: Sandhill's own art (docs/design/ui/icons), one-colour ones as masks. */
+  .i { display: inline-block; width: 14px; height: 14px; flex: none; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  .i.s12 { width: 12px; height: 12px; } .i.s16 { width: 16px; height: 16px; }
+  .i-add { -webkit-mask-image: url(../icons/system/add.svg); mask-image: url(../icons/system/add.svg); }
+  .i-history { -webkit-mask-image: url(../icons/system/history.svg); mask-image: url(../icons/system/history.svg); }
+  .i-terminal { -webkit-mask-image: url(../icons/system/terminal.svg); mask-image: url(../icons/system/terminal.svg); }
+  .i-settings { -webkit-mask-image: url(../icons/system/settings.svg); mask-image: url(../icons/system/settings.svg); }
+  .i-pane-maximize { -webkit-mask-image: url(../icons/system/pane.maximize.svg); mask-image: url(../icons/system/pane.maximize.svg); }
+  .i-window-minimize { -webkit-mask-image: url(../icons/system/window.minimize.svg); mask-image: url(../icons/system/window.minimize.svg); }
+  .i-window-maximize { -webkit-mask-image: url(../icons/system/window.maximize.svg); mask-image: url(../icons/system/window.maximize.svg); }
+  .i-window-restore { -webkit-mask-image: url(../icons/system/window.restore.svg); mask-image: url(../icons/system/window.restore.svg); }
+  .i-chevron-down { -webkit-mask-image: url(../icons/system/chevron.down.svg); mask-image: url(../icons/system/chevron.down.svg); }
+  .i-chevron-right { -webkit-mask-image: url(../icons/system/chevron.right.svg); mask-image: url(../icons/system/chevron.right.svg); }
+  .i-check { -webkit-mask-image: url(../icons/system/check.svg); mask-image: url(../icons/system/check.svg); }
+  .i-step-done { -webkit-mask-image: url(../icons/system/step.done.svg); mask-image: url(../icons/system/step.done.svg); }
+  .i-send { -webkit-mask-image: url(../icons/system/send.svg); mask-image: url(../icons/system/send.svg); }
+  .i-stop { -webkit-mask-image: url(../icons/system/stop.svg); mask-image: url(../icons/system/stop.svg); }
+  .i-arrow-up { -webkit-mask-image: url(../icons/system/arrow.up.svg); mask-image: url(../icons/system/arrow.up.svg); }
+  .i-search { -webkit-mask-image: url(../icons/system/search.svg); mask-image: url(../icons/system/search.svg); }
+  .i-edit-copy { -webkit-mask-image: url(../icons/system/edit.copy.svg); mask-image: url(../icons/system/edit.copy.svg); }
+  .i-edit-compose { -webkit-mask-image: url(../icons/system/edit.compose.svg); mask-image: url(../icons/system/edit.compose.svg); }
+  .i-theme-light { -webkit-mask-image: url(../icons/system/theme.light.svg); mask-image: url(../icons/system/theme.light.svg); }
+  .i-theme-dark { -webkit-mask-image: url(../icons/system/theme.dark.svg); mask-image: url(../icons/system/theme.dark.svg); }
+  .i-welcome { -webkit-mask-image: url(../icons/system/welcome.svg); mask-image: url(../icons/system/welcome.svg); }
+  .i-sidebar-left { -webkit-mask-image: url(../icons/system/sidebar.left.svg); mask-image: url(../icons/system/sidebar.left.svg); }
+  .i-sidebar-middle { -webkit-mask-image: url(../icons/system/sidebar.middle.svg); mask-image: url(../icons/system/sidebar.middle.svg); }
+  .i-chat { -webkit-mask-image: url(../icons/system/chat.svg); mask-image: url(../icons/system/chat.svg); }
+  .i-menu { -webkit-mask-image: url(../icons/system/menu.svg); mask-image: url(../icons/system/menu.svg); }
+  .i-close { -webkit-mask-image: url(../icons/system/close.svg); mask-image: url(../icons/system/close.svg); }
+  .i-device-mac { -webkit-mask-image: url(../icons/system/device.mac.svg); mask-image: url(../icons/system/device.mac.svg); }
+  .i-run { -webkit-mask-image: url(../icons/system/run.svg); mask-image: url(../icons/system/run.svg); }
+  .i-doc-save { -webkit-mask-image: url(../icons/system/doc.save.svg); mask-image: url(../icons/system/doc.save.svg); }
+  .i-outline { -webkit-mask-image: url(../icons/system/outline.svg); mask-image: url(../icons/system/outline.svg); }
+  .i-refresh { -webkit-mask-image: url(../icons/system/refresh.svg); mask-image: url(../icons/system/refresh.svg); }
+  .i-power { -webkit-mask-image: url(../icons/system/power.svg); mask-image: url(../icons/system/power.svg); }
+  .i-interrupt { -webkit-mask-image: url(../icons/system/interrupt.svg); mask-image: url(../icons/system/interrupt.svg); }
+  .i-more { -webkit-mask-image: url(../icons/system/more.svg); mask-image: url(../icons/system/more.svg); }
+  .i-delete { -webkit-mask-image: url(../icons/system/delete.svg); mask-image: url(../icons/system/delete.svg); }
+  .i-sort { -webkit-mask-image: url(../icons/system/sort.svg); mask-image: url(../icons/system/sort.svg); }
+  .i-data-import { -webkit-mask-image: url(../icons/system/data.import.svg); mask-image: url(../icons/system/data.import.svg); }
+  .i-table { -webkit-mask-image: url(../icons/system/table.svg); mask-image: url(../icons/system/table.svg); }
+  .i-file-new { -webkit-mask-image: url(../icons/system/file.new.svg); mask-image: url(../icons/system/file.new.svg); }
+  .i-codex { -webkit-mask-image: url(../icons/agents/codex.svg); mask-image: url(../icons/agents/codex.svg); }
+  /* Coloured art, with its light versions. */
+  .fi { display: inline-block; width: 16px; height: 16px; flex: none; background: center / contain no-repeat; }
+  .fi.s14 { width: 14px; height: 14px; } .fi.s12 { width: 12px; height: 12px; }
+  .fi-quarto { background-image: url(../icons/bio/quarto.svg); } [data-gx-theme=light] .fi-quarto { background-image: url(../icons/bio/quarto.light.svg); }
+  .fi-table { background-image: url(../icons/bio/table.svg); } [data-gx-theme=light] .fi-table { background-image: url(../icons/bio/table.light.svg); }
+  .fi-md { background-image: url(../icons/bio/markdown.svg); } [data-gx-theme=light] .fi-md { background-image: url(../icons/bio/markdown.light.svg); }
+  .fi-rscript { background-image: url(../icons/bio/r.svg); } [data-gx-theme=light] .fi-rscript { background-image: url(../icons/bio/r.light.svg); }
+  .fi-project { background-image: url(../icons/folders/project.svg); } [data-gx-theme=light] .fi-project { background-image: url(../icons/folders/project.light.svg); }
+  .fi-data { background-image: url(../icons/folders/data.svg); } [data-gx-theme=light] .fi-data { background-image: url(../icons/folders/data.light.svg); }
+  .fi-figures { background-image: url(../icons/folders/figures.svg); } [data-gx-theme=light] .fi-figures { background-image: url(../icons/folders/figures.light.svg); }
+  .fi-results { background-image: url(../icons/folders/results.svg); } [data-gx-theme=light] .fi-results { background-image: url(../icons/folders/results.light.svg); }
+  .fi-r { background-image: url(../icons/lang/r.svg); }
+  .fi-python { background-image: url(../icons/lang/python.svg); }
+  .fi-claude { background-image: url(../icons/agents/claude.svg); }
+
+  /* ---- The window ---- */
+  .win { width: 1280px; height: 800px; border-radius: 12px; background: var(--wall); box-shadow: var(--winsh); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .tb { flex: none; height: 31px; padding: 4px 6px 0 78px; display: flex; align-items: center; gap: 6px; position: relative; white-space: nowrap; }
+  .lights { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .capx { display: inline-flex; align-items: center; height: 26px; border-radius: 99px; background: var(--cap); flex: none; white-space: nowrap; }
+  .dev { padding: 0 8px; gap: 4px; font-size: 13px; }
+  .proj { padding: 0 3px 0 7px; gap: 2px; }
+  .proj .pn { font-size: 13px; font-weight: 600; padding: 0 2px 0 4px; }
+  .xc { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .cdiv { width: 1px; height: 14px; margin: 0 3px; background: var(--div); flex: none; display: inline-block; }
+  .ttab { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: 99px; font-size: 14px; color: var(--mu); }
+  .ttab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 3px; }
+  .rb { width: 28px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .rb.on { color: var(--fg); }
+  .tbr { display: flex; align-items: center; padding: 0 2px; }
+  .cols { flex: 1; min-height: 0; display: flex; gap: 3px; padding: 3px 7px 7px; }
+  .col { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; }
+  .c-side { width: 315px; flex: none; } .c-mid { flex: 1; }
+  .pane { position: relative; background: var(--side); border: 1px solid var(--pedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--panesh); min-height: 0; }
+  .pane.ed { background: var(--ed); box-shadow: var(--panesh), var(--lift); }
+  .g1 { flex: 1 1 0; } .g62 { flex: 62 1 0; } .g38 { flex: 38 1 0; }
+  /* One sheet (F): no gaps, margins, corners or shadows; hairlines between. */
+  .win.sheet { background: var(--hair); }
+  .win.sheet .tb { background: var(--side); margin-bottom: 1px; }
+  .win.sheet .cols { padding: 0; gap: 1px; }
+  .win.sheet .col { gap: 1px; }
+  .win.sheet .pane { border: 0; border-radius: 0; box-shadow: none; }
+
+  /* ---- Pane bars ---- */
+  .strip { flex: none; height: 29px; display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); position: relative; white-space: nowrap; }
+  .tsc { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tsc::-webkit-scrollbar { display: none; }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: 24px; padding: 0 2px; border-radius: 99px; background: var(--cap); flex: none; position: relative; }
+  .tab { position: relative; z-index: 1; height: 20px; line-height: 20px; padding: 0 8px; border-radius: 99px; font-size: 14px; color: var(--mu); white-space: nowrap; }
+  .tab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
+  .ib { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--mu); flex: none; }
+  .ib.on { background: var(--hov); }
+  .pb { display: inline-flex; flex: none; }
+  /* Idea D: the size buttons show only on reach, keeping their room. */
+  .quiet .pb { opacity: 0; transition: opacity .12s ease-out; }
+  .quiet .strip:hover .pb, .quiet .strip.pt .pb, .quiet .pb.keep { opacity: 1; }
+  .cur { position: absolute; z-index: 5; width: 14px; height: 21px; pointer-events: none; }
+  .kpick { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px 0 8px; border-radius: 99px; background: var(--cap); font-size: 14px; white-space: nowrap; flex: none; }
+  .tl { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 6px; font-size: 14px; color: var(--mu); white-space: nowrap; flex: none; }
+
+  /* ---- Left panes ---- */
+  .filter { display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px 12px; }
+  .fld { flex: 1; min-width: 0; height: 24px; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; background: var(--field); border: 1px solid var(--cline); font-size: 14px; color: var(--mu); }
+  .vr { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; font-size: 14px; white-space: nowrap; }
+  .vr b { font-weight: 600; flex: none; }
+  .vr .t { color: var(--fa); flex: none; }
+  .fr { display: flex; align-items: center; gap: 6px; height: 28px; margin: 0 4px; padding: 0 8px; border-radius: 6px; font-size: 15px; white-space: nowrap; }
+  .fr.on { background: var(--sel); }
+  .fr .sz { margin-left: auto; font-size: 13px; color: var(--fa); }
+  .fr .sp { width: 12px; flex: none; }
+
+  /* ---- Editor ---- */
+  .nb { padding: 18px 28px 0; overflow: hidden; flex: 1; }
+  .nb h2 { margin: 0 0 8px; font-size: 22px; line-height: 28px; font-weight: 650; letter-spacing: 0; color: var(--fg); border: 0; padding: 0; }
+  .nb p { margin: 0 0 14px; }
+  .icode { font: 15px/20px "SF Mono", ui-monospace, Menlo, monospace; background: var(--code); border-radius: 4px; padding: 0 4px; }
+  .cell { background: var(--code); border: 1px solid transparent; border-radius: 12px; padding: 12px 14px; font: 15px/22px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  [data-gx-theme=light] .cell { border-color: var(--cline); }
+  .k { color: var(--k); font-weight: 600; } .s { color: var(--s); } .n { color: var(--n); } .fn { color: var(--fn); } .cm { color: var(--cm); } .ar { color: var(--ar); font-style: italic; }
+  .out { margin: 0 10px; border: 1px solid var(--cline); border-top: 0; border-radius: 0 0 10px 10px; padding: 6px 12px 12px; }
+  .runl { font: 13px/18px "SF Mono", ui-monospace, Menlo, monospace; color: var(--fa); white-space: pre; margin-bottom: 8px; }
+  .plot { display: block; width: 380px; height: 242px; background: #fff; border-radius: 2px; }
+
+  /* ---- Console ---- */
+  .con { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .cout { flex: 1; overflow: hidden; padding: 8px 12px 0; font: 15px/20px "SF Mono", ui-monospace, Menlo, monospace; white-space: pre; text-overflow: ellipsis; }
+  .cin { flex: none; margin: 6px 8px 8px; height: 36px; border: 1px solid var(--box); border-radius: 10px; padding: 0 10px; display: flex; align-items: center; font: 15px/20px "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); }
+
+  /* ---- AI pane ---- */
+  .ai { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .ai .strip .ttl { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
+  .tx { flex: 1; min-height: 0; overflow: hidden; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .solo .tx { flex: none; }
+  .me { align-self: flex-end; max-width: 88%; padding: 8px; border-radius: 12px; background: var(--bub); }
+  .refs { align-self: flex-end; font-size: 13px; color: var(--mu); margin-top: -4px; }
+  .tx p { margin: 0; }
+  .step { display: flex; align-items: center; gap: 6px; min-height: 20px; padding: 0 6px; font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .step .nm { font: 600 13px/18px "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); flex: none; }
+  .foot { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--mu); }
+  .foot .i { color: var(--fa); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border-radius: 99px; background: var(--cap); font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.fg { color: var(--fg); }
+  .pl .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .ca .pl { flex: 0 1 auto; min-width: 30px; }
+  .ca .pl.model { flex-shrink: 1000; min-width: 44px; }
+  .ca .pl.ctx { flex: none; }
+  .ca.n .pl.model { min-width: 56px; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--mu) 0 var(--p, 46%), var(--hov) var(--p, 46%) 100%); -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); }
+  .btn { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 6px; background: var(--cap); font-size: 13px; color: var(--fg); white-space: nowrap; flex: none; }
+  .btn.card { height: 26px; padding: 0 11px; font-size: 14px; }
+  /* Idea A */
+  .wk { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--mu); }
+  .wk .i { color: var(--fa); }
+  .stl { list-style: none; margin: -2px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 18px; }
+  .stl li { display: flex; gap: 8px; align-items: flex-start; }
+  .stl li > .i { margin-top: 2px; color: var(--fa); }
+  .stl em { font-style: normal; color: var(--mu); margin-left: 4px; }
+  .spin { width: 12px; height: 12px; margin: 3px 1px 0; border-radius: 50%; border: 1.5px solid var(--hov); border-top-color: var(--mu); flex: none; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .waitdot { width: 8px; height: 8px; margin: 5px 3px 0; border-radius: 50%; background: var(--warn); flex: none; }
+  .add { color: var(--add); font-variant-numeric: tabular-nums; } .del { color: var(--del); font-variant-numeric: tabular-nums; }
+  .made { border: 1px solid var(--cline); border-radius: 10px; }
+  .mhead { display: flex; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; font-size: 13px; }
+  .mhead span:first-child { flex: 1; min-width: 0; color: var(--mu); }
+  .thumbs { display: flex; gap: 8px; padding: 0 10px 8px; }
+  .thumb { width: 112px; height: 71px; border-radius: 6px; background: #fff; flex: none; display: block; box-shadow: 0 0 0 1px var(--cline); }
+  .frow { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--cline); font-size: 13px; }
+  .frow b { font-weight: 400; flex: 1; min-width: 0; }
+  .acts { display: flex; align-items: center; gap: 2px; font-size: 13px; color: var(--mu); margin: -2px 0 0 -4px; }
+  .ask { border: 1px solid var(--popline); border-radius: 12px; background: var(--pop); padding: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .ask h6 { margin: 0; padding: 0 2px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); }
+  .ask .cmd { font: 13px/18px "SF Mono", ui-monospace, Menlo, monospace; background: var(--code); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ask .row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ask .small { font-size: 13px; color: var(--mu); padding: 0 2px; overflow-wrap: anywhere; }
+  /* Message box */
+  .cbox { flex: none; margin: 0 6px 6px; border: 1px solid var(--box); border-radius: 12px; }
+  .ct { min-height: 44px; padding: 8px 8px 0; }
+  .ct .ph { color: var(--mu); }
+  .ct .hint { display: block; font-size: 13px; line-height: 18px; color: var(--fa); margin-top: 2px; }
+  .ca { display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .ca.n { padding: 4px 4px 5px; }
+  .sendr { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--ac); color: var(--acfg); }
+  .sendr.off { background: var(--cap); color: var(--fa); }
+  .sendr.stop { background: var(--fg); color: var(--side); }
+  .ticks { display: inline-flex; gap: 2px; align-items: flex-end; height: 11px; margin-left: 2px; }
+  .ticks i { width: 3px; border-radius: 1px; background: var(--fa); display: block; }
+  .ticks i.on { background: var(--mu); }
+  .allow { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; font-size: 13px; line-height: 16px; color: var(--mu); white-space: nowrap; }
+  .meter { width: 48px; height: 4px; border-radius: 99px; background: var(--hov); flex: none; overflow: hidden; }
+  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--mu); }
+  .allow.low { color: var(--warn); } .allow.low .meter i { background: var(--warn); }
+  /* History */
+  .hist { padding: 6px 8px 10px; }
+  .hfield { display: flex; align-items: center; gap: 7px; height: 28px; margin: 2px 0 4px; padding: 0 9px; border-radius: 8px; background: var(--cap); color: var(--mu); font-size: 14px; }
+  .hh { margin: 10px 6px 3px; font-size: 13px; font-weight: 600; color: var(--mu); }
+  .hrow { padding: 6px 8px; border-radius: 8px; }
+  .hrow.on { background: var(--hov); }
+  .hrow .t1 { display: flex; gap: 8px; align-items: baseline; }
+  .hrow .t1 b { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hrow .t1 span, .hrow .t2 { font-size: 13px; color: var(--mu); }
+  .hrow .t2 { display: flex; align-items: center; gap: 6px; margin-top: 2px; white-space: nowrap; }
+  .hrow .st { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--fa)); flex: none; display: inline-block; }
+  .mrow { display: flex; align-items: center; min-height: 20px; padding: 0 6px; border-radius: 6px; font-size: 13px; }
+  .mrow.on { background: rgba(127,127,127,.12); }
+  /* Empty panes (idea D) */
+  .empty-old { padding: 6px 12px; font-size: 13px; color: var(--mu); }
+  .empty-faint { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--fa); }
+  .empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 20px 16px; text-align: center; }
+  .empty b { font-weight: 600; font-size: 15px; }
+  .empty span { font-size: 13px; color: var(--mu); }
+  .empty .go { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+
+  /* Close-ups: one pane on a strip of the window. */
+  .solo { background: var(--wall); padding: 3px; border-radius: 15px; box-shadow: var(--winsh); }
+  .w372 { width: 372px; } .w630 { width: 636px; }
+
+  /* Idea E, the motion demos */
+  .demo { padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; min-height: 150px; }
+  .demo .track { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .demo .allow { max-width: 100%; }
+  .slide .pillbg { position: absolute; z-index: 0; top: 2px; left: 0; height: 20px; border-radius: 99px; background: var(--capon); box-shadow: var(--tabsh); }
+  .slide .tab.on { background: none; box-shadow: none; }
+  .moving .slide .pillbg { transition: transform .2s cubic-bezier(.3,1.25,.5,1), width .2s cubic-bezier(.3,1.25,.5,1); }
+  .slide .tab, .popdemo .pl, .folddemo .wk, .countdemo .btn { cursor: pointer; }
+  .popwrap { position: relative; }
+  .popm { position: absolute; left: 0; top: 26px; z-index: 3; width: 190px; padding: 6px; border-radius: 12px; border: 1px solid var(--popline); background: var(--pop); box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    display: flex; flex-direction: column; gap: 2px; transform-origin: 20px 0; opacity: 0; transform: scale(.96); pointer-events: none; }
+  .popm.open { opacity: 1; transform: none; pointer-events: auto; }
+  .moving .popm { transition: opacity .16s ease-out, transform .2s cubic-bezier(.3,1.3,.5,1); }
+  .foldbox { overflow: hidden; }
+  .moving .foldbox { transition: height .2s cubic-bezier(.3,1.1,.5,1); }
+  .moving .wk .chev { transition: transform .2s ease-out; }
+  .wk .chev.open { transform: rotate(90deg); }
+  @media (prefers-reduced-motion: reduce) {
+    .quiet .pb, .moving .slide .pillbg, .moving .popm, .moving .foldbox, .moving .wk .chev { transition: none !important; }
+    .spin { animation: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="vol" viewBox="0 0 440 280"></symbol></defs></svg>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill Next · look and feel</span>
+    <h1>Look refresh: the plan in pictures</h1>
+    <p class="gx-lede">The six ideas you picked, drawn on the whole window and up close, each beside today. Nothing is built: building starts after the switch. Six questions, each under its picture.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Design only</span>
+      <span class="gx-chip">Built after the switch</span>
+      <span class="gx-chip">Switch Dark / Light at the top</span>
+      <span class="gx-chip"><b>6</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>The plan</b> is <code>docs/design/look-refresh-plan.md</code>: for each idea, what exists today, what changes, which settled decisions it rewrites and the risks; then the order to build in small steps you can each open and check. Everything here can be built with nsh 0.7.1 as it is, with no change to our copy of it, and no idea adds a status bar.</p>
+  </div>
+
+  <h2>The whole window, three ways</h2>
+  <p class="how">A project window at 1,280 points wide, with the 1 : 2 : 1 columns, a notebook with a plot, the Console and a finished conversation. <b>Today</b> is how Sandhill Next looks now. The other two tabs add <b>A to E</b>: the conversation as a short story, the calmer message box, and size buttons only on the bar under the pointer (here the Files bar). The last tab also makes the window <b>one sheet (F)</b>.</p>
+  <gx-wide size="full">
+    <gx-tabs>
+      <section data-tab="Today">
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="win-today"></div></div>
+          <figcaption>Today. Drawn from app-next/src/window.rs, look.rs and agents/view.rs; colours sampled from screenshots of the real window.</figcaption></figure>
+      </section>
+      <section data-tab="A to E, floating panes">
+        <section data-question="Q-A" data-choice="floating">
+          <span class="gx-ribbon">Recommended</span>
+          <h3>A to E on today's floating panes</h3>
+          <figure class="gx-figure"><div class="gx-frame"><div data-draw="win-refresh"></div></div>
+            <figcaption>The glass, gaps and rounded panes stay; ten always-on size buttons go quiet.</figcaption></figure>
+        </section>
+      </section>
+      <section data-tab="A to E, one sheet (F)">
+        <section data-question="Q-A" data-choice="sheet">
+          <h3>A to E on one sheet (F)</h3>
+          <figure class="gx-figure"><div class="gx-frame"><div data-draw="win-sheet"></div></div>
+            <figcaption>No gaps, margins, pane corners or shadows; hairlines divide the panes and are where they are dragged.</figcaption></figure>
+        </section>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+  <gx-question tag="Q-A" title="Keep the floating glass panes, or make the window one sheet?">
+    <p>One sheet gains about 20 points across and 7 down and feels flatter and calmer, but it gives up the floating glass look you chose on 2026-11-05 and the editor no longer stands out as the solid page. A to E give most of the calm either way, and F is the hardest to undo because it touches every pane at once.</p>
+    <gx-choice value="floating" recommended>Floating panes<small>Today's glass, gaps and rounded panes, with A to E.</small></gx-choice>
+    <gx-choice value="sheet">One sheet<small>Edge to edge with hairlines, with A to E.</small></gx-choice>
+  </gx-question>
+
+  <h2>A. The agent's work as a short story</h2>
+  <p class="how">Today each step is a raw line. Proposed: <b>plain words with how long each took</b>, folded into <b>"Worked for 1m 56s"</b> once the answer arrives, then <b>one card of what was made</b> (the plot as a small picture, the file with lines added and removed, Review) and a quiet row of Copy, Send to Message Box and the time. A conversation still working keeps its steps open; one waiting for you says in a sentence what the agent wants.</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-today"></div></div><figcaption>Today, a finished turn</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-done"></div></div><figcaption>Proposed, a finished turn (the steps folded)</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-working"></div></div><figcaption>Proposed, still working</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="conv-waiting"></div></div><figcaption>Proposed, waiting for your approval</figcaption></figure>
+    </div>
+  </gx-wide>
+  <p class="changes"><b>Changes:</b> agents.md, Conversation tools (2026-11-16) gains how the steps, the fold and the card show; its Copy and ⋯ on a step's code stay. A stopped or failed turn says so ("Stopped after 40s") instead of today's check mark. No daemon change: the step times, the plot's run and the edits already reach the app.</p>
+
+  <h2>B. The message box as the calm centre</h2>
+  <p class="how">The same row of pills, plus: the empty box <b>says what @ # and / do</b> (and the separate hint line over a new conversation's box goes); the model pill carries <b>the agent's mark and the effort</b> as four small bars; Send is a <b>round filled button</b>, a round stop while the agent works; and one quiet line under the box shows <b>what is left of the plan's allowance</b> and when it resets.</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="box-today"></div></div><figcaption>Today, empty</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="box-empty"></div></div><figcaption>Proposed, empty</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="box-text"></div></div><figcaption>Proposed, with text</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="box-running"></div></div><figcaption>Proposed, while the agent works</figcaption></figure>
+    </div>
+  </gx-wide>
+  <p class="how"><b>What the line can know without asking anyone.</b> Sandhill never asks an agent for its allowance on its own (your rule of 2026-11-14), and the line adds no asking. Claude Code writes its 5-hour and 7-day use into its own status line while it answers (subscription accounts only; the reset time only when Claude Code includes it). Codex sends its 5-hour and weekly use by itself during a run. Otherwise the line uses the last check saved on the Mac, as Welcome → Usage does, with its age. With nothing known (API-key accounts, paused agents) there is no line. It shows what is <b>left</b>, as Usage does, for the limit closest to running out; a click opens Welcome → Usage.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:430px">
+      <section data-question="Q-B" data-choice="always">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. Always, when known</h3>
+        <div class="gx-frame"><div data-draw="allow-always"></div></div>
+        <p class="how">Quiet grey; amber under 30% left, red under 10%.</p>
+      </section>
+      <section data-question="Q-B" data-choice="when low">
+        <h3>B. Only when getting low</h3>
+        <div class="gx-frame"><div data-draw="allow-low"></div></div>
+        <p class="how">Nothing at 69% left; this amber line from under 30%.</p>
+      </section>
+      <section data-question="Q-B" data-choice="no line">
+        <h3>C. No line</h3>
+        <div class="gx-frame"><div data-draw="allow-none"></div></div>
+        <p class="how">Usage stays on Welcome → Usage only, as decided on 2026-11-23.</p>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-B" title="What should the allowance line under the message box show?">
+    <p>Any line reverses "usage is no longer shown in the main window" (2026-11-23), though it sits inside the AI pane, not across the window, so there is still no status bar.</p>
+    <gx-choice value="always" recommended>A. Always, when known</gx-choice>
+    <gx-choice value="when low">B. Only when getting low</gx-choice>
+    <gx-choice value="no line">C. No line</gx-choice>
+  </gx-question>
+
+  <h2>C. A history list that shows state</h2>
+  <p class="how">Today History is a list of names. Proposed: a <b>search field</b>, then <b>Waiting for you</b> first, Today and Earlier; each row has <b>two lines</b>: the name and when, then the agent, the file it is about and one quiet word of state. All of it is already in the app's memory, so nothing new is asked of the daemon.</p>
+  <gx-wide>
+    <div class="pairs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="hist-today"></div></div><figcaption>Today</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="hist-new"></div></div><figcaption>Proposed</figcaption></figure>
+    </div>
+  </gx-wide>
+  <p class="changes"><b>Changes:</b> no settled decision; a new one in agents.md describes the list.</p>
+
+  <h2>D. Quieter panes</h2>
+  <p class="how">Thirteen size buttons are on screen all the time today (three on each pane bar, one on the AI pane). Proposed: they show <b>only while the pointer is on that bar</b> (or the keyboard is in that pane), fading in quickly and <b>keeping their room</b>, so nothing moves. A pane that is collapsed, filled or maximized <b>always shows them</b>, so the way back is never hidden. <b>Move your pointer over the bars below.</b> Here the Variables pane is collapsed to its bar, and you are working in Files.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:430px">
+      <section data-question="Q-C" data-choice="pointer only">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. Only under the pointer</h3>
+        <div class="gx-frame"><div data-draw="bars-pointer"></div></div>
+      </section>
+      <section data-question="Q-C" data-choice="pane in use too">
+        <h3>B. Also on the pane in use</h3>
+        <div class="gx-frame"><div data-draw="bars-inuse"></div></div>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-C" title="Should the pane you are working in keep its size buttons showing?">
+    <p>A is the calmest: one set at most, wherever the pointer is. B keeps one set always on screen, on the pane the keyboard is in, so they are easier to find but never fully gone.</p>
+    <gx-choice value="pointer only" recommended>A. Only under the pointer</gx-choice>
+    <gx-choice value="pane in use too">B. Also on the pane in use</gx-choice>
+  </gx-question>
+
+  <h3>Empty panes say what is missing and offer the next step</h3>
+  <p class="how">Today an empty editor has a faint sentence in the middle, and an empty Console says "Choose a kernel" inside its input box. Proposed: centred, what is missing, one line on what will appear, and the next step. The editor offers the same New items as Files' + menu.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Today">
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="mid-today"></div></div><figcaption>Today: the editor and Console with nothing open and no kernel</figcaption></figure>
+      </section>
+      <section data-tab="Proposed">
+        <figure class="gx-figure"><div class="gx-frame"><div data-draw="mid-new"></div></div><figcaption>Proposed, with question 4's recommended offer in the Console</figcaption></figure>
+      </section>
+    </gx-tabs>
+  </gx-wide>
+  <p class="how">An empty Variables pane today says "No kernel running." at its top left. Which kernel the next step starts is a real choice: your rule of 2026-11-13 says the Console's picker starts a kernel when picked and has <b>no Start button</b>, and kernels have one name format ("R 4.6.2 · Ark"). A bare "Start R" is unclear on a Mac with several Rs.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:430px">
+      <section data-question="Q-D" data-choice="named kernel">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. The project's kernel by name</h3>
+        <div class="gx-frame"><div data-draw="vars-named"></div></div>
+        <p class="how">Starts the project's default kernel, else the one used last here; Choose Kernel… opens the Console's picker. The picker keeps no Start button.</p>
+      </section>
+      <section data-question="Q-D" data-choice="start r and python">
+        <h3>B. Start R and Start Python</h3>
+        <div class="gx-frame"><div data-draw="vars-lang"></div></div>
+        <p class="how">As on the ideas page. The rule gains an exception, and has to say which R or Python each button starts.</p>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-D" title="What should an empty Variables pane or Console offer?">
+    <gx-choice value="named kernel" recommended>A. The project's kernel by name</gx-choice>
+    <gx-choice value="start r and python">B. Start R and Start Python</gx-choice>
+  </gx-question>
+
+  <h2>E. Small, quick motion</h2>
+  <p class="how">Things move a little instead of jumping: about a fifth of a second, never more than a quarter, and nothing with the Mac's Reduce Motion on (this page follows that setting too). <b>Try each one</b>, and flip the switch to compare with today.</p>
+  <div class="demo-switch"><span class="gx-seg" id="motion-seg"><button aria-pressed="true" data-motion="on">With motion</button><button data-motion="off">As today</button></span><span>Right-click menus are the Mac's own and stay as they are.</span></div>
+  <gx-wide>
+    <div class="gx-options moving" id="motion-row" style="--gx-option-min:430px">
+      <section data-question="Q-E" data-choice="tab slide">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>A. The picked tab slides</h3>
+        <div class="gx-frame"><div data-draw="demo-tabs"></div></div>
+        <p class="how">Click the tabs. nsh moves a pill behind the tabs as its own Tabs do; possible now.</p>
+      </section>
+      <section data-question="Q-E" data-choice="popup spring">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>B. Popups open with a soft spring</h3>
+        <div class="gx-frame"><div data-draw="demo-pop"></div></div>
+        <p class="how">Click the mode pill. Possible now for every popup Sandhill draws.</p>
+      </section>
+      <section data-question="Q-E" data-choice="steps fold">
+        <span class="gx-ribbon">Recommended</span>
+        <h3>C. The steps fold smoothly</h3>
+        <div class="gx-frame"><div data-draw="demo-fold"></div></div>
+        <p class="how">Click "Worked for 1m 56s". Possible now (nsh's frame animation).</p>
+      </section>
+      <section data-question="Q-E" data-choice="count up">
+        <h3>D. Numbers count up</h3>
+        <div class="gx-frame"><div data-draw="demo-count"></div></div>
+        <p class="how">Click "Next turn". Only for the ring and the allowance line, never numbers in results. Possible now; it checks Reduce Motion itself.</p>
+      </section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-E" title="Which of these motions should be built?" multiple>
+    <p>Each is its own small step and can be left out alone. One shared helper keeps them all at the same speed and off with Reduce Motion.</p>
+    <gx-choice value="tab slide" recommended>A. The picked tab slides</gx-choice>
+    <gx-choice value="popup spring" recommended>B. Popups open with a soft spring</gx-choice>
+    <gx-choice value="steps fold" recommended>C. The steps fold smoothly</gx-choice>
+    <gx-choice value="count up">D. Numbers count up</gx-choice>
+  </gx-question>
+
+  <h2>Settled decisions these change</h2>
+  <p class="how">They change only once you approve the plan; the exact new wording is in the plan.</p>
+  <div class="gx-card">
+    <table>
+      <thead><tr><th>Idea</th><th>Decision (date)</th><th>Becomes</th></tr></thead>
+      <tbody>
+        <tr><td>A</td><td>agents.md, Conversation tools (2026-11-16)</td><td>Adds the story of the steps, the fold and the card; Copy and ⋯ on step code stay.</td></tr>
+        <tr><td>B</td><td>agents.md, Message box (2026-11-16)</td><td>The model pill carries the effort; Send and Stop are round; the empty box names @ # /.</td></tr>
+        <tr><td>B</td><td>agents.md, New conversation (2026-11-14)</td><td>Its @ / # / Enter hint line goes (the hints are in the box). "No @ shown in the box" (2026-11-12) stands.</td></tr>
+        <tr><td>B</td><td>agents.md, Usage (2026-11-23)</td><td>"Not shown in the main window" becomes one line under the AI pane's box (question 2).</td></tr>
+        <tr><td>C</td><td>None</td><td>A new bullet describes History.</td></tr>
+        <tr><td>D</td><td>window.md, pane sizes (2026-11-13)</td><td>Size buttons show on reach, always when a pane isn't at its usual size.</td></tr>
+        <tr><td>D</td><td>editor-and-kernels.md, Console (no Start button)</td><td>Empty panes offer the named kernel (question 4); the picker unchanged.</td></tr>
+        <tr><td>E</td><td>None</td><td>A new Motion bullet in look.md.</td></tr>
+        <tr><td>F</td><td>look.md, Glass (2026-11-05, 2026-11-16, 2026-11-24)</td><td>Only if you pick one sheet: floating panes become one sheet with hairlines.</td></tr>
+        <tr><td>All</td><td>window.md, no status bar (2026-11-23)</td><td>Unchanged.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2>When to build</h2>
+  <p class="how">The rewrite plan keeps Sandhill Next looking exactly like today until the switch, so the look changes come after it, one small step at a time, each one you can open and check. Some groundwork nobody can see could go in now, inside <code>app-next/</code> only: keeping each step's start and end times, counting changed lines properly (today a one-line Claude Code edit shows about +40 −38), and linking a plot to the turn that made it.</p>
+  <gx-question tag="Q-F" title="When should the look refresh be built?">
+    <gx-choice value="after the switch" recommended>All of it after the switch<small>In the plan's order: pane buttons, empty panes, the story, the card, the message box, the line, History, motion.</small></gx-choice>
+    <gx-choice value="groundwork now">The invisible groundwork now<small>Step times, real line counts and the plot link in app-next now; everything you can see after the switch.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+(function () {
+  /* ---------- Parts ---------- */
+  var ic = function (n, c) { return '<i class="i i-' + n.replace(/\./g, '-') + (c ? ' ' + c : '') + '"></i>'; };
+  var fi = function (n, c) { return '<span class="fi fi-' + n + (c ? ' ' + c : '') + '"></span>'; };
+  var ib = function (n, c) { return '<span class="ib' + (c ? ' ' + c : '') + '">' + ic(n) + '</span>'; };
+  var pb = function (kind, keep) {
+    var cls = 'pb' + (keep ? ' keep' : '');
+    if (kind === 'one') return '<span class="' + cls + '">' + ib('pane.maximize') + '</span>';
+    if (kind === 'collapsed') return '<span class="' + cls + '">' + ib('window.restore') + ib('window.maximize') + ib('pane.maximize') + '</span>';
+    return '<span class="' + cls + '">' + ib('window.minimize') + ib('window.maximize') + ib('pane.maximize') + '</span>';
+  };
+  var track = function (tabs, on) {
+    return '<span class="tsc"><span class="track">' + tabs.map(function (t) { return '<span class="tab' + (t === on ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</span></span>';
+  };
+  var cursor = function (x, y) {
+    return '<svg class="cur" style="left:' + x + 'px;top:' + y + 'px" viewBox="0 0 14 21" aria-hidden="true"><path d="M1.2 1.2v16.2l3.9-3.7 2.6 6 2.4-1-2.6-5.9h5.6z" fill="#000" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>';
+  };
+  var kernel = '<span class="kpick">' + fi('r', 's14') + 'R 4.6.2 · Ark<span class="dot" style="--c:var(--ok)"></span>' + ic('chevron.down', 's12 mu') + '</span>';
+  var plot = function (cls) { return '<svg class="' + cls + '" viewBox="0 0 440 280" aria-hidden="true"><use href="#vol" width="440" height="280"/></svg>'; };
+
+  /* ---------- Title bar ---------- */
+  function titlebar() {
+    return '<div class="tb"><span class="lights"><i></i><i></i><i></i></span>' +
+      '<span class="capx dev">' + ic('device.mac', 's12') + '<span>This Mac</span><span class="dot" style="--c:var(--ok)"></span></span>' +
+      '<span class="capx proj">' + fi('project') + '<span class="pn">ifn-response</span><span class="xc">' + ic('close', 's12') + '</span><span class="cdiv"></span>' +
+        '<span class="ttab on">' + fi('quarto') + '<span>analysis.qmd</span><span class="xc">' + ic('close', 's12') + '</span></span>' +
+        '<span class="ttab">' + fi('table') + '<span>samples.csv</span></span></span>' +
+      '<span class="rb">' + ic('add', 's16') + '</span><span class="flex"></span>' +
+      '<span class="tbr"><span class="rb">' + ic('theme.light', 's16 dk-only') + ic('theme.dark', 's16 lt-only') + '</span><span class="rb">' + ic('welcome', 's16') + '</span>' +
+        '<span class="rb on">' + ic('sidebar.left', 's16') + '</span><span class="rb on">' + ic('sidebar.middle', 's16') + '</span><span class="rb on">' + ic('chat', 's16') + '</span>' +
+        '<span class="cdiv"></span><span class="rb">' + ic('search', 's16') + '</span><span class="rb">' + ic('menu', 's16') + '</span></span></div>';
+  }
+
+  /* ---------- Left column ---------- */
+  function vrow(name, type, sum) {
+    return '<div class="vr">' + ic('chevron.right', 's12 fa') + '<b>' + name + '</b><span class="t">' + type + '</span><span class="mu ell">' + sum + '</span></div>';
+  }
+  function variables(opts) {
+    opts = opts || {};
+    var strip = '<div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span>' + pb(opts.collapsed ? 'collapsed' : 'three', opts.collapsed) + '</div>';
+    if (opts.collapsed) return strip;
+    return strip + '<div class="filter"><span class="fld">Filter variables</span>' + ib('data.import') + ib('refresh') + '</div>' +
+      vrow('counts', 'data.frame', '21437 × 6') + vrow('dds', 'DESeqDataSet', '21437 × 6') + vrow('res', 'DESeqResults', '21437 × 6') +
+      vrow('samples', 'data.frame', '6 × 2; columns: sample, condition') + vrow('top', 'data.frame', '412 × 7');
+  }
+  function frow(o) {
+    return '<div class="fr' + (o.on ? ' on' : '') + '">' + (o.dir ? ic('chevron.right', 's12 fa') : '<span class="sp"></span>') + fi(o.icon) + '<span>' + o.name + '</span>' + (o.size ? '<span class="sz">' + o.size + '</span>' : '') + '</div>';
+  }
+  function files(opts) {
+    opts = opts || {};
+    return '<div class="strip' + (opts.pointer ? ' pt' : '') + '">' + track(['Files', 'Git', 'Plots', 'Viewer'], 'Files') + '<span class="flex"></span>' +
+      ib('sort') + ib('add') + ib('refresh') + pb('three', opts.keep) + (opts.pointer ? cursor(opts.pointer, 15) : '') + '</div>' +
+      '<div style="padding-top:4px">' +
+      frow({ dir: 1, icon: 'data', name: 'data' }) + frow({ dir: 1, icon: 'figures', name: 'figures' }) + frow({ dir: 1, icon: 'results', name: 'results' }) +
+      frow({ icon: 'quarto', name: 'analysis.qmd', size: '4 KB', on: 1 }) + frow({ icon: 'md', name: 'README.md', size: '1 KB' }) + frow({ icon: 'table', name: 'samples.csv', size: '214 B' }) + '</div>';
+  }
+
+  /* ---------- Editor and Console ---------- */
+  function editorBar(empty) {
+    if (empty) return '<div class="strip"><span class="flex"></span>' + pb('three') + '</div>';
+    return '<div class="strip"><span class="tl">' + ic('run') + 'Run All</span>' + kernel + '<span class="flex"></span>' +
+      '<span class="tl" style="color:var(--fa)">' + ic('doc.save') + 'Save</span>' + ib('outline') + pb('three') + '</div>';
+  }
+  function editor() {
+    var code = '<span class="fn">dds</span> &lt;- <span class="fn">DESeqDataSetFromMatrix</span>(counts, samples, ~ condition)\n' +
+      'dds &lt;- <span class="fn">DESeq</span>(dds)\n' +
+      'res &lt;- <span class="fn">results</span>(dds, <span class="ar">name</span> = <span class="s">"condition_treated_vs_control"</span>)\n' +
+      '<span class="fn">vizVolcano</span>(res, <span class="ar">padj</span> = <span class="n">0.05</span>, <span class="ar">lfc</span> = <span class="n">1</span>)';
+    return editorBar() + '<div class="nb"><h2>Treated vs control</h2><p>Six samples, three treated with interferon and three controls, from <span class="icode">counts.csv</span>.</p>' +
+      '<div class="cell">' + code + '</div><div class="out"><div class="runl">#3  Output [5]  41.2s</div>' + plot('plot') + '</div></div>';
+  }
+  function consoleStrip(k) {
+    return '<div class="strip">' + track(['Console', 'Terminal', 'Jobs'], 'Console') + '<span class="flex"></span>' +
+      (k ? kernel + ib('refresh') + ib('power') + ib('interrupt') + ib('more') + ib('history') + ib('delete')
+         : '<span class="kpick">Choose Kernel<span class="dot"></span>' + ic('chevron.down', 's12 mu') + '</span>') + pb('three') + '</div>';
+  }
+  function consoleP() {
+    var out = '<span class="mu">&gt;</span> <span class="fn">summary</span>(res, <span class="ar">alpha</span> = <span class="n">0.05</span>)\n\n' +
+      'out of 21437 with nonzero total read count\nadjusted p-value &lt; 0.05\nLFC &gt; 0 (up)       : 231, 1.1%\nLFC &lt; 0 (down)     : 181, 0.84%\n' +
+      'outliers [1]       : 0, 0%\nlow counts [2]     : 4122, 19%';
+    return '<div class="con">' + consoleStrip(true) + '<div class="cout">' + out + '</div><div class="cin"></div></div>';
+  }
+
+  /* ---------- AI pane ---------- */
+  function aiStrip(title, o) {
+    o = o || {};
+    var mark = o.history ? ic('history', 'mu') : ic('codex');
+    return '<div class="strip">' + mark + '<span class="ttl">' + title + '</span>' + (o.busy ? '<span class="dot" style="--c:var(--busy)"></span>' : '') +
+      ib('add') + ib('history', o.history ? 'on' : '') + (o.history ? '' : ib('terminal') + ib('settings')) + pb('one', o.keepMax) + '</div>';
+  }
+  var USER = '<div class="me">Compare treated and control, and plot the genes that change.</div><div class="refs">analysis.qmd</div>';
+  var REPLY = '<p>412 genes differ between treated and control (adjusted p below 0.05, more than 2-fold): 231 up and 181 down. The strongest is <span class="icode">ISG15</span>, 6.1 times higher when treated. The volcano plot is cell 3 of <span class="icode">analysis.qmd</span>.</p>';
+  var NEXT = '<div class="chips"><span class="pl">Run pathway enrichment</span><span class="pl">List the top 20 genes</span></div>';
+  function step(nm, desc) { return '<div class="step"><span class="nm">' + nm + '</span><span class="ell">' + desc + '</span></div>'; }
+  function convToday() {
+    return USER + '<div>' + step('bash', "sed -n 1,20p samples.csv") + step('run_code', 'Fit DESeq2 on the counts') + step('edit_cell', 'Change the setup cell in analysis.qmd') +
+      step('add_cell', 'Add a cell to analysis.qmd') + step('run_code', 'Run cell 3') + '</div>' + REPLY +
+      '<div class="foot">' + ic('check', 's12') + '1m 56s · 22:14</div>' + NEXT;
+  }
+  var DONE = ic('step.done');
+  var STEPS = [
+    '<li>' + DONE + '<span>Read samples.csv and counts.csv</span></li>',
+    '<li>' + DONE + '<span>Ran DESeq2 in the Console<em>41s</em></span></li>',
+    '<li>' + DONE + '<span>Edited analysis.qmd <span class="add">+12</span> <span class="del">−3</span></span></li>',
+    '<li>' + DONE + '<span>Ran cell 3 and made 1 plot<em>6s</em></span></li>'
+  ];
+  function card() {
+    return '<div class="made"><div class="mhead"><span>1 plot · 1 file changed</span><span class="btn">Review</span></div>' +
+      '<div class="thumbs">' + plot('thumb') + '</div>' +
+      '<div class="frow">' + fi('quarto') + '<b>analysis.qmd</b><span class="add">+12</span><span class="del">−3</span></div></div>';
+  }
+  function convStory(state) {
+    if (state === 'done') {
+      return USER + '<div class="wk">Worked for 1m 56s' + ic('chevron.right', 's12') + '</div>' + REPLY + card() +
+        '<div class="acts">' + ib('edit.copy') + ib('edit.compose') + '<span style="padding-left:4px">22:14</span></div>' + NEXT;
+    }
+    if (state === 'working') {
+      return USER + '<div class="wk">Working for 48s' + ic('chevron.down', 's12') + '</div><ul class="stl">' + STEPS[0] +
+        '<li><span class="spin"></span><span>Running DESeq2 in the Console<em>21s</em></span></li></ul>';
+    }
+    return USER + '<div class="wk">Working for 1m 12s' + ic('chevron.down', 's12') + '</div><ul class="stl">' + STEPS[0] + STEPS[1] +
+      '<li><span class="waitdot"></span><span>Waiting for you</span></li></ul>' +
+      '<div class="ask"><h6>Codex wants to run a command</h6><div class="cmd">Rscript -e \'BiocManager::install("apeglm")\'</div>' +
+      '<div class="row"><span class="btn">Allow once</span><span class="btn">For this chat</span><span class="btn">For this project</span><span class="btn">Deny</span></div></div>';
+  }
+  function boxToday(placeholder) {
+    return '<div class="cbox"><div class="ct"><span class="ph">' + (placeholder || 'Ask Codex...') + '</span></div>' +
+      '<div class="ca">' + ib('add') + '<span class="pl"><span class="nm">Default</span></span><span class="pl"><span class="nm">Code File</span></span><span class="flex"></span>' +
+      '<span class="pl ctx"><span class="ring"></span>46%</span><span class="pl fg model">' + ic('codex', 's12') + '<span class="nm">GPT-6.2-Sol</span>' + ic('chevron.down', 's12 mu') + '</span>' +
+      '<span class="ib" style="color:var(--fa)">' + ic('send') + '</span></div></div>';
+  }
+  var TICKS = '<span class="ticks"><i class="on" style="height:5px"></i><i class="on" style="height:7px"></i><i class="on" style="height:9px"></i><i style="height:11px"></i></span>';
+  function allowLine(kind) {
+    if (kind === 'none') return '';
+    if (kind === 'low') return '<div class="allow low"><span class="meter"><i style="width:18%"></i></span><span class="ell">5-hour: 18% left · resets in 52m</span></div>';
+    return '<div class="allow"><span class="meter"><i style="width:69%"></i></span><span class="ell">5-hour: 69% left · resets in 2h 40m</span></div>';
+  }
+  function boxNew(state, allow, narrow) {
+    var text = state === 'text'
+      ? '<span>Now run pathway enrichment on the 412 genes, with GO biological process.</span>'
+      : '<span class="ph">Ask Codex...</span>' + (state === 'empty' ? '<span class="hint">@ files and variables · # cells · / commands</span>' : '');
+    var send = state === 'running' ? '<span class="sendr stop">' + ic('stop', 's12') + '</span>'
+      : state === 'text' ? '<span class="sendr">' + ic('arrow.up') + '</span>' : '<span class="sendr off">' + ic('arrow.up') + '</span>';
+    return '<div class="cbox"><div class="ct">' + text + '</div>' +
+      '<div class="ca n">' + ib('add') + '<span class="pl"><span class="nm">Default</span></span><span class="pl"><span class="nm">Code File</span></span><span class="pl ctx"><span class="ring"></span>' + (narrow ? '' : '46%') + '</span><span class="flex"></span>' +
+      '<span class="pl fg model">' + ic('codex', 's12') + (narrow ? '' : '<span class="nm">GPT-6.2-Sol</span>') + TICKS + '</span>' + send + '</div></div>' + allowLine(allow === undefined ? 'always' : allow);
+  }
+  function ai(v) {
+    var title = 'Compare treated and control';
+    if (v === 'today') return '<div class="ai">' + aiStrip(title) + '<div class="tx">' + convToday() + '</div>' + boxToday() + '</div>';
+    return '<div class="ai">' + aiStrip(title) + '<div class="tx">' + convStory('done') + '</div>' + boxNew('empty', 'always', true) + '</div>';
+  }
+
+  /* ---------- Whole windows ---------- */
+  function win(v) {
+    var q = v !== 'today';
+    return '<div class="mk win' + (q ? ' quiet' : '') + (v === 'sheet' ? ' sheet' : '') + '">' + titlebar() + '<div class="cols">' +
+      '<div class="col c-side"><div class="pane g1">' + variables() + '</div><div class="pane g1">' + files({ pointer: q ? 268 : 0 }) + '</div></div>' +
+      '<div class="col c-mid"><div class="pane ed g62">' + editor() + '</div><div class="pane g38">' + consoleP() + '</div></div>' +
+      '<div class="col c-side"><div class="pane g1">' + ai(v) + '</div></div></div></div>';
+  }
+
+  /* ---------- Close-ups ---------- */
+  function solo(inner, cls, style) { return '<div class="mk solo w372' + (cls ? ' ' + cls : '') + '"' + (style ? ' style="' + style + '"' : '') + '>' + inner + '</div>'; }
+  function aiSolo(body, box, o) {
+    o = o || {};
+    return solo('<div class="pane"><div class="ai">' + aiStrip(o.title || 'Compare treated and control', o) + '<div class="tx">' + body + '</div>' + (box || '') + '</div></div>', o.quiet ? 'quiet' : '');
+  }
+  function histToday() {
+    var rows = ['Compare treated and control', 'Rerun the QC with stricter cutoffs', 'Annotate clusters in PBMC3k', 'Explain this DESeq2 warning', 'Make the heatmap colour-blind safe'];
+    return solo('<div class="pane"><div class="ai">' + aiStrip('History', { history: 1 }) + '<div class="hist" style="padding:12px 12px 150px"><div class="mrow" style="font-weight:600;padding-left:0">Conversations</div>' +
+      rows.map(function (r, i) { return '<div class="mrow' + (i === 0 ? ' on' : '') + '">' + r + '</div>'; }).join('') + '</div></div></div>');
+  }
+  function hrow(o) {
+    return '<div class="hrow' + (o.on ? ' on' : '') + '"><div class="t1"><b>' + o.t + '</b><span>' + o.w + '</span></div><div class="t2">' +
+      (o.a === 'claude' ? fi('claude', 's12') : ic('codex', 's12')) + '<span>' + o.f + '</span><span class="st">' + (o.dot ? '<span class="dot" style="--c:' + o.dot + '"></span>' : '') + o.s + '</span></div></div>';
+  }
+  function histNew() {
+    return solo('<div class="pane"><div class="ai">' + aiStrip('History', { history: 1 }) + '<div class="hist">' +
+      '<div class="hfield">' + ic('search') + 'Search conversations</div>' +
+      '<div class="hh">Waiting for you</div>' + hrow({ t: 'Rerun the QC with stricter cutoffs', w: '2m', a: 'claude', f: 'qc.qmd', s: 'Asks to run a command', dot: 'var(--warn)' }) +
+      '<div class="hh">Today</div>' + hrow({ t: 'Compare treated and control', w: '14m', a: 'codex', f: 'analysis.qmd', s: 'Working', on: 1 }) +
+      hrow({ t: 'Annotate clusters in PBMC3k', w: '1h', a: 'claude', f: 'pbmc3k.ipynb', s: 'Done' }) +
+      '<div class="hh">Earlier</div>' + hrow({ t: 'Explain this DESeq2 warning', w: 'Mon', a: 'codex', f: 'Console', s: 'Done' }) +
+      hrow({ t: 'Make the heatmap colour-blind safe', w: 'Mon', a: 'codex', f: 'figures.R', s: 'Stopped' }) + '</div></div></div>');
+  }
+  function bars(inUse) {
+    return solo('<div class="pane">' + variables({ collapsed: true }) + '</div><div style="height:3px"></div><div class="pane" style="height:262px">' + files({ keep: inUse }) + '</div>', 'quiet');
+  }
+  function emptyVars(kind) {
+    var go = kind === 'named'
+      ? '<span class="btn card">' + fi('r', 's14') + 'Start R 4.6.2 · Ark</span><span class="btn card">Choose Kernel…</span>'
+      : '<span class="btn card">' + fi('r', 's14') + 'Start R</span><span class="btn card">' + fi('python', 's14') + 'Start Python</span>';
+    return solo('<div class="pane" style="height:300px"><div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span>' + pb('three') + '</div>' +
+      '<div class="empty"><b>No kernel running</b><span>Variables appear here once R or Python starts.</span><div class="go">' + go + '</div></div></div>', 'quiet');
+  }
+  function mid(isNew) {
+    var ed = isNew
+      ? '<div class="empty"><b>Nothing open</b><span>Open a file from Files, or start a new one.</span><div class="go"><span class="btn card">' + ic('file.new') + 'New Notebook</span><span class="btn card">' + fi('quarto', 's14') + 'New Quarto Document</span></div></div>'
+      : '<div class="empty-faint">Open a notebook from the Files pane.</div>';
+    var con = isNew
+      ? '<div class="empty"><b>No kernel running</b><span>Code you run and its output appear here.</span><div class="go"><span class="btn card">' + fi('r', 's14') + 'Start R 4.6.2 · Ark</span><span class="btn card">Choose Kernel…</span></div></div><div class="cin"></div>'
+      : '<div style="flex:1"></div><div class="cin">Choose a kernel to run R or Python.</div>';
+    return '<div class="mk solo w630' + (isNew ? ' quiet' : '') + '"><div class="pane ed" style="height:300px">' + editorBar(true) + ed + '</div><div style="height:3px"></div>' +
+      '<div class="pane" style="height:250px"><div class="con">' + consoleStrip(false) + con + '</div></div></div>';
+  }
+
+  /* ---------- Motion demos ---------- */
+  function demoTabs() {
+    return solo('<div class="pane"><div class="demo"><span class="track slide" data-slide><i class="pillbg"></i>' +
+      ['Variables', 'Kernels', 'Help', 'Packages'].map(function (t, i) { return '<span class="tab' + (i === 0 ? ' on' : '') + '">' + t + '</span>'; }).join('') +
+      '</span><span class="track slide" data-slide><i class="pillbg"></i>' + ['Console', 'Terminal', 'Jobs'].map(function (t, i) { return '<span class="tab' + (i === 0 ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</span></div></div>');
+  }
+  function demoPop() {
+    var modes = ['Read Only', 'Default', 'Approve for me', 'Full Access', 'Plan mode'];
+    return solo('<div class="pane"><div class="demo popdemo" style="min-height:190px"><div class="popwrap"><span class="pl fg" data-pop>Default' + ic('chevron.down', 's12 mu') + '</span>' +
+      '<div class="popm">' + modes.map(function (m) { return '<div class="mrow' + (m === 'Default' ? ' on' : '') + '">' + m + '</div>'; }).join('') + '</div></div></div></div>');
+  }
+  function demoFold() {
+    return solo('<div class="pane"><div class="demo folddemo" style="gap:8px"><div class="wk" data-fold>Worked for 1m 56s' + ic('chevron.right', 's12 chev') + '</div>' +
+      '<div class="foldbox" style="height:0"><ul class="stl" style="margin:0">' + STEPS.join('') + '</ul></div>' +
+      '<p style="margin:0">412 genes differ between treated and control.</p></div></div>');
+  }
+  function demoCount() {
+    return solo('<div class="pane"><div class="demo countdemo"><span class="pl"><span class="ring" data-ring style="--p:46%"></span><span data-count="46">46</span>%</span>' +
+      '<div class="allow" style="padding:0"><span class="meter"><i data-meter style="width:69%"></i></span><span class="ell">5-hour: <span data-count="69">69</span>% left · resets in 2h 40m</span></div>' +
+      '<span class="btn" data-next>Next turn</span></div></div>');
+  }
+
+  /* ---------- Volcano plot (PubOmixR's look), drawn once ---------- */
+  function volcano() {
+    var seed = 20261126;
+    var rnd = function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0; var t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    var gauss = function () { var u = 0, v = 0; while (!u) u = rnd(); while (!v) v = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
+    var L = 48, R = 12, T = 30, B = 40, W = 440, H = 280;
+    var X = function (v) { return L + (v + 7) / 14 * (W - L - R); };
+    var Y = function (v) { return H - B - v / 36 * (H - T - B); };
+    var s = '<rect x="0" y="0" width="440" height="280" fill="#fff"/>';
+    s += '<rect x="' + X(1) + '" y="' + T + '" width="' + (X(7) - X(1)) + '" height="' + (H - T - B) + '" fill="#E41A1C" fill-opacity=".06"/>';
+    s += '<rect x="' + X(-7) + '" y="' + T + '" width="' + (X(-1) - X(-7)) + '" height="' + (H - T - B) + '" fill="#1F78B4" fill-opacity=".06"/>';
+    var grey = '', up = '', down = '';
+    for (var k = 0; k < 900; k++) {
+      var lfc = gauss() * 0.7, p = Math.abs(gauss()) * 0.7 + Math.abs(lfc) * rnd() * 3.2;
+      if (k < 70) { lfc = 1.05 + rnd() * 4.6; p = 1.4 + Math.pow(lfc, 1.6) * (0.9 + rnd() * 1.6); }
+      else if (k < 125) { lfc = -(1.05 + rnd() * 3.6); p = 1.4 + Math.pow(-lfc, 1.5) * (0.8 + rnd() * 1.4); }
+      p = Math.min(p, 25.5);
+      var c = '<circle cx="' + X(Math.max(-6.8, Math.min(6.8, lfc))).toFixed(1) + '" cy="' + Y(p).toFixed(1) + '" r="1.7"/>';
+      if (lfc > 1 && p > 1.3) up += c; else if (lfc < -1 && p > 1.3) down += c; else grey += c;
+    }
+    s += '<g fill="#bdbdbd">' + grey + '</g><g fill="#E41A1C" fill-opacity=".85">' + up + '</g><g fill="#1F78B4" fill-opacity=".85">' + down + '</g>';
+    s += '<circle cx="' + X(5.4) + '" cy="' + Y(27) + '" r="2.2" fill="#E41A1C"/><text x="' + (X(5.4) - 6) + '" y="' + (Y(27) + 4) + '" text-anchor="end" font-size="10" font-style="italic" fill="#000">ISG15</text>';
+    var dash = 'stroke="#888" stroke-width=".8" stroke-dasharray="3 3"';
+    s += '<line x1="' + X(1) + '" x2="' + X(1) + '" y1="' + T + '" y2="' + (H - B) + '" ' + dash + '/><line x1="' + X(-1) + '" x2="' + X(-1) + '" y1="' + T + '" y2="' + (H - B) + '" ' + dash + '/>';
+    s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(1.3) + '" y2="' + Y(1.3) + '" ' + dash + '/>';
+    s += '<rect x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="none" stroke="#000" stroke-width=".9"/>';
+    var font = 'font-family="Helvetica, Arial, sans-serif"';
+    s += '<g ' + font + ' font-size="11" fill="#000" text-anchor="middle">';
+    [-6, -4, -2, 0, 2, 4, 6].forEach(function (t) { s += '<line x1="' + X(t) + '" x2="' + X(t) + '" y1="' + (H - B) + '" y2="' + (H - B + 3) + '" stroke="#000" stroke-width=".8"/><text x="' + X(t) + '" y="' + (H - B + 14) + '">' + t + '</text>'; });
+    s += '<text x="' + ((L + W - R) / 2) + '" y="' + (H - 6) + '" font-size="12">log2 fold change</text>';
+    s += '<text x="' + ((X(1) + X(7)) / 2) + '" y="' + (T - 9) + '" font-size="12">treated</text><text x="' + ((X(-7) + X(-1)) / 2) + '" y="' + (T - 9) + '" font-size="12">control</text>';
+    s += '<text x="' + (X(6.2)) + '" y="' + (T + 16) + '" font-weight="700" fill="#E41A1C">231</text><text x="' + (X(-6.2)) + '" y="' + (T + 16) + '" font-weight="700" fill="#1F78B4">181</text></g>';
+    s += '<g ' + font + ' font-size="11" fill="#000" text-anchor="end">';
+    [0, 10, 20, 30].forEach(function (t) { s += '<line x1="' + (L - 3) + '" x2="' + L + '" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="#000" stroke-width=".8"/><text x="' + (L - 5) + '" y="' + (Y(t) + 4) + '">' + t + '</text>'; });
+    s += '</g><text transform="translate(14 ' + ((T + H - B) / 2) + ') rotate(-90)" ' + font + ' font-size="12" text-anchor="middle" fill="#000">−log10 adjusted p</text>';
+    document.getElementById('vol').innerHTML = s;
+  }
+
+  /* ---------- Draw ---------- */
+  volcano();
+  var draw = {
+    'win-today': function () { return win('today'); },
+    'win-refresh': function () { return win('refresh'); },
+    'win-sheet': function () { return win('sheet'); },
+    'conv-today': function () { return aiSolo(convToday(), boxToday()); },
+    'conv-done': function () { return aiSolo(convStory('done'), boxNew('empty'), { quiet: 1 }); },
+    'conv-working': function () { return aiSolo(convStory('working'), boxNew('running'), { busy: 1, quiet: 1 }); },
+    'conv-waiting': function () { return aiSolo(convStory('waiting'), boxNew('running'), { busy: 1, quiet: 1 }); },
+    'box-today': function () { return solo('<div class="pane" style="padding-top:6px">' + boxToday() + '</div>'); },
+    'box-empty': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('empty') + '</div>'); },
+    'box-text': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('text') + '</div>'); },
+    'box-running': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('running') + '</div>'); },
+    'allow-always': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('empty', 'always') + '</div>'); },
+    'allow-low': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('empty', 'low') + '</div>'); },
+    'allow-none': function () { return solo('<div class="pane" style="padding-top:6px">' + boxNew('empty', 'none') + '</div>'); },
+    'hist-today': histToday,
+    'hist-new': histNew,
+    'bars-pointer': function () { return bars(false); },
+    'bars-inuse': function () { return bars(true); },
+    'mid-today': function () { return mid(false); },
+    'mid-new': function () { return mid(true); },
+    'vars-named': function () { return emptyVars('named'); },
+    'vars-lang': function () { return emptyVars('lang'); },
+    'demo-tabs': demoTabs,
+    'demo-pop': demoPop,
+    'demo-fold': demoFold,
+    'demo-count': demoCount
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) {
+    var f = draw[el.getAttribute('data-draw')];
+    if (f) el.innerHTML = f();
+  });
+
+  /* ---------- Motion demos ---------- */
+  var row = document.getElementById('motion-row');
+  var reduce = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var moving = function () { return row.classList.contains('moving') && !reduce.matches; };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-motion]'), function (b) {
+    b.addEventListener('click', function () {
+      row.classList.toggle('moving', b.getAttribute('data-motion') === 'on');
+      Array.prototype.forEach.call(document.querySelectorAll('[data-motion]'), function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-slide]'), function (tr) {
+    var pill = tr.querySelector('.pillbg');
+    var place = function () { var on = tr.querySelector('.tab.on'); if (on) { pill.style.width = on.offsetWidth + 'px'; pill.style.transform = 'translateX(' + on.offsetLeft + 'px)'; } };
+    Array.prototype.forEach.call(tr.querySelectorAll('.tab'), function (t) {
+      t.addEventListener('click', function () { Array.prototype.forEach.call(tr.querySelectorAll('.tab'), function (x) { x.classList.remove('on'); }); t.classList.add('on'); place(); });
+    });
+    place(); setTimeout(place, 300); window.addEventListener('resize', place);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-pop]'), function (p) {
+    var menu = p.parentNode.querySelector('.popm');
+    p.addEventListener('click', function () { menu.classList.toggle('open'); });
+    Array.prototype.forEach.call(menu.querySelectorAll('.mrow'), function (r) { r.addEventListener('click', function () { menu.classList.remove('open'); }); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-fold]'), function (w) {
+    var box = w.parentNode.querySelector('.foldbox'), chev = w.querySelector('.chev');
+    w.addEventListener('click', function () {
+      var open = !chev.classList.contains('open');
+      chev.classList.toggle('open', open);
+      box.style.height = open ? box.firstChild.offsetHeight + 'px' : '0px';
+    });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-next]'), function (b) {
+    var demo = b.parentNode, values = [[46, 69], [52, 64], [61, 58], [24, 100]], at = 0;
+    var ring = demo.querySelector('[data-ring]'), meter = demo.querySelector('[data-meter]');
+    var counts = demo.querySelectorAll('[data-count]');
+    b.addEventListener('click', function () {
+      var from = values[at]; at = (at + 1) % values.length; var to = values[at];
+      var set = function (t) {
+        var a = Math.round(from[0] + (to[0] - from[0]) * t), c = Math.round(from[1] + (to[1] - from[1]) * t);
+        counts[0].textContent = a; counts[1].textContent = c; ring.style.setProperty('--p', a + '%'); meter.style.width = c + '%';
+      };
+      if (!moving()) { set(1); return; }
+      var t0 = null;
+      var tick = function (now) { if (t0 === null) t0 = now; var p = Math.min(1, (now - t0) / 200); set(1 - Math.pow(1 - p, 3)); if (p < 1) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+  });
+})();
+</script>
+</body>
+</html>

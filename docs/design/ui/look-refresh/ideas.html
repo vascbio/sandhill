@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill: six look and feel ideas from Monocode and Stardust</title>
+<style>
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .pair { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .pair > figure { margin: 0; min-width: 0; max-width: 100%; }
+  .pair figcaption { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--gx-muted); margin: 0 0 6px 2px; }
+
+  /* ---- Sandhill Next, drawn from app-next/src/look.rs ---- */
+  .sh { --w:#171717; --pane:#0d0d0d; --line:#262626; --fg:#fafafa; --mu:#a3a3a3; --fa:#5c5c5c; --ac:#8DACD5; --acfg:#0a0a0a;
+    --chunk:#1f1f1f; --cap:rgba(250,250,250,.075); --capon:rgba(250,250,250,.20); --ok:#4ADE80; --warn:#FACC15; --busy:#22D3EE; --add:#4ADE80; --del:#F87171;
+    width: 372px; box-sizing: border-box; background: var(--w); color: var(--fg); padding: 3px; border-radius: 12px;
+    font: 15px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(0,0,0,.22); text-align: left; }
+  [data-gx-theme=light] .sh { --w:#e9e9e9; --pane:#fafafa; --line:#e2e2e2; --fg:#0a0a0a; --mu:#737373; --fa:#a8a8a8; --ac:#142844; --acfg:#ffffff;
+    --chunk:#f0f0f0; --cap:rgba(10,10,10,.055); --capon:#ffffff; --ok:#16a34a; --warn:#a97c00; --busy:#0891b2; --add:#15803d; --del:#dc2626; }
+  .sh * { box-sizing: border-box; }
+  .sh .pane { background: var(--pane); border-radius: 10px; }
+  .sh .bar { display: flex; align-items: center; gap: 4px 10px; min-height: 32px; padding: 4px 10px 4px 8px; }
+  .sh .bar b { font-weight: 600; font-size: 14px; flex: 1; min-width: 0; }
+  .sh .sp { flex: 1; }
+  .i { display: inline-block; width: 14px; height: 14px; flex: none; background: currentColor; mask: center / contain no-repeat; }
+  .mu { color: var(--mu); }
+  .i-add { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/add.svg); }
+  .i-history { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/history.svg); }
+  .i-full { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/window.maximize.svg); }
+  .i-min { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/window.minimize.svg); }
+  .i-max { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/pane.maximize.svg); }
+  .i-codex { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/agents/codex.svg); }
+  .i-down { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/chevron.down.svg); }
+  .i-right { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/chevron.right.svg); }
+  .i-done { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/step.done.svg); }
+  .i-check { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/check.svg); }
+  .i-copy { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/edit.copy.svg); }
+  .i-compose { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/edit.compose.svg); }
+  .i-refresh { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/refresh.svg); }
+  .i-send { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/send.svg); }
+  .i-up { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/arrow.up.svg); }
+  .i-search { mask-image: url(/Users/me/Documents/projects/sandhill/docs/design/ui/icons/system/search.svg); }
+  .logo { width: 14px; height: 14px; flex: none; display: block; }
+
+  /* conversation */
+  .conv { padding: 6px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .me { align-self: flex-end; max-width: 86%; background: var(--chunk); border-radius: 12px; padding: 7px 11px; }
+  .conv p { margin: 0; }
+  .conv code { font: 13.5px/20px "SF Mono", ui-monospace, Menlo, monospace; background: var(--chunk); border-radius: 4px; padding: 1px 4px; color: inherit; }
+  .tool { font-size: 13px; line-height: 18px; display: flex; gap: 7px; }
+  .tool span { font-family: "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); }
+  .meta { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mu); }
+  .worked { display: flex; align-items: center; gap: 4px; font-size: 13px; color: var(--mu); }
+  .steps { list-style: none; margin: -4px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 5px; font-size: 13px; line-height: 18px; }
+  .steps li { display: flex; gap: 8px; align-items: flex-start; }
+  .steps .i { margin-top: 2px; color: var(--fa); }
+  .steps em { font-style: normal; color: var(--mu); margin-left: 6px; }
+  .add { color: var(--add); font-variant-numeric: tabular-nums; }
+  .del { color: var(--del); font-variant-numeric: tabular-nums; }
+  .result { border: 1px solid var(--line); border-radius: 10px; }
+  .rhead { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; }
+  .rhead span:first-child { flex: 1; min-width: 0; color: var(--mu); }
+  .btn { font-size: 13px; line-height: 18px; padding: 2px 10px; border-radius: 6px; background: var(--cap); white-space: nowrap; }
+  .thumbs { display: flex; gap: 8px; padding: 0 10px 8px; }
+  .thumbs svg { width: 96px; height: 64px; border-radius: 6px; background: #fff; flex: none; }
+  .frow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); font-size: 13px; }
+  .frow b { font-weight: 400; flex: 1; min-width: 0; }
+  .acts { display: flex; align-items: center; gap: 12px; color: var(--mu); font-size: 13px; }
+
+  /* composer */
+  .cwrap { padding: 8px; }
+  .composer { background: var(--chunk); border-radius: 10px; padding: 9px 9px 8px; }
+  .composer .ph { color: var(--mu); padding: 0 3px 16px; }
+  .crow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .sh.wide { width: 452px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px; background: var(--cap); font-size: 13px; color: var(--mu); white-space: nowrap; flex: none; }
+  .ring { width: 11px; height: 11px; border-radius: 50%; background: conic-gradient(var(--mu) 0 46%, var(--fa) 46% 100%); flex: none; }
+  .composer.new { border-radius: 14px; padding: 12px 10px 10px; box-shadow: inset 0 0 0 1px var(--line); }
+  .composer.new .ph { padding: 0 4px 22px; }
+  .composer.new .ph small { display: block; font-size: 13px; color: var(--fa); margin-top: 3px; }
+  .pill.model { color: var(--fg); height: 26px; padding: 0 9px; gap: 6px; }
+  .ticks { display: inline-flex; gap: 2px; align-items: flex-end; }
+  .ticks i { width: 3px; border-radius: 1px; background: var(--fa); }
+  .ticks i.on { background: var(--ac); }
+  .sendb { width: 26px; height: 26px; border-radius: 50%; background: var(--ac); color: var(--acfg); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .under { display: flex; align-items: center; gap: 8px; padding: 8px 6px 0; font-size: 12.5px; line-height: 16px; color: var(--mu); }
+  .meter { width: 56px; height: 4px; border-radius: 99px; background: var(--cap); flex: none; }
+  .meter i { display: block; width: 31%; height: 100%; border-radius: 99px; background: var(--mu); }
+
+  /* history */
+  .hist { padding: 2px 8px 10px; }
+  .hist h6 { margin: 10px 6px 4px; font-size: 13px; font-weight: 600; color: var(--mu); }
+  .hrow { padding: 6px 8px; border-radius: 8px; }
+  .hrow.on { background: var(--cap); }
+  .hrow .t { display: flex; gap: 8px; }
+  .hrow .t b { flex: 1; min-width: 0; font-weight: 500; }
+  .hrow .t span, .hrow .s { font-size: 13px; color: var(--mu); }
+  .hrow .s { display: flex; align-items: center; gap: 6px; margin-top: 2px; }
+  .hrow .s .st { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--c, var(--fa)); flex: none; }
+  .field { display: flex; align-items: center; gap: 7px; height: 28px; margin: 4px 0 2px; padding: 0 9px; border-radius: 8px; background: var(--cap); color: var(--mu); font-size: 14px; }
+  .plain { padding: 2px 8px; border-radius: 6px; font-size: 14px; }
+
+  /* panes */
+  .track { display: inline-flex; flex-wrap: wrap; max-width: 100%; min-width: 0; flex: 0 1 auto; min-height: 24px; padding: 2px; border-radius: 14px; background: var(--cap); position: relative; }
+  .track span, .track button { all: unset; height: 20px; line-height: 20px; padding: 0 8px; border-radius: 99px; font-size: 14px; color: var(--mu); cursor: default; position: relative; z-index: 1; }
+  .track .on { background: var(--capon); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
+  .winb { display: inline-flex; gap: 12px; color: var(--mu); flex: none; }
+  .hoverbar .winb { opacity: 0; transition: opacity .15s ease; }
+  .hoverbar:hover .winb { opacity: 1; }
+  .empty-old { padding: 6px 12px 150px; font-size: 14px; color: var(--mu); }
+  .empty-new { padding: 34px 16px 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+  .empty-new b { font-weight: 600; }
+  .empty-new span { font-size: 13px; color: var(--mu); }
+  .empty-new .go { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; justify-content: center; }
+  .kbtn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: 6px; background: var(--cap); font-size: 14px; white-space: nowrap; }
+
+  /* whole-window sketches */
+  .win { width: 330px; box-sizing: border-box; height: 206px; border-radius: 12px; background: color-mix(in srgb, var(--w) 82%, var(--fg)); box-shadow: 0 0 0 1px var(--line), 0 10px 28px rgba(0,0,0,.22); display: grid; grid-template-columns: 1fr 2fr 1fr; grid-template-rows: 16px 1fr 1fr; gap: 3px; padding: 3px; }
+  .win i { background: var(--pane); border-radius: 7px; }
+  .win .tb { grid-column: 1 / -1; background: none; }
+  .win .ai { grid-row: 2 / 4; grid-column: 3; }
+  .win.sheet { gap: 1px; padding: 0; background: var(--line); }
+  .win.sheet i { border-radius: 0; }
+  .win.sheet .tb { background: var(--pane); border-radius: 12px 12px 0 0; }
+  .win.sheet i:nth-child(5) { border-radius: 0 0 0 12px; }
+  .win.sheet .ai { border-radius: 0 0 12px 0; }
+
+  /* motion demo */
+  .demo { width: 372px; padding: 14px 12px; }
+  .slide .pillbg { position: absolute; top: 2px; left: 2px; height: 20px; border-radius: 99px; background: var(--capon); box-shadow: 0 1px 2px rgba(0,0,0,.18); transition: transform .22s cubic-bezier(.3,1.3,.5,1), width .22s cubic-bezier(.3,1.3,.5,1); }
+  .slide .on { background: none; box-shadow: none; }
+  @media (prefers-reduced-motion: reduce) { .slide .pillbg, .hoverbar .winb { transition: none; } }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill Next · look and feel</span>
+    <h1>Six ideas from Monocode and Stardust</h1>
+    <p class="gx-lede">Advice only: nothing is being changed. Each idea is drawn in Sandhill's own colours, sizes and icons, beside how it looks today.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Switch Dark / Light at the top</span>
+      <span class="gx-chip">Glass, navy and the crane stay</span>
+      <span class="gx-chip">Built after the switch</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What makes those two apps feel good.</b> They show less at once. Buttons appear when you reach for them, the agent's work reads as a short story instead of a log, the message box is the calm centre, and one small detail answers "what's going on?" (time worked, files changed, how much allowance is left). Sandhill already shares their neutral dark palette and round capsules, so the ideas below are about <b>calm and feedback</b>, not new colours.</p>
+  </div>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="A">
+      <h3>A. The agent's work as a short story</h3>
+      <p class="how">Today each step is a raw line (<b>bash</b>, <b>edit</b>). Both apps fold the work into <b>"Worked for 1m 56s"</b>, with steps in plain words, and end with a card of what was made: plots as small pictures, files with lines added and removed, and one Review button. The steps fold to one line when the answer arrives.</p>
+      <div class="pair">
+        <figure><figcaption>Today</figcaption><div class="gx-frame">
+          <div class="sh"><div class="pane">
+            <div class="bar"><i class="i i-codex"></i><b>Compare treated and control</b><i class="i i-add mu"></i><i class="i i-history mu"></i><i class="i i-full mu"></i></div>
+            <div class="conv">
+              <div class="me">Compare treated and control, and plot the top genes.</div>
+              <div>
+                <div class="tool"><span>bash</span>Rscript analysis.R</div>
+                <div class="tool"><span>edit</span>Edit analysis.R</div>
+                <div class="tool"><span>bash</span>ls plots</div>
+              </div>
+              <p>412 genes differ between treated and control. The strongest is <code>ISG15</code>.</p>
+              <div class="meta"><i class="i i-check"></i>1m 56s · 22:14</div>
+            </div>
+          </div></div>
+        </div></figure>
+        <figure><figcaption>Idea</figcaption><div class="gx-frame">
+          <div class="sh"><div class="pane">
+            <div class="bar"><i class="i i-codex"></i><b>Compare treated and control</b><i class="i i-add mu"></i><i class="i i-history mu"></i><i class="i i-full mu"></i></div>
+            <div class="conv">
+              <div class="me">Compare treated and control, and plot the top genes.</div>
+              <div class="worked">Worked for 1m 56s<i class="i i-down"></i></div>
+              <ul class="steps">
+                <li><i class="i i-done"></i><span>Read counts.csv and samples.csv</span></li>
+                <li><i class="i i-done"></i><span>Ran DESeq2 in the Console<em>41s</em></span></li>
+                <li><i class="i i-done"></i><span>Edited analysis.R <span class="add">+12</span> <span class="del">−3</span></span></li>
+                <li><i class="i i-done"></i><span>Made 2 plots</span></li>
+              </ul>
+              <p>412 genes differ between treated and control. The strongest is <code>ISG15</code>.</p>
+              <div class="result">
+                <div class="rhead"><span>2 plots · 1 file changed</span><span class="btn">Review</span></div>
+                <div class="thumbs">
+                  <svg viewBox="0 0 96 64" aria-hidden="true"><path d="M10 6v48h80" fill="none" stroke="#bbb"/><g fill="#b8b8b8"><circle cx="46" cy="50" r="1.4"/><circle cx="50" cy="48" r="1.4"/><circle cx="43" cy="47" r="1.4"/><circle cx="53" cy="50" r="1.4"/><circle cx="48" cy="44" r="1.4"/><circle cx="40" cy="50" r="1.4"/><circle cx="56" cy="46" r="1.4"/><circle cx="45" cy="41" r="1.4"/><circle cx="51" cy="40" r="1.4"/><circle cx="37" cy="45" r="1.4"/><circle cx="59" cy="49" r="1.4"/></g><g fill="#fc6a5d"><circle cx="66" cy="30" r="1.6"/><circle cx="72" cy="22" r="1.6"/><circle cx="70" cy="34" r="1.6"/><circle cx="78" cy="14" r="1.6"/><circle cx="64" cy="38" r="1.6"/><circle cx="82" cy="26" r="1.6"/></g><g fill="#41a1c0"><circle cx="30" cy="32" r="1.6"/><circle cx="24" cy="24" r="1.6"/><circle cx="28" cy="38" r="1.6"/><circle cx="20" cy="16" r="1.6"/><circle cx="33" cy="28" r="1.6"/></g></svg>
+                  <svg viewBox="0 0 96 64" aria-hidden="true"><g><rect x="10" y="6" width="38" height="10" fill="#fc6a5d"/><rect x="48" y="6" width="38" height="10" fill="#41a1c0"/><rect x="10" y="17" width="38" height="10" fill="#fd9a8f"/><rect x="48" y="17" width="38" height="10" fill="#7fc0d6"/><rect x="10" y="28" width="38" height="10" fill="#fc6a5d"/><rect x="48" y="28" width="38" height="10" fill="#a9d5e3"/><rect x="10" y="39" width="38" height="10" fill="#7fc0d6"/><rect x="48" y="39" width="38" height="10" fill="#fd9a8f"/><rect x="10" y="50" width="38" height="8" fill="#41a1c0"/><rect x="48" y="50" width="38" height="8" fill="#fc6a5d"/></g><path d="M29 6v52M67 6v52" stroke="#fff"/></svg>
+                </div>
+                <div class="frow"><img class="logo" alt="" src="/Users/me/Documents/projects/sandhill/docs/design/ui/icons/lang/r.svg"><b>analysis.R</b><span class="add">+12</span><span class="del">−3</span></div>
+              </div>
+              <div class="acts"><i class="i i-copy"></i><i class="i i-compose"></i><i class="i i-refresh"></i><span>22:14</span></div>
+            </div>
+          </div></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="B">
+      <h3>B. The message box as the calm centre</h3>
+      <p class="how">Same row of pills as you decided, with four small changes: the empty box <b>says what @ # and / do</b>; the model pill carries the <b>agent's mark and the effort</b> as bars; Send becomes a <b>round filled button</b> you can't miss; and a quiet line underneath shows <b>how much of your plan's allowance is used and when it resets</b>, so a usage limit never comes as a surprise.</p>
+      <div class="pair">
+        <figure><figcaption>Today</figcaption><div class="gx-frame">
+          <div class="sh wide"><div class="pane"><div class="cwrap">
+            <div class="composer">
+              <div class="ph">Ask Codex...</div>
+              <div class="crow"><i class="i i-add mu"></i><span class="pill">Default</span><span class="pill">Code File</span><span class="sp"></span><span class="pill"><span class="ring"></span>46%</span><span class="pill"><i class="i i-codex"></i>GPT-6.2-Sol<i class="i i-down" style="width:11px;height:11px"></i></span><i class="i i-send" style="color:var(--fa)"></i></div>
+            </div>
+          </div></div></div>
+        </div></figure>
+        <figure><figcaption>Idea</figcaption><div class="gx-frame">
+          <div class="sh wide"><div class="pane"><div class="cwrap">
+            <div class="composer new">
+              <div class="ph">Ask Codex...<small>@ files and variables · # cells · / commands</small></div>
+              <div class="crow"><i class="i i-add mu"></i><span class="pill">Default</span><span class="pill">Code File</span><span class="pill"><span class="ring"></span>46%</span><span class="sp"></span><span class="pill model"><i class="i i-codex"></i>GPT-6.2-Sol<span class="ticks"><i class="on" style="height:5px"></i><i class="on" style="height:7px"></i><i class="on" style="height:9px"></i><i style="height:11px"></i></span></span><span class="sendb"><i class="i i-up"></i></span></div>
+            </div>
+            <div class="under"><span class="meter"><i></i></span><span>Codex plan: 31% used · resets in 2h 40m</span></div>
+          </div></div></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="C">
+      <h3>C. A history list that shows what each conversation is doing</h3>
+      <p class="how">Today History is a list of titles. Both apps give each row <b>two lines</b>: the title and when, then the agent, the file and one quiet word of state. Conversations <b>waiting for you</b> come first, and a search box finds old ones.</p>
+      <div class="pair">
+        <figure><figcaption>Today</figcaption><div class="gx-frame">
+          <div class="sh"><div class="pane">
+            <div class="bar"><i class="i i-history"></i><b>History</b><i class="i i-add mu"></i><i class="i i-history mu"></i><i class="i i-full mu"></i></div>
+            <div class="hist" style="padding-bottom:178px">
+              <h6 style="color:var(--fg)">Conversations</h6>
+              <div class="plain" style="background:var(--cap)">Compare treated and control</div>
+              <div class="plain">Rerun the QC with stricter cutoffs</div>
+              <div class="plain">Annotate clusters in PBMC3k</div>
+              <div class="plain">Explain this DESeq2 warning</div>
+            </div>
+          </div></div>
+        </div></figure>
+        <figure><figcaption>Idea</figcaption><div class="gx-frame">
+          <div class="sh"><div class="pane">
+            <div class="bar"><i class="i i-history"></i><b>History</b><i class="i i-add mu"></i><i class="i i-history mu"></i><i class="i i-full mu"></i></div>
+            <div class="hist">
+              <div class="field"><i class="i i-search"></i>Search conversations</div>
+              <h6>Waiting for you</h6>
+              <div class="hrow"><div class="t"><b>Rerun the QC with stricter cutoffs</b><span>2m</span></div><div class="s"><img class="logo" alt="" src="/Users/me/Documents/projects/sandhill/docs/design/ui/icons/agents/claude.svg">qc.qmd<span class="st"><span class="dot" style="--c:var(--warn)"></span>Asks to run a command</span></div></div>
+              <h6>Today</h6>
+              <div class="hrow on"><div class="t"><b>Compare treated and control</b><span>14m</span></div><div class="s"><i class="i i-codex"></i>analysis.R<span class="st"><span class="dot" style="--c:var(--busy)"></span>Working</span></div></div>
+              <div class="hrow"><div class="t"><b>Annotate clusters in PBMC3k</b><span>1h</span></div><div class="s"><img class="logo" alt="" src="/Users/me/Documents/projects/sandhill/docs/design/ui/icons/agents/claude.svg">pbmc3k.ipynb<span class="st">Done</span></div></div>
+              <h6>Earlier</h6>
+              <div class="hrow"><div class="t"><b>Explain this DESeq2 warning</b><span>Mon</span></div><div class="s"><i class="i i-codex"></i>Console<span class="st">Done</span></div></div>
+            </div>
+          </div></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="D">
+      <h3>D. Quieter panes: buttons on reach, empty panes that offer the next step</h3>
+      <p class="how">Sandhill shows three window buttons on every pane, fifteen in all, all the time. Both apps keep such buttons hidden until the pointer is on that bar (<b>move your pointer over the Idea's bar to see them</b>). An empty pane also stops being a grey sentence in a corner: it says what's missing and offers <b>the one thing to do next</b>.</p>
+      <div class="pair">
+        <figure><figcaption>Today</figcaption><div class="gx-frame">
+          <div class="sh wide"><div class="pane">
+            <div class="bar"><span class="track"><span class="on">Variables</span><span>Kernels</span><span>Help</span><span>Packages</span></span><span class="sp"></span><span class="winb"><i class="i i-min"></i><i class="i i-max"></i><i class="i i-full"></i></span></div>
+            <div class="empty-old">No kernel running.</div>
+          </div></div>
+        </div></figure>
+        <figure><figcaption>Idea</figcaption><div class="gx-frame">
+          <div class="sh wide"><div class="pane">
+            <div class="bar hoverbar"><span class="track"><span class="on">Variables</span><span>Kernels</span><span>Help</span><span>Packages</span></span><span class="sp"></span><span class="winb"><i class="i i-min"></i><i class="i i-max"></i><i class="i i-full"></i></span></div>
+            <div class="empty-new">
+              <b>No kernel running</b>
+              <span>Variables appear here once R or Python starts.</span>
+              <div class="go"><span class="kbtn"><img class="logo" alt="" src="/Users/me/Documents/projects/sandhill/docs/design/ui/icons/lang/r.svg">Start R</span><span class="kbtn"><img class="logo" alt="" src="/Users/me/Documents/projects/sandhill/docs/design/ui/icons/lang/python.svg">Start Python</span></div>
+            </div>
+          </div></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="E">
+      <h3>E. Small, quick motion</h3>
+      <p class="how">Stardust's best trick is that things <b>move a little instead of jumping</b>: the picked tab slides, popups open with a soft spring, numbers count up. About a fifth of a second, never more, and off when the Mac's Reduce Motion is on. <b>Click the tabs in both rows</b> to feel the difference. What nsh can animate needs checking first.</p>
+      <div class="pair">
+        <figure><figcaption>Today: the tab jumps</figcaption><div class="gx-frame">
+          <div class="sh demo"><span class="track" data-tabs><button class="on">Variables</button><button>Kernels</button><button>Help</button><button>Packages</button></span></div>
+        </div></figure>
+        <figure><figcaption>Idea: the tab slides</figcaption><div class="gx-frame">
+          <div class="sh demo"><span class="track slide" data-tabs><i class="pillbg"></i><button class="on">Variables</button><button>Kernels</button><button>Help</button><button>Packages</button></span></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-wide>
+    <section data-question="Q89" data-choice="F">
+      <h3>F. One sheet with thin lines instead of floating panes</h3>
+      <p class="how">The biggest difference in feel. Both apps draw the window as <b>one dark sheet divided by hairlines</b>; Sandhill's panes float on glass with gaps, as in Xcode. One sheet is calmer and gives a little more room, but it gives up the look you chose on 2026-11-05 and most of the glass. <b>I'd keep the floating panes</b> and get the calm from A to E; pick this only if you want to see a full-window drawing of it first.</p>
+      <div class="pair">
+        <figure><figcaption>Today: panes float on glass</figcaption><div class="gx-frame">
+          <div class="sh" style="width:336px;padding:3px;background:none;box-shadow:none"><div class="win"><i class="tb"></i><i></i><i></i><i class="ai"></i><i></i><i></i></div></div>
+        </div></figure>
+        <figure><figcaption>Idea: one sheet, hairlines</figcaption><div class="gx-frame">
+          <div class="sh" style="width:336px;padding:3px;background:none;box-shadow:none"><div class="win sheet"><i class="tb"></i><i></i><i></i><i class="ai"></i><i></i><i></i></div></div>
+        </div></figure>
+      </div>
+    </section>
+  </gx-wide>
+
+  <gx-question tag="Q89" title="Which of these six look and feel ideas for Sandhill should I turn into a plan?" multiple>
+    <p>Pick any number. Nothing gets built from this answer: the picked ideas go into a written plan with full-window drawings in light and dark, for you to approve or change. Building would come after the switch, since the rewrite plan keeps the look unchanged until then. Three of them touch choices you already settled (how tool steps show in a conversation, the message box's row, and the floating panes), so the plan would spell out what changes in each.</p>
+    <gx-choice value="A" recommended>A. The agent's work as a short story<small>"Worked for 1m 56s", plain-word steps, and a card of plots and changed files.</small></gx-choice>
+    <gx-choice value="B" recommended>B. The message box as the calm centre<small>Hints, effort on the model pill, a round Send, and plan usage with its reset time.</small></gx-choice>
+    <gx-choice value="C">C. A history list that shows state<small>Two-line rows, "Waiting for you" first, and search.</small></gx-choice>
+    <gx-choice value="D" recommended>D. Quieter panes<small>Window buttons appear on reach; empty panes offer the next step.</small></gx-choice>
+    <gx-choice value="E">E. Small, quick motion<small>Sliding tabs and soft popups, if nsh can animate them.</small></gx-choice>
+    <gx-choice value="F">F. One sheet with thin lines<small>The biggest change; gives up the floating glass panes.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+  document.querySelectorAll('[data-tabs]').forEach(function (track) {
+    var pill = track.querySelector('.pillbg');
+    function place() {
+      var on = track.querySelector('.on');
+      if (pill && on) { pill.style.width = on.offsetWidth + 'px'; pill.style.transform = 'translate(' + (on.offsetLeft - 2) + 'px,' + (on.offsetTop - 2) + 'px)'; }
+    }
+    track.querySelectorAll('button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        track.querySelectorAll('button').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on'); place();
+      });
+    });
+    place(); window.addEventListener('resize', place); setTimeout(place, 300);
+  });
+</script>
+</body>
+</html>
