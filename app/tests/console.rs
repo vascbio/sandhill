@@ -284,6 +284,14 @@ fn console_completes_with_python_and_ark() {
         let hint = "id:signature-hint";
         app.type_text("id:console-input", "abs(").unwrap();
         app.wait_for_within(hint, wait).unwrap();
+        // Above the input's edge, not over it.
+        let place =
+            |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
+        let (shown, input) = (place(&app, hint), place(&app, "id:console-input-box"));
+        assert!(
+            shown.origin.y.0 + shown.size.height.0 <= input.origin.y.0 + 0.5,
+            "{shown:?} {input:?}"
+        );
         app.type_text("id:console-input", "-3").unwrap();
         app.wait_for_within(r"id:console-input >> text:/^abs\(-3\)?$/", wait)
             .unwrap();

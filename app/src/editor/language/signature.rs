@@ -514,6 +514,7 @@ pub fn follow(
         return;
     }
     hint.asked.replace(Some(key.clone()));
+    let console = source.path.ends_with("/.sandhill/console");
     let wb = wb.clone();
     spawn(async move {
         let found = ask(&wb, &source, &text, cursor, &call).await;
@@ -523,9 +524,16 @@ pub fn follow(
         let Some(api) = api.api::<EditorApi>() else {
             return;
         };
-        let Some(line) = api.caret_bounds().map(|b| b.page_bounds) else {
+        let Some(mut line) = api.caret_bounds().map(|b| b.page_bounds) else {
             return;
         };
+        // The Console's line sits in its input's room: above the input's
+        // edge, not over it.
+        if console {
+            let lift = px(look::INPUT_PAD_Y + 1.0);
+            line.origin.y -= lift;
+            line.size.height += lift;
+        }
         match found {
             Some(found) => hint.shown.set(Some((found, line))),
             // Keep the last answer for this call rather than flicker.
