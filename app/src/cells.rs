@@ -250,8 +250,6 @@ fn action_bar(wb: &Workbench) -> View {
         }
     });
     view()
-        // The size buttons at its end show while the pointer is on it.
-        .group_named(look::BAR)
         .flex_row()
         .items_center()
         .h(move || px(look::strip()))

@@ -19,11 +19,9 @@ differs, this wins.
   files using them, and its existing connection actions. Resource usage
   is measured while the menu or its resource details are open.
   The AI pane and the right side pane are shown by default. Each pane's tab
-  bar ends with its size buttons (Juanjose, 2026-11-26;
-  `docs/design/look-refresh-plan.md`), shown while the pointer is on the
-  bar or the keyboard is on one of them, fading in quickly, and always
-  while the pane is collapsed, filled or maximized; hidden, they keep their
-  room. Its maximize button: the pane fills the space below the title
+  bar ends with its size buttons, always shown, muted. Pane size buttons
+  always show (Juanjose, 2026-11-26, after trying them hidden until reached:
+  the hidden buttons' room read as an empty gap). Its maximize button: the pane fills the space below the title
   bar until clicked again or Escape. The middle-column toggle hides the
   editor, Console, Terminal and Jobs; the AI pane takes its width, or the
   left column when the AI pane is hidden; one column always stays, and

@@ -259,11 +259,12 @@ Stopped or Failed from their last turn.
 editor's); empty panes show a grey sentence.
 
 **Proposed.**
-- The size buttons show only while the pointer is on that bar, or the
+- ~~The size buttons show only while the pointer is on that bar, or the
   keyboard is in that pane, fading in quickly. They keep their room when
   hidden, so nothing moves. A pane that is collapsed, filled or maximized
   always shows its buttons, so the way back is visible (Escape still
-  works). Question 3 asks whether the pane in use also keeps them.
+  works). Question 3 asks whether the pane in use also keeps them.~~
+  Built, then taken back: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap). They show muted, as before.
 - Empty panes say what is missing and offer the next step, centred:
   - Variables and the Console with no kernel: "No kernel running",
     "Variables appear here once R or Python starts." (the Console: "Code
@@ -445,7 +446,7 @@ colour, edge, corner or shadow of its own.
 | Selection | Neutral and raised, like the picked tab (question 7). The accent is for the one main button, focus and links. A picked item's check is in the text colour. |
 | Questions in a row | Cancel, then the verb in red (`Kind::Danger`); the row keeps its height and gets the light neutral tint; one short line says what will happen; Escape is Cancel; the verb is red only when it removes or stops something. |
 | Empty states | What is missing, one line on what will appear, and the next step as a button (idea D). |
-| Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮, size buttons) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). |
+| Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). Not the pane size buttons: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap). |
 | Motion | Hover reveals fade in 0.12 s. Menus, dropdowns and popups fade in over 0.16 s and grow from 96% from what opened them, then fade out over 0.12 s. Cards fade and rise 4 points over 0.2 s. Notices slide up 8 points and fade. The picked tab or row slides over 0.2 s on a soft spring. Popups that follow typing (completion, signature) never move while one types; the hover box only fades. Nothing moves with Reduce Motion (idea E). |
 | A limit | The floating colour is fixed (`#1C1C1C` in dark). The side panes are glass, so over a bright desktop they come out lighter than over a dark one, close to that colour; there the hairline edge and the shadow do the separating. If that isn't enough, the floating colour can be worked out from the pane surface instead. |
 | The Mac's own | Menus the Mac draws (the editor's and the AI's right-click menus, the Data Explorer's column, Export and Filter menus, a few ⋯ menus in Welcome and the guided views), alerts and file windows stay as macOS draws them. |
@@ -598,7 +599,7 @@ opening with another app) and the file windows.
 
 | Surface | Where | Today | What changes |
 | --- | --- | --- | --- |
-| Editor strip | `cells.rs:193` | Size buttons always | Size buttons on reach (D) |
+| Editor strip | `cells.rs:193` | Size buttons always | Unchanged: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap) |
 | Find bar | `editor/find.rs:520` | "0 of 0" | Slides in (E); "No matches" in words |
 | Outline | `editor/outline.rs:445` | S11; "Nothing to show" | Floating; "No headings or functions yet" |
 | Git diff | `panes/git/diff.rs:335` | A page | Unchanged |
@@ -1576,7 +1577,8 @@ own and needs only the steps before it. The main window comes first
 then icons (23 to 29).
 
 1. **Pane buttons on reach** (D). Check: move the pointer over each bar;
-   collapse, fill and maximize a pane and see its buttons stay.
+   collapse, fill and maximize a pane and see its buttons stay. Built,
+   then taken back: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap).
 2. **Empty panes** (D). Check: open a project with no kernel; close every
    file.
 3. **The story of the steps** (A): plain words, durations, the fold,
@@ -1843,7 +1845,7 @@ Given on the plan page.
    under 30% left). It adds no requests to an agent.
 3. **Pane buttons on the pane in use:** hidden there too until the
    pointer is on its bar (always shown while a pane is collapsed, filled
-   or maximized).
+   or maximized). Changed after building: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap).
 4. **An empty Variables pane or Console:** the project's default kernel
    by name ("Start R 4.6.2 · Ark") and Choose Kernel….
 5. **Motion:** the picked tab slides, popups open with a soft spring,
