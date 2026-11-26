@@ -102,19 +102,19 @@
   .ty-today { --ty-s: 0px;
     --ty-cap: 13px; --ty-cap-lh: 16px; --ty-sm: 13px; --ty-sm-lh: 16px; --ty-lab: 14px; --ty-lab-lh: 17px; --ty-body: 15px; --ty-body-lh: 18px;
     --ty-read: 15px; --ty-read-lh: 25.5px; --ty-read-k: 1.7; --ty-read-gap: 11px; --ty-head: 13px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
-    --ty-ttl: 15px; --ty-ttl-lh: 18px; --ty-page: 24px; --ty-page-lh: 29px; --ty-page-w: 700; --ty-desc: 14px; --ty-desc-lh: 17px;
+    --ty-ttl: 16px; --ty-ttl-lh: 19px; --ty-helpttl: 15px; --ty-page: 24px; --ty-page-lh: 29px; --ty-page-w: 700; --ty-desc: 14px; --ty-desc-lh: 17px;
     --ty-h1: 27px; --ty-h1-lh: 34px; --ty-h1-w: 600; --ty-h1-tr: -0.02em; --ty-h2: 20px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 0;
     --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: "SF Mono", ui-monospace, Menlo, monospace; --ty-nm-w: 600; --ty-num: normal; --ty-code-k: 1; --ty-run: 13px; }
   .ty-gentle { --ty-s: 0px;
     --ty-cap: 13px; --ty-cap-lh: 17px; --ty-sm: 13px; --ty-sm-lh: 17px; --ty-lab: 14px; --ty-lab-lh: 19px; --ty-body: 15px; --ty-body-lh: 20px;
     --ty-read: 15px; --ty-read-lh: 22.5px; --ty-read-k: 1.5; --ty-read-gap: 10px; --ty-head: 13px; --ty-head-lh: 18px; --ty-head-col: var(--mu);
-    --ty-ttl: 17px; --ty-ttl-lh: 22px; --ty-page: 26px; --ty-page-lh: 32px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
+    --ty-ttl: 17px; --ty-ttl-lh: 22px; --ty-helpttl: 17px; --ty-page: 26px; --ty-page-lh: 32px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
     --ty-h1: 24px; --ty-h1-lh: 30px; --ty-h1-w: 600; --ty-h1-tr: -0.015em; --ty-h2: 19px; --ty-h2-lh: 25px; --ty-h3: 16px; --ty-h3-lh: 22px; --ty-h-tr: -0.01em; --ty-hs: 1;
     --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 12px; }
   .ty-bold { --ty-s: 0px;
     --ty-cap: 11px; --ty-cap-lh: 15px; --ty-sm: 12px; --ty-sm-lh: 16px; --ty-lab: 13px; --ty-lab-lh: 18px; --ty-body: 15px; --ty-body-lh: 20px;
     --ty-read: 15px; --ty-read-lh: 24px; --ty-read-k: 1.6; --ty-read-gap: 12px; --ty-head: 12px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
-    --ty-ttl: 18px; --ty-ttl-lh: 24px; --ty-page: 28px; --ty-page-lh: 34px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
+    --ty-ttl: 18px; --ty-ttl-lh: 24px; --ty-helpttl: 18px; --ty-page: 28px; --ty-page-lh: 34px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
     --ty-h1: 28px; --ty-h1-lh: 34px; --ty-h1-w: 700; --ty-h1-tr: -0.02em; --ty-h2: 21px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 1;
     --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 11px; }
   .ty-today { --ty-badge-w: 700; --ty-th-w: 400; --ty-th-col: var(--fg); --ty-vname: var(--ty-sm); --ty-vname-lh: var(--ty-sm-lh); }
@@ -136,13 +136,19 @@
   .mk .t-h1 { font-size: calc(var(--ty-h1) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h1-lh) + var(--ty-s) * var(--ty-hs) * 1.25); font-weight: var(--ty-h1-w); letter-spacing: var(--ty-h1-tr); margin: 0 0 6px; }
   .mk .t-h2 { font-size: calc(var(--ty-h2) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h2-lh) + var(--ty-s) * var(--ty-hs) * 1.3); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 14px 0 4px; }
   .mk .t-h3 { font-size: calc(var(--ty-h3) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h3-lh) + var(--ty-s) * var(--ty-hs) * 1.4); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 10px 0 2px; }
-  .mk .t-badge { font-size: max(9px, calc(var(--ty-badge) + var(--ty-s) / 2)); line-height: 14px; }
+  .mk .t-badge { font-size: max(10px, calc(var(--ty-badge) + var(--ty-s) / 2)); line-height: 14px; }
   .mk .t-cell { font-family: var(--ty-cell-font); font-size: calc(var(--ty-cell) + var(--ty-s)); line-height: var(--ty-cell-lh); }
   .mk .dt tbody tr:nth-child(even) td { background: var(--ty-stripe); }
   .mk { --ty-stripe: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --ty-stripe: rgba(10,10,10,.025); }
   .mk .t-code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 15px; line-height: 20px; }
   .mk .t-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--ty-run) + var(--ty-s))); line-height: 18px; }
   .mk .nm { font-weight: var(--ty-nm-w); }
+  .mk .vnm { font-weight: 500; }
+  .mk .t-helpttl { font-size: calc(var(--ty-helpttl) + var(--ty-s)); line-height: 1.25; font-weight: 600; }
+  .stl { list-style: none; margin: -2px 0 0; padding: 0 0 0 2px; display: flex; flex-direction: column; gap: 5px; }
+  .stl li { display: flex; gap: 8px; align-items: flex-start; }
+  .stl li > .i { margin-top: 2px; color: var(--fa); }
+  .stl em { font-style: normal; color: var(--mu); margin-left: 4px; }
   .mk .num, .mk .num * { font-variant-numeric: var(--ty-num); }
   .mk p, .mk li, .mk ul { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; }
   .mk .prose p { margin: 0 0 var(--ty-read-gap); }
@@ -264,7 +270,7 @@
   </div>
 
   <h2>The scale</h2>
-  <p class="how">Every role by name, at Interface size 15. Proposed: a clearer step from secondary text to body to titles, roomier lines <b>only for text you read</b> (replies, Help, notebook text), fixed-width digits, and one rule for weights. The numbers under each name are read from the drawing itself (size / line height · weight).</p>
+  <p class="how">Every role by name, at Interface size 15. Proposed: a clearer step from secondary text to body to titles; reading text (replies, Help, notebook text) <b>tightened from 1.7 to 1.5</b> and interface text <b>loosened from 1.2 to 4/3</b>; fixed-width digits; and one rule for weights. The name that leads a row is 15 everywhere (Variables, Kernels and Jobs move up from 13; their details stay 13). The numbers under each name are read from the drawing itself (size / line height · weight).</p>
   <gx-wide><div data-draw="spec" style="width:100%"></div></gx-wide>
 
   <p class="how">The same conversation in three scales. <b>Today</b>. <b>A gentle tuning</b> keeps 13, 14 and 15 for small text, labels and body (13 stays the smallest interface text), and changes titles, headings, line spacing, digits and weights. <b>A bolder one</b> also drops secondary text to 12 and captions to 11, and makes titles larger.</p>
@@ -286,7 +292,7 @@
   <p class="how">Each place at real size. Switch Dark / Light at the top.</p>
   <gx-wide>
     <gx-tabs>
-      <section data-tab="Panes"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-new"></div></div><figcaption>Tuned: names medium, sizes as captions with fixed-width digits</figcaption></figure></div></section>
+      <section data-tab="Panes"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="panes-new"></div></div><figcaption>Tuned: names 15 medium; details and sizes stay 13, with fixed-width digits</figcaption></figure></div></section>
       <section data-tab="Notebook"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-today"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="nb-new"></div></div><figcaption>Tuned: headings a clear step apart, roomier lines</figcaption></figure></div></section>
       <section data-tab="Help"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-today"></div></div><figcaption>Today: the title shows twice</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="help-new"></div></div><figcaption>Tuned: one title, roomier lines</figcaption></figure></div></section>
       <section data-tab="Welcome"><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-today"></div></div><figcaption>General, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="gen-new"></div></div><figcaption>General, tuned</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-today"></div></div><figcaption>Recent, today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-new"></div></div><figcaption>Recent, tuned</figcaption></figure></div></section>
@@ -367,7 +373,7 @@
 
   /* Variables and Files */
   function panes(ty) {
-    var vr = function (n, t, s) { return '<div class="vr">' + ic('chevron.right', 's12 fa') + '<span class="nm t-vname">' + n + '</span><span class="fa t-sm">' + t + '</span><span class="mu t-sm ell num">' + s + '</span></div>'; };
+    var vr = function (n, t, s) { return '<div class="vr">' + ic('chevron.right', 's12 fa') + '<span class="vnm t-vname">' + n + '</span><span class="fa t-sm">' + t + '</span><span class="mu t-sm ell num">' + s + '</span></div>'; };
     var fr = function (o) { return '<div class="fr' + (o.on ? ' on' : '') + '">' + (o.dir ? ic('chevron.right', 's12 fa') : '<span class="sp"></span>') + fi(o.icon) + '<span class="t-body ell">' + o.name + '</span><span class="sz t-cap num">' + (o.size || '') + '</span></div>'; };
     return solo(ty, 372, '<div class="pane"><div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Variables') + '<span class="flex"></span></div>' +
       '<div class="vlist">' + vr('counts', 'data.frame', '21437 × 6') + vr('dds', 'DESeqDataSet', '21437 × 6') + vr('res', 'DESeqResults', '21437 × 6') + vr('samples', 'data.frame', '6 × 2') + vr('top', 'data.frame', '412 × 7') + '</div></div>' +
@@ -380,7 +386,12 @@
   function conversation(ty) {
     return solo(ty, 372, '<div class="pane"><div class="strip">' + ic('codex') + '<span class="t-lab ttl">Compare treated and control</span></div><div class="tx">' +
       '<div class="me t-read">Compare treated and control, and plot the genes that change.</div>' +
-      '<div class="wk t-sm mu">Worked for <span class="num">1m 56s</span>' + ic('chevron.right', 's12') + '</div>' +
+      '<div class="wk t-sm mu">Worked for <span class="num">1m 56s</span>' + ic('chevron.down', 's12') + '</div>' +
+      '<ul class="stl t-sm">' +
+        '<li>' + ic('step.done') + '<span>Read samples.csv and counts.csv</span></li>' +
+        '<li>' + ic('step.done') + '<span>Ran DESeq2 in the Console<em class="num">41s</em></span></li>' +
+        '<li>' + ic('step.done') + '<span>Edited analysis.qmd <span class="add num">+12</span> <span class="del num">−3</span></span></li>' +
+        '<li>' + ic('step.done') + '<span>Ran cell 3 and made 1 plot<em class="num">6s</em></span></li></ul>' +
       '<div class="t-read prose"><p>412 genes differ between treated and control (adjusted p below 0.05, more than 2-fold):</p>' +
       '<ul><li><span class="num">231</span> are higher when treated, led by <code class="ic">ISG15</code> and <code class="ic">MX1</code>;</li><li><span class="num">181</span> are lower, led by <code class="ic">CCL2</code>.</li></ul>' +
       '<p>The plot comes from this call in cell 3:</p><pre class="cb">vizVolcano(res, padj = 0.05)</pre></div>' +
@@ -402,7 +413,7 @@
   /* Help */
   function help(ty, tuned) {
     return solo(ty, 372, '<div class="pane"><div class="strip">' + track(['Variables', 'Kernels', 'Help', 'Packages'], 'Help') + '<span class="flex"></span></div><div class="hp prose t-read">' +
-      '<div class="t-sm mu">base 4.6.2</div><div class="t-ttl" style="font-weight:600">Arithmetic Mean</div><div class="t-sm" style="margin:2px 0 6px">Source</div>' +
+      '<div class="t-sm mu">base 4.6.2</div><div class="t-helpttl">Arithmetic Mean</div><div class="t-sm" style="margin:2px 0 6px">Source</div>' +
       (tuned ? '' : '<h1 class="t-h1">Arithmetic Mean</h1>') +
       '<h2 class="t-h2">Description</h2><p>Generic function for the (trimmed) arithmetic mean.</p><h2 class="t-h2">Usage</h2><pre class="cb">mean(x, trim = 0, na.rm = FALSE, ...)</pre>' +
       '<h2 class="t-h2">Value</h2><p>If <code class="ic">trim</code> is zero (the default), the arithmetic mean of the values in <code class="ic">x</code> is computed, as a numeric or complex vector of length one.</p></div></div>');

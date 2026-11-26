@@ -701,14 +701,17 @@ default size 15:
 | Small | `small()` | Secondary text, menus, popups, tooltips, notices, buttons | 13 | 4/3 | regular |
 | Group heading | `group_heading()` | Group names in panes, popups and Welcome | 13 | 4/3 | semibold, muted, never in capitals |
 | Caption | `caption()` | Sizes, times and counts beside a name; run lines | 13 | 4/3 | regular, faint, fixed-width digits |
-| Badge | `badge()` | The letters in kind badges | 10, moving half as fast, never under 9 | 14 | semibold |
+| Badge | `badge()` | The letters in kind badges | 10, moving half as fast, never under 10 | 14 | semibold |
 | Code | `code()` | Scripts, notebook cells, outputs, the Console, the Terminal | General's code size | 4/3 | regular |
 | Code in text | inside `reading()` | Code spans and blocks in documents | the text's size, or one point smaller (question 12) | 1.6 in blocks | regular |
 
 - **Clearer steps**: secondary text 13, body 15, titles 17, page titles
   26, with headings 24, 19 and 16 in documents. 13, 14 and 15 stay as
-  they are, so menus, popups and labels keep their settled 13 and nothing
-  in rows shrinks.
+  they are, so menus, popups and labels keep their settled 13.
+- **Row names at 15 everywhere**: the name that leads a row is body text
+  in every pane. Files, Packages, Git and Welcome already use 15;
+  Variables, Kernels and Jobs move up from 13, and their details (type,
+  dimensions, versions) stay at 13.
 - **Line spacing**: 1.5 for text one reads (tighter than today's 1.7,
   which leaves gaps in a narrow pane); 4/3 for the interface (looser than
   today's 1.2 where a line wraps). Rows keep their fixed heights, so no
@@ -742,7 +745,7 @@ default size 15:
   small and caption 10, label 11, title 14, page title 23, headings 21,
   16 and 13). **At 18** every role is 3 points larger (body 18, small 16,
   title 20, page title 29, headings 27, 22 and 19). Line spacing keeps
-  its ratio. The kind letter goes from 9 to 11.
+  its ratio. The kind letter goes from 10 (held at the floor) to 11.5.
 
 **The "+2 over the Tauri sizes" rule.** The Tauri design used 13 for
 interface text, 11 for popups, 12 for chat steps and nothing under 10;
@@ -802,6 +805,9 @@ Read from the pinned crates and our vendored copies; nothing was run.
 - **Rows growing**: none; rows have fixed heights. Text that wraps (a
   description, a notice, a tooltip) gets about 10% taller lines; replies
   and Help get about 12% shorter ones.
+- **Row names growing**: Variables', Kernels' and Jobs' names move from
+  13 to 15, so in a 315-point left column a variable's summary is cut
+  with an ellipsis a little sooner.
 - **Truncation in narrow panes**: titles at 17 and page titles at 26 are
   a little wider; card titles and the AI pane's title already end with an
   ellipsis. Document headings get smaller (27 to 24), which helps.
