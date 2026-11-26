@@ -23,11 +23,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licenses/icons"
 cp app/target/release/sandhill-next "$app/Contents/MacOS/"
 # The app finds sandhilld next to itself.
 cp target/release/sandhilld "$app/Contents/MacOS/"
-# Match actool's bundle metadata: both icon keys use the catalog's name.
-# macOS 26 and later choose the look from Assets.car. Older macOS uses
-# the hand-tuned navy .icns fallback from today's app.
-cp app/assets/icon/Assets.car "$app/Contents/Resources/"
-cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
+# Use the same icon catalog, fallback and Info.plist icon keys as today's
+# app (.github/workflows/mac-app.yml). macOS chooses the Dock appearance.
+cp app/assets/icon/Assets.car app/assets/icon/icon.icns "$app/Contents/Resources/"
 
 # Licences: Sandhill's own, the icons', and the Rust libraries built into the
 # app (nsh and its libraries) and the daemon, as cargo-about lists them.
@@ -69,7 +67,7 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key><string>Sandhill Next</string>
   <key>CFBundleIdentifier</key><string>dev.sandhill.ide.next</string>
   <key>CFBundleExecutable</key><string>sandhill-next</string>
-  <key>CFBundleIconFile</key><string>Sandhill</string>
+  <key>CFBundleIconFile</key><string>icon.icns</string>
   <key>CFBundleIconName</key><string>Sandhill</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>

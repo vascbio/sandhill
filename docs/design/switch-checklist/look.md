@@ -111,9 +111,10 @@ itself was checked in code and by the window's views (`views`), not by eye.
 - ✅ **The crane: navy, teal feather, red crown on `#F5F5F7`** (2026-11-14).
   code (the same `app/assets/brand/icon.png`), live.
 - ⏸ **The Dock icon follows the theme on macOS 26 and later** (2026-11-14).
-  code: `make-app.sh` copies the same `Assets.car` and `icon.icns` as the
-  release build. Juanjose: with a built Sandhill Next.app in the Dock, switch
-  System Settings → Appearance between Light and Dark: the Dock tile turns
+  `make-app.sh` uses the same `Assets.car`, `icon.icns` and icon keys as
+  Sandhill.app. Juanjose can open the rebuilt Sandhill Next.app and, under
+  System Settings → Appearance, set Icon & Widget Style to Dark → Auto.
+  Switching Appearance from Light to Dark should turn the Dock tile
   from white with a navy crane to navy with a white crane.
 - ⚠️ **Fonts: the system font for the interface; SF Mono by default; General
   picks any monospaced font, the code size (10 to 24) and the interface
