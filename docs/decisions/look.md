@@ -44,6 +44,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Juanjose, 2026-11-26, the Text design); their text is the label size. Tracks and capsules
   are a faint neutral wash with no edge, and only the picked tab is raised
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
+  A selected row in a list (Welcome's sidebar, a guided step) is raised
+  the same way, a touch quieter in dark (12%; `look::selected()`, Juanjose,
+  2026-11-26, question 7).
   The active project's capsule is not raised; its name is in the text colour,
   others' muted, semibold. Close buttons are one 16px circle with a muted
   (not faint) cross, readable in both themes: on the picked

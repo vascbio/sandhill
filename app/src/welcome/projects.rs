@@ -11,8 +11,8 @@ use sandhill_proto::{Call, ProjectInfo, SessionStatus};
 
 use super::widgets::{self, Kind, Size, wp};
 use super::{
-    Dialog, Link, Menu, Welcome, agent_counts, base_name, connected_summary, connection_text,
-    device_icon, host_label, kernel_counts, opened_ago, prefs, work_status,
+    Dialog, Link, Menu, Page, Welcome, Work, agent_counts, base_name, connected_summary,
+    connection_text, device_icon, host_label, kernel_counts, opened_ago, prefs, project_work,
 };
 use crate::icons::{icon, picture};
 use crate::look;
@@ -35,8 +35,8 @@ struct Entry {
     opened_ms: i64,
     exists: bool,
     open: bool,
-    kernels: usize,
-    agents: usize,
+    /// What runs there, for the quiet state words.
+    work: Work,
     pinned: bool,
 }
 
@@ -278,30 +278,29 @@ pub(crate) fn row_button(
     }
 }
 
-/// The status at a row's right: Folder not found, what runs, or when it
-/// was opened.
-fn status(exists: bool, open: bool, kernels: usize, agents: usize, opened_ms: i64) -> View {
+/// The quiet state words at a row's right (idea C): Folder not found,
+/// what runs there ("Codex waiting for you", with the waiting mark; "R
+/// running"), Open, or when it was opened.
+fn status(exists: bool, open: bool, work: &Work, opened_ms: i64) -> View {
     let p = wp();
-    let mut parts = Vec::new();
-    if open {
-        parts.push("Open".to_string());
-    }
-    parts.extend(work_status(kernels, agents));
     let body = view()
         .flex_row()
         .items_center()
         .gap(px(look::GAP_4))
-        .flex_shrink_0();
+        .flex_shrink_0()
+        .test_id("project-state");
     if !exists {
         body.child(widgets::small("Folder not found", p.warn))
-    } else if parts.is_empty() {
+    } else if !work.is_empty() {
+        body.child(work.waiting().then(|| look::dot(p.warn)))
+            .child(widgets::small(work.words(), p.muted))
+    } else if open {
+        body.child(widgets::small("Open", p.muted))
+    } else {
         body.child(widgets::small(
             opened_ago(opened_ms, chrono::Local::now()),
             p.muted,
         ))
-    } else {
-        body.child((kernels + agents > 0).then(|| look::dot(p.ok)))
-            .child(widgets::small(parts.join(" · "), p.muted))
     }
 }
 
@@ -444,7 +443,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
                 )
                 .child(under),
         )
-        .child(status(e.exists, e.open, e.kernels, e.agents, e.opened_ms));
+        .child(status(e.exists, e.open, &e.work, e.opened_ms));
     // Today's order: on Recent, ⋯ then the star; on a device's page, the
     // star then ⋯.
     row = if on_device_page {
@@ -509,6 +508,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
         };
         let counts = kernel_counts(&machine.sessions);
         let agents = agent_counts(&machine.terminals);
+        let work = project_work(&machine.sessions, &machine.terminals);
         kernels_total += counts
             .keys()
             .chain(agents.keys())
@@ -528,8 +528,7 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 opened_ms: info.map_or(0, |i| i.opened_ms),
                 exists: info.is_none_or(|i| i.exists),
                 open: open.iter().any(|(h, op)| *h == host && op == path),
-                kernels: counts.get(path).copied().unwrap_or(0),
-                agents: agents.get(path).copied().unwrap_or(0),
+                work: work.get(path).cloned().unwrap_or_default(),
                 pinned: pins.is_some_and(|pins| pins.contains(path)),
             }
         };
@@ -577,12 +576,9 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
                 opened_ms: info.map_or(0, |i| i.opened_ms),
                 exists: info.is_none_or(|i| i.exists),
                 open: true,
-                kernels: machine.map_or(0, |m| {
-                    kernel_counts(&m.sessions).get(path).copied().unwrap_or(0)
-                }),
-                agents: machine.map_or(0, |m| {
-                    agent_counts(&m.terminals).get(path).copied().unwrap_or(0)
-                }),
+                work: machine
+                    .and_then(|m| project_work(&m.sessions, &m.terminals).remove(path))
+                    .unwrap_or_default(),
                 pinned: false,
             }
         })
@@ -661,9 +657,30 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
         );
     }
     if empty {
-        column = column.child(widgets::note(
-            "Tables you explore, and projects you open, pin or run, show here.",
-        ));
+        // What is missing, what will show, and the next step (idea D).
+        let (start, open) = (w.clone(), w.clone());
+        column = column.child(
+            look::empty_state(
+                "Nothing here yet",
+                "Tables you explore, and projects you open, pin or run, show here.",
+                vec![
+                    widgets::button(
+                        "Start an Analysis",
+                        Some("plan"),
+                        Kind::Primary,
+                        Size::Welcome,
+                    )
+                    .test_id("recent-start-analysis")
+                    .on_press(move || start.show_page(Page::Analysis))
+                    .into_element(),
+                    widgets::button("Open Folder…", Some("folder"), Kind::Plain, Size::Welcome)
+                        .test_id("recent-open-folder")
+                        .on_press(move || open.pick_folder(sandhill_link::LOCAL.to_string()))
+                        .into_element(),
+                ],
+            )
+            .test_id("recent-empty"),
+        );
     }
     if unconnected > 0 {
         column = column.child(widgets::small(
@@ -788,22 +805,11 @@ pub fn device_page(w: &Welcome) -> AnyElement {
         }
         Some(Ok(recent)) => {
             let machine = machine.clone().expect("connected");
+            let work = project_work(&machine.sessions, &machine.terminals);
             let ordered = pinned_order(&recent, pins.get(&host));
             let count = ordered.len();
             let mut list = view().w_full();
             for (i, project) in ordered.into_iter().enumerate() {
-                let kernels = machine
-                    .sessions
-                    .iter()
-                    .filter(|s| {
-                        s.project.as_deref() == Some(&project.path)
-                            && s.status != SessionStatus::Ended
-                    })
-                    .count();
-                let agents = agent_counts(&machine.terminals)
-                    .get(&project.path)
-                    .copied()
-                    .unwrap_or(0);
                 let entry = Entry {
                     host: host.clone(),
                     path: project.path.clone(),
@@ -811,8 +817,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                     opened_ms: project.opened_ms,
                     exists: project.exists,
                     open: false,
-                    kernels,
-                    agents,
+                    work: work.get(&project.path).cloned().unwrap_or_default(),
                     pinned: pins
                         .get(&host)
                         .is_some_and(|pins| pins.contains(&project.path)),

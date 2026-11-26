@@ -59,6 +59,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                     let mut row = view()
                         .flex_row()
                         .items_center()
+                        .group()
                         .w_full()
                         .min_h(move || px(look::row()))
                         .px(px(look::PANE_PAD_X))
@@ -80,7 +81,11 @@ pub fn page(w: &Welcome) -> AnyElement {
                         )
                         .child((!folder.exists).then(|| widgets::small("Folder not found", p.warn)))
                         .child(
+                            // × on reach (idea D): shown while the pointer
+                            // is on its row.
                             widgets::icon_button("close", false)
+                                .opacity(0.0)
+                                .group_hover(|s| s.opacity(1.0))
                                 .tip("Stop trusting this folder")
                                 .test_id(&format!("untrust-{}", folder.path))
                                 .on_press(move || {
@@ -101,7 +106,10 @@ pub fn page(w: &Welcome) -> AnyElement {
         list = list.child(row);
     }
     if empty {
-        list = list.child(widgets::note("No trusted folders yet."));
+        // What's missing and how a folder gets here (idea D).
+        list = list.child(widgets::note(
+            "No trusted folders yet. A folder is added when you open it and choose Trust.",
+        ));
     }
     let mut column = view()
         .w_full()

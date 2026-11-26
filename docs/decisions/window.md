@@ -87,7 +87,16 @@ differs, this wins.
   menus. Recent lists the tables explored, then Pinned
   (the star on any device's projects), Open, Running (live kernels or
   agents, not open) and Opened before (the newest few), each project once.
-  Rows show live kernels and agent conversations. Devices can be renamed and
+  Rows show live kernels and agent conversations, in a few quiet words at
+  the row's right (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`,
+  idea C): "Codex waiting for you" with the waiting mark, "Claude Code
+  working", "Codex ready", "R and Python running", else Open or when it
+  was opened. The selected page or device in Welcome's sidebar is raised
+  and neutral, like the picked tab, not filled with the accent
+  (`look::selected()`, question 7). An empty Recent says what will show
+  and offers Start an Analysis and Open Folder…; Trusted Folders' × shows
+  on reach; Resources asks Stop, Force Stop and Clean in the action's own
+  row (Cancel, then the red verb; Escape is Cancel). Devices can be renamed and
   projects given a built-in folder/file icon; both are this Mac's app
   settings, never written to the device or folder. Resources and Storage is
   a Welcome page, also from a project window's device menu, never a dialog.

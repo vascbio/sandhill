@@ -108,10 +108,26 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // The app starts on Welcome, on Recent, with nothing yet.
+    // The app starts on Welcome, on Recent, with nothing yet: it says
+    // what will show and offers the next steps.
     app.wait_for_within("text:Nothing open, running, pinned or explored yet", long)
         .unwrap();
     app.wait_for_within("text:This Mac", long).unwrap();
+    app.wait_for_within("id:recent-empty >> id:recent-start-analysis", long)
+        .unwrap();
+    app.wait_for_within("id:recent-empty >> id:recent-open-folder", long)
+        .unwrap();
+    // The selected page is raised and neutral, like the picked tab (white
+    // in light, as the headless driver draws), not filled with the
+    // accent; the others are clear.
+    let picked = app
+        .screen()
+        .view_style("id:page-projects")
+        .unwrap()
+        .unwrap();
+    assert_eq!(picked.background_color, Some(0xFFFFFFFF), "{picked:?}");
+    let other = app.screen().view_style("id:page-general").unwrap().unwrap();
+    assert_eq!(other.background_color, None, "{other:?}");
 
     // This Mac's page, then Open Folder… answered with the project.
     app.press("id:device-local").unwrap();
@@ -208,10 +224,14 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     wait_settings(&home, |s| s["deviceNames"]["local"] == "Desk");
     app.wait_for_within("text:Desk", long).unwrap();
 
-    // Trusted Folders: nothing trusted yet on this test daemon.
+    // Trusted Folders: nothing trusted yet on this test daemon, and how a
+    // folder gets there.
     app.press("text:Trusted Folders").unwrap();
-    app.wait_for_within("text:No trusted folders yet.", long)
-        .unwrap();
+    app.wait_for_within(
+        "text:No trusted folders yet. A folder is added when you open it and choose Trust.",
+        long,
+    )
+    .unwrap();
 
     // Keys only the GPUI app knows would have stayed: every write keeps the
     // whole file.

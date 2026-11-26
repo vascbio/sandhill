@@ -444,7 +444,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         (
             "Connectors",
             "welcome-connectors-page",
-            "No connectors added.",
+            "No connectors added. Add one from Suggested below.",
         ),
         ("Usage", "welcome-usage-page", "Plan limits"),
     ] {

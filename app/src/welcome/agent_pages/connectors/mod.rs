@@ -359,7 +359,7 @@ fn content(s: &Connectors) -> View {
     };
     let mut added = super::card().child(caption("Added"));
     if list.added.is_empty() {
-        added = added.child(muted("No connectors added."));
+        added = added.child(muted("No connectors added. Add one from Suggested below."));
     }
     for item in list.added {
         added = added.child(connector(s, &item));

@@ -258,7 +258,9 @@ fn content(state: &Skills) -> View {
     };
     let mut installed = super::card().child(caption("Installed"));
     if list.installed.is_empty() {
-        installed = installed.child(muted("No skills installed."));
+        installed = installed.child(muted(
+            "No skills installed. Add one from Suggested below, or from a folder or zip.",
+        ));
     }
     for item in &list.installed {
         installed = installed.child(skill_row(state, item));

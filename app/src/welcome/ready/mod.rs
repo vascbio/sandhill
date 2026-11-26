@@ -2074,7 +2074,16 @@ fn record_rows(w: &Welcome, found: &QuickReadiness, busy: bool) -> Vec<AnyElemen
         .map(installed_key)
         .collect::<Vec<_>>();
     if found.installed.is_empty() {
-        return vec![row("No installs recorded yet", None).into_element()];
+        return vec![
+            row(
+                "No installs recorded yet",
+                Some(
+                    detail("What Sandhill installs for you is listed here, so it can be removed later.")
+                        .into_element(),
+                ),
+            )
+            .into_element(),
+        ];
     }
     let count = available
         .iter()

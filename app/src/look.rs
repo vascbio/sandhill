@@ -462,6 +462,10 @@ pub struct Palette {
     pub glass_hi: AdaptiveColor,
     pub cap_bg: AdaptiveColor,
     pub cap_on: AdaptiveColor,
+    /// A selected row in a list (Welcome's sidebar): raised and neutral
+    /// like the picked tab, a touch quieter in dark (`plan-page.html`'s
+    /// `--selr`).
+    pub raised: AdaptiveColor,
     pub shadow: AdaptiveColor,
     /// What floats (menus, popups, cards, notices, tooltips): white in
     /// light, one step lighter than the panes in dark (Juanjose, 2026-11-26;
@@ -502,6 +506,7 @@ impl Palette {
             glass_hi: both_a(0xFFFFFF, 0.749, 0xFAFAFA, 0.078),
             cap_bg: both_a(0x0A0A0A, 0.055, 0xFAFAFA, 0.075),
             cap_on: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.20),
+            raised: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.12),
             shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
             float: both(0xFFFFFF, 0x1C1C1C),
             float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
@@ -778,6 +783,24 @@ pub fn capsule_divider() -> View {
         .bg(palette().ink(16.0))
 }
 
+/// The picked tab's lift: a hairline and a soft shadow in light, one
+/// shadow in dark.
+fn raise(v: View) -> View {
+    let black = hex(0x0A0A0A);
+    v.shadow([
+        layer(black.alpha(0.06), 0.0, 0.0, 0.5, false),
+        layer(black.alpha(0.10), 1.0, 3.0, 0.0, false),
+    ])
+    .dark(move |s| s.shadow([layer(black.alpha(0.35), 1.0, 2.0, 0.0, false)]))
+}
+
+/// A selected row (Welcome's sidebar, a guided step): raised and neutral,
+/// like the picked tab; the accent stays for the one main button, focus
+/// and links (Juanjose, 2026-11-26, question 7).
+pub fn selected(v: View) -> View {
+    raise(v.bg(palette().raised))
+}
+
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is
 /// raised on `cap_on`.
 pub fn tab(label: &str, picked: bool) -> View {
@@ -802,14 +825,7 @@ pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> Vie
                 .number_of_lines(1),
         );
     if picked {
-        let black = hex(0x0A0A0A);
-        t = t
-            .bg(p.cap_on)
-            .shadow([
-                layer(black.alpha(0.06), 0.0, 0.0, 0.5, false),
-                layer(black.alpha(0.10), 1.0, 3.0, 0.0, false),
-            ])
-            .dark(move |s| s.shadow([layer(black.alpha(0.35), 1.0, 2.0, 0.0, false)]));
+        t = raise(t.bg(p.cap_on));
     } else {
         t = t.hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
     }

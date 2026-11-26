@@ -1200,9 +1200,7 @@ fn actions(w: &Welcome, r: &Resources) -> View {
         .gap(px(look::GAP_12))
         .child(text("Actions").font_weight(FontWeight::SEMIBOLD))
         .child(r.message.get().map(|m| text(m).text_color(p.muted)));
-    if let Some(action) = r.confirm.get() {
-        return column.child(confirmation(w, r, action, &devices, &categories));
-    }
+    let asking = r.confirm.get();
     let row = |title: &str, detail: String, buttons: Vec<View>| {
         let mut right = view().flex_row().flex_shrink_0().gap(px(look::GAP_8));
         for b in buttons {
@@ -1247,11 +1245,16 @@ fn actions(w: &Welcome, r: &Resources) -> View {
             .on_press(move || force_r.request(Action::Force)),
         );
     }
-    column = column.child(row(
-        "Stop background work",
-        "Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.".into(),
-        stop_buttons,
-    ));
+    column = column.child(match asking {
+        Some(action @ (Action::Stop | Action::Force)) => {
+            question(w, r, action, &devices, &categories)
+        }
+        _ => row(
+            "Stop background work",
+            "Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.".into(),
+            stop_buttons,
+        ),
+    });
     let ticked: u64 = devices
         .values()
         .filter(|d| d.selected)
@@ -1274,18 +1277,22 @@ fn actions(w: &Welcome, r: &Resources) -> View {
         )
     };
     let clean_r = r.clone();
-    column = column.child(row(
-        "Clean ticked storage",
-        clean_detail,
-        vec![
-            widgets::enabled(
-                widgets::button("Clean…", None, Kind::Plain, Size::Card),
-                !(busy || categories.is_empty()),
-            )
-            .test_id("resources-clean")
-            .on_press(move || clean_r.request(Action::Clean)),
-        ],
-    ));
+    column = column.child(if asking == Some(Action::Clean) {
+        question(w, r, Action::Clean, &devices, &categories)
+    } else {
+        row(
+            "Clean ticked storage",
+            clean_detail,
+            vec![
+                widgets::enabled(
+                    widgets::button("Clean…", None, Kind::Plain, Size::Card),
+                    !(busy || categories.is_empty()),
+                )
+                .test_id("resources-clean")
+                .on_press(move || clean_r.request(Action::Clean)),
+            ],
+        )
+    });
     let open_w = w.clone();
     column.child(row(
         "What Sandhill Has Put on This Computer",
@@ -1300,8 +1307,10 @@ fn actions(w: &Welcome, r: &Resources) -> View {
     ))
 }
 
-/// What a confirmed action will do, on which devices.
-fn confirmation(
+/// The question asked in an action's own row (the shared rules; it was a
+/// grey box in place of the actions): the light neutral tint, what will
+/// happen in one short line, Cancel, then the red verb; Escape is Cancel.
+fn question(
     w: &Welcome,
     r: &Resources,
     action: Action,
@@ -1315,55 +1324,69 @@ fn confirmation(
         .map(|(host, _)| host_label(host))
         .collect::<Vec<_>>()
         .join(", ");
-    let detail = match action {
-        Action::Stop => {
-            "Stop all owned resources, including kernels, agents, terminals and jobs. Stop the daemon last, only after no resources remain. Views disconnect without reconnecting automatically. To inspect or clean storage afterward, click Read to explicitly restart only the daemon."
-        }
-        Action::Force => {
-            "Force termination can lose in-memory work. This is a separate request after an unsuccessful graceful stop. Stop the daemon last, only after no resources remain, then disconnect all views."
-        }
-        Action::Clean => {
-            "Delete files only in the ticked removable categories. Ticked history is irreversible. App settings cleanup closes the app."
-        }
-    };
-    let (cancel_r, run_r, run_w) = (r.clone(), r.clone(), w.clone());
-    view()
-        .gap(px(look::GAP_8))
-        .p(px(look::GAP_12))
-        .rounded(px(look::RADIUS))
-        .bg(p.chunk)
-        .test_id("resources-confirm")
-        .child(
-            text(format!("Confirm {} on {selected}?", action.label()))
-                .font_weight(FontWeight::SEMIBOLD),
-        )
-        .child(text(detail))
-        .child((action == Action::Clean).then(|| {
-            text(format!(
-                "Ticked: {}",
+    let (title, line, verb) = match action {
+        Action::Stop => (
+            format!("Stop background work on {selected}?"),
+            "Kernels, terminals, jobs and agents stop, then the backend. Nothing is deleted."
+                .to_string(),
+            "Stop",
+        ),
+        Action::Force => (
+            format!("Force stop on {selected}?"),
+            "Work held in memory can be lost. Use it only when Stop didn't finish.".to_string(),
+            "Force Stop",
+        ),
+        Action::Clean => (
+            format!(
+                "Clean {} on {selected}?",
                 categories
                     .iter()
                     .map(|c| category_label(c))
                     .collect::<Vec<_>>()
                     .join(", ")
-            ))
-        }))
-        .child(widgets::dialog_buttons(vec![
-            widgets::button("Cancel", None, Kind::Plain, Size::Card)
-                .test_id("resources-confirm-cancel")
-                .on_press(move || cancel_r.cancel_question()),
-            widgets::button(
-                &format!("Confirm {}", action.label()),
-                None,
-                if action == Action::Force {
-                    Kind::Danger
-                } else {
-                    Kind::Primary
-                },
-                Size::Card,
-            )
-            .on_press(move || run_r.run(&run_w)),
-        ]))
+            ),
+            "The ticked files are deleted; history can't be brought back, and cleaning app settings closes Sandhill."
+                .to_string(),
+            "Clean",
+        ),
+    };
+    let (cancel_r, run_r, run_w, escape) = (r.clone(), r.clone(), w.clone(), r.clone());
+    look::on_escape(move || escape.cancel_question());
+    view()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .p(px(look::GAP_12))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .bg(p.ink(look::ROW_HOVER))
+        .test_id("resources-confirm")
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4))
+                .child(text(title).font_weight(FontWeight::SEMIBOLD))
+                .child(widgets::small(line, p.muted)),
+        )
+        .child(
+            view()
+                .flex_row()
+                .flex_shrink_0()
+                .gap(px(look::GAP_8))
+                .child(
+                    widgets::button("Cancel", None, Kind::Plain, Size::Card)
+                        .test_id("resources-confirm-cancel")
+                        .on_press(move || cancel_r.cancel_question()),
+                )
+                .child(
+                    widgets::button(verb, None, Kind::Danger, Size::Card)
+                        .test_id("resources-confirm-go")
+                        .on_press(move || run_r.run(&run_w)),
+                ),
+        )
 }
 
 #[cfg(test)]

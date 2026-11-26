@@ -735,24 +735,6 @@ pub fn connected_summary(projects: Option<usize>, kernels: usize) -> String {
     text
 }
 
-/// "2 kernels", "3 agents": what runs in a project, when anything does.
-pub fn work_status(kernels: usize, agents: usize) -> Vec<String> {
-    let mut parts = Vec::new();
-    if kernels > 0 {
-        parts.push(format!(
-            "{kernels} kernel{}",
-            if kernels == 1 { "" } else { "s" }
-        ));
-    }
-    if agents > 0 {
-        parts.push(format!(
-            "{agents} agent{}",
-            if agents == 1 { "" } else { "s" }
-        ));
-    }
-    parts
-}
-
 /// Running conversations by project folder (not shells or jobs).
 pub fn agent_counts(terminals: &[TerminalInfo]) -> BTreeMap<String, usize> {
     let mut counts = BTreeMap::new();
@@ -779,6 +761,105 @@ pub fn kernel_counts(sessions: &[SessionInfo]) -> BTreeMap<String, usize> {
         }
     }
     counts
+}
+
+/// What runs in one project, for its row's quiet state words (Recent, a
+/// device's page; `docs/design/look-refresh-plan.md`, idea C).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Work {
+    /// The live kernels' languages, once each, in the order they started
+    /// ("R", "Python").
+    pub languages: Vec<String>,
+    /// The running agents: their names ("Codex") and what each last
+    /// reported of itself (`busy`, `waiting`, `idle`).
+    pub agents: Vec<(String, Option<String>)>,
+}
+
+impl Work {
+    pub fn is_empty(&self) -> bool {
+        self.languages.is_empty() && self.agents.is_empty()
+    }
+
+    /// An agent waits for the user: an approval or a question.
+    pub fn waiting(&self) -> bool {
+        self.agents
+            .iter()
+            .any(|(_, state)| state.as_deref() == Some("waiting"))
+    }
+
+    /// "Codex waiting for you", "Claude Code working · R running", "R and
+    /// Python running"; empty when nothing runs.
+    pub fn words(&self) -> String {
+        let names = |want: &dyn Fn(Option<&str>) -> bool| {
+            let mut names: Vec<&str> = Vec::new();
+            for (name, state) in &self.agents {
+                if want(state.as_deref()) && !names.contains(&name.as_str()) {
+                    names.push(name);
+                }
+            }
+            names.join(" and ")
+        };
+        let mut parts = Vec::new();
+        for (names, word) in [
+            (names(&|s| s == Some("waiting")), "waiting for you"),
+            (names(&|s| s == Some("busy")), "working"),
+            (names(&|s| !matches!(s, Some("waiting" | "busy"))), "ready"),
+        ] {
+            if !names.is_empty() {
+                parts.push(format!("{names} {word}"));
+            }
+        }
+        if !self.languages.is_empty() {
+            parts.push(format!("{} running", self.languages.join(" and ")));
+        }
+        parts.join(" · ")
+    }
+}
+
+/// What runs in each project folder: its live kernels and its running
+/// agents (not shells or jobs).
+pub fn project_work(
+    sessions: &[SessionInfo],
+    terminals: &[TerminalInfo],
+) -> BTreeMap<String, Work> {
+    let mut work: BTreeMap<String, Work> = BTreeMap::new();
+    let mut sessions: Vec<&SessionInfo> = sessions.iter().collect();
+    sessions.sort_by_key(|s| s.created_ms);
+    for session in sessions {
+        if session.status == SessionStatus::Ended {
+            continue;
+        }
+        let Some(project) = &session.project else {
+            continue;
+        };
+        let language = match session.language.to_ascii_lowercase().as_str() {
+            "r" => "R".to_string(),
+            "python" => "Python".to_string(),
+            _ => session.language.clone(),
+        };
+        let entry = work.entry(project.clone()).or_default();
+        if !entry.languages.contains(&language) {
+            entry.languages.push(language);
+        }
+    }
+    for terminal in terminals {
+        if terminal.running
+            && terminal.kind != sandhill_proto::TERMINAL_SHELL
+            && terminal.kind != sandhill_proto::TERMINAL_JOB
+            && let Some(project) = &terminal.project
+        {
+            let state = terminal
+                .agent
+                .as_ref()
+                .and_then(|a| a["state"].as_str())
+                .map(str::to_string);
+            work.entry(project.clone())
+                .or_default()
+                .agents
+                .push((terminal.title.clone(), state));
+        }
+    }
+    work
 }
 
 /// "opened today", "opened yesterday", "opened 3 days ago", or the date.
@@ -1048,14 +1129,12 @@ fn sidebar_heading(label: &str) -> View {
     )
 }
 
-/// A sidebar row; the selected page and device both use the filled accent.
+/// A sidebar row; the selected page and device are raised and neutral,
+/// like the picked tab (Juanjose, 2026-11-26; they were filled with the
+/// accent).
 fn sidebar_row(name: &str, label: &str, selected: bool) -> View {
     let p = wp();
-    let fg = if selected {
-        look::primary_text()
-    } else {
-        p.muted
-    };
+    let fg = if selected { p.text } else { p.muted };
     let row = view()
         .flex_row()
         .items_center()
@@ -1070,7 +1149,7 @@ fn sidebar_row(name: &str, label: &str, selected: bool) -> View {
         .child(icon(name, look::ICON, fg))
         .child(line_text(label, fg));
     if selected {
-        row.bg(p.accent)
+        look::selected(row)
     } else {
         row.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
     }
@@ -1084,13 +1163,16 @@ fn page_row(w: &Welcome, page: Page, name: &str, label: &str, also: &[Page]) -> 
     let current = w.page.get();
     let selected = current == page || also.contains(&current);
     let w = w.clone();
-    sidebar_row(name, label, selected).on_press(move || {
-        if page == Page::Ready {
-            ready::open(&w);
-        } else {
-            w.show_page(page)
-        }
-    })
+    let id = format!("page-{}", format!("{page:?}").to_lowercase());
+    sidebar_row(name, label, selected)
+        .test_id(&id)
+        .on_press(move || {
+            if page == Page::Ready {
+                ready::open(&w);
+            } else {
+                w.show_page(page)
+            }
+        })
 }
 
 fn sidebar(w: &Welcome) -> View {
@@ -1144,16 +1226,10 @@ fn sidebar_rows(w: &Welcome) -> View {
             Some(Link::Ready) => p.ok,
             Some(Link::Connecting) => p.busy,
             Some(Link::Failed(_)) => p.err,
-            _ => {
-                if active {
-                    p.accent
-                } else {
-                    p.muted
-                }
-            }
+            _ => p.muted,
         };
         let hollow = matches!(link, None | Some(Link::Disconnected));
-        let fg = if active { look::primary_text() } else { p.text };
+        let fg = p.text;
         let dot = if hollow {
             view()
                 .size(px(7.0))
@@ -1196,7 +1272,7 @@ fn sidebar_rows(w: &Welcome) -> View {
                     .set(Some(Menu::Device(menu_host.clone(), e.page_position)));
             });
         row = if active {
-            row.bg(p.accent)
+            look::selected(row)
         } else {
             row.hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         };
@@ -1506,6 +1582,61 @@ pub(crate) fn file_url_path(uri: &str) -> Option<String> {
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn a_projects_state_reads_in_a_few_quiet_words() {
+        let session = |id: &str, language: &str, created_ms: i64, project: &str| SessionInfo {
+            id: id.into(),
+            kernel: format!("{language}-kernel"),
+            language: language.into(),
+            cwd: project.into(),
+            pid: None,
+            status: SessionStatus::Running,
+            created_ms,
+            ended_ms: None,
+            last_seq: 0,
+            project: Some(project.into()),
+            pending_runs: 0,
+            language_version: None,
+        };
+        let agent = |title: &str, state: &str, project: &str| {
+            serde_json::from_value::<TerminalInfo>(serde_json::json!({
+                "id": format!("{title}-{state}"),
+                "kind": title.to_lowercase(),
+                "title": title,
+                "cwd": project,
+                "project": project,
+                "created_ms": 0,
+                "running": true,
+                "end": 0,
+                "agent": {"state": state},
+            }))
+            .unwrap()
+        };
+        let work = project_work(
+            &[
+                session("a", "python", 2, "/p"),
+                session("b", "r", 1, "/p"),
+                session("c", "R", 3, "/p"),
+                session("d", "r", 1, "/q"),
+            ],
+            &[
+                agent("Codex", "waiting", "/p"),
+                agent("Claude Code", "busy", "/p"),
+                agent("Codex", "idle", "/r"),
+            ],
+        );
+        let p = &work["/p"];
+        assert!(p.waiting());
+        assert_eq!(
+            p.words(),
+            "Codex waiting for you · Claude Code working · R and Python running"
+        );
+        assert_eq!(work["/q"].words(), "R running");
+        assert!(!work["/q"].waiting());
+        assert_eq!(work["/r"].words(), "Codex ready");
+        assert!(Work::default().words().is_empty());
+    }
 
     #[test]
     fn automatic_connections_default_on_but_respect_each_server() {
