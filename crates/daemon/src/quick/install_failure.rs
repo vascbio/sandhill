@@ -349,17 +349,17 @@ fn classify(log: &str, context: &LogContext) -> Option<InstallFailure> {
         return Some(conflict(vec![detail]));
     }
     if let Some(index) = find(|line| {
-        any(
-            line,
-            &[
-                "is not available for this version of r",
-                "no matching distribution found for",
-                "packagesnotfounderror",
-                "nothing provides",
-                "was not found in the package registry",
-                "could not find a version that satisfies the requirement",
-            ],
-        )
+        r_not_available(line)
+            || any(
+                line,
+                &[
+                    "no matching distribution found for",
+                    "packagesnotfounderror",
+                    "nothing provides",
+                    "was not found in the package registry",
+                    "could not find a version that satisfies the requirement",
+                ],
+            )
     }) {
         let line = lines[index].0;
         let name = not_available_name(line)
@@ -370,16 +370,17 @@ fn classify(log: &str, context: &LogContext) -> Option<InstallFailure> {
                     .take(8)
                     .find_map(|(line, _)| line.strip_prefix("- "))
             });
+        let message = match name {
+            Some(name) if r_not_available(&lines[index].1) => {
+                format!("The package sources don't have {name} for this R installation.")
+            }
+            _ => "The source didn't have a version of the package that works here.".into(),
+        };
         let detail = name
             .map(|name| format!("Package: {name}"))
             .into_iter()
             .collect();
-        return Some(one(
-            Kind::NotAvailable,
-            "The source didn't have a version of the package that works here.",
-            detail,
-            alternative(),
-        ));
+        return Some(one(Kind::NotAvailable, &message, detail, alternative()));
     }
     if let Some(index) = find(|line| {
         any(
@@ -414,6 +415,16 @@ fn classify(log: &str, context: &LogContext) -> Option<InstallFailure> {
 
 fn any(line: &str, patterns: &[&str]) -> bool {
     patterns.iter().any(|p| line.contains(p))
+}
+
+fn r_not_available(line: &str) -> bool {
+    any(
+        line,
+        &[
+            "is not available for this version of r",
+            "is not available for bioconductor version",
+        ],
+    )
 }
 
 /// The locked folder a refused write in `line` was in: by a path as the
@@ -607,7 +618,7 @@ fn not_available_name(line: &str) -> Option<&str> {
         return name.split_whitespace().next();
     }
     let (_, name) = line.split_once("package ")?;
-    let (name, _) = name.split_once(" is not available for this version of R")?;
+    let (name, _) = name.split_once(" is not available for ")?;
     Some(name.trim_matches(['‘', '’', '\'', '"']))
 }
 
@@ -646,6 +657,12 @@ mod tests {
                 detail.is_empty() || shown.detail.iter().any(|line| line.contains(&detail)),
                 "{shown:?}"
             );
+            if r_not_available(&log.to_ascii_lowercase()) {
+                assert!(
+                    shown.message.contains(&format!("don't have {detail}")),
+                    "{shown:?}"
+                );
+            }
             let fix = match kind {
                 Kind::DeveloperTools if cfg!(target_os = "macos") => {
                     Some(FailureFix::InstallDeveloperTools)

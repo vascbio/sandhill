@@ -7,13 +7,30 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use jupyter_protocol::{JupyterMessage, ShutdownRequest};
 use sandhill_proto::{EnvCheck, EnvProblem, InstallTool, PackageAction, PackageChange};
+use serde::{Deserialize, Serialize};
 
 use super::{
     environments::{self, Environment, RPackage},
-    install, package_plan, record,
+    install, package_plan, package_search, record, setup, sources,
 };
 
 pub(super) const REASON: &str = "Check and Repair";
+
+#[derive(Deserialize, Serialize)]
+struct SavedCheck {
+    #[serde(flatten)]
+    report: EnvCheck,
+    #[serde(default)]
+    installed_r_packages: bool,
+}
+
+pub(super) fn read(record: &Path, id: &str, r: bool) -> Option<EnvCheck> {
+    let path = environments::state_path(record, "checks", id);
+    let saved: SavedCheck = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    // Older R reports included non-packages in the count and could offer
+    // repairs without a source. A new check replaces the whole report.
+    (!r || saved.installed_r_packages).then_some(saved.report)
+}
 
 pub(super) async fn run(record_path: &Path, env: &Environment) -> Result<()> {
     println!("Checking packages in {}.", env.card.name);
@@ -45,7 +62,11 @@ pub(super) async fn run(record_path: &Path, env: &Environment) -> Result<()> {
         kernel,
         problems,
     };
-    crate::files::write_atomic(&path, &serde_json::to_vec(&report)?)?;
+    let saved = SavedCheck {
+        report,
+        installed_r_packages: env.is_r(),
+    };
+    crate::files::write_atomic(&path, &serde_json::to_vec(&saved)?)?;
     println!("Checked {checked} packages. Found {count} package problems.");
     Ok(())
 }
@@ -107,7 +128,11 @@ fn r_problem(
         .iter()
         .any(|l| l.path == p.library && l.writable);
     let library = writable.then_some(p.library.as_str());
-    let tool = r_tool(env, conda, &p.name);
+    let tool = if record::r_field(&p.description, "Priority") == Some("base") {
+        None
+    } else {
+        r_tool(env, conda, &p.name)
+    };
     let origin = if tool == Some(InstallTool::R) {
         package_plan::r_archive_for(record_path, Path::new(&p.library), &p.name, &p.version)
             .or_else(|| {
@@ -207,6 +232,40 @@ fn check_r(record_path: &Path, env: &Environment) -> (u32, Vec<EnvProblem>) {
             }
             tested += batch.len();
             println!("Checked {tested} of {} R packages.", packages.len());
+        }
+    }
+    let mut r_sources = None;
+    let mut conda_sources = None;
+    for problem in &mut problems {
+        let Some(change) = &problem.fix else {
+            continue;
+        };
+        let [name] = change.packages.as_slice() else {
+            continue;
+        };
+        let source = match change.tool {
+            Some(InstallTool::R) if record::r_name(name) && setup::github_pin(name).is_none() => {
+                r_sources
+                    .get_or_insert_with(|| {
+                        println!("Checking where to get replacement R packages.");
+                        package_search::r_repair_sources(record_path)
+                    })
+                    .source(name)
+                    .map(|_| ())
+            }
+            Some(InstallTool::Conda) => {
+                let tool = env.tool(InstallTool::Conda).expect("conda was chosen");
+                let tool = Path::new(&tool.path);
+                let sources = conda_sources.get_or_insert_with(|| sources::chosen(record_path));
+                package_plan::conda_r_package(tool, name, change.action, &conda, sources).and_then(
+                    |(spec, _, _)| package_plan::confirm_conda_r_source(tool, name, &spec, sources),
+                )
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = source {
+            println!("{error}");
+            problem.fix = None;
         }
     }
     (tested.try_into().unwrap_or(u32::MAX), problems)

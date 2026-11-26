@@ -208,6 +208,45 @@ pub(super) fn bioc_names(record: &Path) -> HashSet<String> {
     })
 }
 
+pub(super) struct RRepairSources {
+    cran: HashSet<String>,
+    bioc: HashSet<String>,
+    complete: bool,
+}
+
+impl RRepairSources {
+    pub(super) fn source(&self, name: &str) -> Result<super::setup::Source> {
+        use super::setup::Source;
+        if self.cran.contains(name) {
+            Ok(Source::Cran)
+        } else if self.bioc.contains(name) {
+            Ok(Source::Bioconductor)
+        } else if self.complete {
+            bail!("No package named {name} was found on CRAN or Bioconductor.");
+        } else {
+            bail!(
+                "Sandhill couldn't check every package source for {name}. Check your internet connection and try again."
+            );
+        }
+    }
+}
+
+pub(super) fn r_repair_sources(record: &Path) -> RRepairSources {
+    std::thread::scope(|scope| {
+        let cran = scope.spawn(|| cran(record));
+        let bioc = BIOC.map(|category| scope.spawn(move || bioc(record, category)));
+        let cran = cran.join().unwrap();
+        let bioc = bioc.map(|job| job.join().unwrap());
+        let complete = cran.is_ok() && bioc.iter().all(Result::is_ok);
+        let names = |entries: Vec<Entry>| entries.into_iter().map(|entry| entry.name);
+        RRepairSources {
+            cran: cran.into_iter().flat_map(names).collect(),
+            bioc: bioc.into_iter().flatten().flat_map(names).collect(),
+            complete,
+        }
+    })
+}
+
 fn parse_anaconda(text: &[u8]) -> Result<Vec<(Entry, String)>> {
     #[derive(Deserialize)]
     struct Conda {

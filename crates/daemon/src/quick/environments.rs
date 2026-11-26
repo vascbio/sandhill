@@ -639,7 +639,11 @@ fn probe(
         } else {
             vec![PathBuf::from(&folder)]
         };
-        (size_mb(paths), undo::info(path, &id), read_check(path, &id))
+        (
+            size_mb(paths),
+            undo::info(path, &id),
+            super::env_check::read(path, &id, r),
+        )
     } else {
         (0, None, None)
     };
@@ -926,10 +930,6 @@ pub(super) fn state_path(record: &Path, area: &str, id: &str) -> PathBuf {
     record
         .with_file_name(area)
         .join(sandhill_proto::hex(&Sha256::digest(id.as_bytes())))
-}
-
-fn read_check(path: &Path, id: &str) -> Option<sandhill_proto::EnvCheck> {
-    serde_json::from_slice(&fs::read(state_path(path, "checks", id)).ok()?).ok()
 }
 
 #[cfg(test)]

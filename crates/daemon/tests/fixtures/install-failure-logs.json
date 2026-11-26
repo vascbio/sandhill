@@ -12,6 +12,7 @@
   ["conflict", "  × No solution found when resolving dependencies:\n  ╰─▶ Because toolkit depends on numpy<2 and you require numpy>=2, your requirements are unsatisfiable.", "numpy<2"],
   ["space", "Total download: 462 MB\nExtracting scanpy-1.11.5-pyhd8ed1ab_0.conda\n[Errno 28] No space left on device", "462 MB"],
   ["not_available", "Installing package(s) ‘notthere’\nWarning message:\npackage ‘notthere’ is not available for this version of R", "notthere"],
+  ["not_available", "Error: package 'translations' is not available for Bioconductor version '3.23'\nExecution halted", "translations"],
   ["not_available", "ERROR: Could not find a version that satisfies the requirement sandhillnotapkg (from versions: none)\nERROR: No matching distribution found for sandhillnotapkg", "sandhillnotapkg"],
   ["not_available", "PackagesNotFoundError: The following packages are not available from current channels:\n  - sandhillnotapkg", "sandhillnotapkg"],
   ["not_available", "critical libmamba Could not solve for environment specs\n    nothing provides sandhillnotapkg needed by toolkit-1.2-0", "sandhillnotapkg"],

@@ -9,11 +9,12 @@ use std::time::Duration;
 
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, EnvAction, EnvActionPlan, EnvCard, InstallPrefs, InstallTarget, InstallTool,
-    InstalledKey, PackageAction, PackageChange, PackageHit, PackagePlan, QuickInstalling,
-    TerminalInfo,
+    Call, EnvAction, EnvActionPlan, EnvCard, EnvCheck, EnvProblem, InstallPrefs, InstallTarget,
+    InstallTool, InstalledKey, PackageAction, PackageChange, PackageHit, PackagePlan,
+    QuickInstalling, TerminalInfo,
 };
-use tokio::process::Command;
+use sha2::{Digest, Sha256};
+use tokio::process::{Child, Command};
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_sandhilld");
 /// A tiny CRAN package written in R alone, with no dependencies.
@@ -60,6 +61,211 @@ fn succeeded(job: &TerminalInfo, started: &QuickInstalling) {
     );
 }
 
+fn r_path(r: &Path) -> std::ffi::OsString {
+    std::env::join_paths([
+        r.parent().unwrap(),
+        Path::new("/usr/bin"),
+        Path::new("/bin"),
+    ])
+    .unwrap()
+}
+
+async fn start_r_daemon(r: &Path, root: &Path, home: &Path, library: &Path) -> (Client, Child) {
+    let state = home.join("state");
+    let mut command = Command::new(DAEMON);
+    command
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", home)
+        .env("PATH", r_path(r))
+        .env("SHELL", "/bin/bash")
+        .env("JUPYTER_DATA_DIR", root.join("jupyter"))
+        .env("R_LIBS_USER", library)
+        .env("R_LIBS_SITE", library)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    for var in [
+        "ZDOTDIR",
+        "R_LIBS",
+        "R_PROFILE_USER",
+        "R_ENVIRON_USER",
+        "CONDA_EXE",
+        "CONDA_PREFIX",
+        "MAMBA_ROOT_PREFIX",
+    ] {
+        command.env_remove(var);
+    }
+    let serve = command.spawn().unwrap();
+    let socket = state.join("sandhilld.sock");
+    for _ in 0..100 {
+        if let Ok(client) = Client::connect_unix(&socket).await {
+            return (client, serve);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("sandhilld did not start");
+}
+
+async fn r_card(client: &Client, r: &Path) -> EnvCard {
+    let cards: Vec<EnvCard> = client.call(Call::ListEnvironments).await.unwrap();
+    cards
+        .into_iter()
+        .find(|card| Path::new(&card.program).canonicalize().ok() == r.canonicalize().ok())
+        .expect("R is listed")
+}
+
+#[tokio::test]
+async fn r_check_ignores_uninstalled_folders_and_old_reports() {
+    let Some(r) = real_r() else {
+        eprintln!("skipping: no R with Rscript on PATH");
+        return;
+    };
+    let tmp = common::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let library = root.join("library");
+    let translations = library.join("translations");
+    let local = "sandhilllocalonly";
+    let package = root.join(local);
+    for dir in [&home, &translations, &library.join("empty"), &package] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(
+        translations.join("DESCRIPTION"),
+        "Package: translations\nVersion: 4.6.2\nLicense: Part of R 4.6.2\n",
+    )
+    .unwrap();
+    std::fs::write(
+        package.join("DESCRIPTION"),
+        format!("Package: {local}\nVersion: 1.0\nTitle: Sandhill Test Package\nDescription: A local package for testing repair.\nAuthor: Sandhill Test\nMaintainer: Sandhill Test <test@example.org>\nLicense: MIT\n"),
+    )
+    .unwrap();
+    std::fs::write(package.join("NAMESPACE"), "").unwrap();
+    let mut install = Command::new(&r);
+    install
+        .args(["CMD", "INSTALL", "--no-multiarch", "-l"])
+        .arg(&library)
+        .arg(&package)
+        .current_dir(&root)
+        .env("HOME", &home)
+        .env("R_LIBS_USER", &library)
+        .env("R_LIBS_SITE", &library)
+        .env_remove("R_LIBS")
+        .env("R_PROFILE_USER", root.join("no-r-profile"))
+        .env("R_ENVIRON_USER", root.join("no-r-environ"))
+        .kill_on_drop(true);
+    let output = tokio::time::timeout(Duration::from_secs(30), install.output())
+        .await
+        .expect("R CMD INSTALL timed out")
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let description = library.join(local).join("DESCRIPTION");
+    let text = std::fs::read_to_string(&description).unwrap();
+    let built = text
+        .lines()
+        .find(|line| line.starts_with("Built:"))
+        .unwrap();
+    std::fs::write(
+        &description,
+        text.replace(built, "Built: R 3.6.0; ; ; unix"),
+    )
+    .unwrap();
+
+    let (client, _serve) = start_r_daemon(&r, &root, &home, &library).await;
+    let card = r_card(&client, &r).await;
+    let test_library = card
+        .libraries
+        .iter()
+        .find(|lib| Path::new(&lib.path) == library)
+        .expect("the test library is listed");
+    assert_eq!(test_library.packages, 1, "{test_library:?}");
+
+    let change = |name: &str| PackageChange {
+        action: PackageAction::Update,
+        target: InstallTarget::R {
+            r: card.program.clone(),
+            library: test_library.path.clone(),
+        },
+        packages: vec![name.into()],
+        tool: Some(InstallTool::R),
+        reason: "Check and Repair".into(),
+    };
+    let state = home.join("state");
+    let checks = state.join("checks");
+    std::fs::create_dir(&checks).unwrap();
+    let saved = checks.join(sandhill_proto::hex(&Sha256::digest(card.id.as_bytes())));
+    std::fs::write(
+        saved,
+        serde_json::to_vec(&EnvCheck {
+            date: "2026-11-23".into(),
+            checked: 2,
+            kernel: None,
+            problems: vec![EnvProblem {
+                package: "translations".into(),
+                reason: "R couldn't load this package".into(),
+                fix: Some(change("translations")),
+            }],
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(r_card(&client, &r).await.check.is_none());
+
+    // Give the test daemon the same cached indexes it would get from its
+    // sources, so the result does not depend on the network.
+    let indexes = state.join("package-index");
+    std::fs::create_dir_all(&indexes).unwrap();
+    for key in [
+        "cran",
+        "bioc:bioc",
+        "bioc:data/annotation",
+        "bioc:data/experiment",
+    ] {
+        std::fs::write(
+            indexes.join(sandhill_proto::hex(&Sha256::digest(key.as_bytes()))),
+            r#"[{"name":"praise","title":"Praise Users","version":"1.0.0"}]"#,
+        )
+        .unwrap();
+    }
+    let action = EnvAction::Check {
+        env: card.id.clone(),
+    };
+    let started: QuickInstalling = client.call(Call::RunEnvAction { action }).await.unwrap();
+    succeeded(&finished(&client, &started).await, &started);
+    let checked = r_card(&client, &r).await;
+    let count: u32 = checked.libraries.iter().map(|lib| lib.packages).sum();
+    let report = checked.check.expect("a new check is saved");
+    assert_eq!(report.checked, count);
+    assert!(report.problems.iter().all(|p| p.package != "translations"));
+    let problem = report.problems.iter().find(|p| p.package == local).unwrap();
+    assert!(problem.reason.contains("Built for R 3.6"), "{problem:?}");
+    assert!(problem.fix.is_none(), "{problem:?}");
+
+    for name in ["translations", local] {
+        let change = change(name);
+        let expected = format!("No package named {name} was found on CRAN or Bioconductor.");
+        let plan: PackagePlan = client
+            .call(Call::PlanPackages {
+                change: change.clone(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(plan.refused.as_deref(), Some(expected.as_str()));
+        let error = client
+            .call::<QuickInstalling>(Call::RunPackages { change })
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(&expected), "{error}");
+    }
+}
+
 #[tokio::test]
 async fn r_package_change_can_be_undone_and_local_package_checked() {
     let Some(r) = real_r() else {
@@ -77,48 +283,8 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
     std::fs::create_dir_all(&library).unwrap();
     let library = library.canonicalize().unwrap();
     let state = home.join("state");
-    let path = std::env::join_paths([
-        r.parent().unwrap(),
-        Path::new("/usr/bin"),
-        Path::new("/bin"),
-    ])
-    .unwrap();
-    let mut command = Command::new(DAEMON);
-    command
-        .arg("--state-dir")
-        .arg(&state)
-        .arg("serve")
-        .env("HOME", &home)
-        .env("PATH", &path)
-        .env("SHELL", "/bin/bash")
-        .env("JUPYTER_DATA_DIR", tmp.path().join("jupyter"))
-        .env("R_LIBS_USER", &library)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    for var in [
-        "ZDOTDIR",
-        "R_LIBS",
-        "R_LIBS_SITE",
-        "R_PROFILE_USER",
-        "R_ENVIRON_USER",
-        "CONDA_EXE",
-        "CONDA_PREFIX",
-        "MAMBA_ROOT_PREFIX",
-    ] {
-        command.env_remove(var);
-    }
-    let _serve = command.spawn().unwrap();
-    let socket = state.join("sandhilld.sock");
-    let mut client = None;
-    for _ in 0..100 {
-        if let Ok(c) = Client::connect_unix(&socket).await {
-            client = Some(c);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let client = client.expect("sandhilld did not start");
+    let path = r_path(&r);
+    let (client, _serve) = start_r_daemon(&r, tmp.path(), &home, &library).await;
 
     let target = InstallTarget::R {
         r: r.to_string_lossy().into_owned(),
@@ -168,12 +334,7 @@ async fn r_package_change_can_be_undone_and_local_package_checked() {
         Some(&target)
     );
 
-    let cards: Vec<EnvCard> = client.call(Call::ListEnvironments).await.unwrap();
-    let env = cards
-        .into_iter()
-        .find(|card| Path::new(&card.program).canonicalize().ok() == r.canonicalize().ok())
-        .expect("R is listed")
-        .id;
+    let env = r_card(&client, &r).await.id;
     let undo = EnvAction::Undo { env: env.clone() };
     let plan: EnvActionPlan = client
         .call(Call::PlanEnvAction {

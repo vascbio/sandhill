@@ -253,7 +253,8 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
     }
     plan.change.tool = Some(selected.tool);
     let tool_path = Path::new(&selected.path);
-    let repair = *action == PackageAction::Update && change.reason == super::env_check::REASON;
+    let from_check = *action != PackageAction::Remove && change.reason == super::env_check::REASON;
+    let repair = *action == PackageAction::Update && from_check;
     let command = match selected.tool {
         R => {
             let library = Path::new(&plan.folder);
@@ -278,7 +279,23 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
             if *action == PackageAction::Remove {
                 guard_r_remove(library, &r.standard, &requested)?;
             }
-            let indexed = if *action != PackageAction::Remove
+            let repair_sources = if from_check && requested.iter().any(|name| record::r_name(name))
+            {
+                let record = record_path.context("Sandhill couldn't check the package sources.")?;
+                Some(super::package_search::r_repair_sources(record))
+            } else {
+                None
+            };
+            let mut bioc_repairs = std::collections::HashSet::new();
+            if let Some(sources) = &repair_sources {
+                for &name in requested.iter().filter(|name| record::r_name(name)) {
+                    if sources.source(name)? == setup::Source::Bioconductor {
+                        bioc_repairs.insert(name);
+                    }
+                }
+            }
+            let indexed = if !from_check
+                && *action != PackageAction::Remove
                 && requested.iter().any(|name| {
                     record::r_name(name)
                         && !setup::PACKAGES.iter().any(|(known, ..)| known == name)
@@ -290,7 +307,13 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
             } else {
                 Default::default()
             };
-            let from_bioc = |name: &str| bioconductor(name) || indexed.contains(name);
+            let from_bioc = |name: &str| {
+                if from_check {
+                    bioc_repairs.contains(name)
+                } else {
+                    bioconductor(name) || indexed.contains(name)
+                }
+            };
             let use_bioc = r.bioc || requested.iter().any(|name| from_bioc(name));
             for &name in &requested {
                 let source = if Path::new(name).is_absolute() {
@@ -404,6 +427,9 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
                         version,
                     )
                 };
+                if is_r && from_check {
+                    confirm_conda_r_source(tool_path, name, &spec, &sources)?;
+                }
                 plan.packages.push(package(name, &spec, source, version));
             }
             if *action == PackageAction::Remove {
@@ -765,7 +791,7 @@ fn python_command_with<'a>(
     quote(args)
 }
 
-fn conda_r_package(
+pub(super) fn conda_r_package(
     tool: &Path,
     name: &str,
     action: PackageAction,
@@ -830,6 +856,18 @@ fn conda_r_package(
     bail!(
         "{name} wasn't installed by mamba or conda in this folder. Try R's own installer instead."
     )
+}
+
+pub(super) fn confirm_conda_r_source(
+    tool: &Path,
+    name: &str,
+    spec: &str,
+    sources: &Sources,
+) -> Result<()> {
+    if conda_search(tool, spec, spec, sources).is_none() {
+        bail!("Mamba or conda couldn't find {name} in its package sources for this computer.");
+    }
+    Ok(())
 }
 
 fn conda_search(tool: &Path, name: &str, spec: &str, sources: &Sources) -> Option<String> {
