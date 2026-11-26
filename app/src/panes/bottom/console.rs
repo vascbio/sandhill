@@ -843,37 +843,38 @@ pub fn offered_kernel(
 /// offered kernel's name (when there is one), and Choose Kernel…, which
 /// opens the Console's picker.
 pub fn kernel_offer(wb: &Workbench) -> Vec<AnyElement> {
-    let open_language = wb
-        .notebook
-        .with(|n| n.as_ref().and_then(|n| n.language.clone()));
-    let offered = wb.kernels.with(|installed| {
-        offered_kernel(
-            open_language.as_deref(),
-            wb.project_kernel(Some("r")).as_deref(),
-            wb.project_kernel(Some("python")).as_deref(),
-            wb.console_kernel().as_deref(),
-            installed,
-        )
-    });
-    let mut actions = Vec::new();
-    if let Some(kernel) = offered {
+    let start = wb.clone();
+    // Project settings and installed kernels can arrive after the pane opens.
+    let start = dynamic(move || {
+        let open_language = start
+            .notebook
+            .with(|n| n.as_ref().and_then(|n| n.language.clone()));
+        let kernel = start.kernels.with(|installed| {
+            offered_kernel(
+                open_language.as_deref(),
+                start.project_kernel(Some("r")).as_deref(),
+                start.project_kernel(Some("python")).as_deref(),
+                start.console_kernel().as_deref(),
+                installed,
+            )
+        })?;
         let lead = crate::panes::kernels::language_icon(&kernel.language.to_ascii_lowercase())
             .map(|l| crate::icons::picture(l, look::ICON).into_element());
-        let wb = wb.clone();
-        let name = kernel.name.clone();
-        actions.push(
+        let wb = start.clone();
+        let name = kernel.name;
+        Some(
             crate::window::button_with(lead, &format!("Start {}", kernel.display_name), false)
                 .test_id("start-offered-kernel")
                 .on_press(move || {
                     wb.bottom.choose(&wb, super::Tab::Console);
                     wb.layout.reveal_middle();
                     wb.bottom.console.start(&wb, name.clone());
-                })
-                .into_element(),
-        );
-    }
+                }),
+        )
+    });
     let wb = wb.clone();
-    actions.push(
+    vec![
+        start,
         crate::window::button("Choose Kernel…", false)
             .test_id("choose-kernel")
             .on_press(move || {
@@ -883,8 +884,7 @@ pub fn kernel_offer(wb: &Workbench) -> Vec<AnyElement> {
                 wb.bottom.console.popup.set(true);
             })
             .into_element(),
-    );
-    actions
+    ]
 }
 
 /// Where the Console's input sits for completion, as today's app had it

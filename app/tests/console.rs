@@ -216,7 +216,12 @@ fn console_completes_with_python_and_ark() {
     app.wait_for_gone("text:New kernel", wait).unwrap();
 
     if python.is_some() {
-        // The project's Python, by its name.
+        // Both panes offer the project's Python after its settings arrive.
+        app.wait_for_within(
+            "id:variables-empty >> id:start-offered-kernel >> text:/^Start Python /",
+            wait,
+        )
+        .unwrap();
         app.wait_for_within(
             "id:console-empty >> id:start-offered-kernel >> text:/^Start Python /",
             wait,
