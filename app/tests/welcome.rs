@@ -65,7 +65,7 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let project = root.join("projects/gbm");
     std::fs::create_dir_all(&home).unwrap();
     // The first-run R and Python setup was put off, so Welcome opens on
-    // Recent (`tests/ready.rs` checks the setup).
+    // Recent (`tests/guided.rs` checks the setup).
     std::fs::create_dir_all(home.join(".sandhill/app")).unwrap();
     std::fs::write(
         home.join(".sandhill/app/gpui.json"),

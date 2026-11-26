@@ -1,13 +1,10 @@
 //! Start an Analysis and the Guide on nsh's headless driver, with no
-//! window: Welcome opens on Start an Analysis when nothing is recent; a
-//! bulk RNA-seq analysis is made from a count table (its folder links to
-//! the table, it isn't copied) and opens in a project window in the guided
-//! layout, with the Guide as its first tab and its steps listed; the ☰
-//! menu's Guided layout switches the panes, remembered in the shared
-//! settings; Close Guide and Show Guide hide and bring back the tab.
-//! Everything runs against a test-owned sandhilld and a
-//! temporary home, so nothing of this Mac's settings is touched, and no R
-//! starts (the test home has no R kernel).
+//! window. Welcome offers first-run setup and opens on Start an Analysis
+//! when nothing is recent. The bulk RNA-seq analysis links to the count
+//! table and opens in the guided layout with the Guide as its first tab.
+//! The ☰ menu switches the layout and remembers it in the shared settings.
+//! Close Guide and Show Guide hide and bring back the tab.
+//! Everything runs against a test-owned sandhilld and a temporary home.
 //!
 //! Skips (with a message) when sandhilld isn't built. A file of its own,
 //! so its `HOME` is its own process's.
@@ -105,7 +102,18 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    // Nothing is recent, so Welcome opens on Start an Analysis.
+    // Let Welcome finish checking this Mac before interacting with the
+    // analysis wizard. The setup offer can arrive while the wizard is visible.
+    app.wait_for_within("text:Set up R and Python · Step 1 of 3", long)
+        .unwrap();
+    app.wait_for_within("text:Use what's on this computer", long)
+        .unwrap();
+    app.wait_for_within("text:Everything in one folder", long)
+        .unwrap();
+    app.press("id:setup-later").unwrap();
+    wait_settings(&home, |s| s["environmentSetupDeferred"] == true);
+
+    // Nothing is recent, so Welcome goes to Start an Analysis.
     app.wait_for_within("text:What do you have?", long).unwrap();
     app.press("id:analysis-own-data").unwrap();
     app.wait_for_within("text:What did you sequence?", long)
