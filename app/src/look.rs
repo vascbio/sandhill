@@ -463,6 +463,14 @@ pub struct Palette {
     pub cap_bg: AdaptiveColor,
     pub cap_on: AdaptiveColor,
     pub shadow: AdaptiveColor,
+    /// What floats (menus, popups, cards, notices, tooltips): white in
+    /// light, one step lighter than the panes in dark (Juanjose, 2026-11-26;
+    /// `plan-page.html`'s `--float`).
+    pub float: AdaptiveColor,
+    /// The floating surface's hairline edge.
+    pub float_edge: AdaptiveColor,
+    /// The faint dim behind a card that stops the window.
+    pub scrim: AdaptiveColor,
     /// `ink(n)`: the text colour at n% opacity.
     text_rgb: (Hsla, Hsla),
 }
@@ -495,6 +503,9 @@ impl Palette {
             cap_bg: both_a(0x0A0A0A, 0.055, 0xFAFAFA, 0.075),
             cap_on: both_a(0xFFFFFF, 1.0, 0xFAFAFA, 0.20),
             shadow: both_a(0x0A0A0A, 56.0 / 255.0, 0x0A0A0A, 179.0 / 255.0),
+            float: both(0xFFFFFF, 0x1C1C1C),
+            float_edge: both_a(0x000000, 0.08, 0xFFFFFF, 0.09),
+            scrim: both_a(0x0A0A0A, 0.16, 0x0A0A0A, 0.45),
             text_rgb: (hex(0x0A0A0A), hex(0xFAFAFA)),
         }
     }
@@ -583,6 +594,141 @@ fn pane_shadows(p: &Palette, lifted: bool, dark: bool) -> Vec<BoxShadow> {
         layers.push(layer(shadow, 10.0, 26.0, -12.0, false));
     }
     layers
+}
+
+// ---- What floats ----------------------------------------------------------
+//
+// One floating surface for every menu, dropdown, popup, card, notice and
+// tooltip Sandhill draws (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`,
+// the shared rules; `plan-page.html`'s `.surf`): the `float` colour, a
+// hairline edge, 12-point corners (6 for a one-line tooltip) and one soft
+// shadow.
+
+/// The floating surface's one soft shadow, for one appearance: a half-point
+/// contact line and a soft drop.
+fn float_shadows(dark: bool) -> Vec<BoxShadow> {
+    if dark {
+        vec![
+            layer(hex(0x000000).alpha(0.85), 0.0, 0.0, 0.5, false),
+            layer(hex(0x000000).alpha(0.5), 12.0, 32.0, 0.0, false),
+        ]
+    } else {
+        vec![
+            layer(hex(0x000000).alpha(0.05), 0.0, 0.0, 0.5, false),
+            layer(hex(0x0A0A0A).alpha(0.14), 12.0, 32.0, 0.0, false),
+        ]
+    }
+}
+
+/// Gives `v` the floating surface: its colour, edge, `corner` and shadow.
+pub fn float_on(v: View, corner: f32) -> View {
+    let p = palette();
+    v.bg(p.float)
+        .border_1()
+        .border_color(p.float_edge)
+        .rounded(px(corner))
+        .shadow(float_shadows(false))
+        .dark(|s| s.shadow(float_shadows(true)))
+}
+
+/// The floating surface, 12-point corners.
+pub fn float_surface() -> View {
+    float_on(view(), RADIUS)
+}
+
+/// A menu or dropdown on the floating surface: 6 inside its edge, rows 2
+/// apart, its text at the label size.
+pub fn menu() -> View {
+    let p = palette();
+    float_surface()
+        .p(px(GAP_6))
+        .gap(px(GAP_2))
+        .text_size(move || px(label()))
+        .text_color(p.text)
+}
+
+/// A menu row's height: 24 at the default size, growing with General's
+/// size.
+pub fn menu_row_h() -> f32 {
+    sized(25.0)
+}
+
+/// A menu row's hover and picked tint, neutral (the accent is for the one
+/// main button, focus and links).
+pub const MENU_TINT: f32 = 8.0;
+
+/// A menu row: `lead` (a 14-point muted icon, or its room), the label,
+/// and the keys that do it, faint, at the right; tinted under the pointer
+/// and while `picked`.
+pub fn menu_row(lead: Option<&str>, label_text: &str, keys: Option<&str>, picked: bool) -> View {
+    let p = palette();
+    let row = view()
+        .flex_row()
+        .items_center()
+        .gap(px(GAP_6))
+        .min_h(move || px(menu_row_h()))
+        .px(px(GAP_6))
+        .rounded(px(CONTROL_RADIUS))
+        .cursor_pointer()
+        .hover(move |s| s.bg(p.ink(MENU_TINT)))
+        .role(AccessibilityRole::Menuitem)
+        .label(label_text.to_string())
+        .child(
+            view()
+                .w(px(ICON))
+                .flex_none()
+                .child(lead.map(|name| crate::icons::icon(name, ICON, p.muted))),
+        )
+        .child(
+            text(label_text.to_string())
+                .flex_1()
+                .min_w(px(0.0))
+                .number_of_lines(1),
+        )
+        .child(keys.map(|keys| {
+            text(keys.to_string())
+                .pl(px(16.0))
+                .flex_none()
+                .tabular_nums()
+                .text_color(p.faint)
+        }));
+    if picked {
+        row.bg(p.ink(MENU_TINT))
+    } else {
+        row
+    }
+}
+
+/// A group's name in a menu: small, semibold, muted (never capitals).
+pub fn menu_heading(name: &str) -> View {
+    let p = palette();
+    view().pt(px(5.0)).pb(px(1.0)).px(px(GAP_6)).child(
+        text(name.to_string())
+            .text_size(move || px(group_heading()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.muted),
+    )
+}
+
+/// The line between a menu's groups.
+pub fn menu_separator() -> View {
+    view()
+        .h(px(1.0))
+        .my(px(3.0))
+        .mx(px(GAP_6))
+        .bg(palette().line)
+}
+
+/// A card on the floating surface: 20 inside, 12 between its parts, its
+/// text at the body size.
+pub fn card() -> View {
+    float_surface().p(px(20.0)).gap(px(GAP_12))
+}
+
+/// The faint dim behind a card that stops the window (quit, save, folder
+/// trust, keep, import, project settings, the folder chooser, sign-in).
+pub fn scrim() -> View {
+    view().absolute().inset_0().bg(palette().scrim)
 }
 
 /// A pill: fully round, `cap_bg`, `px 2`.
@@ -737,14 +883,10 @@ pub fn empty_state(title: &str, line: &str, actions: Vec<AnyElement>) -> View {
 /// A tooltip: one line of small text on the panel colour, as Kit's.
 pub fn tip(label: &str) -> AnyElement {
     let p = palette();
-    view()
+    // The floating surface, its corners 6 for one line (the shared rules).
+    float_on(view(), CONTROL_RADIUS)
         .px(px(GAP_8))
         .py(px(GAP_4))
-        .rounded(px(CONTROL_RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.line)
-        .shadow_md()
         .child(
             text(label.to_string())
                 .text_size(move || px(small()))

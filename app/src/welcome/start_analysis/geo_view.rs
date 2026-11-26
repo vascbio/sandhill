@@ -126,7 +126,6 @@ pub(super) fn choice_item(label: &str, checked: bool, act: impl Fn() + 'static) 
 
 /// A pop-up menu at `at`, scrolling when long.
 pub(super) fn popup(w: &Welcome, at: Point<Points>, items: Vec<View>) -> AnyElement {
-    let p = wp();
     let geo = w.geo;
     let escape = geo;
     on_key("escape", move |_| escape.menu.set(None));
@@ -140,18 +139,9 @@ pub(super) fn popup(w: &Welcome, at: Point<Points>, items: Vec<View>) -> AnyElem
         .align(Align::Start)
         .on_press_outside(move |_: &Point<Points>| geo.menu.set(None))
         .child(
-            view()
+            look::menu()
                 .min_w(px(210.0))
                 .max_w(px(520.0))
-                .p(px(look::GAP_6))
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.glass_edge)
-                .rounded(px(look::RADIUS))
-                .text_size(move || px(look::small()))
-                .text_color(p.text)
-                .shadow([widgets::popup_shadow(false)])
-                .dark(|s| s.shadow([widgets::popup_shadow(true)]))
                 .child(scroll().max_h(px(360.0)).child(list)),
         )
         .into_element()

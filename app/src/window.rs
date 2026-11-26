@@ -633,7 +633,6 @@ fn save_card(wb: &Workbench) -> AnyElement {
 /// project and the middle column's panes. Outside clicks and Escape close
 /// it.
 fn main_menu(wb: &Workbench) -> AnyElement {
-    let p = palette();
     let open = wb.main_menu;
     let wb = wb.clone();
     when(
@@ -644,33 +643,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
             let project_wb = wb.clone();
             on_key("escape", move |_| open.set(false));
             let row = |id: &str, symbol: Option<&str>, label: &str, keys: &str| {
-                let p = palette();
-                view()
-                    .flex_row()
-                    .items_center()
-                    .h(px(look::row() - 4.0))
-                    .px(px(look::GAP_8))
-                    .gap(px(look::GAP_8))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-                    .test_id(id)
-                    .child(
-                        view()
-                            .w(px(look::ICON))
-                            .flex_none()
-                            .child(symbol.map(|s| icon(s, look::ICON, p.muted))),
-                    )
-                    .child(
-                        text(label.to_string())
-                            .flex_1()
-                            .text_size(move || px(look::label())),
-                    )
-                    .child(
-                        text(keys.to_string())
-                            .tabular_nums()
-                            .text_size(move || px(look::label()))
-                            .text_color(p.faint),
-                    )
+                look::menu_row(symbol, label, (!keys.is_empty()).then_some(keys), false).test_id(id)
             };
             let check = move |on: bool| on.then_some("check");
             view()
@@ -678,17 +651,15 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                 .inset_0()
                 .on_press(move || open.set(false))
                 .child(
-                    view()
+                    // The floating surface and its menu rows (Juanjose,
+                    // 2026-11-26; the shared rules).
+                    look::menu()
+                        .test_id("main-menu-list")
                         .absolute()
                         .top(px(look::TITLE_BAR))
                         .right(px(look::GAP_6))
                         .w(px(260.0))
-                        .p(px(look::GAP_4))
-                        .rounded(px(look::RADIUS))
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .shadow_lg()
+                        .on_press(|| {})
                         .child(
                             row("mm-open", Some("folder"), "Open project…", "⌘O").on_press(
                                 move || {
@@ -697,7 +668,7 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                                 },
                             ),
                         )
-                        .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line))
+                        .child(look::menu_separator())
                         .child(dynamic(move || {
                             row("mm-middle", check(l.show_middle.get()), "Show editor", "")
                                 .on_press(move || {
@@ -725,7 +696,8 @@ fn main_menu(wb: &Workbench) -> AnyElement {
                             let close_wb = project_wb.clone();
                             project_wb.project.with(Option::is_some).then(|| {
                                 view()
-                                    .child(view().h(px(1.0)).my(px(look::GAP_4)).bg(p.line))
+                                    .gap(px(look::GAP_2))
+                                    .child(look::menu_separator())
                                     .child(
                                         row(
                                             "mm-settings",

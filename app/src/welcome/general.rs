@@ -444,18 +444,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                                     .map(|f| (Some(f.clone()), f)),
                             )
                             .collect();
-                    let mut list = view()
-                        .min_w(px(220.0))
-                        .max_w(px(320.0))
-                        .gap(px(look::GAP_2))
-                        .p(px(look::GAP_6))
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .rounded(px(look::RADIUS))
-                        .shadow([widgets::popup_shadow(false)])
-                        .dark(|s| s.shadow([widgets::popup_shadow(true)]))
-                        .text_size(move || px(look::small()));
+                    let mut list = look::menu().min_w(px(220.0)).max_w(px(320.0));
                     let mut items = view();
                     for (font, label) in options {
                         let on = font == current.code_font;
@@ -464,16 +453,17 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
                             view()
                                 .flex_row()
                                 .items_center()
-                                .h(move || px(look::row()))
-                                .px(px(look::GAP_8))
-                                .gap(px(look::GAP_4))
+                                .min_h(move || px(look::menu_row_h()))
+                                .px(px(look::GAP_6))
+                                .gap(px(look::GAP_6))
                                 .rounded(px(look::CONTROL_RADIUS))
                                 .cursor_pointer()
-                                .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                                .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+                                .style_when(move || on, move |s| s.bg(p.ink(look::MENU_TINT)))
                                 .child(
                                     view()
                                         .w(px(look::ICON))
-                                        .child(on.then(|| icon("check", look::ICON, p.muted))),
+                                        .child(on.then(|| icon("check", look::ICON, p.text))),
                                 )
                                 .child(widgets::line(label))
                                 .on_press(move || {

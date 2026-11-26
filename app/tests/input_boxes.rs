@@ -220,6 +220,29 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     let composer = spacing(&app, "id:agent-composer >> text:/Ask Codex/");
     assert!(composer.0 == 1.35 && composer.2 == 18.0, "{composer:?}");
 
+    // Menus float on one surface (the shared rules): white in light, as the
+    // headless driver draws (`#1C1C1C` in dark); the main menu and the
+    // device menu alike (they were the panel's grey).
+    app.press("id:main-menu").unwrap();
+    app.wait_for_within("id:main-menu-list", wait).unwrap();
+    let surface = |app: &Headless, selector: &str| {
+        app.screen()
+            .view_style(selector)
+            .unwrap()
+            .and_then(|s| s.background_color)
+    };
+    assert_eq!(surface(&app, "id:main-menu-list"), Some(0xFFFFFFFF));
+    app.press("id:mm-middle").unwrap();
+    app.wait_for_gone("id:main-menu-list", wait).unwrap();
+    app.press("id:main-menu").unwrap();
+    app.press("id:mm-middle").unwrap();
+    app.wait_for_gone("id:main-menu-list", wait).unwrap();
+    app.press("id:device-capsule").unwrap();
+    app.wait_for_within("id:device-menu", wait).unwrap();
+    assert_eq!(surface(&app, "id:device-menu"), Some(0xFFFFFFFF));
+    app.press("id:device-capsule").unwrap();
+    app.wait_for_gone("id:device-menu", wait).unwrap();
+
     // The empty message box as drawn: 8 points of room, the placeholder's
     // line, the hint 2 points under it, then the row of pills.
     let (text, composer, hint, pills) = (

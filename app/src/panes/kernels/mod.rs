@@ -645,17 +645,12 @@ fn list(wb: &Workbench) -> View {
         let live = matches!(wb.session.get(), Session::Ready(_));
         let setup = wb.setup.get();
         for (title, group) in grouped(&specs, only.as_deref()) {
-            rows = rows.child(
-                view()
-                    .px(px(look::GAP_8))
-                    .pt(px(if any { look::GAP_8 } else { look::GAP_2 }))
-                    .pb(px(look::GAP_2))
-                    .child(
-                        text(title)
-                            .text_size(move || px(look::small()))
-                            .text_color(p.faint),
-                    ),
-            );
+            // A group's name: small, semibold, muted (the shared rules).
+            rows = rows.child(look::menu_heading(&title).pt(px(if any {
+                look::GAP_8
+            } else {
+                look::GAP_2
+            })));
             any = true;
             for spec in group {
                 let picked = chosen.as_deref() == Some(spec.name.as_str());
@@ -691,29 +686,28 @@ fn list(wb: &Workbench) -> View {
                     .clone()
                     .filter(|env| !spec.display_name.contains(env.as_str()));
                 rows = rows.child(
+                    // A menu row (the shared rules): the language's mark,
+                    // the kernel, the picked one tinted and ticked at the
+                    // right, neutrally.
                     view()
                         .flex_row()
                         .items_center()
-                        .min_h(move || px(look::row()))
-                        .px(px(look::GAP_8))
-                        .gap(px(look::GAP_4))
+                        .min_h(move || px(look::menu_row_h()))
+                        .px(px(look::GAP_6))
+                        .gap(px(look::GAP_6))
                         .rounded(px(look::CONTROL_RADIUS))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(p.ink(7.0)))
+                        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+                        .style_when(move || picked, move |s| s.bg(p.ink(look::MENU_TINT)))
                         .test_id(&format!("doc-kernel-{}", spec.name))
                         .on_press(move || {
                             choose.kernels_pane.menu.set(false);
                             choose.choose_kernel(name.clone());
                         })
-                        .child(
-                            view()
-                                .w(px(look::ICON))
-                                .flex_none()
-                                .child(picked.then(|| icon("check", look::ICON, p.text))),
-                        )
                         .child(language_icon(&spec.language).map(|l| picture(l, look::ICON)))
                         .child(
                             view()
+                                .flex_1()
                                 .min_w(px(0.0))
                                 .child(
                                     view()
@@ -726,11 +720,13 @@ fn list(wb: &Workbench) -> View {
                                 // environment.
                                 .child(env.map(|e| {
                                     text(e)
+                                        .text_size(move || px(look::small()))
                                         .text_color(p.faint)
                                         .number_of_lines(1)
                                         .text_overflow(nsh_core::EllipsizeMode::Tail)
                                 })),
-                        ),
+                        )
+                        .child(picked.then(|| icon("check", look::ICON, p.text))),
                 );
             }
         }
@@ -738,13 +734,7 @@ fn list(wb: &Workbench) -> View {
         let offers = wb.packages.irkernel.list.get();
         if !offers.is_empty() && only.as_deref().is_none_or(|l| l.eq_ignore_ascii_case("r")) {
             if any {
-                rows = rows.child(
-                    view()
-                        .mx(px(look::GAP_8))
-                        .my(px(look::GAP_6))
-                        .h(px(1.0))
-                        .bg(p.line),
-                );
+                rows = rows.child(look::menu_separator());
             }
             any = true;
             for offer in offers {
@@ -753,12 +743,12 @@ fn list(wb: &Workbench) -> View {
                     view()
                         .flex_row()
                         .items_center()
-                        .h(move || px(look::row()))
-                        .px(px(look::GAP_8))
-                        .gap(px(look::GAP_4))
+                        .min_h(move || px(look::menu_row_h()))
+                        .px(px(look::GAP_6))
+                        .gap(px(look::GAP_6))
                         .rounded(px(look::CONTROL_RADIUS))
                         .cursor_pointer()
-                        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                         .test_id("doc-kernel-irkernel")
                         .on_press(move || {
                             ask.kernels_pane.menu.set(false);
@@ -792,17 +782,9 @@ fn list(wb: &Workbench) -> View {
         }
         rows
     });
-    view()
+    look::menu()
         .min_w(px(240.0))
         .max_w(px(420.0))
-        .p(px(look::GAP_6))
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(look::RADIUS))
-        .shadow_lg()
-        .text_size(move || px(look::label()))
-        .text_color(p.text)
         .test_id("kernel-menu")
         .on_press(|| {})
         .child(scroll().max_h(px(420.0 - 2.0 * look::GAP_6)).child(body))

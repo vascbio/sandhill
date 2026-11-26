@@ -79,9 +79,9 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
         let row = view()
             .flex_row()
             .items_center()
-            .gap(px(look::GAP_4))
-            .px(px(look::GAP_8))
-            .h(move || px(look::row()))
+            .gap(px(look::GAP_6))
+            .px(px(look::GAP_6))
+            .h(move || px(look::menu_row_h()))
             .rounded(px(look::CONTROL_RADIUS))
             .test_id(&format!("git-menu-{n}"))
             .role(AccessibilityRole::Menuitem)
@@ -90,7 +90,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
             .child(text(label).number_of_lines(1));
         if on {
             row.cursor_pointer()
-                .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                 .on_press(move || {
                     open.set(None);
                     run();
@@ -314,21 +314,13 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
             ));
         }
     }
-    let mut list = view().p(px(look::GAP_4));
+    let mut list = view().gap(px(look::GAP_2));
     for r in rows {
         list = list.child(r);
     }
-    view()
+    look::menu()
         .min_w(px(220.0))
         .max_h(px(420.0))
-        .rounded(px(look::RADIUS))
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
-        .shadow([crate::welcome::widgets::popup_shadow(false)])
-        .dark(|s| s.shadow([crate::welcome::widgets::popup_shadow(true)]))
-        .text_size(move || px(look::label()))
-        .text_color(p.text)
         .test_id("git-menu")
         .child(scroll().child(list))
 }

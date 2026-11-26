@@ -191,7 +191,14 @@ fn header_popup(content: AnyElement) -> View {
         .left(px(look::GAP_6))
         .right(px(look::GAP_6))
         .z_index(12)
-        .child(popup().max_h(px(310.0)).child(scroll().child(content)))
+        // The shared floating surface (Juanjose, 2026-11-26).
+        .child(
+            look::float_surface()
+                .p(px(look::GAP_6))
+                .gap(px(look::GAP_4))
+                .max_h(px(310.0))
+                .child(scroll().child(content)),
+        )
 }
 
 fn chat_actions(wb: &Workbench, c: Option<Conversation>) -> AnyElement {
@@ -1622,7 +1629,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
                     .child(
                         widgets::enabled(button(&name, pick), can_answer).style_when(
                             move || picked.with(|options| options.contains(&value)),
-                            |s| s.bg(palette().accent_a(0.2)),
+                            |s| s.bg(palette().ink(look::MENU_TINT)),
                         ),
                     )
                     .child(detail.map(small)),
@@ -2486,7 +2493,6 @@ fn composer_popup(
         Menu::History | Menu::Actions => return None,
     };
     let state = a.clone();
-    let border = palette().glass_edge;
     Some(
         overlay()
             .anchor(&anchor)
@@ -2505,11 +2511,11 @@ fn composer_popup(
                 }
             })
             .child(
-                popup()
+                // The shared floating surface (Juanjose, 2026-11-26).
+                look::float_surface()
+                    .p(px(look::GAP_6))
+                    .gap(px(look::GAP_4))
                     .w(px(width))
-                    .border_color(border)
-                    .shadow([widgets::popup_shadow(false)])
-                    .dark(|s| s.shadow([widgets::popup_shadow(true)]))
                     .child(contents),
             ),
     )
@@ -2630,7 +2636,8 @@ fn model_popup(wb: &Workbench) -> AnyElement {
                     .test_id("agent-model-option"),
                     usable,
                 ))
-                .child(checked.then(|| icon("check", look::ICON, palette().accent)))
+                // Picked neutrally: the check in the text colour.
+                .child(checked.then(|| icon("check", look::ICON, palette().text)))
                 .child(fav_key.map(|key| {
                     let favourites = a.favourites;
                     icon_button(
@@ -2652,7 +2659,7 @@ fn model_popup(wb: &Workbench) -> AnyElement {
                             });
                         },
                     )
-                    .style_when(move || starred, |s| s.bg(palette().accent_a(0.15)))
+                    .style_when(move || starred, |s| s.bg(palette().ink(look::MENU_TINT)))
                 })),
         );
     }
@@ -2950,7 +2957,7 @@ fn mentions_popup(
                 }
             })
             .test_id("agent-mention-item")
-            .style_when(move || picked, |s| s.bg(palette().ink(look::ROW_HOVER)));
+            .style_when(move || picked, |s| s.bg(palette().ink(look::MENU_TINT)));
             if let Some(tip) = tip {
                 button = button.tooltip(look::tip(&tip));
             }
@@ -3002,10 +3009,10 @@ fn row() -> View {
 fn menu_row_base(label: &str, press: impl Fn() + 'static) -> View {
     row()
         .w_full()
-        .min_h(move || px(look::control_row()))
+        .min_h(move || px(look::menu_row_h()))
         .px(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
-        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
+        .hover(|s| s.bg(palette().ink(look::MENU_TINT)))
         .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(label.to_owned())

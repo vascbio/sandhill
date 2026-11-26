@@ -799,7 +799,7 @@ fn heading(label: &str) -> Text {
 }
 
 fn separator() -> View {
-    view().h(px(1.0)).my(px(look::GAP_4)).bg(palette().line)
+    look::menu_separator()
 }
 
 /// A row of the menu: a muted icon and a label; a disabled one is faded.
@@ -808,9 +808,9 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
     let row = view()
         .flex_row()
         .items_center()
-        .h(move || px(look::row()))
-        .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
+        .h(move || px(look::menu_row_h()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .test_id(id)
         .child(icon(icon_name, look::ICON, p.muted))
@@ -821,7 +821,7 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
         );
     if enabled {
         row.cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+            .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
     } else {
         row.opacity(0.45).disabled(true)
     }
@@ -862,14 +862,10 @@ pub fn menu(shell: &Shell, wb: &Workbench) -> View {
         wb.main_menu.set(false);
         watch(wb);
     });
-    view()
+    // The floating surface (Juanjose, 2026-11-26; the shared rules); its rows
+    // at the label size, the details under them small.
+    look::menu()
         .w(px(340.0))
-        .p(px(look::GAP_4))
-        .rounded(px(look::RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.glass_edge)
-        .shadow_lg()
         .text_size(move || px(look::small()))
         .test_id("device-menu")
         .on_press(|| {})
@@ -1276,15 +1272,10 @@ fn details_card(wb: &Workbench) -> View {
     on_key("escape", move |_| close.set(None));
     untracked(|| watch(wb));
     let wb = wb.clone();
-    view()
+    look::float_surface()
         .w(px(260.0))
         .max_h(px(420.0))
         .p(px(10.0))
-        .rounded(px(look::RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.glass_edge)
-        .shadow_lg()
         .text_size(move || px(look::small()))
         .test_id("res-pop")
         .on_press(|| {})

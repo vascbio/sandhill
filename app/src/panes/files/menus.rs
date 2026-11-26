@@ -65,19 +65,9 @@ pub fn tools(wb: &Workbench) -> View {
         .child(tree_menu(wb))
 }
 
-/// A pop-up's surface: round 12, an edge, the small text size.
+/// A pop-up's surface: the shared floating menu (Juanjose, 2026-11-26).
 fn popup() -> View {
-    let p = palette();
-    view()
-        .p(px(look::GAP_6))
-        .gap(px(look::GAP_2))
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(look::RADIUS))
-        .shadow_lg()
-        .text_size(move || px(look::label()))
-        .text_color(p.text)
+    look::menu()
         // A press inside stays inside.
         .on_press(|| {})
 }
@@ -113,12 +103,12 @@ fn item(
     view()
         .flex_row()
         .items_center()
-        .h(move || px(look::row()))
-        .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
+        .h(move || px(look::menu_row_h()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .test_id(id)
         .on_press(move || {
             wb.files.close_menus();
@@ -132,7 +122,13 @@ fn item(
                 .child(icon_name.map(|n| icon(n, look::ICON, p.muted))),
         )
         .child(text(label.to_string()).flex_1().number_of_lines(1))
-        .child(text(keys).flex_none().text_color(p.faint))
+        .child(
+            text(keys)
+                .flex_none()
+                .pl(px(16.0))
+                .tabular_nums()
+                .text_color(p.faint),
+        )
 }
 
 fn new_icon(kind: NewKind) -> &'static str {

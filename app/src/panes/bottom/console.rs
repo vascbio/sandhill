@@ -1537,14 +1537,16 @@ fn popup_shell(open: Signal<bool>, contents: View) -> View {
                 .on_press(move || open.set(false)),
         )
         .child(
-            look::pane()
+            // The shared floating menu (Juanjose, 2026-11-26; it was a whole
+            // pane's look, the height of the Console).
+            look::menu()
                 .absolute()
                 .top(move || px(look::strip()))
                 .right(px(look::GAP_4))
-                .bottom(px(look::GAP_6))
                 .w(px(320.0))
                 .max_w(relative(0.95))
-                .child(scroll().flex_1().child(contents)),
+                .on_press(|| {})
+                .child(scroll().max_h(px(360.0)).child(contents)),
         )
 }
 
@@ -1553,12 +1555,12 @@ fn popup_row(label: String) -> View {
     view()
         .flex_row()
         .items_center()
-        .h(move || px(look::row()))
-        .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
+        .min_h(move || px(look::menu_row_h()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
         .child(
             text(label)
                 .number_of_lines(1)
@@ -1605,16 +1607,17 @@ fn kernel_popup(wb: &Workbench) -> View {
                     .session_file(&s.id)
                     .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
                     .unwrap_or_else(|| "Console".into());
-                let dot = if selected {
-                    p.accent
-                } else if s.pending_runs > 0 {
-                    p.busy
+                // The one in use is picked neutrally (the accent is for
+                // the main button, focus and links).
+                let dot = if s.pending_runs > 0 { p.busy } else { p.ok };
+                let row = popup_row(format!("{file} · {}", kernel_name(&s, &kernels)));
+                let row = if selected {
+                    row.bg(p.ink(look::MENU_TINT))
                 } else {
-                    p.ok
+                    row
                 };
                 content = content.child(
-                    popup_row(format!("{file} · {}", kernel_name(&s, &kernels)))
-                        .test_id(&format!("live-session-{}", s.id))
+                    row.test_id(&format!("live-session-{}", s.id))
                         .child(look::dot(dot))
                         .on_press(move || wb2.bottom.console.select(&wb2, id.clone())),
                 );

@@ -477,9 +477,9 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
     let row = view()
         .flex_row()
         .items_center()
-        .min_h(move || px(look::row()))
-        .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
+        .min_h(move || px(look::menu_row_h()))
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .role(AccessibilityRole::Menuitem)
         .label(label.to_string())
@@ -491,7 +491,7 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
         );
     if usable {
         row.cursor_pointer()
-            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+            .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
             .active(|s| s.opacity(0.8))
             .on_press(act)
     } else {
@@ -514,21 +514,10 @@ pub fn popup_menu(
     items: Vec<View>,
     close: impl Fn() + Clone + 'static,
 ) -> AnyElement {
-    let p = wp();
     let escape = close.clone();
     on_key("escape", move |_| escape());
-    let mut body = view()
-        .min_w(px(210.0))
-        .gap(px(look::GAP_2))
-        .p(px(look::GAP_6))
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
-        .rounded(px(look::RADIUS))
-        .text_size(move || px(look::small()))
-        .text_color(p.text)
-        .shadow([popup_shadow(false)])
-        .dark(|s| s.shadow([popup_shadow(true)]));
+    // The shared floating menu (Juanjose, 2026-11-26).
+    let mut body = look::menu().min_w(px(210.0));
     for item in items {
         body = body.child(item);
     }

@@ -646,21 +646,12 @@ fn select(
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);
     if open {
-        let mut list = view()
+        let mut list = look::menu()
             .absolute()
             .right(px(0.0))
             .top(px(look::control_row() + look::GAP_2))
             .min_w(px(220.0))
-            .max_w(px(420.0))
-            .gap(px(look::GAP_2))
-            .p(px(look::GAP_6))
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.glass_edge)
-            .rounded(px(look::RADIUS))
-            .shadow([widgets::popup_shadow(false)])
-            .dark(|s| s.shadow([widgets::popup_shadow(true)]))
-            .text_size(move || px(look::small()));
+            .max_w(px(420.0));
         for (value, label) in options {
             let on = value == chosen;
             let c = card.clone();
@@ -668,16 +659,17 @@ fn select(
                 view()
                     .flex_row()
                     .items_center()
-                    .h(move || px(look::row()))
-                    .px(px(look::GAP_8))
-                    .gap(px(look::GAP_4))
+                    .min_h(move || px(look::menu_row_h()))
+                    .px(px(look::GAP_6))
+                    .gap(px(look::GAP_6))
                     .rounded(px(look::CONTROL_RADIUS))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                    .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
+                    .style_when(move || on, move |s| s.bg(p.ink(look::MENU_TINT)))
                     .child(
                         view()
                             .w(px(look::ICON))
-                            .child(on.then(|| icon("check", look::ICON, p.muted))),
+                            .child(on.then(|| icon("check", look::ICON, p.text))),
                     )
                     .child(widgets::line(label))
                     .on_press(move || {

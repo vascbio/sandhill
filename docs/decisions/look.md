@@ -63,6 +63,18 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 - Menu items and dropdown rows use the label size (13 at the default);
   their details, tooltips and notices the small size (12) (Juanjose,
   2026-11-26, the Text design; one 13px size before).
+  Every menu, dropdown, popup, card, notice and tooltip Sandhill draws
+  uses one floating surface: white in light, one step lighter than the
+  panes in dark (`#1C1C1C`), a hairline edge, 12-point corners (6 for
+  one-line tooltips) and one soft shadow (Juanjose, 2026-11-26;
+  `docs/design/look-refresh-plan.md`, the shared rules; `look::menu()`,
+  `look::float_surface()`). Menus have 6 points inside their edge, rows
+  24 high at the default size (growing with General's size), 14-point
+  muted icons, shortcuts faint at the right, a 1-point line between
+  groups and group names in small semibold muted text. A picked item is
+  tinted neutrally with its check in the text colour; the accent is for
+  the one main button, focus and links. Menus the Mac draws stay as
+  macOS draws them.
   Clicking the same dropdown trigger again closes it; outside clicks and
   Escape dismiss it.
 
