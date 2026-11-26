@@ -279,10 +279,13 @@ pub fn pane(wb: &Workbench) -> View {
         .child(custom_size(wb))
         .child(when(move || confirm.get(), move || {
             let clear = clear.clone();
-            tool_row().bg(p.panel)
-                .child(note("Clear plot history?", p.text).flex_1())
-                .child(action("Cancel").on_press(move || confirm.set(false)))
-                .child(action("Clear").text_color(p.err).on_press(move || {
+            // Asked in its row (the shared rules): what will happen, Cancel,
+            // then the red verb (it was red text); Escape is Cancel.
+            on_key("escape", move |_| confirm.set(false));
+            tool_row().bg(p.ink(look::ROW_HOVER))
+                .child(note("Clear plot history? Every plot in the list goes.", p.text).flex_1())
+                .child(crate::window::button("Cancel", false).on_press(move || confirm.set(false)))
+                .child(crate::window::danger_button("Clear").test_id("plots-clear-yes").on_press(move || {
                     clear.cleared.set(Some(crate::workbench::now_ms()));
                     clear.items.update(Vec::clear);
                     clear.selected.set(None);

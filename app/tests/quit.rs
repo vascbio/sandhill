@@ -92,6 +92,11 @@ fn quit_from_the_card_with_clean_and_edited_tabs() {
 
         app.quit_request().unwrap();
         app.wait_for_within("text:Quit Sandhill?", wait).unwrap();
+        // The card floats on the shared surface (white in light, as the
+        // headless driver draws; it was the panel's grey) over a faint dim
+        // (the shared rules).
+        let card = app.screen().view_style("id:quit-card").unwrap().unwrap();
+        assert_eq!(card.background_color, Some(0xFFFFFFFF), "{card:?}");
         app.press("id:quit-cancel").unwrap();
         app.wait_for_gone("id:quit-card", wait).unwrap();
         assert!(!app.quit());

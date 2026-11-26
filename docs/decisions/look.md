@@ -74,7 +74,17 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   groups and group names in small semibold muted text. A picked item is
   tinted neutrally with its check in the text colour; the accent is for
   the one main button, focus and links. Menus the Mac draws stay as
-  macOS draws them.
+  macOS draws them. Cards and dialogs (quit, save, folder trust, keep,
+  project settings, import, IRkernel, Git's rewrite, the daemon log,
+  Welcome's dialogs) use the floating surface with 20 inside and 12
+  between parts, text at the body size with details small; one that
+  stops the window dims what is behind it a little. A question asked in
+  a row (Juanjose, 2026-11-15, and the shared rules): the row keeps its
+  height and gets the light neutral tint, one short line says what will
+  happen, then Cancel and the verb, red only when it removes or stops
+  something; Escape is Cancel (Jobs, Plots, Usage, Kernels' "didn't
+  stop", the diff's Throw away and Git's questions put right,
+  2026-11-26).
   Clicking the same dropdown trigger again closes it; outside clicks and
   Escape dismiss it.
 

@@ -10,6 +10,7 @@
 //! Packages", `panes/packages/project.rs`) and the offer of IRkernel to R
 //! installations without it (`panes/packages/irkernel.rs`).
 
+use crate::look::Floats as _;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -325,7 +326,7 @@ fn view_card(card: &Card) -> View {
         .inset_0()
         .items_center()
         .justify_center()
-        .bg(p.shadow.opacity(0.35))
+        .bg(p.scrim)
         .on_press(move || backdrop.close())
         .child(dynamic(move || {
             body.dialog.get().map(|d| card_body(&body, &d))
@@ -527,11 +528,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
         .max_w(percentage(0.95))
         .gap(px(look::GAP_12))
         .p(px(20.0))
-        .rounded(px(look::RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.glass_edge)
-        .shadow_lg()
+        .on_float()
         .test_id("settings-card")
         .on_press(|| {})
         // The project's icon beside its title, as the quit card has the

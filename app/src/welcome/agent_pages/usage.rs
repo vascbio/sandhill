@@ -2,7 +2,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{AgentAccount, Call, UsageRow, UsageStats, UsageTotals};
 use serde_json::Value;
 
-use super::{Device, button, caption, column, error, inline_confirm, muted, row};
+use super::{Device, button, caption, column, error, muted, row};
 use crate::{
     agents,
     icons::agent as agent_mark,
@@ -356,9 +356,11 @@ fn quota_account(s: &Usage, account: &AgentAccount, now: i64) -> View {
                     .get("next_id")
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                box_ = box_.child(inline_confirm(
+                // Using a banked reset removes nothing: not the red verb.
+                box_ = box_.child(super::confirm_row(
                     "Use this account’s next banked reset now?".into(),
                     "Use Now",
+                    false,
                     move || pick.set(None),
                     move || state.redeem(id.clone(), credit.clone()),
                 ));

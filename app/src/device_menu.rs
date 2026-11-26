@@ -24,7 +24,7 @@ use sandhill_proto::{
 };
 
 use crate::icons::icon;
-use crate::look::{self, palette};
+use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::host_label;
 use crate::workbench::{Link, Session, Workbench};
@@ -1369,7 +1369,7 @@ fn log_card(wb: &Workbench) -> View {
         .items_center()
         .justify_center()
         .z_index(30)
-        .bg(p.shadow.opacity(0.35))
+        .bg(p.scrim)
         .test_id("log-backdrop")
         .on_press(move || log.set(None))
         .child(
@@ -1378,10 +1378,7 @@ fn log_card(wb: &Workbench) -> View {
                 .max_w(relative(0.9))
                 .p(px(16.0))
                 .gap(px(look::GAP_12))
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.glass_edge)
-                .rounded(px(look::RADIUS))
+                .on_float()
                 .test_id("log-card")
                 .on_press(|| {})
                 .child(text(format!("sandhilld log on {host}")).font_weight(FontWeight::SEMIBOLD))

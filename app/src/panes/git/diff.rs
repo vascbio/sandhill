@@ -39,6 +39,8 @@ pub struct DiffTab {
     all: bool,
     /// Throw away the picked lines, once more to do it.
     confirm: bool,
+    /// The lines that question is about (a hunk asks in its own row).
+    pending: Vec<usize>,
     generation: u64,
     /// An agent's changes under review, not git's: shown as given.
     review: Option<Review>,
@@ -116,6 +118,7 @@ pub fn open(wb: &Workbench, file: String, staged: bool, sha: Option<String>) {
             anchor: None,
             all: false,
             confirm: false,
+            pending: Vec::new(),
             generation: 0,
             review: None,
         }));
@@ -150,6 +153,7 @@ pub fn open_review(wb: &Workbench, agent: String, files: Vec<(String, String)>, 
         anchor: None,
         all: false,
         confirm: false,
+        pending: Vec::new(),
         generation: 0,
         review: Some(Review { agent, files, at }),
     }));
@@ -266,9 +270,11 @@ fn apply_lines(wb: &Workbench, op: LinesOp, ats: Vec<usize>) {
         return;
     }
     if op == LinesOp::Discard && !tab.confirm {
+        let asked = ats.clone();
         diff.update(|d| {
             if let Some(d) = d {
                 d.confirm = true;
+                d.pending = asked;
             }
         });
         return;
@@ -616,17 +622,53 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
                 } else {
                     let (w1, s) = (wb.clone(), hunk.clone());
                     let (w2, d) = (wb.clone(), hunk.clone());
-                    row = row
-                        .child(
-                            small_button("Stage", Kind::Plain)
-                                .test_id(&format!("hunk-stage-{at}"))
-                                .on_press(move || apply_lines(&w1, LinesOp::Stage, s.clone())),
-                        )
-                        .child(
-                            small_button("Throw away", Kind::Danger)
-                                .test_id(&format!("hunk-discard-{at}"))
-                                .on_press(move || apply_lines(&w2, LinesOp::Discard, d.clone())),
-                        );
+                    if tab.confirm && tab.pending == hunk {
+                        // Asked in its row (the shared rules): what will
+                        // happen, Cancel, then the red verb.
+                        let cancel = wb.git.diff;
+                        row = row
+                            .bg(p.ink(look::ROW_HOVER))
+                            .child(
+                                text("Throw away this change? It can't be undone.")
+                                    .flex_1()
+                                    .min_w(px(0.0))
+                                    .number_of_lines(1)
+                                    .text_size(move || px(look::small())),
+                            )
+                            .child(
+                                small_button("Cancel", Kind::Plain)
+                                    .test_id(&format!("hunk-cancel-{at}"))
+                                    .on_press(move || {
+                                        cancel.update(|t| {
+                                            if let Some(t) = t {
+                                                t.confirm = false;
+                                                t.pending.clear();
+                                            }
+                                        })
+                                    }),
+                            )
+                            .child(
+                                small_button("Throw away", Kind::Danger)
+                                    .test_id(&format!("hunk-discard-{at}"))
+                                    .on_press(move || {
+                                        apply_lines(&w2, LinesOp::Discard, d.clone())
+                                    }),
+                            );
+                    } else {
+                        row = row
+                            .child(
+                                small_button("Stage", Kind::Plain)
+                                    .test_id(&format!("hunk-stage-{at}"))
+                                    .on_press(move || apply_lines(&w1, LinesOp::Stage, s.clone())),
+                            )
+                            .child(
+                                small_button("Throw away", Kind::Plain)
+                                    .test_id(&format!("hunk-discard-{at}"))
+                                    .on_press(move || {
+                                        apply_lines(&w2, LinesOp::Discard, d.clone())
+                                    }),
+                            );
+                    }
                 }
             }
             body = body.child(row);

@@ -348,6 +348,7 @@ fn ask_row(
     lang: Option<&'static str>,
     labels: (&str, &str),
     ids: (&str, &str),
+    cancel: Option<View>,
     no: impl Fn() + 'static,
     yes: impl Fn() + 'static,
 ) -> View {
@@ -359,7 +360,9 @@ fn ask_row(
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.err.opacity(0.08))
+        // The light neutral tint of a question in its row (the shared
+        // rules; it was the error colour's).
+        .bg(p.ink(look::ROW_HOVER))
         .child(
             view()
                 .w(px(look::ICON))
@@ -373,6 +376,7 @@ fn ask_row(
                 .number_of_lines(1)
                 .text_size(move || px(look::small())),
         )
+        .child(cancel)
         .child(
             button(labels.0, None, Kind::Plain, Size::Row)
                 .test_id(ids.0)
@@ -448,6 +452,7 @@ pub fn pane(wb: &Workbench) -> View {
                                 None,
                                 ("Cancel", "Shut down"),
                                 ("ku-cancel", "ku-stop"),
+                                None,
                                 move || k.asking.set(None),
                                 move || shut_down(&wb2, ids.clone()),
                             ));
@@ -496,11 +501,22 @@ fn kernel_row(
     let k = wb.kernels_pane.clone();
     if let Some(why) = failed.get(&s.id) {
         let (again, force) = ((wb.clone(), s.id.clone()), (wb.clone(), s.id.clone()));
+        let (dismiss, id) = (k.failed, s.id.clone());
+        // Cancel first, as every question in a row has (it had none): the
+        // kernel stays, its row back to normal.
+        let cancel = button("Cancel", None, Kind::Plain, Size::Row)
+            .test_id("kf-cancel")
+            .on_press(move || {
+                dismiss.update(|f| {
+                    f.remove(&id);
+                })
+            });
         return ask_row(
             format!("{label} didn't stop"),
             lang,
             ("Try again", "Force stop"),
             ("kf-again", "kf-force"),
+            Some(cancel),
             move || end_kernel(&again.0, again.1.clone(), false),
             move || end_kernel(&force.0, force.1.clone(), true),
         )
@@ -513,6 +529,7 @@ fn kernel_row(
             lang,
             ("Cancel", "Shut down"),
             ("k-cancel", "k-stop"),
+            None,
             move || k.asking.set(None),
             move || shut_down(&wb2, vec![id.clone()]),
         );

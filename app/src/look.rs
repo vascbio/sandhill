@@ -631,6 +631,18 @@ pub fn float_on(v: View, corner: f32) -> View {
         .dark(|s| s.shadow(float_shadows(true)))
 }
 
+/// `.on_float()`: a view on the floating surface, 12-point corners (a
+/// card, a dialog, a popup built elsewhere).
+pub trait Floats {
+    fn on_float(self) -> Self;
+}
+
+impl Floats for View {
+    fn on_float(self) -> Self {
+        float_on(self, RADIUS)
+    }
+}
+
 /// The floating surface, 12-point corners.
 pub fn float_surface() -> View {
     float_on(view(), RADIUS)

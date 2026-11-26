@@ -488,7 +488,13 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             };
             let cancel = jobs.confirmation;
             let wb = wb.clone();
+            // Asked in its row (the shared rules): the light neutral tint,
+            // Cancel, then the red verb (it was the accent button painted
+            // red, navy text on red in dark); Escape is Cancel.
+            let escape = cancel;
+            on_key("escape", move |_| escape.set(None));
             return line
+                .bg(p.ink(look::ROW_HOVER))
                 .child(
                     text(format!("{verb} {name}?"))
                         .flex_1()
@@ -497,8 +503,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                 )
                 .child(button("Cancel", false).on_press(move || cancel.set(None)))
                 .child(
-                    button(verb, true)
-                        .bg(p.err)
+                    crate::window::danger_button(verb)
                         .on_press(move || wb.bottom.jobs.act(&wb, confirm.clone())),
                 );
         }

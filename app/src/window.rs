@@ -13,7 +13,7 @@ use nsh_core::prelude::*;
 
 use crate::icons::{icon, picture};
 use crate::layout::{BottomTab, ConsoleTab, Layout, Panel, Split, TopTab};
-use crate::look::{self, palette};
+use crate::look::{self, Floats as _, palette};
 use crate::panes::{self, Tab};
 use crate::workbench::{SaveAnswer, Workbench};
 
@@ -556,7 +556,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                 .inset_0()
                 .items_center()
                 .justify_center()
-                .bg(p.shadow.opacity(0.35))
+                .bg(p.scrim)
                 .on_press(move || cancel.answer_save(SaveAnswer::Cancel))
                 .child(
                     view()
@@ -564,11 +564,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                         .max_w(relative(0.95))
                         .p(px(20.0))
                         .gap(px(look::GAP_12))
-                        .rounded(px(look::RADIUS))
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .shadow_lg()
+                        .on_float()
                         .test_id("close-card")
                         .on_press(|| {})
                         .child(
@@ -1248,7 +1244,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                 .inset_0()
                 .items_center()
                 .justify_center()
-                .bg(p.shadow.opacity(0.35))
+                .bg(p.scrim)
                 .on_press(move || {
                     if !saving.get_untracked() {
                         asking.set(false)
@@ -1260,11 +1256,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                         .max_w(relative(0.95))
                         .p(px(20.0))
                         .gap(px(look::GAP_12))
-                        .rounded(px(look::RADIUS))
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .shadow_lg()
+                        .on_float()
                         // A click on the card is not outside it.
                         .on_press(|| {})
                         .child(
@@ -1346,6 +1338,30 @@ fn place(project: &str) -> String {
 /// A labelled button, as Kit's look has it: 26 high, round 6.
 pub fn button(label: &str, primary: bool) -> View {
     button_with(None, label, primary)
+}
+
+/// The red verb of a question asked in a row (the shared rules: Cancel,
+/// then the verb, red only when it removes or stops something): white on
+/// the error colour in both appearances.
+pub fn danger_button(label: &str) -> View {
+    let p = palette();
+    view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::control_card()))
+        .px(px(12.0))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .bg(p.err)
+        .hover(|s| s.opacity(0.9))
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::label()))
+                .text_color(AdaptiveColor::new(
+                    rgb(0xFFFFFF).to_hsla(),
+                    rgb(0xFFFFFF).to_hsla(),
+                )),
+        )
 }
 
 /// [`button`] led by an icon (a kernel's language, a file's kind).

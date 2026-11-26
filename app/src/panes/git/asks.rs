@@ -313,13 +313,13 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                         (
                             format!("Delete {name}?"),
                             "It isn't in Git, so it can't be brought back.".into(),
-                            vec![("delete", "Delete", Kind::Primary)],
+                            vec![("delete", "Delete", Kind::Danger)],
                         )
                     } else {
                         (
                             format!("Throw away the changes to {name}?"),
                             "Staged changes stay. This can't be undone.".into(),
-                            vec![("discard", "Throw away", Kind::Primary)],
+                            vec![("discard", "Throw away", Kind::Danger)],
                         )
                     }
                 }
@@ -373,17 +373,26 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                         String::new()
                     },
                     if has_remote {
-                        vec![("push", "Push", Kind::Primary), ("delete", "Delete", Kind::Plain)]
+                        vec![("delete", "Delete", Kind::Danger), ("push", "Push", Kind::Primary)]
                     } else {
-                        vec![("delete", "Delete", Kind::Plain)]
+                        vec![("delete", "Delete", Kind::Danger)]
                     },
                 ),
             };
+        // Cancel first, then the verbs, red only when they remove
+        // something (the shared rules; the verb came first, in the
+        // accent).
+        let w = wb.clone();
         let mut row = view()
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap(px(look::GAP_8));
+            .gap(px(look::GAP_8))
+            .child(
+                card_button("Cancel", Kind::Plain)
+                    .test_id("git-ask-cancel")
+                    .on_press(move || answer(&w, "cancel")),
+            );
         for (choice, label, kind) in buttons {
             let w = wb.clone();
             row = row.child(
@@ -392,12 +401,6 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                     .on_press(move || answer(&w, choice)),
             );
         }
-        let w = wb.clone();
-        row = row.child(
-            card_button("Cancel", Kind::Plain)
-                .test_id("git-ask-cancel")
-                .on_press(move || answer(&w, "cancel")),
-        );
         Some(card(title, Some(detail), row))
     })
     .into_element()

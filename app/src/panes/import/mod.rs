@@ -26,7 +26,7 @@ use sandhill_proto::{Call, FileBytes, KernelspecInfo, RunStarted, SessionInfo, S
 
 use crate::icons::{file_icon, folder_icon, picture};
 use crate::layout::{ConsoleTab, Panel};
-use crate::look::{self, palette};
+use crate::look::{self, Floats as _, palette};
 use crate::panes::side::variables::import_code::{
     generated_import_code, importable, imports_for, valid_variable, variable_name,
 };
@@ -624,16 +624,14 @@ fn backdrop<T: Clone + 'static>(open: Signal<Option<T>>, card: View) -> View {
         .inset_0()
         .items_center()
         .justify_center()
-        .bg(p.shadow.opacity(0.35))
+        .bg(p.scrim)
         .on_press(move || open.set(None))
         .child(
             card.rounded(px(look::RADIUS))
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.glass_edge)
-                .shadow_lg()
+                .on_float()
                 .text_color(p.text)
-                .text_size(move || px(look::small()))
+                // The body size, like the other cards (was the small size).
+                .text_size(move || px(look::body()))
                 // A press inside stays inside.
                 .on_press(|| {}),
         )

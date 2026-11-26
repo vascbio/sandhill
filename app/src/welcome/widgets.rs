@@ -5,7 +5,7 @@
 use nsh_core::prelude::*;
 
 use crate::icons::icon;
-use crate::look::{self, Palette, palette};
+use crate::look::{self, Floats as _, Palette, palette};
 
 /// Welcome's palette: secondary text sits on translucent panes and the
 /// glass wall, so `faint` is `muted`, and in the dark both are the text
@@ -424,7 +424,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                 .inset_0()
                 .items_center()
                 .justify_center()
-                .bg(p.shadow.map(|c| c.alpha(c.a * 0.35)))
+                .bg(p.scrim)
                 .on_press(close)
                 .child(
                     card.w(px(width))
@@ -432,20 +432,10 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
                         .max_h(percentage(0.9))
                         .gap(px(look::GAP_12))
                         .p(px(20.0))
-                        .rounded(px(look::RADIUS))
-                        .bg(p.panel)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .shadow([BoxShadow {
-                            offset_x: px(0.0),
-                            offset_y: px(10.0),
-                            blur: px(15.0),
-                            spread: px(-3.0),
-                            color: hex(0x000000).alpha(0.1).into(),
-                            inset: false,
-                        }])
+                        .on_float()
                         .text_color(p.text)
-                        .text_size(move || px(look::small()))
+                        // Cards read at the body size; their details small.
+                        .text_size(move || px(look::body()))
                         // A press on the card stays on the card.
                         .on_press(|| {}),
                 ),
@@ -537,10 +527,8 @@ pub fn tip_view(s: String) -> AnyElement {
     view()
         .px(px(look::GAP_8))
         .py(px(look::GAP_4))
+        .on_float()
         .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.bg)
-        .border_1()
-        .border_color(p.glass_edge)
         .max_w(px(320.0))
         .child(small(s, p.text))
         .into_element()

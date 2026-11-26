@@ -168,9 +168,25 @@ fn inline_confirm(
     cancel: impl Fn() + 'static,
     confirm: impl Fn() + 'static,
 ) -> View {
+    confirm_row(label, verb, true, cancel, confirm)
+}
+
+/// A question asked in its row (the shared rules): what will happen,
+/// Cancel, then the verb, red only when it removes or stops something.
+fn confirm_row(
+    label: String,
+    verb: &str,
+    destructive: bool,
+    cancel: impl Fn() + 'static,
+    confirm: impl Fn() + 'static,
+) -> View {
     row()
         .flex_wrap()
         .child(muted(label).flex_1())
         .child(button("Cancel", cancel))
-        .child(danger(verb, confirm))
+        .child(if destructive {
+            danger(verb, confirm)
+        } else {
+            widgets::button(verb, None, Kind::Primary, Size::Row).on_press(confirm)
+        })
 }

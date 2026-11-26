@@ -18,7 +18,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::Call;
 
 use crate::daemon::Daemon;
-use crate::look::{self, palette};
+use crate::look::{self, Floats as _, palette};
 use crate::shell::Shell;
 use crate::welcome::{self, host_label};
 use crate::workbench::Workbench;
@@ -377,7 +377,7 @@ fn card_view(s: &State) -> View {
         .inset_0()
         .items_center()
         .justify_center()
-        .bg(p.shadow.opacity(0.35))
+        .bg(p.scrim)
         .on_press(|| answer(Answer::Cancel))
         .child(dynamic(move || {
             let phase_now = phase.get();
@@ -404,11 +404,7 @@ fn card_view(s: &State) -> View {
                 .max_w(relative(0.95))
                 .p(px(20.0))
                 .gap(px(look::GAP_12))
-                .rounded(px(look::RADIUS))
-                .bg(p.panel)
-                .border_1()
-                .border_color(p.glass_edge)
-                .shadow_lg()
+                .on_float()
                 .test_id("quit-card")
                 .on_press(|| {})
                 .child(
