@@ -612,8 +612,9 @@ async fn ask(
 /// fits under the title bar, else below.
 pub fn hint_box(wb: &Workbench) -> AnyElement {
     let shown = wb.language.signature.shown;
-    // Escape closes it, wherever the focus is, and goes on to what else
-    // Escape does there (an open completion list closes too).
+    // Escape closes it, wherever the focus is (an open completion list
+    // takes the first Escape), and does nothing else: a maximized pane
+    // stays maximized.
     let escape = wb.language.signature.clone();
     effect(move || {
         if shown.with(Option::is_some) {
@@ -622,7 +623,6 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                 "escape",
                 KeyOptions {
                     when: nsh_core::keymap::When::Always,
-                    pass_through: true,
                     ..Default::default()
                 },
                 move |_| hint.dismiss(),

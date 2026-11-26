@@ -302,13 +302,27 @@ fn console_completes_with_python_and_ark() {
         app.press_key("enter").unwrap();
         app.wait_for_gone(hint, wait).unwrap();
         app.wait_for_within("text:3", wait).unwrap();
+        // In a maximized Console, Escape closes the hint and the pane stays
+        // maximized (an open completion list takes the first Escape).
+        app.press("id:maximize-console").unwrap();
+        app.wait_for_gone("id:tab-variables", wait).unwrap();
         app.type_text("id:console-input", "abs(").unwrap();
         app.wait_for_within(hint, wait).unwrap();
         app.press_key("escape").unwrap();
+        app.wait(Duration::from_millis(300)).unwrap();
+        if app.screen().matches(hint).unwrap() {
+            app.press_key("escape").unwrap();
+        }
         app.wait_for_gone(hint, wait).unwrap();
+        assert!(
+            !app.screen().matches("id:tab-variables").unwrap(),
+            "the Console stays maximized"
+        );
         app.type_text("id:console-input", "-1, ").unwrap();
         app.wait(Duration::from_millis(800)).unwrap();
         assert!(!app.screen().matches(hint).unwrap(), "closed for this call");
+        app.press("id:maximize-console").unwrap();
+        app.wait_for_within("id:tab-variables", wait).unwrap();
         app.press_key("mod+a").unwrap();
         app.press_key("backspace").unwrap();
         app.type_text("id:console-input", "abs(").unwrap();
