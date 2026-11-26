@@ -2,7 +2,10 @@ use nsh_base::rich_editor::view::{
     RichEditor, RichEditorApi, RichEditorChange, RichEditorPastedFiles, RichEditorSelection,
     RichEditorShortcuts, rich_editor,
 };
-use nsh_base::{TextViewCodeAction, TextViewCodeActionEvent, TextViewLinks};
+use nsh_base::{
+    TextViewCodeAction, TextViewCodeActionEvent, TextViewElement, TextViewLinks,
+    text_view::{Block, CodeBlock, Document, MarkdownOptions},
+};
 use nsh_core::{
     element::desktop::{MenuItem, popup_menu_at},
     prelude::*,
@@ -687,7 +690,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                 .p(px(look::GAP_8))
                 .rounded(px(look::RADIUS))
                 .bg(palette().ink(8.0))
-                .child(message_text(wb, text, false));
+                .child(sent_text(wb, text));
             let refs = place["refs"]
                 .as_array()
                 .into_iter()
@@ -701,7 +704,7 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                 .child((!refs.is_empty()).then(|| small(refs.join(" · "))))
                 .into_element()
         }
-        Item::Reply { text, .. } => message_text(wb, text, true),
+        Item::Reply { text, .. } => reply_text(wb, move || text.clone()),
         Item::Step { step, .. } => {
             let info =
                 chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
@@ -709,27 +712,44 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             view()
                 .w_full()
                 .gap(px(look::GAP_4))
-                .child(menu_row(
-                    &format!("{}  {}", info.name, info.desc),
-                    move || expanded.update(|b| *b = !*b),
-                ))
+                .child(
+                    menu_row_base(&format!("{}  {}", info.name, info.desc), move || {
+                        expanded.update(|b| *b = !*b)
+                    })
+                    .test_id("agent-step")
+                    .child(
+                        small(info.name.clone())
+                            .font_family(look::mono_family)
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(widgets::line(info.desc.clone()).text_size(move || px(look::small()))),
+                )
                 .child(when(move || expanded.get(), {
                     let workbench = wb.clone();
                     move || {
-                        let mut detail = popup();
-                        if let Some(text) = info.detail.as_ref().or(info.output.as_ref()) {
+                        let mut detail = popup().test_id("agent-step-detail");
+                        if let Some(text) = &info.detail {
                             detail = detail.child(small(text.clone()).select_text());
                         }
-                        if let Some(code) = &info.code {
-                            detail = detail.child(message_text(
+                        if let Some(file) = &info.file {
+                            detail = detail.child(
+                                text(file.clone())
+                                    .font_family(look::mono_family)
+                                    .text_size(move || px(look::chrome()))
+                                    .select_text(),
+                            );
+                        }
+                        if let Some(diff) = &info.diff {
+                            detail = detail.child(step_code(Some("diff".into()), diff.join("\n")));
+                        } else if let Some(code) = &info.code {
+                            detail = detail.child(with_reply_actions(
                                 &workbench,
-                                format!(
-                                    "```{}\n{}\n```",
-                                    info.language.as_deref().unwrap_or_default(),
-                                    code
-                                ),
-                                true,
+                                step_code(info.language.clone(), code.clone()),
                             ));
+                        }
+                        if let Some(output) = info.output.as_ref().filter(|s| !s.trim().is_empty())
+                        {
+                            detail = detail.child(step_code(None, output.clone()));
                         }
                         detail
                     }
@@ -796,23 +816,32 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
     }
 }
 
-fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
-    if markdown {
-        return reply_text(wb, move || body.clone());
-    }
-    use nsh_base::text_view::{Block, Document, Inline};
-    let doc = Document::new(
-        body.split('\n')
-            .map(|line| Block::paragraph(vec![Inline::text(line)]))
-            .collect(),
-    );
+fn sent_text(wb: &Workbench, body: String) -> AnyElement {
+    let markdown = SharedString::from(body.clone());
     selectable_message(wb, move || body.clone())
         .child(
             look::document_text()
-                .document(Some(doc))
+                .test_id("agent-sent-message")
+                .markdown(Some(markdown))
+                .options(MarkdownOptions {
+                    html: false,
+                    images: false,
+                    links: false,
+                    math: false,
+                    ..Default::default()
+                })
                 .text_color(palette().text),
         )
         .into_element()
+}
+
+fn step_code(language: Option<String>, code: String) -> TextViewElement {
+    look::document_text()
+        .document(Some(Document::new(vec![Block::CodeBlock(CodeBlock::new(
+            language, code,
+        ))])))
+        .text_color(palette().text)
+        .selectable(true)
 }
 
 /// A reply's suggestion, picked: it fills the box and sends nothing.
@@ -883,13 +912,13 @@ fn selectable_message(wb: &Workbench, text: impl Fn() -> String + 'static) -> Vi
 
 fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> AnyElement {
     let state = wb.agents.clone();
-    let workbench = wb.clone();
-    let table_wb = wb.clone();
     selectable_message(wb, body.clone())
-        .child(
+        .child(with_reply_actions(
+            wb,
             look::document_text()
+                .test_id("agent-reply")
                 .markdown(move || Some(SharedString::from(body())))
-                .options(move || nsh_base::text_view::MarkdownOptions {
+                .options(move || MarkdownOptions {
                     streaming: state.current().is_some_and(|c| c.active()),
                     ..Default::default()
                 })
@@ -900,24 +929,29 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
                     move |event: &nsh_base::TextViewLinkPressEvent| {
                         open_reply_link(&wb, event.url.as_ref())
                     }
-                })
-                .code_block_actions(vec![
-                    TextViewCodeAction::new("copy"),
-                    TextViewCodeAction::new("actions").with_label("Code actions"),
-                ])
-                .render_code_block_action(|_| icon("more", look::ICON, palette().muted))
-                .on_code_block_action(move |event: &TextViewCodeActionEvent| {
-                    if event.id.as_ref() == "actions" {
-                        super::edits::code_menu(
-                            &workbench,
-                            event.code.code.clone(),
-                            event.code.language.as_deref(),
-                        );
-                    }
-                })
-                .render_table_actions(move |table| super::edits::table_actions(&table_wb, table)),
-        )
+                }),
+        ))
         .into_element()
+}
+
+fn with_reply_actions(wb: &Workbench, body: TextViewElement) -> TextViewElement {
+    let workbench = wb.clone();
+    let table_wb = wb.clone();
+    body.code_block_actions(vec![
+        TextViewCodeAction::new("copy"),
+        TextViewCodeAction::new("actions").with_label("Code actions"),
+    ])
+    .render_code_block_action(|_| icon("more", look::ICON, palette().muted))
+    .on_code_block_action(move |event: &TextViewCodeActionEvent| {
+        if event.id.as_ref() == "actions" {
+            super::edits::code_menu(
+                &workbench,
+                event.code.code.clone(),
+                event.code.language.as_deref(),
+            );
+        }
+    })
+    .render_table_actions(move |table| super::edits::table_actions(&table_wb, table))
 }
 
 fn open_reply_link(wb: &Workbench, path: &str) {
@@ -955,7 +989,7 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
         contents = contents.child(small(detail).select_text());
     }
     if let Some(plan) = caption.plan {
-        contents = contents.child(message_text(wb, plan, true));
+        contents = contents.child(reply_text(wb, move || plan.clone()));
     }
     let send = {
         let wb = wb.clone();
@@ -2199,7 +2233,7 @@ fn popup() -> View {
 fn row() -> View {
     view().flex_row().items_center().gap(px(look::GAP_4))
 }
-fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
+fn menu_row_base(label: &str, press: impl Fn() + 'static) -> View {
     row()
         .w_full()
         .min_h(move || px(look::control_row()))
@@ -2210,11 +2244,13 @@ fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
         .role(AccessibilityRole::Button)
         .label(label.to_owned())
         .on_press(press)
-        .child(
-            widgets::line(label)
-                .text_size(move || px(look::small()))
-                .text_color(palette().text),
-        )
+}
+fn menu_row(label: &str, press: impl Fn() + 'static) -> View {
+    menu_row_base(label, press).child(
+        widgets::line(label)
+            .text_size(move || px(look::small()))
+            .text_color(palette().text),
+    )
 }
 fn button(label: &str, press: impl Fn() + 'static) -> View {
     widgets::button(label, None, Kind::Plain, Size::Row).on_press(press)

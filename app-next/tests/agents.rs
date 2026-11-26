@@ -143,6 +143,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::large_code_setting(&home);
     support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
@@ -207,6 +208,39 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         Some(format!("before\n{picked} after").as_str())
     );
     app.press_key("backspace").unwrap();
+
+    // The sent message, reply, and tool details follow the conversation's
+    // text size even when General uses a much larger size for code editors.
+    app.type_text(
+        "id:agent-composer",
+        "Show me `mean(x)` with an example.\n\n```r\nsent_example <- 1\n```",
+    )
+    .unwrap();
+    app.press("id:agent-send").unwrap();
+    let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
+    app.wait_for_within(&scoped("to find the average"), wait)
+        .unwrap();
+    for label in ["label:/^bash  /", "label:/^edit  /"] {
+        app.press(label).unwrap();
+    }
+    let prose = app
+        .screen()
+        .span_style(&scoped("to find the average"))
+        .unwrap();
+    assert_eq!(prose.font_size, px(15.0));
+    for (scope, word) in [
+        ("id:agent-sent-message", "mean\\(x\\)"),
+        ("id:agent-sent-message", "sent_example"),
+        ("id:agent-reply", "mean\\(x\\)"),
+        ("id:agent-reply", "x <- c"),
+        ("id:agent-step-detail", "^printf"),
+        ("id:agent-step-detail", "^Sample output"),
+        ("id:agent-step-detail", "^analysis\\.R$"),
+        ("id:agent-step-detail", "new_value"),
+    ] {
+        support::code_span(app.screen(), &format!("{scope} >> text:/{word}/"), 15.0);
+    }
+    support::code_span(app.screen(), "id:agent-step >> text:/^bash$/", 13.0);
 
     app.press("id:agent-new").unwrap();
     app.press("id:agent-history").unwrap();

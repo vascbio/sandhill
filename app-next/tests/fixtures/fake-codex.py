@@ -98,6 +98,20 @@ elif "app-server" in sys.argv:
             elif text == "Add to the open notebook":
                 reply = tool("add_cell", {"code": "print('from the agent')", "run": True})
                 answer = "Added a cell." if reply and reply and not reply["isError"] else f"Notebook problem: {reply}"
+            elif text.startswith("Show me `mean(x)`"):
+                steps = [
+                    {"type": "commandExecution", "id": "sample-command",
+                     "command": "printf 'Sample output\\n'", "aggregatedOutput": "Sample output\n"},
+                    {"type": "fileChange", "id": "sample-edit", "changes": [
+                        {"path": "analysis.R", "kind": {"type": "update"},
+                         "diff": "@@ -1 +1 @@\n-old_value <- 1\n+new_value <- 2"},
+                    ]},
+                ]
+                for item in steps:
+                    send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                    item["status"] = "completed"
+                    send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                answer = "Use `mean(x)` to find the average.\n\n```r\nx <- c(1, 2, 3)\nmean(x, trim = 0)\n```"
             else:
                 answer = "Local agent reply."
             finish(turn, answer)
