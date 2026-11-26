@@ -70,10 +70,12 @@ jobs:
         run: cargo build --release -p sandhill-daemon
       - name: Check the Mac app
         working-directory: app
+        # Keep this Mac without R to exercise first-run setup. CI's Linux
+        # job tests the daemon with both Ark and IRkernel.
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-          SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test
+          SANDHILL_DAEMON="$GITHUB_WORKSPACE/target/release/sandhilld" cargo test --no-fail-fast
       - name: Build the Mac app
         working-directory: app
         env:
