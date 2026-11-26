@@ -1135,3 +1135,9 @@ Given on the plan page.
    accent stays for the one main button, focus and links.
 8. **What floats:** one shared surface, lighter than the panes in dark,
    with one edge and one shadow.
+9. **Questions 9 to 12** (a cautious tuning of the text): superseded.
+   Juanjose said on 2026-11-26: "forget about the previous font setting,
+   including the code font size. Optimize all the fonts", which gave the
+   one optimized design in "Text".
+13. **The default text size:** 14, as drawn (code follows it).
+14. **The text design:** build it as drawn.
