@@ -1106,7 +1106,7 @@ var FOLDER_FAMILY = {"folder.fastq": "reads", "folder.bam": "reads", "folder.qc"
       return m ? (k === 'normal' ? 'Normal vision' : k) + ' ' + m[0] + ' (' + (m[1] === 'neutral' ? m[2] : m[1]) + ')' : '';
     }).filter(Boolean).join(' · ');
     return '<div class="side ' + (theme === 'dark' ? 'dk' : 'lt') + '"><h4>' + (theme === 'dark' ? 'Dark, on the side pane (#181818)' : 'Light, on the side pane (#f9f9f9)') + '</h4>' + hd + rows +
-      '<div class="mins">Smallest difference between two families (OKLab × 100; about 2 is just noticeable): ' + txt + '.<br>The grey against its nearest family, where among the three closest pairs: ' + grey + '.</div></div>';
+      '<div class="mins">Smallest difference between two families (OKLab × 100; about 2 is just noticeable): ' + txt + '.<br>The grey against its nearest family: ' + grey + '.</div></div>';
   }
   function palette() { return '<div class="pal">' + palSide('dark') + palSide('light') + '</div>'; }
 
