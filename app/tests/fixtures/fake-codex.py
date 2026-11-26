@@ -64,6 +64,10 @@ elif "app-server" in sys.argv:
         method = request.get("method")
         if "id" not in request:
             continue
+        if request["id"] == "test-approval" and waiting is not None:
+            finish(waiting, "Installed apeglm.")
+            waiting = None
+            continue
         if request["id"] == "test-question" and waiting is not None:
             answers = request["result"]["answers"]["chart"]["answers"]
             finish(waiting, "Got your answer: " + ", ".join(answers))
@@ -98,6 +102,61 @@ elif "app-server" in sys.argv:
             if text == "Check the live kernel":
                 reply = tool("run_code", {"language": "python", "code": "print(6 * 7)"})
                 answer = "The live kernel printed 42." if "42" in json.dumps(reply) and reply and not reply["isError"] else f"Kernel problem: {reply}"
+            elif text == "Compare treated and control":
+                # The look refresh's story: two reads, a run that plots, an
+                # edit, then the reply.
+                for name in ("samples.csv", "counts.csv"):
+                    item = {"type": "commandExecution", "id": "read-" + name,
+                            "command": "sed -n 1,20p " + name,
+                            "commandActions": [{"type": "read", "command": "sed -n 1,20p " + name,
+                                                "name": name, "path": name}],
+                            "aggregatedOutput": "sample,condition\n"}
+                    send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                    item["status"] = "completed"
+                    send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                code = ("import numpy as np, matplotlib.pyplot as plt\n"
+                        "rng = np.random.default_rng(3)\n"
+                        "lfc = rng.normal(0, 1.6, 3000); p = rng.uniform(0, 1, 3000) ** 4\n"
+                        "plt.figure(figsize=(4.4, 2.8))\n"
+                        "plt.scatter(lfc, -np.log10(p + 1e-12), s=3, c=np.where(abs(lfc) > 1, 'crimson', 'grey'))\n"
+                        "plt.xlabel('log2 fold change'); plt.ylabel('-log10 p'); plt.tight_layout(); plt.show()")
+                item = {"type": "mcpToolCall", "id": "plot-run", "server": "sandhill",
+                        "tool": "run_code", "arguments": {"language": "python", "code": code,
+                                                         "description": "Plot the genes that change"}}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                reply = tool("run_code", {"language": "python", "code": code})
+                item["status"] = "failed" if not reply or reply["isError"] else "completed"
+                item["result"] = reply
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                edit = {"type": "fileChange", "id": "story-edit", "changes": [
+                    {"path": "analysis.qmd", "kind": {"type": "update"},
+                     "diff": "@@ -1,4 +1,5 @@\n # Treated vs control\n-res <- results(dds)\n+res <- results(dds, name = \"condition_treated_vs_control\")\n+top <- subset(res, padj < 0.05)\n plot(res)"}]}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": edit}})
+                edit["status"] = "completed"
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": edit}})
+                answer = ("412 genes differ between treated and control (adjusted p below 0.05, "
+                          "more than 2-fold): 231 up and 181 down. The volcano plot is in the "
+                          "Plots pane.\n<!-- next: Run pathway enrichment | List the top 20 genes -->")
+            elif text == "Take your time":
+                # A step that runs a while, to see the work going on.
+                item = {"type": "commandExecution", "id": "slow", "command": "Rscript fit.R",
+                        "aggregatedOutput": ""}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                import time
+                time.sleep(float(os.environ.get("FAKE_CODEX_SLOW", "1")))
+                item["status"] = "completed"
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                answer = "Done after a while."
+            elif text == "Install apeglm":
+                # An approval: the turn waits for the user.
+                item = {"type": "commandExecution", "id": "install",
+                        "command": "Rscript -e 'BiocManager::install(\"apeglm\")'", "aggregatedOutput": ""}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                send({"id": "test-approval", "method": "item/commandExecution/requestApproval", "params": {
+                    "threadId": THREAD, "turnId": turn["id"], "itemId": "install",
+                    "command": item["command"], "availableDecisions": ["accept", "acceptForSession", "decline"]}})
+                waiting = turn
+                continue
             elif text == "Make a plot":
                 # A small picture shown by the kernel, as a plot would be.
                 code = ("import base64; from IPython.display import Image, display; "

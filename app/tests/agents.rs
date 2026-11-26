@@ -302,6 +302,22 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         eprintln!("skipping the live-kernel portion: Python has no ipykernel");
     }
 
+    // An approval: the turn waits, open, and says what Codex wants.
+    app.type_text("id:agent-composer", "Install apeglm")
+        .unwrap();
+    app.press("id:agent-send").unwrap();
+    app.wait_for_within("id:agent-ask >> text:Codex wants to run a command", wait)
+        .unwrap();
+    app.wait_for_within("id:agent-steps >> text:Waiting for you", wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:agent-work >> text:/^Working for /")
+            .unwrap()
+    );
+    app.press("id:agent-ask >> text:Allow once").unwrap();
+    app.wait_for_within("text:Installed apeglm.", wait).unwrap();
+
     app.type_text("id:agent-composer", "Ask me a question")
         .unwrap();
     app.press("id:agent-send").unwrap();

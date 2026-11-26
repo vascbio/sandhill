@@ -175,10 +175,21 @@ impl Conversation {
                 .is_some_and(|a| a["state"] == "busy")
     }
 
+    /// Whether its turn goes on: busy, or waiting for the user's answer
+    /// (a turn that asks hasn't ended).
+    fn going(&self) -> bool {
+        self.info.running
+            && self
+                .info
+                .agent
+                .as_ref()
+                .is_some_and(|a| a["state"] == "busy" || a["state"] == "waiting")
+    }
+
     fn chart(&self) -> chat::Chat {
         chat::build(
             &self.entries.values().cloned().collect::<Vec<_>>(),
-            self.active(),
+            self.going(),
         )
     }
 

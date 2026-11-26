@@ -20,6 +20,8 @@
 //! - `recall up|down`: ↑ or ↓ on the box's first or last line;
 //! - `send-to-box TEXT`: a message's Send to Message Box with TEXT selected;
 //! - `ask-cell N`: code cell N's (from 1) Ask AI in the notebook in front;
+//! - `work open|close`: every finished turn's steps opened or folded;
+//!   `review`: the latest card's Review;
 //! - `status`: the conversation, and whether it is busy;
 //! - `state`: the box (text and chips), the open popup, the problem shown,
 //!   the agent's status line and the latest reply's suggestions.
@@ -72,6 +74,58 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             a.mention(wb, sign, value[sign.len_utf8()..].trim().to_owned(), false);
         }
         "send" => a.send(wb),
+        "review" => {
+            let c = a.current().ok_or("no conversation")?;
+            let files = c
+                .chart()
+                .items
+                .into_iter()
+                .rev()
+                .find_map(|item| match item {
+                    chat::Item::Made { files, .. } if !files.is_empty() => Some(files),
+                    _ => None,
+                })
+                .ok_or("no card with changed files")?;
+            let root = format!(
+                "{}/",
+                wb.project_path().unwrap_or_default().trim_end_matches('/')
+            );
+            let files = files
+                .into_iter()
+                .map(|f| {
+                    (
+                        f.path.strip_prefix(&root).unwrap_or(&f.path).to_string(),
+                        f.diff,
+                    )
+                })
+                .collect();
+            let agent = super::kind_of(&c.info.kind).map_or("the agent", |k| k.name);
+            crate::panes::git::diff::open_review(wb, agent.to_string(), files, 0);
+        }
+        "work" => {
+            let turns: Vec<String> = a
+                .current()
+                .map(|c| {
+                    c.chart()
+                        .items
+                        .into_iter()
+                        .filter_map(|item| match item {
+                            chat::Item::Work { turn, state, .. } if state.ended() => Some(turn),
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            a.open_turns.update(|open| {
+                for turn in turns {
+                    if value == "close" {
+                        open.remove(&turn);
+                    } else {
+                        open.insert(turn);
+                    }
+                }
+            });
+        }
         "cells" => return super::cell_ai::check(wb, value),
         "trust" => {
             let c = a.current().ok_or("no conversation")?;
