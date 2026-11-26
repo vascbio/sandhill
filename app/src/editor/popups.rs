@@ -187,7 +187,7 @@ fn badge(kind: Option<EditorCompletionKind>) -> AnyElement {
         .child(
             text(letter)
                 .text_size(move || px(look::badge()))
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .font_family(look::UI_FONT)
                 .text_color(color),
         )

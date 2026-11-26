@@ -661,7 +661,8 @@ fn start(wb: &Workbench) -> AnyElement {
                 .child(
                     text(who.name)
                         .text_color(p.text)
-                        .text_size(move || px(look::title())),
+                        .text_size(move || px(look::title()))
+                        .line_height(look::title_line()),
                 )
                 .child(small(format!("{} · {account}", model.label)))
                 .child(text(works).text_color(p.muted).pt(px(look::GAP_4)));

@@ -27,6 +27,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(move || px(look::body()))
+        .line_height(look::interface_line())
         .child(title_bar(wb))
         .child(columns(wb))
         .child(panes::side::plots::zoom(wb))
@@ -580,6 +581,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                     text(title)
                                         .flex_1()
                                         .text_size(move || px(look::title()))
+                                        .line_height(look::title_line())
                                         .font_weight(FontWeight::SEMIBOLD),
                                 ),
                         )
@@ -1306,6 +1308,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                                         .child(
                                             text(format!("Trust {name}?"))
                                                 .text_size(move || px(look::title()))
+.line_height(look::title_line())
                                                 .font_weight(FontWeight::SEMIBOLD),
                                         )
                                         .child(

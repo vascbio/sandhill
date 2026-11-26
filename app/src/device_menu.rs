@@ -795,7 +795,7 @@ fn heading(label: &str) -> Text {
         .pb(px(look::GAP_2))
         .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(palette().faint)
+        .text_color(palette().muted)
 }
 
 fn separator() -> View {
@@ -1055,7 +1055,7 @@ fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
         };
         view()
             .test_id("device-usage")
-            .child(heading("USAGE"))
+            .child(heading("Usage"))
             .child(body)
             .child(separator())
     })
@@ -1155,7 +1155,7 @@ fn kernels(wb: &Workbench) -> AnyElement {
         let mut list = view()
             .gap(px(look::GAP_2))
             .test_id("device-kernels")
-            .child(heading("KERNELS"));
+            .child(heading("Kernels"));
         for s in sessions.iter().take(SHOWN_KERNELS) {
             let files = used_by(&wb, &s.id).join(", ");
             list = list.child(
@@ -1332,7 +1332,8 @@ fn details_card(wb: &Workbench) -> View {
                                     )
                                     .tabular_nums()
                                     .text_size(move || px(look::title()))
-                                    .font_weight(FontWeight::BOLD),
+                                    .line_height(look::title_line())
+                                    .font_weight(FontWeight::SEMIBOLD),
                                 )
                                 .child(ring(
                                     r.percent.map(|v| v as f32 / 100.),

@@ -179,6 +179,7 @@ fn tile(value: View, label: String) -> View {
             value
                 .tabular_nums()
                 .text_size(move || px(look::title()))
+                .line_height(look::title_line())
                 .font_weight(FontWeight::SEMIBOLD),
         )
         .child(
@@ -273,6 +274,7 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
         .child(
             text(used.map_or(format!("{}%", percent.round()), composer::tokens))
                 .text_size(move || px(look::title()))
+                .line_height(look::title_line())
                 .font_weight(FontWeight::SEMIBOLD),
         );
     if let Some(s) = size {

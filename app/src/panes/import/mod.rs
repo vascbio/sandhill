@@ -757,6 +757,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                         .child(
                             text(name)
                                 .text_size(move || px(look::title()))
+                                .line_height(look::title_line())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .number_of_lines(1),
                         )
@@ -1019,6 +1020,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                 language_name(&c.language)
             ))
             .text_size(move || px(look::title()))
+            .line_height(look::title_line())
             .font_weight(FontWeight::SEMIBOLD),
         )
         .child(file_row)

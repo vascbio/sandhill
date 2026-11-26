@@ -718,6 +718,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
                 .flex_1()
                 .min_w(px(0.0))
                 .text_size(move || px(look::page_title()))
+                .line_height(look::page_title_line())
                 .font_weight(FontWeight::BOLD),
         );
     if !local {

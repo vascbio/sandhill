@@ -1349,7 +1349,7 @@ fn prompt(wb: &Workbench) -> View {
     let text_height = computed({
         let c = c.clone();
         move || {
-            let line = look::line_height(look::code());
+            let line = look::code_line();
             let max = (window().height.0 * 0.6).max(line);
             let own = c.draft().lines().count().clamp(1, 6) as f32 * line;
             px(input_height.get().unwrap_or(own).max(own).min(max))
@@ -1377,7 +1377,7 @@ fn prompt(wb: &Workbench) -> View {
                 })
                 .on_drag_move(move |delta: &Points| {
                     if delta.0.abs() > 1.0 {
-                        let min = look::line_height(look::code());
+                        let min = look::code_line();
                         input_height.set(Some(
                             (drag_from.get() - delta.0)
                                 .clamp(min, (window().height.0 * 0.6).max(min)),
@@ -1478,7 +1478,7 @@ fn prompt(wb: &Workbench) -> View {
                     .indent_guides(false)
                     .font_family(|| Some(look::mono_family()))
                     .font_size(move || px(look::code()))
-                    .line_height(move || px(look::line_height(look::code())))
+                    .line_height(move || px(look::code_line()))
                     .h(move || text_height.get())
                     .w_full()
                     .classes(parts.clone())
@@ -1518,7 +1518,7 @@ fn prompt(wb: &Workbench) -> View {
                     .masked(move || question.get().is_some_and(|q| q.password))
                     .font_family(look::mono_family)
                     .text_size(move || px(look::code()))
-                    .h(move || px(look::line_height(look::code())))
+                    .h(move || px(look::code_line()))
                     .px(px(look::GAP_4))
                     .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
             },
@@ -1737,7 +1737,7 @@ fn run_row(wb: &Workbench, row: ReadSignal<Run>) -> View {
                 .max_rows(Some(run.code.lines().count().max(1) as u32))
                 .font_family(|| Some(look::mono_family()))
                 .font_size(move || px(look::code()))
-                .line_height(move || px(look::line_height(look::code())))
+                .line_height(move || px(look::code_line()))
                 .on_context_menu(move |_: &EditorContextMenuEvent| {
                     let selected = editor_ref.api::<EditorApi>().and_then(|api| {
                         let selection = api.selections().pop()?;

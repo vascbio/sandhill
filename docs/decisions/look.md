@@ -129,7 +129,12 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   and are given at size 15, so they are a point shorter at 14 (rows 27,
   strips 28, tabs 19). Reading text is spaced 1.5 and capped at 72
   characters in the editor; interface text 1.35; code 1.43. Nothing is
-  drawn under 10 points. The system font and SF Mono are
+  drawn under 10 points. One weight rule: regular for everything read;
+  medium for the name that leads a row (a variable, a package, a project,
+  a conversation, a branch) and table headers; semibold for titles,
+  headings, group headings, single-letter badges and the project
+  capsules; bold only for Welcome's page titles. Weight never changes on
+  hover or selection, and group headings are never in capitals. The system font and SF Mono are
   reached through AppKit's system-font routes (`system-ui` and
   `ui-monospace`), which bring their optical sizes, Apple's letter spacing
   and every weight (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`).

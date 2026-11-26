@@ -420,6 +420,7 @@ fn card_view(s: &State) -> View {
                         .child(
                             text(status)
                                 .text_size(move || px(look::title()))
+                                .line_height(look::title_line())
                                 .font_weight(FontWeight::SEMIBOLD),
                         ),
                 )

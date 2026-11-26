@@ -964,6 +964,7 @@ pub(super) fn setup_page(w: &Welcome) -> Option<View> {
         .child(
             text(title)
                 .text_size(move || px(look::page_title()))
+                .line_height(look::page_title_line())
                 .font_weight(FontWeight::BOLD),
         );
     let mut can_continue = !busy;

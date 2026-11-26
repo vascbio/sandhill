@@ -1017,6 +1017,7 @@ pub fn welcome_window() -> impl IntoElement {
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(move || px(look::body()))
+        .line_height(look::interface_line())
         .child(crate::screens::title_drag_owner())
         .child(
             view()

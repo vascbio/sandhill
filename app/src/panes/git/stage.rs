@@ -408,7 +408,7 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
                 .w(px(look::ICON_SMALL))
                 .flex_none()
                 .text_size(move || px(look::small()))
-                .font_weight(FontWeight::BOLD)
+                .font_weight(FontWeight::SEMIBOLD)
                 .text_color(mark_color(kind)),
         )
         .child(picture(&picture_name, look::ICON))

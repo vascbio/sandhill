@@ -450,6 +450,7 @@ pub(super) fn pop_out(wb: &Workbench, table: &Table) {
                 .bg(p.bg)
                 .text_color(p.text)
                 .font_family(look::UI_FONT)
+                .line_height(look::interface_line())
                 .child(pane(&wb, &table))
         });
     let handle = desktop::open_window(window);
@@ -779,7 +780,12 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
         .bg(p.panel)
         .child(
             tool_row()
-                .child(note("COLUMNS", p.muted))
+                .child(
+                    text("Columns")
+                        .text_size(move || px(look::group_heading()))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.muted),
+                )
                 .child(view().flex_1())
                 .child(
                     text(move || {

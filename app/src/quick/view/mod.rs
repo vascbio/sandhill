@@ -60,7 +60,7 @@ pub(crate) fn heading(label: &str) -> Text {
     text(label.to_string())
         .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
-        .text_color(p.faint)
+        .text_color(p.muted)
         .pt(px(look::GAP_8))
 }
 
@@ -365,6 +365,7 @@ fn over_window(card: View) -> AnyElement {
 fn card_title(s: impl Into<String>) -> Text {
     text(s.into())
         .text_size(move || px(look::title()))
+        .line_height(look::title_line())
         .font_weight(FontWeight::SEMIBOLD)
 }
 

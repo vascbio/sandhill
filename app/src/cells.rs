@@ -872,7 +872,7 @@ pub(crate) fn render_output(
         text(s.trim_end_matches('\n').to_string())
             .font_family(look::mono_family)
             .text_size(move || px(look::code()))
-            .line_height(move || px(look::line_height(look::code())))
+            .line_height(move || px(look::code_line()))
             .text_color(color)
             .select_text()
             .into_element()

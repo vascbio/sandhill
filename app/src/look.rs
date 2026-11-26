@@ -9,6 +9,7 @@
 
 use std::cell::RefCell;
 
+use nsh_core::LineHeight;
 use nsh_core::prelude::*;
 
 // ---- Sizes -------------------------------------------------------------
@@ -83,6 +84,28 @@ pub fn picked_code_font() -> Option<SharedString> {
 /// A comfortable line for text of size `s`.
 pub fn line_height(s: f32) -> f32 {
     (s * 4.0 / 3.0).round()
+}
+
+/// Interface text's line spacing, 1.35 (Juanjose, 2026-11-26; the Text
+/// design): set once on each window's root, so every text inside takes it
+/// with its own size (19 for body, 18 for labels, 16 for small text).
+pub fn interface_line() -> LineHeight {
+    LineHeight::Multiple(1.35)
+}
+
+/// Titles' line spacing (22 at 17).
+pub fn title_line() -> LineHeight {
+    LineHeight::Multiple(1.3)
+}
+
+/// Welcome's page titles' line spacing (32 at 26).
+pub fn page_title_line() -> LineHeight {
+    LineHeight::Multiple(32.0 / 26.0)
+}
+
+/// A line of code at General's code size, 1.43 (20 at 14, 21 at 15).
+pub fn code_line() -> f32 {
+    (code() * 1.43).round()
 }
 
 // ---- Text roles ----------------------------------------------------------

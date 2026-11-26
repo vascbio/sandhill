@@ -724,12 +724,7 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
         let Some(line) = shown.with(|s| s.as_ref().map(|(_, b)| *b)) else {
             return false;
         };
-        !waits_for_list(
-            line,
-            list_open.get(),
-            window().height.0,
-            look::line_height(look::code()),
-        )
+        !waits_for_list(line, list_open.get(), window().height.0, look::code_line())
     };
     // Escape closes it, wherever the focus is, and does nothing else: a
     // maximized pane stays maximized. An open completion list takes Escape

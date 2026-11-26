@@ -194,6 +194,32 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
 
     let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
 
+    // Interface text is spaced 1.35 (the Text design), in a pane and in a
+    // tooltip, which floats over the window.
+    let spacing = |app: &Headless, selector: &str| {
+        let style = app.screen().span_style(selector).unwrap();
+        (
+            style.line_height_multiple,
+            style.line_height.0,
+            style.font_size.0,
+        )
+    };
+    // At Interface size 18: a tab's label 17 on 23-point lines, a
+    // tooltip's small text 16 on 22.
+    let tab = spacing(&app, "id:tab-variables >> text:Variables");
+    assert_eq!(tab.0, 1.35, "{tab:?}");
+    assert!(near(tab.1, 17.0 * 1.35) && tab.2 == 17.0, "{tab:?}");
+    app.hover("id:maximize-console").unwrap();
+    app.wait_for_within("text:Maximize to the window", wait)
+        .unwrap();
+    let tip = spacing(&app, "text:Maximize to the window");
+    assert_eq!(tip.0, 1.35, "{tip:?}");
+    assert!(near(tip.1, 16.0 * 1.35) && tip.2 == 16.0, "{tip:?}");
+    // The message box's text is the reading size, spaced as interface
+    // text (the design's message box: 14 on 19 at the default size).
+    let composer = spacing(&app, "id:agent-composer >> text:/Ask Codex/");
+    assert!(composer.0 == 1.35 && composer.2 == 18.0, "{composer:?}");
+
     // The empty message box as drawn: 8 points of room, the placeholder's
     // line, the hint 2 points under it, then the row of pills.
     let (text, composer, hint, pills) = (
@@ -292,7 +318,8 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         bounds(&app, "id:console-input"),
         bounds(&app, "id:console-input >> id:editor-caret"),
     );
-    let line = 24.0;
+    // A code line is 1.43 times the code size (18 here): 26 points.
+    let line = (18.0f32 * 1.43).round();
     assert!(near(input.size.height.0, line), "{input:?}");
     assert!(
         near(input.origin.y.0, frame.origin.y.0 + 1.0 + 7.0)

@@ -722,6 +722,7 @@ pub fn page(w: &Welcome) -> AnyElement {
     let mut column = view().w_full().gap(px(look::GAP_12)).child(
         text("What Sandhill Has Put on This Computer")
             .text_size(move || px(look::page_title()))
+            .line_height(look::page_title_line())
             .font_weight(FontWeight::BOLD),
     );
     if phase == Phase::Choose {

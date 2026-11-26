@@ -481,7 +481,7 @@ fn rows(wb: &Workbench) -> View {
                     .child(
                         text(face.initials)
                             .text_size(move || px(tiny()))
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(avatar_text(colors)),
                     );
                 if is_head {
@@ -643,7 +643,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                             text(letter)
                                 .w(px(look::ICON_SMALL))
                                 .text_size(move || px(look::small()))
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(super::stage::mark_color(kind)),
                         )
                         .child(picture(&file_icon(&change.path), look::ICON))

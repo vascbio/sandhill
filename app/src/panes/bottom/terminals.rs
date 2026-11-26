@@ -153,7 +153,7 @@ impl Grid {
                 // General's code font, as the editor and the Console have.
                 .font_family(look::picked_code_font)
                 .font_size(move || px(look::code()))
-                .line_height(move || px(look::line_height(look::code())))
+                .line_height(move || px(look::code_line()))
                 .on_data({
                     let wb = wb.clone();
                     let grid = grid.clone();

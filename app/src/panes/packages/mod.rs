@@ -1351,7 +1351,7 @@ fn list(wb: &Workbench, pk: &Packages) -> View {
                 .pb(px(look::GAP_2))
                 .text_size(move || px(look::group_heading()))
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.faint),
+                .text_color(p.muted),
         );
         for pkg in group {
             let update = updates

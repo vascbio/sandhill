@@ -166,7 +166,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         .unwrap();
     app.wait_for_within("text:Open on Another Device…", long)
         .unwrap();
-    app.wait_for_within("id:device-usage >> text:USAGE", long)
+    app.wait_for_within("id:device-usage >> text:Usage", long)
         .unwrap();
     // The rings come first (window.md, 2026-11-23), above the devices.
     let top = |screen: &nsh_testing::Screen, id: &str| {
@@ -259,7 +259,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         app.wait_for_within("text:hello from the kernel", Duration::from_secs(120))
             .unwrap();
         app.press("id:device-capsule").unwrap();
-        app.wait_for_within("id:device-kernels >> text:KERNELS", long)
+        app.wait_for_within("id:device-kernels >> text:Kernels", long)
             .unwrap();
         app.wait_for_within("id:device-kernels >> text:/^Python/", long)
             .unwrap();

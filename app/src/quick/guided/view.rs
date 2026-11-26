@@ -331,6 +331,7 @@ pub fn number_tile(label: &'static str, value: u64, color: AdaptiveColor) -> Vie
         .child(
             text(count(value))
                 .text_size(move || px(look::title()))
+                .line_height(look::title_line())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(color),
         )
@@ -767,6 +768,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let mut body = column().child(
         text(id.label())
             .text_size(move || px(look::title()))
+            .line_height(look::title_line())
             .font_weight(FontWeight::SEMIBOLD),
     );
     if !ran

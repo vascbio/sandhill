@@ -128,7 +128,7 @@ impl AgentTerminal {
                 .transparent(true)
                 .font_family(look::picked_code_font)
                 .font_size(move || px(look::code()))
-                .line_height(move || px(look::line_height(look::code())))
+                .line_height(move || px(look::code_line()))
                 .on_data(move |bytes: &Vec<u8>| input.input(bytes))
                 .on_resize(move |event: &GhosttyTerminalEvent| {
                     if let GhosttyTerminalEvent::Resize(cols, rows) = *event {

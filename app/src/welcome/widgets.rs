@@ -230,6 +230,7 @@ pub fn page_head(title: &str, detail: impl Into<String>) -> View {
         .child(
             text(title.to_string())
                 .text_size(move || px(look::page_title()))
+                .line_height(look::page_title_line())
                 .font_weight(FontWeight::BOLD),
         )
         .child(
@@ -455,6 +456,7 @@ pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'stati
 pub fn dialog_title(s: impl Into<String>) -> Text {
     text(s.into())
         .text_size(move || px(look::title()))
+        .line_height(look::title_line())
         .font_weight(FontWeight::SEMIBOLD)
 }
 
