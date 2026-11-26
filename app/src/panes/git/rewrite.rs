@@ -268,21 +268,10 @@ type Shape = (Vec<String>, HashSet<String>, GitOwnCommits);
 /// Move down: the icons have no down arrow, so the up arrow turned over,
 /// as today's `look::icon` does.
 fn down_button(i: usize) -> View {
-    let p = palette();
-    view()
-        .flex_row()
-        .items_center()
-        .justify_center()
-        .flex_none()
-        .w(px(22.0))
-        .h(move || px(look::control_row()))
-        .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+    look::icon_button("arrow.down", false, || false)
         .test_id(&format!("rw-down-{i}"))
         .tooltip(look::tip("Move down"))
         .label("Move down".to_string())
-        .child(icon("arrow.up", look::icon, p.muted).rotate(deg(180.0)))
 }
 
 fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {

@@ -84,7 +84,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                             // × on reach (idea D): shown while the pointer
                             // is on its row, and always when the folder is
                             // gone, as Recent's.
-                            widgets::icon_button("close", false)
+                            look::close_button()
                                 .opacity(if folder.exists { 0.0 } else { 1.0 })
                                 .group_hover(|s| s.opacity(1.0))
                                 .tip("Stop trusting this folder")

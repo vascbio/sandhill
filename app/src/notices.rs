@@ -302,22 +302,11 @@ fn message(words: &str, color: AdaptiveColor) -> View {
         .child(text(words.to_string()).text_color(color).number_of_lines(3))
 }
 
-/// A card's ×: a 16 px circle with the cross, as a tab's.
+/// A card's ×: the one close button (`look::close_button`).
 pub fn close(test_id: &str, label: &str) -> View {
-    let p = palette();
-    view()
-        .relative()
-        .group()
-        .size(px(16.0))
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+    look::close_button()
         .tooltip(look::tip(label))
         .test_id(test_id)
-        .child(look::close_cross())
 }
 
 #[cfg(test)]

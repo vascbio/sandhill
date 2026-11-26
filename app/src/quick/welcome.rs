@@ -453,8 +453,8 @@ pub fn recent(w: &Welcome) -> Option<View> {
                     )),
             )
             .child(
-                crate::welcome::projects::row_button("more", p.muted, false, "More", false)
-                    .on_press(move || {
+                crate::welcome::projects::row_button("more", false, false, "More").on_press(
+                    move || {
                         e.actions.update(|a| {
                             *a = if a.as_deref() == Some(&more) {
                                 None
@@ -463,22 +463,18 @@ pub fn recent(w: &Welcome) -> Option<View> {
                             }
                         });
                         e.deleting.set(None);
-                    }),
+                    },
+                ),
             )
             .child(
-                crate::welcome::projects::row_button(
-                    "close",
-                    p.muted,
-                    !found,
-                    "Remove from this list",
-                    true,
-                )
-                .on_press(move || {
-                    crate::settings::forget_quick_session(&forget);
-                    e.actions.set(None);
-                    e.deleting.set(None);
-                    forget_w.bump();
-                }),
+                crate::welcome::projects::row_close(!found, "Remove from this list").on_press(
+                    move || {
+                        crate::settings::forget_quick_session(&forget);
+                        e.actions.set(None);
+                        e.deleting.set(None);
+                        forget_w.bump();
+                    },
+                ),
             );
         if found {
             row = row

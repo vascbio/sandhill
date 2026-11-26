@@ -15,7 +15,7 @@ use super::logic::{
     self, WORKTREE, avatar, badges, coauthors_of, file_mark, layout_graph, line_counts, split_path,
     staged_files, time_ago, unstaged_files,
 };
-use super::{chart, clear, sel, tip_lines, tool_button};
+use super::{chart, clear, sel, tip_lines};
 use crate::icons::{file_icon, icon, picture};
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
@@ -726,7 +726,9 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         )
                         .child(view().flex_1())
                         .child(
-                            tool_button("git-detail-close", "close", "Back to the working tree")
+                            crate::look::close_button()
+                                .test_id("git-detail-close")
+                                .tooltip(crate::look::tip("Back to the working tree"))
                                 .on_press(move || pick(&close_wb, WORKTREE.into())),
                         ),
                 )

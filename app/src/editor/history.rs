@@ -447,17 +447,10 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
                 .on_press(move || restore(&restore_wb)),
         )
         .child(
-            view()
-                .w(px(22.0))
-                .h(move || px(look::control_row()))
-                .items_center()
-                .justify_center()
-                .rounded(px(look::CONTROL_RADIUS))
-                .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+            look::close_button()
                 .tooltip(look::tip("Close the file's history"))
                 .test_id("history-close")
-                .on_press(move || close_h.close())
-                .child(icon("close", look::icon, p.muted)),
+                .on_press(move || close_h.close()),
         );
     view()
         .flex_1()

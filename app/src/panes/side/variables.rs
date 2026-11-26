@@ -6,6 +6,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{Call, Variable, Variables};
 
 use super::{field, icon_action, note, tool_row};
+use crate::icons::icon;
 use crate::{layout::TopTab, look, workbench::Workbench};
 
 type Path = Vec<String>;
@@ -302,35 +303,51 @@ fn row(
         .items_center()
         .h(move || px(look::dense_row()))
         .mx(px(look::GAP_4))
-        .pl(px(look::GAP_8 + (path.len() - 1) as f32 * look::icon()))
+        // `n + 2` a level, as every tree.
+        .pl({
+            let level = (path.len() - 1) as f32;
+            move || px(look::GAP_8 + level * look::icon_large())
+        })
         .pr(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("var-{}", path.join(".")));
     row = if variable.children {
+        // The chevron, small and muted, in its slot (the width of a
+        // leaf's space), so every name lines up (it was a 22-wide button
+        // beside a 12-wide space).
         row.child(
-            icon_action(
-                if open {
-                    "chevron.down"
-                } else {
-                    "chevron.right"
-                },
-                if open { "Fold" } else { "Show parts" },
-            )
-            .on_press(move || {
-                let vars = &wb_toggle.side.variables;
-                if open {
-                    vars.expanded.update(|all| {
-                        all.remove(&toggle_path);
-                    });
-                } else {
-                    vars.expanded.update(|all| {
-                        all.insert(toggle_path.clone());
-                    });
-                    vars.load(&wb_toggle, toggle_path.clone());
-                }
-            }),
+            view()
+                .w(move || px(look::icon_small()))
+                .flex_none()
+                .items_center()
+                .cursor_pointer()
+                .role(AccessibilityRole::Button)
+                .label(if open { "Fold" } else { "Show parts" }.to_string())
+                .test_id(&format!("var-fold-{}", path.join(".")))
+                .child(icon(
+                    if open {
+                        "chevron.down"
+                    } else {
+                        "chevron.right"
+                    },
+                    look::icon_small,
+                    p.muted,
+                ))
+                .on_press(move || {
+                    let vars = &wb_toggle.side.variables;
+                    if open {
+                        vars.expanded.update(|all| {
+                            all.remove(&toggle_path);
+                        });
+                    } else {
+                        vars.expanded.update(|all| {
+                            all.insert(toggle_path.clone());
+                        });
+                        vars.load(&wb_toggle, toggle_path.clone());
+                    }
+                }),
         )
     } else {
         row.child(view().w(move || px(look::icon_small())).flex_none())

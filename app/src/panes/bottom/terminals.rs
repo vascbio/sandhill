@@ -509,7 +509,8 @@ fn terminal_tab(wb: &Workbench, shell: Shell) -> View {
                     .on_press(move || pick.pick(select)),
             )
             .child(if selected {
-                icon_button("close", "Close Terminal")
+                crate::look::close_button()
+                    .tooltip(crate::look::tip("Close Terminal"))
                     .test_id("terminal-close")
                     .on_press(move || close.bottom.terminals.close(&close, id.clone()))
                     .into_element()

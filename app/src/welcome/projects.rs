@@ -251,26 +251,22 @@ impl Welcome {
 
 // ---- Rows ----------------------------------------------------------------
 
-/// A round 20 px button in a row, shown while the pointer is over the row
-/// (always, when `shown`).
-pub(crate) fn row_button(
-    name: &str,
-    color: AdaptiveColor,
-    shown: bool,
-    tip: &str,
-    round: bool,
-) -> View {
-    let p = wp();
-    let b = view()
-        .size(move || px(look::control_row()))
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(px(if round { 999.0 } else { look::CONTROL_RADIUS }))
-        .cursor_pointer()
-        .tip(tip.to_string())
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(name, look::icon, color));
+/// A button in a row (the one icon button), shown while the pointer is
+/// on the row (always, when `shown`); `picked` in the text colour (a
+/// pinned star).
+pub(crate) fn row_button(name: &str, picked: bool, shown: bool, tip: &str) -> View {
+    let b = look::picked_icon_button(name, false, move || picked).tip(tip.to_string());
+    if shown {
+        b
+    } else {
+        b.opacity(0.0).group_hover(|s| s.opacity(1.0))
+    }
+}
+
+/// A row's × (the one close button), shown while the pointer is on the
+/// row, and always when `shown` (its folder is gone).
+pub(crate) fn row_close(shown: bool, tip: &str) -> View {
+    let b = look::close_button().tip(tip.to_string());
     if shown {
         b
     } else {
@@ -396,23 +392,22 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
     let (open_host, open_path, exists) = (e.host.clone(), e.path.clone(), e.exists);
     let pin = row_button(
         if pinned { "star.filled" } else { "star" },
-        if pinned { p.accent } else { p.muted },
+        pinned,
         pinned,
         if pinned {
             "Unpin project"
         } else {
             "Pin to Projects"
         },
-        false,
     )
     .test_id(&format!("pin-{}", e.path))
     .on_press(move || pin_w.set_pin(&pin_host, &pin_path, !pinned));
-    let more = row_button("more", p.muted, false, "More", false)
+    let more = row_button("more", false, false, "More")
         .test_id(&format!("more-{}", e.path))
         .on_press(move |ev: &PressEvent| {
             more_w.show_project_menu(more_host.clone(), more_path.clone(), ev.page_position)
         });
-    let forget = row_button("close", p.muted, !e.exists, "Remove from this list", true)
+    let forget = row_close(!e.exists, "Remove from this list")
         .test_id(&format!("forget-{}", e.path))
         .on_press(move || forget_w.ask_forget_project(forget_host.clone(), forget_path.clone()));
     let mut row = view()

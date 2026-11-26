@@ -683,16 +683,10 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                         .on_press(move || crate::agents::ask_cell(&ask_wb, &ask_id)),
                 )
                 .child(
-                    view()
-                        .w(px(22.0))
-                        .h(px(20.0))
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                    look::icon_button("run", false, || false)
                         .test_id(&format!("run-{index}"))
-                        .on_press(move || run_wb.run_cell(run_id.clone()))
-                        .child(icon("run", look::icon, p.muted)),
+                        .tooltip(look::tip("Run cell"))
+                        .on_press(move || run_wb.run_cell(run_id.clone())),
                 ),
         )
 }

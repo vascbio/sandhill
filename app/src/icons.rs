@@ -127,11 +127,16 @@ const EMPTY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 1
 /// in `color`: its `currentColor` is its text colour, so a button changes
 /// it under the pointer (`group_hover(|s| s.text_color(…))`).
 pub fn icon(name: &str, size: impl IconSize, color: AdaptiveColor) -> Svg {
+    glyph(name, size).text_color(color)
+}
+
+/// [`icon`] in the text colour of the view around it, so a button's state
+/// colours it (`look::icon_button`, `look::close_button`).
+pub fn glyph(name: &str, size: impl IconSize) -> Svg {
     let name = name.to_string();
     svg(move || lined(&name, size.points()))
         .size(move || px(size.points()))
         .flex_none()
-        .text_color(color)
 }
 
 /// An agent’s mark, using the generic artwork for paused agents whose

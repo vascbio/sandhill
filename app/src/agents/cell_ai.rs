@@ -608,7 +608,7 @@ pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
         }
         let p = palette();
         let dismiss = wb.clone();
-        let close = look::icon_button("close", false, || false)
+        let close = look::close_button()
             .test_id("ghost-dismiss")
             .tooltip(look::tip("Dismiss"))
             .on_press(move || dismiss.agents.cell_ai.ghost.set(None));

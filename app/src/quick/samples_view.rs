@@ -113,7 +113,7 @@ fn caret_button(label: &str, on: bool, max_w: f32, id: &str, open: impl Fn() + '
 fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     let p = gp();
     let bx = view()
-        .size(px(14.0))
+        .size(move || px(look::icon()))
         .flex_shrink_0()
         .rounded(px(4.0))
         .border_1()
@@ -145,7 +145,7 @@ fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'st
 fn radio(on: bool, usable: bool, label: &str, pick: impl Fn() + 'static) -> View {
     let p = gp();
     let r = view()
-        .size(px(14.0))
+        .size(move || px(look::icon()))
         .flex_shrink_0()
         .rounded_full()
         .border_1()

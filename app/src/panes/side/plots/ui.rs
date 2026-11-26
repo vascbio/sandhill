@@ -10,6 +10,7 @@ use super::{
     original,
     save::{Options, Save, Unit},
 };
+use crate::look::Off as _;
 use crate::{
     look, notebook,
     panes::side::{action, field, icon_action, note, tool_row},
@@ -58,22 +59,19 @@ pub fn tools(wb: &Workbench) -> View {
         .child(
             icon_action("previous", "Previous plot")
                 .test_id("plot-back")
-                .style_when(move || at.get().0.unwrap_or(0) == 0, |s| s.opacity(0.35))
+                .off_when(move || at.get().0.unwrap_or(0) == 0)
                 .on_press(move || back.side.plots.step(-1, false, &back)),
         )
         .child(
             icon_action("next", "Next plot")
                 .test_id("plot-next")
-                .style_when(
-                    move || at.get().0.is_none_or(|i| i + 1 >= at.get().1),
-                    |s| s.opacity(0.35),
-                )
+                .off_when(move || at.get().0.is_none_or(|i| i + 1 >= at.get().1))
                 .on_press(move || next.side.plots.step(1, false, &next)),
         )
         .child(
             icon_action("zoom", "Zoom plot")
                 .test_id("plot-zoom")
-                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .off_when(move || at.get().0.is_none())
                 .on_press(move || {
                     if let Some(item) = zoom.side.plots.current(false) {
                         zoom.side.plots.open(&zoom, &item);
@@ -83,7 +81,7 @@ pub fn tools(wb: &Workbench) -> View {
         .child(
             icon_action("edit.copy", "Copy plot")
                 .test_id("plot-copy")
-                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .off_when(move || at.get().0.is_none())
                 .on_press(move || {
                     if let Some(item) = copy.side.plots.current(false) {
                         copy_plot(&copy, item);
@@ -93,7 +91,7 @@ pub fn tools(wb: &Workbench) -> View {
         .child(
             icon_action("doc.save", "Save plot")
                 .test_id("plot-save")
-                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .off_when(move || at.get().0.is_none())
                 .on_press(move || {
                     if let Some(item) = save.side.plots.current(false) {
                         save.side.plots.open(&save, &item);
@@ -103,7 +101,7 @@ pub fn tools(wb: &Workbench) -> View {
         .child(
             icon_action("delete", "Clear plots")
                 .test_id("plot-clear")
-                .style_when(move || at.get().0.is_none(), |s| s.opacity(0.35))
+                .off_when(move || at.get().0.is_none())
                 .on_press(move || {
                     if confirm.side.plots.current(false).is_some() {
                         clear.set(true);
@@ -442,7 +440,8 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
                 }),
         )
         .child(
-            icon_action("close", "Close plot")
+            look::close_button()
+                .tooltip(look::tip("Close plot"))
                 .test_id("plot-zoom-close")
                 .on_press(move || {
                     close.1.close();

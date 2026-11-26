@@ -58,7 +58,7 @@ pub(super) fn menu_button(
 pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     let p = wp();
     let bx = view()
-        .size(px(14.0))
+        .size(move || px(look::icon()))
         .flex_shrink_0()
         .rounded(px(4.0))
         .border_1()

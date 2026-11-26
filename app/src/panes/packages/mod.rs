@@ -30,7 +30,7 @@ use sandhill_proto::{
 
 use crate::icons::icon;
 use crate::layout::{Panel, TopTab};
-use crate::look::{self, palette};
+use crate::look::{self, Off as _, palette};
 use crate::welcome::install_confirm::{self as review, Actions, Choice, Review};
 use crate::welcome::install_job::{self, Job};
 use crate::welcome::widgets::{self, Kind, Size};
@@ -954,10 +954,7 @@ pub fn tools(wb: &Workbench) -> View {
                 .test_id("check-updates")
                 .tooltip(look::tip("Check for updates"))
                 .label("Check for updates")
-                .style_when(
-                    move || listed.with(Option::is_none) || checking.get(),
-                    |s| s.opacity(0.35),
-                )
+                .off_when(move || listed.with(Option::is_none) || checking.get())
                 .on_press(move || {
                     if a.listed.with_untracked(Option::is_some) && !a.checking.get_untracked() {
                         check_updates(&w1);
@@ -965,15 +962,11 @@ pub fn tools(wb: &Workbench) -> View {
                 }),
         )
         .child(
-            look::icon_button("add", false, || false)
+            look::icon_button("add", false, move || installing.get())
                 .test_id("install-packages")
                 .tooltip(look::tip("Install packages"))
                 .label("Install packages")
-                .style_when(move || installing.get(), move |s| s.bg(palette().ink(10.0)))
-                .style_when(
-                    move || b.listed.with(Option::is_none) || b.busy_tracked(),
-                    |s| s.opacity(0.35),
-                )
+                .off_when(move || b.listed.with(Option::is_none) || b.busy_tracked())
                 .on_press(move || {
                     if c.listed.with_untracked(Option::is_some) && !c.busy() {
                         c.installing.update(|i| *i = !*i);
@@ -985,7 +978,7 @@ pub fn tools(wb: &Workbench) -> View {
                 .test_id("refresh-packages")
                 .tooltip(look::tip("Refresh"))
                 .label("Refresh packages")
-                .style_when(move || session.with(Option::is_none), |s| s.opacity(0.35))
+                .off_when(move || session.with(Option::is_none))
                 .on_press(move || refresh(&w2)),
         )
 }
@@ -1290,7 +1283,7 @@ fn updates_bar(wb: &Workbench, pk: &Packages) -> Option<View> {
     if !checking {
         let hide = pk.updates;
         bar = bar.child(
-            look::icon_button("close", false, || false)
+            look::close_button()
                 .test_id("hide-updates")
                 .on_press(move || hide.set(None)),
         );

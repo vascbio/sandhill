@@ -258,7 +258,6 @@ use std::rc::Rc;
 
 use nsh_core::prelude::*;
 
-use crate::icons::icon;
 use crate::look::{self, palette};
 use crate::notebook::CellKind;
 use crate::workbench::Workbench;
@@ -416,15 +415,8 @@ pub fn bar_items(wb: &Workbench) -> View {
             move || nb.with(Option::is_some),
             move || {
                 let toggle = toggle.clone();
-                view()
+                look::icon_button("outline", false, move || open.get())
                     .element_ref(&button)
-                    .w(px(22.0))
-                    .h(move || px(look::control_row()))
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .bg(move || if open.get() { p.ink(10.0) } else { p.ink(0.0) })
-                    .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                     .tooltip(look::tip("Outline"))
                     .test_id("outline-button")
                     .on_press(move || {
@@ -435,7 +427,6 @@ pub fn bar_items(wb: &Workbench) -> View {
                             toggle.filter_input.focus();
                         }
                     })
-                    .child(icon("outline", look::icon, p.muted))
             },
         ))
         .child(popup(&popup_wb, button))

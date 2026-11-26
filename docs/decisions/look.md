@@ -122,7 +122,23 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (6 at the default). File pictures in tabs and project capsules, and the
   device mark, are the text's size; tree indents are `n + 2` a level, with
   chevrons small and muted in an icon-wide slot. File and folder pictures
-  stay pictures (the vector drawing has no masks). Remove Atom Material entirely. File and folder icons keep Gruvbox's
+  stay pictures (the vector drawing has no masks). One state rule for
+  icon buttons (2026-11-26; `look::icon_button`): muted at rest; the text
+  colour on an 8% wash when pointed at, 14% when pressed; on (a toggle
+  on, its menu open) the text colour on 10%, 14% pointed at; picked (a
+  favourite's star, a chosen item's check) the text colour alone;
+  disabled faint, with no wash and no presses (`look::Off::off_when`; it
+  was four opacities, and some still took presses). The accent is never
+  an icon's colour (Wrap and the picture's hand tool were accent).
+  One icon button: a `tab_track()` square with 6-point corners in bars
+  and rows, a `control_card()` circle in the title bar; nothing to press
+  under 20. One close button (`look::close_button`) for cards, notices,
+  banners, Welcome's rows, the Terminal's and the Data Explorer's tabs and
+  filter chips: an `n + 2` circle with a small cross, answering in 20
+  points. The title bar's file tabs and project capsules keep their own
+  close until Juanjose decides. Checkbox boxes are the text's size, their tick
+  `icon_tick()`; Variables' chevrons sit in a leaf-wide slot, so names
+  line up. Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each
   Gruvbox hue in the matching Xcode Default/Apple colour (blue `#41a1c0`,
   red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal `#67b7a4`, orange

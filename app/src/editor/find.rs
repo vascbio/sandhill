@@ -18,7 +18,6 @@ use std::rc::Rc;
 use nsh_base::{EditorApi, EditorPosition, EditorSearch, EditorSelection};
 use nsh_core::prelude::*;
 
-use crate::icons::icon;
 use crate::look::{self, palette};
 
 /// One match: the editor it is in (its place in the document's order) and
@@ -501,19 +500,11 @@ fn toggle(label: &str, on: impl Fn() -> bool + 'static) -> View {
         )
 }
 
-/// An icon button of the bar, 22 × 20.
+/// An icon button of the bar (the one icon button).
 fn icon_button(name: &str, label: &str) -> View {
-    let p = palette();
-    view()
-        .w(px(22.0))
-        .h(move || px(look::control_row()))
-        .items_center()
-        .justify_center()
-        .rounded(px(look::CONTROL_RADIUS))
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+    look::icon_button(name, false, || false)
         .label(label.to_string())
         .tooltip(look::tip(label))
-        .child(icon(name, look::icon, p.muted))
 }
 
 /// The bar, under the editor's action row while find is open.

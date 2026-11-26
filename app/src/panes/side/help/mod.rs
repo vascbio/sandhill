@@ -16,6 +16,7 @@ use sandhill_proto::{
 };
 
 use super::{action, field, icon_action, note, tool_row};
+use crate::look::Off as _;
 use crate::{
     layout::{Panel, TopTab},
     look,
@@ -447,16 +448,13 @@ pub fn pane(wb: &Workbench) -> View {
                     .child(
                         icon_action("previous", "Back")
                             .test_id("help-back")
-                            .style_when(move || at.get() == 0, |s| s.opacity(0.35))
+                            .off_when(move || at.get() == 0)
                             .on_press(move || left.1.step(&left.0, -1)),
                     )
                     .child(
                         icon_action("next", "Forward")
                             .test_id("help-forward")
-                            .style_when(
-                                move || at.get() + 1 >= history.with(Vec::len),
-                                |s| s.opacity(0.35),
-                            )
+                            .off_when(move || at.get() + 1 >= history.with(Vec::len))
                             .on_press(move || right.1.step(&right.0, 1)),
                     )
                     .child(

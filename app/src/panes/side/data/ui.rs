@@ -47,7 +47,8 @@ pub fn editor(wb: &Workbench, document: View) -> View {
                                     }),
                                 ))
                                 .child(
-                                    icon_action("close", "Close table")
+                                    look::close_button()
+                                        .tooltip(look::tip("Close table"))
                                         .test_id(&format!("close-data-{id}"))
                                         .on_press(move || closes.close(id)),
                                 )
@@ -659,11 +660,15 @@ fn chips(wb: &Workbench, table: &Table) -> impl IntoElement {
                         ))
                         .on_press(move || edit_filter(&open, col, Some(i))),
                     )
-                    .child(icon_action("close", "Remove filter").on_press(move || {
-                        remove.1.change(&remove.0, true, |v| {
-                            v.filters.remove(i);
-                        })
-                    })),
+                    .child(
+                        look::close_button()
+                            .tooltip(look::tip("Remove filter"))
+                            .on_press(move || {
+                                remove.1.change(&remove.0, true, |v| {
+                                    v.filters.remove(i);
+                                })
+                            }),
+                    ),
             );
         }
         for (i, sort) in state.sort.iter().enumerate() {
@@ -683,11 +688,15 @@ fn chips(wb: &Workbench, table: &Table) -> impl IntoElement {
                             })
                         }),
                     )
-                    .child(icon_action("close", "Remove sort").on_press(move || {
-                        remove.1.change(&remove.0, true, |v| {
-                            v.sort.remove(i);
-                        })
-                    })),
+                    .child(
+                        look::close_button()
+                            .tooltip(look::tip("Remove sort"))
+                            .on_press(move || {
+                                remove.1.change(&remove.0, true, |v| {
+                                    v.sort.remove(i);
+                                })
+                            }),
+                    ),
             );
         }
         let clear = (wb.clone(), table.clone());

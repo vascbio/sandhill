@@ -445,7 +445,6 @@ pub(crate) fn wrap_kind(nb: &notebook::Notebook, ix: usize) -> Option<&'static s
 /// The action row's Wrap button (Juanjose, 2026-11-13): long lines wrap or
 /// not for every file of the open document's type, remembered on this Mac.
 pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
-    let p = palette();
     let kind = wb
         .notebook
         .with_untracked(|n| n.as_ref().and_then(|n| wrap_kind(n, ix)))?;
@@ -456,31 +455,11 @@ pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
         crate::settings::editor_soft_wrap(kind)
     };
     Some(
-        view()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .flex_none()
-            .size(move || px(look::control_row()))
-            .rounded(px(look::CONTROL_RADIUS))
-            .cursor_pointer()
-            .bg(move || {
-                if on() {
-                    p.accent_a(0.16)
-                } else {
-                    p.accent_a(0.0)
-                }
-            })
-            .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        // On is the text colour on a neutral wash (the shared rules; it was
+        // the accent).
+        look::icon_button("editor.wrap", false, on)
             .test_id("editor-wrap")
             .tooltip(look::tip("Wrap long lines"))
-            .child(dynamic(move || {
-                icon(
-                    "editor.wrap",
-                    look::icon,
-                    if on() { p.accent } else { p.muted },
-                )
-            }))
             .on_press(move || {
                 crate::settings::save_editor_soft_wrap(
                     kind,
@@ -751,15 +730,14 @@ pub fn media_bar(wb: &Workbench) -> View {
                     )
                     .child(dynamic(move || {
                         let hand = preview.hand.get();
-                        let b = look::icon_button("preview.hand", false, move || hand)
+                        look::icon_button("preview.hand", false, move || hand)
                             .tooltip(look::tip(if hand {
                                 "Back to the pointer"
                             } else {
                                 "Move the picture"
                             }))
                             .test_id("media-hand")
-                            .on_press(move || preview.hand.update(|h| *h = !*h));
-                        if hand { b.bg(p.accent_a(0.16)) } else { b }
+                            .on_press(move || preview.hand.update(|h| *h = !*h))
                     }))
             },
         ))

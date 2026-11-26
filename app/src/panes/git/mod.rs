@@ -1002,7 +1002,9 @@ fn notices(wb: &Workbench) -> View {
                             .text_color(if failed { p.err } else { p.muted }),
                     )
                     .child(
-                        tool_button("git-note-close", "close", "Close")
+                        look::close_button()
+                            .test_id("git-note-close")
+                            .tooltip(look::tip("Close"))
                             .on_press(move || note.set(None)),
                     )
             })

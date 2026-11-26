@@ -104,28 +104,10 @@ pub fn enabled(b: View, on: bool) -> View {
     if on { b } else { b.opacity(0.5).disabled(true) }
 }
 
-/// A small icon button (`look::icon_button`): 22 × row high, round 6, or
-/// 28 wide and fully round in the title bar.
+/// Welcome's icon button: the one icon button (`look::icon_button`), a
+/// square in rows, round in the title strip.
 pub fn icon_button(name: &str, round: bool) -> View {
-    let p = wp();
-    view()
-        .w(px(if round { 28.0 } else { 22.0 }))
-        .h(move || px(look::control_row()))
-        .flex_shrink_0()
-        .items_center()
-        .justify_center()
-        .rounded(px(if round { 999.0 } else { look::CONTROL_RADIUS }))
-        .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(
-            name,
-            if round {
-                look::icon_large as fn() -> f32
-            } else {
-                look::icon
-            },
-            p.muted,
-        ))
+    look::icon_button(name, round, || false)
 }
 
 /// Kit's small switch: a 28 × 16 track, a 12 px thumb, the accent when on.
@@ -165,7 +147,7 @@ pub fn switch(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 'stat
 pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
     let p = wp();
     let bx = view()
-        .size(px(14.0))
+        .size(move || px(look::icon()))
         .flex_shrink_0()
         .rounded(px(4.0))
         .border_1()

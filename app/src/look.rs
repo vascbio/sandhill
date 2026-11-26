@@ -780,7 +780,11 @@ pub fn menu_row(lead: Option<&str>, label_text: &str, keys: Option<&str>, picked
             view()
                 .w(move || px(icon()))
                 .flex_none()
-                .child(lead.map(|name| crate::icons::icon(name, icon, p.muted))),
+                // A picked item's check is in the text colour (the shared
+                // rules); other leading icons are muted.
+                .child(lead.map(|name| {
+                    crate::icons::icon(name, icon, if name == "check" { p.text } else { p.muted })
+                })),
         )
         .child(
             text(label_text.to_string())
@@ -944,38 +948,122 @@ pub fn floating(bar: View, solid: bool) -> View {
         .bg(bar_bg(solid))
 }
 
-/// An icon button (`app/src/look.rs` `icon_button`): round (28 wide, a
-/// 16 px icon) in the title bar, else 22 wide with a 14 px icon and corner
-/// 6; `control_row()` high, muted until pointed at.
+/// The wash behind an icon button that is on (a toggle on, its menu
+/// open), and behind one pressed or on and pointed at.
+pub const ON_TINT: f32 = 10.0;
+pub const PRESSED_TINT: f32 = 14.0;
+
+/// One icon button (the shared rules for states; Juanjose, 2026-11-26): a
+/// `tab_track()` square with 6-point corners in every bar and row, so it
+/// lines up with the tabs beside it; in the title bar (`round`) a circle
+/// `control_card()` across with a title-bar icon. Its icon is muted at
+/// rest; the text colour with an 8% wash when pointed at, 14% when
+/// pressed; while `on`, the text colour on 10% (14% pointed at). Disabled
+/// with [`Off::off_when`]: faint, no wash, no presses. The accent is
+/// never its colour.
 pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> View {
+    icon_button_as(name, round, on, true)
+}
+
+/// [`icon_button`] whose `picked` shows in the text colour alone, with no
+/// wash: a favourite's filled star, or the title bar's layout toggles,
+/// whose shape shows they are on.
+pub fn picked_icon_button(name: &str, round: bool, picked: impl Fn() -> bool + 'static) -> View {
+    icon_button_as(name, round, picked, false)
+}
+
+fn icon_button_as(name: &str, round: bool, on: impl Fn() -> bool + 'static, wash_on: bool) -> View {
     let p = palette();
-    let name = name.to_string();
+    let on = std::rc::Rc::new(on);
+    let hovered = signal(false);
+    let side = move || if round { control_card() } else { tab_track() };
+    let (on_fg, on_bg) = (on.clone(), on);
     let b = view()
         .flex_row()
         .items_center()
         .justify_center()
         .flex_none()
-        .w(px(if round { 28.0 } else { 22.0 }))
-        .h(px(control_row()))
+        .w(move || px(side()))
+        .h(move || px(side()))
         .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(BUTTON_HOVER)));
+        .on_mouse_enter(move |_: &MouseEvent| hovered.set(true))
+        .on_mouse_leave(move |_: &MouseEvent| hovered.set(false))
+        .text_color(move || {
+            if on_fg() || hovered.get() {
+                p.text
+            } else {
+                p.muted
+            }
+        })
+        .bg(move || {
+            p.ink(match (wash_on && on_bg(), hovered.get()) {
+                (true, true) => PRESSED_TINT,
+                (true, false) => ON_TINT,
+                (false, true) => BUTTON_HOVER,
+                (false, false) => 0.0,
+            })
+        })
+        .active(move |s| s.text_color(p.text).bg(p.ink(PRESSED_TINT)));
     let b = if round {
         b.rounded_full()
     } else {
         b.rounded(px(CONTROL_RADIUS))
     };
-    b.child(
-        crate::icons::icon(
-            &name,
-            if round {
-                icon_large as fn() -> f32
-            } else {
-                icon
-            },
-            p.muted,
+    b.child(crate::icons::glyph(
+        name,
+        if round {
+            icon_large as fn() -> f32
+        } else {
+            icon
+        },
+    ))
+}
+
+/// A button's disabled state, one for all (the shared rules): faint, no
+/// wash under the pointer, and no presses while `off` (it was four
+/// opacities, and some still took presses).
+pub trait Off {
+    fn off_when(self, off: impl Fn() -> bool + 'static) -> Self;
+}
+
+impl Off for View {
+    fn off_when(self, off: impl Fn() -> bool + 'static) -> Self {
+        let p = palette();
+        let off = std::rc::Rc::new(off);
+        let styled = off.clone();
+        self.disabled(move || off()).style_when(
+            move || styled(),
+            move |s| s.text_color(p.faint).bg(p.ink(0.0)),
         )
-        .tint_color(move || if on() { p.text } else { p.muted }),
-    )
+    }
+}
+
+/// One close button for everything that closes (cards, notices, banners,
+/// Welcome's rows, the Terminal's and the Data Explorer's tabs, filter
+/// chips): an `n + 2` circle with a small cross, muted; the text colour on
+/// an 8% wash under the pointer, which it answers in a 20-point area
+/// around the circle (the shared rules; there were five forms). Tabs keep
+/// their own for now.
+pub fn close_button() -> View {
+    let p = palette();
+    view()
+        .group()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(move || px(icon_large().max(20.0)))
+        .cursor_pointer()
+        .child(
+            view()
+                .size(move || px(icon_large()))
+                .rounded_full()
+                .items_center()
+                .justify_center()
+                .text_color(p.muted)
+                .group_hover(move |s| s.bg(p.ink(BUTTON_HOVER)).text_color(p.text))
+                .group_active(move |s| s.bg(p.ink(PRESSED_TINT)).text_color(p.text))
+                .child(crate::icons::glyph("close", icon_small)),
+        )
 }
 
 /// What an empty pane says, centred (Juanjose, 2026-11-26;
@@ -1032,26 +1120,14 @@ pub fn tip(label: &str) -> AnyElement {
 }
 
 /// A close button's cross: muted, turning to the text colour under the
-/// pointer (today's `close_circle`, Juanjose, 2026-11-14). Its button is the
-/// nearest `group()` around it.
+/// pointer (Juanjose, 2026-11-14). Its button is the nearest `group()` around
+/// it; one vector cross takes the colour (it was two pictures).
 pub fn close_cross() -> View {
     let p = palette();
     view()
-        .relative()
         .size(move || px(icon_small()))
-        .child(
-            view()
-                .absolute()
-                .inset_0()
-                .group_hover(|s| s.opacity(0.0))
-                .child(crate::icons::icon("close", icon_small, p.muted)),
-        )
-        .child(
-            view()
-                .absolute()
-                .inset_0()
-                .opacity(0.0)
-                .group_hover(|s| s.opacity(1.0))
-                .child(crate::icons::icon("close", icon_small, p.text)),
-        )
+        .flex_none()
+        .text_color(p.muted)
+        .group_hover(move |s| s.text_color(p.text))
+        .child(crate::icons::glyph("close", icon_small))
 }
