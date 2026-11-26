@@ -121,7 +121,9 @@ differs, this wins.
   window; folders dragged from Finder onto Welcome open as projects here.
   Servers keep Sandhill's own chooser, read through the daemon, with
   places, a clickable path, filter/typed paths, keyboard, New Folder,
-  hidden-name toggle, faded files and Git/Sandhill marks. Files are chosen
+  hidden-name toggle, faded files and Git/Sandhill marks; an empty folder
+  says "This folder is empty" with a New Folder button beside it (Juanjose,
+  2026-11-26, the look refresh). Files are chosen
   the same way (Juanjose, 2026-11-18): Variables' Import asks for its dataset
   in the system's window on this Mac and in Sandhill's chooser, in its file
   mode, on servers, instead of a file list of its own.

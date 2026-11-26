@@ -225,8 +225,11 @@ by sentence); where an older plan differs, this wins.
   (gene names read as words, numbers still line up); headers are the
   label size, medium, muted (Juanjose, 2026-11-26, the Text design; the code
   font before).
-  The action row (Juanjose, 2026-11-14; `docs/design/done/data-explorer-redesign-plan.md`)
-  holds, left, the column panel toggle, the table's name (code on hover) and
+  The action row (Juanjose, 2026-11-14; `docs/design/done/data-explorer-redesign-plan.md`;
+  a pane strip like every pane's since Juanjose, 2026-11-26, the look
+  refresh, with each header's ⋮ showing on reach, and a table filtered to
+  nothing saying "No rows match these filters" with Clear All, which
+  takes the filters and the search away and keeps the sort) holds, left, the column panel toggle, the table's name (code on hover) and
   a status dot (green live, amber running, red error); right, in a fixed
   order, Search, Filter ("Filter · 2" with filters on), one Export menu
   (Copy as Code, Copy Filters as Code dimmed without filters, Save as CSV…),

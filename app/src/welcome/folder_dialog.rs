@@ -686,14 +686,28 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             Some(Ok(_)) => {
                 let shown = d.shown();
                 if shown.is_empty() && !d.naming.get() {
-                    rows = rows.child(note(
-                        if d.filter().is_some() {
-                            "Nothing here matches".into()
-                        } else {
-                            "This folder is empty".into()
-                        },
-                        p.muted,
-                    ));
+                    if d.filter().is_some() {
+                        rows = rows.child(note("Nothing here matches".into(), p.muted));
+                    } else if d.files.is_none() {
+                        // An empty folder offers its next step (idea D).
+                        let make = d.clone();
+                        rows = rows.child(
+                            view()
+                                .flex_row()
+                                .items_center()
+                                .p(px(look::GAP_8))
+                                .gap(px(look::GAP_8))
+                                .test_id("chooser-empty")
+                                .child(text("This folder is empty").text_color(p.muted))
+                                .child(
+                                    widgets::button("New Folder", None, Kind::Plain, Size::Row)
+                                        .test_id("chooser-empty-new")
+                                        .on_press(move || make.start_naming()),
+                                ),
+                        );
+                    } else {
+                        rows = rows.child(note("This folder is empty".into(), p.muted));
+                    }
                 }
                 let selected = d.selected.get();
                 for entry in shown {

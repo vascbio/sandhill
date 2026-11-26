@@ -134,141 +134,165 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                     move || column_panel(&side.0, &side.1),
                 ))
                 .child(
-                    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(
-                        data_table()
-                            .component_ref(&grid)
-                            .test_id("data-grid")
-                            .size_full()
-                            .columns(move || for_columns.make_columns())
-                            .row_count(move || Some(shape.get().0.min(u64::from(u32::MAX)) as u32))
-                            .data(move || {
-                                page.with(|v| {
-                                    v.as_ref().map(|p| p.data.clone()).unwrap_or_default()
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .min_h(px(0.0))
+                        .relative()
+                        .child(
+                            data_table()
+                                .component_ref(&grid)
+                                .test_id("data-grid")
+                                .size_full()
+                                .columns(move || for_columns.make_columns())
+                                .row_count(move || {
+                                    Some(shape.get().0.min(u64::from(u32::MAX)) as u32)
                                 })
-                            })
-                            .data_start(move || page.with(|v| v.as_ref().map_or(0, |p| p.offset)))
-                            .row_height(move || px(look::dense_row()))
-                            // The interface font at the label size, digits
-                            // of one width (the Text design): gene names
-                            // read as words, numbers still line up.
-                            .font_family(|| Some(SharedString::from(look::UI_FONT)))
-                            .font_size(move || px(look::label()))
-                            .cell_selectable(true)
-                            .selection(move || selection.get())
-                            .on_selection_change(move |current: &Option<DataTableSelection>| {
-                                selection.set(*current)
-                            })
-                            .row_header(Some(false))
-                            .stripe(true)
-                            .classes(grid_classes())
-                            .movable_columns(false)
-                            .render_header_cell(move |item: &DataTableHeaderCell| {
-                                let id = item.key.parse::<u32>().ok();
-                                let controls = header.clone();
-                                let title = item.title.to_string();
-                                let state = header.1.clone();
-                                let mut row = view()
-                                    .flex_row()
-                                    .size_full()
-                                    .items_center()
-                                    .gap(px(look::GAP_2));
-                                row = row.child(
-                                    text(title)
-                                        .flex_1()
-                                        .min_w(px(0.0))
-                                        .number_of_lines(1)
-                                        .text_size(move || px(look::label()))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(p.muted),
-                                );
-                                if let Some(id) = id {
-                                    row = row.child(dynamic(move || {
-                                        state.0.view.with(|view| {
-                                            view.sort.iter().find(|key| key.column == id).map(
-                                                |key| {
-                                                    note(
-                                                        if key.descending { "↓" } else { "↑" },
-                                                        p.muted,
-                                                    )
-                                                },
-                                            )
-                                        })
-                                    }));
+                                .data(move || {
+                                    page.with(|v| {
+                                        v.as_ref().map(|p| p.data.clone()).unwrap_or_default()
+                                    })
+                                })
+                                .data_start(move || {
+                                    page.with(|v| v.as_ref().map_or(0, |p| p.offset))
+                                })
+                                .row_height(move || px(look::dense_row()))
+                                // The interface font at the label size, digits
+                                // of one width (the Text design): gene names
+                                // read as words, numbers still line up.
+                                .font_family(|| Some(SharedString::from(look::UI_FONT)))
+                                .font_size(move || px(look::label()))
+                                .cell_selectable(true)
+                                .selection(move || selection.get())
+                                .on_selection_change(move |current: &Option<DataTableSelection>| {
+                                    selection.set(*current)
+                                })
+                                .row_header(Some(false))
+                                .stripe(true)
+                                .classes(grid_classes())
+                                .movable_columns(false)
+                                .render_header_cell(move |item: &DataTableHeaderCell| {
+                                    let id = item.key.parse::<u32>().ok();
+                                    let controls = header.clone();
+                                    let title = item.title.to_string();
+                                    let state = header.1.clone();
+                                    let mut row = view()
+                                        .flex_row()
+                                        .group()
+                                        .size_full()
+                                        .items_center()
+                                        .gap(px(look::GAP_2));
                                     row = row.child(
-                                        icon_action("more.vertical", "Column actions")
-                                            .test_id(&format!("data-column-{id}"))
-                                            .on_press(move || {
-                                                column_menu(&controls.0, &controls.1, id, None)
-                                            }),
+                                        text(title)
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .number_of_lines(1)
+                                            .text_size(move || px(look::label()))
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .text_color(p.muted),
                                     );
-                                }
-                                row
-                            })
-                            .on_visible_rows_change(move |range: &DataTableRange| {
-                                scroll_y.1.viewport(&scroll_y.0, range, true)
-                            })
-                            .on_visible_columns_change(move |range: &DataTableRange| {
-                                scroll_x.1.viewport(&scroll_x.0, range, false)
-                            })
-                            .on_column_resize(move |event: &nsh_base::DataTableEvent| {
-                                let nsh_base::DataTableEvent::ColumnResize(key, width) = event
-                                else {
-                                    return;
-                                };
-                                let Ok(col) = key.parse::<u32>() else { return };
-                                resize.0.view.update(|v| {
-                                    v.widths.insert(col, width.0);
-                                });
-                                let table = resize.clone();
-                                let width = width.0;
-                                set_timeout(Duration::from_millis(300), move || {
-                                    if table
-                                        .0
-                                        .view
-                                        .with_untracked(|v| v.widths.get(&col) == Some(&width))
-                                    {
-                                        table.persist();
+                                    if let Some(id) = id {
+                                        row = row.child(dynamic(move || {
+                                            state.0.view.with(|view| {
+                                                view.sort.iter().find(|key| key.column == id).map(
+                                                    |key| {
+                                                        note(
+                                                            if key.descending {
+                                                                "↓"
+                                                            } else {
+                                                                "↑"
+                                                            },
+                                                            p.muted,
+                                                        )
+                                                    },
+                                                )
+                                            })
+                                        }));
+                                        // ⋮ on reach (idea D): shown while the
+                                        // pointer is on its header.
+                                        row = row.child(
+                                            icon_action("more.vertical", "Column actions")
+                                                .opacity(0.0)
+                                                .group_hover(|s| s.opacity(1.0))
+                                                .test_id(&format!("data-column-{id}"))
+                                                .on_press(move || {
+                                                    column_menu(&controls.0, &controls.1, id, None)
+                                                }),
+                                        );
                                     }
-                                });
-                            })
-                            .on_context_menu(move |event: &DataTableContextMenu| {
-                                let Some(display) = event.column.and_then(|i| i.checked_sub(1))
-                                else {
-                                    return;
-                                };
-                                let Some(&col) = menu.1.shown_columns(false).get(display as usize)
-                                else {
-                                    return;
-                                };
-                                if let Some(row) = event.row {
-                                    let t = menu.1.clone();
-                                    drop(popup_menu_at(
-                                        vec![MenuItem::new("Copy").on_select(move || {
-                                            if let Some(value) = t.0.page.with_untracked(|p| {
-                                                let page = p.as_ref()?;
-                                                let pos =
-                                                    page.columns.iter().position(|&i| i == col)?;
-                                                let row =
-                                                    usize::try_from(row.checked_sub(page.offset)?)
-                                                        .ok()?;
-                                                page.values.get(row)?.get(pos).map(cell_text)
-                                            }) {
-                                                drop(set_clipboard(value));
-                                            }
-                                        })],
-                                        point(event.x, event.y),
-                                    ));
-                                } else {
-                                    column_menu(
-                                        &menu.0,
-                                        &menu.1,
-                                        col,
-                                        Some(point(event.x, event.y)),
-                                    );
-                                }
-                            })
-                            .accessibility_label(Some(SharedString::from(tab.name()))),
-                    ),
+                                    row
+                                })
+                                .on_visible_rows_change(move |range: &DataTableRange| {
+                                    scroll_y.1.viewport(&scroll_y.0, range, true)
+                                })
+                                .on_visible_columns_change(move |range: &DataTableRange| {
+                                    scroll_x.1.viewport(&scroll_x.0, range, false)
+                                })
+                                .on_column_resize(move |event: &nsh_base::DataTableEvent| {
+                                    let nsh_base::DataTableEvent::ColumnResize(key, width) = event
+                                    else {
+                                        return;
+                                    };
+                                    let Ok(col) = key.parse::<u32>() else { return };
+                                    resize.0.view.update(|v| {
+                                        v.widths.insert(col, width.0);
+                                    });
+                                    let table = resize.clone();
+                                    let width = width.0;
+                                    set_timeout(Duration::from_millis(300), move || {
+                                        if table
+                                            .0
+                                            .view
+                                            .with_untracked(|v| v.widths.get(&col) == Some(&width))
+                                        {
+                                            table.persist();
+                                        }
+                                    });
+                                })
+                                .on_context_menu(move |event: &DataTableContextMenu| {
+                                    let Some(display) = event.column.and_then(|i| i.checked_sub(1))
+                                    else {
+                                        return;
+                                    };
+                                    let Some(&col) =
+                                        menu.1.shown_columns(false).get(display as usize)
+                                    else {
+                                        return;
+                                    };
+                                    if let Some(row) = event.row {
+                                        let t = menu.1.clone();
+                                        drop(popup_menu_at(
+                                            vec![MenuItem::new("Copy").on_select(move || {
+                                                if let Some(value) = t.0.page.with_untracked(|p| {
+                                                    let page = p.as_ref()?;
+                                                    let pos = page
+                                                        .columns
+                                                        .iter()
+                                                        .position(|&i| i == col)?;
+                                                    let row = usize::try_from(
+                                                        row.checked_sub(page.offset)?,
+                                                    )
+                                                    .ok()?;
+                                                    page.values.get(row)?.get(pos).map(cell_text)
+                                                }) {
+                                                    drop(set_clipboard(value));
+                                                }
+                                            })],
+                                            point(event.x, event.y),
+                                        ));
+                                    } else {
+                                        column_menu(
+                                            &menu.0,
+                                            &menu.1,
+                                            col,
+                                            Some(point(event.x, event.y)),
+                                        );
+                                    }
+                                })
+                                .accessibility_label(Some(SharedString::from(tab.name()))),
+                        )
+                        // Over the grid, after it.
+                        .child(nothing_matches(wb, table)),
                 ),
         )
         .child(dynamic(move || {
@@ -279,6 +303,43 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                 .my(px(look::GAP_4))
                 .test_id("data-shape")
         }))
+}
+
+/// A table filtered to nothing says so, over the grid, and offers Clear
+/// All (idea D): the filters and the search go, the sort stays.
+fn nothing_matches(wb: &Workbench, table: &Table) -> AnyElement {
+    let (wb, table) = (wb.clone(), table.clone());
+    let s = &table.0;
+    let (shape, view_state, search, loading) = (s.shape, s.view, s.search, s.loading);
+    dynamic(move || {
+        let (shown, total) = shape.get();
+        let narrowed = view_state.with(|v| !v.filters.is_empty()) || !search.with(String::is_empty);
+        if shown > 0 || total == 0 || !narrowed || loading.get() {
+            return None;
+        }
+        let clear = (wb.clone(), table.clone());
+        Some(
+            view()
+                .absolute()
+                .inset_0()
+                .top(move || px(look::dense_row()))
+                .test_id("data-nothing-matches")
+                .child(look::empty_state(
+                    "No rows match these filters",
+                    &format!("All {total} rows are hidden by the filters or the search."),
+                    vec![
+                        action("Clear All")
+                            .test_id("data-clear-all")
+                            .on_press(move || {
+                                clear.1.0.search.set(String::new());
+                                clear.1.change(&clear.0, true, |v| v.filters.clear());
+                            })
+                            .into_element(),
+                    ],
+                )),
+        )
+    })
+    .into_element()
 }
 
 fn grid_classes() -> DataTableClasses {
@@ -313,8 +374,11 @@ fn toolbar(wb: &Workbench, table: &Table) -> View {
     let reload = (wb.clone(), table.clone());
     let settings = (wb.clone(), table.clone());
     let new_window = (wb.clone(), table.clone());
-    tool_row()
-        .bg(look::bar_bg(true))
+    // A pane strip like every pane's (it was a 34-point bar of its own).
+    crate::window::strip_row(true)
+        .px(px(look::GAP_6))
+        .gap(px(look::GAP_6))
+        .test_id("data-strip")
         .child(
             icon_action("sidebar.left", "Show or hide columns")
                 .test_id("data-toggle-columns")

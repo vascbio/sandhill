@@ -495,6 +495,16 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .unwrap();
         app.press("id:data-toggle-columns").unwrap();
         app.wait_for_within("id:data-column-0", long).unwrap();
+        // The bar is a pane strip; a column's ⋮ shows on reach.
+        app.wait_for_within("id:data-strip >> id:data-search", long)
+            .unwrap();
+        let hidden = app
+            .screen()
+            .view_style("id:data-column-0")
+            .unwrap()
+            .unwrap();
+        assert_eq!(hidden.opacity, 0.0, "{hidden:?}");
+        app.hover("id:data-grid >> text:number").unwrap();
         app.press("id:data-column-0").unwrap();
         app.choose_menu_item("Pin").unwrap();
         app.press("id:data-column-0").unwrap();
@@ -531,6 +541,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .span_style("id:data-grid >> text:number")
             .unwrap();
         assert_eq!(header.font_weight, 500, "{header:?}");
+        // Filtered to nothing, the table says so and offers Clear All,
+        // which takes the filters and the search away.
+        app.type_text("id:data-search", "nothing-like-this")
+            .unwrap();
+        app.wait_for_within(
+            "id:data-nothing-matches >> text:No rows match these filters",
+            long,
+        )
+        .unwrap();
+        app.press("id:data-clear-all").unwrap();
+        app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
+            .unwrap();
+        app.wait_for_gone("id:data-nothing-matches", long).unwrap();
         app.press("text:Clear all").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
