@@ -39,16 +39,25 @@ fn kinds(chat: &Chat) -> Vec<&'static str> {
             Item::Account { .. } => "account",
             Item::Error { .. } => "error",
             Item::Thinking { .. } => "thinking",
+            Item::Work { .. } => "work",
         })
         .collect()
 }
 
+/// Every step, inside its turn's work or on its own.
 fn steps(chat: &Chat) -> Vec<&Step> {
     chat.items
         .iter()
-        .filter_map(|i| match i {
-            Item::Step { step, .. } => Some(step),
-            _ => None,
+        .flat_map(|i| match i {
+            Item::Step { step, .. } => vec![step],
+            Item::Work { parts, .. } => parts
+                .iter()
+                .filter_map(|part| match part {
+                    WorkPart::Step { step, .. } => Some(step),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
         })
         .collect()
 }
@@ -169,10 +178,15 @@ fn a_streamed_step_repeated_with_more_text_stays_one_row() {
 #[test]
 fn shows_a_recorded_conversation() {
     let chat = build(&recorded(), false);
-    assert_eq!(
-        kinds(&chat),
-        ["user", "step", "step", "step", "step", "reply", "footer"]
-    );
+    // The steps fold into the turn's work; the reply stays outside.
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "footer"]);
+    assert!(matches!(
+        &chat.items[1],
+        Item::Work {
+            state: WorkState::Done,
+            ..
+        }
+    ));
     assert!(
         chat.title
             .as_deref()
@@ -194,7 +208,7 @@ fn shows_a_recorded_conversation() {
         Some(json!({"behavior": "allow"}))
     );
     assert!(steps[2].ask.is_none());
-    let Item::Footer { text, ms, .. } = &chat.items[6] else {
+    let Item::Footer { text, ms, .. } = &chat.items[3] else {
         panic!()
     };
     assert!(text.starts_with("I added an R cell"));
@@ -215,7 +229,14 @@ fn waits_for_an_answer_while_the_turn_goes_on() {
         .find(|s| s.tool.ends_with("add_cell"))
         .unwrap();
     assert_eq!(add.status, StepStatus::Wait);
-    assert_eq!(kinds(&chat).last(), Some(&"step"));
+    // A turn that waits never folds.
+    assert!(matches!(
+        chat.items.last(),
+        Some(Item::Work {
+            state: WorkState::Waiting,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -337,7 +358,7 @@ fn shows_questions_codex_requests_and_errors() {
         ]),
         true,
     );
-    assert_eq!(kinds(&chat), ["user", "ask"]);
+    assert_eq!(kinds(&chat), ["user", "work", "ask"]);
     let view = ask_view(&chat.waiting[0], None, "Claude");
     assert_eq!(view.questions[0].question, "Which?");
 
@@ -349,8 +370,13 @@ fn shows_questions_codex_requests_and_errors() {
         ]),
         true,
     );
-    assert_eq!(kinds(&chat), ["user", "step"]);
+    assert_eq!(kinds(&chat), ["user", "work"]);
     assert_eq!(steps(&chat)[0].status, StepStatus::Wait);
+    // The approval says in a sentence what the agent wants.
+    assert_eq!(
+        ask_view(&chat.waiting[0], None, "Codex").title,
+        "Codex wants to run a command"
+    );
 
     let chat = build(
         &entries(vec![
@@ -432,4 +458,105 @@ fn titles_from_the_first_message() {
         title_of("Task: normalise the counts and plot PCA"),
         "Task normalise the counts and plot"
     );
+}
+
+/// One turn: its prompt at 1 s, then `events`, all in turn `t`.
+fn turn(events: Vec<Value>) -> Vec<Entry> {
+    let mut all = vec![json!({"turn": "t", "kind": "prompt", "text": "go", "at_ms": 1_000})];
+    all.extend(events.into_iter().map(|mut e| {
+        e["turn"] = json!("t");
+        e
+    }));
+    entries(all)
+}
+
+fn work_of(chat: &Chat) -> (&Vec<WorkPart>, WorkState, Option<i64>, Option<i64>) {
+    chat.items
+        .iter()
+        .find_map(|item| match item {
+            Item::Work {
+                parts,
+                state,
+                start_ms,
+                end_ms,
+                ..
+            } => Some((parts, *state, *start_ms, *end_ms)),
+            _ => None,
+        })
+        .expect("the turn's work")
+}
+
+#[test]
+fn a_turns_work_keeps_its_times_and_folds_its_words_between_steps() {
+    let chat = build(
+        &turn(vec![
+            json!({"kind": "text", "message": "m1", "text": "Reading the files.", "at_ms": 2_000}),
+            json!({"kind": "step", "id": "s1", "tool": "Read", "input": {"file_path": "/p/a.csv"}, "at_ms": 3_000}),
+            json!({"kind": "step_done", "id": "s1", "output": {}, "at_ms": 3_500}),
+            json!({"kind": "step", "id": "s2", "tool": "Bash", "input": {"command": "Rscript a.R"}, "at_ms": 4_000}),
+            json!({"kind": "step_done", "id": "s2", "output": {}, "at_ms": 45_000}),
+            json!({"kind": "text", "message": "m2", "text": "All done.", "at_ms": 116_000}),
+            json!({"kind": "stop", "at_ms": 117_000}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "footer"]);
+    let (parts, state, start, end) = work_of(&chat);
+    assert_eq!(state, WorkState::Done);
+    assert_eq!((start, end), (Some(1_000), Some(117_000)));
+    // What it said before its last step is inside the fold.
+    assert!(matches!(&parts[0], WorkPart::Reply { text, .. } if text == "Reading the files."));
+    assert_eq!(steps(&chat)[1].took_ms(), Some(41_000));
+    let Item::Reply { text, .. } = &chat.items[2] else {
+        panic!()
+    };
+    assert_eq!(text, "All done.");
+}
+
+#[test]
+fn a_stopped_or_failed_turn_says_so() {
+    let step = json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {"command": "sleep 99"}, "at_ms": 2_000});
+    // Claude Code: stopped, the turn ends without its Stop.
+    let claude = build(&turn(vec![step.clone()]), false);
+    assert_eq!(work_of(&claude).1, WorkState::Stopped);
+    // Codex says how its turn ended.
+    let codex = build(
+        &turn(vec![
+            step.clone(),
+            json!({"kind": "stop", "status": "interrupted", "at_ms": 41_000}),
+        ]),
+        false,
+    );
+    let (_, state, start, end) = work_of(&codex);
+    assert_eq!(state, WorkState::Stopped);
+    assert_eq!(end.zip(start).map(|(e, s)| e - s), Some(40_000));
+    // A step cut short.
+    let cut = build(
+        &turn(vec![
+            step.clone(),
+            json!({"kind": "step_failed", "id": "s1", "error": "", "interrupted": true, "at_ms": 3_000}),
+            json!({"kind": "stop", "at_ms": 4_000}),
+        ]),
+        false,
+    );
+    assert_eq!(work_of(&cut).1, WorkState::Stopped);
+    // An error fails the turn.
+    let failed = build(
+        &turn(vec![
+            step,
+            json!({"kind": "error", "text": "Usage limit", "at_ms": 12_000}),
+            json!({"kind": "stop", "status": "failed", "at_ms": 13_000}),
+        ]),
+        false,
+    );
+    assert_eq!(work_of(&failed).1, WorkState::Failed);
+    // Still going: working, open.
+    let working = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Bash", "input": {}, "at_ms": 2_000}),
+        ]),
+        true,
+    );
+    let (_, state, _, end) = work_of(&working);
+    assert_eq!((state, end), (WorkState::Working, None));
 }

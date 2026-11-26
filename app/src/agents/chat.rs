@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 pub(crate) mod step_details;
+pub(crate) mod story;
 use step_details::{base_name, language_name, s, step_view};
 
 /// One entry of the conversation: `{seq, event}`.
@@ -80,6 +81,47 @@ pub struct Step {
     pub ms: Option<u64>,
     pub status: StepStatus,
     pub ask: Option<Ask>,
+    /// When the step started and ended (the daemon's `at_ms`), for how
+    /// long it took when the agent doesn't say.
+    pub at_ms: Option<i64>,
+    pub done_ms: Option<i64>,
+}
+
+impl Step {
+    /// How long it took (the agent's own count, else its start to its
+    /// end), in milliseconds.
+    pub fn took_ms(&self) -> Option<i64> {
+        self.ms
+            .map(|ms| ms as i64)
+            .or_else(|| self.at_ms.zip(self.done_ms).map(|(a, b)| (b - a).max(0)))
+    }
+}
+
+/// Where a turn stands (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`,
+/// idea A): its steps fold away once it ends, saying how.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkState {
+    Working,
+    /// Waiting for the user's answer: it never folds.
+    Waiting,
+    Done,
+    Stopped,
+    Failed,
+}
+
+impl WorkState {
+    pub fn ended(self) -> bool {
+        matches!(self, Self::Done | Self::Stopped | Self::Failed)
+    }
+}
+
+/// What a turn's work holds, in order: its steps, and what the agent said
+/// between them (its last words, after the last step, stay outside).
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkPart {
+    Step { key: String, step: Step },
+    Reply { key: String, text: String },
 }
 
 /// Steps are most of a chat, so they aren't boxed.
@@ -127,6 +169,16 @@ pub enum Item {
     },
     Thinking {
         key: String,
+    },
+    /// A turn's work: "Working for …" over its steps, then "Worked for …"
+    /// (or "Stopped after …", "Failed after …"), folded.
+    Work {
+        key: String,
+        turn: String,
+        parts: Vec<WorkPart>,
+        state: WorkState,
+        start_ms: Option<i64>,
+        end_ms: Option<i64>,
     },
 }
 
@@ -269,8 +321,15 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         let mut events = turn.events.clone();
         events.sort_by_key(|e| (e.event["at_ms"].as_i64().unwrap_or(0), e.seq));
         let mut waiting_here = false;
+        let mut failed = false;
+        let mut last_ms = None;
+        // Where this turn's items start (after its message).
+        let first = chat.items.len();
         for Entry { seq, event } in events {
             let kind = str_of(&event, "kind").unwrap_or_default();
+            if let Some(at) = event["at_ms"].as_i64() {
+                last_ms = Some(at);
+            }
             match kind {
                 "step" => {
                     let id = str_of(&event, "id").map_or(format!("s{seq}"), str::to_string);
@@ -294,6 +353,8 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                             ms: None,
                             status: StepStatus::Run,
                             ask: None,
+                            at_ms: event["at_ms"].as_i64(),
+                            done_ms: None,
                         },
                     });
                 }
@@ -314,6 +375,8 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                                     ms: None,
                                     status: StepStatus::Run,
                                     ask: None,
+                                    at_ms: None,
+                                    done_ms: None,
                                 },
                             });
                             chat.items.len() - 1
@@ -333,6 +396,7 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                             });
                         }
                         step.ms = event["ms"].as_u64();
+                        step.done_ms = event["at_ms"].as_i64();
                     }
                 }
                 "ask" => {
@@ -364,10 +428,13 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                         }),
                     }
                 }
-                "error" => chat.items.push(Item::Error {
-                    key: format!("e{seq}"),
-                    text: str_of(&event, "text").unwrap_or_default().into(),
-                }),
+                "error" => {
+                    failed = true;
+                    chat.items.push(Item::Error {
+                        key: format!("e{seq}"),
+                        text: str_of(&event, "text").unwrap_or_default().into(),
+                    })
+                }
                 "text" => {
                     let id = str_of(&event, "message").map_or(format!("m{seq}"), str::to_string);
                     let at = match replies.iter().position(|(r, _, _)| *r == id) {
@@ -417,10 +484,36 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                 step.status = step_status(step, ended);
             }
         }
-        if ended {
-            let start = turn.prompt.as_ref().and_then(|p| p["at_ms"].as_i64());
-            let end = turn.stop.as_ref().and_then(|s| s["at_ms"].as_i64());
-            let text = replies
+        let start = turn.prompt.as_ref().and_then(|p| p["at_ms"].as_i64());
+        let end = turn
+            .stop
+            .as_ref()
+            .and_then(|s| s["at_ms"].as_i64())
+            .or(if ended { last_ms } else { None });
+        let status = turn.stop.as_ref().and_then(|s| str_of(s, "status"));
+        let state = if !ended {
+            if waiting_here {
+                WorkState::Waiting
+            } else {
+                WorkState::Working
+            }
+        } else if failed || status == Some("failed") {
+            WorkState::Failed
+        } else if status == Some("interrupted")
+            || turn.stop.is_none()
+            || chat.items[first..].iter().any(|item| {
+                matches!(item, Item::Step { step, .. }
+                    if step.status == StepStatus::Cancel || step.error.as_deref() == Some("Stopped"))
+            })
+        {
+            // Stopped by the user: Codex says so, Claude Code's turn ends
+            // without its Stop, and a step cut short says so.
+            WorkState::Stopped
+        } else {
+            WorkState::Done
+        };
+        let footer_text = ended.then(|| {
+            replies
                 .iter()
                 .filter_map(|(_, at, _)| match &chat.items[*at] {
                     Item::Reply { text, .. } if !text.trim().is_empty() => {
@@ -429,17 +522,16 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
                     _ => None,
                 })
                 .collect::<Vec<_>>()
-                .join("\n\n");
+                .join("\n\n")
+        });
+        arrange_work(&mut chat.items, first, &turn.id, state, start, end);
+        if let Some(text) = footer_text {
             chat.items.push(Item::Footer {
                 key: format!("f{}", turn.id),
                 at_ms: end,
                 ms: start.zip(end).map(|(s, e)| e - s),
                 text,
                 next,
-            });
-        } else if !waiting_here && chat.waiting.is_empty() {
-            chat.items.push(Item::Thinking {
-                key: format!("t{}", turn.id),
             });
         }
     }
@@ -453,6 +545,49 @@ pub fn build(entries: &[Entry], working: bool) -> Chat {
         }
     }
     chat
+}
+
+/// Gathers a turn's steps, and what the agent said before its last step,
+/// into one [`Item::Work`] at `first` (where the turn's items start). Its
+/// last words stay after it, with its errors and the questions that aren't
+/// about a step. A turn still going shows its work even before a step; one
+/// that ended without a step has none.
+fn arrange_work(
+    items: &mut Vec<Item>,
+    first: usize,
+    turn: &str,
+    state: WorkState,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+) {
+    let tail: Vec<Item> = items.drain(first..).collect();
+    let last_step = tail
+        .iter()
+        .rposition(|item| matches!(item, Item::Step { .. }));
+    let mut parts = Vec::new();
+    let mut after = Vec::new();
+    for (at, item) in tail.into_iter().enumerate() {
+        match item {
+            Item::Step { key, step } => parts.push(WorkPart::Step { key, step }),
+            Item::Reply { key, text } if last_step.is_some_and(|last| at < last) => {
+                if !text.trim().is_empty() {
+                    parts.push(WorkPart::Reply { key, text });
+                }
+            }
+            other => after.push(other),
+        }
+    }
+    if !parts.is_empty() || !state.ended() {
+        items.push(Item::Work {
+            key: format!("w{turn}"),
+            turn: turn.to_string(),
+            parts,
+            state,
+            start_ms,
+            end_ms,
+        });
+    }
+    items.extend(after);
 }
 
 /// The reply without the suggestions line the agent ends it with,
@@ -768,6 +903,9 @@ pub struct Question {
     pub options: Vec<(String, Option<String>)>,
 }
 
+/// What the agent asks, in a sentence (Juanjose, 2026-11-26;
+/// `docs/design/look-refresh-plan.md`, idea A): "Codex wants to run a
+/// command". `agent` is its name ("Codex").
 pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
     let view = step_view(&ask.tool, &ask.input, None, linked);
     let input = &ask.input;
@@ -778,10 +916,19 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
         view,
         ..Default::default()
     };
+    // "{agent} wants to …", from an instruction ("Edit a.R").
+    let wants = |what: &str| {
+        let mut chars = what.chars();
+        let what = chars
+            .next()
+            .map(|c| c.to_lowercase().chain(chars).collect::<String>())
+            .unwrap_or_default();
+        format!("{agent} wants to {what}")
+    };
     if ask.options.is_some() {
         let title = s(&input["title"])
             .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| format!("Allow {}?", view.name));
+            .unwrap_or_else(|| wants(&format!("use {}", view.name)));
         return plain(title, None, view);
     }
     if ask.tool == "AskUserQuestion" {
@@ -810,7 +957,7 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
     }
     if ask.tool == "ExitPlanMode" {
         return AskView {
-            title: "Carry out this plan?".into(),
+            title: wants("carry out this plan"),
             plan: Some(s(&input["plan"]).unwrap_or_default()),
             view,
             ..Default::default()
@@ -837,18 +984,18 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
             if input["run"].as_bool() != Some(false) {
                 detail.push_str(", then run it");
             }
-            let title = format!(
-                "Add a cell to {}?",
+            let title = wants(&format!(
+                "add a cell to {}",
                 view.file.as_deref().unwrap_or("the document")
-            );
+            ));
             plain(title, Some(detail), view)
         }
         "edit_cell" => {
-            let title = format!(
-                "Change {} in {}?",
+            let title = wants(&format!(
+                "change {} in {}",
                 input["cell"].as_str().unwrap_or("a cell"),
                 view.file.as_deref().unwrap_or("the document")
-            );
+            ));
             let detail = (input["run"].as_bool() != Some(false)).then(|| "Then run it".into());
             plain(title, detail, view)
         }
@@ -859,36 +1006,39 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
                 .map(|l| format!("{} ", language_name(l)))
                 .unwrap_or_default();
             plain(
-                format!("Run this {language}code in your session?"),
+                wants(&format!("run {language}code in your session")),
                 None,
                 view,
             )
         }
-        "bash" => plain("Run this command?".into(), s(&input["description"]), view),
+        "bash" => plain(wants("run a command"), s(&input["description"]), view),
         "edit" => {
             if ask.tool == "apply_patch" {
-                let title = format!("{}?", view.desc);
+                let title = wants(&view.desc);
                 plain(title, s(&input["reason"]), view)
             } else {
-                plain(format!("Edit {}?", file_name()), None, view)
+                plain(wants(&format!("edit {}", file_name())), None, view)
             }
         }
-        "write" => plain(format!("Write {}?", file_name()), None, view),
+        "write" => plain(wants(&format!("write {}", file_name())), None, view),
         "permissions" => {
             let mut view = view;
             view.desc = String::new();
             plain(
-                format!("Give {agent} more access?"),
+                format!("{agent} wants more access"),
                 s(&input["reason"]),
                 view,
             )
         }
         "web_fetch" => plain(
-            format!("Open {}?", input["url"].as_str().unwrap_or("a web page")),
+            wants(&format!(
+                "open {}",
+                input["url"].as_str().unwrap_or("a web page")
+            )),
             None,
             view,
         ),
-        "web_search" => plain("Search the web?".into(), s(&input["query"]), view),
+        "web_search" => plain(wants("search the web"), s(&input["query"]), view),
         "read" => {
             let name = file_name();
             let name = if name.is_empty() {
@@ -896,21 +1046,21 @@ pub fn ask_view(ask: &Ask, linked: Option<&str>, agent: &str) -> AskView {
             } else {
                 name
             };
-            plain(format!("Read {name}?"), None, view)
+            plain(wants(&format!("read {name}")), None, view)
         }
         "grep" | "glob" | "list_variables" | "list_sessions" | "get_focus" | "get_outputs"
         | "list_jobs" | "read_job_log" | "get_console" | "get_plots" | "view_table"
         | "get_help" | "list_packages" => {
             let title = if view.desc.is_empty() {
-                format!("Allow {}?", view.name)
+                wants(&format!("use {}", view.name))
             } else {
-                format!("{}?", view.desc)
+                wants(&view.desc)
             };
             plain(title, None, view)
         }
         _ => {
             let detail = (!view.desc.is_empty()).then(|| view.desc.clone());
-            plain(format!("Allow {}?", view.name), detail, view)
+            plain(wants(&format!("use {}", view.name)), detail, view)
         }
     }
 }

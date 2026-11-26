@@ -329,7 +329,10 @@ impl Bridge {
                 // the end also sees the agent idle.
                 self.report(json!({})).await;
                 if shown || turn["status"] == "failed" {
-                    self.chat(json!({"kind": "stop", "turn": id})).await;
+                    // How it ended (completed, interrupted, failed), so the
+                    // app can say "Stopped after …" (look refresh, idea A).
+                    self.chat(json!({"kind": "stop", "turn": id, "status": turn["status"]}))
+                        .await;
                 }
                 self.next();
             }

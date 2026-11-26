@@ -215,9 +215,20 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
     app.wait_for_within(&scoped("to find the average"), wait)
         .unwrap();
-    for label in ["label:/^bash  /", "label:/^edit  /"] {
-        app.press(label).unwrap();
-    }
+    // Its steps fold into "Worked for …" once the reply is in (Juanjose,
+    // 2026-11-26): a click opens them, in plain words, and a click on a
+    // step shows its code and output.
+    app.wait_for_within("id:agent-work >> text:/^Worked for /", wait)
+        .unwrap();
+    assert!(!app.screen().matches("text:/^Ran printf/").unwrap());
+    app.press("id:agent-work").unwrap();
+    app.press("text:/^Ran printf/").unwrap();
+    app.press("text:Edited analysis.R").unwrap();
+    // A real line count: one line changed is +1 −1.
+    app.wait_for_within("id:agent-steps >> text:+1", wait)
+        .unwrap();
+    app.wait_for_within("id:agent-steps >> text:−1", wait)
+        .unwrap();
     let prose = app
         .screen()
         .span_style(&scoped("to find the average"))
@@ -235,7 +246,6 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     ] {
         support::code_span(app.screen(), &format!("{scope} >> text:/{word}/"), 15.0);
     }
-    support::code_span(app.screen(), "id:agent-step >> text:/^bash$/", 13.0);
 
     app.press("id:agent-new").unwrap();
     app.press("id:agent-history").unwrap();

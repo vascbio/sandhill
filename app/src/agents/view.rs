@@ -386,7 +386,8 @@ fn item_key(item: &Item) -> String {
         | Item::Note { key, .. }
         | Item::Account { key, .. }
         | Item::Error { key, .. }
-        | Item::Thinking { key } => key.clone(),
+        | Item::Thinking { key }
+        | Item::Work { key, .. } => key.clone(),
     }
 }
 
@@ -705,61 +706,14 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
                 .into_element()
         }
         Item::Reply { text, .. } => reply_text(wb, move || text.clone()),
-        Item::Step { step, .. } => {
-            let info =
-                chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
-            let expanded = signal(false);
-            view()
-                .w_full()
-                .gap(px(look::GAP_4))
-                .child(
-                    menu_row_base(&format!("{}  {}", info.name, info.desc), move || {
-                        expanded.update(|b| *b = !*b)
-                    })
-                    .test_id("agent-step")
-                    .child(
-                        small(info.name.clone())
-                            .font_family(look::mono_family)
-                            .font_weight(FontWeight::SEMIBOLD),
-                    )
-                    .child(widgets::line(info.desc.clone()).text_size(move || px(look::small()))),
-                )
-                .child(when(move || expanded.get(), {
-                    let workbench = wb.clone();
-                    move || {
-                        let mut detail = popup().test_id("agent-step-detail");
-                        if let Some(text) = &info.detail {
-                            detail = detail.child(small(text.clone()).select_text());
-                        }
-                        if let Some(file) = &info.file {
-                            detail = detail.child(
-                                text(file.clone())
-                                    .font_family(look::mono_family)
-                                    .text_size(move || px(look::chrome()))
-                                    .select_text(),
-                            );
-                        }
-                        if let Some(diff) = &info.diff {
-                            detail = detail.child(step_code(Some("diff".into()), diff.join("\n")));
-                        } else if let Some(code) = &info.code {
-                            detail = detail.child(with_reply_actions(
-                                &workbench,
-                                step_code(info.language.clone(), code.clone()),
-                            ));
-                        }
-                        if let Some(output) = info.output.as_ref().filter(|s| !s.trim().is_empty())
-                        {
-                            detail = detail.child(step_code(None, output.clone()));
-                        }
-                        detail
-                    }
-                }))
-                .child(
-                    step.ask
-                        .filter(|ask| ask.answer.is_none())
-                        .map(|ask| ask_card(wb, &ask)),
-                )
-                .into_element()
+        // Steps show inside their turn's work; one on its own reads alike.
+        Item::Step { key, step } => {
+            let part = chat::WorkPart::Step { key, step };
+            let mut lines = view();
+            for line in chat::story::lines(&[part], crate::workbench::now_ms()) {
+                lines = lines.child(story_line(wb, line));
+            }
+            lines.into_element()
         }
         Item::Ask { ask, .. } if ask.answer.is_none() => ask_card(wb, &ask),
         Item::Footer {
@@ -813,7 +767,270 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         }
         Item::Thinking { .. } => small("Thinking…").into_element(),
         Item::Ask { .. } => view().into_element(),
+        Item::Work {
+            turn,
+            parts,
+            state,
+            start_ms,
+            end_ms,
+            ..
+        } => work(wb, turn, parts, state, start_ms, end_ms),
     }
+}
+
+/// A turn's work as a short story (Juanjose, 2026-11-26;
+/// `docs/design/look-refresh-plan.md`, idea A): "Working for 48s" over its
+/// steps in plain words, then, once it ends, "Worked for 1m 56s" ("Stopped
+/// after …", "Failed after …") folded, a click opening it again. A turn
+/// waiting for the user stays open, with the question under its steps.
+fn work(
+    wb: &Workbench,
+    turn: String,
+    parts: Vec<chat::WorkPart>,
+    state: chat::WorkState,
+    start_ms: Option<i64>,
+    end_ms: Option<i64>,
+) -> AnyElement {
+    use chat::WorkState;
+    let p = palette();
+    let open_turns = wb.agents.open_turns;
+    let open = {
+        let turn = turn.clone();
+        computed(move || !state.ended() || open_turns.with(|o| o.contains(&turn)))
+    };
+    // The time, once a second while the turn goes on.
+    let now = signal(crate::workbench::now_ms());
+    if !state.ended() {
+        set_interval(std::time::Duration::from_secs(1), move || {
+            now.set(crate::workbench::now_ms())
+        });
+    }
+    let label = move || {
+        let took = if state.ended() {
+            start_ms.zip(end_ms).map(|(s, e)| e - s)
+        } else {
+            start_ms.map(|s| now.get() - s)
+        };
+        let took = took.map(chat::story::duration);
+        let (words, joined) = match state {
+            WorkState::Working | WorkState::Waiting => ("Working", "for"),
+            WorkState::Done => ("Worked", "for"),
+            WorkState::Stopped => ("Stopped", "after"),
+            WorkState::Failed => ("Failed", "after"),
+        };
+        match took {
+            Some(took) => format!("{words} {joined} {took}"),
+            None => words.to_string(),
+        }
+    };
+    let header = row()
+        .test_id("agent-work")
+        .child(text(label).text_size(move || px(look::small())).text_color(
+            if state == WorkState::Failed {
+                p.err
+            } else {
+                p.muted
+            },
+        ))
+        .child(dynamic(move || {
+            icon(
+                if open.get() {
+                    "chevron.down"
+                } else {
+                    "chevron.right"
+                },
+                look::ICON_SMALL,
+                p.faint,
+            )
+        }));
+    let header = if state.ended() {
+        header.cursor_pointer().on_press(move || {
+            open_turns.update(|o| {
+                if !o.remove(&turn) {
+                    o.insert(turn.clone());
+                }
+            })
+        })
+    } else {
+        header
+    };
+    let asks: Vec<Ask> = parts
+        .iter()
+        .filter_map(|part| match part {
+            chat::WorkPart::Step { step, .. } => step.ask.clone(),
+            _ => None,
+        })
+        .filter(|ask| ask.answer.is_none())
+        .collect();
+    let workbench = wb.clone();
+    let mut contents = view()
+        .w_full()
+        .gap(px(look::GAP_4))
+        .child(header)
+        .child(when(
+            move || open.get(),
+            move || {
+                let wb = workbench.clone();
+                let parts = parts.clone();
+                view()
+                    .test_id("agent-steps")
+                    .gap(px(look::GAP_4 + 1.0))
+                    .pl(px(look::GAP_2))
+                    .child(dynamic(move || {
+                        let mut list = view().gap(px(look::GAP_4 + 1.0));
+                        for line in chat::story::lines(&parts, now.get()) {
+                            list = list.child(story_line(&wb, line));
+                        }
+                        list
+                    }))
+            },
+        ));
+    for ask in asks {
+        contents = contents.child(ask_card(wb, &ask));
+    }
+    contents.into_element()
+}
+
+/// One line of a turn's story: its mark, its words, the lines it added and
+/// removed and how long it ran; a click shows its code and output.
+fn story_line(wb: &Workbench, line: chat::story::Line) -> View {
+    use chat::story::{Line, Mark};
+    let p = palette();
+    let (keys, steps, mark, words, added, removed, ms) = match line {
+        Line::Reply { text, .. } => {
+            return view().child(reply_text(wb, move || text.clone()));
+        }
+        Line::Step {
+            keys,
+            steps,
+            mark,
+            text,
+            added,
+            removed,
+            ms,
+        } => (keys, steps, mark, text, added, removed, ms),
+    };
+    let open_steps = wb.agents.open_steps;
+    let key = keys.first().cloned().unwrap_or_default();
+    let shown = {
+        let key = key.clone();
+        computed(move || open_steps.with(|o| o.contains(&key)))
+    };
+    let mark_view = match mark {
+        Mark::Done => icon("step.done", look::ICON, p.faint).into_element(),
+        Mark::Failed => icon("step.failed", look::ICON, p.err).into_element(),
+        Mark::Running => view()
+            .size(px(look::ICON_SMALL))
+            .m(px(1.0))
+            .rounded_full()
+            .border(px(1.5))
+            .border_color(p.ink(14.0))
+            .border_t_color(p.muted)
+            .animate_spin()
+            .into_element(),
+        Mark::Waiting => view()
+            .size(px(look::GAP_8))
+            .m(px(3.0))
+            .rounded_full()
+            .bg(p.warn)
+            .into_element(),
+    };
+    let mut words_row = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_4))
+        .flex_1()
+        .min_w(px(0.0))
+        .child(
+            text(words)
+                .text_size(move || px(look::small()))
+                .text_color(p.text),
+        );
+    if let Some(added) = added {
+        words_row = words_row.child(
+            text(format!("+{added}"))
+                .text_size(move || px(look::small()))
+                .text_color(p.ok),
+        );
+    }
+    if let Some(removed) = removed.filter(|n| *n > 0) {
+        words_row = words_row.child(
+            text(format!("−{removed}"))
+                .text_size(move || px(look::small()))
+                .text_color(p.err),
+        );
+    }
+    if let Some(ms) = ms {
+        words_row = words_row.child(
+            text(chat::story::duration(ms))
+                .text_size(move || px(look::small()))
+                .text_color(p.muted),
+        );
+    }
+    let workbench = wb.clone();
+    view()
+        .w_full()
+        .gap(px(look::GAP_4))
+        .child(
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_8))
+                .cursor_pointer()
+                .test_id("agent-step")
+                .on_press(move || {
+                    open_steps.update(|o| {
+                        if !o.remove(&key) {
+                            o.insert(key.clone());
+                        }
+                    })
+                })
+                .child(view().mt(px(look::GAP_2)).flex_none().child(mark_view))
+                .child(words_row),
+        )
+        .child(when(
+            move || shown.get(),
+            move || {
+                let mut details = view().gap(px(look::GAP_4));
+                for step in &steps {
+                    details = details.child(step_detail(&workbench, step));
+                }
+                details
+            },
+        ))
+}
+
+/// A step's code, diff and output, as a click on its line shows them.
+fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
+    let info = chat::step_details::step_view(&step.tool, &step.input, step.output.as_ref(), None);
+    let mut detail = popup().test_id("agent-step-detail");
+    if let Some(text) = &info.detail {
+        detail = detail.child(small(text.clone()).select_text());
+    }
+    if let Some(file) = &info.file {
+        detail = detail.child(
+            text(file.clone())
+                .font_family(look::mono_family)
+                .text_size(move || px(look::chrome()))
+                .select_text(),
+        );
+    }
+    if let Some(diff) = &info.diff {
+        detail = detail.child(step_code(Some("diff".into()), diff.join("\n")));
+    } else if let Some(code) = &info.code {
+        detail = detail.child(with_reply_actions(
+            wb,
+            step_code(info.language.clone(), code.clone()),
+        ));
+    }
+    if let Some(output) = info.output.as_ref().filter(|s| !s.trim().is_empty()) {
+        detail = detail.child(step_code(None, output.clone()));
+    }
+    if let Some(error) = &step.error {
+        detail = detail.child(widgets::small(error.clone(), palette().err).select_text());
+    }
+    detail
 }
 
 fn sent_text(wb: &Workbench, body: String) -> AnyElement {
@@ -981,12 +1198,20 @@ fn ask_card(wb: &Workbench, ask: &Ask) -> AnyElement {
     let Some(c) = wb.agents.current() else {
         return view().into_element();
     };
-    let caption = chat::ask_view(ask, None, &c.info.kind);
+    let agent = super::kind_of(&c.info.kind).map_or(c.info.kind.as_str(), |k| k.name);
+    let caption = chat::ask_view(ask, None, agent);
     let can_answer = c.info.running && !turned_off(&c.info.kind) && wb.trusted();
     let plan = caption.plan.is_some();
-    let mut contents = popup().child(heading(&caption.title));
+    let mut contents = popup().test_id("agent-ask").child(heading(&caption.title));
     if let Some(detail) = caption.detail {
         contents = contents.child(small(detail).select_text());
+    }
+    // What it would run, in code type.
+    if caption.plan.is_none()
+        && caption.questions.is_empty()
+        && let Some(code) = caption.view.code.clone().filter(|c| !c.trim().is_empty())
+    {
+        contents = contents.child(step_code(caption.view.language.clone(), code));
     }
     if let Some(plan) = caption.plan {
         contents = contents.child(reply_text(wb, move || plan.clone()));

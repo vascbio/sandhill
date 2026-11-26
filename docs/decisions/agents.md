@@ -97,6 +97,17 @@ differs, this wins.
   Ask AI and the editor's right-click "Ask AI About Selection" put the cell
   (a # chip) or the selected code (a chip named "file:12–18") in the box
   and send nothing.
+- The agent's work (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`):
+  while an agent works, its steps show in plain words, one line each with
+  an icon and how long it took, under "Working for …". When the turn ends
+  they fold into "Worked for 1m 56s" ("Stopped after …", "Failed after
+  …"), which opens them again. Approvals say in a sentence what the agent
+  wants to do. Reads in a row join into one line; lines added and removed
+  are counted by comparing lines; durations show for runs of a second or
+  more; what the agent said between steps folds with them, its last words
+  stay outside; a turn waiting for the user never folds. A step the app
+  can't word keeps its tool's name, and a click on any step still shows its
+  code, diff and output with Copy and ⋯.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

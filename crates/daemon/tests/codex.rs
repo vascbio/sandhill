@@ -471,7 +471,9 @@ async fn codex_works_through_the_chat() {
         )
         .await
         .unwrap();
-    chat_until(&mut events, &mut entries, after, "stop").await;
+    let stopped = chat_until(&mut events, &mut entries, after, "stop").await;
+    // The stop says the turn was interrupted, so the app says "Stopped".
+    assert_eq!(stopped["status"], "interrupted", "{stopped}");
     let agent = terminals.info(&info.id).unwrap().agent.unwrap();
     assert_eq!(agent["state"], "idle");
 

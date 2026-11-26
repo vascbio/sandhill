@@ -240,6 +240,11 @@ pub struct Agents {
     recall: Signal<Option<(usize, String)>>,
     pub(crate) editor_changes: Signal<u64>,
     pub(crate) focus_report: Signal<Option<sandhill_proto::Focus>>,
+    /// Finished turns whose steps were opened again (their work folds by
+    /// default), and the steps whose code and output show, kept here so
+    /// a reply coming in doesn't close them.
+    pub(crate) open_turns: Signal<std::collections::HashSet<String>>,
+    pub(crate) open_steps: Signal<std::collections::HashSet<String>>,
 }
 
 impl Default for Agents {
@@ -280,6 +285,8 @@ impl Default for Agents {
             scroll: element_ref(),
             recall: signal(None),
             focus_report: signal(None),
+            open_turns: signal(Default::default()),
+            open_steps: signal(Default::default()),
             editor_changes: signal(0),
         }
     }
