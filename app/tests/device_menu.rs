@@ -15,7 +15,7 @@
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -23,6 +23,7 @@ use nsh_core::geometry::{px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
+use sandhill_proto::{FileOutputs, SessionInfo, client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -35,6 +36,55 @@ fn sandhilld() -> Option<PathBuf> {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
         });
     path.exists().then_some(path)
+}
+
+fn daemon_probe<T>(
+    socket: &Path,
+    probe: impl AsyncFnOnce(&client::Client) -> client::Result<T>,
+) -> anyhow::Result<T> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    Ok(runtime.block_on(async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let client = client::Client::connect_unix(socket).await?;
+            probe(&client).await
+        })
+        .await
+    })??)
+}
+
+fn notebook_state(
+    socket: &Path,
+    notebook: &Path,
+    failure: Option<&str>,
+) -> (Vec<SessionInfo>, FileOutputs) {
+    let state = daemon_probe(socket, async |client| {
+        let sessions = client.list_sessions().await?;
+        let notebook = client.file_outputs(notebook.to_str().unwrap()).await?;
+        if failure.is_some() {
+            eprintln!("Kernel state: {sessions:?}\nLast notebook output: {notebook:?}");
+            for session in &sessions {
+                let runs = client.session_runs(&session.id, Some(3)).await;
+                eprintln!("Last Console runs for {}: {runs:?}", session.id);
+            }
+        }
+        Ok((sessions, notebook))
+    });
+    if let Some(error) = failure {
+        if let Err(err) = state {
+            eprintln!("Could not read the notebook and kernel: {err:#}");
+        }
+        if let Ok(log) = std::fs::read_to_string(socket.with_file_name("sandhilld.log")) {
+            let tail: Vec<_> = log.lines().rev().take(15).collect();
+            for line in tail.into_iter().rev() {
+                eprintln!("{line}");
+            }
+        }
+        panic!("{error}");
+    }
+    state.expect("read the notebook and kernel")
 }
 
 #[test]
@@ -56,8 +106,9 @@ fn the_device_menu_measures_and_lists_the_device() {
         "[kernels]\nr = \"detect\"\npython = \"detect\"\n",
     )
     .unwrap();
+    let notebook = project.join("first.ipynb");
     std::fs::write(
-        project.join("first.ipynb"),
+        &notebook,
         serde_json::json!({
             "cells": [
                 {"cell_type": "code", "id": "hello", "metadata": {}, "outputs": [],
@@ -80,6 +131,7 @@ fn the_device_menu_measures_and_lists_the_device() {
         .spawn()
         .unwrap();
     support::wait_for_daemon(&socket, &mut serve);
+    let old_daemon = daemon_probe(&socket, async |client| client.ping().await).unwrap();
     // SAFETY: this test is the only one in its process that reads them.
     let checks = dir.path().join("checks");
     std::fs::create_dir_all(&checks).unwrap();
@@ -187,6 +239,7 @@ fn the_device_menu_measures_and_lists_the_device() {
     app.wait_for_gone("id:log-card", long).unwrap();
 
     // A running kernel shows under KERNELS, with the document using it.
+    let mut original = None;
     if python {
         app.on_pick_paths(vec![project.clone()]).unwrap();
         app.press_key("mod+o").unwrap();
@@ -256,12 +309,24 @@ fn the_device_menu_measures_and_lists_the_device() {
         app.wait_for_within("id:run-0", long).unwrap();
         app.press("id:run-0").unwrap();
         app.wait_for_within("text:Output [2]", long).unwrap();
+        let (sessions, outputs) = notebook_state(&socket, &notebook, None);
+        let session = &outputs.cells[0].session;
+        original = Some(
+            sessions
+                .into_iter()
+                .find(|info| &info.id == session)
+                .unwrap(),
+        );
         app.press("id:device-capsule").unwrap();
         app.wait_for_within("id:c-restart", long).unwrap();
     }
 
     // Restart sandhilld: the test's own daemon stops, a new one starts in
     // its state folder, and the window connects to it.
+    let hold_restore = checks.join("hold-notebook-restore");
+    if original.is_some() {
+        std::fs::write(&hold_restore, "").unwrap();
+    }
     app.press("id:c-restart").unwrap();
     app.wait_for_gone("id:device-menu", long).unwrap();
     let first = std::cell::RefCell::new(serve);
@@ -273,21 +338,72 @@ fn the_device_menu_measures_and_lists_the_device() {
     })
     .unwrap();
     let mut serve = first.into_inner();
+    if let Some(original) = &original {
+        // Slow the notebook's return while the daemon has already adopted
+        // the kernel. The old and half-restored notebooks must never
+        // accept a Run that could be lost or sent to a new kernel.
+        app.wait_until("the notebook is restoring its kernel", long, |_| {
+            hold_restore.with_extension("waiting").is_file()
+        })
+        .unwrap();
+        app.wait_for_within("id:opening-bar", long).unwrap();
+        assert_eq!(app.screen().matches("id:run-0"), Ok(false));
+        let (sessions, _) = notebook_state(&socket, &notebook, None);
+        let adopted = sessions.iter().find(|info| info.id == original.id).unwrap();
+        assert_eq!(adopted.status, sandhill_proto::SessionStatus::Running);
+        assert_eq!(
+            adopted.pid, original.pid,
+            "kept the original Python process"
+        );
+        std::fs::remove_file(&hold_restore).unwrap();
+    }
     app.press("id:device-capsule").unwrap();
     app.wait_for_within("id:device-header >> text:Running", long)
         .unwrap();
-    // A new daemon: up for seconds only.
-    app.wait_for_within("id:device-header >> text:/· up (\\d+\\.\\d|\\d+)s$/", long)
-        .unwrap();
+    let new_daemon = daemon_probe(&socket, async |client| client.ping().await).unwrap();
+    assert!(
+        new_daemon.started_ms > old_daemon.started_ms,
+        "the running daemon was replaced"
+    );
     app.wait_for_within("id:usage-cpu", long).unwrap();
     app.press_key("escape").unwrap();
     app.wait_for_gone("id:device-menu", long).unwrap();
-    if python {
+    if let Some(original) = original {
         // Kernels outlive their daemon: the new one takes them back, and
         // the document runs in its kernel again.
         app.wait_for_within("id:run-0", long).unwrap();
-        app.press("id:run-0").unwrap();
-        app.wait_for_within("text:Output [3]", long).unwrap();
+        let failure = app
+            .press("id:run-0")
+            .and_then(|()| app.wait_for_within("text:Output [3]", long))
+            .err();
+        if failure.is_some() {
+            std::fs::write(
+                checks.join("commands"),
+                "device-menu disconnect\nfile-tabs\n",
+            )
+            .unwrap();
+            let log = checks.join("log");
+            let _ = app.wait_until(
+                "the app reports which kernel it is using",
+                Duration::from_secs(2),
+                |_| std::fs::read_to_string(&log).is_ok_and(|text| text.contains("file-tabs:")),
+            );
+            eprintln!("{}", std::fs::read_to_string(log).unwrap_or_default());
+        }
+        let (sessions, outputs) = notebook_state(&socket, &notebook, failure.as_deref());
+        let cell = &outputs.cells[0];
+        assert_eq!(
+            cell.session, original.id,
+            "continued the same Python session"
+        );
+        assert_eq!(cell.execution_count, Some(3));
+        assert_eq!(
+            sessions
+                .iter()
+                .filter(|info| info.status == sandhill_proto::SessionStatus::Running)
+                .count(),
+            1
+        );
     }
 
     drop(app);
