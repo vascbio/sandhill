@@ -897,7 +897,7 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
             });
         }),
     ];
-    if host == sandhill_link::LOCAL && w.page.get() == super::Page::Projects {
+    if host == sandhill_link::LOCAL {
         let reveal = w.clone();
         let path = path.clone();
         items.push(widgets::menu_item(
