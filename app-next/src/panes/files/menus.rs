@@ -298,14 +298,8 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
         }
         body = body.child(separator());
     }
-    let folder = if dir {
-        rel.clone()
-    } else {
-        rel.rsplit_once('/')
-            .map(|(d, _)| d.to_string())
-            .unwrap_or_default()
-    };
-    body = new_items(wb, body, folder, "tm-new").child(separator());
+    // Keep actions for this item in the first view of the menu. The longer
+    // lists of archive and New commands can scroll below them.
     {
         let r = rel.clone();
         body = body.child(item(
@@ -320,52 +314,7 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
         body = body.child(item(wb, "tm-dup", None, "Duplicate", "", move |wb| {
             duplicate(wb, r.clone(), dir)
         }));
-        let lower = rel.to_ascii_lowercase();
-        let tarball = [".tar.gz", ".tgz"].iter().any(|e| lower.ends_with(e));
-        let zipped = lower.ends_with(".zip");
-        let gzipped = [".gz", ".tgz", ".bgz"].iter().any(|e| lower.ends_with(e));
-        if !dir && (zipped || gzipped) {
-            let r = rel.clone();
-            body = body.child(item(
-                wb,
-                "tm-extract",
-                None,
-                if zipped || tarball {
-                    "Extract Here"
-                } else {
-                    "Decompress Here"
-                },
-                "",
-                move |wb| archive::archive(wb, r.clone(), None),
-            ));
-        }
-        // An archive is offered extraction only: packing it again gains
-        // nothing.
-        let mut formats = Vec::new();
-        if dir || !(zipped || gzipped) {
-            formats.push(("tm-zip", "Compress to .zip", ArchiveFormat::Zip));
-            formats.push((
-                "tm-gzip",
-                if dir {
-                    "Compress to .tar.gz"
-                } else {
-                    "Compress to .gz"
-                },
-                ArchiveFormat::Gzip,
-            ));
-            // bgzip packs one file.
-            if !dir {
-                formats.push(("tm-bgzip", "Compress to .gz (bgzip)", ArchiveFormat::Bgzip));
-            }
-        }
-        for (id, label, format) in formats {
-            let r = rel.clone();
-            body = body.child(item(wb, id, None, label, "", move |wb| {
-                archive::archive(wb, r.clone(), Some(format))
-            }));
-        }
     }
-    body = body.child(separator());
     if local {
         let at = path.clone();
         body = body.child(item(
@@ -411,9 +360,67 @@ fn tree_menu_body(wb: &Workbench, menu: &TreeMenu) -> Option<View> {
         "⌘⌫",
         move |wb| remove(wb, r.clone()),
     ));
+    body = body.child(separator());
+    {
+        let lower = rel.to_ascii_lowercase();
+        let tarball = [".tar.gz", ".tgz"].iter().any(|e| lower.ends_with(e));
+        let zipped = lower.ends_with(".zip");
+        let gzipped = [".gz", ".tgz", ".bgz"].iter().any(|e| lower.ends_with(e));
+        if !dir && (zipped || gzipped) {
+            let r = rel.clone();
+            body = body.child(item(
+                wb,
+                "tm-extract",
+                None,
+                if zipped || tarball {
+                    "Extract Here"
+                } else {
+                    "Decompress Here"
+                },
+                "",
+                move |wb| archive::archive(wb, r.clone(), None),
+            ));
+        }
+        // An archive is offered extraction only: packing it again gains
+        // nothing.
+        let mut formats = Vec::new();
+        if dir || !(zipped || gzipped) {
+            formats.push(("tm-zip", "Compress to .zip", ArchiveFormat::Zip));
+            formats.push((
+                "tm-gzip",
+                if dir {
+                    "Compress to .tar.gz"
+                } else {
+                    "Compress to .gz"
+                },
+                ArchiveFormat::Gzip,
+            ));
+            // bgzip packs one file.
+            if !dir {
+                formats.push(("tm-bgzip", "Compress to .gz (bgzip)", ArchiveFormat::Bgzip));
+            }
+        }
+        for (id, label, format) in formats {
+            let r = rel.clone();
+            body = body.child(item(wb, id, None, label, "", move |wb| {
+                archive::archive(wb, r.clone(), Some(format))
+            }));
+        }
+    }
+    let folder = if dir {
+        rel.clone()
+    } else {
+        rel.rsplit_once('/')
+            .map(|(d, _)| d.to_string())
+            .unwrap_or_default()
+    };
+    body = new_items(wb, body.child(separator()), folder, "tm-new");
     Some(
-        popup()
-            .min_w(px(250.0))
-            .child(scroll().max_h(px(420.0 - 2.0 * look::GAP_6)).child(body)),
+        popup().min_w(px(250.0)).child(
+            scroll()
+                .test_id("files-row-menu")
+                .max_h(px(420.0 - 2.0 * look::GAP_6))
+                .child(body),
+        ),
     )
 }

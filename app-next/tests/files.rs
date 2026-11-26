@@ -144,6 +144,31 @@ fn files_actions_the_viewer_and_the_csv_question() {
     })
     .unwrap();
 
+    // These actions must be in the visible part of the menu, even though
+    // the headless driver can find rows clipped by its scroll view.
+    for target in ["id:file-a.txt", "id:file-results"] {
+        app.right_click(target).unwrap();
+        app.wait_for_within("id:files-row-menu", long).unwrap();
+        let screen = app.screen();
+        for id in ["id:tm-rename", "id:tm-dup", "id:tm-reveal", "id:tm-delete"] {
+            let row = screen.layout(id).unwrap().unwrap();
+            assert!(
+                !row.hidden && !row.clipped,
+                "{id} is hidden when opening the menu for {target}"
+            );
+        }
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:files-row-menu", long).unwrap();
+    }
+
+    app.right_click("id:file-results").unwrap();
+    app.press("id:tm-reveal").unwrap();
+    let reveal = nsh_core::file_dialog::FileRequest::RevealPath(project.join("results"));
+    app.wait_until("the folder sent to Finder", long, |screen| {
+        screen.file_requests().contains(&reveal)
+    })
+    .unwrap();
+
     // Rename from the right-click menu.
     app.right_click("id:file-a.txt").unwrap();
     app.wait_for_within("id:tm-rename", long).unwrap();
