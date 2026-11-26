@@ -301,6 +301,24 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         ),
         "{caret:?} {frame:?}"
     );
+    // Two lines: the box grows to both, the first still in view.
+    app.paste(
+        "id:console-input",
+        &PasteEvent::new("first_line <- 1\nsecond_line <- 2"),
+    )
+    .unwrap();
+    app.wait_for_within("id:console-input >> text:second_line <- 2", wait)
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let (input, first) = (
+        bounds(&app, "id:console-input"),
+        bounds(&app, "id:console-input >> text:first_line <- 1"),
+    );
+    assert!(near(input.size.height.0, 2.0 * line), "{input:?}");
+    assert!(
+        near(first.origin.y.0, input.origin.y.0),
+        "{first:?} {input:?}"
+    );
 
     drop(app);
     support::stop_app_daemons(&state);

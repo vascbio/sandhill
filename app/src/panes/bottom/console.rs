@@ -1447,6 +1447,9 @@ fn prompt(wb: &Workbench) -> View {
                     })
                     .line_numbers(false)
                     .folding(false)
+                    // Its lines fit the box, so a new line's scroll is
+                    // undone as the box grows to it.
+                    .scroll_beyond_last_line(nsh_base::editor::EditorScrollBeyond::None)
                     .active_line(false)
                     .indent_guides(false)
                     .font_family(|| Some(look::mono_family()))

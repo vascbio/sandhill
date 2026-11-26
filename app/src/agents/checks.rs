@@ -63,7 +63,8 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             other => return Err(format!("no menu {other:?}")),
         })),
         "dismiss" => a.menu.set(None),
-        "draft" => a.update_draft(|draft| draft.text = value.to_owned()),
+        // `\n` is a new line, as in console-type.
+        "draft" => a.update_draft(|draft| draft.text = value.replace("\\n", "\n")),
         "attach" => a.add_ref(composer::Mention::file(value).item),
         "mention" => {
             let sign = value
