@@ -467,7 +467,7 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
         .min_h(px(26.0))
         .pl(px(18.0))
         .child(
-            nsh_base::text_view()
+            look::document_text()
                 .markdown({
                     // Its pictures: the project's, `https://` ones and the
                     // cell's attachments.

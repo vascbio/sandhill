@@ -116,6 +116,10 @@ pub struct TextViewProps {
     /// of 13 (Sandhill, as `body_size`).
     #[prop(skip_none)]
     pub code_size: Prop<Option<f32>>,
+    /// The font for code blocks and inline code, in place of the theme's
+    /// monospaced font (Sandhill).
+    #[prop(skip_none)]
+    pub code_family: Prop<Option<SharedString>>,
 }
 
 /// A formula of a [`TextView`]'s document, for its `renderMath`.
@@ -546,6 +550,7 @@ struct Cx {
     line: std::cell::Cell<f32>,
     /// The code's size (`code_size`, else 13).
     code: f32,
+    code_family: Option<SharedString>,
     /// The URL and title of the link the content being made is in: a press
     /// on an image there is the link's, and its hint the link's.
     link: std::cell::RefCell<Option<LinkTo>>,
@@ -584,10 +589,24 @@ impl Cx {
             task: std::cell::Cell::new(0),
             line: std::cell::Cell::new(props.body_size.get().unwrap_or(BODY_SIZE) * BODY_LINE),
             code: props.code_size.get().unwrap_or(CODE_SIZE),
+            code_family: props.code_family.get(),
             link: std::cell::RefCell::new(None),
             links: props.links.get(),
             scope,
         }
+    }
+
+    fn code_font(&self) -> impl Fn() -> SharedString + use<> {
+        let family = self.code_family.clone();
+        move || family.clone().unwrap_or_else(mono_font)
+    }
+
+    /// Inline code has a faint rounded background.
+    fn code_span(&self, span: Text) -> Text {
+        span.font_family(self.code_font())
+            .text_size(px(self.code))
+            .bg(move || theme().foreground.opacity(0.06))
+            .rounded(px(4.0))
     }
 
     /// `tex` typeset, when it can be now.
@@ -833,7 +852,7 @@ impl Cx {
                         view().flex_col().items_start().child(
                             terminal_band(
                                 text(super::tex_text::tex_text(tex))
-                                    .font_family(mono_font)
+                                    .font_family(self.code_font())
                                     .when(self.selectable, |t| t.select_text()),
                             )
                             .bg(move || theme().muted),
@@ -879,7 +898,7 @@ impl Cx {
                             .bg(move || theme().muted)
                             .child(
                                 text(tex.clone())
-                                    .font_family(mono_font)
+                                    .font_family(self.code_font())
                                     .text_size(px(self.code))
                                     .line_height(px(self.code * CODE_LINE))
                                     .when(self.selectable, |t| t.select_text()),
@@ -1260,7 +1279,7 @@ impl Cx {
         // scrolls to the edges, and the scroll bar sits in the bottom
         // padding rather than over the last line.
         let body = self.caret_after(
-            body.font_family(mono_font)
+            body.font_family(self.code_font())
                 .px(px(16.0))
                 .py(px(14.0))
                 .when(self.selectable, |t| t.select_text()),
@@ -1307,7 +1326,7 @@ impl Cx {
             },
         };
         let body = self.caret_after(
-            body.font_family(mono_font)
+            body.font_family(self.code_font())
                 .when(self.selectable, |t| t.select_text()),
             tail,
         );
@@ -1807,10 +1826,10 @@ impl Cx {
                 .part(self.span(content, key).text_size(px(13.0)), Part::Small)
                 .into_element(),
             Inline::Code { code } => self
-                .part(code_span(text(code.clone()), self.code), Part::Code)
+                .part(self.code_span(text(code.clone())), Part::Code)
                 .into_element(),
             Inline::Keyboard { text: keys } => self
-                .part(code_span(text(keys.clone()), self.code), Part::Keyboard)
+                .part(self.code_span(text(keys.clone())), Part::Keyboard)
                 .into_element(),
             Inline::Link {
                 url,
@@ -1887,7 +1906,7 @@ impl Cx {
                         )
                         .into_element(),
                     None => self
-                        .part(code_span(text(tex.clone()), self.code), Part::Math)
+                        .part(self.code_span(text(tex.clone())), Part::Math)
                         .into_element(),
                 },
             },
@@ -2227,15 +2246,6 @@ impl TextView {
 /// rules'): the text's color, faint.
 fn strong_border() -> AdaptiveColor {
     theme().foreground.opacity(0.15)
-}
-
-/// Code in text: monospace, smaller, on a rounded background (the text's
-/// color, faint, so it shows on any surface).
-fn code_span(span: Text, size: f32) -> Text {
-    span.font_family(mono_font)
-        .text_size(px(size))
-        .bg(move || theme().foreground.opacity(0.06))
-        .rounded(px(4.0))
 }
 
 /// The color of an alert of kind `alert`: GitHub's alert colors (shadcn's

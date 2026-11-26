@@ -2,7 +2,7 @@ use nsh_base::rich_editor::view::{
     RichEditor, RichEditorApi, RichEditorChange, RichEditorPastedFiles, RichEditorSelection,
     RichEditorShortcuts, rich_editor,
 };
-use nsh_base::{TextViewCodeAction, TextViewCodeActionEvent, TextViewLinks, text_view};
+use nsh_base::{TextViewCodeAction, TextViewCodeActionEvent, TextViewLinks};
 use nsh_core::{
     element::desktop::{MenuItem, popup_menu_at},
     prelude::*,
@@ -808,10 +808,8 @@ fn message_text(wb: &Workbench, body: String, markdown: bool) -> AnyElement {
     );
     selectable_message(wb, move || body.clone())
         .child(
-            text_view()
+            look::document_text()
                 .document(Some(doc))
-                .font_family(look::UI_FONT)
-                .text_size(move || px(look::chrome()))
                 .text_color(palette().text),
         )
         .into_element()
@@ -889,14 +887,12 @@ fn reply_text(wb: &Workbench, body: impl Fn() -> String + Clone + 'static) -> An
     let table_wb = wb.clone();
     selectable_message(wb, body.clone())
         .child(
-            text_view()
+            look::document_text()
                 .markdown(move || Some(SharedString::from(body())))
                 .options(move || nsh_base::text_view::MarkdownOptions {
                     streaming: state.current().is_some_and(|c| c.active()),
                     ..Default::default()
                 })
-                .font_family(look::UI_FONT)
-                .text_size(move || px(look::chrome()))
                 .text_color(palette().text)
                 .links(TextViewLinks::Report)
                 .on_link_press({

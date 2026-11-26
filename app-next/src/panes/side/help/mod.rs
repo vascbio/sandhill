@@ -9,7 +9,7 @@ use links::{HelpLink, example_code, help_link, name_at};
 
 use std::time::Duration;
 
-use nsh_base::{TextViewLinkPressEvent, TextViewLinks, text_view};
+use nsh_base::{TextViewLinkPressEvent, TextViewLinks};
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FileText, HelpPage, HelpSource, HelpTopic, HelpTopics, HelpVignette, RunStarted,
@@ -591,12 +591,8 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
             let wb = wb.clone();
             let package = page.package.clone();
             contents = contents.child(match part {
-                doc_text::HelpPart::Html(html) => text_view()
+                doc_text::HelpPart::Html(html) => look::document_text()
                     .html(Some(SharedString::from(html)))
-                    // Prose at the interface's size, code a point smaller
-                    // (Juanjose, 2026-11-15: 15/14), following General as it changes.
-                    .body_size(move || Some(look::chrome()))
-                    .code_size(move || Some(look::chrome() - 1.0))
                     .text_color(p.text)
                     .links(TextViewLinks::Report)
                     .on_link_press(move |e: &TextViewLinkPressEvent| {
@@ -643,13 +639,8 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
 }
 
 fn markdown(text: String) -> nsh_base::TextViewElement {
-    text_view()
+    look::document_text()
         .markdown(Some(SharedString::from(text)))
-        .font_family(look::UI_FONT)
-        // Prose at the interface's size, code a point smaller
-        // (Juanjose, 2026-11-15: 15/14), following General as it changes.
-        .body_size(move || Some(look::chrome()))
-        .code_size(move || Some(look::chrome() - 1.0))
         .text_color(look::palette().text)
         .links(TextViewLinks::Open)
 }

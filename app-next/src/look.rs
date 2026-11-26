@@ -76,6 +76,15 @@ pub fn tab_text() -> f32 {
 pub fn code() -> f32 {
     live().typography.code_size
 }
+
+/// Rendered documents share General's interface and code typography.
+pub fn document_text() -> nsh_base::TextViewElement {
+    nsh_base::text_view()
+        .font_family(UI_FONT)
+        .body_size(|| Some(chrome()))
+        .code_family(|| Some(mono_family()))
+        .code_size(|| Some(code()))
+}
 pub fn tab_h() -> f32 {
     20.0 + shift()
 }

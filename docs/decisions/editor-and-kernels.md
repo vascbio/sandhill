@@ -156,9 +156,9 @@ by sentence); where an older plan differs, this wins.
   corner), so browsing never moves either; neither enters the title or
   status bar. Documentation and Help pages show prose in the interface font
   and code in the code font with highlighting, as AI replies do (plain
-  docstrings are converted; R help `<pre>` blocks are R code). Code is one
-  pixel smaller than the prose beside it (popups 13/12px, Help 15/14px), as
-  the code font is wider (Juanjose, 2026-11-15). The hover popup's corner away
+  docstrings are converted; R help `<pre>` blocks are R code). Code spans
+  and blocks use the code font and size from General (Juanjose, 2026-11-25).
+  The hover popup's corner away
   from the text drags to resize it for the session. Every suggestion shows
   its documentation: items that come without it (Ark's, kernels') are
   looked up once selected; no "Live kernel" label. While typing, the

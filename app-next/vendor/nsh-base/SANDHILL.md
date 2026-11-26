@@ -31,10 +31,9 @@ unchanged, except the files below.
   `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
   so the CSV's pinned header row follows the text's scrolling (added
   2026-11-25; nsh's `scroll_offset` reads it untracked).
-- `src/text_view/view.rs`: `TextView`'s `body_size` and `code_size`, the
-  prose's and the code's sizes in place of the fixed 15 and 13, for
-  Sandhill's documentation popups (13/12) and Help (15/14) (Juanjose,
-  2026-11-15; added 2026-11-25). Without them the sizes are nsh's.
+- `src/text_view/view.rs`: `TextView`'s `body_size`, `code_size` and
+  `code_family` let Sandhill's rendered prose and code follow General
+  (added 2026-11-25). Without them the sizes and font are nsh's.
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor

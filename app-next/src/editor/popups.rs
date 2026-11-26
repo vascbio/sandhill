@@ -29,9 +29,6 @@ const DOCS_PAUSE: Duration = Duration::from_millis(120);
 /// The documentation panel's first size, and its smallest.
 const DOC_SIZE: (f32, f32) = (440.0, 280.0);
 const DOC_MIN: (f32, f32) = (220.0, 100.0);
-/// Prose and code in popups (Juanjose, 2026-11-15).
-const DOC_TEXT: f32 = 13.0;
-
 /// The documentation panel's state, one per window.
 #[derive(Clone)]
 pub struct Docs {
@@ -216,15 +213,13 @@ fn panel(docs: &Docs) -> AnyElement {
             .overflow_hidden()
             .shadow_md()
             .font_family(look::UI_FONT)
-            .text_size(px(DOC_TEXT))
+            .text_size(|| px(look::small()))
             .text_color(p.text)
             .child(scroll().size_full().test_id("completion-docs").child(
                 view().px(px(8.0)).py(px(4.0)).child(dynamic(move || {
-                    nsh_base::text_view()
+                    look::document_text()
                         .markdown(text_sig.get().map(SharedString::from))
-                        // Prose 13, code a point smaller (Juanjose, 2026-11-15).
-                        .body_size(Some(DOC_TEXT))
-                        .code_size(Some(DOC_TEXT - 1.0))
+                        .body_size(|| Some(look::small()))
                         .selectable(true)
                 })),
             ))
@@ -310,7 +305,7 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                 .overflow_hidden()
                 .shadow_md()
                 .font_family(look::UI_FONT)
-                .text_size(px(DOC_TEXT))
+                .text_size(|| px(look::small()))
                 .text_color(p.text)
                 .test_id("hover-box")
                 .on_mouse_enter(move |_: &MouseEvent| enter.inside.set(true))
@@ -319,10 +314,9 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                     scroll()
                         .max_h(px(320.0))
                         .child(view().p(px(4.0)).child(dynamic(move || {
-                            nsh_base::text_view()
+                            look::document_text()
                                 .markdown(shown.get().map(|(t, _)| SharedString::from(t)))
-                                .body_size(Some(DOC_TEXT))
-                                .code_size(Some(DOC_TEXT - 1.0))
+                                .body_size(|| Some(look::small()))
                                 .selectable(true)
                         }))),
                 )
