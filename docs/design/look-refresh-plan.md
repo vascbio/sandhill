@@ -1098,7 +1098,7 @@ it; whole points; nothing under 10.
 
 | Role | `look.rs` | Size | For |
 | --- | --- | --- | --- |
-| Tick | `icon_tick()` | n − 4 = **10** | The tick inside a checkbox (an `n` box) |
+| Tick | `icon_tick()` | n − 4 = **10**, never under 10 | The tick inside a checkbox (an `n` box) |
 | Small | `icon_small()` | n − 2 = **12** | Chevrons, close crosses, icons beside small text (the Restricted chip, statuses) |
 | Icon | `icon()` | n = **14** | Every icon beside body or label text: pane bars, menus, buttons, the message box, rows (Files, Variables, Welcome's sidebar), file pictures in tabs and project capsules, the device mark |
 | Title bar | `icon_large()` | n + 2 = **16** | The title bar's buttons only (no label beside them) |
@@ -1117,7 +1117,9 @@ it; whole points; nothing under 10.
   capsules. Nothing to press is smaller than 20.
 - **One close button**: an `n + 2` circle (16) with a 12-point cross,
   for everything that closes: tabs, cards, notices, banners, Welcome's
-  rows, the Terminal's and the Data Explorer's tabs.
+  rows, the Terminal's and the Data Explorer's tabs. It answers the
+  pointer in a 20-point area around the circle, so it keeps the minimum
+  too.
 - **Chevrons**: 12, muted, in a fixed slot, so names line up whether a
   row opens or not; indents of `n + 2` per level everywhere.
 
@@ -1170,7 +1172,7 @@ accent is never an icon's colour.
 | `arrow.up` and `chevron.down` for previous and next match; a turned `arrow.up` for move down | `arrow.up` and a new `arrow.down` (Lucide `arrow-down`) |
 | `check` and `close` for done and failed | `step.done` and `step.failed` everywhere a result shows; `check` only for a picked item |
 | `device.laptop` for this Mac on Welcome | `device.mac`, as in the title bar |
-| `step.done` for Welcome's R and Python page | `package` |
+| `step.done` for Welcome's R and Python page | `package`, as the Packages pane: both are about what is installed |
 | The AI pane's favourite star never fills | `star.filled` when it is a favourite |
 | The Data Explorer's group chevron never turns down | Turns down when open |
 
@@ -1182,8 +1184,10 @@ the colours: about 60% of today's colourfulness at the same lightness in
 both themes (OKLCH chroma × 0.6), so they sit beside the text instead of
 shouting over it; folder bodies a little darker and greyer in the dark
 theme, their emblems off-white, and a little lighter and greyer in the
-light theme. The light versions keep at least 3:1
-against the pane, the minimum for a graphic. They stay 14 in Files and
+light theme. The light versions keep today's 4.5:1 against the pane
+(folder emblems 3:1, as today): softening leaves three colours just
+short (4.41 to 4.45), and those are darkened a little, as `for_light`
+does today. They stay 14 in Files and
 become 14 in file tabs and project capsules (today 16), the size of the
 text beside them. Drawn beside two other ways: as today, and one colour
 (everything grey like the controls, colour only on the folders'
@@ -1237,7 +1241,8 @@ never to the generated files by hand. Made in step 23.
   applied after the repaint; `FOLDER_BODY` moves from lightness 0.6,
   chroma 0.12 to 0.55 and 0.07 in the dark theme, and from 0.43 and
   0.075 to 0.52 and 0.05 in the light; `FOLDER_EMBLEM` from `#f4f6f9`
-  to `#e6e8ee`; light versions checked to 3:1.
+  to `#e6e8ee`; light versions darkened where needed to keep 4.5:1
+  (emblems 3:1), as today.
 - `catalog.json`, `MAPPING.md`, `README.md` and `preview.html` follow.
 
 ### What nsh 0.7.1 can do
@@ -1270,13 +1275,14 @@ Each changes only once Juanjose approves; the new wording:
 - **`look.md`, file and folder colours (2026-11-14, 2026-11-16)**, if
   question 15 is answered "quieter": "… repainted in the matching Xcode
   Default/Apple colour, then softened to 60% of its chroma; the light
-  theme's versions keep 3:1 on `#efefef`. Folders … in the dark theme
-  that colour, darker and greyer, with an off-white emblem."
+  theme's versions still reach 4.5:1 on `#efefef` (folder emblems 3:1).
+  Folders … in the dark theme that colour, darker and greyer, with an
+  off-white emblem; in the light theme a lighter, greyer tint."
 - **`look.md`, Tabs and capsules (2026-11-14)**: "Close buttons are one
   16px circle with a muted (not faint) cross" becomes "One close button
   everywhere something closes (tabs, cards, notices, banners, Welcome's
   rows): an `n + 2` circle with a `look::icon_small()` cross, muted, the
-  text colour under the pointer."
+  text colour under the pointer, answering in a 20-point area."
 - **`window.md`, Pane height and size icons (2026-11-13, 2026-11-14)**:
   "a short window … collapses a pane to its title row, a tall window …
   fills its column, and two overlapping windows restore the split"
@@ -1309,6 +1315,11 @@ Each changes only once Juanjose approves; the new wording:
   side.
 - **Softer colours** could bring neighbouring families closer (teal and
   green); the page shows a real project in both themes.
+- **File pictures at 14 in tabs and capsules** (today 16) are drawn
+  from a 32-dot picture and shrunk to 28 on a Retina screen, the same
+  softening as today's 14-point control icons; Files already shows them
+  at 14 today, and they stay pictures until the generator cuts their
+  emblems without masks.
 - **Linux, later**: half-point lines blur on ordinary (1×) screens; the
   Linux plan rounds them to whole pixels.
 
