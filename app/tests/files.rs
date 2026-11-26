@@ -119,7 +119,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
     })
     .unwrap();
     app.wait_for_gone("id:name-field", long).unwrap();
-    app.wait_for_within("text:notes.txt", long).unwrap();
+    app.wait_for_within("id:file-notes.txt", long).unwrap();
 
     // A name that can't be used is said in the pane and the field stays.
     app.press("id:new-item").unwrap();
@@ -135,6 +135,7 @@ fn files_actions_the_viewer_and_the_csv_question() {
         project.join("results").is_dir()
     })
     .unwrap();
+    app.wait_for_within("id:file-results", long).unwrap();
 
     // These actions must be in the visible part of the menu, even though
     // the headless driver can find rows clipped by its scroll view.
@@ -174,7 +175,8 @@ fn files_actions_the_viewer_and_the_csv_question() {
         project.join("b.txt").exists() && !project.join("a.txt").exists()
     })
     .unwrap();
-    app.wait_for_within("text:b.txt", long).unwrap();
+    // The rename field also shows "b.txt" while the Files list catches up.
+    app.wait_for_within("id:file-b.txt", long).unwrap();
 
     // Duplicate, then Compress to .zip, beside the original.
     app.right_click("id:file-b.txt").unwrap();
