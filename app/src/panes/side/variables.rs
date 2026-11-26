@@ -137,7 +137,8 @@ pub fn pane(wb: &Workbench) -> View {
                 let vars = &body.side.variables;
                 let mut list = view().pb(px(look::PANE_PAD_Y));
                 let Some(id) = session.get() else {
-                    return list.child(status("No kernel running."));
+                    // The empty state, centred over the pane (below).
+                    return list;
                 };
                 let filter = filter.get().trim().to_lowercase();
                 let rows = vars.rows.get();
@@ -175,6 +176,25 @@ pub fn pane(wb: &Workbench) -> View {
         .relative()
         .test_id("variables-pane")
         .child(contents)
+        // No kernel: what is missing and the next step, centred below the
+        // strip (Juanjose, 2026-11-26; idea D).
+        .child(when(move || session.with(Option::is_none), {
+            let wb = wb.clone();
+            move || {
+                view()
+                    .absolute()
+                    .top(move || px(look::strip()))
+                    .left(px(0.0))
+                    .right(px(0.0))
+                    .bottom(px(0.0))
+                    .test_id("variables-empty")
+                    .child(look::empty_state(
+                        "No kernel running",
+                        "Variables appear here once R or Python starts.",
+                        crate::panes::bottom::console::kernel_offer(&wb),
+                    ))
+            }
+        }))
         .child(when(
             move || session.with(Option::is_some),
             move || {

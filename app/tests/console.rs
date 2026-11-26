@@ -81,12 +81,19 @@ fn kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
     std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
 }
 
-/// Starts kernel `name` in the Console and waits until it runs code.
+/// Starts kernel `name` in the Console from its picker and waits until it
+/// runs code.
 fn start(app: &mut Headless, name: &str, ready: &str, check: &str, wait: Duration) {
     app.press("id:console-kernel").unwrap();
     app.wait_for_within(&format!("id:kernel-{name}"), wait)
         .unwrap();
     app.press(&format!("id:kernel-{name}")).unwrap();
+    ready_to_type(app, ready, check, wait);
+}
+
+/// Waits until the Console's new kernel runs code: `ready` typed, `check`
+/// shown.
+fn ready_to_type(app: &mut Headless, ready: &str, check: &str, wait: Duration) {
     app.wait_for_within("id:console-input", wait).unwrap();
     // The input belongs to the session once it is the Console's (a draft
     // is kept per session): Variables then shows the new kernel's, empty
@@ -147,6 +154,15 @@ fn console_completes_with_python_and_ark() {
         );
     }
     std::fs::write(project.join("notes.txt"), "a file\n").unwrap();
+    // The project's Python, offered by the empty panes.
+    if python.is_some() {
+        std::fs::create_dir_all(project.join(".sandhill")).unwrap();
+        std::fs::write(
+            project.join(".sandhill/project.toml"),
+            "[kernels]\npython = \"console-test-python\"\n",
+        )
+        .unwrap();
+    }
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
     let mut serve = Command::new(&exe)
         .arg("--state-dir")
@@ -184,15 +200,38 @@ fn console_completes_with_python_and_ark() {
     app.press("id:trust-folder").unwrap();
     app.wait_for_gone("id:trust-folder", wait).unwrap();
     app.press("id:tab-console").unwrap();
+    // With no kernel, the editor, Variables and the Console say what is
+    // missing and offer the next step (Juanjose, 2026-11-26).
+    app.wait_for_within("id:editor-empty >> text:Nothing open", wait)
+        .unwrap();
+    app.wait_for_within("id:editor-new-notebook", wait).unwrap();
+    app.wait_for_within("id:variables-empty >> text:No kernel running", wait)
+        .unwrap();
+    app.wait_for_within("id:console-empty >> text:No kernel running", wait)
+        .unwrap();
+    // Choose Kernel… opens the Console's picker.
+    app.press("id:variables-empty >> id:choose-kernel").unwrap();
+    app.wait_for_within("text:New kernel", wait).unwrap();
+    app.press_key("escape").unwrap();
+    app.wait_for_gone("text:New kernel", wait).unwrap();
 
     if python.is_some() {
-        start(
+        // The project's Python, by its name.
+        app.wait_for_within(
+            "id:console-empty >> id:start-offered-kernel >> text:/^Start Python /",
+            wait,
+        )
+        .unwrap();
+        app.press("id:console-empty >> id:start-offered-kernel")
+            .unwrap();
+        ready_to_type(
             &mut app,
-            "console-test-python",
             "import os; word = 'text'; print('python ' + 'ready')",
             "python ready",
             wait,
         );
+        app.wait_for_gone("id:console-empty", wait).unwrap();
+        app.wait_for_gone("id:variables-empty", wait).unwrap();
         // After `.` the list opens at once; Return takes the item, not
         // the line (an accepted function gets its `()`).
         app.type_text("id:console-input", "os.getc").unwrap();

@@ -1556,6 +1556,39 @@ impl Workbench {
         })
     }
 
+    /// The kernel the Console used last in this project, from the
+    /// project's state (what an empty Variables pane or Console offers when
+    /// the project names none).
+    pub fn console_kernel(&self) -> Option<String> {
+        self.project.with(|p| {
+            p.as_ref()?.state["console"]["kernel"]
+                .as_str()
+                .map(str::to_string)
+        })
+    }
+
+    /// Remembers the Console's kernel in the project's state.
+    pub fn remember_console_kernel(&self, kernel: &str) {
+        if self.console_kernel().as_deref() == Some(kernel) {
+            return;
+        }
+        let mut state = None;
+        self.project.update(|p| {
+            let Some(p) = p else { return };
+            if !p.state.is_object() {
+                p.state = serde_json::json!({});
+            }
+            if !p.state["console"].is_object() {
+                p.state["console"] = serde_json::json!({});
+            }
+            p.state["console"]["kernel"] = Value::String(kernel.to_string());
+            state = Some((p.path.clone(), p.state.clone()));
+        });
+        if let (Some(daemon), Some((path, state))) = (self.daemon(), state) {
+            daemon.fire(Call::SaveProjectState { path, state });
+        }
+    }
+
     /// Remembers a document's kernel in the project's state
     /// (`SaveProjectState`), as today's app does.
     pub fn remember_kernel(&self, path: &str, kernel: &str) {

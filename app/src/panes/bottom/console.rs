@@ -423,11 +423,13 @@ impl Console {
             match result {
                 Ok(info) => {
                     let session = info.id.clone();
+                    let info_kernel = info.kernel.clone();
                     console.live.update(|live| {
                         if live.iter().all(|s| s.id != session) {
                             live.push(info);
                         }
                     });
+                    wb.remember_console_kernel(&info_kernel);
                     console.select(&wb, session);
                     request_animation_frame(move |_| {
                         if let Some(api) = console.editor.api::<EditorApi>() {
@@ -443,6 +445,9 @@ impl Console {
     }
 
     fn select(&self, wb: &Workbench, session: String) {
+        if let Some(info) = self.session_info(&session) {
+            wb.remember_console_kernel(&info.kernel);
+        }
         self.popup.set(false);
         self.history_menu.set(false);
         self.error.set(None);
@@ -811,6 +816,77 @@ fn editor_position(code: &str, offset: usize) -> EditorPosition {
     EditorPosition::new(line, column)
 }
 
+/// The kernel an empty Variables pane or Console offers to start (Juanjose,
+/// 2026-11-26, question 4 of `docs/design/look-refresh-plan.md`): the
+/// project's own for the open document's language, else the project's R,
+/// else its Python, else the kernel the Console used last in this project;
+/// only an installed kernel. `None`: only Choose Kernel… is offered.
+pub fn offered_kernel(
+    open_language: Option<&str>,
+    project_r: Option<&str>,
+    project_python: Option<&str>,
+    last: Option<&str>,
+    installed: &[sandhill_proto::KernelspecInfo],
+) -> Option<sandhill_proto::KernelspecInfo> {
+    let of_language = match open_language.map(str::to_ascii_lowercase).as_deref() {
+        Some("r") => project_r,
+        Some("python") => project_python,
+        _ => None,
+    };
+    [of_language, project_r, project_python, last]
+        .into_iter()
+        .flatten()
+        .find_map(|name| installed.iter().find(|k| k.name == name).cloned())
+}
+
+/// The next step in an empty Variables pane or Console: Start and the
+/// offered kernel's name (when there is one), and Choose Kernel…, which
+/// opens the Console's picker.
+pub fn kernel_offer(wb: &Workbench) -> Vec<AnyElement> {
+    let open_language = wb
+        .notebook
+        .with(|n| n.as_ref().and_then(|n| n.language.clone()));
+    let offered = wb.kernels.with(|installed| {
+        offered_kernel(
+            open_language.as_deref(),
+            wb.project_kernel(Some("r")).as_deref(),
+            wb.project_kernel(Some("python")).as_deref(),
+            wb.console_kernel().as_deref(),
+            installed,
+        )
+    });
+    let mut actions = Vec::new();
+    if let Some(kernel) = offered {
+        let lead = crate::panes::kernels::language_icon(&kernel.language.to_ascii_lowercase())
+            .map(|l| crate::icons::picture(l, look::ICON).into_element());
+        let wb = wb.clone();
+        let name = kernel.name.clone();
+        actions.push(
+            crate::window::button_with(lead, &format!("Start {}", kernel.display_name), false)
+                .test_id("start-offered-kernel")
+                .on_press(move || {
+                    wb.bottom.choose(&wb, super::Tab::Console);
+                    wb.layout.reveal_middle();
+                    wb.bottom.console.start(&wb, name.clone());
+                })
+                .into_element(),
+        );
+    }
+    let wb = wb.clone();
+    actions.push(
+        crate::window::button("Choose Kernel…", false)
+            .test_id("choose-kernel")
+            .on_press(move || {
+                wb.layout.reveal_middle();
+                wb.layout.show_console.set(true);
+                wb.bottom.choose(&wb, super::Tab::Console);
+                wb.bottom.console.popup.set(true);
+            })
+            .into_element(),
+    );
+    actions
+}
+
 /// Where the Console's input sits for completion, as today's app had it
 /// (`providers.rs`, `console: true`): a one-cell document of its own
 /// (`.sandhill/console`). With Ark, Ark's language server answers, seeing
@@ -1040,45 +1116,81 @@ pub(super) fn pane(wb: &Workbench) -> View {
         }
     });
     bind_input_keys(wb);
+    let current = c.current;
+    let starting = c.starting;
+    let project = wb.project;
+    let empty = computed(move || {
+        project.with(Option::is_some)
+            && current.with(Option::is_none)
+            && starting.with(Option::is_none)
+    });
     view()
         .size_full()
         .relative()
-        .child(
-            scroll().flex_1().element_ref(&scroll_ref).child(
+        // No kernel: what is missing and the next step, centred in the
+        // transcript's place above the input (Juanjose, 2026-11-26; idea D).
+        .child(when(move || empty.get(), {
+            let wb = wb.clone();
+            move || {
                 view()
-                    .pt(px(look::strip() + look::PANE_PAD_Y))
-                    .px(px(look::PANE_PAD_X))
-                    .pb(px(look::GAP_6))
-                    .gap(px(look::GAP_8))
-                    .child(dynamic(move || error.get().map(|e| note(e, p.err))))
-                    .child(each(
-                        move || {
-                            // General's "Show their runs in the Console", live.
-                            let _ = crate::settings::changed();
-                            let notebook_runs = crate::settings::notebook_console();
-                            transcript
-                                .active()
-                                .map(|t| {
-                                    let cleared = t.cleared.get();
-                                    t.runs.with(|runs| {
-                                        runs.iter()
-                                            .filter(|r| {
-                                                !cleared.contains(&r.id)
-                                                    && (notebook_runs
-                                                        || r.cell.as_ref().is_none_or(|c| {
-                                                            !notebook_path(&c.file)
-                                                        }))
-                                            })
-                                            .cloned()
-                                            .collect::<Vec<_>>()
+                    .flex_1()
+                    .pt(move || px(look::strip()))
+                    .test_id("console-empty")
+                    // A kernel that couldn't start says why here.
+                    .child(dynamic(move || {
+                        error.get().map(|e| {
+                            note(e, p.err)
+                                .mx(px(look::PANE_PAD_X))
+                                .mt(px(look::PANE_PAD_Y))
+                        })
+                    }))
+                    .child(look::empty_state(
+                        "No kernel running",
+                        "Code you run and its output appear here.",
+                        kernel_offer(&wb),
+                    ))
+            }
+        }))
+        .child(
+            scroll()
+                .flex_1()
+                .style_when(move || empty.get(), |s| s.hidden())
+                .element_ref(&scroll_ref)
+                .child(
+                    view()
+                        .pt(px(look::strip() + look::PANE_PAD_Y))
+                        .px(px(look::PANE_PAD_X))
+                        .pb(px(look::GAP_6))
+                        .gap(px(look::GAP_8))
+                        .child(dynamic(move || error.get().map(|e| note(e, p.err))))
+                        .child(each(
+                            move || {
+                                // General's "Show their runs in the Console", live.
+                                let _ = crate::settings::changed();
+                                let notebook_runs = crate::settings::notebook_console();
+                                transcript
+                                    .active()
+                                    .map(|t| {
+                                        let cleared = t.cleared.get();
+                                        t.runs.with(|runs| {
+                                            runs.iter()
+                                                .filter(|r| {
+                                                    !cleared.contains(&r.id)
+                                                        && (notebook_runs
+                                                            || r.cell.as_ref().is_none_or(|c| {
+                                                                !notebook_path(&c.file)
+                                                            }))
+                                                })
+                                                .cloned()
+                                                .collect::<Vec<_>>()
+                                        })
                                     })
-                                })
-                                .unwrap_or_default()
-                        },
-                        |run| run.id.clone(),
-                        move |run, _| run_row(&rows, run),
-                    )),
-            ),
+                                    .unwrap_or_default()
+                            },
+                            |run| run.id.clone(),
+                            move |run, _| run_row(&rows, run),
+                        )),
+                ),
         )
         .child(prompt(wb))
         .child(when(move || popup.get(), {
@@ -1321,9 +1433,9 @@ fn prompt(wb: &Workbench) -> View {
                     .placeholder(move || {
                         Some(SharedString::from(if placeholder.with(Option::is_none) {
                             "Open a project to use the Console."
-                        } else if current.with(Option::is_none) {
-                            "Choose a kernel to run R or Python."
                         } else {
+                            // Without a kernel the empty state above says
+                            // what to do.
                             ""
                         }))
                     })
@@ -1692,4 +1804,67 @@ fn byte_at(code: &str, pos: EditorPosition) -> usize {
         offset += source.len();
     }
     offset
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sandhill_proto::KernelspecInfo;
+
+    fn spec(name: &str, language: &str) -> KernelspecInfo {
+        KernelspecInfo {
+            name: name.into(),
+            display_name: format!("{name} label"),
+            language: language.into(),
+            env: None,
+            version: None,
+            engine: None,
+        }
+    }
+
+    #[test]
+    fn an_empty_pane_offers_the_projects_kernel_else_the_last_one() {
+        let installed = [spec("ark", "R"), spec("python3", "python"), spec("ir", "R")];
+        let name =
+            |open, r, py, last| offered_kernel(open, r, py, last, &installed).map(|k| k.name);
+        // The project's own for the open document's language.
+        assert_eq!(
+            name(Some("python"), Some("ark"), Some("python3"), None).as_deref(),
+            Some("python3")
+        );
+        // Else its R, else its Python.
+        assert_eq!(
+            name(None, Some("ark"), Some("python3"), None).as_deref(),
+            Some("ark")
+        );
+        assert_eq!(
+            name(Some("markdown"), None, Some("python3"), Some("ir")).as_deref(),
+            Some("python3")
+        );
+        // Else the kernel the Console used last here.
+        assert_eq!(name(None, None, None, Some("ir")).as_deref(), Some("ir"));
+        // Only installed kernels; with none, only Choose Kernel….
+        assert_eq!(
+            name(None, Some("gone"), None, Some("ir")).as_deref(),
+            Some("ir")
+        );
+        assert_eq!(name(None, None, None, Some("gone")), None);
+        assert_eq!(name(None, None, None, None), None);
+    }
+
+    #[test]
+    fn the_console_completes_through_arks_server_or_the_kernel() {
+        assert_eq!(
+            console_sessions("ark", "r", "s".into()),
+            (Some("s".into()), None)
+        );
+        assert_eq!(
+            console_sessions("ir-4.6.2", "r", "s".into()),
+            (None, Some("s".into()))
+        );
+        assert_eq!(
+            console_sessions("python3", "python", "s".into()),
+            (None, Some("s".into()))
+        );
+    }
 }

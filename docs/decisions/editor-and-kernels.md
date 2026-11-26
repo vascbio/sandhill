@@ -88,6 +88,14 @@ by sentence); where an older plan differs, this wins.
   Kernel recovery: live session, then the document's remembered choice, then
   project default. Missing remembered choices never silently change environment.
 - Console kernel selection starts its session automatically; no Start button.
+  An empty Variables pane or Console offers to start the project's default
+  kernel, by its name ("Start R 4.6.2 · Ark"), and Choose Kernel…, which
+  opens the Console's picker (Juanjose, 2026-11-26;
+  `docs/design/look-refresh-plan.md`, question 4). The default is the
+  project's kernel for the open document's language, else its R, else its
+  Python, else the kernel the Console used last in the project; with none
+  installed, only Choose Kernel…. The editor with nothing open offers New
+  Notebook and New Quarto Document, as Files' + menu does.
 - Kernels are started in their own process group and must outlive the daemon.
   Shutting one down asks it to stop and, if a run keeps it busy, interrupts
   that run after a second; that is still graceful, and killing it stays a

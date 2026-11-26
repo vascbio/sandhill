@@ -1377,14 +1377,21 @@ fn place(project: &str) -> String {
 
 /// A labelled button, as Kit's look has it: 26 high, round 6.
 pub fn button(label: &str, primary: bool) -> View {
+    button_with(None, label, primary)
+}
+
+/// [`button`] led by an icon (a kernel's language, a file's kind).
+pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View {
     let p = palette();
     let b = view()
         .flex_row()
         .items_center()
+        .gap(px(look::GAP_6))
         .h(move || px(look::control_card()))
         .px(px(12.0))
         .rounded(px(look::CONTROL_RADIUS))
-        .cursor_pointer();
+        .cursor_pointer()
+        .child(lead);
     if primary {
         b.bg(p.accent).child(
             text(label.to_string())

@@ -488,6 +488,43 @@ pub fn reach(buttons: View, group: &'static str, shown: impl Fn() -> bool + 'sta
         .duration(REACH_MS)
 }
 
+/// What an empty pane says, centred (Juanjose, 2026-11-26;
+/// `docs/design/look-refresh-plan.md`, idea D): what is missing, one line on
+/// what will appear, and the next step as buttons.
+pub fn empty_state(title: &str, line: &str, actions: Vec<AnyElement>) -> View {
+    let p = palette();
+    let mut go = view()
+        .flex_row()
+        .flex_wrap()
+        .justify_center()
+        .gap(px(GAP_8))
+        .mt(px(GAP_12 - GAP_4));
+    for action in actions {
+        go = go.child(action);
+    }
+    view()
+        .flex_1()
+        .items_center()
+        .justify_center()
+        .gap(px(GAP_4))
+        .px(px(PANE_PAD_X))
+        .py(px(GAP_12))
+        .child(
+            text(title.to_string())
+                .text_size(move || px(chrome()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .text_center(),
+        )
+        .child(
+            text(line.to_string())
+                .text_size(move || px(small()))
+                .text_color(p.muted)
+                .text_center(),
+        )
+        .child(go)
+}
+
 /// A tooltip: one line of small text on the panel colour, as Kit's.
 pub fn tip(label: &str) -> AnyElement {
     let p = palette();

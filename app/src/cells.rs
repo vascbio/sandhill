@@ -8,6 +8,7 @@ use nsh_core::prelude::*;
 use crate::icons::{icon, picture};
 use crate::look::{self, palette};
 use crate::notebook::{self, CellKind, Shown};
+use crate::panes::files::names::NewKind;
 use crate::workbench::{Picture, RunView, Session, Workbench, duration, now_ms};
 
 pub fn editor_pane(wb: &Workbench) -> View {
@@ -166,26 +167,55 @@ fn empty(note: &str, color: AdaptiveColor) -> View {
     )
 }
 
-/// With nothing open: how to begin.
+/// With nothing open: how to begin. In a project, what is missing and the
+/// next step (Juanjose, 2026-11-26; idea D): the same New items as Files' +
+/// menu.
 fn welcome_note(wb: &Workbench) -> View {
     let project = wb.project;
     let p = palette();
-    view()
-        .flex_1()
-        .items_center()
-        .justify_center()
-        .gap(px(6.0))
-        .child(
-            text(move || {
-                if project.with(Option::is_some) {
-                    "Open a notebook from the Files pane.".to_string()
-                } else {
-                    "File → Open Folder… (⌘O) to open a project.".to_string()
-                }
-            })
-            .text_size(move || px(look::small()))
-            .text_color(p.faint),
-        )
+    let wb = wb.clone();
+    view().flex_1().child(dynamic(move || {
+        if project.with(Option::is_none) {
+            return view().flex_1().items_center().justify_center().child(
+                text("File → Open Folder… (⌘O) to open a project.")
+                    .text_size(move || px(look::small()))
+                    .text_color(p.faint),
+            );
+        }
+        let new = |kind: NewKind, lead: AnyElement, label: &str, id: &str| {
+            let wb = wb.clone();
+            crate::window::button_with(Some(lead), label, false)
+                .test_id(id)
+                .on_press(move || {
+                    // Files shows the name field for it, as its + menu does.
+                    wb.layout.show_files.set(true);
+                    crate::panes::files::start_new(&wb, kind, None);
+                })
+                .into_element()
+        };
+        view()
+            .flex_1()
+            .test_id("editor-empty")
+            .child(look::empty_state(
+                "Nothing open",
+                "Open a file from Files, or start a new one.",
+                vec![
+                    new(
+                        NewKind::Notebook,
+                        icon("file.new", look::ICON, p.muted).into_element(),
+                        "New Notebook",
+                        "editor-new-notebook",
+                    ),
+                    new(
+                        NewKind::Quarto,
+                        crate::icons::picture(&crate::icons::file_icon("untitled.qmd"), look::ICON)
+                            .into_element(),
+                        "New Quarto Document",
+                        "editor-new-quarto",
+                    ),
+                ],
+            ))
+    }))
 }
 
 /// The editor strip: a preview's toolbar, a text document's actions, or
