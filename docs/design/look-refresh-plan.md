@@ -285,9 +285,9 @@ states in `panes/side/variables.rs`, `panes/bottom/console.rs` and
   in the pane, and always while the pane is collapsed, filled or
   maximized; hidden, they keep their room."
 - `look.md`, Tabs and capsules (2026-11-14): "(hover cannot change GPUI
-  layout, so hidden buttons reserve no room)" is already due to become
-  "(hidden buttons reserve no room, as in the GPUI app)" at the switch;
-  the pane buttons are the opposite case and keep their room.
+  layout, so hidden buttons reserve no room)" describes the tab close
+  buttons. Juanjose can revisit this rule after the switch. The pane size
+  buttons keep their room.
 - `editor-and-kernels.md`, Kernels and the Console: "Console kernel
   selection starts its session automatically; no Start button." With
   question 4's recommended answer the picker keeps no Start button, and a
@@ -1515,8 +1515,8 @@ by hand):
   `vendor/gruvbox/LICENSE` and the notices don't change. The notes in
   `vendor/libraries.json`, `MAPPING.md` and `README.md` say that colour
   now comes from the family.
-- `app/` embeds the same folder of generated icons (`app/src/look.rs`),
-  so this step waits until `app/` is gone at the switch.
+- Sandhill embeds the generated icons in `app/src/icons.rs`. The switch
+  to nsh is complete, so the regenerated icons apply to Sandhill.
 
 **Decisions this replaces** (each changes only once Juanjose approves):
 - **`look.md`, Icons (2026-11-14)**: "File and folder icons keep
@@ -1675,8 +1675,7 @@ then icons (23 to 29).
     each place it lists.
 28. **File pictures beside text**: 14 in file tabs and project capsules,
     6 from their names. Check: the title bar with several projects open.
-29. **File and folder colours** (after `app/` is gone, since it embeds
-    the same icons): the families in `catalog.json`, the `FAMILIES`
+29. **File and folder colours**: the families in `catalog.json`, the `FAMILIES`
     table and its checks in `build.py`, logos in two shades, folders as
     question 18 decides, the light versions painted from the light
     column; `MAPPING.md`, `README.md` and `vendor/libraries.json` say
