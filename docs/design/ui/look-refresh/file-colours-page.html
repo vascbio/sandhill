@@ -1,0 +1,1158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Sandhill Next look refresh: file and folder colours</title>
+<style>
+  /* ---- Sandhill Next, drawn from app-next/src/look.rs. Pane surfaces are
+     sampled from screenshots of the real window (glass flattened). ---- */
+  .mk { --wall: #2b2b2b; --side: #181818; --ed: #0c0c0c; --pedge: rgba(255,255,255,.055); --sline: rgba(38,38,38,.9); --hair: #262626;
+    --fg: #fafafa; --mu: #a3a3a3; --fa: #5c5c5c; --ac: #8dacd5; --acfg: #142844; --cap-bg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20);
+    --hov: rgba(250,250,250,.08); --div: rgba(250,250,250,.16); --bub: rgba(250,250,250,.08); --box: rgba(250,250,250,.24);
+    --code: #1f1f1f; --cline: #262626; --sel: #2c343c; --field: rgba(250,250,250,.05);
+    --ok: #4ade80; --warn: #facc15; --busy: #22d3ee; --err: #f87171; --add: #4ade80; --del: #f87171; --pop: #0a0a0a; --popline: #262626;
+    --k: #fc5fa3; --s: #fc6a5d; --n: #d0bf69; --fn: #67b7a4; --cm: #6c7986; --ar: #41a1c0;
+    --winsh: 0 0 0 .5px rgba(0,0,0,.9), 0 24px 60px rgba(0,0,0,.42); --panesh: inset 0 1px 0 rgba(250,250,250,.05), 0 1px 2px rgba(10,10,10,.09);
+    --lift: 0 10px 26px -12px rgba(10,10,10,.7); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    color: var(--fg); font: 15px/20px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+    text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .mk { --wall: #f0f0f0; --side: #f9f9f9; --ed: #ffffff; --pedge: rgba(0,0,0,.06); --sline: rgba(229,229,229,.9); --hair: #e2e2e2;
+    --fg: #0a0a0a; --mu: #737373; --fa: #a3a3a3; --ac: #142844; --acfg: #ffffff; --cap-bg: rgba(10,10,10,.055); --capon: #ffffff;
+    --hov: rgba(10,10,10,.08); --div: rgba(10,10,10,.16); --bub: rgba(10,10,10,.06); --box: rgba(10,10,10,.24);
+    --code: #f5f5f5; --cline: #e5e5e5; --sel: #cbced3; --field: rgba(10,10,10,.04);
+    --ok: #22c55e; --warn: #eab308; --busy: #06b6d4; --err: #ef4444; --add: #15803d; --del: #dc2626; --pop: #ffffff; --popline: #e5e5e5;
+    --k: #9b2393; --s: #c41a16; --n: #1c00cf; --fn: #326d74; --cm: #5d6c79; --ar: #0f68a0;
+    --winsh: 0 0 0 .5px rgba(0,0,0,.28), 0 24px 60px rgba(0,0,0,.16); --panesh: inset 0 1px 0 rgba(255,255,255,.75), 0 1px 2px rgba(10,10,10,.03);
+    --lift: 0 10px 26px -12px rgba(10,10,10,.22); --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); }
+  .mk *, .mk *::before, .mk *::after { box-sizing: border-box; }
+  .mk .mu { color: var(--mu); } .mk .fa { color: var(--fa); }
+  .mk .flex { flex: 1; min-width: 0; }
+  .mk .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .lt-only { display: none !important; }
+  [data-gx-theme=light] .lt-only { display: inline-block !important; }
+  [data-gx-theme=light] .dk-only { display: none !important; }
+
+  /* Icons: Sandhill's own art (docs/design/ui/icons), one-colour ones as masks. */
+  .i { display: inline-block; width: 14px; height: 14px; flex: none; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  .i.s12 { width: 12px; height: 12px; } .i.s16 { width: 16px; height: 16px; }
+  .i-add { -webkit-mask-image: url(../icons/system/add.svg); mask-image: url(../icons/system/add.svg); }
+  .i-history { -webkit-mask-image: url(../icons/system/history.svg); mask-image: url(../icons/system/history.svg); }
+  .i-terminal { -webkit-mask-image: url(../icons/system/terminal.svg); mask-image: url(../icons/system/terminal.svg); }
+  .i-settings { -webkit-mask-image: url(../icons/system/settings.svg); mask-image: url(../icons/system/settings.svg); }
+  .i-pane-maximize { -webkit-mask-image: url(../icons/system/pane.maximize.svg); mask-image: url(../icons/system/pane.maximize.svg); }
+  .i-window-minimize { -webkit-mask-image: url(../icons/system/window.minimize.svg); mask-image: url(../icons/system/window.minimize.svg); }
+  .i-window-maximize { -webkit-mask-image: url(../icons/system/window.maximize.svg); mask-image: url(../icons/system/window.maximize.svg); }
+  .i-window-restore { -webkit-mask-image: url(../icons/system/window.restore.svg); mask-image: url(../icons/system/window.restore.svg); }
+  .i-chevron-down { -webkit-mask-image: url(../icons/system/chevron.down.svg); mask-image: url(../icons/system/chevron.down.svg); }
+  .i-chevron-right { -webkit-mask-image: url(../icons/system/chevron.right.svg); mask-image: url(../icons/system/chevron.right.svg); }
+  .i-check { -webkit-mask-image: url(../icons/system/check.svg); mask-image: url(../icons/system/check.svg); }
+  .i-step-done { -webkit-mask-image: url(../icons/system/step.done.svg); mask-image: url(../icons/system/step.done.svg); }
+  .i-send { -webkit-mask-image: url(../icons/system/send.svg); mask-image: url(../icons/system/send.svg); }
+  .i-stop { -webkit-mask-image: url(../icons/system/stop.svg); mask-image: url(../icons/system/stop.svg); }
+  .i-arrow-up { -webkit-mask-image: url(../icons/system/arrow.up.svg); mask-image: url(../icons/system/arrow.up.svg); }
+  .i-search { -webkit-mask-image: url(../icons/system/search.svg); mask-image: url(../icons/system/search.svg); }
+  .i-edit-copy { -webkit-mask-image: url(../icons/system/edit.copy.svg); mask-image: url(../icons/system/edit.copy.svg); }
+  .i-edit-compose { -webkit-mask-image: url(../icons/system/edit.compose.svg); mask-image: url(../icons/system/edit.compose.svg); }
+  .i-theme-light { -webkit-mask-image: url(../icons/system/theme.light.svg); mask-image: url(../icons/system/theme.light.svg); }
+  .i-theme-dark { -webkit-mask-image: url(../icons/system/theme.dark.svg); mask-image: url(../icons/system/theme.dark.svg); }
+  .i-welcome { -webkit-mask-image: url(../icons/system/welcome.svg); mask-image: url(../icons/system/welcome.svg); }
+  .i-sidebar-left { -webkit-mask-image: url(../icons/system/sidebar.left.svg); mask-image: url(../icons/system/sidebar.left.svg); }
+  .i-sidebar-middle { -webkit-mask-image: url(../icons/system/sidebar.middle.svg); mask-image: url(../icons/system/sidebar.middle.svg); }
+  .i-chat { -webkit-mask-image: url(../icons/system/chat.svg); mask-image: url(../icons/system/chat.svg); }
+  .i-menu { -webkit-mask-image: url(../icons/system/menu.svg); mask-image: url(../icons/system/menu.svg); }
+  .i-close { -webkit-mask-image: url(../icons/system/close.svg); mask-image: url(../icons/system/close.svg); }
+  .i-device-mac { -webkit-mask-image: url(../icons/system/device.mac.svg); mask-image: url(../icons/system/device.mac.svg); }
+  .i-run { -webkit-mask-image: url(../icons/system/run.svg); mask-image: url(../icons/system/run.svg); }
+  .i-doc-save { -webkit-mask-image: url(../icons/system/doc.save.svg); mask-image: url(../icons/system/doc.save.svg); }
+  .i-outline { -webkit-mask-image: url(../icons/system/outline.svg); mask-image: url(../icons/system/outline.svg); }
+  .i-refresh { -webkit-mask-image: url(../icons/system/refresh.svg); mask-image: url(../icons/system/refresh.svg); }
+  .i-power { -webkit-mask-image: url(../icons/system/power.svg); mask-image: url(../icons/system/power.svg); }
+  .i-interrupt { -webkit-mask-image: url(../icons/system/interrupt.svg); mask-image: url(../icons/system/interrupt.svg); }
+  .i-more { -webkit-mask-image: url(../icons/system/more.svg); mask-image: url(../icons/system/more.svg); }
+  .i-delete { -webkit-mask-image: url(../icons/system/delete.svg); mask-image: url(../icons/system/delete.svg); }
+  .i-sort { -webkit-mask-image: url(../icons/system/sort.svg); mask-image: url(../icons/system/sort.svg); }
+  .i-data-import { -webkit-mask-image: url(../icons/system/data.import.svg); mask-image: url(../icons/system/data.import.svg); }
+  .i-table { -webkit-mask-image: url(../icons/system/table.svg); mask-image: url(../icons/system/table.svg); }
+  .i-file-new { -webkit-mask-image: url(../icons/system/file.new.svg); mask-image: url(../icons/system/file.new.svg); }
+  .i-codex { -webkit-mask-image: url(../icons/agents/codex.svg); mask-image: url(../icons/agents/codex.svg); }
+  /* Coloured art, with its light versions. */
+  .fi { display: inline-block; width: 16px; height: 16px; flex: none; background: center / contain no-repeat; }
+  .fi.s14 { width: 14px; height: 14px; } .fi.s12 { width: 12px; height: 12px; }
+  .fi-quarto { background-image: url(../icons/bio/quarto.svg); } [data-gx-theme=light] .fi-quarto { background-image: url(../icons/bio/quarto.light.svg); }
+  .fi-table { background-image: url(../icons/bio/table.svg); } [data-gx-theme=light] .fi-table { background-image: url(../icons/bio/table.light.svg); }
+  .fi-md { background-image: url(../icons/bio/markdown.svg); } [data-gx-theme=light] .fi-md { background-image: url(../icons/bio/markdown.light.svg); }
+  .fi-rscript { background-image: url(../icons/bio/r.svg); } [data-gx-theme=light] .fi-rscript { background-image: url(../icons/bio/r.light.svg); }
+  .fi-project { background-image: url(../icons/folders/project.svg); } [data-gx-theme=light] .fi-project { background-image: url(../icons/folders/project.light.svg); }
+  .fi-data { background-image: url(../icons/folders/data.svg); } [data-gx-theme=light] .fi-data { background-image: url(../icons/folders/data.light.svg); }
+  .fi-figures { background-image: url(../icons/folders/figures.svg); } [data-gx-theme=light] .fi-figures { background-image: url(../icons/folders/figures.light.svg); }
+  .fi-results { background-image: url(../icons/folders/results.svg); } [data-gx-theme=light] .fi-results { background-image: url(../icons/folders/results.light.svg); }
+  .fi-r { background-image: url(../icons/lang/r.svg); }
+  .fi-python { background-image: url(../icons/lang/python.svg); }
+  .fi-claude { background-image: url(../icons/agents/claude.svg); }
+
+  .mk { --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5); --wpage: #0b0b0b; }
+  [data-gx-theme=light] .mk { --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14); --wpage: #ffffff; }
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .how b { color: var(--gx-fg); font-weight: 600; }
+  .gx-card td, .gx-card th { overflow-wrap: anywhere; }
+  .i-editor-wrap { -webkit-mask-image: url(../icons/system/editor.wrap.svg); mask-image: url(../icons/system/editor.wrap.svg); }
+  .i-folder { -webkit-mask-image: url(../icons/system/folder.svg); mask-image: url(../icons/system/folder.svg); }
+  /* ---- Two type settings. Every drawing below is the same markup; only these change. ---- */
+  .today { --t2-s: 0px; --t2-ui-k: 1.2; --t2-rk: 1.7; --t2-num: normal;
+    --t2-body: 15px; --t2-vname: 13px; --t2-vname-w: 500; --t2-detail: 13px; --t2-lab: 13px; --t2-tab: 14px; --t2-bar: 14px;
+    --t2-cap: 13px; --t2-sm: 13px; --t2-head: 13px; --t2-head-col: var(--mu); --t2-ttl: 16px; --t2-helpttl: 15px;
+    --t2-page: 24px; --t2-desc: 14px; --t2-rside: 15px; --t2-rdoc: 15px; --t2-measure: none; --t2-docs: 13px;
+    --t2-h1: 27px; --t2-h2: 20px; --t2-h3: 17px; --t2-sh1: 27px; --t2-sh2: 20px; --t2-hk: 1.3; --t2-htr: -0.012em;
+    --t2-code: 15px; --t2-code-lh: 20px; --t2-ick: 1; --t2-cbd: 0px; --t2-cbk: 1.6; --t2-run: 13px;
+    --t2-step: 13px; --t2-stepnm-w: 600; --t2-pill: 13px; --t2-badge: 10px; --t2-badge-w: 700;
+    --t2-cell: 13px; --t2-cell-font: "SF Mono", ui-monospace, Menlo, monospace; --t2-th-w: 400; --t2-th-col: var(--fg);
+    --t2-row: 28px; --t2-strip: 29px; --t2-tabh: 20px; --t2-track: 24px; --t2-capsule: 26px; --t2-dense: 22px;
+    --t2-compose: 15px; --t2-captxt: 13px; --t2-doctab: 14px; }
+  .opt { --t2-s: 0px; --t2-ui-k: 1.35; --t2-rk: 1.5; --t2-num: tabular-nums;
+    --t2-body: 14px; --t2-vname: 14px; --t2-vname-w: 500; --t2-detail: 12px; --t2-lab: 13px; --t2-tab: 13px; --t2-bar: 13px;
+    --t2-cap: 12px; --t2-sm: 12px; --t2-head: 12px; --t2-head-col: var(--mu); --t2-ttl: 17px; --t2-helpttl: 17px;
+    --t2-page: 26px; --t2-desc: 13px; --t2-rside: 14px; --t2-rdoc: 15px; --t2-measure: 32em; --t2-docs: 13px;
+    --t2-h1: 22px; --t2-h2: 17px; --t2-h3: 15px; --t2-sh1: 17px; --t2-sh2: 15px; --t2-hk: 1.25; --t2-htr: 0em;
+    --t2-code: 14px; --t2-code-lh: 20px; --t2-ick: 0.9; --t2-cbd: 1px; --t2-cbk: 1.5; --t2-run: 12px;
+    --t2-step: 12px; --t2-stepnm-w: 500; --t2-pill: 12px; --t2-badge: 10px; --t2-badge-w: 600;
+    --t2-cell: 13px; --t2-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --t2-th-w: 500; --t2-th-col: var(--mu);
+    --t2-row: 27px; --t2-strip: 28px; --t2-tabh: 19px; --t2-track: 23px; --t2-capsule: 25px; --t2-dense: 21px;
+    --t2-compose: 14px; --t2-captxt: 13px; --t2-doctab: 13px; }
+  .today { --t2-nm-w: 600; } .opt { --t2-nm-w: 500; }
+  .mk .x-nm { font-weight: var(--t2-nm-w); }
+  .opt.at15 { --t2-s: 1px; --t2-code: 15px; --t2-code-lh: 21px; }
+  .mk p, .mk li, .mk ul, .mk ol, .mk h1, .mk h2, .mk h3 { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; font-weight: inherit; margin: 0; padding: 0; border: 0; }
+  .mk .x-body { font-size: calc(var(--t2-body) + var(--t2-s)); line-height: calc((var(--t2-body) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-vname { font-size: calc(var(--t2-vname) + var(--t2-s)); font-weight: var(--t2-vname-w); }
+  .mk .x-detail { font-size: max(10px, calc(var(--t2-detail) + var(--t2-s))); }
+  .mk .x-lab { font-size: calc(var(--t2-lab) + var(--t2-s)); line-height: calc((var(--t2-lab) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-tab { font-size: calc(var(--t2-tab) + var(--t2-s)); }
+  .mk .x-bar { font-size: calc(var(--t2-bar) + var(--t2-s)); }
+  .mk .x-cap { font-size: max(10px, calc(var(--t2-cap) + var(--t2-s))); color: var(--fa); font-variant-numeric: var(--t2-num); }
+  .mk .x-sm { font-size: max(10px, calc(var(--t2-sm) + var(--t2-s))); line-height: calc((var(--t2-sm) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-head { font-size: max(10px, calc(var(--t2-head) + var(--t2-s))); line-height: 1.35; font-weight: 600; color: var(--t2-head-col); }
+  .mk .x-ttl { font-size: calc(var(--t2-ttl) + var(--t2-s)); line-height: 1.3; font-weight: 600; }
+  .mk .x-helpttl { font-size: calc(var(--t2-helpttl) + var(--t2-s)); line-height: 1.3; font-weight: 600; }
+  .mk .x-page { font-size: calc(var(--t2-page) + var(--t2-s)); line-height: 1.22; font-weight: 700; }
+  .mk .x-desc { font-size: calc(var(--t2-desc) + var(--t2-s)); line-height: calc((var(--t2-desc) + var(--t2-s)) * var(--t2-ui-k)); color: var(--mu); }
+  .mk .x-rside { font-size: calc(var(--t2-rside) + var(--t2-s)); line-height: calc((var(--t2-rside) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-rdoc { font-size: calc(var(--t2-rdoc) + var(--t2-s)); line-height: calc((var(--t2-rdoc) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-rdoc .measure { max-width: var(--t2-measure); }
+  .mk .x-docs { font-size: calc(var(--t2-docs) + var(--t2-s)); line-height: calc((var(--t2-docs) + var(--t2-s)) * var(--t2-rk)); }
+  .mk .x-h1 { font-size: calc(var(--t2-h1) + var(--t2-s)); line-height: 1.25; font-weight: 600; letter-spacing: -0.012em; margin: 0 0 8px; }
+  .mk .x-h2 { font-size: calc(var(--t2-h2) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 14px 0 6px; }
+  .mk .x-h3 { font-size: calc(var(--t2-h3) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 12px 0 4px; }
+  .mk .x-sh1 { font-size: calc(var(--t2-sh1) + var(--t2-s)); line-height: 1.25; font-weight: 600; letter-spacing: var(--t2-htr); margin: 6px 0 6px; }
+  .mk .x-sh2 { font-size: calc(var(--t2-sh2) + var(--t2-s)); line-height: var(--t2-hk); font-weight: 600; letter-spacing: var(--t2-htr); margin: 12px 0 4px; }
+  .mk .x-code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: var(--t2-code); line-height: var(--t2-code-lh); white-space: pre; }
+  .mk .x-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--t2-run) + var(--t2-s))); color: var(--fa); white-space: pre; font-variant-numeric: var(--t2-num); }
+  .mk .x-step { font-size: max(10px, calc(var(--t2-step) + var(--t2-s))); }
+  .mk .x-stepnm { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--t2-step) + var(--t2-s))); font-weight: var(--t2-stepnm-w); color: var(--mu); }
+  .mk .x-pill { font-size: max(10px, calc(var(--t2-pill) + var(--t2-s))); }
+  .mk .x-badge { font-size: var(--t2-badge); font-weight: var(--t2-badge-w); }
+  .mk .x-cell { font-family: var(--t2-cell-font); font-size: calc(var(--t2-cell) + var(--t2-s)); }
+  .mk .x-th { font-size: calc(var(--t2-lab) + var(--t2-s)); font-weight: var(--t2-th-w); color: var(--t2-th-col); }
+  .mk .x-compose { font-size: calc(var(--t2-compose) + var(--t2-s)); line-height: calc((var(--t2-compose) + var(--t2-s)) * var(--t2-ui-k)); }
+  .mk .x-captxt { font-size: calc(var(--t2-captxt) + var(--t2-s)); }
+  .mk .x-doctab { font-size: calc(var(--t2-doctab) + var(--t2-s)); }
+  .mk .num, .mk .num * { font-variant-numeric: var(--t2-num); }
+  .mk .ic { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc(1em - var(--t2-cbd)); background: var(--code); border-radius: 4px; padding: 0 4px; }
+  .mk .cb { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc(1em - var(--t2-cbd)); line-height: var(--t2-cbk); background: var(--code); border-radius: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 10px; }
+  .mk .prose p { margin: 0 0 10px; }
+  .mk .prose ul { margin: 0 0 10px; padding-left: 20px; list-style: disc; }
+  .mk .prose li { margin: 0 0 2px; }
+
+  /* ---- Drawing parts (sizes from the type settings) ---- */
+  .solo { background: var(--wall); padding: 3px; border-radius: 15px; box-shadow: var(--winsh); }
+  .pane { position: relative; background: var(--side); border: 1px solid var(--pedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--panesh); min-height: 0; }
+  .pane.ed { background: var(--ed); }
+  .mk .flex { flex: 1; min-width: 0; }
+  .mk .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .strip { flex: none; height: calc(var(--t2-strip) + var(--t2-s)); display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; }
+  .strip .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
+  .tsc { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .tsc::-webkit-scrollbar { display: none; }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: calc(var(--t2-track) + var(--t2-s)); padding: 0 2px; border-radius: 99px; background: var(--cap-bg); }
+  .tab { height: calc(var(--t2-tabh) + var(--t2-s)); display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; color: var(--mu); white-space: nowrap; }
+  .tab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
+  .ib { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--mu); flex: none; }
+  .pb { display: inline-flex; flex: none; }
+  .tl { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; color: var(--mu); white-space: nowrap; flex: none; }
+  .kpick { display: inline-flex; align-items: center; gap: 5px; height: calc(22px + var(--t2-s)); padding: 0 6px 0 8px; border-radius: 99px; background: var(--cap-bg); white-space: nowrap; flex: none; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c2, var(--fa)); flex: none; display: inline-block; }
+  .fld { flex: 1; min-width: 0; height: calc(24px + var(--t2-s)); display: flex; align-items: center; padding: 0 8px; border-radius: 6px; background: var(--field); border: 1px solid var(--cline); color: var(--mu); }
+  .filter { display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px 12px; }
+  .vr { display: flex; align-items: baseline; gap: 6px; height: calc(var(--t2-row) + var(--t2-s)); padding: 0 12px; white-space: nowrap; }
+  .vr > .i { align-self: center; }
+  .vr > .fa { flex: none; color: var(--fa); }
+  .fr { display: flex; align-items: center; gap: 6px; height: calc(var(--t2-row) + var(--t2-s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+  .fr.on { background: var(--sel); }
+  .fr .sz { margin-left: auto; flex: none; text-align: right; }
+  .fr .sp { width: 12px; flex: none; }
+  .vlist { padding: 4px 0; }
+  .tx { padding: 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: hidden; }
+  .me { align-self: flex-end; max-width: 88%; padding: 8px; border-radius: 12px; background: var(--bub); }
+  .refs { align-self: flex-end; color: var(--mu); margin-top: -4px; }
+  .rawsteps { display: flex; flex-direction: column; }
+  .rawstep { display: flex; align-items: baseline; gap: 6px; padding: 1px 6px; white-space: nowrap; overflow: hidden; }
+  .foot { display: flex; align-items: center; gap: 4px; color: var(--mu); }
+  .foot .i { color: var(--fa); }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pl { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; border-radius: 99px; background: var(--cap-bg); color: var(--mu); white-space: nowrap; flex: none; }
+  .pl.fgc { color: var(--fg); }
+  .ca .pl { flex: 0 1 auto; min-width: 28px; }
+  .ca .pl.model { flex-shrink: 1000; min-width: 44px; }
+  .ca .pl.ctx { flex: none; }
+  .pl .nmx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .cbox { flex: none; margin: 0 6px 6px; border: 1px solid var(--box); border-radius: 12px; }
+  .ct { min-height: 44px; padding: 8px 8px 0; color: var(--mu); }
+  .ca { display: flex; align-items: center; gap: 4px; padding: 4px; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; flex: none; background: conic-gradient(var(--mu) 0 46%, var(--hov) 46% 100%); -webkit-mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); mask: radial-gradient(circle, transparent 3.4px, #000 3.6px); }
+  .nb { padding: 16px 28px 6px; }
+  .cellbox { margin: 4px 28px 0; padding: 10px 14px; border-radius: 12px; background: var(--code); overflow: hidden; text-overflow: ellipsis; }
+  [data-gx-theme=light] .cellbox { box-shadow: inset 0 0 0 1px var(--cline); }
+  .outbox { margin: 0 38px 0; padding: 6px 12px 10px; border: 1px solid var(--cline); border-top: 0; border-radius: 0 0 10px 10px; }
+  .k2 { color: var(--k); font-weight: 600; } .s2 { color: var(--s); } .n2 { color: var(--n); } .fn2 { color: var(--fn); } .cm2 { color: var(--cm); } .ar2 { color: var(--ar); font-style: italic; }
+  .gut { display: flex; }
+  .gut .ln { color: var(--fa); text-align: right; padding: 0 14px 0 10px; flex: none; }
+  .con { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .cout { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px 0; }
+  .cin { flex: none; margin: 6px 8px 8px; height: 36px; border: 1px solid var(--box); border-radius: 10px; }
+  .hp { padding: 10px 12px 12px; }
+  .argrow { display: flex; gap: 10px; padding: 6px 0; border-top: 1px solid var(--cline); }
+  .argrow .ic { flex: none; }
+  .wpage { padding: 22px 26px 24px; background: var(--wpage); border-radius: 12px; }
+  .wgl { margin: 16px 0 6px 2px; }
+  .wgrp { border: 1px solid var(--cline); border-radius: 12px; }
+  .wrow { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--cline); }
+  .wrow:first-child { border-top: 0; }
+  .wrow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .wrow .path { font-family: "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); }
+  .seg { display: inline-flex; align-items: center; gap: 1px; padding: 2px; border-radius: 99px; background: var(--cap-bg); flex: none; }
+  .seg span { padding: 1px 9px; border-radius: 99px; color: var(--mu); }
+  .seg .on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
+  .stp { display: inline-flex; align-items: center; gap: 10px; flex: none; }
+  .stp i.b { width: 22px; height: 18px; border-radius: 5px; background: var(--cap-bg); display: inline-flex; align-items: center; justify-content: center; font-style: normal; }
+  .stage { padding: 14px; background: var(--side); border-radius: 12px; }
+  .surf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); }
+  .menu { width: 240px; flex: none; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .mi { display: flex; align-items: center; gap: 6px; min-height: calc(24px + var(--t2-s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .mi > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mi > .i { color: var(--mu); } .mi .ky { margin-left: auto; padding-left: 12px; color: var(--fa); flex: none; }
+  .mi.hl { background: var(--hov); } .mi .sp14 { width: 14px; flex: none; }
+  .msep { height: 1px; background: var(--cline); margin: 3px 6px; }
+  .cjoin { display: flex; width: 430px; flex: none; }
+  .clist { width: 250px; flex: none; padding: 4px; border-right: 1px solid var(--cline); }
+  .ci { display: flex; align-items: center; gap: 6px; padding: 0 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; }
+  .ci .dim { color: var(--mu); overflow: hidden; text-overflow: ellipsis; }
+  .ci.sel { background: var(--hov); }
+  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font-family: -apple-system, system-ui, sans-serif; line-height: 14px; text-align: center; color: var(--kc); background: color-mix(in srgb, var(--kc) 20%, transparent); }
+  .cdoc { flex: 1; min-width: 0; padding: 8px 10px; }
+  .dt { overflow-x: auto; scrollbar-width: none; }
+  .dt table { border-collapse: collapse; width: 100%; margin: 0; background: none; border: 0; }
+  .dt th, .dt td { padding: 0 12px; white-space: nowrap; text-align: right; border: 0; background: none; color: var(--fg); text-transform: none; letter-spacing: 0; }
+  .dt th { height: 28px; border-bottom: 1px solid var(--cline); }
+  .dt td { height: var(--t2-dense); }
+  .dt th.l, .dt td.l { text-align: left; }
+  .dt td.fa { color: var(--fa); }
+  .mk .dt tbody tr:nth-child(even) td { background: var(--stripe2); }
+  .mk { --stripe2: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --stripe2: rgba(10,10,10,.025); }
+  .dfoot { padding: 5px 12px; border-top: 1px solid var(--cline); }
+  /* The whole window */
+  .win { width: 1280px; height: 800px; border-radius: 12px; background: var(--wall); box-shadow: var(--winsh); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .tb { flex: none; height: 31px; padding: 4px 6px 0 78px; display: flex; align-items: center; gap: 6px; position: relative; white-space: nowrap; }
+  .lights { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; }
+  .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+  .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+  .capx { display: inline-flex; align-items: center; height: calc(var(--t2-capsule) + var(--t2-s)); border-radius: 99px; background: var(--cap-bg); flex: none; white-space: nowrap; }
+  .dev { padding: 0 8px; gap: 4px; }
+  .proj { padding: 0 3px 0 7px; gap: 2px; }
+  .proj .pn { font-weight: 600; padding: 0 2px 0 4px; }
+  .xc { width: 16px; height: 16px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .cdiv { width: 1px; height: 14px; margin: 0 3px; background: var(--div); flex: none; display: inline-block; }
+  .ttab { display: inline-flex; align-items: center; gap: 4px; height: calc(var(--t2-tabh) + var(--t2-s)); padding: 0 8px; border-radius: 99px; color: var(--mu); }
+  .ttab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); padding-right: 3px; }
+  .rb { width: 28px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .rb.on { color: var(--fg); }
+  .cols { flex: 1; min-height: 0; display: flex; gap: 3px; padding: 3px 7px 7px; }
+  .col { display: flex; flex-direction: column; gap: 3px; min-width: 0; min-height: 0; }
+  .c-side { width: 315px; flex: none; } .c-mid { flex: 1; }
+  .g1 { flex: 1 1 0; } .g62 { flex: 62 1 0; } .g38 { flex: 38 1 0; }
+  /* Layout */
+  .duo { display: flex; flex-wrap: wrap; gap: 18px 22px; justify-content: center; align-items: flex-start; }
+  .duo > * { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  .why { margin: 0; padding-left: 18px; }
+  .why li { margin: 4px 0; }
+  /* The specimen */
+  .spec { width: 470px; padding: 6px 14px; border-radius: 12px; background: var(--side); box-shadow: var(--winsh); }
+  .sprow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--cline); }
+  .sprow:first-child { border-top: 0; }
+  .spname { width: 176px; flex: none; display: flex; flex-direction: column; font-size: 12px; line-height: 16px; color: var(--mu); }
+  .spname b { color: var(--fg); font-size: 13px; font-weight: 600; }
+  .spval { font-variant-numeric: tabular-nums; color: var(--fa); }
+  .spsample { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+  .mk .spsample.x-h1, .mk .spsample.x-h2, .mk .spsample.x-sh1 { margin: 0; }
+  .mk .spsample.x-code { white-space: normal; }
+  .mk .cout, .mk .gut > span:last-child { text-overflow: ellipsis; overflow: hidden; }
+  /* ---- Icons: today's by path (as masks: the SVG in the text colour), the new ones drawn inline with their line written for the size ---- */
+  .mk { --ink8: rgba(250,250,250,.08); --ink10: rgba(250,250,250,.10); --ink14: rgba(250,250,250,.14); }
+  [data-gx-theme=light] .mk { --ink8: rgba(10,10,10,.08); --ink10: rgba(10,10,10,.10); --ink14: rgba(10,10,10,.14); }
+  .ti { display: inline-block; flex: none; background: currentColor; -webkit-mask: center / contain no-repeat; mask: center / contain no-repeat; }
+  .ni { display: inline-block; flex: none; overflow: visible; }
+  .fp { display: inline-block; flex: none; background: center / contain no-repeat; }
+  .mk .fa { color: var(--fa); }
+  .bi { display: inline-flex; align-items: center; justify-content: center; flex: none; border-radius: 6px; color: var(--mu); }
+  .bi.rnd { border-radius: 99px; }
+  .T .bi.on { color: var(--fg); }
+  .T .bi.hov, .T .bi.prs { background: var(--ink8); }
+  .T .bi.dis { opacity: .45; }
+  .N .bi.on { color: var(--fg); background: var(--ink10); }
+  .N .bi.on.hov { background: var(--ink14); }
+  .N .bi.on.lay { background: none; }
+  [data-draw="mag"] { width: auto; max-width: 100%; }
+  .N .bi.hov { color: var(--fg); background: var(--ink8); }
+  .N .bi.prs { color: var(--fg); background: var(--ink14); }
+  .N .bi.dis { color: var(--fa); }
+  .N .bi.foc { box-shadow: 0 0 0 2px var(--ac); }
+  .mk .xc { border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .pb { display: inline-flex; flex: none; }
+  .grp { display: inline-flex; align-items: center; flex: none; }
+  .mk .tb { gap: 6px; }
+  .mk .tb .rgt { display: inline-flex; align-items: center; flex: none; }
+  .fr2 { display: flex; align-items: center; height: calc(var(--t2-row) + var(--t2-s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+  .fr2.on { background: var(--sel); }
+  .fr2 .sz { margin-left: auto; flex: none; text-align: right; padding-left: 8px; }
+  .fr2 .sp { flex: none; display: inline-block; }
+  .vr2 { display: flex; align-items: center; height: calc(var(--t2-row) + var(--t2-s)); padding: 0 12px 0 8px; white-space: nowrap; }
+  .vr2.hl { background: var(--hov); }
+  .vr2 .tp { color: var(--fa); flex: none; }
+  .vr2 .vs { color: var(--mu); }
+  .vr2 .acts { margin-left: auto; display: inline-flex; flex: none; }
+  .mi2 { display: flex; align-items: center; min-height: calc(24px + var(--t2-s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .mi2 > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .mi2.hl { background: var(--hov); }
+  .mi2 .ky { margin-left: auto; padding-left: 12px; color: var(--fa); flex: none; display: inline-flex; align-items: center; gap: 4px; }
+  .mi2 .sp { flex: none; display: inline-block; }
+  .wside { width: 248px; padding: 10px 8px; background: var(--side); border-radius: 12px; display: flex; flex-direction: column; gap: 1px; }
+  .wsr { display: flex; align-items: center; height: calc(var(--t2-row) + var(--t2-s)); padding: 0 8px; border-radius: 7px; white-space: nowrap; }
+  .wsr.on { background: var(--capon); box-shadow: var(--tabsh); }
+  .wsr .ti, .wsr .ni { color: var(--mu); }
+  .wsr.on .ti, .wsr.on .ni { color: var(--fg); }
+  .wsh { padding: 10px 8px 4px; }
+  /* The sheet */
+  .sheet { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; padding: 14px; background: var(--side); border-radius: 12px; width: 1160px; max-width: 100%; }
+  .cell { border-radius: 8px; padding: 6px 6px 7px; background: var(--ed); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .cell .nm { font: 10.5px/13px "SF Mono", ui-monospace, Menlo, monospace; color: var(--mu); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cell .nm b { font-weight: 400; color: var(--ac); }
+  .cell .row { display: flex; align-items: center; gap: 9px; min-height: 18px; color: var(--fg); }
+  .cell .row .tag { font: 9.5px/1 -apple-system, system-ui, sans-serif; color: var(--fa); width: 26px; flex: none; }
+  .cell.chg { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ac) 55%, transparent); }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--mu); padding: 0 2px 8px; }
+  /* Magnified */
+  .mag { display: flex; flex-wrap: wrap; gap: 14px 18px; padding: 16px; background: var(--side); border-radius: 12px; justify-content: center; }
+  .mag figure { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .mag canvas { width: 140px; height: 140px; image-rendering: pixelated; background: var(--ed); border-radius: 8px; }
+  .mag figcaption { font-size: 12px; color: var(--mu); text-align: center; line-height: 1.35; }
+  .mag .side { display: flex; gap: 8px; }
+  /* States */
+  .states { display: grid; grid-template-columns: 110px repeat(6, 76px); align-items: center; gap: 10px 0; padding: 14px 16px; background: var(--side); border-radius: 12px; }
+  .states .h { font-size: 11.5px; color: var(--mu); text-align: center; line-height: 1.25; }
+  .states .k { font-size: 12.5px; color: var(--fg); }
+  .states .c { display: flex; justify-content: center; }
+  /* Spec */
+  .ispec { width: 520px; padding: 6px 16px; border-radius: 12px; background: var(--side); box-shadow: var(--winsh); }
+  .isr { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--cline); min-height: 44px; }
+  .isr:first-child { border-top: 0; }
+  .isr .spname { width: 168px; }
+  .isr .smp { flex: 1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--fg); min-width: 0; }
+  .isr .smp .v { font-size: 11px; color: var(--fa); font-variant-numeric: tabular-nums; }
+  .measure-gap { display: inline-flex; align-items: center; }
+  .measure-gap i { display: inline-block; height: 12px; background: color-mix(in srgb, var(--ac) 45%, transparent); }
+  /* Sizes */
+  .sizes { display: flex; flex-direction: column; gap: 16px; }
+  .szrow { display: flex; gap: 22px; flex-wrap: wrap; justify-content: center; align-items: flex-start; }
+  .szrow > figure { margin: 0; min-width: 0; max-width: 100%; }
+  .tbcrop { width: 600px; overflow: hidden; border-radius: 12px; }
+  .tbcrop .tb { padding-left: 12px; justify-content: flex-end; }
+  /* ---- File and folder pictures: today's by path, the others from the same shapes with their colours as variables ---- */
+  .fi2 { display: inline-block; flex: none; }
+  .fi2 svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .v-t .fi2 { background-position: center; background-size: contain; background-repeat: no-repeat; }
+  .v-t .fi2 svg { display: none; }
+  .mk .fr2.on { background: var(--capon); box-shadow: var(--tabsh); }
+  .mk .fr2.hv { background: var(--ink8); }
+  .trio { display: flex; flex-wrap: wrap; gap: 18px 18px; justify-content: center; align-items: flex-start; }
+  .trio > figure { margin: 0; min-width: 0; max-width: 100%; }
+  .gx-figure .tag3 { font-size: 13px; font-weight: 600; margin: 0 0 6px 2px; color: var(--gx-fg); }
+  /* The palette */
+  .pal { width: 1080px; display: flex; gap: 14px; flex-wrap: wrap; }
+  .pal .side { flex: 1 1 520px; border-radius: 12px; padding: 10px 14px; font: 12px/16px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  .pal .side.dk { background: #181818; color: #fafafa; --pm: #a3a3a3; --pl: #262626; }
+  .pal .side.lt { background: #f9f9f9; color: #0a0a0a; --pm: #737373; --pl: #e5e5e5; box-shadow: 0 0 0 1px rgba(0,0,0,.06); }
+  .pal .side h4 { margin: 2px 0 8px; font-size: 13px; font-weight: 600; color: inherit; }
+  .pal .side .nm b { color: inherit; }
+  .prow { display: grid; grid-template-columns: 150px 92px 1fr 118px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--pl); }
+  .prow.hd { border-top: 0; color: var(--pm); font-size: 11px; padding-top: 0; }
+  .prow .nm b { display: block; font-weight: 600; font-size: 12.5px; }
+  .prow .nm span { color: var(--pm); font-size: 11px; }
+  .prow .sw { display: flex; align-items: center; gap: 6px; }
+  .prow .chip { width: 22px; height: 22px; border-radius: 6px; flex: none; }
+  .prow .num { font-variant-numeric: tabular-nums; color: var(--pm); font-size: 11px; line-height: 14px; }
+  .prow .cvd { display: flex; gap: 3px; }
+  .prow .cvd i { width: 26px; height: 18px; border-radius: 4px; display: inline-block; }
+  .pal .mins { margin-top: 8px; color: var(--pm); font-size: 11.5px; line-height: 16px; }
+  /* Every icon, by family */
+  .fams { width: 1080px; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .fam { background: var(--side); border-radius: 12px; padding: 10px 12px; }
+  .fam h4 { margin: 0 0 6px; display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; }
+  .fam h4 i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .fam .it { display: flex; align-items: center; gap: 6px; height: 22px; font-size: 12px; white-space: nowrap; overflow: hidden; }
+  .fam .it span { overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+  .fam .it small { color: var(--fa); font-size: 11px; margin-left: auto; flex: none; }
+  /* Elsewhere */
+  .gitl .gr { display: flex; align-items: center; gap: 6px; height: calc(var(--t2-row) + var(--t2-s)); padding: 0 10px; white-space: nowrap; }
+  .gitl .st { width: 12px; font: 600 11px/1 "SF Mono", ui-monospace, Menlo, monospace; text-align: center; flex: none; }
+  .gitl .pth { color: var(--fa); margin-left: 2px; overflow: hidden; text-overflow: ellipsis; }
+  .tbx { width: max-content; }
+  .tbx .tb { padding-right: 16px; }
+  .tbx .tb { padding-left: 78px; }
+  .stack { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .stack > figure { margin: 0; min-width: 0; max-width: 100%; }
+.v-q .f-file-r{--k0:#89909b;--k1:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-r{--k0:#666d77;--k1:#447282}
+.v-a .f-file-r{--k0:#a4a4a4;--k1:#81cffc}
+[data-gx-theme=light] .v-a .f-file-r{--k0:#525252;--k1:#06658e}
+.v-b .f-file-r{--k0:#a4a4a4;--k1:#81cffc}
+[data-gx-theme=light] .v-b .f-file-r{--k0:#525252;--k1:#06658e}
+.v-q .f-file-python{--k0:#6a9caf;--k1:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-python{--k0:#447282;--k1:#766d3f}
+.v-a .f-file-python{--k0:#81cffc;--k1:#bbe5fe}
+[data-gx-theme=light] .v-a .f-file-python{--k0:#06658e;--k1:#2c7da7}
+.v-b .f-file-python{--k0:#81cffc;--k1:#bbe5fe}
+[data-gx-theme=light] .v-b .f-file-python{--k0:#06658e;--k1:#2c7da7}
+.v-q .f-file-shell{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-shell{--k0:#a5544b}
+.v-a .f-file-shell{--k0:#81cffc}
+[data-gx-theme=light] .v-a .f-file-shell{--k0:#06658e}
+.v-b .f-file-shell{--k0:#81cffc}
+[data-gx-theme=light] .v-b .f-file-shell{--k0:#06658e}
+.v-q .f-file-quarto{--k0:#6a9caf;--k1:#9fc8d7}
+[data-gx-theme=light] .v-q .f-file-quarto{--k0:#294854;--k1:#4b7180}
+.v-a .f-file-quarto{--k0:#9187cb;--k1:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-quarto{--k0:#5d5292;--k1:#746aab}
+.v-b .f-file-quarto{--k0:#9187cb;--k1:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-quarto{--k0:#5d5292;--k1:#746aab}
+.v-q .f-file-rmarkdown{--k0:#6a9caf;--k1:#89909b;--k2:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-rmarkdown{--k0:#447282;--k1:#666d77;--k2:#447282}
+.v-a .f-file-rmarkdown{--k0:#aaa0e6;--k1:#a4a4a4;--k2:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-rmarkdown{--k0:#746aab;--k1:#525252;--k2:#746aab}
+.v-b .f-file-rmarkdown{--k0:#aaa0e6;--k1:#a4a4a4;--k2:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-rmarkdown{--k0:#746aab;--k1:#525252;--k2:#746aab}
+.v-q .f-file-markdown{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-markdown{--k0:#447282}
+.v-a .f-file-markdown{--k0:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-markdown{--k0:#746aab}
+.v-b .f-file-markdown{--k0:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-markdown{--k0:#746aab}
+.v-q .f-file-readme{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-readme{--k0:#447282}
+.v-a .f-file-readme{--k0:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-readme{--k0:#746aab}
+.v-b .f-file-readme{--k0:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-readme{--k0:#746aab}
+.v-q .f-file-agent-notes{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-agent-notes{--k0:#a5544b}
+.v-a .f-file-agent-notes{--k0:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-agent-notes{--k0:#746aab}
+.v-b .f-file-agent-notes{--k0:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-agent-notes{--k0:#746aab}
+.v-q .f-file-notebook{--k0:#e09f75;--k1:#89909b;--k2:#89909b;--k3:#89909b}
+[data-gx-theme=light] .v-q .f-file-notebook{--k0:#925f3e;--k1:#666d77;--k2:#666d77;--k3:#666d77}
+.v-a .f-file-notebook{--k0:#aaa0e6;--k1:#a4a4a4;--k2:#a4a4a4;--k3:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-notebook{--k0:#746aab;--k1:#525252;--k2:#525252;--k3:#525252}
+.v-b .f-file-notebook{--k0:#aaa0e6;--k1:#a4a4a4;--k2:#a4a4a4;--k3:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-notebook{--k0:#746aab;--k1:#525252;--k2:#525252;--k3:#525252}
+.v-q .f-file-fasta{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-fasta{--k0:#4a7453}
+.v-a .f-file-fasta{--k0:#d3aa64}
+[data-gx-theme=light] .v-a .f-file-fasta{--k0:#8d671d}
+.v-b .f-file-fasta{--k0:#d3aa64}
+[data-gx-theme=light] .v-b .f-file-fasta{--k0:#8d671d}
+.v-q .f-file-fastq{--k0:#e09f75}
+[data-gx-theme=light] .v-q .f-file-fastq{--k0:#925f3e}
+.v-a .f-file-fastq{--k0:#d3aa64}
+[data-gx-theme=light] .v-a .f-file-fastq{--k0:#8d671d}
+.v-b .f-file-fastq{--k0:#d3aa64}
+[data-gx-theme=light] .v-b .f-file-fastq{--k0:#8d671d}
+.v-q .f-file-alignment{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-alignment{--k0:#447282}
+.v-a .f-file-alignment{--k0:#d3aa64}
+[data-gx-theme=light] .v-a .f-file-alignment{--k0:#8d671d}
+.v-b .f-file-alignment{--k0:#d3aa64}
+[data-gx-theme=light] .v-b .f-file-alignment{--k0:#8d671d}
+.v-q .f-file-variants{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-variants{--k0:#a5544b}
+.v-a .f-file-variants{--k0:#e3928b}
+[data-gx-theme=light] .v-a .f-file-variants{--k0:#a75c56}
+.v-b .f-file-variants{--k0:#e3928b}
+[data-gx-theme=light] .v-b .f-file-variants{--k0:#a75c56}
+.v-q .f-file-annotation{--k0:#dc7fa2}
+[data-gx-theme=light] .v-q .f-file-annotation{--k0:#a64f72}
+.v-a .f-file-annotation{--k0:#e3928b}
+[data-gx-theme=light] .v-a .f-file-annotation{--k0:#a75c56}
+.v-b .f-file-annotation{--k0:#e3928b}
+[data-gx-theme=light] .v-b .f-file-annotation{--k0:#a75c56}
+.v-q .f-file-intervals{--k0:#84b0a4}
+[data-gx-theme=light] .v-q .f-file-intervals{--k0:#497368}
+.v-a .f-file-intervals{--k0:#e3928b}
+[data-gx-theme=light] .v-a .f-file-intervals{--k0:#a75c56}
+.v-b .f-file-intervals{--k0:#e3928b}
+[data-gx-theme=light] .v-b .f-file-intervals{--k0:#a75c56}
+.v-q .f-file-signal{--k0:#dc7fa2}
+[data-gx-theme=light] .v-q .f-file-signal{--k0:#a64f72}
+.v-a .f-file-signal{--k0:#e3928b}
+[data-gx-theme=light] .v-a .f-file-signal{--k0:#a75c56}
+.v-b .f-file-signal{--k0:#e3928b}
+[data-gx-theme=light] .v-b .f-file-signal{--k0:#a75c56}
+.v-q .f-file-index{--k0:#89909b}
+[data-gx-theme=light] .v-q .f-file-index{--k0:#666d77}
+.v-a .f-file-index{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-index{--k0:#525252}
+.v-b .f-file-index{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-index{--k0:#525252}
+.v-q .f-file-tree{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-tree{--k0:#4a7453}
+.v-a .f-file-tree{--k0:#e3928b}
+[data-gx-theme=light] .v-a .f-file-tree{--k0:#a75c56}
+.v-b .f-file-tree{--k0:#e3928b}
+[data-gx-theme=light] .v-b .f-file-tree{--k0:#a75c56}
+.v-q .f-file-r-object{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-r-object{--k0:#447282}
+.v-a .f-file-r-object{--k0:#5fc6b3}
+[data-gx-theme=light] .v-a .f-file-r-object{--k0:#008171}
+.v-b .f-file-r-object{--k0:#5fc6b3}
+[data-gx-theme=light] .v-b .f-file-r-object{--k0:#008171}
+.v-q .f-file-anndata{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-anndata{--k0:#4a7453}
+.v-a .f-file-anndata{--k0:#5fc6b3}
+[data-gx-theme=light] .v-a .f-file-anndata{--k0:#008171}
+.v-b .f-file-anndata{--k0:#5fc6b3}
+[data-gx-theme=light] .v-b .f-file-anndata{--k0:#008171}
+.v-q .f-file-hdf5{--k0:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-hdf5{--k0:#766d3f}
+.v-a .f-file-hdf5{--k0:#5fc6b3}
+[data-gx-theme=light] .v-a .f-file-hdf5{--k0:#008171}
+.v-b .f-file-hdf5{--k0:#5fc6b3}
+[data-gx-theme=light] .v-b .f-file-hdf5{--k0:#008171}
+.v-q .f-file-sparse-matrix{--k0:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-sparse-matrix{--k0:#766d3f}
+.v-a .f-file-sparse-matrix{--k0:#5fc6b3}
+[data-gx-theme=light] .v-a .f-file-sparse-matrix{--k0:#008171}
+.v-b .f-file-sparse-matrix{--k0:#5fc6b3}
+[data-gx-theme=light] .v-b .f-file-sparse-matrix{--k0:#008171}
+.v-q .f-file-table{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-table{--k0:#4a7453}
+.v-a .f-file-table{--k0:#a8db9d}
+[data-gx-theme=light] .v-a .f-file-table{--k0:#37652d}
+.v-b .f-file-table{--k0:#a8db9d}
+[data-gx-theme=light] .v-b .f-file-table{--k0:#37652d}
+.v-q .f-file-parquet{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-parquet{--k0:#447282}
+.v-a .f-file-parquet{--k0:#a8db9d}
+[data-gx-theme=light] .v-a .f-file-parquet{--k0:#37652d}
+.v-b .f-file-parquet{--k0:#a8db9d}
+[data-gx-theme=light] .v-b .f-file-parquet{--k0:#37652d}
+.v-q .f-file-nextflow{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-nextflow{--k0:#4a7453}
+.v-a .f-file-nextflow{--k0:#81cffc}
+[data-gx-theme=light] .v-a .f-file-nextflow{--k0:#06658e}
+.v-b .f-file-nextflow{--k0:#81cffc}
+[data-gx-theme=light] .v-b .f-file-nextflow{--k0:#06658e}
+.v-q .f-file-snakemake{--k0:#84b0a4;--k1:#84b0a4;--k2:#84b0a4}
+[data-gx-theme=light] .v-q .f-file-snakemake{--k0:#497368;--k1:#497368;--k2:#497368}
+.v-a .f-file-snakemake{--k0:#81cffc;--k1:#81cffc;--k2:#81cffc}
+[data-gx-theme=light] .v-a .f-file-snakemake{--k0:#06658e;--k1:#06658e;--k2:#06658e}
+.v-b .f-file-snakemake{--k0:#81cffc;--k1:#81cffc;--k2:#81cffc}
+[data-gx-theme=light] .v-b .f-file-snakemake{--k0:#06658e;--k1:#06658e;--k2:#06658e}
+.v-q .f-file-wdl{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-wdl{--k0:#447282}
+.v-a .f-file-wdl{--k0:#81cffc}
+[data-gx-theme=light] .v-a .f-file-wdl{--k0:#06658e}
+.v-b .f-file-wdl{--k0:#81cffc}
+[data-gx-theme=light] .v-b .f-file-wdl{--k0:#06658e}
+.v-q .f-file-cwl{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-cwl{--k0:#a5544b}
+.v-a .f-file-cwl{--k0:#81cffc}
+[data-gx-theme=light] .v-a .f-file-cwl{--k0:#06658e}
+.v-b .f-file-cwl{--k0:#81cffc}
+[data-gx-theme=light] .v-b .f-file-cwl{--k0:#06658e}
+.v-q .f-file-yaml{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-yaml{--k0:#a5544b}
+.v-a .f-file-yaml{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-yaml{--k0:#525252}
+.v-b .f-file-yaml{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-yaml{--k0:#525252}
+.v-q .f-file-json{--k0:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-json{--k0:#766d3f}
+.v-a .f-file-json{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-json{--k0:#525252}
+.v-b .f-file-json{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-json{--k0:#525252}
+.v-q .f-file-toml{--k0:#e6e8ee;--k1:#db847a}
+[data-gx-theme=light] .v-q .f-file-toml{--k0:#6a6c71;--k1:#a5544b}
+.v-a .f-file-toml{--k0:#eeeeee;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-toml{--k0:#949494;--k1:#525252}
+.v-b .f-file-toml{--k0:#eeeeee;--k1:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-toml{--k0:#949494;--k1:#525252}
+.v-q .f-file-lock{--k0:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-lock{--k0:#766d3f}
+.v-a .f-file-lock{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-lock{--k0:#525252}
+.v-b .f-file-lock{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-lock{--k0:#525252}
+.v-q .f-file-license{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-license{--k0:#a5544b}
+.v-a .f-file-license{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-license{--k0:#525252}
+.v-b .f-file-license{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-license{--k0:#525252}
+.v-q .f-file-git{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-git{--k0:#a5544b}
+.v-a .f-file-git{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-git{--k0:#525252}
+.v-b .f-file-git{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-git{--k0:#525252}
+.v-q .f-file-archive{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-archive{--k0:#4a7453}
+.v-a .f-file-archive{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-archive{--k0:#525252}
+.v-b .f-file-archive{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-archive{--k0:#525252}
+.v-q .f-file-image{--k0:#84b0a4}
+[data-gx-theme=light] .v-q .f-file-image{--k0:#497368}
+.v-a .f-file-image{--k0:#f0abd9}
+[data-gx-theme=light] .v-a .f-file-image{--k0:#82456f}
+.v-b .f-file-image{--k0:#f0abd9}
+[data-gx-theme=light] .v-b .f-file-image{--k0:#82456f}
+.v-q .f-file-pdf{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-pdf{--k0:#a5544b}
+.v-a .f-file-pdf{--k0:#f0abd9}
+[data-gx-theme=light] .v-a .f-file-pdf{--k0:#82456f}
+.v-b .f-file-pdf{--k0:#f0abd9}
+[data-gx-theme=light] .v-b .f-file-pdf{--k0:#82456f}
+.v-q .f-file-svg{--k0:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-svg{--k0:#766d3f}
+.v-a .f-file-svg{--k0:#f0abd9}
+[data-gx-theme=light] .v-a .f-file-svg{--k0:#82456f}
+.v-b .f-file-svg{--k0:#f0abd9}
+[data-gx-theme=light] .v-b .f-file-svg{--k0:#82456f}
+.v-q .f-file-word{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-word{--k0:#447282}
+.v-a .f-file-word{--k0:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-word{--k0:#746aab}
+.v-b .f-file-word{--k0:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-word{--k0:#746aab}
+.v-q .f-file-excel{--k0:#92c09b}
+[data-gx-theme=light] .v-q .f-file-excel{--k0:#4a7453}
+.v-a .f-file-excel{--k0:#a8db9d}
+[data-gx-theme=light] .v-a .f-file-excel{--k0:#37652d}
+.v-b .f-file-excel{--k0:#a8db9d}
+[data-gx-theme=light] .v-b .f-file-excel{--k0:#37652d}
+.v-q .f-file-powerpoint{--k0:#db847a}
+[data-gx-theme=light] .v-q .f-file-powerpoint{--k0:#a5544b}
+.v-a .f-file-powerpoint{--k0:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-powerpoint{--k0:#746aab}
+.v-b .f-file-powerpoint{--k0:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-powerpoint{--k0:#746aab}
+.v-q .f-file-bibliography{--k0:#5f6671;--k1:#92c09b;--k2:#db847a;--k3:#6a9caf;--k4:#c9bf8f}
+[data-gx-theme=light] .v-q .f-file-bibliography{--k0:#5f6671;--k1:#4a7453;--k2:#a5544b;--k3:#447282;--k4:#766d3f}
+.v-a .f-file-bibliography{--k0:#a4a4a4;--k1:#9f95da;--k2:#9187cb;--k3:#9187cb;--k4:#aaa0e6}
+[data-gx-theme=light] .v-a .f-file-bibliography{--k0:#525252;--k1:#6a5fa0;--k2:#5d5292;--k3:#5d5292;--k4:#746aab}
+.v-b .f-file-bibliography{--k0:#a4a4a4;--k1:#9f95da;--k2:#9187cb;--k3:#9187cb;--k4:#aaa0e6}
+[data-gx-theme=light] .v-b .f-file-bibliography{--k0:#525252;--k1:#6a5fa0;--k2:#5d5292;--k3:#5d5292;--k4:#746aab}
+.v-q .f-file-file{--k0:#6a9caf}
+[data-gx-theme=light] .v-q .f-file-file{--k0:#447282}
+.v-a .f-file-file{--k0:#a4a4a4}
+[data-gx-theme=light] .v-a .f-file-file{--k0:#525252}
+.v-b .f-file-file{--k0:#a4a4a4}
+[data-gx-theme=light] .v-b .f-file-file{--k0:#525252}
+.v-q .f-folder-project{--k0:#55749a;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-project{--k0:#566b86;--k1:#649084}
+.v-a .f-folder-project{--k0:#494d54;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-folder-project{--k0:#d6dbe3;--k1:#525252}
+.v-b .f-folder-project{--k0:#6d7279;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-project{--k0:#d6dbe3;--k1:#525252}
+.v-q .f-folder-data{--k0:#846e40;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-data{--k0:#766747;--k1:#948a5c}
+.v-a .f-folder-data{--k0:#494d54;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-folder-data{--k0:#d6dbe3;--k1:#525252}
+.v-b .f-folder-data{--k0:#6d7279;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-data{--k0:#d6dbe3;--k1:#525252}
+.v-q .f-folder-results{--k0:#96615d;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-results{--k0:#845e5a;--k1:#c77268}
+.v-a .f-folder-results{--k0:#494d54;--k1:#a8db9d}
+[data-gx-theme=light] .v-a .f-folder-results{--k0:#d6dbe3;--k1:#37652d}
+.v-b .f-folder-results{--k0:#5c7c55;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-results{--k0:#cde2c9;--k1:#37652d}
+.v-q .f-folder-figures{--k0:#577d58;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-figures{--k0:#577157;--k1:#679370}
+.v-a .f-folder-figures{--k0:#494d54;--k1:#f0abd9}
+[data-gx-theme=light] .v-a .f-folder-figures{--k0:#d6dbe3;--k1:#82456f}
+.v-b .f-folder-figures{--k0:#8d617e;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-figures{--k0:#eed1e3;--k1:#82456f}
+.v-q .f-folder-tests{--k0:#786895;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-tests{--k0:#6d6382;--k1:#679370}
+.v-a .f-folder-tests{--k0:#494d54;--k1:#81cffc}
+[data-gx-theme=light] .v-a .f-folder-tests{--k0:#d6dbe3;--k1:#06658e}
+.v-b .f-folder-tests{--k0:#467895;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-tests{--k0:#c2e0f2;--k1:#06658e}
+.v-q .f-folder-sandhill{--k0:#67737c;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-sandhill{--k0:#5f6b74;--k1:#5e90a2}
+.v-a .f-folder-sandhill{--k0:#494d54;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-folder-sandhill{--k0:#d6dbe3;--k1:#525252}
+.v-b .f-folder-sandhill{--k0:#6d7279;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-sandhill{--k0:#d6dbe3;--k1:#525252}
+.v-q .f-folder-notebooks{--k0:#93654c;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-notebooks{--k0:#81614f;--k1:#b97a51}
+.v-a .f-folder-notebooks{--k0:#494d54;--k1:#aaa0e6}
+[data-gx-theme=light] .v-a .f-folder-notebooks{--k0:#d6dbe3;--k1:#746aab}
+.v-b .f-folder-notebooks{--k0:#716b98;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-notebooks{--k0:#dad7f4;--k1:#746aab}
+.v-q .f-folder-scripts{--k0:#387e7e;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-scripts{--k0:#457272;--k1:#649084}
+.v-a .f-folder-scripts{--k0:#494d54;--k1:#81cffc}
+[data-gx-theme=light] .v-a .f-folder-scripts{--k0:#d6dbe3;--k1:#06658e}
+.v-b .f-folder-scripts{--k0:#467895;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-scripts{--k0:#c2e0f2;--k1:#06658e}
+.v-q .f-folder-cache{--k0:#66747b;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-cache{--k0:#5e6b72;--k1:#649084}
+.v-a .f-folder-cache{--k0:#494d54;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-folder-cache{--k0:#d6dbe3;--k1:#525252}
+.v-b .f-folder-cache{--k0:#6d7279;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-cache{--k0:#d6dbe3;--k1:#525252}
+.v-q .f-folder-other{--k0:#6a727d;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-other{--k0:#616a75;--k1:#b97a51}
+.v-a .f-folder-other{--k0:#494d54;--k1:#a4a4a4}
+[data-gx-theme=light] .v-a .f-folder-other{--k0:#d6dbe3;--k1:#525252}
+.v-b .f-folder-other{--k0:#6d7279;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-other{--k0:#d6dbe3;--k1:#525252}
+.v-q .f-folder-qc{--k0:#647a4e;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-qc{--k0:#5f6f50;--k1:#679370}
+.v-a .f-folder-qc{--k0:#494d54;--k1:#d3aa64}
+[data-gx-theme=light] .v-a .f-folder-qc{--k0:#d6dbe3;--k1:#8d671d}
+.v-b .f-folder-qc{--k0:#876d40;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-qc{--k0:#e9d8be;--k1:#8d671d}
+.v-q .f-folder-fastq{--k0:#8e6945;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-fastq{--k0:#7d634a;--k1:#b97a51}
+.v-a .f-folder-fastq{--k0:#494d54;--k1:#d3aa64}
+[data-gx-theme=light] .v-a .f-folder-fastq{--k0:#d6dbe3;--k1:#8d671d}
+.v-b .f-folder-fastq{--k0:#876d40;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-fastq{--k0:#e9d8be;--k1:#8d671d}
+.v-q .f-folder-bam{--k0:#3d7b8e;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-bam{--k0:#47707d;--k1:#5e90a2}
+.v-a .f-folder-bam{--k0:#494d54;--k1:#d3aa64}
+[data-gx-theme=light] .v-a .f-folder-bam{--k0:#d6dbe3;--k1:#8d671d}
+.v-b .f-folder-bam{--k0:#876d40;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-bam{--k0:#e9d8be;--k1:#8d671d}
+.v-q .f-folder-tenx{--k0:#916177;--k1:#e6e8ee}
+[data-gx-theme=light] .v-q .f-folder-tenx{--k0:#805d6d;--k1:#c76d90}
+.v-a .f-folder-tenx{--k0:#494d54;--k1:#5fc6b3}
+[data-gx-theme=light] .v-a .f-folder-tenx{--k0:#d6dbe3;--k1:#008171}
+.v-b .f-folder-tenx{--k0:#3e7f73;--k1:#e6e8ee}
+[data-gx-theme=light] .v-b .f-folder-tenx{--k0:#bfe4dc;--k1:#008171}
+.v-t .f-file-r{background-image:url(../icons/bio/r.svg)} [data-gx-theme=light] .v-t .f-file-r{background-image:url(../icons/bio/r.light.svg)}
+.v-t .f-file-python{background-image:url(../icons/bio/python.svg)} [data-gx-theme=light] .v-t .f-file-python{background-image:url(../icons/bio/python.light.svg)}
+.v-t .f-file-shell{background-image:url(../icons/bio/shell.svg)} [data-gx-theme=light] .v-t .f-file-shell{background-image:url(../icons/bio/shell.light.svg)}
+.v-t .f-file-quarto{background-image:url(../icons/bio/quarto.svg)} [data-gx-theme=light] .v-t .f-file-quarto{background-image:url(../icons/bio/quarto.light.svg)}
+.v-t .f-file-rmarkdown{background-image:url(../icons/bio/rmarkdown.svg)} [data-gx-theme=light] .v-t .f-file-rmarkdown{background-image:url(../icons/bio/rmarkdown.light.svg)}
+.v-t .f-file-markdown{background-image:url(../icons/bio/markdown.svg)} [data-gx-theme=light] .v-t .f-file-markdown{background-image:url(../icons/bio/markdown.light.svg)}
+.v-t .f-file-readme{background-image:url(../icons/bio/readme.svg)} [data-gx-theme=light] .v-t .f-file-readme{background-image:url(../icons/bio/readme.light.svg)}
+.v-t .f-file-agent-notes{background-image:url(../icons/bio/agent-notes.svg)} [data-gx-theme=light] .v-t .f-file-agent-notes{background-image:url(../icons/bio/agent-notes.light.svg)}
+.v-t .f-file-notebook{background-image:url(../icons/bio/notebook.svg)} [data-gx-theme=light] .v-t .f-file-notebook{background-image:url(../icons/bio/notebook.light.svg)}
+.v-t .f-file-fasta{background-image:url(../icons/bio/fasta.svg)} [data-gx-theme=light] .v-t .f-file-fasta{background-image:url(../icons/bio/fasta.light.svg)}
+.v-t .f-file-fastq{background-image:url(../icons/bio/fastq.svg)} [data-gx-theme=light] .v-t .f-file-fastq{background-image:url(../icons/bio/fastq.light.svg)}
+.v-t .f-file-alignment{background-image:url(../icons/bio/alignment.svg)} [data-gx-theme=light] .v-t .f-file-alignment{background-image:url(../icons/bio/alignment.light.svg)}
+.v-t .f-file-variants{background-image:url(../icons/bio/variants.svg)} [data-gx-theme=light] .v-t .f-file-variants{background-image:url(../icons/bio/variants.light.svg)}
+.v-t .f-file-annotation{background-image:url(../icons/bio/annotation.svg)} [data-gx-theme=light] .v-t .f-file-annotation{background-image:url(../icons/bio/annotation.light.svg)}
+.v-t .f-file-intervals{background-image:url(../icons/bio/intervals.svg)} [data-gx-theme=light] .v-t .f-file-intervals{background-image:url(../icons/bio/intervals.light.svg)}
+.v-t .f-file-signal{background-image:url(../icons/bio/signal.svg)} [data-gx-theme=light] .v-t .f-file-signal{background-image:url(../icons/bio/signal.light.svg)}
+.v-t .f-file-index{background-image:url(../icons/bio/index.svg)} [data-gx-theme=light] .v-t .f-file-index{background-image:url(../icons/bio/index.light.svg)}
+.v-t .f-file-tree{background-image:url(../icons/bio/tree.svg)} [data-gx-theme=light] .v-t .f-file-tree{background-image:url(../icons/bio/tree.light.svg)}
+.v-t .f-file-r-object{background-image:url(../icons/bio/r-object.svg)} [data-gx-theme=light] .v-t .f-file-r-object{background-image:url(../icons/bio/r-object.light.svg)}
+.v-t .f-file-anndata{background-image:url(../icons/bio/anndata.svg)} [data-gx-theme=light] .v-t .f-file-anndata{background-image:url(../icons/bio/anndata.light.svg)}
+.v-t .f-file-hdf5{background-image:url(../icons/bio/hdf5.svg)} [data-gx-theme=light] .v-t .f-file-hdf5{background-image:url(../icons/bio/hdf5.light.svg)}
+.v-t .f-file-sparse-matrix{background-image:url(../icons/bio/sparse-matrix.svg)} [data-gx-theme=light] .v-t .f-file-sparse-matrix{background-image:url(../icons/bio/sparse-matrix.light.svg)}
+.v-t .f-file-table{background-image:url(../icons/bio/table.svg)} [data-gx-theme=light] .v-t .f-file-table{background-image:url(../icons/bio/table.light.svg)}
+.v-t .f-file-parquet{background-image:url(../icons/bio/parquet.svg)} [data-gx-theme=light] .v-t .f-file-parquet{background-image:url(../icons/bio/parquet.light.svg)}
+.v-t .f-file-nextflow{background-image:url(../icons/bio/nextflow.svg)} [data-gx-theme=light] .v-t .f-file-nextflow{background-image:url(../icons/bio/nextflow.light.svg)}
+.v-t .f-file-snakemake{background-image:url(../icons/bio/snakemake.svg)} [data-gx-theme=light] .v-t .f-file-snakemake{background-image:url(../icons/bio/snakemake.light.svg)}
+.v-t .f-file-wdl{background-image:url(../icons/bio/wdl.svg)} [data-gx-theme=light] .v-t .f-file-wdl{background-image:url(../icons/bio/wdl.light.svg)}
+.v-t .f-file-cwl{background-image:url(../icons/bio/cwl.svg)} [data-gx-theme=light] .v-t .f-file-cwl{background-image:url(../icons/bio/cwl.light.svg)}
+.v-t .f-file-yaml{background-image:url(../icons/bio/yaml.svg)} [data-gx-theme=light] .v-t .f-file-yaml{background-image:url(../icons/bio/yaml.light.svg)}
+.v-t .f-file-json{background-image:url(../icons/bio/json.svg)} [data-gx-theme=light] .v-t .f-file-json{background-image:url(../icons/bio/json.light.svg)}
+.v-t .f-file-toml{background-image:url(../icons/bio/toml.svg)} [data-gx-theme=light] .v-t .f-file-toml{background-image:url(../icons/bio/toml.light.svg)}
+.v-t .f-file-lock{background-image:url(../icons/bio/lock.svg)} [data-gx-theme=light] .v-t .f-file-lock{background-image:url(../icons/bio/lock.light.svg)}
+.v-t .f-file-license{background-image:url(../icons/bio/license.svg)} [data-gx-theme=light] .v-t .f-file-license{background-image:url(../icons/bio/license.light.svg)}
+.v-t .f-file-git{background-image:url(../icons/bio/git.svg)} [data-gx-theme=light] .v-t .f-file-git{background-image:url(../icons/bio/git.light.svg)}
+.v-t .f-file-archive{background-image:url(../icons/bio/archive.svg)} [data-gx-theme=light] .v-t .f-file-archive{background-image:url(../icons/bio/archive.light.svg)}
+.v-t .f-file-image{background-image:url(../icons/bio/image.svg)} [data-gx-theme=light] .v-t .f-file-image{background-image:url(../icons/bio/image.light.svg)}
+.v-t .f-file-pdf{background-image:url(../icons/bio/pdf.svg)} [data-gx-theme=light] .v-t .f-file-pdf{background-image:url(../icons/bio/pdf.light.svg)}
+.v-t .f-file-svg{background-image:url(../icons/bio/svg.svg)} [data-gx-theme=light] .v-t .f-file-svg{background-image:url(../icons/bio/svg.light.svg)}
+.v-t .f-file-word{background-image:url(../icons/bio/word.svg)} [data-gx-theme=light] .v-t .f-file-word{background-image:url(../icons/bio/word.light.svg)}
+.v-t .f-file-excel{background-image:url(../icons/bio/excel.svg)} [data-gx-theme=light] .v-t .f-file-excel{background-image:url(../icons/bio/excel.light.svg)}
+.v-t .f-file-powerpoint{background-image:url(../icons/bio/powerpoint.svg)} [data-gx-theme=light] .v-t .f-file-powerpoint{background-image:url(../icons/bio/powerpoint.light.svg)}
+.v-t .f-file-bibliography{background-image:url(../icons/bio/bibliography.svg)} [data-gx-theme=light] .v-t .f-file-bibliography{background-image:url(../icons/bio/bibliography.light.svg)}
+.v-t .f-file-file{background-image:url(../icons/bio/file.svg)} [data-gx-theme=light] .v-t .f-file-file{background-image:url(../icons/bio/file.light.svg)}
+.v-t .f-folder-project{background-image:url(../icons/folders/project.svg)} [data-gx-theme=light] .v-t .f-folder-project{background-image:url(../icons/folders/project.light.svg)}
+.v-t .f-folder-data{background-image:url(../icons/folders/data.svg)} [data-gx-theme=light] .v-t .f-folder-data{background-image:url(../icons/folders/data.light.svg)}
+.v-t .f-folder-results{background-image:url(../icons/folders/results.svg)} [data-gx-theme=light] .v-t .f-folder-results{background-image:url(../icons/folders/results.light.svg)}
+.v-t .f-folder-figures{background-image:url(../icons/folders/figures.svg)} [data-gx-theme=light] .v-t .f-folder-figures{background-image:url(../icons/folders/figures.light.svg)}
+.v-t .f-folder-tests{background-image:url(../icons/folders/tests.svg)} [data-gx-theme=light] .v-t .f-folder-tests{background-image:url(../icons/folders/tests.light.svg)}
+.v-t .f-folder-sandhill{background-image:url(../icons/folders/sandhill.svg)} [data-gx-theme=light] .v-t .f-folder-sandhill{background-image:url(../icons/folders/sandhill.light.svg)}
+.v-t .f-folder-notebooks{background-image:url(../icons/folders/notebooks.svg)} [data-gx-theme=light] .v-t .f-folder-notebooks{background-image:url(../icons/folders/notebooks.light.svg)}
+.v-t .f-folder-scripts{background-image:url(../icons/folders/scripts.svg)} [data-gx-theme=light] .v-t .f-folder-scripts{background-image:url(../icons/folders/scripts.light.svg)}
+.v-t .f-folder-cache{background-image:url(../icons/folders/cache.svg)} [data-gx-theme=light] .v-t .f-folder-cache{background-image:url(../icons/folders/cache.light.svg)}
+.v-t .f-folder-other{background-image:url(../icons/folders/other.svg)} [data-gx-theme=light] .v-t .f-folder-other{background-image:url(../icons/folders/other.light.svg)}
+.v-t .f-folder-qc{background-image:url(../icons/folders/qc.svg)} [data-gx-theme=light] .v-t .f-folder-qc{background-image:url(../icons/folders/qc.light.svg)}
+.v-t .f-folder-fastq{background-image:url(../icons/folders/fastq.svg)} [data-gx-theme=light] .v-t .f-folder-fastq{background-image:url(../icons/folders/fastq.light.svg)}
+.v-t .f-folder-bam{background-image:url(../icons/folders/bam.svg)} [data-gx-theme=light] .v-t .f-folder-bam{background-image:url(../icons/folders/bam.light.svg)}
+.v-t .f-folder-tenx{background-image:url(../icons/folders/tenx.svg)} [data-gx-theme=light] .v-t .f-folder-tenx{background-image:url(../icons/folders/tenx.light.svg)}
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="s-file-r" viewBox="0 0 16 16"><g transform="matrix(0.0221886 0 0 0.0221886 -0.0201917 1.76433)"><path  fill-rule="evenodd" d="M361.453 485.937C162.329 485.937.906 377.828.906 244.469.906 111.109 162.329 3 361.453 3S722 111.109 722 244.469c0 133.359-161.422 241.468-360.547 241.468m55.188-388.531c-151.352 0-274.047 73.908-274.047 165.078s122.695 165.078 274.047 165.078c151.351 0 263.046-50.529 263.046-165.078 0-114.513-111.695-165.078-263.046-165.078" style="fill:var(--k0)"/><path  fill-rule="evenodd" d="M550 377s21.822 6.585 34.5 13c4.399 2.226 12.01 6.668 17.5 12.5 5.378 5.712 8 11.5 8 11.5l86 145-139 .062L492 437s-13.31-22.869-21.5-29.5c-6.832-5.531-9.745-7.5-16.5-7.5h-33.026L421 558.974l-123 .052V152.938h247S657.5 154.967 657.5 262 550 377 550 377m-53.5-135.976-74.463-.048-.037 69.05 74.5-.024s34.5-.107 34.5-35.125c0-35.722-34.5-33.853-34.5-33.853" style="fill:var(--k1)"/></g></symbol><symbol id="s-file-python" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M9.86 2A2.86 2.86 0 0 0 7 4.86v1.68h4.29c.39 0 .71.57.71.96H4.86A2.86 2.86 0 0 0 2 10.36v3.781a2.86 2.86 0 0 0 2.86 2.86h1.18v-2.68a2.85 2.85 0 0 1 2.85-2.86h5.25c1.58 0 2.86-1.271 2.86-2.851V4.86A2.86 2.86 0 0 0 14.14 2zm-.72 1.61c.4 0 .72.12.72.71s-.32.891-.72.891c-.39 0-.71-.3-.71-.89s.32-.711.71-.711" style="fill:var(--k0)"/><path  d="M17.959 7v2.68a2.85 2.85 0 0 1-2.85 2.859H9.86A2.85 2.85 0 0 0 7 15.389v3.75a2.86 2.86 0 0 0 2.86 2.86h4.28A2.86 2.86 0 0 0 17 19.14v-1.68h-4.291c-.39 0-.709-.57-.709-.96h7.14A2.86 2.86 0 0 0 22 13.64V9.86A2.86 2.86 0 0 0 19.14 7zM8.32 11.513l-.004.004.038-.004zm6.54 7.276c.39 0 .71.3.71.89a.71.71 0 0 1-.71.71c-.4 0-.72-.12-.72-.71s.32-.89.72-.89" style="fill:var(--k1)"/></g></symbol><symbol id="s-file-shell" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M2 2a1 1 0 0 0-1 1v10c0 .554.446 1 1 1h12c.554 0 1-.446 1-1V3a1 1 0 0 0-1-1zm0 3h12v8H2zm1 2 2 2-2 2 1 1 3-3-3-3zm5 3.5V12h5v-1.5z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-quarto" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M9 1v6h6c-.246-2.918-3.083-5.754-6-6M1 9c.25 2.91 3.09 5.75 6 6V9z" style="fill:var(--k0)"/><path  d="M7 1c-2.906.25-5.747 3.09-6 6h6zM9 9v6c2.91-.25 5.747-3.093 6-6z" style="fill:var(--k1)"/></g></symbol><symbol id="s-file-rmarkdown" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><mask id="file-rmarkdown-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="white" /><g fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4.6v5.2M5.9 7.9 8 10l2.1-2.1" /></g></mask><path  mask="url(#file-rmarkdown-cut)" d="M3.5 1h5.8l3.7 3.7V9a4.4 4.4 0 0 0-5 5.5H3.5A1.5 1.5 0 0 1 2 13V2.5A1.5 1.5 0 0 1 3.5 1" style="fill:var(--k0)"/><g transform="translate(8.4 9.6) scale(0.0105)"><path  fill-rule="evenodd" d="M361.453 485.937C162.329 485.937.906 377.828.906 244.469.906 111.109 162.329 3 361.453 3S722 111.109 722 244.469c0 133.359-161.422 241.468-360.547 241.468m55.188-388.531c-151.352 0-274.047 73.908-274.047 165.078s122.695 165.078 274.047 165.078c151.351 0 263.046-50.529 263.046-165.078 0-114.513-111.695-165.078-263.046-165.078" style="fill:var(--k1)"/><path  fill-rule="evenodd" d="M550 377s21.822 6.585 34.5 13c4.399 2.226 12.01 6.668 17.5 12.5 5.378 5.712 8 11.5 8 11.5l86 145-139 .062L492 437s-13.31-22.869-21.5-29.5c-6.832-5.531-9.745-7.5-16.5-7.5h-33.026L421 558.974l-123 .052V152.938h247S657.5 154.967 657.5 262 550 377 550 377m-53.5-135.976-74.463-.048-.037 69.05 74.5-.024s34.5-.107 34.5-35.125c0-35.722-34.5-33.853-34.5-33.853" style="fill:var(--k2)"/></g></g></symbol><symbol id="s-file-markdown" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path  d="m14 10-4 3.5L6 10H4v12h4v-6l2 2 2-2v6h4V10zm12 6v-6h-4v6h-4l6 8 6-8z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-readme" viewBox="0 0 16 16"><g fill="none" transform="matrix(1 0 0 1 0 0)"><path d="M0 0h24v24H0z" /><path  d="M8 1C4.136 1 1 4.136 1 8s3.136 7 7 7 7-3.136 7-7-3.136-7-7-7m1 11H7V7.5h2zm0-6H7V4h2z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-agent-notes" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path d="m2.6364 24h3.3636v-8h-3.3636c-0.35145 0-0.63636 0.27982-0.63636 0.625v6.75c5e-7 0.34518 0.28491 0.625 0.63636 0.625m23.364-8v8h3.3636c0.35145 0 0.63636-0.35503 0.63636-0.7002v-6.6748c0-0.34518-0.28491-0.625-0.63636-0.625zm-8.583-10h-2.7273c-0.35145 0-0.63636 0.27982-0.63636 0.625v5.375h-5.3636c-0.35145 0-0.63492 0.27982-0.63636 0.625l-0.053362 12.75c6e-7 0.34518 0.30444 0.625 0.63636 0.625l14.727-3e-6c0.35145-5e-6 0.63636-0.27983 0.63636-0.625v-12.75c0-0.34518-0.28491-0.625-0.63636-0.625h-5.3103v-5.375c0-0.34518-0.28491-0.625-0.63637-0.625m-5.3636 8c1.7819 1e-6 2.674 2.1543 1.4141 3.4141-1.2599 1.2599-3.4141 0.36779-3.4141-1.4141 0-1.1046 0.89543-2 2-2m9.9466 10h-12v-2h12zm-1.9466-10c1.7819 1e-6 2.674 2.1543 1.4141 3.4141-1.2599 1.2599-3.4141 0.36779-3.4141-1.4141 0-1.1046 0.89543-2 2-2"  stroke-width="1.2613" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-notebook" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path  d="M6.2 18a22.7 22.7 0 0 0 9.8 2 22.7 22.7 0 0 0 9.8-2 10.002 10.002 0 0 1-19.6 0m19.6-4a22.7 22.7 0 0 0-9.8-2 22.7 22.7 0 0 0-9.8 2 10.002 10.002 0 0 1 19.6 0" style="fill:var(--k0)"/><circle cx="27" cy="5" r="3" style="fill:var(--k1)"/><circle cx="5" cy="27" r="3" style="fill:var(--k2)"/><circle cx="5" cy="5" r="3" style="fill:var(--k3)"/></g></symbol><symbol id="s-file-fasta" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-fasta-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12.5c2.5 0 2.5 6 5 6s2.5-6 5-6M7 18.5c2.5 0 2.5-6 5-6s2.5 6 5 6" /><path d="M12 13.6v3.8" /></g>
+</mask>
+<path  mask="url(#file-fasta-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-fastq" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-fastq-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11.5c2.5 0 2.5 4 5 4s2.5-4 5-4M7 15.5c2.5 0 2.5-4 5-4s2.5 4 5 4" /><path d="M8 20v-1.2M11 20v-2.4M14 20v-1M17 20v-2" /></g>
+</mask>
+<path  mask="url(#file-fastq-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-alignment" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-alignment-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 12h5M14.5 12h2.5M9 14.75h7.5M7 17.5h3.5M13 17.5h4M10 20.2h7" /></g>
+</mask>
+<path  mask="url(#file-alignment-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-variants" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-variants-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 19h10" /><circle cx="12" cy="13.2" r="1.8" /><path d="M12 15v4" /></g>
+</mask>
+<path  mask="url(#file-variants-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-annotation" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-annotation-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15.75h10" /><rect x="8" y="13.5" width="2.2" height="4.5" fill="black" /><rect x="12" y="13" width="1.8" height="5.5" fill="black" /><rect x="15.4" y="14" width="1.4" height="3.5" fill="black" /></g>
+</mask>
+<path  mask="url(#file-annotation-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-intervals" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-intervals-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13h5M7 11.8v2.4M12 11.8v2.4M10 18.5h7M10 17.3v2.4M17 17.3v2.4" /></g>
+</mask>
+<path  mask="url(#file-intervals-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-signal" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-signal-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18.8c1.2 0 1.3-5 2.5-5s1.3 2.8 2.5 2.8 1.3-5.3 2.5-5.3 1.3 7.5 2.5 7.5" /></g>
+</mask>
+<path  mask="url(#file-signal-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-index" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-index-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 12h.01M10 12h7M7.2 15.3h.01M10 15.3h7M7.2 18.6h.01M10 18.6h4.5" /></g>
+</mask>
+<path  mask="url(#file-index-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-tree" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-tree-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14.5h2.5M9.5 11.8v5.9M9.5 11.8H17M9.5 17.7h3M12.5 15.9v3.6M12.5 15.9H17M12.5 19.5H17" /></g>
+</mask>
+<path  mask="url(#file-tree-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-r-object" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-r-object-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11.3l4.6 2.6v5.2L12 21.7l-4.6-2.6v-5.2z" /><path d="M7.4 13.9L12 16.5l4.6-2.6M12 16.5v5.2" /></g>
+</mask>
+<path  mask="url(#file-r-object-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-anndata" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-anndata-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11.5h7M7 14v6" /><rect x="10" y="14" width="7" height="6" rx=".5" /><path d="M10 17h7M13.5 14v6" /></g>
+</mask>
+<path  mask="url(#file-anndata-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-hdf5" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-hdf5-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11" width="3" height="3" rx=".5" /><path d="M8.5 14v4.5h3.5M8.5 15.5h3.5" /><rect x="12" y="14.3" width="3" height="2.4" rx=".5" /><rect x="12" y="17.3" width="3" height="2.4" rx=".5" /></g>
+</mask>
+<path  mask="url(#file-hdf5-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-sparse-matrix" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-sparse-matrix-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11.5" width="10" height="8.5" rx="1" /><circle cx="9.5" cy="14" r=".6" fill="black" /><circle cx="14" cy="15" r=".6" fill="black" /><circle cx="11" cy="17.6" r=".6" fill="black" /><circle cx="14.8" cy="18" r=".6" fill="black" /></g>
+</mask>
+<path  mask="url(#file-sparse-matrix-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-table" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zm4 7.5h-4v2h1l-2 1.67L10 13h1v-2H7v2h1l3 2.5L8 18H7v2h4v-2h-1l2-1.67L14 18h-1v2h4v-2h-1l-3-2.5 3-2.5h1z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-parquet" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-parquet-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7.3" y="11.5" width="2.2" height="8.5" rx=".6" /><rect x="10.9" y="11.5" width="2.2" height="8.5" rx=".6" /><rect x="14.5" y="11.5" width="2.2" height="8.5" rx=".6" /></g>
+</mask>
+<path  mask="url(#file-parquet-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-nextflow" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-nextflow-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.5" cy="12.8" r="1.4" /><circle cx="15.5" cy="12.8" r="1.4" /><circle cx="12" cy="18.6" r="1.4" /><path d="M9.3 14l1.9 3.3M14.7 14l-1.9 3.3" /></g>
+</mask>
+<path  mask="url(#file-nextflow-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-snakemake" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M6.635 11.014c1.237 0 2.473-.006 3.71.002 1.273.009 2.127 1.282 1.76 2.608-.208.754-.864 1.353-1.586 1.36-1.711.019-3.426.07-5.133-.02-1.558-.084-2.674-1.028-3.369-2.538-.313-.681.121-1.403.828-1.408 1.263-.008 2.527-.002 3.79-.002z" style="fill:var(--k0)"/><path  d="M8.19 6.022c.744 0 1.489-.003 2.233 0 2.266.01 4.026 1.934 4.061 4.41.018 1.236-.35 2.298-1.118 3.198-.061.072-.157.11-.236.163-.013-.097-.047-.196-.036-.29.217-1.871-1.058-3.473-2.82-3.498-1.506-.022-3.013-.002-4.52-.01-.88-.004-1.587-.639-1.771-1.569-.243-1.227.607-2.392 1.759-2.402.816-.007 1.632-.001 2.448-.002" style="fill:var(--k1)"/><path  d="M11.242 3.292c.296-.006.518-.264.507-.589-.011-.312-.237-.536-.532-.525-.282.01-.512.27-.504.567.007.29.261.553.529.547m-8.3 5.473c-.457-.45-.784-1.005-1.007-1.627-.9-2.52.466-5.374 2.874-5.996a4 4 0 0 1 .985-.114c1.534-.012 3.067-.02 4.6-.001 1.697.02 2.933.888 3.721 2.516.342.706-.071 1.449-.806 1.456-1.058.011-2.116.003-3.174.003-1.417 0-2.833-.006-4.25.001-1.442.008-2.65 1.145-2.85 2.691-.034.257.008.525.01.788.002.088-.01.177-.017.266z" style="fill:var(--k2)"/></g></symbol><symbol id="s-file-wdl" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-wdl-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="15.5" r="1.3" /><circle cx="12" cy="15.5" r="1.3" /><circle cx="16" cy="15.5" r="1.3" /><path d="M9.3 15.5h1.4M13.3 15.5h1.4" /></g>
+</mask>
+<path  mask="url(#file-wdl-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-cwl" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-cwl-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12.6" r="1.4" /><circle cx="8.5" cy="18.4" r="1.4" /><circle cx="15.5" cy="18.4" r="1.4" /><path d="M11.2 13.8l-1.9 3.3M12.8 13.8l1.9 3.3" /></g>
+</mask>
+<path  mask="url(#file-cwl-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-yaml" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M13 9h5.5L13 3.5zM6 2h8l6 6v12c0 1.1-.9 2-2 2H6c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2m12 16v-2H9v2zm-4-4v-2H6v2z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-json" viewBox="0 0 16 16"><g transform="matrix(0.0166667 0 0 0.0166667 0 16)"><path  d="M560-160v-80h120q17 0 28.5-11.5T720-280v-80q0-38 22-69t58-44v-14q-36-13-58-44t-22-69v-80q0-17-11.5-28.5T680-720H560v-80h120q50 0 85 35t35 85v80q0 17 11.5 28.5T840-560h40v160h-40q-17 0-28.5 11.5T800-360v80q0 50-35 85t-85 35zm-280 0q-50 0-85-35t-35-85v-80q0-17-11.5-28.5T120-400H80v-160h40q17 0 28.5-11.5T160-600v-80q0-50 35-85t85-35h120v80H280q-17 0-28.5 11.5T240-680v80q0 38-22 69t-58 44v14q36 13 58 44t22 69v80q0 17 11.5 28.5T280-240h120v80z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-toml" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M4 6V4h8v2H9v7H7V6z" style="fill:var(--k0)"/><path  d="M4 1v1H2v12h2v1H1V1zm8 0v1h2v12h-2v1h3V1z" style="fill:var(--k1)"/></g></symbol><symbol id="s-file-lock" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path  d="M25 12h-3V8a6 6 0 0 0-12 0v4H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h18a1 1 0 0 0 1-1V13a1 1 0 0 0-1-1M14 8a2 2 0 0 1 4 0v4h-4Zm2 17a4 4 0 1 1 4-4 4 4 0 0 1-4 4" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-license" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M8 1a5.5 5.5 0 0 0-4 9.26V15l4-1.5 4 1.5v-4.74A5.49 5.49 0 0 0 8 1m0 1.5a4 4 0 1 1 0 8 4 4 0 0 1 0-8m0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-git" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path  d="M13.172 2.828 11.78 4.22l1.91 1.91 2 2A2.986 2.986 0 0 1 20 10.81a3.25 3.25 0 0 1-.31 1.31l2.06 2a2.68 2.68 0 0 1 3.37.57 2.86 2.86 0 0 1 .88 2.117 3.02 3.02 0 0 1-.856 2.109A2.9 2.9 0 0 1 23 19.81a2.93 2.93 0 0 1-2.13-.87 2.694 2.694 0 0 1-.56-3.38l-2-2.06a3 3 0 0 1-.31.12V20a3 3 0 0 1 1.44 1.09 2.92 2.92 0 0 1 .56 1.72 2.88 2.88 0 0 1-.878 2.128 2.98 2.98 0 0 1-2.048.871 2.981 2.981 0 0 1-2.514-4.719A3 3 0 0 1 16 20v-6.38a2.96 2.96 0 0 1-1.44-1.09 2.9 2.9 0 0 1-.56-1.72 2.9 2.9 0 0 1 .31-1.31l-3.9-3.9-7.579 7.572a4 4 0 0 0-.001 5.658l10.342 10.342a4 4 0 0 0 5.656 0l10.344-10.344a4 4 0 0 0 0-5.656L18.828 2.828a4 4 0 0 0-5.656 0" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-archive" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M14 17h-2v-2h-2v-2h2v2h2m0-6h-2v2h2v2h-2v-2h-2V9h2V7h-2V5h2v2h2m5-4H5c-1.11 0-2 .89-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-image" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path  d="M8.5 6h4l-4-4zM3.875 1H9.5l4 4v8.6c0 .773-.616 1.4-1.375 1.4h-8.25c-.76 0-1.375-.627-1.375-1.4V2.4c0-.777.612-1.4 1.375-1.4M4 13.6h8V8l-2.625 2.8L8 9.4zm1.25-7.7c-.76 0-1.375.627-1.375 1.4s.616 1.4 1.375 1.4c.76 0 1.375-.627 1.375-1.4S6.009 5.9 5.25 5.9" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-pdf" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M13 9h5.5L13 3.5zM6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m4.93 10.44c.41.9.93 1.64 1.53 2.15l.41.32c-.87.16-2.07.44-3.34.93l-.11.04.5-1.04c.45-.87.78-1.66 1.01-2.4m6.48 3.81c.18-.18.27-.41.28-.66.03-.2-.02-.39-.12-.55-.29-.47-1.04-.69-2.28-.69l-1.29.07-.87-.58c-.63-.52-1.2-1.43-1.6-2.56l.04-.14c.33-1.33.64-2.94-.02-3.6a.85.85 0 0 0-.61-.24h-.24c-.37 0-.7.39-.79.77-.37 1.33-.15 2.06.22 3.27v.01c-.25.88-.57 1.9-1.08 2.93l-.96 1.8-.89.49c-1.2.75-1.77 1.59-1.88 2.12-.04.19-.02.36.05.54l.03.05.48.31.44.11c.81 0 1.73-.95 2.97-3.07l.18-.07c1.03-.33 2.31-.56 4.03-.75 1.03.51 2.24.74 3 .74.44 0 .74-.11.91-.3m-.41-.71.09.11c-.01.1-.04.11-.09.13h-.04l-.19.02c-.46 0-1.17-.19-1.9-.51.09-.1.13-.1.23-.1 1.4 0 1.8.25 1.9.35M7.83 17c-.65 1.19-1.24 1.85-1.69 2 .05-.38.5-1.04 1.21-1.69zm3.02-6.91c-.23-.9-.24-1.63-.07-2.05l.07-.12.15.05c.17.24.19.56.09 1.1l-.03.16-.16.82z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-svg" viewBox="0 0 16 16"><g transform="matrix(0.5 0 0 0.5 0 0)"><path  d="M29.168 14.03a2.7 2.7 0 0 0-1.968-.83 2.51 2.51 0 0 0-1.929.8h-4.443l3.078-3.078a2.835 2.835 0 0 0 2.857-2.842 2.6 2.6 0 0 0-.831-1.969 2.82 2.82 0 0 0-2.014-.788 2.67 2.67 0 0 0-1.968.788 2.36 2.36 0 0 0-.812 1.922L18 11.17V6.726a2.51 2.51 0 0 0 .8-1.929 2.7 2.7 0 0 0-.832-1.968 2.745 2.745 0 0 0-3.936 0 2.7 2.7 0 0 0-.832 1.968 2.51 2.51 0 0 0 .8 1.93v4.443l-3.138-3.138a2.36 2.36 0 0 0-.812-1.922 2.66 2.66 0 0 0-1.968-.788 2.83 2.83 0 0 0-2.014.788 2.6 2.6 0 0 0-.831 1.969 2.74 2.74 0 0 0 .831 2.013 2.8 2.8 0 0 0 2.026.829l3.078 3.078H6.729a2.51 2.51 0 0 0-1.929-.8 2.7 2.7 0 0 0-1.968.831 2.745 2.745 0 0 0 0 3.937 2.7 2.7 0 0 0 1.968.832 2.51 2.51 0 0 0 1.929-.8h4.443l-3.078 3.077a2.835 2.835 0 0 0-2.857 2.842 2.6 2.6 0 0 0 .831 1.969 2.82 2.82 0 0 0 2.014.788 2.67 2.67 0 0 0 1.968-.788 2.36 2.36 0 0 0 .812-1.922L14 20.827v4.444a2.51 2.51 0 0 0-.8 1.929 2.784 2.784 0 0 0 4.768 1.968A2.7 2.7 0 0 0 18.8 27.2a2.51 2.51 0 0 0-.8-1.929v-4.444l3.138 3.138a2.36 2.36 0 0 0 .812 1.922 2.66 2.66 0 0 0 1.968.788 2.83 2.83 0 0 0 2.014-.788 2.6 2.6 0 0 0 .831-1.969 2.74 2.74 0 0 0-.831-2.013 2.8 2.8 0 0 0-2.026-.829L20.828 18h4.443a2.51 2.51 0 0 0 1.93.8 2.784 2.784 0 0 0 1.967-4.769Z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-word" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM7 13l1.5 7h2l1.5-3 1.5 3h2l1.5-7h1v-2h-4v2h1l-.9 4.2L13 15h-2l-1.1 2.2L9 13h1v-2H6v2z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-excel" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-excel-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="12" width="10" height="7" rx="0.4" /><path d="M7 15.5h10M10.3 12v7M13.7 12v7" /></g>
+</mask>
+<path  mask="url(#file-excel-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" style="fill:var(--k0)"/>
+</g></symbol><symbol id="s-file-powerpoint" viewBox="0 0 16 16"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path  d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM8 11v2h1v6H8v1h4v-1h-1v-2h2a3 3 0 0 0 3-3 3 3 0 0 0-3-3zm5 2a1 1 0 0 1 1 1 1 1 0 0 1-1 1h-2v-2z" style="fill:var(--k0)"/></g></symbol><symbol id="s-file-bibliography" viewBox="0 0 16 16"><g transform="matrix(0.015625 0 0 0.015625 0 0)"><path  d="M96 832h832c17.728 0 32 14.272 32 32v64c0 17.728-14.272 32-32 32H96c-17.728 0-32-14.272-32-32v-64c0-17.728 14.272-32 32-32" style="fill:var(--k0)"/><path  d="M160 192h64c17.728 0 32 14.272 32 32v512c0 17.728-14.272 32-32 32h-64c-17.728 0-32-14.272-32-32V224c0-17.728 14.272-32 32-32" style="fill:var(--k1)"/><path  d="M512 96c0-17.728-14.272-32-32-32H352c-17.728 0-32 14.272-32 32v640c0 17.728 14.272 32 32 32h128c17.728 0 32-14.272 32-32z" style="fill:var(--k2)"/><path  d="m530.161 158.902 57.333-27.693a31.804 31.804 0 0 1 42.634 14.936l262.693 548.17c7.66 15.984.977 35.057-14.982 42.766l-57.333 27.693a31.804 31.804 0 0 1-42.634-14.936L515.18 201.668c-7.66-15.983-.977-35.057 14.982-42.766z" style="fill:var(--k3)"/><path  d="M320 192v64h192v-64zm0 384v64h192v-64z" style="fill:var(--k4)"/></g></symbol><symbol id="s-file-file" viewBox="0 0 16 16"><g fill="none" transform="matrix(0.666667 0 0 0.666667 0 0)"><path d="M0 0h24v24H0z" /><path  d="M8 16h8v2H8zm0-4h8v2H8zm6-10H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8zm4 18H6V4h7v5h5z" style="fill:var(--k0)"/></g></symbol><symbol id="s-folder-project" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-project-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-project-motive"  d="M13.677 10.436 16 12.67l-1.37 1.313-2.307-2.236v-.368l.974-.945zm.376-1.012-.4-.384-1.977 1.92v.788L9.353 14 8 12.672l2.306-2.237h.813l.322-.312-1.585-1.54H9.32L8.16 7.449 9.243 6.4l1.155 1.12v.524l1.605 1.536L13.1 8.516l-.395-.404.535-.524h-1.098l-.268-.26L13.24 6l.272.263v1.065l.541-.529 1.353 1.313a1.11 1.11 0 0 1 0 1.592l-.813-.805Z" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-data" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-data-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-data-motive"  d="M12 5a4 2 0 0 0-4 2 4 2 0 0 0 4 2 4 2 0 0 0 4-2 4 2 0 0 0-4-2M8 8v2c0 1.105 1.791 2 4 2s4-.895 4-2V8c0 1.105-1.791 2-4 2s-4-.895-4-2m0 3v2c0 1.105 1.791 2 4 2s4-.895 4-2v-2c0 1.105-1.791 2-4 2s-4-.895-4-2" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-results" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-results-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-results-motive"  d="M15 7h-2V6l-1-1h-2L9 6v1H7a1 1 0 0 0-1 1v5a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1m-5 0V6h2v1z" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-figures" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-figures-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-figures-motive"  d="M12 5H8.5a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h6a.5.5 0 0 0 .5-.5V8Zm-2 3a1 1 0 1 1-1 1 1.005 1.005 0 0 1 1-1m4 5H9l2-2 1 1 2-2zm-2.414-4.586V6L14 8.414Z" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-tests" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-tests-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-tests-motive"  d="M8 6v1h1v6a2 2 0 0 0 4 0V7h1V6Zm2.5 7a.5.5 0 1 1 .5-.5.5.5 0 0 1-.5.5m1-2a.5.5 0 1 1 .5-.5.5.5 0 0 1-.5.5m.5-2h-2V7h2z" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-sandhill" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-sandhill-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-sandhill-motive"  d="M11.5 12.075A1.6 1.6 0 0 1 9.882 10.5a1.62 1.62 0 1 1 1.62 1.575m3.437-1.138a4 4 0 0 0 .032-.438 4 4 0 0 0-.032-.45l.976-.733a.223.223 0 0 0 .056-.288l-.926-1.556a.23.23 0 0 0-.283-.1l-1.15.45a3.4 3.4 0 0 0-.783-.44l-.171-1.193A.23.23 0 0 0 12.425 6h-1.85a.23.23 0 0 0-.231.189l-.171 1.193a3.4 3.4 0 0 0-.781.44l-1.152-.45a.23.23 0 0 0-.282.1l-.926 1.556a.22.22 0 0 0 .056.288l.975.734a4 4 0 0 0-.032.45 4 4 0 0 0 .032.437l-.975.746a.22.22 0 0 0-.056.288l.925 1.558a.235.235 0 0 0 .283.099l1.152-.455a3.2 3.2 0 0 0 .781.446l.171 1.192a.23.23 0 0 0 .232.189h1.85a.23.23 0 0 0 .232-.189l.17-1.192a3.4 3.4 0 0 0 .783-.446l1.15.455a.24.24 0 0 0 .284-.1l.924-1.557a.223.223 0 0 0-.055-.288Z" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-notebooks" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-notebooks-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-notebooks-motive"  data-mit-no-recolor="true" transform="matrix(.7 0 0 .7 5 5)" style="fill:var(--k1)"><path d="M3.1 9A11.35 11.35 0 0 0 8 10a11.35 11.35 0 0 0 4.9-1 5.001 5.001 0 0 1-9.8 0m0-2A11.35 11.35 0 0 1 8 6a11.35 11.35 0 0 1 4.9 1 5.001 5.001 0 0 0-9.8 0" /><circle cx="13.5" cy="2.5" r="1.5" /><circle cx="2.5" cy="13.5" r="1.5" /><circle cx="2.5" cy="2.5" r="1.5" /></g></g></symbol><symbol id="s-folder-scripts" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-scripts-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-scripts-motive"  d="M14 6h-3a2 2 0 0 0-2 2v4h1V8h4v4.947a1.04 1.04 0 0 1-.832 1.04A1 1 0 0 1 12 13H8a2 2 0 0 0 2 2h3a2 2 0 0 0 2-2V8h1a2 2 0 0 0-2-2" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-cache" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-cache-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-cache-motive" style="fill:var(--k1)"><path d="M12.688 12.39 10 10.24V7h1v2.76l2.313 1.85z" /><path d="M11 15a5 5 0 1 1 5-5 5.005 5.005 0 0 1-5 5m0-9a4 4 0 1 0 4 4 4.005 4.005 0 0 0-4-4" /></g></g></symbol><symbol id="s-folder-other" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-other-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><path id="folder-other-motive"  d="M11 5a5 5 0 1 0 5 5 5 5 0 0 0-5-5m-3 6.063a1 1 0 1 1 1-1 1 1 0 0 1-1 1m3 0a1 1 0 1 1 1-1 1 1 0 0 1-1 1m3 0a1 1 0 1 1 1-1 1 1 0 0 1-1 1" style="fill:var(--k1)"/></g></symbol><symbol id="s-folder-qc" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-qc-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-qc-motive"><mask id="folder-qc-tick" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect width="16" height="16" fill="white" /><path d="M10.2 10.2l1.3 1.3 2.4-2.6" fill="none" stroke="black" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" /></mask><circle cx="12" cy="10.5" r="3.8"  mask="url(#folder-qc-tick)" style="fill:var(--k1)"/></g></g></symbol><symbol id="s-folder-fastq" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-fastq-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-fastq-motive" fill="none"  stroke-width="1.2" stroke-linecap="round" style="stroke:var(--k1)"><path d="M8.4 9.4c1-1.6 2-1.6 3 0s2 1.6 3 0 1.4-1 1.4-1" /><path d="M9 14.4v-1.6M11 14.4v-2.6M13 14.4v-1.2M15 14.4v-2.2" /></g></g></symbol><symbol id="s-folder-bam" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-bam-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-bam-motive" fill="none"  stroke-width="1.3" stroke-linecap="round" style="stroke:var(--k1)"><path d="M8.3 7.6h4M13.8 7.6h1.6M9.6 9.8h5.8M8.3 12h3M12.8 12h2.6M10.4 14.2h5" /></g></g></symbol><symbol id="s-folder-tenx" viewBox="0 0 16 16"><g transform="matrix(1 0 0 1 0 0)"><path id="folder-tenx-folder"  d="m6.922 3.768-.644-.536A1 1 0 0 0 5.638 3H2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1H7.562a1 1 0 0 1-.64-.232" style="fill:var(--k0)"/><g id="folder-tenx-motive" style="fill:var(--k1)"><circle cx="9.2" cy="7.6" r="1.05" /><circle cx="9.2" cy="10.2" r="1.05" fill-opacity=".55" /><circle cx="9.2" cy="12.8" r="1.05" /><circle cx="11.8" cy="7.6" r="1.05" fill-opacity=".55" /><circle cx="11.8" cy="10.2" r="1.25" /><circle cx="11.8" cy="12.8" r="1.05" fill-opacity=".55" /><circle cx="14.4" cy="7.6" r="1.05" /><circle cx="14.4" cy="10.2" r="1.05" fill-opacity=".55" /><circle cx="14.4" cy="12.8" r="1.05" /></g></g></symbol></svg>
+
+  <header>
+    <span class="gx-eyebrow">Sandhill Next · look and feel · file and folder colours</span>
+    <h1>File and folder colours: one family, one colour</h1>
+    <p class="gx-lede">Today's file colours are spread at random: the six genomic formats alone use six colours. Here every kind of file belongs to one of seven families a bioinformatician can learn, each with one colour of the same strength, designed as a pair for dark and light and checked for colour blindness.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">7 families and a grey</span>
+      <span class="gx-chip">One strength: chroma 0.10</span>
+      <span class="gx-chip">Checked for colour blindness</span>
+      <span class="gx-chip"><b>2</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What changes, and why</b></p>
+    <ul class="why">
+      <li><b>Colour means the family</b>: code and workflows blue, documents and notebooks lavender, tables green, reads and sequences ochre, variants and annotations rose, matrices and single-cell teal, figures pink; settings, archives and everything else grey. Today a VCF is red, a GFF pink, a BED teal and a BAM blue, though they are the same kind of thing.</li>
+      <li><b>Even weight</b>: every family has the same colourfulness (OKLCH chroma 0.10) and a lightness within 0.06 of one base (0.78 in dark, 0.50 in light), so no icon shouts beside a file name. Today chroma runs from 0.08 (teal) to 0.20 (pink).</li>
+      <li><b>Told apart</b>: hues and small lightness steps were searched so that neighbouring families stay apart with protan, deutan and tritan colour vision too; shape still carries the meaning.</li>
+      <li><b>A designed pair</b>: the light colours are chosen, not just darkened, and reach 4.5:1 or more on the side pane and 3:1 on the worst surface (glass over the opposite desktop, hovered or selected rows).</li>
+      <li><b>Logos keep their shapes, not their colours</b>: Python's, Quarto's and Jupyter's own colours sat closer to another family than any two families do (Jupyter's orange reads as a FASTQ), so they take their family's colour in two shades. Icons no longer share the code editor's colours.</li>
+    </ul>
+  </div>
+
+  <h2>A bulk RNA-seq project</h2>
+  <p class="how">Today, today turned down (chroma × 0.6, the "quieter" Juanjose picked), and optimized. Each at real size; the selected row is raised, the hovered one washed.</p>
+  <gx-wide>
+    <div class="trio">
+      <figure class="gx-figure"><p class="tag3">Today</p><div class="gx-frame"><div data-draw="bulk-t"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Quieter (chroma × 0.6)</p><div class="gx-frame"><div data-draw="bulk-q"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Optimized</p><div class="gx-frame"><div data-draw="bulk-a"></div></div></figure>
+    </div>
+  </gx-wide>
+
+  <h2>A single-cell project</h2>
+  <gx-wide>
+    <div class="trio">
+      <figure class="gx-figure"><p class="tag3">Today</p><div class="gx-frame"><div data-draw="cell-t"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Quieter (chroma × 0.6)</p><div class="gx-frame"><div data-draw="cell-q"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Optimized</p><div class="gx-frame"><div data-draw="cell-a"></div></div></figure>
+    </div>
+  </gx-wide>
+
+  <h2>A project with many kinds</h2>
+  <gx-wide>
+    <div class="trio">
+      <figure class="gx-figure"><p class="tag3">Today</p><div class="gx-frame"><div data-draw="mix-t"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Quieter (chroma × 0.6)</p><div class="gx-frame"><div data-draw="mix-q"></div></div></figure>
+      <figure class="gx-figure"><p class="tag3">Optimized</p><div class="gx-frame"><div data-draw="mix-a"></div></div></figure>
+    </div>
+  </gx-wide>
+
+  <h2>Every icon, by family</h2>
+  <p class="how">All 43 file icons and 14 folder icons in <code>catalog.json</code>, optimized, with folders drawn as recommended in question A.</p>
+  <gx-wide>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="fams"></div></div></figure>
+  </gx-wide>
+
+  <h2>Where else they appear</h2>
+  <p class="how">The same pictures sit in the title bar's tabs, Git's changed files and Welcome's Recent.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Title bar"><div class="stack"><figure class="gx-figure"><div class="gx-frame"><div data-draw="tb-t"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="tb-a"></div></div><figcaption>Optimized</figcaption></figure></div></section>
+      <section data-tab="Git"><div class="trio"><figure class="gx-figure"><div class="gx-frame"><div data-draw="git-t"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="git-a"></div></div><figcaption>Optimized: the status letter keeps its colour; the picture is quieter beside it</figcaption></figure></div></section>
+      <section data-tab="Welcome's Recent"><div class="trio"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-t"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="rec-a"></div></div><figcaption>Optimized</figcaption></figure></div></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>Folders</h2>
+  <p class="how">Folders are most of the colour in a Files pane, because they come first and are the largest shapes. A keeps one quiet folder and puts the family's colour on its small emblem; B paints each folder in its family's colour, as today's folders each have their own. In both, the emblem reaches 3:1 against what is around it; in light both folders become pale plates (the shape itself 1.3:1 against the pane), because a coloured emblem cannot also sit on a dark folder there.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:380px">
+      <section data-question="Q-A" data-choice="neutral folders"><span class="gx-ribbon">Recommended</span><h3>A. One quiet folder, the emblem in the family colour</h3><div class="gx-frame"><div data-draw="bulk-a"></div></div></section>
+      <section data-question="Q-A" data-choice="coloured folders"><h3>B. The folder in its family colour</h3><div class="gx-frame"><div data-draw="bulk-b"></div></div></section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-A" title="How should folders be coloured?">
+    <p>A is calmer and lets the files' colours lead; data, project and other folders stay grey. B keeps today's idea of a coloured folder, with colours that now mean the family (fastq and bam ochre, scripts blue, figures pink).</p>
+    <gx-choice value="neutral folders" recommended>A. One quiet folder, coloured emblem</gx-choice>
+    <gx-choice value="coloured folders">B. Folders in their family colour</gx-choice>
+  </gx-question>
+
+  <h2>The palette</h2>
+  <p class="how">Each family in both themes, drawn on the real side-pane colour whatever this page's theme. Contrast is against the side pane, then the worst of: the glass over the opposite desktop, a hovered row and a selected row. Colour vision simulated with Machado, Oliveira and Fernandes (2009) at full strength.</p>
+  <gx-wide>
+    <section data-question="Q-B" data-choice="as drawn"><span class="gx-ribbon">Recommended</span><h3>These colours, as drawn</h3><div class="gx-frame"><div data-draw="palette"></div></div></section>
+  </gx-wide>
+  <gx-question tag="Q-B" title="Build these file and folder colours as drawn?">
+    <p>The families, every icon's family, the checks and the generator changes are in docs/design/look-refresh-plan.md under Icons, "File and folder colours".</p>
+    <gx-choice value="as drawn" recommended>Build them as drawn</gx-choice>
+    <gx-choice value="change something">Change something<small>Say what in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+var SYS = {"add": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />"}, "agent": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />"}, "arrow.up": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />"}, "ask": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "attach": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\" />"}, "auto": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z\" />"}, "chat": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" />\n  <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />"}, "check": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 6 9 17l-5-5\" />"}, "chevron.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m6 9 6 6 6-6\" />"}, "chevron.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m9 18 6-6-6-6\" />"}, "close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "column.select": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M12 3v18\" />"}, "compact": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m14 10 7-7\" />\n  <path d=\"M20 10h-6V4\" />\n  <path d=\"m3 21 7-7\" />\n  <path d=\"M4 14h6v6\" />"}, "context.hide": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\" />\n  <path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\" />\n  <path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\" />\n  <path d=\"m2 2 20 20\" />"}, "context.show": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "cpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 20v2\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M17 20v2\" />\n  <path d=\"M17 2v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M2 17h2\" />\n  <path d=\"M2 7h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 17h2\" />\n  <path d=\"M20 7h2\" />\n  <path d=\"M7 20v2\" />\n  <path d=\"M7 2v2\" />\n  <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" />\n  <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" />"}, "data.import": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m8 11 4 4 4-4\" />\n  <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" />"}, "delete": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 11v6\" />\n  <path d=\"M14 11v6\" />\n  <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />\n  <path d=\"M3 6h18\" />\n  <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />"}, "device.cloud": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\" />"}, "device.laptop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z\" />\n  <path d=\"M20.054 15.987H3.946\" />"}, "device.linux": {"g": "role=\"img\" fill=\"currentColor\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z\" />"}, "device.mac": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />"}, "device.server": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" />\n  <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />"}, "disk": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 16h.01\" />\n  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />\n  <path d=\"M21.946 12.013H2.054\" />\n  <path d=\"M6 16h.01\" />"}, "doc.download": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 15V3\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />\n  <path d=\"m7 10 5 5 5-5\" />"}, "doc.save-all": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 2v3a1 1 0 0 0 1 1h5\" />\n  <path d=\"M18 18v-6a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6\" />\n  <path d=\"M18 22H4a2 2 0 0 1-2-2V6\" />\n  <path d=\"M8 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9.172a2 2 0 0 1 1.414.586l2.828 2.828A2 2 0 0 1 22 6.828V16a2 2 0 0 1-2.01 2z\" />"}, "doc.save": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" />\n  <path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" />\n  <path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />"}, "edit.compose": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />\n  <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />"}, "edit.copy": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "edit.cut": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />"}, "edit.paste": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" />"}, "edit.redo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m15 14 5-5-5-5\" />\n  <path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\" />"}, "edit.rename": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 21h8\" />\n  <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />"}, "edit.undo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9 14 4 9l5-5\" />\n  <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\" />"}, "editor.wrap": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 16-3 3 3 3\" />\n  <path d=\"M3 12h14.5a1 1 0 0 1 0 7H13\" />\n  <path d=\"M3 19h6\" />\n  <path d=\"M3 5h18\" />"}, "file.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M9 15h6\" />\n  <path d=\"M12 18v-6\" />"}, "files": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />\n  <path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />\n  <path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />"}, "filter": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\" />"}, "folder.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 10v6\" />\n  <path d=\"M9 13h6\" />\n  <path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "folder": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "git.branch": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 6a9 9 0 0 0-9 9V3\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />"}, "git.pull": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17V3\" />\n  <path d=\"m6 11 6 6 6-6\" />\n  <path d=\"M19 21H5\" />"}, "git.push": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" />\n  <path d=\"m18 13-6-6-6 6\" />\n  <path d=\"M12 7v14\" />"}, "git.stash": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\" />\n  <path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\" />\n  <path d=\"M10 12h4\" />"}, "git": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"5\" cy=\"6\" r=\"3\" />\n  <path d=\"M5 9v6\" />\n  <circle cx=\"5\" cy=\"18\" r=\"3\" />\n  <path d=\"M12 3v18\" />\n  <circle cx=\"19\" cy=\"6\" r=\"3\" />\n  <path d=\"M16 15.7A9 9 0 0 0 19 9\" />"}, "git.tag": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" />\n  <circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />"}, "globe": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />"}, "gpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2 17h18a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H2\" />\n  <path d=\"M2 21V3\" />\n  <path d=\"M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3\" />\n  <circle cx=\"16\" cy=\"11\" r=\"2\" />\n  <circle cx=\"8\" cy=\"11\" r=\"2\" />"}, "help": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\" />\n  <path d=\"M12 17h.01\" />"}, "history": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />\n  <path d=\"M12 7v5l4 2\" />"}, "interrupt": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />\n  <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />"}, "link": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" />\n  <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />"}, "lock": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"16\" r=\"1\" />\n  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />\n  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />"}, "memory": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 12v-2\" />\n  <path d=\"M12 18v-2\" />\n  <path d=\"M16 12v-2\" />\n  <path d=\"M16 18v-2\" />\n  <path d=\"M2 11h1.5\" />\n  <path d=\"M20 18v-2\" />\n  <path d=\"M20.5 11H22\" />\n  <path d=\"M4 18v-2\" />\n  <path d=\"M8 12v-2\" />\n  <path d=\"M8 18v-2\" />\n  <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" />"}, "menu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />"}, "more": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />"}, "more.vertical": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"5\" r=\"1\" />\n  <circle cx=\"12\" cy=\"19\" r=\"1\" />"}, "next": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />"}, "outline": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 5h13\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"M3 10a2 2 0 0 0 2 2h3\" />\n  <path d=\"M3 5v12a2 2 0 0 0 2 2h3\" />"}, "outputs.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21\" />\n  <path d=\"m5.082 11.09 8.828 8.828\" />"}, "package": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" />\n  <path d=\"M12 22V12\" />\n  <polyline points=\"3.29 7 12 12 20.71 7\" />\n  <path d=\"m7.5 4.27 9 5.15\" />"}, "pane.bottom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M3 15h18\" />"}, "pane.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "pane.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3H5a2 2 0 0 0-2 2v3\" />\n  <path d=\"M21 8V5a2 2 0 0 0-2-2h-3\" />\n  <path d=\"M3 16v3a2 2 0 0 0 2 2h3\" />\n  <path d=\"M16 21h3a2 2 0 0 0 2-2v-3\" />"}, "pane.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3v3a2 2 0 0 1-2 2H3\" />\n  <path d=\"M21 8h-3a2 2 0 0 1-2-2V3\" />\n  <path d=\"M3 16h3a2 2 0 0 1 2 2v3\" />\n  <path d=\"M16 21v-3a2 2 0 0 1 2-2h3\" />"}, "pane.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "permissions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />\n  <path d=\"m9 12 2 2 4-4\" />"}, "pin.off": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" />\n  <path d=\"m2 2 20 20\" />\n  <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" />"}, "pin": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />"}, "plan": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />"}, "power": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v10\" />\n  <path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\" />"}, "preview.hand": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "previous": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />"}, "refresh": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />"}, "run.above": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m18 9-6-6-6 6\" />\n  <path d=\"M12 3v14\" />\n  <path d=\"M5 21h14\" />"}, "run.below": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M19 3H5\" />\n  <path d=\"M12 21V7\" />\n  <path d=\"m6 15 6 6 6-6\" />"}, "run": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />"}, "search": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />"}, "send": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\" />\n  <path d=\"m21.854 2.147-10.94 10.939\" />"}, "sessions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 10c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <path d=\"M10 16c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <rect width=\"8\" height=\"8\" x=\"14\" y=\"14\" rx=\"2\" />"}, "settings": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "share": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"18\" cy=\"5\" r=\"3\" />\n  <circle cx=\"6\" cy=\"12\" r=\"3\" />\n  <circle cx=\"18\" cy=\"19\" r=\"3\" />\n  <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" />\n  <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />"}, "sidebar.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "sidebar.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"M15 3v18\" />"}, "sidebar.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "skill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\" />\n  <path d=\"m14 7 3 3\" />\n  <path d=\"M5 6v4\" />\n  <path d=\"M19 14v4\" />\n  <path d=\"M10 2v2\" />\n  <path d=\"M7 8H3\" />\n  <path d=\"M21 16h-4\" />\n  <path d=\"M11 3H9\" />"}, "sort.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"m21 8-4-4-4 4\" />\n  <path d=\"M17 4v16\" />"}, "sort": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"M20 8h-5\" />\n  <path d=\"M15 10V6.5a2.5 2.5 0 0 1 5 0V10\" />\n  <path d=\"M15 14h5l-5 6h5\" />"}, "sparkle.ai": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />"}, "sparkle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />"}, "star.filled": {"g": "fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "star": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "step.done": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />"}, "step.failed": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m15 9-6 6\" />\n  <path d=\"m9 9 6 6\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "table": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 9h18\" />\n  <path d=\"M9 3v18\" />\n  <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />"}, "terminal": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m7 11 2-2-2-2\" />\n  <path d=\"M11 13h4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" />"}, "theme.dark": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />"}, "theme.light": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"4\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M12 20v2\" />\n  <path d=\"m4.93 4.93 1.41 1.41\" />\n  <path d=\"m17.66 17.66 1.41 1.41\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"m6.34 17.66-1.41 1.41\" />\n  <path d=\"m19.07 4.93-1.41 1.41\" />"}, "think": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 18V5\" />\n  <path d=\"M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4\" />\n  <path d=\"M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294\" />\n  <path d=\"M17.996 5.125a4 4 0 012.526 5.77\" />\n  <path d=\"M18 18a4 4 0 002-7.465\" />\n  <path d=\"M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517\" />\n  <path d=\"M6 18a4 4 0 01-2-7.465\" />\n  <path d=\"M6.004 5.125a4 4 0 00-2.526 5.77\" />"}, "titlebar.close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "titlebar.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "titlebar.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />"}, "titlebar.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "upload": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m17 8-5-5-5 5\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />"}, "warning": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" />\n  <path d=\"M12 9v4\" />\n  <path d=\"M12 17h.01\" />"}, "welcome": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />\n  <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />"}, "window.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />\n  <path d=\"M3 8h18\" />"}, "window.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"18\" height=\"7\" rx=\"2\" />\n  <path d=\"M3 12h18\" />"}, "window.pop-out": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6\" />\n  <path d=\"m21 3-9 9\" />\n  <path d=\"M15 3h6v6\" />"}, "window.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"13\" height=\"12\" rx=\"2\" />\n  <path d=\"M3 13h13\" />\n  <path d=\"M8 9V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3\" />\n  <path d=\"M8 7h13\" />"}, "zoom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"11\" cy=\"11\" r=\"8\" />\n  <line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" />\n  <line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\" />\n  <line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />"}};
+var NEWI = {"pane.fold": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" /><path d=\"m18 13-6-6-6 6\" /><path d=\"M12 7v14\" />"}, "pane.fill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v20\" /><path d=\"m8 18 4 4 4-4\" /><path d=\"m8 6 4-4 4 4\" />"}, "pane.split": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M3 12h18\" />"}, "arrow.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 5v14\" /><path d=\"m19 12-7 7-7-7\" />"}, "usage": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 14 4-4\" /><path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />"}, "doc.log": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><path d=\"M10 9H8\" /><path d=\"M16 13H8\" /><path d=\"M16 17H8\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\" fill=\"currentColor\" />"}, "layout.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.left.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"7\" y=\"4\" width=\"10\" height=\"16\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}};
+var ICON = {"file.r": {"label": "R script", "family": "code", "kind": "file", "file": "bio/r.svg", "light": "../icons/bio/r.light.svg"}, "file.python": {"label": "Python script", "family": "code", "kind": "file", "file": "bio/python.svg", "light": "../icons/bio/python.light.svg"}, "file.shell": {"label": "Shell script", "family": "code", "kind": "file", "file": "bio/shell.svg", "light": "../icons/bio/shell.light.svg"}, "file.quarto": {"label": "Quarto document", "family": "documents", "kind": "file", "file": "bio/quarto.svg", "light": "../icons/bio/quarto.light.svg"}, "file.rmarkdown": {"label": "R Markdown", "family": "documents", "kind": "file", "file": "bio/rmarkdown.svg", "light": "../icons/bio/rmarkdown.light.svg"}, "file.markdown": {"label": "Markdown", "family": "documents", "kind": "file", "file": "bio/markdown.svg", "light": "../icons/bio/markdown.light.svg"}, "file.readme": {"label": "Read me", "family": "documents", "kind": "file", "file": "bio/readme.svg", "light": "../icons/bio/readme.light.svg"}, "file.agent-notes": {"label": "Agent instructions (CLAUDE.md, AGENTS.md)", "family": "documents", "kind": "file", "file": "bio/agent-notes.svg", "light": "../icons/bio/agent-notes.light.svg"}, "file.notebook": {"label": "Jupyter notebook", "family": "documents", "kind": "file", "file": "bio/notebook.svg", "light": "../icons/bio/notebook.light.svg"}, "file.fasta": {"label": "FASTA sequences", "family": "reads", "kind": "file", "file": "bio/fasta.svg", "light": "../icons/bio/fasta.light.svg"}, "file.fastq": {"label": "FASTQ reads with qualities", "family": "reads", "kind": "file", "file": "bio/fastq.svg", "light": "../icons/bio/fastq.light.svg"}, "file.alignment": {"label": "Aligned reads (BAM, SAM, CRAM)", "family": "reads", "kind": "file", "file": "bio/alignment.svg", "light": "../icons/bio/alignment.light.svg"}, "file.variants": {"label": "Variants (VCF, BCF)", "family": "features", "kind": "file", "file": "bio/variants.svg", "light": "../icons/bio/variants.light.svg"}, "file.annotation": {"label": "Gene annotation (GFF, GTF)", "family": "features", "kind": "file", "file": "bio/annotation.svg", "light": "../icons/bio/annotation.light.svg"}, "file.intervals": {"label": "Genomic intervals (BED)", "family": "features", "kind": "file", "file": "bio/intervals.svg", "light": "../icons/bio/intervals.light.svg"}, "file.signal": {"label": "Signal track (bigWig, wiggle)", "family": "features", "kind": "file", "file": "bio/signal.svg", "light": "../icons/bio/signal.light.svg"}, "file.index": {"label": "Index (BAI, FAI, TBI)", "family": "neutral", "kind": "file", "file": "bio/index.svg", "light": "../icons/bio/index.light.svg"}, "file.tree": {"label": "Phylogenetic tree (Newick, Nexus)", "family": "features", "kind": "file", "file": "bio/tree.svg", "light": "../icons/bio/tree.light.svg"}, "file.r-object": {"label": "R object (RDS, RData)", "family": "matrices", "kind": "file", "file": "bio/r-object.svg", "light": "../icons/bio/r-object.light.svg"}, "file.anndata": {"label": "AnnData (h5ad)", "family": "matrices", "kind": "file", "file": "bio/anndata.svg", "light": "../icons/bio/anndata.light.svg"}, "file.hdf5": {"label": "HDF5 (h5, h5Seurat)", "family": "matrices", "kind": "file", "file": "bio/hdf5.svg", "light": "../icons/bio/hdf5.light.svg"}, "file.sparse-matrix": {"label": "Sparse matrix (mtx)", "family": "matrices", "kind": "file", "file": "bio/sparse-matrix.svg", "light": "../icons/bio/sparse-matrix.light.svg"}, "file.table": {"label": "Table (CSV, TSV)", "family": "tables", "kind": "file", "file": "bio/table.svg", "light": "../icons/bio/table.light.svg"}, "file.parquet": {"label": "Parquet (column store)", "family": "tables", "kind": "file", "file": "bio/parquet.svg", "light": "../icons/bio/parquet.light.svg"}, "file.nextflow": {"label": "Nextflow", "family": "code", "kind": "file", "file": "bio/nextflow.svg", "light": "../icons/bio/nextflow.light.svg"}, "file.snakemake": {"label": "Snakemake", "family": "code", "kind": "file", "file": "bio/snakemake.svg", "light": "../icons/bio/snakemake.light.svg"}, "file.wdl": {"label": "WDL", "family": "code", "kind": "file", "file": "bio/wdl.svg", "light": "../icons/bio/wdl.light.svg"}, "file.cwl": {"label": "CWL", "family": "code", "kind": "file", "file": "bio/cwl.svg", "light": "../icons/bio/cwl.light.svg"}, "file.yaml": {"label": "YAML", "family": "neutral", "kind": "file", "file": "bio/yaml.svg", "light": "../icons/bio/yaml.light.svg"}, "file.json": {"label": "JSON", "family": "neutral", "kind": "file", "file": "bio/json.svg", "light": "../icons/bio/json.light.svg"}, "file.toml": {"label": "TOML / config", "family": "neutral", "kind": "file", "file": "bio/toml.svg", "light": "../icons/bio/toml.light.svg"}, "file.lock": {"label": "Lock file", "family": "neutral", "kind": "file", "file": "bio/lock.svg", "light": "../icons/bio/lock.light.svg"}, "file.license": {"label": "Licence", "family": "neutral", "kind": "file", "file": "bio/license.svg", "light": "../icons/bio/license.light.svg"}, "file.git": {"label": "Git settings (.gitignore)", "family": "neutral", "kind": "file", "file": "bio/git.svg", "light": "../icons/bio/git.light.svg"}, "file.archive": {"label": "Archive (zip, tar)", "family": "neutral", "kind": "file", "file": "bio/archive.svg", "light": "../icons/bio/archive.light.svg"}, "file.image": {"label": "Image", "family": "figures", "kind": "file", "file": "bio/image.svg", "light": "../icons/bio/image.light.svg"}, "file.pdf": {"label": "PDF", "family": "figures", "kind": "file", "file": "bio/pdf.svg", "light": "../icons/bio/pdf.light.svg"}, "file.svg": {"label": "SVG drawing", "family": "figures", "kind": "file", "file": "bio/svg.svg", "light": "../icons/bio/svg.light.svg"}, "file.word": {"label": "Word document", "family": "documents", "kind": "file", "file": "bio/word.svg", "light": "../icons/bio/word.light.svg"}, "file.excel": {"label": "Excel workbook", "family": "tables", "kind": "file", "file": "bio/excel.svg", "light": "../icons/bio/excel.light.svg"}, "file.powerpoint": {"label": "PowerPoint presentation", "family": "documents", "kind": "file", "file": "bio/powerpoint.svg", "light": "../icons/bio/powerpoint.light.svg"}, "file.bibliography": {"label": "Bibliography (bib)", "family": "documents", "kind": "file", "file": "bio/bibliography.svg", "light": "../icons/bio/bibliography.light.svg"}, "file.file": {"label": "Other file", "family": "neutral", "kind": "file", "file": "bio/file.svg", "light": "../icons/bio/file.light.svg"}, "folder.project": {"label": "Project root", "family": "neutral", "kind": "folder", "file": "folders/project.svg", "light": "../icons/folders/project.light.svg"}, "folder.data": {"label": "data", "family": "neutral", "kind": "folder", "file": "folders/data.svg", "light": "../icons/folders/data.light.svg"}, "folder.results": {"label": "results", "family": "tables", "kind": "folder", "file": "folders/results.svg", "light": "../icons/folders/results.light.svg"}, "folder.figures": {"label": "figures, plots", "family": "figures", "kind": "folder", "file": "folders/figures.svg", "light": "../icons/folders/figures.light.svg"}, "folder.tests": {"label": "tests", "family": "code", "kind": "folder", "file": "folders/tests.svg", "light": "../icons/folders/tests.light.svg"}, "folder.sandhill": {"label": ".sandhill (Sandhill settings)", "family": "neutral", "kind": "folder", "file": "folders/sandhill.svg", "light": "../icons/folders/sandhill.light.svg"}, "folder.notebooks": {"label": "notebooks", "family": "documents", "kind": "folder", "file": "folders/notebooks.svg", "light": "../icons/folders/notebooks.light.svg"}, "folder.scripts": {"label": "scripts, R, src", "family": "code", "kind": "folder", "file": "folders/scripts.svg", "light": "../icons/folders/scripts.light.svg"}, "folder.cache": {"label": "cache, tmp, work", "family": "neutral", "kind": "folder", "file": "folders/cache.svg", "light": "../icons/folders/cache.light.svg"}, "folder.other": {"label": "Any other folder", "family": "neutral", "kind": "folder", "file": "folders/other.svg", "light": "../icons/folders/other.light.svg"}, "folder.qc": {"label": "qc, fastqc, multiqc", "family": "reads", "kind": "folder", "file": "folders/qc.svg", "light": "../icons/folders/qc.light.svg"}, "folder.fastq": {"label": "fastq, reads", "family": "reads", "kind": "folder", "file": "folders/fastq.svg", "light": "../icons/folders/fastq.light.svg"}, "folder.bam": {"label": "bam, alignments", "family": "reads", "kind": "folder", "file": "folders/bam.svg", "light": "../icons/folders/bam.light.svg"}, "folder.tenx": {"label": "10x Genomics output (outs, cellranger)", "family": "matrices", "kind": "folder", "file": "folders/tenx.svg", "light": "../icons/folders/tenx.light.svg"}};
+var PAL = {"palette": {"features": {"dark": {"L": 0.74, "C": 0.1, "H": 25, "hex": "#e3928b"}, "light": {"L": 0.56, "C": 0.1, "H": 25, "hex": "#a75c56"}}, "reads": {"dark": {"L": 0.76, "C": 0.1, "H": 80, "hex": "#d3aa64"}, "light": {"L": 0.54, "C": 0.1, "H": 80, "hex": "#8d671d"}}, "tables": {"dark": {"L": 0.84, "C": 0.1, "H": 140, "hex": "#a8db9d"}, "light": {"L": 0.46, "C": 0.1, "H": 140, "hex": "#37652d"}}, "matrices": {"dark": {"L": 0.76, "C": 0.1, "H": 180, "hex": "#5fc6b3"}, "light": {"L": 0.54, "C": 0.098, "H": 180, "hex": "#008171"}}, "code": {"dark": {"L": 0.82, "C": 0.1, "H": 235, "hex": "#81cffc"}, "light": {"L": 0.48, "C": 0.1, "H": 235, "hex": "#06658e"}}, "documents": {"dark": {"L": 0.74, "C": 0.1, "H": 290, "hex": "#aaa0e6"}, "light": {"L": 0.56, "C": 0.1, "H": 290, "hex": "#746aab"}}, "figures": {"dark": {"L": 0.82, "C": 0.1, "H": 340, "hex": "#f0abd9"}, "light": {"L": 0.48, "C": 0.1, "H": 340, "hex": "#82456f"}}, "neutral": {"dark": {"L": 0.72, "C": 0.0, "H": 255, "hex": "#a4a4a4"}, "light": {"L": 0.44, "C": 0.0, "H": 255, "hex": "#525252"}}}, "contrast": {"features": {"dark": {"pane": 7.4, "pane, light desktop": 5.98, "pane, black desktop": 8.15, "hover": 4.81, "selected": 3.16}, "light": {"pane": 4.63, "pane, dark desktop": 3.59, "pane, white desktop": 4.75, "hover": 3.1, "selected": 4.87}}, "reads": {"dark": {"pane": 8.2, "pane, light desktop": 6.63, "pane, black desktop": 9.04, "hover": 5.34, "selected": 3.5}, "light": {"pane": 4.88, "pane, dark desktop": 3.78, "pane, white desktop": 5.0, "hover": 3.26, "selected": 5.13}}, "tables": {"dark": {"pane": 11.23, "pane, light desktop": 9.08, "pane, black desktop": 12.37, "hover": 7.31, "selected": 4.79}, "light": {"pane": 6.51, "pane, dark desktop": 5.05, "pane, white desktop": 6.69, "hover": 4.36, "selected": 6.86}}, "matrices": {"dark": {"pane": 8.64, "pane, light desktop": 6.98, "pane, black desktop": 9.52, "hover": 5.62, "selected": 3.68}, "light": {"pane": 4.56, "pane, dark desktop": 3.53, "pane, white desktop": 4.67, "hover": 3.05, "selected": 4.8}}, "code": {"dark": {"pane": 10.37, "pane, light desktop": 8.38, "pane, black desktop": 11.42, "hover": 6.74, "selected": 4.42}, "light": {"pane": 6.12, "pane, dark desktop": 4.74, "pane, white desktop": 6.28, "hover": 4.09, "selected": 6.44}}, "documents": {"dark": {"pane": 7.51, "pane, light desktop": 6.07, "pane, black desktop": 8.27, "hover": 4.88, "selected": 3.2}, "light": {"pane": 4.54, "pane, dark desktop": 3.52, "pane, white desktop": 4.66, "hover": 3.04, "selected": 4.78}}, "figures": {"dark": {"pane": 9.75, "pane, light desktop": 7.88, "pane, black desktop": 10.74, "hover": 6.34, "selected": 4.16}, "light": {"pane": 6.58, "pane, dark desktop": 5.1, "pane, white desktop": 6.76, "hover": 4.4, "selected": 6.93}}, "neutral": {"dark": {"pane": 7.12, "pane, light desktop": 5.76, "pane, black desktop": 7.85, "hover": 4.63, "selected": 3.04}, "light": {"pane": 7.42, "pane, dark desktop": 5.75, "pane, white desktop": 7.62, "hover": 4.97, "selected": 7.81}}}, "cvd": {"dark": {"normal": {"features": "#e3928b", "reads": "#d3aa64", "tables": "#a8db9d", "matrices": "#5fc6b3", "code": "#81cffc", "documents": "#aaa0e6", "figures": "#f0abd9", "neutral": "#a4a4a4"}, "protan": {"features": "#a39e8a", "reads": "#bbaa5e", "tables": "#dfd199", "matrices": "#bfbcb2", "code": "#bacdfe", "documents": "#8eaae9", "figures": "#adbadb", "neutral": "#a4a4a4"}, "deutan": {"features": "#b7ae8a", "reads": "#c5b466", "tables": "#d7cca0", "matrices": "#aeb0b5", "code": "#a9c0fb", "documents": "#8ea7e4", "figures": "#bec4d7", "neutral": "#a4a4a4"}, "tritan": {"features": "#f38890", "reads": "#e29e99", "tables": "#a5d7cb", "matrices": "#26c9c0", "code": "#42dbde", "documents": "#9dacb9", "figures": "#f8acbb", "neutral": "#a4a4a4"}}, "light": {"normal": {"features": "#a75c56", "reads": "#8d671d", "tables": "#37652d", "matrices": "#008171", "code": "#06658e", "documents": "#746aab", "figures": "#82456f", "neutral": "#525252"}, "protan": {"features": "#6d6855", "reads": "#766810", "tables": "#685d28", "matrices": "#7b7870", "code": "#516590", "documents": "#5774ae", "figures": "#485470", "neutral": "#525252"}, "deutan": {"features": "#7f7755", "reads": "#7f7120", "tables": "#615931", "matrices": "#6c6e72", "code": "#40598d", "documents": "#5771a9", "figures": "#585d6d", "neutral": "#525252"}, "tritan": {"features": "#b5515b", "reads": "#9a5c59", "tables": "#336258", "matrices": "#00837c", "code": "#007073", "documents": "#677682", "figures": "#884655", "neutral": "#525252"}}}, "min": {"dark": {"normal": [[9.4, "features", "reads"], [10.2, "features", "neutral"], [10.3, "documents", "neutral"]], "protan": [[3.6, "features", "neutral"], [6.3, "matrices", "figures"], [6.6, "code", "figures"]], "deutan": [[3.9, "matrices", "neutral"], [5.5, "features", "reads"], [5.8, "features", "matrices"]], "tritan": [[3.1, "documents", "neutral"], [5.4, "features", "reads"], [6.1, "matrices", "code"]]}, "light": {"normal": [[9.3, "features", "reads"], [10.2, "tables", "neutral"], [10.6, "tables", "matrices"]], "protan": [[4.7, "reads", "tables"], [5.0, "figures", "neutral"], [5.8, "code", "documents"]], "deutan": [[5.0, "figures", "neutral"], [5.4, "features", "reads"], [6.1, "matrices", "figures"]], "tritan": [[5.1, "tables", "code"], [5.3, "features", "reads"], [5.8, "tables", "neutral"]]}}};
+var FAMILY = {"code": ["file.r", "file.python", "file.shell", "file.nextflow", "file.snakemake", "file.wdl", "file.cwl"], "documents": ["file.quarto", "file.rmarkdown", "file.notebook", "file.markdown", "file.readme", "file.agent-notes", "file.word", "file.powerpoint", "file.bibliography"], "tables": ["file.table", "file.parquet", "file.excel"], "reads": ["file.fasta", "file.fastq", "file.alignment"], "features": ["file.variants", "file.annotation", "file.intervals", "file.signal", "file.tree"], "matrices": ["file.anndata", "file.sparse-matrix", "file.hdf5", "file.r-object"], "figures": ["file.image", "file.svg", "file.pdf"], "neutral": ["file.yaml", "file.json", "file.toml", "file.lock", "file.license", "file.git", "file.archive", "file.index", "file.file"]};
+var FOLDER_FAMILY = {"folder.fastq": "reads", "folder.bam": "reads", "folder.qc": "reads", "folder.tenx": "matrices", "folder.results": "tables", "folder.figures": "figures", "folder.scripts": "code", "folder.tests": "code", "folder.notebooks": "documents", "folder.data": "neutral", "folder.project": "neutral", "folder.other": "neutral", "folder.cache": "neutral", "folder.sandhill": "neutral"};
+(function () {
+  /* Everything is drawn on the approved text and icon designs (Interface size 14): control icons with one 1-point line. */
+  var N = 14, LINE = 1;
+  function svgI(name, size, cls) {
+    var d = NEWI[name] || SYS[name];
+    if (!d) return '';
+    var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (LINE * 24 / size).toFixed(3) + '"');
+    return '<svg class="ni' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+  }
+  function fic(key, size) {
+    var c = key.replace(/\./g, '-');
+    return '<span class="fi2 f-' + c + '" style="width:' + size + 'px;height:' + size + 'px"><svg viewBox="0 0 16 16"><use href="#s-' + c + '"></use></svg></span>';
+  }
+  function ib(name, st) { return '<span class="bi ' + (st || '') + '" style="width:23px;height:23px">' + svgI(name, 14) + '</span>'; }
+  function track(tabs, on) { return '<span class="tsc"><span class="track">' + tabs.map(function (t) { return '<span class="tab x-tab' + (t === on ? ' on' : '') + '">' + t + '</span>'; }).join('') + '</span></span>'; }
+  function mk(v, cls, style, inner) { return '<div class="mk opt N v-' + v + ' ' + (cls || '') + '"' + (style ? ' style="' + style + '"' : '') + '>' + inner + '</div>'; }
+
+  /* ---------- Three projects ---------- */
+  var F = function (key, name, size, o) { o = o || {}; return { key: key, name: name, size: size, dir: key.indexOf('folder.') === 0, lv: o.lv || 0, open: o.open, on: o.on, hv: o.hv }; };
+  var BULK = [
+    F('folder.data', 'data'), F('folder.fastq', 'fastq', '', { open: 1 }),
+    F('file.fastq', 'SRR1039508_R1.fastq.gz', '1.2 GB', { lv: 1 }), F('file.fastq', 'SRR1039508_R2.fastq.gz', '1.2 GB', { lv: 1 }),
+    F('folder.bam', 'bam', '', { open: 1 }), F('file.alignment', 'SRR1039508.bam', '2.9 GB', { lv: 1 }), F('file.index', 'SRR1039508.bam.bai', '1.6 MB', { lv: 1 }),
+    F('folder.qc', 'qc'), F('folder.results', 'results'), F('folder.figures', 'figures'), F('folder.scripts', 'scripts'),
+    F('file.quarto', 'analysis.qmd', '4.1 KB', { on: 1 }), F('file.r', 'de.R', '2.3 KB', { hv: 1 }), F('file.table', 'counts.csv', '18.7 MB'),
+    F('file.table', 'samplesheet.csv', '214 B'), F('file.pdf', 'volcano.pdf', '88 KB'), F('file.image', 'heatmap.png', '412 KB'),
+    F('file.readme', 'README.md', '1.2 KB'), F('file.lock', 'renv.lock', '64 KB')
+  ];
+  var CELL = [
+    F('folder.data', 'data'), F('folder.tenx', 'outs', '', { open: 1 }), F('folder.tenx', 'filtered_feature_bc_matrix', '', { lv: 1, open: 1 }),
+    F('file.sparse-matrix', 'matrix.mtx.gz', '286 MB', { lv: 2 }), F('file.table', 'barcodes.tsv.gz', '42 KB', { lv: 2 }), F('file.table', 'features.tsv.gz', '296 KB', { lv: 2 }),
+    F('file.hdf5', 'raw_feature_bc_matrix.h5', '154 MB', { lv: 1 }), F('folder.notebooks', 'notebooks', '', { open: 1 }),
+    F('file.notebook', '01_qc.ipynb', '1.8 MB', { lv: 1, on: 1 }), F('file.notebook', '02_cluster.ipynb', '3.4 MB', { lv: 1 }), F('folder.figures', 'figures'),
+    F('file.anndata', 'pbmc3k.h5ad', '98.4 MB'), F('file.anndata', 'pbmc3k_clustered.h5ad', '131 MB', { hv: 1 }), F('file.r-object', 'seurat.rds', '212 MB'),
+    F('file.table', 'markers.csv', '86 KB'), F('file.python', 'preprocess.py', '1.8 KB'), F('file.image', 'umap.png', '640 KB'),
+    F('file.yaml', 'environment.yml', '412 B'), F('file.toml', 'pyproject.toml', '688 B')
+  ];
+  var MIXED = [
+    F('folder.other', 'ref', '', { open: 1 }), F('file.fasta', 'GRCh38.fa', '3.1 GB', { lv: 1 }), F('file.index', 'GRCh38.fa.fai', '19 KB', { lv: 1 }),
+    F('file.annotation', 'genes.gtf', '1.5 GB', { lv: 1 }), F('folder.scripts', 'scripts'), F('folder.results', 'results'), F('folder.cache', 'work'),
+    F('file.nextflow', 'main.nf', '6.2 KB', { on: 1 }), F('file.snakemake', 'Snakefile', '3.0 KB'), F('file.variants', 'calls.vcf.gz', '41.0 MB'),
+    F('file.intervals', 'targets.bed', '1.1 MB'), F('file.signal', 'coverage.bw', '512 MB', { hv: 1 }), F('file.tree', 'samples.nwk', '2 KB'),
+    F('file.parquet', 'cohort.parquet', '74 MB'), F('file.excel', 'summary.xlsx', '96 KB'), F('file.r-object', 'model.rds', '8.8 MB'),
+    F('file.hdf5', 'scores.h5', '330 MB'), F('file.pdf', 'report.pdf', '2.4 MB'), F('file.svg', 'pipeline.svg', '38 KB'),
+    F('file.image', 'igv.png', '1.1 MB'), F('file.archive', 'raw.tar', '4.2 GB'), F('file.json', 'params.json', '1.3 KB'),
+    F('file.yaml', 'config.yaml', '920 B'), F('file.shell', 'run.sh', '640 B'), F('file.bibliography', 'refs.bib', '18 KB'),
+    F('file.agent-notes', 'CLAUDE.md', '2.2 KB'), F('file.git', '.gitignore', '120 B'), F('file.license', 'LICENSE', '35 KB')
+  ];
+  function files(rows, title) {
+    var fr = function (o) {
+      return '<div class="fr2' + (o.on ? ' on' : '') + (o.hv ? ' hv' : '') + '" style="gap:6px;padding-left:' + (8 + o.lv * 16) + 'px">' +
+        '<span class="sp" style="width:12px;display:inline-flex">' + (o.dir ? svgI(o.open ? 'chevron.down' : 'chevron.right', 12, 'mu') : '') + '</span>' +
+        fic(o.key, 14) + '<span class="x-body ell">' + o.name + '</span><span class="sz x-cap num">' + (o.size || '') + '</span></div>';
+    };
+    return '<div class="pane"><div class="strip">' + track(['Files', 'Git', 'Plots'], 'Files') + '<span class="flex"></span>' + ib('sort') + ib('add') + ib('refresh') + '</div>' +
+      '<div class="vlist">' + rows.map(fr).join('') + '</div></div>';
+  }
+  function pane(v, rows) { return mk(v, 'solo', 'width:340px', files(rows)); }
+
+  /* ---------- The palette ---------- */
+  var FAM = [
+    ['code', 'Code and workflows', 'R, Python, shell, Nextflow, Snakemake, WDL, CWL', 'file.shell'],
+    ['documents', 'Documents and notebooks', 'Quarto, R Markdown, Jupyter, Markdown, README, Word, PowerPoint, BibTeX', 'file.markdown'],
+    ['tables', 'Tables', 'CSV, TSV, Parquet, Excel', 'file.table'],
+    ['reads', 'Reads and sequences', 'FASTA, FASTQ, BAM, SAM, CRAM', 'file.fastq'],
+    ['features', 'Variants and annotations', 'VCF, GFF, GTF, BED, bigWig, Newick', 'file.variants'],
+    ['matrices', 'Matrices and single-cell', 'h5ad, mtx, HDF5, RDS', 'file.anndata'],
+    ['figures', 'Figures and images', 'PNG, JPEG, SVG, PDF', 'file.image'],
+    ['neutral', 'Settings, archives, other', 'YAML, JSON, TOML, lock, licence, .gitignore, zip, tar, indexes', 'file.json']
+  ];
+  function palSide(theme) {
+    var hd = '<div class="prow hd"><span>Family</span><span>Colour</span><span>OKLCH · contrast on the pane / worst surface</span><span>As seen with protan, deutan, tritan</span></div>';
+    var rows = FAM.map(function (f) {
+      var p = PAL.palette[f[0]][theme], con = PAL.contrast[f[0]][theme];
+      var vals = Object.keys(con).map(function (k) { return con[k]; });
+      var cv = PAL.cvd[theme];
+      return '<div class="prow"><span class="nm"><b>' + f[1] + '</b><span>' + f[2] + '</span></span>' +
+        '<span class="sw"><i class="chip" style="background:' + p.hex + '"></i><span class="num">' + p.hex + '</span></span>' +
+        '<span class="num">L ' + p.L.toFixed(2) + ' · C ' + p.C.toFixed(2) + ' · H ' + Math.round(p.H) + '<br>' + con.pane.toFixed(1) + ':1 · ' + Math.min.apply(null, vals).toFixed(1) + ':1</span>' +
+        '<span class="cvd"><i style="background:' + cv.protan[f[0]] + '"></i><i style="background:' + cv.deutan[f[0]] + '"></i><i style="background:' + cv.tritan[f[0]] + '"></i></span></div>';
+    }).join('');
+    var mins = PAL.min[theme], txt = ['normal', 'protan', 'deutan', 'tritan'].map(function (k) {
+      var fam = mins[k].filter(function (m) { return m[1] !== 'neutral' && m[2] !== 'neutral'; })[0];
+      return (k === 'normal' ? 'Normal vision' : k) + ' ' + fam[0] + ' (' + fam[1] + ' and ' + fam[2] + ')';
+    }).join(' · ');
+    var grey = ['normal', 'protan', 'deutan', 'tritan'].map(function (k) {
+      var m = mins[k].filter(function (x) { return x[1] === 'neutral' || x[2] === 'neutral'; })[0];
+      return m ? (k === 'normal' ? 'Normal vision' : k) + ' ' + m[0] + ' (' + (m[1] === 'neutral' ? m[2] : m[1]) + ')' : '';
+    }).filter(Boolean).join(' · ');
+    return '<div class="side ' + (theme === 'dark' ? 'dk' : 'lt') + '"><h4>' + (theme === 'dark' ? 'Dark, on the side pane (#181818)' : 'Light, on the side pane (#f9f9f9)') + '</h4>' + hd + rows +
+      '<div class="mins">Smallest difference between two families (OKLab × 100; about 2 is just noticeable): ' + txt + '.<br>The grey against its nearest family, where among the three closest pairs: ' + grey + '.</div></div>';
+  }
+  function palette() { return '<div class="pal">' + palSide('dark') + palSide('light') + '</div>'; }
+
+  /* ---------- Every icon, by family ---------- */
+  function byFamily() {
+    var keys = Object.keys(ICON);
+    return mk('a', 'fams', '', FAM.map(function (f) {
+      var ks = keys.filter(function (k) { return ICON[k].family === f[0]; });
+      ks.sort(function (a, b) { return (ICON[a].kind === 'folder') - (ICON[b].kind === 'folder'); });
+      return '<div class="fam"><h4><i class="dk-only" style="background:' + PAL.palette[f[0]].dark.hex + '"></i><i class="lt-only" style="background:' + PAL.palette[f[0]].light.hex + '"></i>' + f[1] + '</h4>' + ks.map(function (k) {
+        return '<div class="it">' + fic(k, 14) + '<span>' + ICON[k].label + '</span>' + (ICON[k].kind === 'folder' ? '<small>folder</small>' : '') + '</div>';
+      }).join('') + '</div>';
+    }).join(''));
+  }
+
+  /* ---------- Elsewhere ---------- */
+  function titlebar(v) {
+    var tab = function (k, n, on) { return '<span class="ttab x-doctab' + (on ? ' on' : '') + '" style="gap:6px">' + fic(k, 14) + '<span>' + n + '</span>' + (on ? '<span class="xc" style="width:16px;height:16px">' + svgI('close', 12) + '</span>' : '') + '</span>'; };
+    return mk(v, 'win tbx', 'height:auto', '<div class="tb"><span class="lights"><i></i><i></i><i></i></span>' +
+      '<span class="capx proj" style="gap:2px"><span style="display:inline-flex;align-items:center;gap:6px">' + fic('folder.project', 14) + '<span class="pn x-captxt" style="padding:0">ifn-response</span></span><span class="cdiv"></span>' +
+      tab('file.quarto', 'analysis.qmd', true) + tab('file.r', 'de.R') + tab('file.table', 'counts.csv') + tab('file.variants', 'calls.vcf.gz') + tab('file.notebook', 'explore.ipynb') + '</span><span class="flex"></span></div>');
+  }
+  function git(v) {
+    var r = function (st, c, k, n, p) { return '<div class="gr x-body"><span class="st" style="color:var(' + c + ')">' + st + '</span>' + fic(k, 14) + '<span>' + n + '</span><span class="pth x-sm">' + p + '</span></div>'; };
+    return mk(v, 'solo', 'width:340px', '<div class="pane"><div class="strip">' + track(['Files', 'Git', 'Plots'], 'Git') + '<span class="flex"></span>' + ib('refresh') + '</div><div class="gitl vlist">' +
+      '<div class="x-head" style="padding:6px 10px 2px">Changes</div>' + r('M', '--warn', 'file.quarto', 'analysis.qmd', '') + r('M', '--warn', 'file.r', 'de.R', 'scripts') + r('A', '--ok', 'file.table', 'de_results.csv', 'results') +
+      r('A', '--ok', 'file.pdf', 'volcano.pdf', 'figures') + r('D', '--err', 'file.image', 'old_heatmap.png', 'figures') + r('M', '--warn', 'file.yaml', 'config.yaml', '') + '</div></div>');
+  }
+  function recent(v) {
+    var row = function (k, n, p, st) { return '<div class="wrow">' + fic(k, 14) + '<div class="t"><span class="x-body x-nm">' + n + '</span><span class="path x-sm">' + p + '</span></div><span class="x-cap num">' + st + '</span></div>'; };
+    return mk(v, '', 'width:520px', '<div class="wpage"><div class="x-page">Recent</div><div class="x-desc" style="margin:4px 0">2 open · 1 running</div>' +
+      '<div class="x-head wgl">Opened before</div><div class="wgrp">' + row('folder.project', 'ifn-response', '~/Projects/ifn-response', 'Today') + row('folder.tenx', 'pbmc-atlas', '~/Projects/pbmc-atlas', 'Yesterday') +
+      row('folder.scripts', 'variant-calling', 'lab-gpu: ~/work/variant-calling', 'Nov 19') + '</div></div>');
+  }
+
+  var D = {
+    'bulk-t': function () { return pane('t', BULK); }, 'bulk-q': function () { return pane('q', BULK); }, 'bulk-a': function () { return pane('a', BULK); }, 'bulk-b': function () { return pane('b', BULK); },
+    'cell-t': function () { return pane('t', CELL); }, 'cell-q': function () { return pane('q', CELL); }, 'cell-a': function () { return pane('a', CELL); },
+    'mix-t': function () { return pane('t', MIXED); }, 'mix-q': function () { return pane('q', MIXED); }, 'mix-a': function () { return pane('a', MIXED); },
+    'palette': palette, 'fams': byFamily,
+    'tb-t': function () { return titlebar('t'); }, 'tb-a': function () { return titlebar('a'); },
+    'git-t': function () { return git('t'); }, 'git-a': function () { return git('a'); },
+    'rec-t': function () { return recent('t'); }, 'rec-a': function () { return recent('a'); }
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) { var f = D[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
+})();
+</script>
+</body>
+</html>
