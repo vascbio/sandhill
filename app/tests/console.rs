@@ -277,6 +277,46 @@ fn console_completes_with_python_and_ark() {
             .unwrap();
         app.press_key("mod+a").unwrap();
         app.press_key("backspace").unwrap();
+        // The signature hint goes when its line runs with the caret still
+        // in the call (Juanjose saw it stay over the emptied input), on
+        // Escape (and stays closed for that call), when the caret leaves
+        // the call, and when the input loses the focus.
+        let hint = "id:signature-hint";
+        app.type_text("id:console-input", "abs(").unwrap();
+        app.wait_for_within(hint, wait).unwrap();
+        app.type_text("id:console-input", "-3").unwrap();
+        app.wait_for_within(r"id:console-input >> text:/^abs\(-3\)?$/", wait)
+            .unwrap();
+        assert!(
+            app.screen().matches(hint).unwrap(),
+            "the hint stays in the call"
+        );
+        app.press_key("enter").unwrap();
+        app.wait_for_gone(hint, wait).unwrap();
+        app.wait_for_within("text:3", wait).unwrap();
+        app.type_text("id:console-input", "abs(").unwrap();
+        app.wait_for_within(hint, wait).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone(hint, wait).unwrap();
+        app.type_text("id:console-input", "-1, ").unwrap();
+        app.wait(Duration::from_millis(800)).unwrap();
+        assert!(!app.screen().matches(hint).unwrap(), "closed for this call");
+        app.press_key("mod+a").unwrap();
+        app.press_key("backspace").unwrap();
+        app.type_text("id:console-input", "abs(").unwrap();
+        app.wait_for_within(hint, wait).unwrap();
+        app.press_key("mod+left").unwrap();
+        app.wait_for_gone(hint, wait).unwrap();
+        app.press_key("mod+right").unwrap();
+        app.press_key("left").unwrap();
+        app.press_key("backspace").unwrap();
+        app.type_text("id:console-input", "(").unwrap();
+        app.wait_for_within(hint, wait).unwrap();
+        app.type_text("id:agent-composer", "").unwrap();
+        app.wait_for_gone(hint, wait).unwrap();
+        app.type_text("id:console-input", "").unwrap();
+        app.press_key("mod+a").unwrap();
+        app.press_key("backspace").unwrap();
     } else {
         eprintln!("skipping Python: no python3 with ipykernel");
     }

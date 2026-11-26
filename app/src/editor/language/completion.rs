@@ -611,9 +611,17 @@ fn lists(
     let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
     let accept_lang = lang.clone();
     let (sig_wb, sig_source) = (wb.clone(), source.clone());
+    let (blur_wb, blur_source) = (wb.clone(), source.clone());
     editor
         .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
             super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
+        })
+        // An editor that loses the focus takes its signature hint with it
+        // (a cell run with Shift-Return moves on to the next).
+        .on_blur(move || {
+            if let Some(source) = untracked(|| blur_source()) {
+                blur_wb.language.signature.leave(&source.path, source.cell);
+            }
         })
         .completion(true)
         .completion_trigger_characters(

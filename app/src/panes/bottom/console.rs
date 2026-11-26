@@ -630,6 +630,7 @@ impl Console {
             && let Some(request) = crate::panes::side::help::console_help(&value, &language)
         {
             self.write_draft(String::new());
+            wb.language.signature.hide();
             wb.side.help.ask(wb, request);
             return;
         }
@@ -637,6 +638,8 @@ impl Console {
         self.history_menu.set(false);
         self.walk.borrow_mut().take();
         self.write_draft(String::new());
+        // The emptied input has no call left for a signature hint.
+        wb.language.signature.hide();
         let error = self.error;
         let state = wb.bottom.clone();
         let epoch = state.epoch();

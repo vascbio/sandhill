@@ -371,6 +371,9 @@ pub struct SignatureHint {
     pub shown: Signal<Option<(Hint, Bounds<Points>)>>,
     /// What was last asked: the document, the call's `(`, the argument.
     asked: Rc<RefCell<Option<Asked>>>,
+    /// The call Escape closed the hint for (the document, the cell, its
+    /// `(`): it stays closed there until the caret leaves the call.
+    dismissed: Rc<RefCell<Option<(String, usize, usize)>>>,
 }
 
 impl Default for SignatureHint {
@@ -378,14 +381,41 @@ impl Default for SignatureHint {
         SignatureHint {
             shown: signal(None),
             asked: Rc::default(),
+            dismissed: Rc::default(),
         }
     }
 }
 
 impl SignatureHint {
+    /// Hides the hint without remembering the call (it may come back).
     pub fn hide(&self) {
         self.asked.replace(None);
         self.shown.set(None);
+    }
+
+    /// Whether the hint is the one asked for cell `cell` of `path`.
+    fn is_for(&self, path: &str, cell: usize) -> bool {
+        self.asked
+            .borrow()
+            .as_ref()
+            .is_some_and(|a| a.0 == path && a.1 == cell)
+    }
+
+    /// The editor of cell `cell` of `path` lost the focus: its hint goes,
+    /// as in the old app (`blur_signature`).
+    pub fn leave(&self, path: &str, cell: usize) {
+        if self.is_for(path, cell) {
+            self.hide();
+        }
+    }
+
+    /// Escape: hides the hint and keeps it closed for this call.
+    pub fn dismiss(&self) {
+        let asked = self.asked.borrow().clone();
+        if let Some((path, cell, open, ..)) = asked {
+            self.dismissed.replace(Some((path, cell, open)));
+        }
+        self.hide();
     }
 }
 
@@ -436,10 +466,27 @@ pub fn follow(
         .rev()
         .find(|c| !c.is_whitespace())
         .is_some_and(|c| matches!(c, '(' | ','));
+    let call = call_site(&text[..cursor], r);
+    // The call Escape closed the hint for stays closed while the caret is
+    // in it; anywhere else, it may show again.
+    let (here, dismissed) = hint
+        .dismissed
+        .borrow()
+        .as_ref()
+        .map_or((false, false), |d| {
+            let here = d.0 == source.path && d.1 == source.cell;
+            (here, here && call.as_ref().is_some_and(|c| c.open == d.2))
+        });
+    if dismissed {
+        return;
+    }
+    if here {
+        hint.dismissed.replace(None);
+    }
     if !mine && !trigger {
         return;
     }
-    let Some(call) = call_site(&text[..cursor], r) else {
+    let Some(call) = call else {
         if mine {
             hint.hide();
         }
@@ -525,7 +572,9 @@ async fn ask(
         .clone()
         .or_else(|| source.lsp_session.clone())?;
     let cursor_pos = text[..call.name_end].chars().count();
-    for attempt in 0..4 {
+    // A kernel is often busy for a moment after a run (Variables asks it
+    // what changed): asked again for up to about two seconds.
+    for attempt in 0..14 {
         let reply = daemon
             .call::<InspectReply>(Call::Inspect {
                 session: session.clone(),
@@ -541,7 +590,7 @@ async fn ask(
                     .flatten()
                     .and_then(|t| from_inspect(&t, call));
             }
-            Err(err) if attempt < 3 && format!("{err:#}").contains("kernel_busy") => {
+            Err(err) if attempt < 13 && format!("{err:#}").contains("kernel_busy") => {
                 timer(Duration::from_millis(150)).await;
             }
             Err(_) => return None,
@@ -555,6 +604,23 @@ async fn ask(
 /// fits under the title bar, else below.
 pub fn hint_box(wb: &Workbench) -> AnyElement {
     let shown = wb.language.signature.shown;
+    // Escape closes it, wherever the focus is, and goes on to what else
+    // Escape does there (an open completion list closes too).
+    let escape = wb.language.signature.clone();
+    effect(move || {
+        if shown.with(Option::is_some) {
+            let hint = escape.clone();
+            on_key_with(
+                "escape",
+                KeyOptions {
+                    when: nsh_core::keymap::When::Always,
+                    pass_through: true,
+                    ..Default::default()
+                },
+                move |_| hint.dismiss(),
+            );
+        }
+    });
     when(
         move || shown.with(Option::is_some),
         move || {

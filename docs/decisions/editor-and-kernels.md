@@ -165,7 +165,12 @@ by sentence); where an older plan differs, this wins.
   3-second pause (Tab opens it at once), the third letter and letters after
   `. $ @ :: ( , [` at once; accepted functions get `()` with the cursor
   inside (Ark's snippets become plain text); the signature hint sits above
-  the caret line, never under the title bar or over an open menu.
+  the caret line, never under the title bar or over an open menu. It
+  closes when the caret leaves the call's parentheses, when its editor
+  loses the focus, on Escape (staying closed for that call while the caret
+  is in it), and in the Console when the line runs or the input empties
+  (Juanjose, 2026-11-26; it stayed over the emptied input after a run, as the
+  move to nsh had kept only the caret's moves).
 - Completion (Juanjose, 2026-11-14): a lettered, coloured
   badge before each item says its kind; the list is placed by its own size
   and its documentation sits beside it in a fixed panel (the user drags its
