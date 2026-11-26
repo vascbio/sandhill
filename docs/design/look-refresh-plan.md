@@ -1568,6 +1568,181 @@ by hand):
 - **New kinds of file need a family**: the build fails until one is
   given, so the scheme stays whole.
 
+### Data Explorer colours
+
+Juanjose, 2026-11-26: "Will the new nsh Sandhill use different colors for the
+different data types of variables in the left summary in data explorer?
+Would categorical data type also use different colors?" Neither was in
+the code or this plan; asked whether to add a colour per data type and a
+colour per category value, Juanjose said "both". Drawn today against the
+design, in dark and light, on the approved text and icon designs:
+`docs/design/ui/look-refresh/data-colours-page.html`. It builds on step
+15 (this window's redraw, done).
+
+**Today** (`app/src/panes/side/data/ui.rs`, `column_row`): every type
+badge is the accent on a 12% accent tint; every little chart (44 × 14)
+is the accent at 55%; the folded histogram and the value bars are the
+accent too, each bar the value's share of all rows. With the summaries
+the daemon sends at most ten values per column, counted on the filtered
+rows: a factor's levels in order when it has ten or fewer, otherwise the
+commonest first (`crates/daemon/src/tables.rs`). Nothing else in
+Sandhill colours types or groups: the h5ad view writes types as words
+("Category (14): …"), Variables shows object classes, and the import
+card and Explore show none, so nothing else has to change with this.
+
+**A colour per type.** Five colours, taken from the file colours (so
+they are already checked for weight and colour blindness), on the badge,
+the little chart and the folded histogram:
+
+| Badge | Means | Dark | Light | Badge text on its tint | Contrast, dark / light: pane, worst |
+| --- | --- | --- | --- | --- | --- |
+| `num` | numbers | `#5fc6b3` (L 0.76, C 0.10, H 180) | `#008171` (0.54, 0.10, 180) | `#5fc6b3` 6.7:1 / `#037465` 4.6:1 | 8.6, 3.7 / 4.6, 3.1 |
+| `int` | whole numbers | `#8bbdb2` (0.76, 0.055, 180) | `#497970` (0.54, 0.055, 181) | `#8bbdb2` 6.5:1 / `#407067` 4.6:1 | 8.5, 3.6 / 4.7, 3.1 |
+| `str` | text | `#aaa0e6` (0.74, 0.10, 290) | `#746aab` (0.56, 0.10, 290) | `#aaa0e6` 5.9:1 / `#695e9e` 4.7:1 | 7.5, 3.2 / 4.5, 3.0 |
+| `cat` | categories | `#f0abd9` (0.82, 0.10, 340) | `#82456f` (0.48, 0.10, 340) | `#f0abd9` 7.3:1 / `#82456f` 5.5:1 | 9.8, 4.2 / 6.6, 4.4 |
+| `bool` | yes or no | `#deb7cf` (0.82, 0.055, 341) | `#735167` (0.48, 0.056, 340) | `#deb7cf` 7.4:1 / `#735167` 5.4:1 | 10.0, 4.3 / 6.4, 4.3 |
+| `date` | dates | `#d3aa64` (0.76, 0.10, 80) | `#8d671d` (0.54, 0.10, 80) | `#d3aa64` 6.4:1 / `#876115` 4.6:1 | 8.2, 3.5 / 4.9, 3.3 |
+| `other` | anything else | `#a4a4a4` (0.72, 0, –) | `#525252` (0.44, 0, –) | `#a4a4a4` 5.6:1 / `#525252` 6.2:1 | 7.1, 3.0 / 7.4, 5.0 |
+
+- The badge's word is drawn in the type colour on a tint of it (14% in
+  dark, 12% in light), darkened in light where needed so the word reaches
+  4.5:1 on its tint.
+- `int` is a paler `num` and `bool` a paler `cat` (chroma 0.055): they
+  belong together. They are 4.5 apart with normal vision but almost the
+  same with deuteranopia (0.2 to 0.3), so the word tells them apart.
+- **How they sit with the file colours.** The hue wheel is already full
+  (seven file families and grey), so any new colour would land next to
+  one of them; these reuse four file hues and the grey. Teal numbers
+  and lavender text match what those colours mean for files (numeric
+  matrices, text documents). Pink categories and amber dates borrow the
+  hue only, so on an icon pink means a figure and on a badge a category;
+  the badge's word says which. Green and rose are left out: the table you
+  open is usually a green table file, green also means "running fine",
+  and rose reads as an error. The date amber is 12.7 from the amber
+  "running" dot in this window's strip (26.3 in light), and the number
+  teal 8.1 from the cyan "busy" colour.
+- **Checks** (OKLab distance × 100; about 2 is just noticeable on large
+  swatches): the five hues are at least 10.3 apart with normal vision in
+  dark, and 6.3, 3.9 and 3.1 with protan, deutan and tritan vision (the
+  last two are against the grey); in light 10.8, 5.0, 5.0 and 6.9. Every
+  colour reaches 4.5:1 on the side pane and 3:1 on the worst surface (the
+  glass over the opposite desktop, a hovered or selected row, the window's
+  own background).
+
+**A colour per category value.**
+- **Which columns**: categories, text and yes-or-no columns with at most
+  20 different values over all rows, unless every row has its own value
+  (an ID column such as `sample`). Numbers and dates never: their charts
+  stay in the type colour.
+- **Which colours**: the plot style's "groups" (`docs/design/plot-style-plan.md`,
+  ggsci's D3): category10 for the first ten values, then category20's
+  paler ten for values 11 to 20. ggsci's category20 (read from its
+  `R/palettes.R`) is the ten category10 colours followed by ten paler
+  ones, so a value's colour is the same whether its column has 10 or 20
+  values. Each colour is moved only as far as it needs to reach 3:1 on
+  the panel (lighter in dark, darker in light), hue and chroma kept:
+
+| Value | D3 | Dark | Light | Moved from D3, dark / light |
+| --- | --- | --- | --- | --- |
+| 1 | `#1f77b4` | `#59aaeb` | `#1f77b4` | 16.5 / 0 |
+| 2 | `#ff7f0e` | `#fe8321` | `#b65802` | 0.8 / 17.0 |
+| 3 | `#2ca02c` | `#4aba48` | `#03850c` | 8.1 / 8.4 |
+| 4 | `#d62728` | `#fe7e72` | `#d62728` | 17.8 / 0 |
+| 5 | `#9467bd` | `#be90ea` | `#8b5eb3` | 13.5 / 3.0 |
+| 6 | `#8c564b` | `#d19689` | `#8c564b` | 21.6 / 0 |
+| 7 | `#e377c2` | `#ec7fca` | `#b44c96` | 2.6 / 13.9 |
+| 8 | `#7f7f7f` | `#a3a3a3` | `#737373` | 11.9 / 4.1 |
+| 9 | `#bcbd22` | `#bcbd22` | `#767603` | 0 / 22.9 |
+| 10 | `#17becf` | `#17becf` | `#027e8a` | 0 / 19.4 |
+| 11 to 20 | `#aec7e8` `#ffbb78` `#98df8a` `#ff9896` `#c5b0d5` `#c49c94` `#f7b6d2` `#c7c7c7` `#dbdb8d` `#9edae5` | `#aec7e8` `#ffbb78` `#98df8a` `#ffa9a6` `#cdb7dd` `#deb5ad` `#f7b6d2` `#c7c7c7` `#dbdb8d` `#9edae5` | `#7c93b2` `#c3823f` `#5ca04e` `#d77473` `#9e89ad` `#af8880` `#bb7e99` `#909090` `#949347` `#609aa5` | dark 0 to 8.0; light 6.6 to 22.6 |
+
+  In light, blue, red and brown are exactly as plotted and the rest
+  close; in dark only the hue matches (the plot is drawn on white), so a
+  group has the same hue in the panel and the plot, not always the same
+  colour. In dark, a paler value stays at least 0.08 lighter than its
+  partner (values 6 and 16 would otherwise meet).
+- **Which order**: the order a default plot uses, so "treated" has the
+  same colour as in a PubOmixR plot: a factor's levels, text sorted A to
+  Z, FALSE before TRUE. For Python tables the column's own category order
+  (PubOmixR is R only, so the match with plots doesn't apply there).
+  Frequency order would match the list as shown but change whenever the
+  data or a filter changes.
+- **They stay put**: colours come from all rows, so a filter never
+  recolours a value, and an active filter's value keeps its colour.
+- **Above 20 values** (`leiden`'s 25 clusters): no value colours; the
+  chart and bars keep the type's colour, with "25 values: more than a
+  default plot colours".
+- **D3's eighth colour is grey**, so value 8 looks uncoloured, as it does
+  in a plot.
+- **Missing values are never coloured**; "N missing" stays as today.
+- **The little chart** of a coloured column shows its values' colours,
+  so it matches the folded list.
+- **A dot before each value** in the folded list (8 points at the default
+  size), like a plot's legend: a rare value's share bar can be a sliver,
+  and the dot still shows its colour. The bars keep showing each value's
+  share of all rows.
+- **Table cells stay uncoloured** (recommended against): sorting and
+  filtering already group the rows, and a colour in every cell of a wide
+  table is noise.
+- **Checks**: every value colour reaches 3:1 on the worst surface (3.0 to
+  3.8; the paler ten in light reach 2:1, being paler by design, with the
+  name and the dot beside them). Neighbouring values, with normal, protan,
+  deutan and tritan vision: 13.0, 7.3, 5.0 and 5.3 apart in dark; 11.9,
+  6.4, 4.6 and 2.8 in light; a value and its paler partner at least 8.0.
+  Any two of the ten can come close for colour-blind readers (down to 1.2
+  to 2.6): D3 isn't built for colour blindness, and ten colours can't all
+  be kept apart; each value's name is always written beside it.
+- The alternative (question 20): a quiet set made like the file colours
+  (ten hues at chroma 0.08, one lightness). It is calmer but means nothing
+  outside the panel, and at one lightness green and red neighbours come
+  out 0.6 apart with deuteranopia.
+
+**States**, in both themes: a row pointed at gets the 7% wash; a value
+pointed at, 8%; the column selected in the table is raised (Juanjose's answer
+7); a hidden column's badge and chart drop to 40% and its name to muted;
+a value that is the active filter is raised under a "column = value ×"
+chip and keeps its colour; keyboard focus is the accent ring. At
+Interface sizes 12, 14 and 18 the badge is the small size, the chart is
+3n wide and n high (42 × 14 at the default; today a fixed 44 × 14), and
+the dot n − 6.
+
+**What changes in the code**, in plain words:
+- The daemon (`crates/daemon/src/tables.rs`, R and Python): with the
+  summaries, each column with at most 20 different values over all rows
+  also sends those values in a plot's order. A factor's levels cost
+  nothing; for text columns this adds one count over the whole column,
+  not just the filtered rows. `ColumnSummary` gains `levels`.
+- `app/src/look.rs`: the type colours and their badges, and the twenty
+  value colours, in both themes.
+- `ui.rs` (`column_row`): the badge, chart, histogram, bars and dots take
+  them; a column's colours are worked out once from `levels` and kept for
+  the table.
+
+**Decision this changes**: `editor-and-kernels.md`, Data explorer,
+gains after "…type badge (num, int, str, cat, bool, date, other), name,
+sparkline…": "Each type has its colour (Juanjose, 2026-11-26): numbers teal
+(int paler), text lavender, categories pink (bool paler), dates amber,
+anything else grey, on the badge, the sparkline and the folded
+histogram. A category's values (a factor's levels, or text with at most
+20 values sorted A to Z, or FALSE and TRUE) take the plot style's D3
+colours in that order (category20's paler ten for 11 to 20), worked out
+from all rows so filters never recolour, with a dot before each like a
+legend; above 20 values, missing values and table cells take no value
+colour." This also takes the accent off the badges and charts, in line
+with answer 7 (the accent only for the main button, focus and links).
+
+**Risks.**
+- **Too much colour in a dense panel**: most tables are mostly numbers,
+  so mostly teal; value colours are small marks, and the panel keeps one
+  colour per row except a coloured column's chart.
+- **One colour, two meanings**: pink is a figure on a file icon and a
+  category on a badge; blue is "control" in one column and "F" in the
+  next, as in plots, where each column is its own legend.
+- **Colour alone**: every badge has its word, every value its name, and
+  the D3 colours aren't safe for colour blindness.
+- **A plot of filtered data** drops unused levels and can shift its
+  colours; the panel keeps the whole column's.
+
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
@@ -1684,6 +1859,16 @@ then icons (23 to 29).
     colour comes from the family. Check: Files with a bulk RNA-seq, a
     single-cell and a mixed project, Git's changes and Welcome's Recent,
     in dark and light, over a dark and a light desktop.
+30. **Levels from the daemon** (needs only step 15, already built): R's
+    and Python's table summaries send each column's values in a plot's
+    order (at most 20, over all rows). Check: a factor, a text column, a
+    logical and a 25-value column; filter the table and see the levels
+    unchanged.
+31. **Data Explorer colours**: the type colours on badges, charts and
+    histograms; the value colours, their dots and charts, as question 20
+    decides; the states. Check: a DESeq2 results table, a sample sheet
+    and single-cell metadata in dark and light at Interface sizes 12, 14
+    and 18; filter to a value, hide a column, select a column.
 
 ## How each is tested
 
@@ -1733,6 +1918,14 @@ then icons (23 to 29).
   generated files' colours are exactly the family colours and their
   shades. In `app`, `files_and_folders_get_todays_icons` still
   passes (each kind keeps its icon).
+- Data Explorer colours (steps 30 and 31): daemon tests with a real R
+  and Python kernel that levels come in a factor's order, text A to Z,
+  FALSE before TRUE, none above 20 values or for a column with one value
+  per row, and the same with a filter on. In `app`, tests that values 1
+  to 20 get the listed colours in both themes and 21 gets none; that
+  every type and value colour reaches 3:1 on the panel's surfaces and
+  every badge word 4.5:1 on its tint; and that a date, a number and a
+  missing value never take a value colour.
 - Then on Juanjose's screen, the checks listed under each step above.
 
 ## Things noticed along the way (not changed by this plan)
@@ -1758,7 +1951,10 @@ Questions 15 to 17 (Icons) are on
 `docs/design/ui/look-refresh/icons-page.html`, tagged Q-A to Q-C there.
 Questions 18 and 19 (file and folder colours) are on
 `docs/design/ui/look-refresh/file-colours-page.html`, tagged Q-A and Q-B
-there; they replace question 15's answer.
+there; they replace question 15's answer. Questions 20 and 21 (Data
+Explorer colours) are on
+`docs/design/ui/look-refresh/data-colours-page.html`, tagged Q-A and Q-B
+there.
 
 1. **Floating panes or one sheet (F)?**
    1. **Recommended:** keep the floating glass panes, and get the calm
@@ -1829,6 +2025,14 @@ there; they replace question 15's answer.
        family's colour; data, project and other folders grey.
     2. Each folder in its family's colour.
 19. **The file and folder colours**:
+    1. **Recommended:** build them as drawn.
+    2. Change something (say what in a note).
+20. **Which colours category values use in the Data Explorer**:
+    1. **Recommended:** the plot's colours (D3, moved only as far as
+       3:1 needs), in a plot's order, so a group matches a default
+       PubOmixR plot.
+    2. A quiet set made like the file colours, not tied to plots.
+21. **The Data Explorer colours**:
     1. **Recommended:** build them as drawn.
     2. Change something (say what in a note).
 
