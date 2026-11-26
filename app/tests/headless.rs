@@ -429,6 +429,13 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("id:tab-console").unwrap();
     app.type_text("id:console-input", "print('bottom console', x + 1)")
         .unwrap();
+    // The Console's input has General's code font and size, as the editor
+    // does (look refresh step 22; this test's settings pick Menlo at 24).
+    support::code_span(
+        app.screen(),
+        "id:console-input >> text:/bottom console/",
+        24.0,
+    );
     app.press_key("enter").unwrap();
     app.wait_for_within("text:bottom console 42", long).unwrap();
     app.press_key("up").unwrap();

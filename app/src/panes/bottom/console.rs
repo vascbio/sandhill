@@ -1374,7 +1374,6 @@ fn prompt(wb: &Workbench) -> View {
                         .group_active(|s| s.opacity(0.75)),
                 ),
         );
-    let size = px(look::code());
     let mut parts = EditorClasses::default();
     parts.content = Some("bg-transparent".into());
     view()
@@ -1444,7 +1443,7 @@ fn prompt(wb: &Workbench) -> View {
                     .active_line(false)
                     .indent_guides(false)
                     .font_family(|| Some(look::mono_family()))
-                    .font_size(size)
+                    .font_size(move || px(look::code()))
                     .line_height(move || px(look::line_height(look::code())))
                     .h(move || text_height.get())
                     .w_full()
@@ -1484,8 +1483,8 @@ fn prompt(wb: &Workbench) -> View {
                     .test_id("console-answer")
                     .masked(move || question.get().is_some_and(|q| q.password))
                     .font_family(look::mono_family)
-                    .text_size(size)
-                    .h(px(look::line_height(look::code()) + look::GAP_8))
+                    .text_size(move || px(look::code()))
+                    .h(move || px(look::line_height(look::code()) + look::GAP_8))
                     .px(px(look::GAP_4))
                     .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
             },

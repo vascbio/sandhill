@@ -150,6 +150,8 @@ impl Grid {
                 .native_renderer(true)
                 .transparent(true)
                 .read_only(self.read_only)
+                // General's code font, as the editor and the Console have.
+                .font_family(look::picked_code_font)
                 .font_size(move || px(look::code()))
                 .line_height(move || px(look::line_height(look::code())))
                 .on_data({

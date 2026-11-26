@@ -198,9 +198,13 @@ pub fn show_text(wb: &Workbench, key: String, title: String, text: &str) {
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let font_size = look::code();
+    // General's code font first, as the editor and the Console have it.
+    let picked = look::picked_code_font()
+        .map(|name| format!("'{}',", name.replace(['\'', '\\', '<', '>'], "")))
+        .unwrap_or_default();
     let html = format!(
         "<!doctype html><meta charset=\"utf-8\"><style>body{{margin:0;padding:12px 16px;\
-         font:{font_size}px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}}\
+         font:{font_size}px/1.5 {picked}ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}}\
          @media (prefers-color-scheme: dark){{body{{background:#1f1f24;color:#dddddf}}}}</style>{escaped}"
     );
     add_extra(

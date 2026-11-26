@@ -117,7 +117,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Numbers in columns and counters (sizes, times, timers, percentages,
   `+12 −3`, rings, Usage) use fixed-width digits; durations have one
   format ("0.4s", "41s", "1m 56s", "2h 03m") and file sizes one ("214 B",
-  "4.1 KB", "18.7 MB") (Juanjose, 2026-11-26).
+  "4.1 KB", "18.7 MB") (Juanjose, 2026-11-26). General's code font and code
+  size reach the editor, notebook cells, outputs, the Console, the
+  Terminal and job logs alike, and follow a change at once (Juanjose,
+  2026-11-26; before, the Terminal kept nsh's own font).
   Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.

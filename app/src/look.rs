@@ -63,6 +63,12 @@ pub fn mono_family() -> SharedString {
         .unwrap_or_else(|| MONO_FONT.into())
 }
 
+/// The code font picked on General, if one was (`None`: SF Mono), for
+/// views that take a real font name (the Terminal's grid, web pages).
+pub fn picked_code_font() -> Option<SharedString> {
+    live().typography.code_font.map(SharedString::from)
+}
+
 /// A comfortable line for text of size `s`.
 pub fn line_height(s: f32) -> f32 {
     (s * 4.0 / 3.0).round()
