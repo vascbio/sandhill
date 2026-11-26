@@ -123,6 +123,10 @@ pub struct AgentAccount {
 /// How to start an agent. Empty fields leave the CLI's own defaults.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AgentOptions {
+    /// This Mac's General choice when the conversation started. Older clients
+    /// and saved conversations use the default, on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_pubomixr_for_ai_plots: Option<bool>,
     /// A model name or alias the CLI accepts (`opus`, `gpt-5-codex`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,

@@ -411,10 +411,13 @@ pub struct General {
     pub notebook_plots: bool,
     pub ghost_cells: bool,
     pub follow_agent: bool,
+    pub use_pubomixr_for_ai_plots: bool,
     pub tree_sort: String,
     pub plot_settings: bool,
     pub column_panel: bool,
 }
+
+pub const USE_PUBOMIXR_FOR_AI_PLOTS: &str = "usePubOmixRForAiPlots";
 
 pub fn general() -> General {
     let all = read();
@@ -423,6 +426,7 @@ pub fn general() -> General {
         notebook_console: all["notebookConsole"].as_bool().unwrap_or(false),
         notebook_plots: all["notebookPlots"].as_bool().unwrap_or(false),
         ghost_cells: all["ghostCells"].as_bool().unwrap_or(false),
+        use_pubomixr_for_ai_plots: all[USE_PUBOMIXR_FOR_AI_PLOTS].as_bool().unwrap_or(true),
         follow_agent: all["followAgent"].as_bool().unwrap_or(true),
         tree_sort: all["treeSort"].as_str().unwrap_or("name").to_string(),
         plot_settings: all["plotSettingsShown"].as_bool().unwrap_or(true),
@@ -1007,6 +1011,9 @@ mod tests {
     fn general_has_todays_defaults() {
         with_home(|_| {
             let g = general();
+            assert!(g.use_pubomixr_for_ai_plots);
+            save_flag(USE_PUBOMIXR_FOR_AI_PLOTS, false);
+            assert!(!general().use_pubomixr_for_ai_plots);
             assert!(g.follow_agent && g.plot_settings && g.column_panel);
             assert!(!g.ghost_cells && !g.notebook_console && !g.notebook_plots);
             assert_eq!(g.tree_sort, "name");

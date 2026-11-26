@@ -1005,6 +1005,8 @@ impl Agents {
                         options.account = options
                             .account
                             .or_else(|| settings::agent_account(&workbench.host, &kind));
+                        options.use_pubomixr_for_ai_plots =
+                            Some(settings::general().use_pubomixr_for_ai_plots);
                         Call::StartTerminal {
                             kind,
                             cwd: Some(project.clone()),
@@ -1214,6 +1216,7 @@ impl Agents {
             return;
         }
         let mut options = self.options(Some(c));
+        options.use_pubomixr_for_ai_plots = Some(settings::general().use_pubomixr_for_ai_plots);
         options.fork = Some(c.info.id.clone());
         self.menu.set(None);
         self.pending.set(true);

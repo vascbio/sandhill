@@ -123,7 +123,8 @@ impl Daemon {
             prompt: prompt.as_deref(),
             resume: resume.id.as_deref(),
         };
-        let options = options.unwrap_or_else(|| info.options.clone());
+        let mut options = options.unwrap_or_else(|| info.options.clone());
+        options.use_pubomixr_for_ai_plots = info.options.use_pubomixr_for_ai_plots;
         let mut launch = crate::agents::launch(&info.kind, &options, &context).await?;
         launch.size = cols.zip(rows);
         self.name_trust(&mut launch).await?;

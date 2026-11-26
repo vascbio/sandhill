@@ -423,7 +423,7 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
             let defaults = std::env::var(POSIT_DEFAULTS).ok();
             launch.env.push((
                 POSIT_DEFAULTS.into(),
-                posit_defaults(context, defaults.as_deref()),
+                posit_defaults(context, options, defaults.as_deref()),
             ));
             launch.program = program.clone();
         }
@@ -465,12 +465,15 @@ pub(crate) fn path_for(program: &Path) -> Result<Option<String>> {
 }
 
 /// `sandhilld`'s arguments for its MCP server for the project.
-fn mcp_args(context: &Context<'_>) -> Vec<String> {
+fn mcp_args(context: &Context<'_>, use_pubomixr: bool) -> Vec<String> {
     let mut args = vec![
         "--socket".to_string(),
         context.socket.to_string_lossy().into_owned(),
         "mcp".into(),
     ];
+    if !use_pubomixr {
+        args.push("--no-pubomixr-for-ai-plots".into());
+    }
     if let Some(project) = context.project {
         args.extend(["--project".into(), project.into()]);
     }
@@ -479,7 +482,7 @@ fn mcp_args(context: &Context<'_>) -> Vec<String> {
 
 /// pa's administrator defaults, `existing` (what the daemon's environment
 /// sets, if anything) with Sandhill's MCP server added.
-fn posit_defaults(context: &Context<'_>, existing: Option<&str>) -> String {
+fn posit_defaults(context: &Context<'_>, options: &AgentOptions, existing: Option<&str>) -> String {
     let mut defaults = existing
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .filter(Value::is_object)
@@ -488,7 +491,10 @@ fn posit_defaults(context: &Context<'_>, existing: Option<&str>) -> String {
         defaults["mcpServers"] = json!({});
     }
     let mut command = vec![context.executable.to_string_lossy().into_owned()];
-    command.extend(mcp_args(context));
+    command.extend(mcp_args(
+        context,
+        options.use_pubomixr_for_ai_plots.unwrap_or(true),
+    ));
     defaults["mcpServers"]["sandhill"] = json!({"type": "local", "command": command});
     defaults.to_string()
 }
@@ -496,7 +502,7 @@ fn posit_defaults(context: &Context<'_>, existing: Option<&str>) -> String {
 fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec<String> {
     let exe = context.executable.to_string_lossy();
     let explore = crate::mcp::quick::is_explore(context.project);
-    let mcp = json!({"mcpServers": {"sandhill": {"type": "stdio", "command": exe, "args": mcp_args(context)}}});
+    let mcp = json!({"mcpServers": {"sandhill": {"type": "stdio", "command": exe, "args": mcp_args(context, options.use_pubomixr_for_ai_plots.unwrap_or(true))}}});
     // One command for every hook: it reports the agent's state, keeps its
     // conversation for the chat, adds what the user added with @ and # to
     // each prompt, and asks the user in the app for permissions.
@@ -572,7 +578,7 @@ fn claude_args(options: &AgentOptions, context: &Context<'_>, help: &str) -> Vec
 /// Sandhill's MCP server for `codex app-server`.
 fn codex_args(options: &AgentOptions, context: &Context<'_>, codex: &Path) -> Vec<String> {
     let exe = context.executable.to_string_lossy();
-    let mcp_args = mcp_args(context);
+    let mcp_args = mcp_args(context, options.use_pubomixr_for_ai_plots.unwrap_or(true));
     let mut args = vec![
         "--socket".to_string(),
         context.socket.to_string_lossy().into_owned(),
@@ -679,10 +685,26 @@ fn push_prompt(args: &mut Vec<String>, context: &Context<'_>) {
 /// permission request in the app before asking in its terminal.
 const ASK_TIMEOUT_S: u64 = 24 * 60 * 60;
 
+const PUBOMIXR_GUIDANCE: &str = "When writing R plot code, keep any style the user chose. For an unstyled ggplot, use the matching \
+PubOmixR function when one fits, e.g. `PubOmixR::vizVolcano()` or `PubOmixR::vizEnrichment()`. \
+Otherwise write `+ PubOmixR::theme_pubomixr()` into the code and add the matching PubOmixR colour or \
+fill scale for mapped data. Leave base R and Python plots alone. If this R lacks PubOmixR 0.2.0 or \
+later, say so and offer to install or update it through Sandhill’s package tools. Wait for \
+permission.";
+
+pub(crate) fn append_plot_guidance(text: &mut String, enabled: bool) {
+    if enabled {
+        text.push_str("\n\n");
+        text.push_str(PUBOMIXR_GUIDANCE);
+    }
+}
+
 /// Explore has its own tools and no editor to put code in.
 pub fn instructions_for(options: &AgentOptions, project: Option<&str>) -> String {
     if crate::mcp::quick::is_explore(project) {
-        crate::mcp::quick::GUIDANCE.into()
+        let mut text = crate::mcp::quick::GUIDANCE.to_owned();
+        append_plot_guidance(&mut text, options.use_pubomixr_for_ai_plots.unwrap_or(true));
+        text
     } else {
         instructions(options)
     }
@@ -739,6 +761,7 @@ pub fn instructions(options: &AgentOptions) -> String {
              load or plot goes in with add_cell; run_code is only for quick checks.",
         );
     }
+    append_plot_guidance(&mut text, options.use_pubomixr_for_ai_plots.unwrap_or(true));
     text
 }
 
@@ -1256,7 +1279,9 @@ mod tests {
 
     #[test]
     fn posit_assistant_gets_the_mcp_server_beside_the_admins_defaults() {
-        let defaults: Value = serde_json::from_str(&posit_defaults(&context(), None)).unwrap();
+        let defaults: Value =
+            serde_json::from_str(&posit_defaults(&context(), &AgentOptions::default(), None))
+                .unwrap();
         assert_eq!(
             defaults,
             json!({"mcpServers": {"sandhill": {"type": "local", "command": [
@@ -1266,15 +1291,23 @@ mod tests {
         // What the daemon's environment already sets stays.
         let existing =
             r#"{"defaultModel": "posit/x", "mcpServers": {"db": {"url": "https://db"}}}"#;
-        let defaults: Value =
-            serde_json::from_str(&posit_defaults(&context(), Some(existing))).unwrap();
+        let defaults: Value = serde_json::from_str(&posit_defaults(
+            &context(),
+            &AgentOptions::default(),
+            Some(existing),
+        ))
+        .unwrap();
         assert_eq!(defaults["defaultModel"], "posit/x");
         assert_eq!(defaults["mcpServers"]["db"]["url"], "https://db");
         assert_eq!(defaults["mcpServers"]["sandhill"]["type"], "local");
         // Something pa couldn't read either is replaced.
         for broken in ["not json", "[1]", r#"{"mcpServers": 3}"#] {
-            let defaults: Value =
-                serde_json::from_str(&posit_defaults(&context(), Some(broken))).unwrap();
+            let defaults: Value = serde_json::from_str(&posit_defaults(
+                &context(),
+                &AgentOptions::default(),
+                Some(broken),
+            ))
+            .unwrap();
             assert_eq!(
                 defaults["mcpServers"]["sandhill"]["type"], "local",
                 "{broken}"

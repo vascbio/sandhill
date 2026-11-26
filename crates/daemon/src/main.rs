@@ -53,6 +53,9 @@ enum Command {
     /// Serve Sandhill's tools to a coding agent over MCP on stdin/stdout.
     /// Claude Code, Codex and Antigravity start this themselves.
     Mcp {
+        /// Omit the optional R plot guidance for this conversation.
+        #[arg(long)]
+        no_pubomixr_for_ai_plots: bool,
         /// The project folder whose sessions the tools work with (default:
         /// $SANDHILL_PROJECT).
         #[arg(long)]
@@ -234,7 +237,10 @@ async fn run(cli: Cli) -> Result<()> {
             start,
             confirm_exit,
         } => attach(&cli, default, home.as_deref(), start, confirm_exit).await,
-        Command::Mcp { ref project } => {
+        Command::Mcp {
+            ref project,
+            no_pubomixr_for_ai_plots,
+        } => {
             // Antigravity starts the server as its settings say, the same
             // for every conversation: what differs comes from the
             // environment Sandhill gives agy.
@@ -251,7 +257,7 @@ async fn run(cli: Cli) -> Result<()> {
             let project = project
                 .clone()
                 .or_else(|| env("SANDHILL_PROJECT").map(|p| p.to_string_lossy().into_owned()));
-            sandhill_daemon::mcp::serve(socket, project).await
+            sandhill_daemon::mcp::serve(socket, project, !no_pubomixr_for_ai_plots).await
         }
         Command::TerminalHost {
             dir,

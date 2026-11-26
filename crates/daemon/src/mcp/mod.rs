@@ -66,6 +66,7 @@ pub struct Tools {
     /// are left alone unless named.
     project: Option<String>,
     explore: bool,
+    use_pubomixr_for_ai_plots: bool,
     /// The Sandhill terminal the agent runs in, whose session names the
     /// documents it is about.
     terminal: Option<String>,
@@ -75,10 +76,16 @@ pub struct Tools {
 }
 
 /// Serves MCP on stdin and stdout until stdin closes.
-pub async fn serve(socket: PathBuf, project: Option<String>) -> Result<()> {
+pub async fn serve(
+    socket: PathBuf,
+    project: Option<String>,
+    use_pubomixr_for_ai_plots: bool,
+) -> Result<()> {
     // The agent passes on its environment, which names its terminal.
     let dir = std::env::var_os("SANDHILL_TERMINAL").map(PathBuf::from);
-    let tools = Arc::new(Tools::new(socket, project).in_terminal(dir));
+    let mut tools = Tools::new(socket, project).in_terminal(dir);
+    tools.use_pubomixr_for_ai_plots = use_pubomixr_for_ai_plots;
+    let tools = Arc::new(tools);
     let (out, mut out_rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
@@ -129,6 +136,7 @@ impl Tools {
             socket,
             project,
             explore,
+            use_pubomixr_for_ai_plots: true,
             terminal: None,
             terminal_dir: None,
         }
@@ -158,7 +166,7 @@ impl Tools {
                     .iter()
                     .find(|v| **v == asked)
                     .unwrap_or(&PROTOCOL_VERSIONS[0]);
-                let instructions = if self.explore {
+                let mut instructions = if self.explore {
                     format!(
                         "{} {} {}",
                         quick::GUIDANCE,
@@ -173,6 +181,10 @@ impl Tools {
                         connectors::GUIDANCE
                     )
                 };
+                crate::agents::append_plot_guidance(
+                    &mut instructions,
+                    self.use_pubomixr_for_ai_plots,
+                );
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
