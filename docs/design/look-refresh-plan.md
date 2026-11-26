@@ -1591,3 +1591,9 @@ Given on the plan page.
    one optimized design in "Text".
 13. **The default text size:** 14, as drawn (code follows it).
 14. **The text design:** build it as drawn.
+15. **File and folder icons:** quieter (the same drawings, softer colours).
+    Juanjose also asked "Can the file or folder icon colors be optimized?"
+    (2026-11-26): see the note under "Icons" when that part is added.
+16. **The title bar's right end:** six buttons, the theme switch in the ☰
+    menu.
+17. **The icon design:** build it as drawn.
