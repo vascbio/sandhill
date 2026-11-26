@@ -1431,7 +1431,9 @@ async fn cleared_cells_have_no_outputs_until_run_again() {
     let outputs = client.file_outputs(&path).await.unwrap();
     assert_eq!(outputs.cells[1].cell_id, "c1");
     assert_eq!(outputs.cells[1].outputs[0]["text"], "again\n");
-    client.shutdown(&session).await.unwrap();
+    // The output checks are complete. Stop this test's kernel without
+    // depending on how long Python takes to exit gracefully.
+    let _: serde_json::Value = client.call(Call::ForceStop { session }).await.unwrap();
 }
 
 #[tokio::test]
