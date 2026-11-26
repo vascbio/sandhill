@@ -190,7 +190,8 @@ pub fn document_view(wb: &Workbench) -> AnyElement {
                         .px(px(24.0))
                         .py(px(16.0))
                         .child(
-                            look::document_text()
+                            look::editor_document_text()
+                                .max_w(move || px(look::reading_measure()))
                                 .markdown({
                                     let (wb, folder) = (images_wb.clone(), folder.clone());
                                     move || {

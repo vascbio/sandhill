@@ -44,8 +44,14 @@ unchanged, except the files below.
   could cover it); the list's box has the test id `editor-completion`.
 - `src/text_view/view.rs`: `TextView`'s `body_size` and `code_family` let
   Sandhill set the document's body size and code font. With `body_size`
-  set, code inherits the surrounding text's size (2026-11-25). Without
-  these settings the sizes and font are nsh's.
+  set, code inherits the surrounding text's size (2026-11-25). Its
+  `line_spacing` sets the text's line height in place of the reading 1.7
+  (code blocks take it too), `heading_sizes` the four heading sizes in
+  place of the fixed 27, 20, 17 and 15 (spaced 1.25, the font's own
+  letter spacing, levels 4 to 6 muted), and `code_under` puts code spans
+  and blocks that many points under the text around them, a heading's
+  included (2026-11-26, Sandhill's Text design). Without these settings
+  the sizes and font are nsh's.
 - `src/rich_editor/view/mod.rs`: a `RichEditorShortcuts`, a Rust shortcut
   handler an app gives a RichEditor through its parent context with
   `provide_context`; returning true takes the key before the editor

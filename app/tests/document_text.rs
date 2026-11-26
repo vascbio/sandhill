@@ -26,9 +26,13 @@ fn Documents() -> impl IntoElement {
                 .markdown(Some(MARKDOWN.into())),
         )
         .child(
-            look::document_text()
+            look::popup_document_text()
                 .test_id("popup")
-                .body_size(|| Some(look::small()))
+                .markdown(Some(MARKDOWN.into())),
+        )
+        .child(
+            look::editor_document_text()
+                .test_id("editor")
                 .markdown(Some(MARKDOWN.into())),
         )
         .child(
@@ -55,7 +59,15 @@ fn document_code_uses_the_surrounding_text_size() {
     config.environment.os = Os::MacOs;
     config.viewport = size(px(1200.0), px(1200.0));
     let mut app = Headless::start(config).unwrap();
-    for (id, body_size) in [("document", 16.0), ("popup", 14.0)] {
+    // At Interface size 16 (the Text design): side panes read at n (16),
+    // popups at the label size (15), the editor at n + 1 (17); headings
+    // follow (17 + 7 = 24 for an editor's first level, 16 + 3 = 19 in a
+    // side pane, 15 + 3 = 18 in a popup).
+    for (id, body_size, heading) in [
+        ("document", 16.0, 19.0),
+        ("popup", 15.0, 18.0),
+        ("editor", 17.0, 24.0),
+    ] {
         app.wait_for_within(
             &format!("id:{id} >> text:block_code"),
             Duration::from_secs(5),
@@ -67,13 +79,17 @@ fn document_code_uses_the_surrounding_text_size() {
                 .unwrap()
         };
         let prose = style("Prose with");
-        assert_eq!(prose.font_size, px(body_size));
+        assert_eq!(prose.font_size, px(body_size), "{id}");
+        // Reading text is spaced 1.5.
+        assert_eq!(prose.line_height, px(body_size * 1.5), "{id}");
+        // Code follows the text, a point under it, not the code size (24).
         for word in ["inline_code", "block_code"] {
             let code = style(word);
-            assert_eq!(code.font_size, prose.font_size);
+            assert_eq!(code.font_size, px(body_size - 1.0), "{id} {word}");
             assert_eq!(code.font_family, Some(FontFamily::new("Menlo")));
         }
-        assert_eq!(style("heading_code").font_size, style("Heading").font_size);
+        assert_eq!(style("Heading").font_size, px(heading), "{id}");
+        assert_eq!(style("heading_code").font_size, px(heading - 1.0), "{id}");
     }
     app.wait_for_within("id:r-help >> text:Examples", Duration::from_secs(5))
         .unwrap();
@@ -95,7 +111,7 @@ fn document_code_uses_the_surrounding_text_size() {
         "help_example",
     ] {
         let style = help_style(word);
-        assert_eq!(style.font_size, size, "{word}");
+        assert_eq!(style.font_size, size - px(1.0), "{word}");
         assert_eq!(style.font_family, Some(FontFamily::new("Menlo")), "{word}");
     }
 }

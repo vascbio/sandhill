@@ -171,9 +171,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("text:first.ipynb").unwrap();
     app.wait_for_within("text:A check", long).unwrap();
     app.wait_for_within("id:run-1", long).unwrap();
+    // Notebook text reads at n + 1 (16 at this test's 15), its code a
+    // point under, and its lines stop at 32 times the size, about 72
+    // characters (the Text design).
     for word in ["notebook_inline", "notebook_example"] {
         support::code_span(app.screen(), &format!("id:cells >> text:/{word}/"), 15.0);
     }
+    let text_cell = app
+        .screen()
+        .layout("id:text-cell-0")
+        .unwrap()
+        .unwrap()
+        .bounds;
+    assert!(text_cell.size.width.0 <= 32.0 * 16.0 + 0.5, "{text_cell:?}");
 
     // Its code cell, run.
     app.press("id:run-1").unwrap();
@@ -468,7 +478,8 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("id:help-document", long).unwrap();
     app.wait_for_within("text:Return the number of items in a container.", long)
         .unwrap();
-    support::code_span(app.screen(), "id:help-document >> text:/len\\(/", 15.0);
+    // Help reads at the side panes' size (15 here); its code a point under.
+    support::code_span(app.screen(), "id:help-document >> text:/len\\(/", 14.0);
 
     if has_pandas {
         app.type_text(

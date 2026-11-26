@@ -588,7 +588,9 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
         });
     }
     if let Some(html) = &page.html {
-        for part in doc_text::split_pre(html) {
+        // The title once: above, not again as the page's first heading.
+        let html = doc_text::without_title(html, &page.title);
+        for part in doc_text::split_pre(&html) {
             let wb = wb.clone();
             let package = page.package.clone();
             contents = contents.child(match part {

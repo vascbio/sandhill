@@ -309,7 +309,8 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         ("id:agent-step-detail", "^analysis\\.R$"),
         ("id:agent-step-detail", "new_value"),
     ] {
-        support::code_span(app.screen(), &format!("{scope} >> text:/{word}/"), 15.0);
+        // A point under the reading text (15 at this test's size).
+        support::code_span(app.screen(), &format!("{scope} >> text:/{word}/"), 14.0);
     }
 
     app.press("id:agent-new").unwrap();

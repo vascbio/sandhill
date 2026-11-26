@@ -1362,9 +1362,10 @@ fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
     }
     if let Some(file) = &info.file {
         detail = detail.child(
+            // Code beside reading text: a point under it, as in replies.
             text(file.clone())
                 .font_family(look::mono_family)
-                .text_size(move || px(look::body()))
+                .text_size(move || px(look::reading() - 1.0))
                 .select_text(),
         );
     }

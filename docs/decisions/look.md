@@ -153,11 +153,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.
-  Code in documents (Juanjose, 2026-11-25): code spans and blocks use the
-  chosen code font at the size of the surrounding text. This applies to
-  rendered Markdown, notebook text cells, Help, completion and hover
-  popups, and AI replies. Scripts and notebook code cells use General's
-  code size.
+  Code in documents (Juanjose, 2026-11-25): code spans and blocks are in the
+  chosen code font, following the surrounding text, not the code size,
+  one point under it, so code looks the same size as the text (Juanjose,
+  2026-11-26, the Text design). This applies to rendered Markdown,
+  notebook text cells, Help, completion and hover popups, and AI replies.
+  Scripts and notebook code cells use General's code size. Documents
+  (Juanjose, 2026-11-26): reading text is spaced 1.5; it is the interface
+  size in side panes (replies, messages, Help; headings n + 3, n + 1, n
+  and n), one point more in the editor (notebook text cells, rendered
+  Markdown; headings n + 8, n + 3, n + 1 and n + 1, levels 4 to 6 muted)
+  with lines capped at about 72 characters (32 times the size; code cells
+  keep the full width), and the label size in the completion and hover
+  popups. Help shows its page's title once, above the page.
   Agent marks have no background (Juanjose, 2026-11-12): OpenAI's logo for Codex
   and Synthetic Sciences' mark for OpenScience, in the text colour; Posit's
   mark for Posit Assistant; Oh My Pi's gradient π; Antigravity uses his

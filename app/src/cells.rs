@@ -493,7 +493,11 @@ fn text_cell(wb: &Workbench, index: usize, cell: &notebook::Cell) -> View {
         .min_h(px(26.0))
         .pl(px(18.0))
         .child(
-            look::document_text()
+            // Reading text in the editor, its lines capped at about 72
+            // characters (the Text design).
+            look::editor_document_text()
+                .test_id(&format!("text-cell-{index}"))
+                .max_w(move || px(look::reading_measure()))
                 .markdown({
                     // Its pictures: the project's, `https://` ones and the
                     // cell's attachments.

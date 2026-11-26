@@ -219,12 +219,59 @@ pub fn code() -> f32 {
     live().typography.code_size
 }
 
-/// Rendered documents use the interface size and the selected code font.
-pub fn document_text() -> nsh_base::TextViewElement {
+/// Text one reads in the editor: notebook text cells, rendered Markdown
+/// (n + 1, 15 at 14; Juanjose, 2026-11-26, the Text design), where lines run
+/// long enough to want a point more than the side panes' reading text.
+pub fn reading_doc() -> f32 {
+    ui_size() + 1.0
+}
+
+/// The most a line of reading text in the editor holds: 32 times its size,
+/// about 72 characters (the Text design's cap; code cells keep the full
+/// width).
+pub fn reading_measure() -> f32 {
+    32.0 * reading_doc()
+}
+
+/// Reading text's line spacing (the Text design: 1.5).
+const READING_LINE: f32 = 1.5;
+
+/// A rendered document at reading size `body`, with its headings `heads`
+/// (levels 1, 2, 3 and 4 to 6): spaced 1.5, code in the chosen code font a
+/// point under the text around it (SF Mono looks a point larger than the
+/// system font at the same size), following the text, never the code size.
+fn reading_text(
+    body: impl Fn() -> f32 + 'static,
+    heads: impl Fn(f32) -> [f32; 4] + 'static,
+) -> nsh_base::TextViewElement {
+    let n = std::rc::Rc::new(body);
+    let sizes = n.clone();
     nsh_base::text_view()
         .font_family(UI_FONT)
-        .body_size(|| Some(reading()))
+        .body_size(move || Some(n()))
+        .line_spacing(|| Some(READING_LINE))
+        .heading_sizes(move || Some(heads(sizes()).to_vec()))
+        .code_under(|| Some(1.0))
         .code_family(|| Some(mono_family()))
+}
+
+/// Rendered documents in side panes (replies and messages, Help): reading
+/// 14 at the default size, headings 17, 15, 14 and 14 (the Text design).
+pub fn document_text() -> nsh_base::TextViewElement {
+    reading_text(reading, |n| [n + 3.0, n + 1.0, n, n])
+}
+
+/// Rendered documents in the editor (notebook text cells, Markdown and
+/// other rendered files): reading 15 at the default size, headings 22, 17,
+/// 15 and 15. Callers cap the column at [`reading_measure`].
+pub fn editor_document_text() -> nsh_base::TextViewElement {
+    reading_text(reading_doc, |b| [b + 7.0, b + 2.0, b, b])
+}
+
+/// Documentation beside the completion list and in the hover box: reading
+/// text at the label size (13 at the default).
+pub fn popup_document_text() -> nsh_base::TextViewElement {
+    reading_text(label, |n| [n + 3.0, n + 1.0, n, n])
 }
 
 /// Help puts R arguments in a table. Their names and descriptions use the
@@ -238,7 +285,7 @@ pub fn help_text() -> nsh_base::TextViewElement {
         let table = Style::from(
             StyleRefinement::default()
                 .text_size(px(size))
-                .line_height(px(line_height(size))),
+                .line_height(px((size * READING_LINE).round())),
         );
         TextViewStyles {
             table: Some(table.clone().into()),

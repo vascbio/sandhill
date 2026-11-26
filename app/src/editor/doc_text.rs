@@ -186,6 +186,50 @@ pub enum HelpPart {
     Code(String),
 }
 
+/// An R help page's HTML without its first heading when that only repeats
+/// the page's title, which Help shows once above it (the Text design).
+pub fn without_title(html: &str, title: &str) -> String {
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let wanted = words(title);
+    let lower = html.to_ascii_lowercase();
+    let heading = ["<h2", "<h1"]
+        .iter()
+        .filter_map(|tag| lower.find(tag).map(|at| (at, &tag[1..])))
+        .min_by_key(|(at, _)| *at);
+    let Some((start, tag)) = heading.filter(|_| !wanted.is_empty()) else {
+        return html.to_string();
+    };
+    let Some(inner) = lower[start..].find('>').map(|i| start + i + 1) else {
+        return html.to_string();
+    };
+    let close = format!("</{tag}>");
+    let Some(end) = lower[inner..].find(&close).map(|i| inner + i) else {
+        return html.to_string();
+    };
+    // Its words, without tags and with the common entities read.
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in html[inner..end].chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+    let text = text
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
+    if words(&text) == wanted {
+        format!("{}{}", &html[..start], &html[end + close.len()..])
+    } else {
+        html.to_string()
+    }
+}
+
 /// Cuts an R help page's `<pre>` blocks out of its HTML, as plain code.
 pub fn split_pre(html: &str) -> Vec<HelpPart> {
     let lower = html.to_ascii_lowercase();
@@ -296,7 +340,20 @@ pub fn signature_lines(name: &str, signature: &str, width: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HelpPart, docstring_markdown, split_pre};
+    use super::{HelpPart, docstring_markdown, split_pre, without_title};
+
+    #[test]
+    fn helps_title_shows_once() {
+        let page = "<table><tr><td>mean {base}</td></tr></table>\n<h2 id='mean'>Arithmetic\n Mean</h2>\n<h3>Description</h3>";
+        assert_eq!(
+            without_title(page, "Arithmetic Mean"),
+            "<table><tr><td>mean {base}</td></tr></table>\n\n<h3>Description</h3>"
+        );
+        // A first heading saying something else stays.
+        assert_eq!(without_title(page, "Trimmed Mean"), page);
+        assert_eq!(without_title("<h2>R &amp; S</h2>x", "R & S"), "x");
+        assert_eq!(without_title(page, ""), page);
+    }
 
     #[test]
     fn numpydoc_becomes_headings_entries_prose_and_python_code() {

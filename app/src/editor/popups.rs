@@ -217,9 +217,8 @@ fn panel(docs: &Docs) -> AnyElement {
             .text_color(p.text)
             .child(scroll().size_full().test_id("completion-docs").child(
                 view().px(px(8.0)).py(px(4.0)).child(dynamic(move || {
-                    look::document_text()
+                    look::popup_document_text()
                         .markdown(text_sig.get().map(SharedString::from))
-                        .body_size(|| Some(look::small()))
                         .selectable(true)
                 })),
             ))
@@ -314,9 +313,8 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                     scroll()
                         .max_h(px(320.0))
                         .child(view().p(px(4.0)).child(dynamic(move || {
-                            look::document_text()
+                            look::popup_document_text()
                                 .markdown(shown.get().map(|(t, _)| SharedString::from(t)))
-                                .body_size(|| Some(look::small()))
                                 .selectable(true)
                         }))),
                 )

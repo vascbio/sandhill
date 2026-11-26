@@ -116,6 +116,21 @@ pub struct TextViewProps {
     /// monospaced font (Sandhill).
     #[prop(skip_none)]
     pub code_family: Prop<Option<SharedString>>,
+    /// The text's line height, a multiple of its size, in place of the
+    /// reading 1.7; code blocks take it too (Sandhill: 1.5).
+    #[prop(skip_none)]
+    pub line_spacing: Prop<Option<f32>>,
+    /// The headings' sizes in points, for levels 1, 2, 3 and 4 to 6, in
+    /// place of the fixed 27, 20, 17 and 15 (Sandhill: following the body
+    /// size). With them headings are spaced 1.25, take the font's own
+    /// letter spacing, and levels 4 to 6 are muted.
+    #[prop(skip_none)]
+    pub heading_sizes: Prop<Option<Vec<f32>>>,
+    /// How many points code spans and blocks are under the text around
+    /// them, with `body_size` (Sandhill: 1, so code in a monospaced font
+    /// looks the text's size).
+    #[prop(skip_none)]
+    pub code_under: Prop<Option<f32>>,
 }
 
 /// A formula of a [`TextView`]'s document, for its `renderMath`.
@@ -368,7 +383,10 @@ pub fn TextView(props: TextViewProps, cx: Scope<TextViewEvent>) -> impl IntoElem
         .flex_col()
         .gap(px(BLOCK_GAP))
         .text_size(move || px(props.body_size.get().unwrap_or(BODY_SIZE)))
-        .line_height(move || px(props.body_size.get().unwrap_or(BODY_SIZE) * BODY_LINE))
+        .line_height(move || {
+            px(props.body_size.get().unwrap_or(BODY_SIZE)
+                * props.line_spacing.get().unwrap_or(BODY_LINE))
+        })
         .text_color(move || theme().foreground)
         // Selectable: its texts share one selection, block to block (inside
         // a `selectable` view, the outer one's).
@@ -546,6 +564,15 @@ struct Cx {
     line: std::cell::Cell<f32>,
     body_size: Option<f32>,
     code_family: Option<SharedString>,
+    /// The text's line height, a multiple of its size (`line_spacing`).
+    spacing: f32,
+    /// The headings' sizes (`heading_sizes`).
+    heading_sizes: Option<Vec<f32>>,
+    /// Points code is under its text (`code_under`).
+    code_under: f32,
+    /// The size of the text being made (the body's, a heading's), which
+    /// code in it is a point under.
+    size: std::cell::Cell<f32>,
     /// The URL and title of the link the content being made is in: a press
     /// on an image there is the link's, and its hint the link's.
     link: std::cell::RefCell<Option<LinkTo>>,
@@ -562,6 +589,7 @@ impl Cx {
         math_loaded: Signal<bool>,
     ) -> Self {
         let body_size = props.body_size.get();
+        let spacing = props.line_spacing.get().unwrap_or(BODY_LINE);
         Self {
             classes: props.classes.get(),
             styles: props.styles.get(),
@@ -583,9 +611,13 @@ impl Cx {
             caret_placed: Rc::default(),
             list_depth: std::cell::Cell::new(0),
             task: std::cell::Cell::new(0),
-            line: std::cell::Cell::new(body_size.unwrap_or(BODY_SIZE) * BODY_LINE),
+            line: std::cell::Cell::new(body_size.unwrap_or(BODY_SIZE) * spacing),
             body_size,
             code_family: props.code_family.get(),
+            spacing,
+            heading_sizes: props.heading_sizes.get(),
+            code_under: props.code_under.get().unwrap_or(0.0),
+            size: std::cell::Cell::new(body_size.unwrap_or(BODY_SIZE)),
             link: std::cell::RefCell::new(None),
             links: props.links.get(),
             scope,
@@ -600,9 +632,25 @@ impl Cx {
     /// Inline code has a faint rounded background.
     fn code_span(&self, span: Text) -> Text {
         span.font_family(self.code_font())
-            .when(self.body_size.is_none(), |s| s.text_size(px(CODE_SIZE)))
+            .when_some(self.code_size(), |s, size| s.text_size(px(size)))
             .bg(move || theme().foreground.opacity(0.06))
             .rounded(px(4.0))
+    }
+
+    /// The size of code in the text being made: the theme's without
+    /// `body_size`, else `code_under` points under the text (none: the
+    /// text's own, inherited).
+    fn code_size(&self) -> Option<f32> {
+        match self.body_size {
+            None => Some(CODE_SIZE),
+            Some(_) if self.code_under > 0.0 => Some(self.size.get() - self.code_under),
+            Some(_) => None,
+        }
+    }
+
+    /// Code blocks' line height, a multiple of their size.
+    fn code_line(&self) -> f32 {
+        if self.spacing == BODY_LINE { CODE_LINE } else { self.spacing }
     }
 
     /// `tex` typeset, when it can be now.
@@ -779,9 +827,13 @@ impl Cx {
                         )
                         .into_element();
                 }
-                let h = Heading::of(*level);
-                let el = self
-                    .with_line(h.size * h.line, || self.paragraph(content, key, tail))
+                let h = Heading::of(*level, self.heading_sizes.as_deref());
+                let outer = self.size.replace(h.size);
+                let el = self.with_line(h.size * h.line, || self.paragraph(content, key, tail));
+                self.size.set(outer);
+                let muted = self.heading_sizes.is_some() && *level >= 4;
+                let el = el
+                    .when(muted, |e| e.text_color(move || theme().muted_foreground))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(h.size))
                     .line_height(px(h.size * h.line))
@@ -895,8 +947,8 @@ impl Cx {
                             .child(
                                 text(tex.clone())
                                     .font_family(self.code_font())
-                                    .when(self.body_size.is_none(), |t| t.text_size(px(CODE_SIZE)))
-                                    .line_height(LineHeight::Multiple(CODE_LINE))
+                                    .when_some(self.code_size(), |t, size| t.text_size(px(size)))
+                                    .line_height(LineHeight::Multiple(self.code_line()))
                                     .when(self.selectable, |t| t.select_text()),
                             ),
                         Part::MathBlock,
@@ -1288,8 +1340,8 @@ impl Cx {
             .border_1()
             .border_color(move || theme().border)
             .bg(move || theme().muted)
-            .when(self.body_size.is_none(), |b| b.text_size(px(CODE_SIZE)))
-            .line_height(LineHeight::Multiple(CODE_LINE));
+            .when_some(self.code_size(), |b, size| b.text_size(px(size)))
+            .line_height(LineHeight::Multiple(self.code_line()));
         let body = self.part(body, Part::CodeBlockCode);
         let content = if code.wrap {
             body.w_full().min_w_0().into_element()
@@ -2113,8 +2165,8 @@ impl Cx {
                 // An attachment sits on the baseline; moved down (drawing
                 // only) so its middle is the middle of the lowercase
                 // letters, about 0.35 em above the baseline: centered on
-                // the line. The text's size is its line's over 1.7.
-                let em = line / 1.7;
+                // the line. The text's size is its line's over its spacing.
+                let em = line / self.spacing;
                 el.w(move || size().width)
                     .h(move || size().height)
                     .translate_y(move || size().height / 2.0 - px(0.35 * em))
@@ -2468,7 +2520,18 @@ struct Heading {
 }
 
 impl Heading {
-    fn of(level: u8) -> Self {
+    /// Level `level`'s: from `sizes` (levels 1, 2, 3 and 4 to 6, spaced
+    /// 1.25 with the font's own letter spacing) when given, else nsh's.
+    fn of(level: u8, sizes: Option<&[f32]>) -> Self {
+        if let Some(sizes) = sizes.filter(|s| s.len() >= 4) {
+            let i = (level.max(1) as usize - 1).min(3);
+            return Self {
+                size: sizes[i],
+                line: 1.25,
+                tracking: 0.0,
+                above: [1.1, 1.6, 1.4, 1.4][i],
+            };
+        }
         match level {
             1 => Self {
                 size: 27.0,
