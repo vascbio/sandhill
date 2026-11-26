@@ -259,6 +259,15 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // step shows its code and output.
     app.wait_for_within("id:agent-work >> text:/^Worked for /", wait)
         .unwrap();
+    // How long it took, with fixed-width digits (look refresh step 21).
+    let worked = app
+        .screen()
+        .span_style("id:agent-work >> text:/^Worked for /")
+        .unwrap();
+    assert_ne!(
+        worked.font_variant.0 & nsh_core::FontVariant::TABULAR_NUMS,
+        0
+    );
     assert!(!app.screen().matches("text:/^Ran printf/").unwrap());
     app.press("id:agent-work").unwrap();
     app.press("text:/^Ran printf/").unwrap();

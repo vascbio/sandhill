@@ -92,7 +92,7 @@ pub fn modified_ago(mtime_ms: i64, now_ms: i64) -> String {
 pub fn row_tip(row: &Row, sized: bool, now_ms: i64) -> String {
     let mut parts = vec![row.name.clone()];
     if sized {
-        parts.push(format_bytes(row.size));
+        parts.push(crate::units::file_size(row.size));
     }
     parts.push(format!("modified {}", modified_ago(row.mtime_ms, now_ms)));
     parts.join(" · ")
@@ -627,7 +627,8 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
         )
         // Read from the row, so a save or a refresh shows the new size.
         .child(
-            text(move || format_bytes(row.with(|r| r.size)))
+            text(move || crate::units::file_size(row.with(|r| r.size)))
+                .tabular_nums()
                 .flex_none()
                 .text_size(move || px(look::small()))
                 .text_color(p.faint),
@@ -659,7 +660,8 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
 }
 
 fn size_text(bytes: u64) -> Text {
-    text(format_bytes(bytes))
+    text(crate::units::file_size(bytes))
+        .tabular_nums()
         .flex_none()
         .text_size(move || px(look::small()))
         .text_color(palette().faint)
@@ -684,23 +686,6 @@ fn file_icon_beside(path: &str, beside: impl Fn(&str) -> bool) -> String {
         return file_icon("genotypes.bim");
     }
     file_icon(path)
-}
-
-/// Sizes as the tree writes them (`app/src/panes/machine.rs`): 1024s,
-/// one decimal from GB under 10.
-pub fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 1000. && unit < UNITS.len() - 1 {
-        value /= 1024.;
-        unit += 1;
-    }
-    if unit >= 3 && value < 10. {
-        format!("{value:.1} {}", UNITS[unit])
-    } else {
-        format!("{value:.0} {}", UNITS[unit])
-    }
 }
 
 #[cfg(test)]

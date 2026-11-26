@@ -674,18 +674,6 @@ fn text_of(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or("").to_string()
 }
 
-fn bytes(bytes: u64) -> String {
-    if bytes < 1024 {
-        format!("{bytes} B")
-    } else if bytes < 1024 * 1024 {
-        format!("{:.1} KiB", bytes as f64 / 1024.)
-    } else if bytes < 1024 * 1024 * 1024 {
-        format!("{:.1} MiB", bytes as f64 / (1024. * 1024.))
-    } else {
-        format!("{:.2} GiB", bytes as f64 / (1024. * 1024. * 1024.))
-    }
-}
-
 fn local_categories_only(categories: &BTreeSet<String>) -> bool {
     !categories.is_empty()
         && categories
@@ -934,7 +922,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
         };
         let mut list = view()
             .gap(px(look::GAP_6))
-            .child(section("Storage", bytes(total)));
+            .child(section("Storage", crate::units::file_size(total)));
         if total > 0 {
             list = list.child(
                 view()
@@ -959,11 +947,17 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .flex_row()
                 .flex_wrap()
                 .gap(px(look::GAP_12))
-                .child(legend(p.accent, format!("{} removable", bytes(removable))))
-                .child(legend(p.busy, format!("{} in use", bytes(active))))
+                .child(legend(
+                    p.accent,
+                    format!("{} removable", crate::units::file_size(removable)),
+                ))
+                .child(legend(
+                    p.busy,
+                    format!("{} in use", crate::units::file_size(active)),
+                ))
                 .child(legend(
                     protected_color,
-                    format!("{} protected", bytes(protected)),
+                    format!("{} protected", crate::units::file_size(protected)),
                 )),
         );
         for location in storage["locations"].as_array().into_iter().flatten() {
@@ -1028,7 +1022,10 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                     !busy,
                 ));
             }
-            let mut size_col = view().flex_shrink_0().items_end().child(text(bytes(size)));
+            let mut size_col = view()
+                .flex_shrink_0()
+                .items_end()
+                .child(text(crate::units::file_size(size)).tabular_nums());
             if !is_removable {
                 size_col = size_col.child(widgets::small(
                     if in_use { "In use" } else { "Protected" },
@@ -1113,7 +1110,9 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                             .text_color(p.muted),
                                     )
                                     .child(widgets::small(
-                                        bytes(item["bytes"].as_u64().unwrap_or(0)),
+                                        crate::units::file_size(
+                                            item["bytes"].as_u64().unwrap_or(0),
+                                        ),
                                         p.muted,
                                     )),
                             )
@@ -1271,7 +1270,7 @@ fn actions(w: &Welcome, r: &Resources) -> View {
                 .map(|c| category_label(c))
                 .collect::<Vec<_>>()
                 .join(", "),
-            bytes(ticked)
+            crate::units::file_size(ticked)
         )
     };
     let clean_r = r.clone();

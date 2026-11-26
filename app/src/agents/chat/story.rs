@@ -377,20 +377,6 @@ fn lines_of(text: &str) -> usize {
     }
 }
 
-/// "0.4s", "41s", "1m 56s", "2h 03m": how long a step or a turn took.
-pub fn duration(ms: i64) -> String {
-    let ms = ms.max(0);
-    if ms < 1000 {
-        return format!("{:.1}s", ms as f64 / 1000.0);
-    }
-    let seconds = ms / 1000;
-    match seconds {
-        s if s < 60 => format!("{s}s"),
-        s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
-        s => format!("{}h {:02}m", s / 3600, (s % 3600) / 60),
-    }
-}
-
 /// The plots a step made: the images its result carries, each with the
 /// run it came from ("Run ID: …" in Sandhill's run tools).
 pub fn plots(step: &Step) -> Vec<MadePlot> {
@@ -827,11 +813,11 @@ mod tests {
 
     #[test]
     fn one_format_for_durations() {
-        assert_eq!(duration(400), "0.4s");
-        assert_eq!(duration(41_000), "41s");
-        assert_eq!(duration(116_000), "1m 56s");
-        assert_eq!(duration(65_000), "1m 05s");
-        assert_eq!(duration(7_380_000), "2h 03m");
+        assert_eq!(crate::units::duration(400), "0.4s");
+        assert_eq!(crate::units::duration(41_000), "41s");
+        assert_eq!(crate::units::duration(116_000), "1m 56s");
+        assert_eq!(crate::units::duration(65_000), "1m 05s");
+        assert_eq!(crate::units::duration(7_380_000), "2h 03m");
     }
     #[test]
     fn a_runs_plot_is_found_by_its_run_id() {

@@ -4,7 +4,7 @@
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, FileText, GitAction};
 
-use super::logic::{branch_name, file_size, split_path, too_big};
+use super::logic::{branch_name, split_path, too_big};
 use super::{GitAsk, GitPrompt, accent_soft, act, card_button, credential_note, field};
 use crate::look::{self, palette};
 use crate::welcome::widgets::Kind;
@@ -340,7 +340,7 @@ pub(super) fn ask_card(wb: &Workbench) -> AnyElement {
                     format!(
                         "Stage {}? It is {}.",
                         split_path(&file.path).0,
-                        file_size(file.size.unwrap_or(0))
+                        crate::units::file_size(file.size.unwrap_or(0))
                     ),
                     format!(
                         "{} Data this big usually stays out of Git: Ignore it adds the file to .gitignore, so Git leaves it out.",

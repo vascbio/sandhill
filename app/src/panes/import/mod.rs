@@ -213,26 +213,6 @@ pub fn import_session_label(
     label
 }
 
-/// Sizes as today's Git pane and this question write them: 1024s, one
-/// decimal under 10.
-pub fn file_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let units = ["KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64 / 1024.;
-    let mut unit = 0;
-    while value >= 1024. && unit < units.len() - 1 {
-        value /= 1024.;
-        unit += 1;
-    }
-    if value < 10. {
-        format!("{value:.1} {}", units[unit])
-    } else {
-        format!("{} {}", value.round(), units[unit])
-    }
-}
-
 fn tab_separated(path: &str) -> bool {
     let path = path.to_ascii_lowercase();
     path.ends_with(".tsv") || path.ends_with(".tab")
@@ -738,7 +718,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
         facts.push(folder.to_string());
     }
     facts.push(match q.size {
-        Some(size) => file_size(size),
+        Some(size) => crate::units::file_size(size),
         None if q.loading => "Checking…".into(),
         None => "Size unavailable".into(),
     });
@@ -1274,7 +1254,7 @@ pub(crate) fn checks(
 
 #[cfg(test)]
 mod tests {
-    use super::{Choice, file_size, first_choice};
+    use super::{Choice, first_choice};
 
     #[test]
     fn a_big_file_with_a_live_session_is_imported_first() {
@@ -1286,8 +1266,8 @@ mod tests {
 
     #[test]
     fn writes_sizes() {
-        assert_eq!(file_size(27), "27 B");
-        assert_eq!(file_size(2048), "2.0 KB");
-        assert_eq!(file_size(30 * 1024 * 1024), "30 MB");
+        assert_eq!(crate::units::file_size(27), "27 B");
+        assert_eq!(crate::units::file_size(2048), "2.0 KB");
+        assert_eq!(crate::units::file_size(30 * 1024 * 1024), "30.0 MB");
     }
 }

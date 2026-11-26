@@ -14,8 +14,9 @@ use super::{
 use crate::{
     icons::icon,
     look,
+    units::duration,
     window::button,
-    workbench::{Workbench, duration, now_ms},
+    workbench::{Workbench, now_ms},
 };
 
 pub fn is_job_script(path: &str) -> bool {
@@ -534,7 +535,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
                             let rss = if bytes >= 1e9 {
                                 format!("{:.1} GB", bytes / 1e9)
                             } else if bytes >= 1e6 {
-                                format!("{:.0} MB", bytes / 1e6)
+                                crate::units::file_size(bytes as u64)
                             } else {
                                 format!("{:.0} KB", bytes / 1e3)
                             };

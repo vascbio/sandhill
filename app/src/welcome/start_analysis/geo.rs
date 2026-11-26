@@ -33,7 +33,6 @@ use sandhill_proto::{
 
 use super::super::Welcome;
 use crate::daemon::Daemon;
-use crate::tree::format_bytes;
 
 #[path = "geo_authors.rs"]
 mod authors;
@@ -313,7 +312,7 @@ impl DownloadSize {
 
 fn size_text(bytes: Option<u64>) -> Cow<'static, str> {
     bytes.map_or(Cow::Borrowed("size not listed"), |bytes| {
-        Cow::Owned(format_bytes(bytes))
+        Cow::Owned(crate::units::file_size(bytes))
     })
 }
 

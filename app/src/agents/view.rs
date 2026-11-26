@@ -1056,6 +1056,7 @@ fn made_card(
         if let Some(added) = file.added {
             row = row.child(
                 text(format!("+{added}"))
+                    .tabular_nums()
                     .text_size(move || px(look::small()))
                     .text_color(p.ok),
             );
@@ -1063,6 +1064,7 @@ fn made_card(
         if let Some(removed) = file.removed {
             row = row.child(
                 text(format!("−{removed}"))
+                    .tabular_nums()
                     .text_size(move || px(look::small()))
                     .text_color(p.err),
             );
@@ -1105,7 +1107,7 @@ fn work(
         } else {
             start_ms.map(|s| now.get() - s)
         };
-        let took = took.map(chat::story::duration);
+        let took = took.map(crate::units::duration);
         let (words, joined) = match state {
             WorkState::Working | WorkState::Waiting => ("Working", "for"),
             WorkState::Done => ("Worked", "for"),
@@ -1119,13 +1121,16 @@ fn work(
     };
     let header = row()
         .test_id("agent-work")
-        .child(text(label).text_size(move || px(look::small())).text_color(
-            if state == WorkState::Failed {
-                p.err
-            } else {
-                p.muted
-            },
-        ))
+        .child(
+            text(label)
+                .tabular_nums()
+                .text_size(move || px(look::small()))
+                .text_color(if state == WorkState::Failed {
+                    p.err
+                } else {
+                    p.muted
+                }),
+        )
         .child(dynamic(move || {
             icon(
                 if open.get() {
@@ -1242,6 +1247,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
     if let Some(added) = added {
         words_row = words_row.child(
             text(format!("+{added}"))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.ok),
         );
@@ -1249,6 +1255,7 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
     if let Some(removed) = removed.filter(|n| *n > 0) {
         words_row = words_row.child(
             text(format!("−{removed}"))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.err),
         );
@@ -1267,17 +1274,19 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
             text(move || {
                 let took = now.get() - since;
                 if took >= chat::story::SHOWN_FROM_MS {
-                    chat::story::duration(took)
+                    crate::units::duration(took)
                 } else {
                     String::new()
                 }
             })
+            .tabular_nums()
             .text_size(move || px(look::small()))
             .text_color(p.muted),
         );
     } else if let Some(ms) = ms {
         words_row = words_row.child(
-            text(chat::story::duration(ms))
+            text(crate::units::duration(ms))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.muted),
         );
@@ -1770,6 +1779,7 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             )
             .child(
                 text(found.words(at))
+                    .tabular_nums()
                     .number_of_lines(1)
                     .min_w(px(0.0))
                     .text_size(move || px(look::small()))
@@ -2256,7 +2266,11 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 .test_id("agent-context")
                 .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                 .child(super::context_panel::ring(percent))
-                .child(small(format!("{percent:.0}%")).text_color(palette().muted))
+                .child(
+                    small(format!("{percent:.0}%"))
+                        .tabular_nums()
+                        .text_color(palette().muted),
+                )
                 .on_press(toggle(a, Menu::Context)),
         );
     }

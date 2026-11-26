@@ -827,7 +827,7 @@ fn download_detail(d: &GeoData, download: &DownloadSize) -> Text {
                 .disk
                 .as_ref()
                 .map_or(Cow::Borrowed("unavailable"), |disk| {
-                    Cow::Owned(format_bytes(disk.available))
+                    Cow::Owned(crate::units::file_size(disk.available))
                 });
             let _ = write!(text, " Free on {host}: {free}.");
         }
@@ -956,15 +956,15 @@ pub(super) fn progress(w: &Welcome, job: &Job) -> View {
             let words = if progress.stage == GeoStage::Files {
                 format!(
                     "{} of {} ({percent:.0}%)",
-                    format_bytes(progress.done),
-                    format_bytes(total)
+                    crate::units::file_size(progress.done),
+                    crate::units::file_size(total)
                 )
             } else {
                 format!("{percent:.0}%")
             };
             r = r.child(bar(share, &p)).child(detail(words));
         } else if progress.done > 0 {
-            r = r.child(detail(format_bytes(progress.done)));
+            r = r.child(detail(crate::units::file_size(progress.done)));
         }
     }
     let w = w.clone();

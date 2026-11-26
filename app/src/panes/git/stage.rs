@@ -5,7 +5,7 @@ use nsh_core::prelude::*;
 use sandhill_proto::{GitAction, GitFile, GitSide, GitStatus};
 
 use super::logic::{
-    BIG_FILE, MarkKind, file_mark, file_size, line_counts, split_path, staged_files, unstaged_files,
+    BIG_FILE, MarkKind, file_mark, line_counts, split_path, staged_files, unstaged_files,
 };
 use super::{
     GitAsk, GitMenu, act, busy_soft, card_button, commit, field, small_button,
@@ -424,7 +424,8 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
         );
     if big {
         row = row.child(
-            text(file_size(file.size.unwrap_or(0)))
+            text(crate::units::file_size(file.size.unwrap_or(0)))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.err),
         );

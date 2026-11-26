@@ -30,18 +30,6 @@ fn count(value: &Value) -> Option<u64> {
         .or_else(|| value.as_f64().map(|n| n.max(0.).round() as u64))
 }
 
-/// "48s", "6m 12s", "1h 04m".
-pub(super) fn duration(ms: u64) -> String {
-    let s = ms / 1000;
-    if s >= 3600 {
-        format!("{}h {:02}m", s / 3600, s % 3600 / 60)
-    } else if s >= 60 {
-        format!("{}m {:02}s", s / 60, s % 60)
-    } else {
-        format!("{s}s")
-    }
-}
-
 /// Token counts with a decimal below 100K: "3.1K", "71.2K", "412K", "1.2M".
 pub(super) fn fine(n: u64) -> String {
     if (1000..100_000).contains(&n) {
@@ -189,6 +177,7 @@ fn tile(value: View, label: String) -> View {
         .pb(px(look::GAP_8))
         .child(
             value
+                .tabular_nums()
                 .text_size(move || px(look::title()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
@@ -357,9 +346,9 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
     }
     if let Some(ms) = count(&status["duration_ms"]) {
         let label = count(&status["api_duration_ms"]).map_or("so far".to_string(), |api| {
-            format!("{} thinking", duration(api))
+            format!("{} thinking", crate::units::duration(api as i64))
         });
-        tiles.push(tile(number(duration(ms)), label));
+        tiles.push(tile(number(crate::units::duration(ms as i64)), label));
     }
     let added = count(&status["lines_added"]);
     let removed = count(&status["lines_removed"]);
@@ -367,8 +356,16 @@ pub(super) fn panel(wb: &Workbench) -> AnyElement {
         let lines = view()
             .flex_row()
             .gap(px(look::GAP_6))
-            .child(text(format!("+{}", added.unwrap_or(0))).text_color(p.ok))
-            .child(text(format!("−{}", removed.unwrap_or(0))).text_color(p.err));
+            .child(
+                text(format!("+{}", added.unwrap_or(0)))
+                    .tabular_nums()
+                    .text_color(p.ok),
+            )
+            .child(
+                text(format!("−{}", removed.unwrap_or(0)))
+                    .tabular_nums()
+                    .text_color(p.err),
+            );
         tiles.push(tile(lines, "lines changed".into()));
     }
     if !tiles.is_empty() {
@@ -631,8 +628,6 @@ mod tests {
         assert_eq!(super::fine(71_200), "71.2K");
         assert_eq!(super::dollars(0.001), "<$0.01");
         assert_eq!(super::dollars(1.844), "$1.84");
-        assert_eq!(super::duration(372_000), "6m 12s");
-        assert_eq!(super::duration(3_840_000), "1h 04m");
         assert_eq!(
             super::percent(&serde_json::json!({"context": 42})),
             Some(42.0)

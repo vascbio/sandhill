@@ -444,6 +444,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
     if added > 0 {
         bar = bar.child(
             text(format!("+{added}"))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.ok),
         );
@@ -451,6 +452,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
     if removed > 0 {
         bar = bar.child(
             text(format!("−{removed}"))
+                .tabular_nums()
                 .text_size(move || px(look::small()))
                 .text_color(p.err),
         );

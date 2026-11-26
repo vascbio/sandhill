@@ -83,24 +83,6 @@ pub(crate) fn line_counts(lines: Option<&sandhill_proto::GitLines>) -> String {
     parts.join(" ")
 }
 
-pub(crate) fn file_size(bytes: u64) -> String {
-    if bytes < 1024 {
-        return format!("{bytes} B");
-    }
-    let units = ["KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64 / 1024.;
-    let mut unit = 0;
-    while value >= 1024. && unit < units.len() - 1 {
-        value /= 1024.;
-        unit += 1;
-    }
-    if value < 10. {
-        format!("{value:.1} {}", units[unit])
-    } else {
-        format!("{} {}", value.round(), units[unit])
-    }
-}
-
 /// What GitHub makes of a file this big.
 pub(crate) fn too_big(bytes: u64) -> &'static str {
     if bytes > 100 * 1024 * 1024 {

@@ -100,20 +100,6 @@ impl Device {
 
 // ---- Words ----------------------------------------------------------------
 
-/// "2 h 5 min", "3 min", "12 s" (today's `connection::duration`).
-pub fn duration(ms: i64) -> String {
-    let s = (ms / 1000).max(0);
-    if s < 60 {
-        format!("{s} s")
-    } else if s < 3600 {
-        format!("{} min", s / 60)
-    } else if s < 86_400 {
-        format!("{} h {} min", s / 3600, s % 3600 / 60)
-    } else {
-        format!("{} d {} h", s / 86_400, s % 86_400 / 3600)
-    }
-}
-
 /// The text without terminal colour codes.
 pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -193,7 +179,7 @@ pub fn about_line(
             connected_ms
         };
         if let Some(since) = since {
-            parts.push(format!("up {}", duration(now_ms - since)));
+            parts.push(format!("up {}", crate::units::duration(now_ms - since)));
         }
     }
     parts.join(" · ")
@@ -230,10 +216,6 @@ pub fn version_line() -> String {
 }
 
 // ---- Resources (today's `panes/machine.rs`) -------------------------------
-
-fn format_bytes(bytes: u64) -> String {
-    crate::tree::format_bytes(bytes)
-}
 
 fn percent_of(part: u64, whole: u64) -> Option<u32> {
     (whole > 0).then(|| (part as f64 / whole as f64 * 100.).round().clamp(0., 100.) as u32)
@@ -298,7 +280,7 @@ pub fn resource_rows(
             Some(format!(
                 "{} {}",
                 crate::panes::import::session_label(s, specs),
-                format_bytes(m.rss)
+                crate::units::file_size(m.rss)
             ))
         })
         .collect();
@@ -312,7 +294,13 @@ pub fn resource_rows(
             .and_then(|m| percent_of(m.used, m.total)),
         main: stats.memory.as_ref().filter(|m| m.total > 0).map_or_else(
             || "Memory unavailable".into(),
-            |m| format!("{} of {} used", format_bytes(m.used), format_bytes(m.total)),
+            |m| {
+                format!(
+                    "{} of {} used",
+                    crate::units::file_size(m.used),
+                    crate::units::file_size(m.total)
+                )
+            },
         ),
         detail: if kernels.is_empty() {
             "No kernels running".into()
@@ -339,10 +327,17 @@ pub fn resource_rows(
                 );
                 let memory = match (g.memory_used, g.memory_total) {
                     (Some(used), Some(total)) => {
-                        format!("VRAM {} of {}", format_bytes(used), format_bytes(total))
+                        format!(
+                            "VRAM {} of {}",
+                            crate::units::file_size(used),
+                            crate::units::file_size(total)
+                        )
                     }
                     (Some(used), None) => {
-                        format!("GPU memory {} · capacity unavailable", format_bytes(used))
+                        format!(
+                            "GPU memory {} · capacity unavailable",
+                            crate::units::file_size(used)
+                        )
                     }
                     _ => "VRAM unavailable".into(),
                 };
@@ -386,10 +381,14 @@ pub fn resource_rows(
             percent: percent_of(disk.used, disk.used + disk.available),
             main: format!(
                 "{} of {} used",
-                format_bytes(disk.used),
-                format_bytes(disk.total)
+                crate::units::file_size(disk.used),
+                crate::units::file_size(disk.total)
             ),
-            detail: format!("{} free for {}", format_bytes(disk.available), disk.path),
+            detail: format!(
+                "{} free for {}",
+                crate::units::file_size(disk.available),
+                disk.path
+            ),
         });
     } else {
         rows.push(Resource {
@@ -1031,6 +1030,7 @@ fn usage(shell: &Shell, wb: &Workbench) -> AnyElement {
                                             r.percent
                                                 .map_or("–".to_string(), |v| format!("{v}%")),
                                         )
+                                        .tabular_nums()
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(if high { p.err } else { p.text }),
                                     ),
@@ -1333,6 +1333,7 @@ fn details_card(wb: &Workbench) -> View {
                                             |v| format!("{v}%"),
                                         ),
                                     )
+                                    .tabular_nums()
                                     .text_size(move || px(look::title()))
                                     .font_weight(FontWeight::BOLD),
                                 )
@@ -1488,10 +1489,11 @@ mod tests {
 
     #[test]
     fn says_durations_and_strips_colours() {
-        assert_eq!(duration(12_000), "12 s");
-        assert_eq!(duration(185_000), "3 min");
-        assert_eq!(duration(7_500_000), "2 h 5 min");
-        assert_eq!(duration(90_000_000), "1 d 1 h");
+        // The one duration format (crate::units).
+        assert_eq!(crate::units::duration(12_000), "12s");
+        assert_eq!(crate::units::duration(185_000), "3m 05s");
+        assert_eq!(crate::units::duration(7_500_000), "2h 05m");
+        assert_eq!(crate::units::duration(90_000_000), "1d 01h");
         assert_eq!(strip_ansi("\u{1b}[2mtime\u{1b}[0m ok"), "time ok");
     }
 
@@ -1530,7 +1532,7 @@ mod tests {
                 Some(now),
                 now
             ),
-            "macOS 26.1 · sandhilld 0.1.0 · up 3 min"
+            "macOS 26.1 · sandhilld 0.1.0 · up 3m 05s"
         );
         // A server: the daemon's user wins over the one in the address;
         // the connection's time.
@@ -1544,7 +1546,7 @@ mod tests {
                 Some(now - 12_000),
                 now
             ),
-            "Ubuntu 24.04 · lab@gpu1 over ssh · sandhilld 0.1.0 · up 12 s"
+            "Ubuntu 24.04 · lab@gpu1 over ssh · sandhilld 0.1.0 · up 12s"
         );
         // Not yet answered, and not connected: no version, no uptime.
         assert_eq!(
@@ -1656,7 +1658,7 @@ mod tests {
         assert_eq!(rows[0].main, "Apple M3 · 8 cores");
         assert_eq!(rows[0].detail, "Load 2.2 · Temperature unavailable");
         assert_eq!(rows[1].percent, Some(50));
-        assert_eq!(rows[1].main, "8.0 GB of 16 GB used");
+        assert_eq!(rows[1].main, "8.0 GB of 16.0 GB used");
         assert_eq!(rows[1].detail, "Kernels: Python 3.12 412 MB");
         assert_eq!(rows[2].percent, Some(40));
         assert_eq!(rows[2].detail, "559 GB free for /Users/me");

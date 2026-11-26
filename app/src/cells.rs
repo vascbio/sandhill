@@ -9,7 +9,8 @@ use crate::icons::{icon, picture};
 use crate::look::{self, palette};
 use crate::notebook::{self, CellKind, Shown};
 use crate::panes::files::names::NewKind;
-use crate::workbench::{Picture, RunView, Session, Workbench, duration, now_ms};
+use crate::units::duration;
+use crate::workbench::{Picture, RunView, Session, Workbench, now_ms};
 
 pub fn editor_pane(wb: &Workbench) -> View {
     let wb2 = wb.clone();

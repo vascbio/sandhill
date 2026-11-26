@@ -22,7 +22,7 @@ use super::view::{
 };
 use super::{
     CANCELLED_ERROR, GeoData, GeoMenu, Job, JobKind, SampleSource, Stage, VISIBLE_SAMPLE_ROWS,
-    count, format_bytes, geo_error, next_task, poll_job, set_stage,
+    count, geo_error, next_task, poll_job, set_stage,
 };
 use crate::daemon::Daemon;
 use crate::look;
@@ -304,7 +304,7 @@ fn sample_label(sample: &GeoSample) -> String {
 fn file_text(file: &GeoAuthorFile) -> View {
     let size = file
         .bytes
-        .map_or_else(|| "Size unknown".into(), format_bytes);
+        .map_or_else(|| "Size unknown".into(), crate::units::file_size);
     let detail = match file.gsm.as_deref() {
         Some(gsm) => format!("{gsm} · {size}"),
         None => size,

@@ -114,6 +114,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   reached through AppKit's system-font routes (`system-ui` and
   `ui-monospace`), which bring their optical sizes, Apple's letter spacing
   and every weight (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`).
+  Numbers in columns and counters (sizes, times, timers, percentages,
+  `+12 −3`, rings, Usage) use fixed-width digits; durations have one
+  format ("0.4s", "41s", "1m 56s", "2h 03m") and file sizes one ("214 B",
+  "4.1 KB", "18.7 MB") (Juanjose, 2026-11-26).
   Maple Mono NF is no
   longer bundled; anyone who wants it (or another Nerd Font, for terminal
   prompt icons) installs it and picks it.

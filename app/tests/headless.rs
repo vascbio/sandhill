@@ -162,6 +162,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_gone("id:trust-folder", long).unwrap();
     app.wait_for_gone("id:restricted-chip", long).unwrap();
 
+    // Files' sizes have fixed-width digits, so a column of them lines up
+    // (look refresh step 21).
+    let tabular = nsh_core::FontVariant::TABULAR_NUMS;
+    let size = app.screen().span_style("text:7 B").unwrap();
+    assert_ne!(size.font_variant.0 & tabular, 0, "{size:?}");
     // The notebook, from the tree.
     app.press("text:first.ipynb").unwrap();
     app.wait_for_within("text:A check", long).unwrap();

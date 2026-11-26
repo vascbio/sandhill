@@ -2444,19 +2444,6 @@ pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Seconds as today's run line writes them: `0.4s`, `12s`, `3m 05s`.
-pub fn duration(ms: i64) -> String {
-    let secs = ms.max(0) as f64 / 1000.0;
-    if secs < 10. {
-        format!("{secs:.1}s")
-    } else if secs < 60. {
-        format!("{}s", secs.round() as u64)
-    } else {
-        let whole = secs.round() as u64;
-        format!("{}m {:02}s", whole / 60, whole % 60)
-    }
-}
-
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2494,6 +2481,7 @@ mod tests {
 
     #[test]
     fn durations_read_as_the_run_line_writes_them() {
+        use crate::units::duration;
         assert_eq!(duration(400), "0.4s");
         assert_eq!(duration(12_300), "12s");
         assert_eq!(duration(12_600), "13s");

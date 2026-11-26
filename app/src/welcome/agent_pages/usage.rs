@@ -225,10 +225,13 @@ fn quota(s: &Usage) -> View {
                 .iter()
                 .find(|window| window.duration == label)
                 .and_then(|window| window.remaining(now));
-            chip = chip.child(muted(label)).child(widgets::small(
-                left.map_or("–".into(), |value| format!("{value:.0}%")),
-                quota_color(left),
-            ));
+            chip = chip.child(muted(label)).child(
+                widgets::small(
+                    left.map_or("–".into(), |value| format!("{value:.0}%")),
+                    quota_color(left),
+                )
+                .tabular_nums(),
+            );
         }
         capsules = capsules.child(chip);
     }

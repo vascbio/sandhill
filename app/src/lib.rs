@@ -36,6 +36,7 @@ pub mod screens;
 pub mod settings;
 pub mod shell;
 pub mod tree;
+pub mod units;
 pub mod viewers;
 pub mod welcome;
 pub mod window;
