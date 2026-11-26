@@ -16,6 +16,8 @@
 //!   environment, Named by notebook), a kernel that has gone named in red,
 //!   and the IRkernel offers for R installations without one.
 
+pub mod picker;
+
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -642,7 +644,6 @@ pub fn toggle(wb: &Workbench) {
 }
 
 fn list(wb: &Workbench) -> View {
-    let p = palette();
     let wb = wb.clone();
     let body = dynamic(move || {
         let Some(nb) = wb.notebook.get() else {
@@ -660,27 +661,22 @@ fn list(wb: &Workbench) -> View {
             && let Some(reason) = wb.kernel_unavailable(name)
         {
             any = true;
-            rows = rows.child(
-                view()
-                    .px(px(look::GAP_8))
-                    .py(px(look::GAP_4))
-                    .child(text(name.to_string()).text_color(p.err))
-                    .child(text(reason).text_color(p.faint)),
-            );
+            rows = rows.child(picker::unavailable(name, &reason));
         }
         let remembered = wb.remembered_kernel(&nb.path);
         let project = wb.project.with(|pr| pr.as_ref().map(|pr| pr.path.clone()));
         let sessions = wb.kernels_pane.sessions.get();
         let live = matches!(wb.session.get(), Session::Ready(_));
         let setup = wb.setup.get();
+        let mut found = false;
         for (title, group) in grouped(&specs, only.as_deref()) {
-            // A group's name: small, semibold, muted (the shared rules).
-            rows = rows.child(look::menu_heading(&title).pt(px(if any {
-                look::GAP_8
-            } else {
-                look::GAP_2
-            })));
+            rows = rows.child(picker::heading(
+                &title,
+                group.first().map(|s| s.language.as_str()),
+                !any,
+            ));
             any = true;
+            found = true;
             for spec in group {
                 let picked = chosen.as_deref() == Some(spec.name.as_str());
                 let project_default = setup.as_ref().and_then(|s| {
@@ -710,53 +706,26 @@ fn list(wb: &Workbench) -> View {
                     nb.kernel.as_deref(),
                 );
                 let (choose, name) = (wb.clone(), spec.name.clone());
+                // "Python (omicverse)" already names its environment.
                 let env = spec
                     .env
                     .clone()
                     .filter(|env| !spec.display_name.contains(env.as_str()));
-                rows = rows.child(
-                    // A menu row (the shared rules): the language's mark,
-                    // the kernel, the picked one tinted and ticked at the
-                    // right, neutrally.
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .min_h(move || px(look::menu_row_h()))
-                        .px(px(look::GAP_6))
-                        .gap(px(look::GAP_6))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
-                        .style_when(move || picked, move |s| s.bg(p.ink(look::MENU_TINT)))
-                        .test_id(&format!("doc-kernel-{}", spec.name))
-                        .on_press(move || {
-                            choose.kernels_pane.menu.set(false);
-                            choose.choose_kernel(name.clone());
-                        })
-                        .child(language_icon(&spec.language).map(|l| picture(l, look::ICON)))
-                        .child(
-                            view()
-                                .flex_1()
-                                .min_w(px(0.0))
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .gap(px(look::GAP_8))
-                                        .child(text(spec.display_name.clone()))
-                                        .child(reason.map(|r| text(r).text_color(p.muted))),
-                                )
-                                // "Python (omicverse)" already names its
-                                // environment.
-                                .child(env.map(|e| {
-                                    text(e)
-                                        .text_size(move || px(look::small()))
-                                        .text_color(p.faint)
-                                        .number_of_lines(1)
-                                        .text_overflow(nsh_core::EllipsizeMode::Tail)
-                                })),
-                        )
-                        .child(picked.then(|| icon("check", look::ICON, p.text))),
-                );
+                rows = rows.child(picker::row(
+                    picker::Row {
+                        language: spec.language.clone(),
+                        name: spec.display_name.clone(),
+                        note: reason.map(str::to_string),
+                        detail: env,
+                        picked,
+                        test_id: format!("doc-kernel-{}", spec.name),
+                        ..Default::default()
+                    },
+                    move || {
+                        choose.kernels_pane.menu.set(false);
+                        choose.choose_kernel(name.clone());
+                    },
+                ));
             }
         }
         // R installations without a kernel: IRkernel offered for each.
@@ -765,58 +734,44 @@ fn list(wb: &Workbench) -> View {
             if any {
                 rows = rows.child(look::menu_separator());
             }
-            any = true;
+            found = true;
             for offer in offers {
-                let (ask, picked) = (wb.clone(), offer.clone());
-                rows = rows.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .min_h(move || px(look::menu_row_h()))
-                        .px(px(look::GAP_6))
-                        .gap(px(look::GAP_6))
-                        .rounded(px(look::CONTROL_RADIUS))
-                        .cursor_pointer()
-                        .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
-                        .test_id("doc-kernel-irkernel")
-                        .on_press(move || {
-                            ask.kernels_pane.menu.set(false);
-                            crate::panes::packages::irkernel::ask_install(&ask, picked.clone());
-                        })
-                        .child(icon("add", look::ICON, p.muted))
-                        .child(
-                            view()
-                                .min_w(px(0.0))
-                                .child(text(format!(
-                                    "Install IRkernel for {}…",
-                                    crate::panes::packages::irkernel::r_name(&offer)
-                                )))
-                                .child(
-                                    text(crate::panes::packages::irkernel::r_place(&offer))
-                                        .text_color(p.faint)
-                                        .number_of_lines(1)
-                                        .text_overflow(nsh_core::EllipsizeMode::Tail),
-                                ),
-                        ),
-                );
+                rows = rows.child(irkernel_offer(&wb, offer, move |w| {
+                    w.kernels_pane.menu.set(false)
+                }));
             }
         }
-        if !any {
-            rows = rows.child(
-                view()
-                    .px(px(look::GAP_8))
-                    .py(px(look::GAP_4))
-                    .child(text("No kernels found").text_color(p.faint)),
-            );
+        if !found {
+            let close = wb.kernels_pane.menu;
+            rows = rows.child(picker::empty(&wb.host, move || close.set(false)));
         }
         rows
     });
-    look::menu()
-        .min_w(px(240.0))
-        .max_w(px(420.0))
+    picker::surface()
         .test_id("kernel-menu")
         .on_press(|| {})
         .child(scroll().max_h(px(420.0 - 2.0 * look::GAP_6)).child(body))
+}
+
+/// "Install IRkernel for R x.y…" for an R without it (the pickers and
+/// project settings), closing the list with `close` first.
+pub fn irkernel_offer(
+    wb: &Workbench,
+    offer: sandhill_proto::RWithoutIrkernel,
+    close: impl Fn(&Workbench) + 'static,
+) -> View {
+    use crate::panes::packages::irkernel::{ask_install, r_name, r_place};
+    let ask = wb.clone();
+    picker::action(
+        "add",
+        format!("Install IRkernel for {}…", r_name(&offer)),
+        Some(r_place(&offer)),
+        "doc-kernel-irkernel",
+        move || {
+            close(&ask);
+            ask_install(&ask, offer.clone());
+        },
+    )
 }
 
 /// The check aid's commands (`src/checks.rs`):

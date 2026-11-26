@@ -643,41 +643,33 @@ fn select(
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);
     if open {
-        let mut list = look::menu()
+        // The one kernel picker's list (`panes::kernels::picker`): each
+        // kernel with its language's mark, the chosen one tinted with its
+        // check at the right.
+        let mut list = crate::panes::kernels::picker::surface()
             .absolute()
             .right(px(0.0))
             .top(px(look::control_row() + look::GAP_2))
-            .min_w(px(220.0))
-            .max_w(px(420.0));
-        for (value, label) in options {
-            let on = value == chosen;
+            .test_id(&format!("settings-{language}-menu"));
+        for (ix, (value, label)) in options.into_iter().enumerate() {
             let c = card.clone();
-            list = list.child(
-                view()
-                    .flex_row()
-                    .items_center()
-                    .min_h(move || px(look::menu_row_h()))
-                    .px(px(look::GAP_6))
-                    .gap(px(look::GAP_6))
-                    .rounded(px(look::CONTROL_RADIUS))
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
-                    .style_when(move || on, move |s| s.bg(p.ink(look::MENU_TINT)))
-                    .child(
-                        view()
-                            .w(px(look::ICON))
-                            .child(on.then(|| icon("check", look::ICON, p.text))),
-                    )
-                    .child(widgets::line(label))
-                    .on_press(move || {
-                        let value = value.clone();
-                        c.edit(|d| match menu {
-                            Menu::R => d.r = value,
-                            Menu::Python => d.python = value,
-                        });
-                        c.menu.set(None);
-                    }),
-            );
+            list = list.child(crate::panes::kernels::picker::row(
+                crate::panes::kernels::picker::Row {
+                    language: language.to_string(),
+                    name: label,
+                    picked: value == chosen,
+                    test_id: format!("settings-{language}-{ix}"),
+                    ..Default::default()
+                },
+                move || {
+                    let value = value.clone();
+                    c.edit(|d| match menu {
+                        Menu::R => d.r = value,
+                        Menu::Python => d.python = value,
+                    });
+                    c.menu.set(None);
+                },
+            ));
         }
         wrap = wrap.child(list);
     }

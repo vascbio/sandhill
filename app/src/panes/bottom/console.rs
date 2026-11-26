@@ -1568,7 +1568,11 @@ fn popup_row(label: String) -> View {
         )
 }
 
+/// The Console's kernel picker, the one picker's pieces
+/// (`panes::kernels::picker`): the running sessions, then new kernels by
+/// language, then IRkernel for an R without it.
 fn kernel_popup(wb: &Workbench) -> View {
+    use crate::panes::kernels::{grouped, irkernel_offer, picker};
     let p = look::palette();
     let console = &wb.bottom.console;
     let live = console.live;
@@ -1576,66 +1580,103 @@ fn kernel_popup(wb: &Workbench) -> View {
     let open = console.popup;
     let kernels = wb.kernels;
     let device = wb.kernels_pane.sessions;
+    let offers = wb.packages.irkernel.list;
+    // The R installations without IRkernel, read again as it opens.
+    crate::panes::packages::irkernel::load(wb);
     let wb = wb.clone();
     popup_shell(
         open,
-        view().p(px(look::GAP_4)).child(dynamic(move || {
-            let mut content = view();
-            let kernels = kernels.get();
-            let active = current.get();
-            // Every running session on the device (today's kernel_menu.rs):
-            // the project's and the others the daemon lists, the bound
-            // file's first, each named by its open file, else "Console".
-            let mut sessions = live.get();
-            sessions.extend(device.get());
-            sessions.retain(|s| s.status == SessionStatus::Running);
-            let mut seen = std::collections::HashSet::new();
-            sessions.retain(|s| seen.insert(s.id.clone()));
-            let bound = wb.open_file.get();
-            sessions.sort_by_key(|s| {
-                let file = wb.session_file(&s.id);
-                (file.is_none() || file != bound, s.created_ms)
-            });
-            if !sessions.is_empty() {
-                content = content.child(note("Live sessions", p.faint));
-            }
-            for s in sessions {
-                let selected = Some(&s.id) == active.as_ref();
-                let wb2 = wb.clone();
-                let id = s.id.clone();
-                let file = wb
-                    .session_file(&s.id)
-                    .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
-                    .unwrap_or_else(|| "Console".into());
-                // The one in use is picked neutrally (the accent is for
-                // the main button, focus and links).
-                let dot = if s.pending_runs > 0 { p.busy } else { p.ok };
-                let row = popup_row(format!("{file} · {}", kernel_name(&s, &kernels)));
-                let row = if selected {
-                    row.bg(p.ink(look::MENU_TINT))
-                } else {
-                    row
-                };
-                content = content.child(
-                    row.test_id(&format!("live-session-{}", s.id))
-                        .child(look::dot(dot))
-                        .on_press(move || wb2.bottom.console.select(&wb2, id.clone())),
-                );
-            }
-            content = content.child(note("New kernel", p.faint));
-            if kernels.is_empty() {
-                content = content.child(note("No R or Python kernel is installed.", p.muted));
-            }
-            for k in kernels {
-                let wb = wb.clone();
-                content = content.child(
-                    popup_row(k.display_name)
-                        .test_id(&format!("kernel-{}", k.name))
-                        .on_press(move || wb.bottom.console.start(&wb, k.name.clone())),
-                );
-            }
-            content
-        })),
+        view()
+            .test_id("console-kernel-menu")
+            .child(dynamic(move || {
+                let mut content = view().gap(px(look::GAP_2));
+                let kernels = kernels.get();
+                let active = current.get();
+                // Every running session on the device (today's kernel_menu.rs):
+                // the project's and the others the daemon lists, the bound
+                // file's first, each named by its open file, else "Console".
+                let mut sessions = live.get();
+                sessions.extend(device.get());
+                sessions.retain(|s| s.status == SessionStatus::Running);
+                let mut seen = std::collections::HashSet::new();
+                sessions.retain(|s| seen.insert(s.id.clone()));
+                let bound = wb.open_file.get();
+                sessions.sort_by_key(|s| {
+                    let file = wb.session_file(&s.id);
+                    (file.is_none() || file != bound, s.created_ms)
+                });
+                let mut first = true;
+                if !sessions.is_empty() {
+                    content = content.child(picker::heading("Live sessions", None, true));
+                    first = false;
+                }
+                for s in sessions {
+                    let wb2 = wb.clone();
+                    let id = s.id.clone();
+                    let file = wb
+                        .session_file(&s.id)
+                        .map(|f| f.rsplit('/').next().unwrap_or(&f).to_string())
+                        .unwrap_or_else(|| "Console".into());
+                    let language = kernels
+                        .iter()
+                        .find(|k| k.name == s.kernel)
+                        .map(|k| k.language.clone())
+                        .unwrap_or_default();
+                    content = content.child(picker::row(
+                        picker::Row {
+                            language,
+                            name: format!("{file} · {}", kernel_name(&s, &kernels)),
+                            dot: Some(if s.pending_runs > 0 { p.busy } else { p.ok }),
+                            picked: Some(&s.id) == active.as_ref(),
+                            test_id: format!("live-session-{}", s.id),
+                            ..Default::default()
+                        },
+                        move || wb2.bottom.console.select(&wb2, id.clone()),
+                    ));
+                }
+                // New kernels, by language: picking one starts it (no Start
+                // button).
+                let groups = grouped(&kernels, None);
+                let offers = offers.get();
+                for (title, group) in &groups {
+                    content = content.child(picker::heading(
+                        &format!("New {title} kernel"),
+                        group.first().map(|k| k.language.as_str()),
+                        first,
+                    ));
+                    first = false;
+                    for k in group {
+                        let (wb, name) = (wb.clone(), k.name.clone());
+                        content = content.child(picker::row(
+                            picker::Row {
+                                language: k.language.clone(),
+                                name: k.display_name.clone(),
+                                detail: k
+                                    .env
+                                    .clone()
+                                    .filter(|env| !k.display_name.contains(env.as_str())),
+                                test_id: format!("kernel-{}", k.name),
+                                ..Default::default()
+                            },
+                            move || wb.bottom.console.start(&wb, name.clone()),
+                        ));
+                    }
+                }
+                if !offers.is_empty() {
+                    if !first {
+                        content = content.child(look::menu_separator());
+                    }
+                    for offer in offers.iter().cloned() {
+                        content = content.child(irkernel_offer(&wb, offer, |w| {
+                            w.bottom.console.popup.set(false)
+                        }));
+                    }
+                }
+                if groups.is_empty() && offers.is_empty() {
+                    content = content.child(picker::empty(&wb.host, move || open.set(false)));
+                }
+                content
+            })),
     )
 }
 

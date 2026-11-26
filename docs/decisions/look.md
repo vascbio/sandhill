@@ -74,7 +74,13 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   groups and group names in small semibold muted text. A picked item is
   tinted neutrally with its check in the text colour; the accent is for
   the one main button, focus and links. Menus the Mac draws stay as
-  macOS draws them. Cards and dialogs (quit, save, folder trust, keep,
+  macOS draws them. The Console's, a notebook's and project settings'
+  kernel lists are one picker (`panes::kernels::picker`, 2026-11-26):
+  groups named with their language's mark ("New R kernel" in the
+  Console, under its live sessions), each kernel with its mark, the
+  picked one tinted with its check at the right, IRkernel offered below
+  for an R without it, and with no kernel "No kernels found" and Open R
+  and Python…. Cards and dialogs (quit, save, folder trust, keep,
   project settings, import, IRkernel, Git's rewrite, the daemon log,
   Welcome's dialogs) use the floating surface with 20 inside and 12
   between parts, text at the body size with details small; one that

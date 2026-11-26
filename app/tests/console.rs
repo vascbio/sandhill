@@ -256,10 +256,23 @@ fn console_completes_with_python_and_ark() {
     app.wait_for_within("id:console-empty >> text:No kernel running", wait)
         .unwrap();
     // Choose Kernel… opens the Console's picker.
+    // It is the one kernel picker: new kernels by language, named with
+    // the language's mark, or, with none, "No kernels found" and an offer
+    // of R and Python.
     app.press("id:variables-empty >> id:choose-kernel").unwrap();
-    app.wait_for_within("text:New kernel", wait).unwrap();
+    app.wait_for_within("id:console-kernel-menu", wait).unwrap();
+    if python.is_some() {
+        app.wait_for_within("id:console-kernel-menu >> text:New Python kernel", wait)
+            .unwrap();
+    } else {
+        app.wait_for_within(
+            "id:console-kernel-menu >> id:kernel-menu-r-and-python",
+            wait,
+        )
+        .unwrap();
+    }
     app.press_key("escape").unwrap();
-    app.wait_for_gone("text:New kernel", wait).unwrap();
+    app.wait_for_gone("id:console-kernel-menu", wait).unwrap();
 
     if python.is_some() {
         // Both panes offer the project's Python after its settings arrive.
@@ -283,6 +296,14 @@ fn console_completes_with_python_and_ark() {
         );
         app.wait_for_gone("id:console-empty", wait).unwrap();
         app.wait_for_gone("id:variables-empty", wait).unwrap();
+        // The picker lists the running session first, then new kernels.
+        app.press("id:console-kernel").unwrap();
+        app.wait_for_within("id:console-kernel-menu >> text:Live sessions", wait)
+            .unwrap();
+        app.wait_for_within("id:console-kernel-menu >> text:New Python kernel", wait)
+            .unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:console-kernel-menu", wait).unwrap();
         // After `.` the list opens at once; Return takes the item, not
         // the line (an accepted function gets its `()`).
         app.type_text("id:console-input", "os.getc").unwrap();

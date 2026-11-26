@@ -124,6 +124,18 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     // Find across the notebook's cells: "counts" is in both code cells.
     app.press("text:cells.ipynb").unwrap();
     app.wait_for_within("id:cell-1", long).unwrap();
+    // Its kernel list is the one kernel picker: kernels grouped by
+    // language, or "No kernels found" with R and Python offered.
+    app.press("id:kernel-picker").unwrap();
+    app.wait_for_within("id:kernel-menu", long).unwrap();
+    app.wait_until("the kernels, or the offer of R and Python", long, |s| {
+        s.matches("id:kernel-menu >> id:kernel-menu-r-and-python")
+            .unwrap_or(false)
+            || s.matches("id:kernel-menu >> text:Python").unwrap_or(false)
+    })
+    .unwrap();
+    app.press("id:kernel-picker").unwrap();
+    app.wait_for_gone("id:kernel-menu", long).unwrap();
     app.press_key("mod+f").unwrap();
     app.wait_for_within("id:find-query", long).unwrap();
     app.type_text("id:find-query", "counts").unwrap();

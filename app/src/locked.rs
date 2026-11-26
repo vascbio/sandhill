@@ -87,7 +87,7 @@ pub fn note(wb: &Workbench) -> View {
 }
 
 /// Brings Welcome up on R and Python for this window's device.
-fn open_r_and_python(host: &str) {
+pub(crate) fn open_r_and_python(host: &str) {
     crate::welcome::show();
     if let Some(w) = crate::welcome::Welcome::current() {
         w.selected_host.set(host.to_string());
