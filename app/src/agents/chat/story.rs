@@ -1063,6 +1063,17 @@ mod tests {
             "@@ -120,3 +120,3 @@\n a <- 1\n-x <- 2\n+y <- 2\n b <- 3\n\
              @@ -300,2 +300,1 @@\n-x <- 4\n--- old\n+y <- 4\n"
         );
+        // Review reads them as the file's lines.
+        use crate::panes::git::logic::{diff_lines, hunk_label};
+        assert_eq!(
+            hunk_label(change.diff.lines().next().unwrap()).0,
+            "Lines 120–122"
+        );
+        let added = diff_lines(&change.diff)
+            .into_iter()
+            .find(|line| line.text == "y <- 2")
+            .unwrap();
+        assert_eq!(added.new, Some(121));
         // Without its account (another agent), the quoted passage.
         edit.output = Some(json!({}));
         assert_eq!(counts(&edit), Some((1, 1)));
