@@ -885,12 +885,13 @@ fn home_command(program: impl AsRef<Path>, home: &Path) -> Command {
     command
 }
 
-const MOCK_DISK_BYTES: u64 = 400 * 1024 * 1024 * 1024;
+const GB: u64 = 1024 * 1024 * 1024;
 
 struct TestPlace {
     root: common::TempDir,
     home: PathBuf,
     projects: PathBuf,
+    geo_disk_bytes: u64,
     geo_free_bytes: u64,
 }
 
@@ -905,7 +906,8 @@ impl TestPlace {
             root,
             home,
             projects,
-            geo_free_bytes: MOCK_DISK_BYTES / 2,
+            geo_disk_bytes: 400 * GB,
+            geo_free_bytes: 200 * GB,
         }
     }
 
@@ -924,7 +926,7 @@ impl TestPlace {
                 .env("SANDHILL_GEO_EUTILS", &mock.origin)
                 .env(
                     "SANDHILL_TEST_GEO_DISK_BYTES",
-                    format!("{MOCK_DISK_BYTES},{}", self.geo_free_bytes),
+                    format!("{},{}", self.geo_disk_bytes, self.geo_free_bytes),
                 )
                 .env("NO_PROXY", "127.0.0.1");
         } else {
@@ -3880,8 +3882,8 @@ async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
 async fn geo_tenx_checks_disk_space_before_download() {
     let mock = MockGeo::start(AnnotationTransfer::Complete).await;
     let mut place = TestPlace::new();
-    // The files would fit, but any download here crosses the reserve.
-    place.geo_free_bytes = MOCK_DISK_BYTES / 10;
+    // Each file fits on its own, but their combined 345 bytes cross the reserve.
+    place.geo_free_bytes = 20 * GB + 344;
     let (_daemon, client) = place.start(Some(&mock), None).await;
     let task = "Not enough space";
     let result = client
@@ -3889,12 +3891,48 @@ async fn geo_tenx_checks_disk_space_before_download() {
         .await;
     assert!(
         matches!(&result, Err(ClientError::Remote(message)) if
-        message.contains("needs 345 bytes") && message.contains("Available space: 40.00 GB")
-            && message.contains("less than 10% of the disk free")),
+        message.contains("needs 345 bytes") && message.contains("Available space: 20.00 GB")
+            && message.contains("less than 20 GB free")),
         "{result:?}"
     );
     assert_eq!(mock.data.requested(SC_FIRST_FILE), 0);
     assert_idle_and_clean(&client, &place, task).await;
+}
+
+#[tokio::test]
+async fn geo_tenx_accepts_the_exact_reserve_and_refuses_one_byte_less() {
+    const H5: &str =
+        "/geo/samples/GSM9998nnn/GSM9998803/suppl/GSM9998803_B_filtered_feature_bc_matrix.h5";
+    for (total, reserve, reason) in [
+        (100 * GB, 10 * GB, "less than 10% of the disk free"),
+        (400 * GB, 20 * GB, "less than 20 GB free"),
+    ] {
+        let mock = MockGeo::start(AnnotationTransfer::Complete).await;
+        // The H5 is saved as received, so its published and final sizes agree.
+        let download = mock.data.served(H5).body.len() as u64;
+        for short_by in [1, 0] {
+            let mut place = TestPlace::new();
+            place.geo_disk_bytes = total;
+            place.geo_free_bytes = reserve + download - short_by;
+            let (_daemon, client) = place.start(Some(&mock), None).await;
+            let task = "Check space";
+            let result = client
+                .call::<String>(place.create_tenx(SC_ACCESSION, &["GSM9998803"], None, task))
+                .await;
+            if short_by == 1 {
+                assert!(
+                    matches!(&result, Err(ClientError::Remote(message)) if message.contains(reason)),
+                    "{result:?}"
+                );
+                assert_eq!(mock.data.requested(H5), 0);
+                assert_idle_and_clean(&client, &place, task).await;
+            } else {
+                let project = PathBuf::from(result.unwrap());
+                let saved = project.join("data/Donor.B/filtered_feature_bc_matrix.h5");
+                assert_eq!(fs::metadata(saved).unwrap().len(), download);
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -3960,7 +3998,9 @@ async fn geo_tenx_reports_file_progress_and_cancels_cleanly() {
 
 #[tokio::test]
 async fn geo_tenx_r_sets_aside_non_gene_expression_rows() {
-    let place = TestPlace::new();
+    let mut place = TestPlace::new();
+    // The runner previously refused this 345-byte download with 31 GB free.
+    place.geo_free_bytes = 31 * GB;
     let rscript = std::env::var_os("SANDHILL_TEST_RSCRIPT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

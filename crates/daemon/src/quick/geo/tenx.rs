@@ -23,6 +23,7 @@ const RAW: &str = "Only a raw matrix, with empty droplets.";
 const AMBIGUOUS: &str = "Several 10x file sets; Sandhill can't tell which to use.";
 const MISSING: &str = "No 10x files.";
 const LARGE_TABLE: u64 = 10 * 1024 * 1024;
+const MAX_RESERVE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 
 // Sorted by destination basename, also the byte order for the matrix digest.
 const MEX: [&str; 3] = ["barcodes.tsv.gz", "features.tsv.gz", "matrix.mtx.gz"];
@@ -229,7 +230,7 @@ impl Space {
         let Some(disk) = &self.disk else {
             return Ok(u64::MAX);
         };
-        let reserve = disk.total.div_ceil(10);
+        let reserve = disk.total.div_ceil(10).min(MAX_RESERVE_BYTES);
         let needed = self
             .saved
             .saturating_add(self.pending)
@@ -238,9 +239,14 @@ impl Space {
             disk.available
                 .checked_sub(needed)
                 .is_some_and(|left| left >= reserve),
-            "The GEO download needs {}. Available space: {}. The download would leave less than 10% of the disk free. Free up space or keep fewer samples.",
+            "The GEO download needs {}. Available space: {}. The download would leave less than {} free. Free up space or keep fewer samples.",
             size(needed),
-            size(disk.available)
+            size(disk.available),
+            if reserve == MAX_RESERVE_BYTES {
+                "20 GB"
+            } else {
+                "10% of the disk"
+            }
         );
         Ok(disk.available - reserve - self.saved - self.pending)
     }
