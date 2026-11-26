@@ -124,6 +124,27 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
     )))
     .unwrap();
     std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
+    std::fs::write(
+        project.join("long.py"),
+        format!("values = [{}]\nprint(values)\n", "1234, ".repeat(60)),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("cells.ipynb"),
+        serde_json::json!({
+            "cells": [{"cell_type": "code", "id": "one", "metadata": {}, "execution_count": null,
+                       "source": "x = 1", "outputs": []}],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("notes.qmd"),
+        "# Notes\n\n```{r}\ny <- 2\n```\n",
+    )
+    .unwrap();
     let log = std::fs::File::create(root.join("daemon.log")).unwrap();
     let mut serve = Command::new(&exe)
         .arg("--state-dir")
@@ -301,6 +322,25 @@ fn the_boxes_are_compact_and_their_edges_draw_nothing() {
         ),
         "{caret:?} {frame:?}"
     );
+    // One caret wherever code is typed (Juanjose, 2026-11-26): a script with
+    // long lines, a notebook cell and a Quarto document's chunk have the
+    // Console's thin caret, one em (the code size, 18 here) tall in the
+    // middle of its line.
+    for (file, editor) in [
+        ("long.py", "id:document"),
+        ("cells.ipynb", "id:cell-0"),
+        ("notes.qmd", "id:cell-1"),
+    ] {
+        app.press(&format!("text:{file}")).unwrap();
+        app.wait_for_within(editor, wait).unwrap();
+        app.type_text(editor, "").unwrap();
+        let at = format!("{editor} >> id:editor-caret");
+        app.wait_for_within(&at, wait).unwrap();
+        let caret = bounds(&app, &at);
+        assert!(near(caret.size.height.0, 18.0), "{file}: {caret:?}");
+        assert_eq!(caret.size.width, box_caret.size.width, "{file}: {caret:?}");
+    }
+    app.type_text("id:console-input", "").unwrap();
     // Two lines: the box grows to both, the first still in view.
     app.paste(
         "id:console-input",

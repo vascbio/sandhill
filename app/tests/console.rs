@@ -106,6 +106,48 @@ fn ready_to_type(app: &mut Headless, ready: &str, check: &str, wait: Duration) {
         .unwrap();
 }
 
+/// Waits for the signature hint after a call's `(`. When the completion
+/// list opened too, the two never cover each other (Juanjose saw the hint drawn
+/// over the list); in the Console the list opens upward, so the hint waits
+/// for it, and comes once Escape closes the list.
+fn hint_after_list(app: &mut Headless, wait: Duration) {
+    let (hint, list) = ("id:signature-hint", "id:editor-completion");
+    app.wait_until("the hint or the list", wait, |s| {
+        s.matches(hint).unwrap() || s.matches(list).unwrap()
+    })
+    .unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    apart(app);
+    if app.screen().matches(list).unwrap() {
+        assert!(
+            !app.screen().matches(hint).unwrap(),
+            "the hint waits while the list opens over the Console's line"
+        );
+        app.press_key("escape").unwrap();
+        app.wait_for_gone(list, wait).unwrap();
+    }
+    app.wait_for_within(hint, wait).unwrap();
+}
+
+/// The signature hint and the completion list, when both show, don't
+/// meet.
+fn apart(app: &Headless) {
+    let place = |selector: &str| {
+        app.screen()
+            .layout(selector)
+            .ok()
+            .flatten()
+            .map(|l| l.bounds)
+    };
+    if let (Some(a), Some(b)) = (place("id:signature-hint"), place("id:editor-completion")) {
+        let meet = a.origin.x.0 < b.origin.x.0 + b.size.width.0
+            && b.origin.x.0 < a.origin.x.0 + a.size.width.0
+            && a.origin.y.0 < b.origin.y.0 + b.size.height.0
+            && b.origin.y.0 < a.origin.y.0 + a.size.height.0;
+        assert!(!meet, "the hint {a:?} covers the list {b:?}");
+    }
+}
+
 #[test]
 fn console_completes_with_python_and_ark() {
     let Some(exe) = sandhilld() else {
@@ -283,7 +325,7 @@ fn console_completes_with_python_and_ark() {
         // the call, and when the input loses the focus.
         let hint = "id:signature-hint";
         app.type_text("id:console-input", "abs(").unwrap();
-        app.wait_for_within(hint, wait).unwrap();
+        hint_after_list(&mut app, wait);
         // Above the input's edge, not over it.
         let place =
             |app: &Headless, selector: &str| app.screen().layout(selector).unwrap().unwrap().bounds;
@@ -295,10 +337,11 @@ fn console_completes_with_python_and_ark() {
         app.type_text("id:console-input", "-3").unwrap();
         app.wait_for_within(r"id:console-input >> text:/^abs\(-3\)?$/", wait)
             .unwrap();
-        assert!(
-            app.screen().matches(hint).unwrap(),
-            "the hint stays in the call"
-        );
+        apart(&app);
+        if app.screen().matches("id:editor-completion").unwrap() {
+            app.press_key("escape").unwrap();
+        }
+        app.wait_for_within(hint, wait).unwrap();
         app.press_key("enter").unwrap();
         app.wait_for_gone(hint, wait).unwrap();
         app.wait_for_within("text:3", wait).unwrap();
@@ -307,12 +350,8 @@ fn console_completes_with_python_and_ark() {
         app.press("id:maximize-console").unwrap();
         app.wait_for_gone("id:tab-variables", wait).unwrap();
         app.type_text("id:console-input", "abs(").unwrap();
-        app.wait_for_within(hint, wait).unwrap();
+        hint_after_list(&mut app, wait);
         app.press_key("escape").unwrap();
-        app.wait(Duration::from_millis(300)).unwrap();
-        if app.screen().matches(hint).unwrap() {
-            app.press_key("escape").unwrap();
-        }
         app.wait_for_gone(hint, wait).unwrap();
         assert!(
             !app.screen().matches("id:tab-variables").unwrap(),
@@ -326,16 +365,26 @@ fn console_completes_with_python_and_ark() {
         app.press_key("mod+a").unwrap();
         app.press_key("backspace").unwrap();
         app.type_text("id:console-input", "abs(").unwrap();
-        app.wait_for_within(hint, wait).unwrap();
+        hint_after_list(&mut app, wait);
         app.press_key("mod+left").unwrap();
         app.wait_for_gone(hint, wait).unwrap();
         app.press_key("mod+right").unwrap();
         app.press_key("left").unwrap();
         app.press_key("backspace").unwrap();
         app.type_text("id:console-input", "(").unwrap();
-        app.wait_for_within(hint, wait).unwrap();
+        hint_after_list(&mut app, wait);
         app.type_text("id:agent-composer", "").unwrap();
         app.wait_for_gone(hint, wait).unwrap();
+        // Switching the bottom pane to the Terminal takes it too.
+        app.type_text("id:console-input", "").unwrap();
+        app.press_key("mod+a").unwrap();
+        app.press_key("backspace").unwrap();
+        app.type_text("id:console-input", "abs(").unwrap();
+        hint_after_list(&mut app, wait);
+        app.press("id:tab-terminal").unwrap();
+        app.wait_for_gone(hint, wait).unwrap();
+        app.press("id:tab-console").unwrap();
+        app.wait_for_within("id:console-input", wait).unwrap();
         app.type_text("id:console-input", "").unwrap();
         app.press_key("mod+a").unwrap();
         app.press_key("backspace").unwrap();
@@ -344,9 +393,24 @@ fn console_completes_with_python_and_ark() {
     }
 
     if ark.is_some() {
-        start(
+        // A hint open over Python's line goes when the Console changes to
+        // another kernel (Juanjose saw Python's hint stay over R's empty
+        // input), and the completion list with it.
+        let hinted = python.is_some();
+        if hinted {
+            app.type_text("id:console-input", "abs(").unwrap();
+            hint_after_list(&mut app, wait);
+        }
+        app.press("id:console-kernel").unwrap();
+        app.wait_for_within("id:kernel-console-test-ark", wait)
+            .unwrap();
+        app.press("id:kernel-console-test-ark").unwrap();
+        if hinted {
+            app.wait_for_gone("id:signature-hint", wait).unwrap();
+            assert!(!app.screen().matches("id:editor-completion").unwrap());
+        }
+        ready_to_type(
             &mut app,
-            "console-test-ark",
             "samples <- data.frame(condition_label = 7); cat('r', 'ready\\n')",
             "r ready",
             wait,

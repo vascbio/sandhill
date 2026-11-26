@@ -33,10 +33,12 @@ by sentence); where an older plan differs, this wins.
   can be dragged (Juanjose, 2026-11-26; a coloured bar meant to show only
   under the pointer stayed lit in his window). The Console input is drawn
   as in `docs/design/ui/look-refresh/plan-page.html`: its code 10 points in
-  from the edge, its line in the middle (7 points above and below), and a
-  text field's caret, thin and one em tall in the middle of the line, as
-  in the message box (Juanjose, 2026-11-26; it was a 2-point bar the line's
-  full height, hard against the top).
+  from the edge, its line in the middle (7 points above and below).
+  One caret wherever code is typed: the thin text caret (Juanjose,
+  2026-11-26). Scripts, notebook cells, Quarto documents and the Console
+  draw the message box's caret, 1.5 points wide and one em tall in the
+  middle of the line, blinking as it does (it was a 2-point bar the
+  line's full height).
   The line between a code cell and its outputs reads `#3  Output [5]
   0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number.
   In notebooks and Quarto documents, the wheel over an output scrolls that
@@ -166,14 +168,20 @@ by sentence); where an older plan differs, this wins.
   `. $ @ :: ( , [` at once; accepted functions get `()` with the cursor
   inside (Ark's snippets become plain text); the signature hint sits above
   the caret line (in the Console, above the input's edge), never under the
-  title bar or over an open menu. It
-  closes when the caret leaves the call's parentheses, when its editor
-  loses the focus, on Escape (an open completion list takes the first;
-  the hint stays closed for that call while the caret is in it, and
-  Escape does nothing else), and in the Console when the line runs or the
-  input empties
-  (Juanjose, 2026-11-26; it stayed over the emptied input after a run, as the
-  move to nsh had kept only the caret's moves).
+  title bar or over an open menu. The hint and the completion list never
+  cover each other (Juanjose, 2026-11-26, as the old app had it): the list
+  opens under the line and the hint over it; when either has to go to
+  the other side (the Console's list opens upward; a line just under the
+  title bar puts the hint below), the hint waits while the list is open
+  and comes back when it closes. The hint closes when the caret leaves
+  the call's parentheses, when its editor loses the focus or goes (a tab
+  or file switched, a pane closed), when the text before its call changes
+  however it changed, on Escape (an open completion list takes the
+  first; the hint stays closed for that call while the caret is in it,
+  and Escape does nothing else), and in the Console when the line runs,
+  the input empties, the kernel or session changes, the kernel stops or
+  restarts, or the Console is cleared; the completion list closes on
+  those Console changes too (Juanjose, 2026-11-26).
 - Completion (Juanjose, 2026-11-14): a lettered, coloured
   badge before each item says its kind; the list is placed by its own size
   and its documentation sits beside it in a fixed panel (the user drags its

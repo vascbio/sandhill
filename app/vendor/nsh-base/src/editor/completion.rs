@@ -573,6 +573,11 @@ impl Ed {
         self.props.completion.get_untracked()
     }
 
+    /// Whether the list shows (tracked; Sandhill's change).
+    pub(crate) fn completion_shown(&self) -> bool {
+        self.completion.open.get()
+    }
+
     /// The keys of the list and of inline completion, bound while they
     /// show (after the editor's own, so they win), and the list closing
     /// when the caret scrolls out of view.
@@ -1419,6 +1424,7 @@ pub(crate) fn menu(ed: Ed) -> impl IntoElement {
                 .on_press_outside(move |_: &Point<Points>| close.hide_completions())
                 .child(
                     view()
+                        .test_id("editor-completion")
                         .flex_row()
                         .items_start()
                         .gap(px(4.0))

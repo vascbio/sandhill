@@ -612,9 +612,14 @@ fn lists(
     let accept_lang = lang.clone();
     let (sig_wb, sig_source) = (wb.clone(), source.clone());
     let (blur_wb, blur_source) = (wb.clone(), source.clone());
+    // This editor's hint goes with it (a tab or file switched, a pane
+    // closed, the Console's input made again).
+    let owner = super::signature::next_owner();
+    let gone = wb.language.signature.clone();
+    cleanup(move || gone.editor_gone(owner));
     editor
         .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
-            super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
+            super::signature::follow(&sig_wb, api, owner, untracked(|| sig_source()), at)
         })
         // An editor that loses the focus takes its signature hint with it
         // (a cell run with Shift-Return moves on to the next).

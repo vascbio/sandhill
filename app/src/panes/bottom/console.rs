@@ -673,6 +673,8 @@ impl Console {
         let (Some(daemon), Some(session)) = (wb.daemon(), self.active_id()) else {
             return;
         };
+        // What the hint and the list describe is the kernel's.
+        self.close_popups(wb);
         let kernel = self.live.with_untracked(|live| {
             live.iter()
                 .find(|s| s.id == session)
@@ -738,9 +740,20 @@ impl Console {
         }
     }
 
+    /// The signature hint and the completion list close: what they
+    /// describe went (a kernel stopped, restarted or swapped, the Console
+    /// cleared).
+    fn close_popups(&self, wb: &Workbench) {
+        wb.language.signature.hide();
+        if let Some(api) = self.editor.api::<EditorApi>() {
+            api.hide_completions();
+        }
+    }
+
     fn set_input(&self, code: String) {
         self.write_draft(code.clone());
         if let Some(api) = self.editor.api::<EditorApi>() {
+            api.hide_completions();
             let position = editor_position(&code, code.chars().count());
             api.set_value(code);
             api.set_selections(vec![EditorSelection::new(position, position)]);
@@ -1027,6 +1040,7 @@ pub(super) fn tools(wb: &Workbench) -> View {
             let interrupt = wb.clone();
             let history = selection.history_menu;
             let clear = selection.clone();
+            let clear_wb = wb.clone();
             let plots = wb.clone();
             let all_plots = plots.clone();
             let auto = plots.clone();
@@ -1075,6 +1089,7 @@ pub(super) fn tools(wb: &Workbench) -> View {
                         .on_press(move || history.set(!history.get_untracked())),
                 )
                 .child(icon_button("delete", "Clear Console").on_press(move || {
+                    clear.close_popups(&clear_wb);
                     if let Some(t) = clear.active() {
                         t.cleared
                             .set(t.runs.with_untracked(|runs| {
@@ -1316,6 +1331,18 @@ fn prompt(wb: &Workbench) -> View {
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
     let input_height = c.input_height;
+    // Another session (a kernel picked, started or swapped): the hint and
+    // the list described the last one's.
+    let switched = wb.clone();
+    let switching = c.clone();
+    let seen = std::cell::RefCell::new(None::<Option<String>>);
+    effect(move || {
+        let now = current.get();
+        let before = seen.borrow_mut().replace(now.clone());
+        if before.is_some_and(|before| before != now) {
+            untracked(|| switching.close_popups(&switched));
+        }
+    });
     // The lines' height: their own (one to six), or taller when the box
     // was dragged up by its top edge. The box's room above and below them
     // is its padding, so the first line sits in the middle of an empty box.
@@ -1406,9 +1433,6 @@ fn prompt(wb: &Workbench) -> View {
                 let event = event.clone();
                 let typing = event.clone();
                 let api = draft.editor;
-                // A text field's caret, thin and one em tall in the middle
-                // of its line, as in the message box (Juanjose, 2026-11-26).
-                provide_context(nsh_base::editor::EditorTextCaret);
                 let input = editor()
                     .component_ref(&draft.editor)
                     .test_id("console-input")

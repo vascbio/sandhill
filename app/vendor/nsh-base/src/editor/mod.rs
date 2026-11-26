@@ -57,7 +57,6 @@ pub use highlighter::{
 pub use hooks::{EditorBounds, EditorHoverEvent, EditorTextPressEvent};
 pub use languages::{EditorLanguage, register_highlighter, register_language};
 pub use layout::EditorScrollBeyond;
-pub use view::EditorTextCaret;
 use nsh_core::prelude::*;
 pub use parts::{EditorClasses, EditorPart, EditorStyles};
 pub use touch::EditorRect;
@@ -640,6 +639,20 @@ impl EditorApi {
     /// scrolls (Sandhill: the CSV's pinned header row follows it).
     pub fn scroll_offset_tracked(&self) -> Point<Points> {
         Point::new(self.ed.scroll_x.get(), self.ed.scroll_y.get())
+    }
+
+    /// The text's revision, read so a reactive closure runs again whenever
+    /// the text changes, typed or set by the app (Sandhill: the signature
+    /// hint goes when the text before its call does).
+    pub fn text_revision_tracked(&self) -> u64 {
+        self.ed.text_rev.get()
+    }
+
+    /// Whether the completion list shows, read so a reactive closure runs
+    /// again as it opens and closes (Sandhill: the signature hint waits
+    /// while the list could cover it).
+    pub fn completion_open_tracked(&self) -> bool {
+        self.ed.completion_shown()
     }
 
     /// Scrolls the text to `offset` (the horizontal one is ignored while

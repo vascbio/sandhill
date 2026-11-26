@@ -31,13 +31,17 @@ unchanged, except the files below.
   `EditorApi::scroll_offset_tracked`, the scroll offset read reactively,
   so the CSV's pinned header row follows the text's scrolling (added
   2026-11-25; nsh's `scroll_offset` reads it untracked).
-- `src/editor/view.rs` and `src/editor/mod.rs`: an `EditorTextCaret` an
-  app gives the editors below it with `provide_context`: their caret is a
-  text field's, as `RichEditor` draws its own (1.5 points on whole device
-  pixels, one em tall in the middle of its row), in place of the 2-point
-  bar the row's full height. Every editor's caret has the test id
-  `editor-caret`. Sandhill's Console input uses it (2026-11-26); without
-  the context the caret is exactly as before.
+- `src/editor/view.rs`: every editor's caret is a text field's, as
+  `RichEditor` draws its own (1.5 points on whole device pixels, one em
+  tall in the middle of its row), in place of the 2-point bar the row's
+  full height (Sandhill's one caret wherever code is typed, 2026-11-26),
+  with the test id `editor-caret`.
+- `src/editor/mod.rs` and `src/editor/completion.rs`:
+  `EditorApi::text_revision_tracked` and
+  `EditorApi::completion_open_tracked`, the text's revision and whether
+  the completion list shows, read reactively (Sandhill's signature hint
+  goes when the text before its call changes, and waits while the list
+  could cover it); the list's box has the test id `editor-completion`.
 - `src/text_view/view.rs`: `TextView`'s `body_size` and `code_family` let
   Sandhill set the document's body size and code font. With `body_size`
   set, code inherits the surrounding text's size (2026-11-25). Without

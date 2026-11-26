@@ -374,6 +374,31 @@ pub struct SignatureHint {
     /// The call Escape closed the hint for (the document, the cell, its
     /// `(`): it stays closed there until the caret leaves the call.
     dismissed: Rc<RefCell<Option<(String, usize, usize)>>>,
+    /// What the shown hint describes: the editor it was asked from and its
+    /// text up to the call's `(`.
+    subject: Rc<RefCell<Option<Subject>>>,
+}
+
+/// What a shown hint describes.
+#[derive(Clone)]
+struct Subject {
+    /// The editor's place among the editors that follow hints
+    /// ([`next_owner`]).
+    owner: u64,
+    editor: ComponentRef<Editor>,
+    /// The editor's text up to and with the call's `(`.
+    before: String,
+}
+
+/// A number for an editor that follows hints, so its hint goes with it.
+pub fn next_owner() -> u64 {
+    thread_local! {
+        static NEXT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    NEXT.with(|n| {
+        n.set(n.get() + 1);
+        n.get()
+    })
 }
 
 impl Default for SignatureHint {
@@ -382,6 +407,7 @@ impl Default for SignatureHint {
             shown: signal(None),
             asked: Rc::default(),
             dismissed: Rc::default(),
+            subject: Rc::default(),
         }
     }
 }
@@ -390,7 +416,21 @@ impl SignatureHint {
     /// Hides the hint without remembering the call (it may come back).
     pub fn hide(&self) {
         self.asked.replace(None);
+        self.subject.replace(None);
         self.shown.set(None);
+    }
+
+    /// The editor numbered `owner` is gone (its tab or file switched, its
+    /// pane closed, the Console's input made again): its hint goes.
+    pub fn editor_gone(&self, owner: u64) {
+        let mine = self
+            .subject
+            .borrow()
+            .as_ref()
+            .is_some_and(|s| s.owner == owner);
+        if mine {
+            self.hide();
+        }
     }
 
     /// Whether the hint is the one asked for cell `cell` of `path`.
@@ -426,6 +466,7 @@ impl SignatureHint {
 pub fn follow(
     wb: &Workbench,
     api: ComponentRef<Editor>,
+    owner: u64,
     source: Option<Source>,
     at: &[EditorSelection],
 ) {
@@ -515,6 +556,8 @@ pub fn follow(
     }
     hint.asked.replace(Some(key.clone()));
     let console = source.path.ends_with("/.sandhill/console");
+    let before = text[..call.open + 1].to_string();
+    let editor = api;
     let wb = wb.clone();
     spawn(async move {
         let found = ask(&wb, &source, &text, cursor, &call).await;
@@ -535,7 +578,14 @@ pub fn follow(
             line.size.height += lift;
         }
         match found {
-            Some(found) => hint.shown.set(Some((found, line))),
+            Some(found) => {
+                hint.subject.replace(Some(Subject {
+                    owner,
+                    editor,
+                    before,
+                }));
+                hint.shown.set(Some((found, line)));
+            }
             // Keep the last answer for this call rather than flicker.
             None if same_call => {}
             None => hint.shown.set(None),
@@ -607,17 +657,86 @@ async fn ask(
     None
 }
 
+/// Whether the hint goes above the caret line `line`: when it fits under
+/// the title bar, else below.
+fn hint_above(line: Bounds<Points>) -> bool {
+    line.origin.y.0 - look::TITLE_BAR - 4.0 > 40.0
+}
+
+/// The most rows the completion list shows, and the room its box adds.
+const LIST_ROWS: f32 = 10.0;
+const LIST_EDGES: f32 = 12.0;
+
+/// Whether the hint waits while its editor's completion list is open
+/// (`list_open`), so the two never cover each other: the list opens under
+/// the caret line unless its rows (`row` points each) don't fit between
+/// the line and the window's bottom (`window_height`), and the hint goes
+/// over the line when there is room. It stays only while each has its own
+/// side.
+fn waits_for_list(line: Bounds<Points>, list_open: bool, window_height: f32, row: f32) -> bool {
+    if !list_open {
+        return false;
+    }
+    let room_below = window_height - (line.origin.y.0 + line.size.height.0) - 2.0;
+    let list_may_go_above = room_below < LIST_ROWS * row + LIST_EDGES;
+    !hint_above(line) || list_may_go_above
+}
+
 /// The hint over the caret line: the signature in the code font at the
 /// popups' size, the parameter being typed in bold; above the line when it
 /// fits under the title bar, else below.
 pub fn hint_box(wb: &Workbench) -> AnyElement {
     let shown = wb.language.signature.shown;
-    // Escape closes it, wherever the focus is (an open completion list
-    // takes the first Escape), and does nothing else: a maximized pane
-    // stays maximized.
+    // It goes when what it describes does: its editor, or the text before
+    // its call (the Console's input swapped for another session's, a line
+    // run, an earlier line recalled), however that changed.
+    let watch = wb.language.signature.clone();
+    effect(move || {
+        if !shown.with(Option::is_some) {
+            return;
+        }
+        let Some(subject) = watch.subject.borrow().clone() else {
+            return;
+        };
+        let still = subject.editor.api::<EditorApi>().is_some_and(|api| {
+            let _ = api.text_revision_tracked();
+            api.value().starts_with(&subject.before)
+        });
+        if !still {
+            untracked(|| watch.hide());
+        }
+    });
+    // It waits while its editor's completion list could cover it, and
+    // comes back when the list closes (as in the old app): the list opens
+    // under the line, the hint over it; when either has to go to the other
+    // side, they would meet.
+    let list_open = {
+        let hint = wb.language.signature.clone();
+        computed(move || {
+            let editor = hint.subject.borrow().as_ref().map(|s| s.editor);
+            shown.with(Option::is_some)
+                && editor
+                    .and_then(|e| e.api::<EditorApi>())
+                    .is_some_and(|api| api.completion_open_tracked())
+        })
+    };
+    let visible = move || {
+        let Some(line) = shown.with(|s| s.as_ref().map(|(_, b)| *b)) else {
+            return false;
+        };
+        !waits_for_list(
+            line,
+            list_open.get(),
+            window().height.0,
+            look::line_height(look::code()),
+        )
+    };
+    // Escape closes it, wherever the focus is, and does nothing else: a
+    // maximized pane stays maximized. An open completion list takes Escape
+    // first.
     let escape = wb.language.signature.clone();
     effect(move || {
-        if shown.with(Option::is_some) {
+        if shown.with(Option::is_some) && !list_open.get() {
             let hint = escape.clone();
             on_key_with(
                 "escape",
@@ -629,68 +748,83 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
             );
         }
     });
-    when(
-        move || shown.with(Option::is_some),
-        move || {
-            let p = palette();
-            let line = move || shown.with(|s| s.as_ref().map(|(_, b)| *b).unwrap_or_default());
-            let spans = move || {
-                let Some((hint, _)) = shown.get() else {
-                    return Vec::new();
-                };
-                let active = hint.active.and_then(|i| hint.params.get(i).cloned());
-                let mut out = Vec::new();
-                let mut at = 0;
-                if let Some(range) = active.filter(|r| r.end <= hint.label.len()) {
-                    out.push(text(hint.label[..range.start].to_string()).into_element());
-                    out.push(
-                        text(hint.label[range.clone()].to_string())
-                            .font_weight(FontWeight::BOLD)
-                            .into_element(),
-                    );
-                    at = range.end;
-                }
-                out.push(text(hint.label[at..].to_string()).into_element());
-                out
+    when(visible, move || {
+        let p = palette();
+        let line = move || shown.with(|s| s.as_ref().map(|(_, b)| *b).unwrap_or_default());
+        let spans = move || {
+            let Some((hint, _)) = shown.get() else {
+                return Vec::new();
             };
-            overlay()
-                .anchor_bounds(line)
-                .placement(move || {
-                    if line().origin.y.0 - look::TITLE_BAR - 4.0 > 40.0 {
-                        nsh_core::overlay::Placement::Top
-                    } else {
-                        nsh_core::overlay::Placement::Bottom
-                    }
-                })
-                .align(nsh_core::overlay::Align::Start)
-                .offset(px(4.0))
-                .child(
-                    view()
-                        .max_w(px(MAX_HINT_WIDTH))
-                        .px(px(8.0))
-                        .py(px(4.0))
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .rounded(px(look::RADIUS))
-                        .shadow_md()
-                        .test_id("signature-hint")
-                        .child(
-                            text("")
-                                .font_family(look::mono_family)
-                                .text_size(move || px(look::small()))
-                                .text_color(p.text)
-                                .child(dynamic(spans)),
-                        ),
-                )
-        },
-    )
+            let active = hint.active.and_then(|i| hint.params.get(i).cloned());
+            let mut out = Vec::new();
+            let mut at = 0;
+            if let Some(range) = active.filter(|r| r.end <= hint.label.len()) {
+                out.push(text(hint.label[..range.start].to_string()).into_element());
+                out.push(
+                    text(hint.label[range.clone()].to_string())
+                        .font_weight(FontWeight::BOLD)
+                        .into_element(),
+                );
+                at = range.end;
+            }
+            out.push(text(hint.label[at..].to_string()).into_element());
+            out
+        };
+        overlay()
+            .anchor_bounds(line)
+            .placement(move || {
+                if hint_above(line()) {
+                    nsh_core::overlay::Placement::Top
+                } else {
+                    nsh_core::overlay::Placement::Bottom
+                }
+            })
+            .align(nsh_core::overlay::Align::Start)
+            .offset(px(4.0))
+            .child(
+                view()
+                    .max_w(px(MAX_HINT_WIDTH))
+                    .px(px(8.0))
+                    .py(px(4.0))
+                    .bg(p.bg)
+                    .border_1()
+                    .border_color(p.glass_edge)
+                    .rounded(px(look::RADIUS))
+                    .shadow_md()
+                    .test_id("signature-hint")
+                    .child(
+                        text("")
+                            .font_family(look::mono_family)
+                            .text_size(move || px(look::small()))
+                            .text_color(p.text)
+                            .child(dynamic(spans)),
+                    ),
+            )
+    })
     .into_element()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{CallSite, call_site, from_inspect};
+    use super::{CallSite, call_site, from_inspect, waits_for_list};
+    use nsh_core::geometry::{Bounds, Point, Size, px};
+
+    #[test]
+    fn the_hint_and_the_list_keep_to_their_own_sides() {
+        let line =
+            |y: f32| Bounds::new(Point::new(px(100.0), px(y)), Size::new(px(400.0), px(20.0)));
+        // No list: the hint shows.
+        assert!(!waits_for_list(line(300.0), false, 900.0, 20.0));
+        // A script's line high in the window: the list opens under the
+        // line, the hint over it; both show.
+        assert!(!waits_for_list(line(300.0), true, 900.0, 20.0));
+        // The Console's line near the window's bottom: the list opens
+        // upward, over the line where the hint goes; the hint waits.
+        assert!(waits_for_list(line(820.0), true, 900.0, 20.0));
+        // A line just under the title bar: the hint has to go under the
+        // line, where the list opens; it waits.
+        assert!(waits_for_list(line(60.0), true, 900.0, 20.0));
+    }
 
     fn call(before: &str, r: bool) -> Option<(String, usize, Option<String>)> {
         call_site(before, r).map(|call| (call.name, call.index, call.named))
