@@ -1060,9 +1060,11 @@ fn side_frame(
 }
 
 /// A pane's strip: `strip()` high, its items 4 apart, a hairline under, on
-/// the bar's backdrop (the pane's surface at 82%).
+/// the bar's backdrop (the pane's surface at 82%). It is the group its size
+/// buttons follow ([`look::BAR`]).
 pub fn strip_row(solid: bool) -> View {
     view()
+        .group_named(look::BAR)
         .flex_row()
         .items_center()
         .flex_none()
@@ -1077,12 +1079,24 @@ pub fn strip_row(solid: bool) -> View {
 
 /// A pane strip's buttons at its right: collapse to the strip, fill the
 /// column (each showing what a click does, or the split to go back to),
-/// and fill the window. The AI pane has only the last.
+/// and fill the window. The AI pane has only the last. They show on reach
+/// (Juanjose, 2026-11-26): while the pointer is on the strip, which must be a
+/// [`look::BAR`] group, and always while the pane is collapsed, filled or
+/// maximized, so the way back is in view.
 pub fn panel_buttons(wb: &Workbench, panel: Panel) -> AnyElement {
     let l = wb.layout;
     dynamic(move || {
         let maximized = l.maximized.get();
-        let mut row = view().flex_row().items_center().flex_none();
+        let unusual = maximized == Some(panel) || l.collapsed(panel) || l.expanded(panel);
+        let mut row = look::reach(
+            view()
+                .test_id(&format!("panel-buttons-{}", panel.id()))
+                .flex_row()
+                .items_center()
+                .flex_none(),
+            look::BAR,
+            move || unusual,
+        );
         if maximized.is_none() && panel != Panel::Agents {
             let collapsed = l.collapsed(panel);
             let expanded = l.expanded(panel);

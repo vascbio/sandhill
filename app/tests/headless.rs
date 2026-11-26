@@ -343,12 +343,52 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     .unwrap();
     let console = "id:console-input";
     app.wait_for_within(console, long).unwrap();
+    // The size buttons show on reach (Juanjose, 2026-11-26): only on the bar
+    // under the pointer, keeping their room when hidden; always while their
+    // pane is collapsed, filled or maximized.
+    let shown = |screen: &nsh_testing::Screen, panel: &str| {
+        screen
+            .view_style(&format!("id:panel-buttons-{panel}"))
+            .unwrap()
+            .is_some_and(|style| style.effective_opacity > 0.99)
+    };
+    let all = ["left-top", "left-bottom", "editor", "console", "agents"];
+    app.hover("id:tab-files").unwrap();
+    app.wait_until("only the Files bar's buttons show", long, |s| {
+        all.iter().all(|p| shown(s, p) == (*p == "left-bottom"))
+    })
+    .unwrap();
+    let room = app
+        .screen()
+        .layout("id:panel-buttons-left-top")
+        .unwrap()
+        .unwrap()
+        .bounds
+        .size
+        .width;
+    assert!(room.0 > 40.0, "hidden buttons keep their room: {room:?}");
     app.press("id:panel-console-false").unwrap();
     app.wait_for_gone(console, long).unwrap();
+    app.hover("id:tab-files").unwrap();
+    app.wait_until(
+        "the collapsed Console and filled editor keep theirs",
+        long,
+        |s| shown(s, "console") && shown(s, "editor") && !shown(s, "left-top"),
+    )
+    .unwrap();
     app.press("id:panel-console-false").unwrap();
     app.wait_for_within(console, long).unwrap();
+    app.hover("id:tab-files").unwrap();
+    app.wait_until("back to the split, they hide again", long, |s| {
+        !shown(s, "console") && !shown(s, "editor")
+    })
+    .unwrap();
     app.press("id:maximize-editor").unwrap();
     app.wait_for_gone("text:Variables", long).unwrap();
+    assert!(
+        shown(app.screen(), "editor"),
+        "a maximized pane keeps its buttons"
+    );
     app.press("id:maximize-editor").unwrap();
     app.wait_for_within("text:Variables", long).unwrap();
     // Escape gives a maximized pane back too.

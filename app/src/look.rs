@@ -462,6 +462,32 @@ pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> 
     )
 }
 
+// ---- Reach -------------------------------------------------------------
+
+/// The group a pane bar is (`window::strip_row`): what shows on reach
+/// inside it follows the pointer on the bar.
+pub const BAR: &str = "bar";
+
+/// How long something shown on reach takes to fade in or out, in
+/// milliseconds (the plan's shared rules: hover reveals fade in 0.12 s).
+/// nsh jumps instead with the Mac's Reduce Motion on.
+pub const REACH_MS: f32 = 120.0;
+
+/// Secondary buttons on a bar, shown on reach (Juanjose, 2026-11-26;
+/// `docs/design/look-refresh-plan.md`, idea D): hidden until the pointer
+/// is on the bar (`group`, the bar's named group) or the keyboard is on one
+/// of them, fading in quickly; always while `shown` (a state that isn't the
+/// usual one, so the way back stays visible). Hidden, they keep their room
+/// and still take presses.
+pub fn reach(buttons: View, group: &'static str, shown: impl Fn() -> bool + 'static) -> View {
+    buttons
+        .opacity(move || if shown() { 1.0_f32 } else { 0.0 })
+        .group_hover_named(group, |s| s.opacity(1.0))
+        .focus_within(|s| s.opacity(1.0))
+        .transition_opacity()
+        .duration(REACH_MS)
+}
+
 /// A tooltip: one line of small text on the panel colour, as Kit's.
 pub fn tip(label: &str) -> AnyElement {
     let p = palette();
