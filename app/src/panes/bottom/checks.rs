@@ -35,6 +35,10 @@ pub(crate) fn run(
             "console-start" => console.start(wb, arg.to_string()),
             "console-run" => console.submit(wb, arg.to_string()),
             "console-history" => console.recall(arg != "newer"),
+            // Text put in at the input's caret (`\n` a new line), and Tab
+            // there (the completion list and its documentation at once).
+            "console-type" => super::console::check_type(wb, arg)?,
+            "console-tab" => super::console::tab_key(wb),
             "console-stop" => console.stop(wb, false),
             // The kernel picker's list, opened or closed.
             "console-picker" => console.popup.update(|o| *o = !*o),

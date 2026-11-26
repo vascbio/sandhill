@@ -7,14 +7,14 @@ use std::{
 };
 
 use nsh_base::{
-    Editor, EditorApi, EditorClasses, EditorPosition, EditorRange, EditorSelection, editor,
-    editor::{EditorCompletionItem, EditorCompletionRequest, EditorContextMenuEvent},
+    Editor, EditorApi, EditorClasses, EditorCommand, EditorPosition, EditorSelection, editor,
+    editor::EditorContextMenuEvent,
 };
 use nsh_core::{element::input, prelude::*};
 use sandhill_proto::{
-    Call, CellRef, CompletionReply, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED,
-    EVENT_RUN_STARTED, EVENT_SESSION_ENDED, Event, HistoryPage, RunStarted, SessionInfo,
-    SessionRun, SessionRuns, SessionStatus, Subscribed,
+    Call, CellRef, EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, EVENT_RUN_STARTED,
+    EVENT_SESSION_ENDED, Event, HistoryPage, RunStarted, SessionInfo, SessionRun, SessionRuns,
+    SessionStatus, Subscribed,
 };
 use serde_json::Value;
 
@@ -215,6 +215,9 @@ pub struct Console {
     scroll: ElementRef,
     input_height: Signal<Option<f32>>,
     focused: Signal<bool>,
+    /// Counts the input's focus gains, just after the editor has bound its
+    /// own keys for one, so the Console's keys are bound after them.
+    focuses: Signal<u64>,
     walk: Rc<RefCell<Option<(usize, String)>>>,
 }
 
@@ -235,6 +238,7 @@ impl Console {
             scroll: element_ref(),
             input_height: signal(crate::settings::console_input_height()),
             focused: signal(false),
+            focuses: signal(0),
             walk: Rc::default(),
         }
     }
@@ -807,51 +811,49 @@ fn editor_position(code: &str, offset: usize) -> EditorPosition {
     EditorPosition::new(line, column)
 }
 
-fn complete(wb: &Workbench, console: &Console, request: &EditorCompletionRequest) {
-    let (Some(daemon), Some(session), Some(api)) = (
-        wb.daemon(),
-        console.active_id(),
-        console.editor.api::<EditorApi>(),
-    ) else {
-        return;
-    };
-    let code = api.value();
-    let mut utf16 = 0;
-    let offset = code
-        .chars()
-        .take_while(|c| {
-            utf16 += c.len_utf16() as u32;
-            utf16 <= request.offset
-        })
-        .count();
-    let reply = daemon.call::<CompletionReply>(Call::Complete {
-        session,
-        code: code.clone(),
-        cursor_pos: offset,
-    });
-    let request_id = request.id;
-    let editor = console.editor;
-    in_window(wb.bottom.owner, async move {
-        if let Ok(reply) = reply.await
-            && let Some(api) = editor.api::<EditorApi>()
-            && api.value() == code
-        {
-            let range = EditorRange::new(
-                editor_position(&code, reply.cursor_start),
-                editor_position(&code, reply.cursor_end),
-            );
-            let items = reply
-                .matches
-                .into_iter()
-                .map(|label| {
-                    let mut item = EditorCompletionItem::new(label);
-                    item.range = Some(range);
-                    item
-                })
-                .collect();
-            api.present_completions(request_id, items, None);
-        }
-    });
+/// Where the Console's input sits for completion, as today's app had it
+/// (`providers.rs`, `console: true`): a one-cell document of its own
+/// (`.sandhill/console`). With Ark, Ark's language server answers, seeing
+/// the live session (Ark answers the kernel's own completion request with
+/// nothing, which left the list empty); other kernels (Python, IRkernel)
+/// answer themselves.
+fn completion_source(wb: &Workbench) -> Option<crate::editor::language::Source> {
+    let console = &wb.bottom.console;
+    let project = wb.project_path()?;
+    let id = console.active_id()?;
+    let info = console.session_info(&id)?;
+    let language = crate::editor::language::code_language(&info.language)?.to_string();
+    let text = console
+        .editor
+        .api::<EditorApi>()
+        .map(|api| api.value())
+        .unwrap_or_else(|| untracked(|| console.draft()));
+    let (lsp_session, kernel_session) = console_sessions(&info.kernel, &language, id);
+    Some(crate::editor::language::Source {
+        path: format!("{project}/.sandhill/console"),
+        project,
+        language,
+        script: false,
+        cells: vec![(0, text)],
+        cell: 0,
+        lsp_session,
+        kernel_session,
+        revision: 0,
+    })
+}
+
+/// Who answers the Console's completion for kernel `kernel` (its spec's
+/// name) in `language`: Ark's language server for Ark, else the kernel.
+fn console_sessions(
+    kernel: &str,
+    language: &str,
+    session: String,
+) -> (Option<String>, Option<String>) {
+    if language == "r" && kernel.to_ascii_lowercase().contains("ark") {
+        (Some(session), None)
+    } else {
+        (None, Some(session))
+    }
 }
 
 pub(super) fn tools(wb: &Workbench) -> View {
@@ -1096,11 +1098,37 @@ fn notebook_path(path: &str) -> bool {
         .any(|extension| path.ends_with(extension))
 }
 
+/// Tab in the Console's input: the completion list at once after a name
+/// (with its documentation), else an indent.
+pub(crate) fn tab_key(wb: &Workbench) {
+    if let Some(api) = wb.bottom.console.editor.api::<EditorApi>() {
+        if completion_source(wb).is_some() {
+            crate::editor::language::completion::tab(&wb.language, &api);
+        } else {
+            api.run(EditorCommand::Indent);
+        }
+    }
+}
+
+/// The check aid's typing: `text` put in at the input's caret, focused.
+pub(crate) fn check_type(wb: &Workbench, text: &str) -> Result<(), String> {
+    let api = wb
+        .bottom
+        .console
+        .editor
+        .api::<EditorApi>()
+        .ok_or("The Console's input isn't showing.")?;
+    api.focus();
+    api.insert(text.replace("\\n", "\n"));
+    Ok(())
+}
+
 fn bind_input_keys(wb: &Workbench) {
     let wb = wb.clone();
     effect(move || {
         let console = &wb.bottom.console;
         let focus = console.focused.get();
+        console.focuses.get();
         if !focus
             || wb.bottom.tab.get() != super::Tab::Console
             || console
@@ -1128,13 +1156,32 @@ fn bind_input_keys(wb: &Workbench) {
                 c.submit(&send, api.value());
             }
         });
+        // Tab after a name, `$`, `.`, `::`, `(`, `,` or `[` opens the
+        // completion list with its documentation at once, as in scripts
+        // (today's `complete_on_tab` covered the Console); elsewhere it
+        // indents. The list's own Tab, bound while it shows, accepts.
+        let tab = wb.clone();
+        on_key_with("tab", options, move |_| tab_key(&tab));
         // Up/Down walk history on one line, leaving multi-line caret
-        // navigation alone until a history walk has already begun.
-        if !console.draft().contains('\n') || console.walk.borrow().is_some() {
-            for (key, older) in [("up", true), ("down", false)] {
-                let c = console.clone();
-                on_key_with(key, options, move |_| c.recall(older));
-            }
+        // navigation alone until a history walk has already begun. The
+        // draft is read at the press, not here: read here, it bound these
+        // keys again at every keystroke, over the completion list's own
+        // Up, Down and Return (bound when the list opens).
+        for (key, older) in [("up", true), ("down", false)] {
+            let c = console.clone();
+            on_key_with(key, options, move |_| {
+                if untracked(|| c.draft()).contains('\n') && c.walk.borrow().is_none() {
+                    if let Some(api) = c.editor.api::<EditorApi>() {
+                        api.run(if older {
+                            EditorCommand::MoveUp
+                        } else {
+                            EditorCommand::MoveDown
+                        });
+                    }
+                } else {
+                    c.recall(older);
+                }
+            });
         }
     });
 }
@@ -1149,6 +1196,7 @@ fn prompt(wb: &Workbench) -> View {
     let current = c.current;
     let live = c.live;
     let focused = c.focused;
+    let focuses = c.focuses;
     let questions = wb.clone();
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
@@ -1241,7 +1289,9 @@ fn prompt(wb: &Workbench) -> View {
                 let draft = draft.clone();
                 let coloured = draft.clone();
                 let event = event.clone();
-                editor()
+                let typing = event.clone();
+                let api = draft.editor;
+                let input = editor()
                     .component_ref(&draft.editor)
                     .test_id("console-input")
                     .value(move || Some(SharedString::from(draft.draft())))
@@ -1287,22 +1337,30 @@ fn prompt(wb: &Workbench) -> View {
                     .h(move || text_height.get())
                     .w_full()
                     .classes(parts.clone())
-                    .completion(true)
-                    .completion_trigger_characters(vec![
-                        SharedString::from("."),
-                        SharedString::from("::"),
-                    ])
-                    .on_focus(move || focused.set(true))
+                    .on_focus(move || {
+                        focused.set(true);
+                        // After the editor binds its own keys for the
+                        // focus (Return there is a new line), as the
+                        // project's editors do.
+                        spawn(async move {
+                            timer(std::time::Duration::ZERO).await;
+                            focuses.update(|n| *n += 1);
+                        });
+                    })
                     .on_blur(move || focused.set(false))
                     .on_change(move |value: &SharedString| {
                         if changed.draft() != value.as_str() {
                             changed.walk.borrow_mut().take();
                             changed.write_draft(value.to_string());
+                            // The documentation beside the list waits for
+                            // a pause in typing, as in scripts.
+                            typing.language.docs.typing();
                         }
-                    })
-                    .on_completion_request(move |e: &EditorCompletionRequest| {
-                        complete(&event, &event.bottom.console, e)
-                    })
+                    });
+                crate::editor::language::completion::complete_console(&event, input, api, {
+                    let wb = event.clone();
+                    move || completion_source(&wb)
+                })
             },
         ))
         .child(when(

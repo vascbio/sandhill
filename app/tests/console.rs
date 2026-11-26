@@ -1,0 +1,251 @@
+//! The Console's completion with real kernels, against a home and a daemon
+//! of the test's own: the list while typing and on Tab, which keys accept
+//! and close it, for Python (the kernel answers) and R with Ark (Ark's
+//! language server answers: Ark gives the kernel's own completion request
+//! nothing, which left the Console without a list, 2026-11-26).
+//!
+//! Skips (with a message) the kernels that aren't installed: Python needs
+//! `ipykernel`, R needs `ark` and `R` on PATH.
+
+#![cfg(target_os = "macos")]
+
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+use nsh_core::{
+    element::Root,
+    geometry::{px, size},
+    platform::Os,
+};
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use serde_json::json;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+/// A Python with ipykernel.
+fn python() -> Option<PathBuf> {
+    let result = Command::new("python3")
+        .args(["-c", "import ipykernel, sys; print(sys.executable)"])
+        .output()
+        .ok()?;
+    result
+        .status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
+}
+
+/// Ark, when R is installed too.
+fn ark() -> Option<PathBuf> {
+    let r = Command::new("R")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let found = Command::new("which").arg("ark").output().ok()?;
+    (r && found.status.success())
+        .then(|| PathBuf::from(String::from_utf8_lossy(&found.stdout).trim()))
+}
+
+fn kernelspec(jupyter: &Path, name: &str, spec: serde_json::Value) {
+    let dir = jupyter.join("kernels").join(name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
+}
+
+/// Starts kernel `name` in the Console and waits until it runs code.
+fn start(app: &mut Headless, name: &str, ready: &str, check: &str, wait: Duration) {
+    app.press("id:console-kernel").unwrap();
+    app.wait_for_within(&format!("id:kernel-{name}"), wait)
+        .unwrap();
+    app.press(&format!("id:kernel-{name}")).unwrap();
+    app.wait_for_within("id:console-input", wait).unwrap();
+    // The input belongs to the session once it is the Console's (a draft
+    // is kept per session): Variables then shows the new kernel's, empty
+    // (the capsule names a kernel already while it starts).
+    app.wait_for_within("text:No variables yet.", Duration::from_secs(120))
+        .unwrap();
+    app.type_text("id:console-input", ready).unwrap();
+    app.press_key("enter").unwrap();
+    app.wait_for_within(&format!("text:{check}"), Duration::from_secs(120))
+        .unwrap();
+}
+
+#[test]
+fn console_completes_with_python_and_ark() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let (python, ark) = (python(), ark());
+    if python.is_none() && ark.is_none() {
+        eprintln!("skipping: neither Python with ipykernel nor R with Ark is installed");
+        return;
+    }
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let jupyter = root.join("jupyter");
+    for folder in [&home, &project, &jupyter] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    // Kernels of the test's own, named so no other kernel on this Mac
+    // shares their names.
+    if let Some(python) = &python {
+        kernelspec(
+            &jupyter,
+            "console-test-python",
+            json!({"argv": [python, "-m", "ipykernel_launcher", "-f", "{connection_file}"],
+                   "display_name": "Console Test Python", "language": "python"}),
+        );
+    }
+    if let Some(ark) = &ark {
+        kernelspec(
+            &jupyter,
+            "console-test-ark",
+            json!({"argv": [ark, "--connection_file", "{connection_file}", "--session-mode", "notebook"],
+                   "display_name": "Console Test Ark", "language": "R", "env": {"RUST_LOG": "error"}}),
+        );
+    }
+    std::fs::write(project.join("notes.txt"), "a file\n").unwrap();
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("JUPYTER_PATH", &jupyter)
+        .stdin(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+    }
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    let mut app = Headless::start(config).unwrap();
+    let wait = Duration::from_secs(60);
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
+        .unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_gone("id:trust-folder", wait).unwrap();
+    app.press("id:tab-console").unwrap();
+
+    if python.is_some() {
+        start(
+            &mut app,
+            "console-test-python",
+            "import os; word = 'text'; print('python ' + 'ready')",
+            "python ready",
+            wait,
+        );
+        // After `.` the list opens at once; Return takes the item, not
+        // the line (an accepted function gets its `()`).
+        app.type_text("id:console-input", "os.getc").unwrap();
+        app.wait_for_within("text:getcwd", wait).unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within(r"id:console-input >> text:/^os\.getcwd(\(\))?$/", wait)
+            .unwrap();
+        app.wait_for_gone("text:getcwd", wait).unwrap();
+        app.press_key("mod+a").unwrap();
+        app.press_key("backspace").unwrap();
+        // Escape closes the list; Tab opens it again at once, and takes
+        // the item.
+        app.type_text("id:console-input", "word.upp").unwrap();
+        app.wait_for_within("text:upper", wait).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("text:upper", wait).unwrap();
+        app.press_key("tab").unwrap();
+        app.wait_for_within("text:upper", wait).unwrap();
+        app.press_key("tab").unwrap();
+        app.wait_for_within(r"id:console-input >> text:/^word\.upper(\(\))?$/", wait)
+            .unwrap();
+        app.wait_for_gone("text:upper", wait).unwrap();
+        if app
+            .screen()
+            .matches("id:console-input >> text:word.upper")
+            .unwrap()
+        {
+            app.type_text("id:console-input", "()").unwrap();
+        }
+        app.press_key("mod+right").unwrap();
+        // With the list closed, Return runs the line.
+        app.type_text("id:console-input", " == 'TEXT'").unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within("text:True", wait).unwrap();
+        // Up still walks the history.
+        app.press_key("up").unwrap();
+        app.wait_for_within("id:console-input >> text:word.upper() == 'TEXT'", wait)
+            .unwrap();
+        app.press_key("mod+a").unwrap();
+        app.press_key("backspace").unwrap();
+    } else {
+        eprintln!("skipping Python: no python3 with ipykernel");
+    }
+
+    if ark.is_some() {
+        start(
+            &mut app,
+            "console-test-ark",
+            "samples <- data.frame(condition_label = 7); cat('r', 'ready\\n')",
+            "r ready",
+            wait,
+        );
+        // Ark's language server sees the live session: `$` lists the
+        // data frame's columns at once.
+        app.type_text("id:console-input", "samples$con").unwrap();
+        app.wait_for_within("text:condition_label", wait).unwrap();
+        app.press_key("tab").unwrap();
+        app.wait_for_within("id:console-input >> text:samples$condition_label", wait)
+            .unwrap();
+        app.press_key("enter").unwrap();
+        app.wait_for_within("text:[1] 7", wait).unwrap();
+        // After `::` too, and Tab reopens a closed list.
+        app.type_text("id:console-input", "base::paste").unwrap();
+        app.wait_for_within("text:paste0", wait).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("text:paste0", wait).unwrap();
+        app.press_key("tab").unwrap();
+        app.wait_for_within("text:paste0", wait).unwrap();
+        app.press_key("escape").unwrap();
+    } else {
+        eprintln!("skipping R: no ark (with R) on PATH");
+    }
+
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

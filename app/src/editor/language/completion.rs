@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use lsp_types::{CompletionItem, CompletionItemKind, CompletionResponse, CompletionTextEdit};
@@ -36,6 +37,8 @@ use super::transport::Transport;
 const TYPING_PAUSE: Duration = Duration::from_secs(3);
 /// After the language server answers, the kernel gets this long more.
 const KERNEL_GRACE: Duration = Duration::from_millis(300);
+/// A kernel busy with another request is asked again after this long.
+const KERNEL_RETRY: Duration = Duration::from_millis(150);
 /// The calls whose first argument is a package's name.
 const LIBRARY: &[&str] = &["library", "require", "requireNamespace"];
 /// What else asks for completions as it is typed.
@@ -101,6 +104,9 @@ pub struct Shown {
 #[derive(Clone, Default)]
 pub struct Language {
     inner: Rc<RefCell<Inner>>,
+    /// The newest completion request's number (`Inner::typed`), read by
+    /// the daemon tasks asking for older ones.
+    newest: Arc<AtomicU64>,
     pub docs: super::super::popups::Docs,
     pub hover: super::hover::HoverBox,
     pub diagnostics: super::diagnostics::Diagnostics,
@@ -329,6 +335,7 @@ async fn fetch(
     source: &Source,
     byte: usize,
     tab: bool,
+    typed: u64,
 ) -> Vec<Shown> {
     let Some(daemon) = wb.daemon() else {
         return Vec::new();
@@ -343,16 +350,34 @@ async fn fetch(
     // The kernel, at once, beside the language server.
     let kernel = source.kernel_session.clone().map(|session| {
         let client = daemon.client();
+        let newest = lang.newest.clone();
         let call = Call::Complete {
             session,
             code: text.clone(),
             cursor_pos: text[..byte].chars().count(),
         };
         rt.spawn(async move {
-            tokio::time::timeout(Duration::from_secs(5), client.call::<CompletionReply>(call))
-                .await
-                .ok()
-                .and_then(Result::ok)
+            tokio::time::timeout(Duration::from_secs(5), async move {
+                // The daemon turns a request away while the kernel answers
+                // another (Variables reading it after a run, the signature
+                // hint, the documentation): asked again shortly, for as
+                // long as no newer request has come (an older one asking on
+                // would keep the kernel busy for Help and the others).
+                loop {
+                    match client.call::<CompletionReply>(call.clone()).await {
+                        Err(err)
+                            if newest.load(Ordering::Relaxed) == typed
+                                && format!("{err:#}").contains("kernel_busy") =>
+                        {
+                            tokio::time::sleep(KERNEL_RETRY).await;
+                        }
+                        other => return other.ok(),
+                    }
+                }
+            })
+            .await
+            .ok()
+            .flatten()
         })
     });
     let lsp = match (transport, position) {
@@ -486,10 +511,8 @@ pub fn complete(
     api: ComponentRef<Editor>,
     source: impl Fn() -> Option<Source> + 'static,
 ) -> nsh_base::EditorElement {
-    let source = Rc::new(source);
+    let source: Rc<dyn Fn() -> Option<Source>> = Rc::new(source);
     let lang = wb.language.clone();
-    let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
-    let accept_lang = lang.clone();
     let (hover_wb, hover_source) = (wb.clone(), source.clone());
     let end_lang = lang.clone();
     // The language server learns of the text once the editor shows.
@@ -502,14 +525,10 @@ pub fn complete(
     // Its problems, as squiggles.
     let (marks, mark_source) = (lang.diagnostics.clone(), source.clone());
     let key = move || untracked(|| mark_source()).map(|s| (s.path, s.cell));
-    let (sig_wb, sig_source) = (wb.clone(), source.clone());
     let menu_wb = wb.clone();
-    editor
+    let editor = editor
         .on_context_menu(move |event: &nsh_base::editor::EditorContextMenuEvent| {
             crate::agents::selection_menu(&menu_wb, api, point(event.x, event.y))
-        })
-        .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
-            super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
         })
         .diagnostics(move || match key() {
             Some((path, cell)) => marks.of(&path, cell),
@@ -518,7 +537,38 @@ pub fn complete(
         .on_hover(move |event: &nsh_base::EditorHoverEvent| {
             super::hover::hovered(&hover_wb, hover_source(), event)
         })
-        .on_hover_end(move || end_lang.hover.ended())
+        .on_hover_end(move || end_lang.hover.ended());
+    lists(wb, editor, api, source)
+}
+
+/// Turns on completion in the Console's input, as today's app had it there
+/// (`providers.rs`, `console: true`): the same list, documentation and
+/// signature hint as in scripts, for the one-cell document `source` gives;
+/// no hover box, squiggles or right-click menu.
+pub fn complete_console(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    api: ComponentRef<Editor>,
+    source: impl Fn() -> Option<Source> + 'static,
+) -> nsh_base::EditorElement {
+    lists(wb, editor, api, Rc::new(source))
+}
+
+/// The completion list and the signature hint, answered for `source`.
+fn lists(
+    wb: &crate::workbench::Workbench,
+    editor: nsh_base::EditorElement,
+    api: ComponentRef<Editor>,
+    source: Rc<dyn Fn() -> Option<Source>>,
+) -> nsh_base::EditorElement {
+    let lang = wb.language.clone();
+    let (req_wb, req_lang, req_source) = (wb.clone(), lang.clone(), source.clone());
+    let accept_lang = lang.clone();
+    let (sig_wb, sig_source) = (wb.clone(), source.clone());
+    editor
+        .on_selection_change(move |at: &Vec<nsh_base::EditorSelection>| {
+            super::signature::follow(&sig_wb, api, untracked(|| sig_source()), at)
+        })
         .completion(true)
         .completion_trigger_characters(
             TRIGGERS
@@ -573,6 +623,7 @@ fn request_completions(
         inner.typed += 1;
         inner.typed
     };
+    lang.newest.store(typed, Ordering::Relaxed);
     match request.trigger {
         EditorCompletionTrigger::Typing | EditorCompletionTrigger::Character => {
             let last = line
@@ -613,7 +664,7 @@ fn request_completions(
     }
     let (wb, lang) = (wb.clone(), lang.clone());
     spawn(async move {
-        let shown = fetch(&lang, &wb, &source, byte, tab).await;
+        let shown = fetch(&lang, &wb, &source, byte, tab, typed).await;
         tracing::debug!(target: "sandhill::completion", "{} items for {}", shown.len(), request.id);
         let Some(api) = api.api::<EditorApi>() else {
             return;
