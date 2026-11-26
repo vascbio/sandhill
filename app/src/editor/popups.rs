@@ -19,6 +19,7 @@ use std::time::Duration;
 use nsh_base::editor::{EditorCompletionItem, EditorCompletionKind, EditorCompletionLook};
 use nsh_core::prelude::*;
 
+use crate::look::Floats as _;
 use crate::look::{self, palette};
 use crate::workbench::Workbench;
 
@@ -202,16 +203,14 @@ fn panel(docs: &Docs) -> AnyElement {
         move || ready.get() && text_sig.with(|t| t.as_ref().is_some_and(|t| !t.trim().is_empty()));
     let from = docs.dragged_from;
     when(shows, move || {
+        // Inside the list's floating box, a line before it.
         view()
             .relative()
             .w(move || px(size.get().0))
             .h(move || px(size.get().1))
-            .bg(p.bg)
-            .border_1()
-            .border_color(p.glass_edge)
-            .rounded(px(look::CONTROL_RADIUS))
+            .border_l(px(1.0))
+            .border_color(p.line)
             .overflow_hidden()
-            .shadow_md()
             .font_family(look::UI_FONT)
             .text_size(|| px(look::small()))
             .text_color(p.text)
@@ -260,6 +259,7 @@ fn panel(docs: &Docs) -> AnyElement {
 /// How the window's completion lists look: the badges and the panel.
 pub fn completion_look(wb: &Workbench) -> EditorCompletionLook {
     let wb = wb.clone();
+    let p = palette();
     EditorCompletionLook {
         kind: Some((px(16.0), Rc::new(badge))),
         documentation: Some(Rc::new(move |item: &EditorCompletionItem| {
@@ -267,6 +267,11 @@ pub fn completion_look(wb: &Workbench) -> EditorCompletionLook {
             docs.select(&wb, item);
             Some(panel(&docs))
         })),
+        // The list and its documentation joined on the one floating
+        // surface, a line between (Juanjose, 2026-11-26; the shared rules); the
+        // picked item tinted neutrally.
+        surface: Some(Rc::new(|both: View| look::float_on(both, look::RADIUS))),
+        picked: Some(p.ink(look::MENU_TINT)),
     }
 }
 
@@ -297,12 +302,9 @@ pub fn hover_box(wb: &Workbench) -> AnyElement {
                     Some((_, h)) => Length::from(px(h)),
                     None => Length::Auto,
                 })
-                .bg(p.bg)
-                .border_1()
-                .border_color(p.glass_edge)
-                .rounded(px(look::CONTROL_RADIUS))
+                // The floating surface (the shared rules).
+                .on_float()
                 .overflow_hidden()
-                .shadow_md()
                 .font_family(look::UI_FONT)
                 .text_size(|| px(look::small()))
                 .text_color(p.text)

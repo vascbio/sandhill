@@ -184,7 +184,8 @@ by sentence); where an older plan differs, this wins.
   those Console changes too (Juanjose, 2026-11-26).
 - Completion (Juanjose, 2026-11-14): a lettered, coloured
   badge before each item says its kind; the list is placed by its own size
-  and its documentation sits beside it in a fixed panel (the user drags its
+  and its documentation sits beside it, in the same floating surface with
+  a line between (Juanjose, 2026-11-26; the picked item tinted neutrally), in a fixed panel (the user drags its
   corner), so browsing never moves either; neither enters the title or
   status bar. Documentation and Help pages show prose in the interface font
   and code in the code font with highlighting, as AI replies do (plain

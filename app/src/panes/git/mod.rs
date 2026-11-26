@@ -664,14 +664,11 @@ pub(crate) fn clear() -> AdaptiveColor {
 /// A tooltip of several lines (a file's path and what changed).
 pub(crate) fn tip_lines(s: String) -> AnyElement {
     let p = palette();
-    view()
+    // The one tooltip's surface: floating, 6-point corners (the shared
+    // rules), a few lines at most.
+    look::float_on(view(), look::CONTROL_RADIUS)
         .px(px(look::GAP_8))
         .py(px(look::GAP_4))
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(p.panel)
-        .border_1()
-        .border_color(p.line)
-        .shadow_md()
         .max_w(px(420.0))
         .child(
             text(s)

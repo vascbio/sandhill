@@ -347,6 +347,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use crate::look::Floats as _;
 use nsh_base::{Editor, EditorApi, EditorSelection};
 use nsh_core::prelude::*;
 use sandhill_proto::{Call, InspectReply};
@@ -781,11 +782,8 @@ pub fn hint_box(wb: &Workbench) -> AnyElement {
                     .max_w(px(MAX_HINT_WIDTH))
                     .px(px(8.0))
                     .py(px(4.0))
-                    .bg(p.bg)
-                    .border_1()
-                    .border_color(p.glass_edge)
-                    .rounded(px(look::RADIUS))
-                    .shadow_md()
+                    // The floating surface (the shared rules).
+                    .on_float()
                     .test_id("signature-hint")
                     .child(
                         text("")

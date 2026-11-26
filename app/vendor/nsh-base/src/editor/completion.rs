@@ -208,6 +208,13 @@ pub struct EditorCompletionLook {
     /// What shows beside the list for the selected item, in place of its
     /// `documentation` as plain text: the app's own panel, or nothing.
     pub documentation: Option<Rc<dyn Fn(&EditorCompletionItem) -> Option<AnyElement>>>,
+    /// One box for the list and the panel beside it: given the row of
+    /// both, the app's surface for it. The list then draws no box of its
+    /// own (the panel draws the line between them).
+    pub surface: Option<Rc<dyn Fn(View) -> View>>,
+    /// The selected item's background, in place of the theme's accent
+    /// (with its text in the list's own colour).
+    pub picked: Option<AdaptiveColor>,
 }
 
 impl std::fmt::Debug for EditorCompletionLook {
@@ -1416,21 +1423,23 @@ pub(crate) fn menu(ed: Ed) -> impl IntoElement {
         move || open.get(),
         move || {
             let close = ed.clone();
+            let surface = use_context::<EditorCompletionLook>().and_then(|l| l.surface);
+            let both = view()
+                .test_id("editor-completion")
+                .flex_row()
+                .items_start()
+                .child(list(ed.clone()))
+                .child(documentation(ed.clone()));
             overlay()
                 .anchor(&ed.completion.anchor)
                 .placement(Placement::Bottom)
                 .align(Align::Start)
                 .offset(px(2.0))
                 .on_press_outside(move |_: &Point<Points>| close.hide_completions())
-                .child(
-                    view()
-                        .test_id("editor-completion")
-                        .flex_row()
-                        .items_start()
-                        .gap(px(4.0))
-                        .child(list(ed.clone()))
-                        .child(documentation(ed.clone())),
-                )
+                .child(match &surface {
+                    Some(surface) => surface(both.overflow_hidden()),
+                    None => both.gap(px(4.0)),
+                })
         },
     )
 }
@@ -1505,15 +1514,18 @@ fn list(ed: Ed) -> impl IntoElement {
     let ed2 = ed.clone();
     let list_y = ed.completion.list_y;
     let rows_list = ed.completion.list;
+    let boxed = look.surface.is_none();
     parts(
         view()
             .w(move || Length::from(size.get().width))
-            .bg(move || theme().popover)
             .text_color(move || theme().popover_foreground)
-            .border_1()
-            .border_color(move || theme().border)
-            .rounded(move || Length::from((theme().radius - px(2.0)).max(px(0.0))))
-            .shadow_md()
+            .when(boxed, |v| {
+                v.bg(move || theme().popover)
+                    .border_1()
+                    .border_color(move || theme().border)
+                    .rounded(move || Length::from((theme().radius - px(2.0)).max(px(0.0))))
+                    .shadow_md()
+            })
             .overflow_hidden(),
         props,
         &[EditorPart::CompletionMenu],
@@ -1595,9 +1607,12 @@ fn row(
             }
         });
     if selected {
-        el = el
-            .bg(move || theme().accent)
-            .text_color(move || theme().accent_foreground);
+        el = match look.picked {
+            Some(picked) => el.bg(picked),
+            None => el
+                .bg(move || theme().accent)
+                .text_color(move || theme().accent_foreground),
+        };
     }
     if let (true, Some((width, badge))) = (size.kind.0 > 0.0, &look.kind) {
         el = el.child(parts(

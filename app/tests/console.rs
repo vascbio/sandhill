@@ -123,6 +123,10 @@ fn hint_after_list(app: &mut Headless, wait: Duration) {
             !app.screen().matches(hint).unwrap(),
             "the hint waits while the list opens over the Console's line"
         );
+        // The list and its documentation share one floating surface
+        // (white in light, as the headless driver draws).
+        let surface = app.screen().view_style(list).unwrap().unwrap();
+        assert_eq!(surface.background_color, Some(0xFFFFFFFF), "{surface:?}");
         app.press_key("escape").unwrap();
         app.wait_for_gone(list, wait).unwrap();
     }

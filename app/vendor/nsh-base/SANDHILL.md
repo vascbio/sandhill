@@ -21,7 +21,10 @@ unchanged, except the files below.
   item, in place of the item's `documentation` as plain text: Sandhill's
   own panel (Markdown, one fixed size with a resize corner, shown after a
   pause in typing or at once on Tab, filled by asking the language server).
-  Without the context the list is exactly as before.
+  Its `surface` gives the list and that panel one box of the app's (the
+  list then draws no box of its own) and `picked` the selected item's
+  background in place of the accent (2026-11-26, Sandhill's floating
+  surface). Without the context the list is exactly as before.
   Explicit replacement ranges are carried through typing and deletion,
   including edits made while the server's answer is pending. The range
   starts before text typed at its start and ends after text typed at its end.
