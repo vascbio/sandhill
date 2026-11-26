@@ -19,6 +19,18 @@ use crate::{input, theme};
 
 /// The width of a caret.
 pub(crate) const CARET_WIDTH: f32 = 2.0;
+
+/// Given to the editors below it with `provide_context` (Sandhill's
+/// change): their caret is a text field's, as `RichEditor` draws its own,
+/// 1.5 points wide on whole device pixels and one em tall in the middle
+/// of its row, in place of a 2-point bar the row's full height. A
+/// one-line input that sits among text fields (Sandhill's Console) wants
+/// it; code views keep the bar.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EditorTextCaret;
+
+/// The width of a text field's caret ([`EditorTextCaret`]).
+const TEXT_CARET_WIDTH: f32 = 1.5;
 /// The thickness of a diagnostic's underline, as GPUI Kit draws it.
 const MARK_HEIGHT: f32 = 1.0;
 
@@ -1404,6 +1416,7 @@ fn carets(ed: Ed, lh: impl Fn() -> Points + Clone + 'static) -> impl IntoElement
     let props = ed.props;
     let blink = ed.blink;
     let focused = ed.focused;
+    let text_caret = use_context::<EditorTextCaret>().is_some();
     dynamic(move || {
         ed.text_rev.get();
         ed.sel_rev.get();
@@ -1422,15 +1435,31 @@ fn carets(ed: Ed, lh: impl Fn() -> Points + Clone + 'static) -> impl IntoElement
             return Vec::new();
         }
         let lh = lh();
+        let em = ed.st.borrow().font.size;
         points
             .into_iter()
             .map(|p| {
-                part(
-                    rect(Bounds::new(
+                let bounds = if text_caret {
+                    // On whole device pixels: a caret between pixels is
+                    // drawn smeared over two (as `RichEditor`'s).
+                    let snap = nsh_core::element::round_to_nearest_pixel;
+                    let width = snap(px(TEXT_CARET_WIDTH))
+                        .max(px(1.0 / nsh_core::element::pixel_ratio().max(1.0)));
+                    let height = em.min(lh);
+                    Bounds::new(
+                        Point::new(snap(p.x - width * 0.5), snap(p.y + (lh - height) * 0.5)),
+                        Size::new(width, snap(height)),
+                    )
+                } else {
+                    Bounds::new(
                         Point::new(p.x - px(CARET_WIDTH / 2.0), p.y),
                         Size::new(px(CARET_WIDTH), lh),
-                    ))
-                    .bg(move || theme().foreground)
+                    )
+                };
+                part(
+                    rect(bounds)
+                        .test_id("editor-caret")
+                        .bg(move || theme().foreground)
                     .opacity(move || {
                         if focused.get() && blink.get() {
                             1.0_f32

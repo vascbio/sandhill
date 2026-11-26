@@ -1,0 +1,309 @@
+//! The AI pane's message box and the Console's input, as drawn
+//! (`docs/design/ui/look-refresh/plan-page.html`), at the largest
+//! Interface size: the empty box is compact with the hint under its
+//! placeholder, the boxes' top edges draw nothing, and the Console's empty
+//! state paints nothing behind its words. Against a fresh home, an isolated
+//! daemon and a Codex stand-in; it never contacts a provider.
+
+#![cfg(target_os = "macos")]
+
+use std::{
+    os::unix::fs::PermissionsExt as _,
+    path::PathBuf,
+    process::{Command, Stdio},
+    time::Duration,
+};
+
+use nsh_core::{
+    NodeId, PasteEvent,
+    element::Root,
+    geometry::{Bounds, Points, point, px, size},
+    platform::Os,
+};
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn python() -> Option<PathBuf> {
+    let result = Command::new("python3")
+        .args(["-c", "import sys; print(sys.executable)"])
+        .output()
+        .ok()?;
+    result
+        .status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
+}
+
+fn bounds(app: &Headless, selector: &str) -> Bounds<Points> {
+    app.screen()
+        .layout(selector)
+        .unwrap()
+        .unwrap_or_else(|| panic!("{selector} is not on screen"))
+        .bounds
+}
+
+/// The views inside `selector` that paint something (a background seen
+/// with any opacity, in a view not hidden), but those in or under a view
+/// with a test id in `except`.
+fn painted_inside(
+    app: &Headless,
+    selector: &str,
+    except: &[&str],
+) -> Vec<(NodeId, Option<String>)> {
+    let screen = app.screen();
+    let top = screen.id(selector).unwrap();
+    let nodes = screen.layout_nodes();
+    let inside = |mut id: NodeId| loop {
+        if id == top {
+            return true;
+        }
+        match nodes.iter().find(|n| n.id == id) {
+            Some(n) if n.test_id.as_deref().is_some_and(|t| except.contains(&t)) => {
+                return false;
+            }
+            Some(n) => id = n.parent,
+            None => return false,
+        }
+    };
+    nodes
+        .iter()
+        .filter(|n| n.id != top && !n.hidden && inside(n.id))
+        .filter(|n| {
+            screen
+                .view_style(&format!("view:{}", n.id))
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.background_color.is_some() && s.effective_opacity > 0.0)
+        })
+        .map(|n| (n.id, n.test_id.as_deref().map(str::to_owned)))
+        .collect()
+}
+
+#[test]
+fn the_boxes_are_compact_and_their_edges_draw_nothing() {
+    let (Some(exe), Some(python)) = (sandhilld(), python()) else {
+        eprintln!("skipping: build sandhilld and install Python first");
+        return;
+    };
+    let temp = common::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let project = root.join("project");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let bin = root.join("bin");
+    let codex = bin.join("codex");
+    for folder in [&home, &project, &bin] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    std::fs::write(
+        &codex,
+        format!(
+            "#!{}\n{}",
+            python.display(),
+            include_str!("fixtures/fake-codex.py")
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let search = std::env::join_paths([bin.clone()].into_iter().chain(std::env::split_paths(
+        &std::env::var_os("PATH").unwrap_or_default(),
+    )))
+    .unwrap();
+    std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("PATH", search)
+        .env("CODEX_HOME", home.join("codex"))
+        .env_remove("OPENAI_API_KEY")
+        .stdin(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // This is the only test in its process.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "dark");
+    }
+    let app_dir = home.join(sandhill_proto::APP_PATH);
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(
+        app_dir.join("gpui.json"),
+        r#"{"fonts":{"interfaceSize":18,"codeSize":18}}"#,
+    )
+    .unwrap();
+    support::settings_already_asked(&home, &project);
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    // Tall enough for the panes' least heights at Interface size 18.
+    config.viewport = size(px(1650.0), px(1200.0));
+    let mut app = Headless::start(config).unwrap();
+    let wait = Duration::from_secs(45);
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
+        .unwrap();
+    app.on_pick_paths(vec![project.clone()]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app.wait_for_within("id:trust-folder", wait).unwrap();
+    app.press("id:trust-folder").unwrap();
+    app.wait_for_within("id:agent-box-hint", wait).unwrap();
+
+    let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+
+    // The empty message box as drawn: 8 points of room, the placeholder's
+    // line, the hint 2 points under it, then the row of pills.
+    let (text, composer, hint, pills) = (
+        bounds(&app, "id:agent-box-text"),
+        bounds(&app, "id:agent-composer"),
+        bounds(&app, "id:agent-box-hint"),
+        bounds(&app, "id:agent-model"),
+    );
+    assert!(
+        near(composer.origin.y.0, text.origin.y.0 + 8.0),
+        "{composer:?} {text:?}"
+    );
+    assert!(
+        near(
+            hint.origin.y.0,
+            composer.origin.y.0 + composer.size.height.0 + 2.0
+        ),
+        "{hint:?} {composer:?}"
+    );
+    assert!(
+        hint.origin.y.0 + hint.size.height.0 <= pills.origin.y.0,
+        "{hint:?} {pills:?}"
+    );
+    // Compact: no taller than its contents (at least 44 points).
+    assert!(
+        near(
+            text.size.height.0,
+            (hint.origin.y.0 + hint.size.height.0 - text.origin.y.0).max(44.0)
+        ),
+        "{text:?} {hint:?}"
+    );
+    // Two lines grow it by their own height, and a long message stops at
+    // the box's most.
+    // (Pasted: a typed Return would send.)
+    app.paste("id:agent-composer", &PasteEvent::new("one\ntwo"))
+        .unwrap();
+    app.wait_for_gone("id:agent-box-hint", wait).unwrap();
+    app.wait(Duration::from_millis(200)).unwrap();
+    let two = bounds(&app, "id:agent-box-text");
+    assert!(
+        two.size.height.0 >= 8.0 + 2.0 * composer.size.height.0 - 1.0,
+        "{two:?} {composer:?}"
+    );
+    app.paste("id:agent-composer", &PasteEvent::new("\nmore".repeat(20)))
+        .unwrap();
+    app.wait(Duration::from_millis(300)).unwrap();
+    let long = bounds(&app, "id:agent-box-text");
+    assert!(long.size.height.0 <= 196.5, "{long:?}");
+    assert!(
+        bounds(&app, "id:agent-model").origin.y.0 >= long.origin.y.0 + long.size.height.0,
+        "the pills stay under the text"
+    );
+    app.press_key("mod+a").unwrap();
+    app.press_key("backspace").unwrap();
+    app.wait_for_within("id:agent-box-hint", wait).unwrap();
+
+    // The boxes' top edges draw nothing, at rest, under the pointer and
+    // after a drag (Juanjose saw a coloured bar there stay lit).
+    for grip in ["id:agent-box-grip", "id:console-input-grip"] {
+        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} at rest");
+        app.hover(grip).unwrap();
+        app.wait(Duration::from_millis(200)).unwrap();
+        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} hovered");
+        app.drag(grip, point(px(0.0), px(-30.0)), Default::default())
+            .unwrap();
+        app.wait(Duration::from_millis(200)).unwrap();
+        assert_eq!(painted_inside(&app, grip, &[]), [], "{grip} dragged");
+        // Back down to its least.
+        app.drag(grip, point(px(0.0), px(60.0)), Default::default())
+            .unwrap();
+    }
+
+    // The empty Console paints nothing behind its words but its buttons.
+    app.wait_for_within("id:console-empty >> id:choose-kernel", wait)
+        .unwrap();
+    assert_eq!(
+        painted_inside(
+            &app,
+            "id:console-empty",
+            &["choose-kernel", "start-offered-kernel"]
+        ),
+        []
+    );
+
+    // The Console's input as drawn: its code 10 points in from the edge,
+    // its line in the middle, and a text field's caret, one em (General's
+    // code size, 18 here) tall in the middle of the line.
+    app.type_text("id:agent-composer", "").unwrap();
+    app.wait_for_within("id:rich-editor-caret", wait).unwrap();
+    let box_caret = bounds(&app, "id:rich-editor-caret");
+    app.type_text("id:console-input", "").unwrap();
+    app.wait_for_within("id:console-input >> id:editor-caret", wait)
+        .unwrap();
+    let (frame, input, caret) = (
+        bounds(&app, "id:console-input-box"),
+        bounds(&app, "id:console-input"),
+        bounds(&app, "id:console-input >> id:editor-caret"),
+    );
+    let line = 24.0;
+    assert!(near(input.size.height.0, line), "{input:?}");
+    assert!(
+        near(input.origin.y.0, frame.origin.y.0 + 1.0 + 7.0)
+            && near(
+                frame.origin.y.0 + frame.size.height.0,
+                input.origin.y.0 + line + 7.0 + 1.0
+            ),
+        "{frame:?} {input:?}"
+    );
+    assert!(near(caret.size.height.0, 18.0), "{caret:?}");
+    // As wide as the message box's (1.5 points on whole device pixels).
+    assert_eq!(
+        caret.size.width, box_caret.size.width,
+        "{caret:?} {box_caret:?}"
+    );
+    assert!(
+        near(
+            caret.origin.y.0 + caret.size.height.0 / 2.0,
+            input.origin.y.0 + line / 2.0
+        ),
+        "{caret:?} {input:?}"
+    );
+    assert!(
+        near(
+            caret.origin.x.0 + caret.size.width.0 / 2.0,
+            frame.origin.x.0 + 1.0 + 10.0
+        ),
+        "{caret:?} {frame:?}"
+    );
+
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

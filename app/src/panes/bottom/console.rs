@@ -1313,17 +1313,23 @@ fn prompt(wb: &Workbench) -> View {
     let question = computed(move || ask.active().and_then(|session| session.question.get()));
     let placeholder = wb.project;
     let input_height = c.input_height;
+    // The lines' height: their own (one to six), or taller when the box
+    // was dragged up by its top edge. The box's room above and below them
+    // is its padding, so the first line sits in the middle of an empty box.
     let text_height = computed({
         let c = c.clone();
         move || {
             let line = look::line_height(look::code());
-            let max = (window().height.0 * 0.6).max(line + look::GAP_8);
-            let own = (c.draft().lines().count().clamp(1, 6) as f32 * line) + look::GAP_8;
+            let max = (window().height.0 * 0.6).max(line);
+            let own = c.draft().lines().count().clamp(1, 6) as f32 * line;
             px(input_height.get().unwrap_or(own).max(own).min(max))
         }
     });
     let drag_from = Rc::new(Cell::new(0.0));
     let last_click = Cell::new(None::<std::time::Instant>);
+    // The edge draws nothing: the pointer's up-and-down arrow over it says
+    // it can be dragged (Juanjose, 2026-11-26; a coloured bar under the pointer
+    // stayed lit in his window).
     let grip = view()
         .absolute()
         .top(px(-look::GAP_2))
@@ -1334,13 +1340,14 @@ fn prompt(wb: &Workbench) -> View {
             nsh_base::resize_handle()
                 .axis(nsh_core::geometry::Axis::Vertical)
                 .accessibility_label("Console input height")
+                .test_id("console-input-grip")
                 .on_drag_start({
                     let drag_from = drag_from.clone();
                     move || drag_from.set(text_height.get_untracked().0)
                 })
                 .on_drag_move(move |delta: &Points| {
                     if delta.0.abs() > 1.0 {
-                        let min = look::line_height(look::code()) + look::GAP_8;
+                        let min = look::line_height(look::code());
                         input_height.set(Some(
                             (drag_from.get() - delta.0)
                                 .clamp(min, (window().height.0 * 0.6).max(min)),
@@ -1362,25 +1369,19 @@ fn prompt(wb: &Workbench) -> View {
                             crate::settings::save_console_input_height(None);
                         }
                     }
-                })
-                .child(
-                    view()
-                        .w(relative(0.35))
-                        .h(px(look::GAP_2))
-                        .rounded_full()
-                        .bg(p.accent)
-                        .opacity(0.0)
-                        .group_hover(|s| s.opacity(0.75))
-                        .group_active(|s| s.opacity(0.75)),
-                ),
+                }),
         );
     let mut parts = EditorClasses::default();
     parts.content = Some("bg-transparent".into());
+    // As drawn (`plan-page.html`'s `.cin`): the code 10 points in from
+    // the edge (6 here, 4 in the editor) and its line in the middle.
     view()
         .flex_shrink_0()
         .relative()
         .m(px(look::GAP_6))
-        .px(px(look::GAP_4))
+        .px(px(look::GAP_6))
+        .py(px(look::INPUT_PAD_Y))
+        .test_id("console-input-box")
         .rounded(px(look::RADIUS))
         .border_1()
         .border_color(move || {
@@ -1402,6 +1403,9 @@ fn prompt(wb: &Workbench) -> View {
                 let event = event.clone();
                 let typing = event.clone();
                 let api = draft.editor;
+                // A text field's caret, thin and one em tall in the middle
+                // of its line, as in the message box (Juanjose, 2026-11-26).
+                provide_context(nsh_base::editor::EditorTextCaret);
                 let input = editor()
                     .component_ref(&draft.editor)
                     .test_id("console-input")
@@ -1484,7 +1488,7 @@ fn prompt(wb: &Workbench) -> View {
                     .masked(move || question.get().is_some_and(|q| q.password))
                     .font_family(look::mono_family)
                     .text_size(move || px(look::code()))
-                    .h(move || px(look::line_height(look::code()) + look::GAP_8))
+                    .h(move || px(look::line_height(look::code())))
                     .px(px(look::GAP_4))
                     .on_submit(move |answer: &str| wb.bottom.console.submit(&wb, answer.into()))
             },

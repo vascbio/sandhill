@@ -29,6 +29,14 @@ by sentence); where an older plan differs, this wins.
   Both can be made taller by dragging their top edge (Juanjose, 2026-11-16),
   taking room from the pane above (at most 60% of the window); a double
   click on the edge puts the box back. The height is kept on this Mac.
+  The edge draws nothing: the pointer's up-and-down arrow over it says it
+  can be dragged (Juanjose, 2026-11-26; a coloured bar meant to show only
+  under the pointer stayed lit in his window). The Console input is drawn
+  as in `docs/design/ui/look-refresh/plan-page.html`: its code 10 points in
+  from the edge, its line in the middle (7 points above and below), and a
+  text field's caret, thin and one em tall in the middle of the line, as
+  in the message box (Juanjose, 2026-11-26; it was a 2-point bar the line's
+  full height, hard against the top).
   The line between a code cell and its outputs reads `#3  Output [5]
   0.2s` (no "Cell" word; Juanjose, 2026-11-14); the gutter holds no number.
   In notebooks and Quarto documents, the wheel over an output scrolls that

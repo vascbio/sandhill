@@ -69,7 +69,12 @@ differs, this wins.
   the model (the agent's mark, the name and the effort as small bars) and
   a round send button (a round stop while the agent works). The empty box
   says what @, # and / do (Juanjose, 2026-11-26;
-  `docs/design/look-refresh-plan.md`). Modes are each agent's own, in its
+  `docs/design/look-refresh-plan.md`), in faint small text directly under
+  the placeholder, inside the box's 8 points of room, so the empty box is
+  as compact as drawn; the box grows with the text up to 196 points and
+  then scrolls, and one dragged taller keeps its height until a double
+  click on its top edge (fixed 2026-11-26: the placeholder sat on the
+  box's edge with the hint far under it). Modes are each agent's own, in its
   own words, starting in its own default (Claude Code: Manual, Accept
   edits, Plan mode, Auto mode, Bypass permissions; Codex: Read Only,
   Default, Approve for me, Full Access, Plan mode; Antigravity: Default,

@@ -1856,6 +1856,9 @@ fn composer_box(wb: &Workbench) -> View {
     let drag_from = std::rc::Rc::new(std::cell::Cell::new(0.0f32));
     let last_click = std::cell::Cell::new(None::<std::time::Instant>);
     let text_frame = signal(0.0f32);
+    // The edge draws nothing: the pointer's up-and-down arrow over it says
+    // it can be dragged (Juanjose, 2026-11-26; a coloured bar under the pointer
+    // stayed lit in his window).
     let grip = view()
         .absolute()
         .top(px(-look::GAP_2))
@@ -1890,17 +1893,7 @@ fn composer_box(wb: &Workbench) -> View {
                         dragged.set(None);
                         crate::settings::save_agent_input_height(None);
                     }
-                })
-                .child(
-                    view()
-                        .w(relative(0.35))
-                        .h(px(look::GAP_2))
-                        .rounded_full()
-                        .bg(palette().accent)
-                        .opacity(0.0)
-                        .group_hover(|s| s.opacity(0.75))
-                        .group_active(|s| s.opacity(0.75)),
-                ),
+                }),
         );
     view()
         .element_ref(&anchor)
@@ -1940,29 +1933,22 @@ fn composer_box(wb: &Workbench) -> View {
             Some(refs_row.test_id("agent-refs"))
         }))
         .child(
+            // The text with the box's own room above and at its sides, as
+            // drawn (`plan-page.html`'s `.ct`: 8 points, a 44-point least).
             view()
                 .relative()
+                .flex_col()
+                .pt(px(look::GAP_8))
                 .px(px(look::GAP_8))
-                // While the box is empty, what @, # and / do, under the
-                // placeholder (Juanjose, 2026-11-26; idea B): one place for the
-                // hints.
-                .child(when(
-                    move || empty_box.draft().text.is_empty(),
-                    move || {
-                        text("@ files and variables · # cells · / commands")
-                            .test_id("agent-box-hint")
-                            .absolute()
-                            .left(px(look::GAP_8))
-                            .right(px(look::GAP_8))
-                            .top(move || {
-                                px(look::GAP_8 + look::line_height(look::reading()) + look::GAP_2)
-                            })
-                            .number_of_lines(1)
-                            .text_size(move || px(look::small()))
-                            .text_color(palette().faint)
-                    },
-                ))
+                .test_id("agent-box-text")
                 .on_layout(move |frame: &Bounds<Points>| text_frame.set(frame.size.height.0))
+                // A click under the text (the hint, or the room of a box
+                // dragged taller) is a click in it.
+                .on_press(move || {
+                    if let Some(api) = reference.api::<RichEditorApi>() {
+                        api.focus();
+                    }
+                })
                 .min_h(move || px(dragged.get().unwrap_or(BOX_LEAST).max(BOX_LEAST)))
                 .max_h(move || px(dragged.get().unwrap_or(BOX_MOST).max(BOX_LEAST)))
                 .child(
@@ -1995,7 +1981,21 @@ fn composer_box(wb: &Workbench) -> View {
                                 paste_wb.agents.paste(&paste_wb, file);
                             }
                         }),
-                ),
+                )
+                // While the box is empty, what @, # and / do, directly
+                // under the placeholder (Juanjose, 2026-11-26; idea B): one
+                // place for the hints.
+                .child(when(
+                    move || empty_box.draft().text.is_empty(),
+                    move || {
+                        text("@ files and variables · # cells · / commands")
+                            .test_id("agent-box-hint")
+                            .mt(px(look::GAP_2))
+                            .number_of_lines(1)
+                            .text_size(move || px(look::small()))
+                            .text_color(palette().faint)
+                    },
+                )),
         )
         .child(dynamic(move || composer_actions(&actions_wb, reference)))
         .child(dynamic(move || {
