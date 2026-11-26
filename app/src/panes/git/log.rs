@@ -430,7 +430,7 @@ fn rows(wb: &Workbench) -> View {
                         .h(px(17.0))
                         .rounded(px(look::CONTROL_RADIUS))
                         .bg(color.opacity(0.14))
-                        .child(icon(name, look::ICON_SMALL, color))
+                        .child(icon(name, look::icon_small, color))
                         .child(
                             text(b.name)
                                 .min_w(px(0.0))
@@ -439,7 +439,7 @@ fn rows(wb: &Workbench) -> View {
                                 .text_color(color)
                                 .text_size(move || px(look::small())),
                         )
-                        .child(b.remote.then(|| icon("globe", look::ICON_SMALL, color))),
+                        .child(b.remote.then(|| icon("globe", look::icon_small, color))),
                 );
             }
             if extra > 0 {
@@ -641,12 +641,12 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                         })
                         .child(
                             text(letter)
-                                .w(px(look::ICON_SMALL))
+                                .w(move || px(look::icon_small()))
                                 .text_size(move || px(look::small()))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(super::stage::mark_color(kind)),
                         )
-                        .child(picture(&file_icon(&change.path), look::ICON))
+                        .child(picture(&file_icon(&change.path), look::icon))
                         .child(text(name).flex_none().number_of_lines(1))
                         .child(
                             text(dir)

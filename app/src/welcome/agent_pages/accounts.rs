@@ -347,7 +347,7 @@ fn group(state: &Accounts, info: &AgentInfo, accounts: &[AgentAccount]) -> View 
         .test_id(&format!("welcome-agent-{kind}"))
         .child(
             row()
-                .child(agent_mark(&kind, look::ICON_LARGE * 1.5, wp().text))
+                .child(agent_mark(&kind, look::icon_card, wp().text))
                 .child(
                     column()
                         .flex_1()

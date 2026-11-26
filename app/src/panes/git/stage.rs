@@ -405,13 +405,13 @@ fn file_row(wb: &Workbench, ix: usize, file: &GitFile, staged: bool, resolving: 
         .on_press(move || super::diff::open(&diff_wb, diff_path.clone(), staged, None))
         .child(
             text(letter)
-                .w(px(look::ICON_SMALL))
+                .w(move || px(look::icon_small()))
                 .flex_none()
                 .text_size(move || px(look::small()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(mark_color(kind)),
         )
-        .child(picture(&picture_name, look::ICON))
+        .child(picture(&picture_name, look::icon))
         .child(text(name).flex_none().text_color(p.text).number_of_lines(1))
         .child(
             text(dir)

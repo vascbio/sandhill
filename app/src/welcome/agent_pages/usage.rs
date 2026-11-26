@@ -213,7 +213,7 @@ fn quota(s: &Usage) -> View {
             .role(AccessibilityRole::Button)
             .label(name.to_owned())
             .cursor_pointer()
-            .child(agent_mark(kind, look::ICON, wp().text))
+            .child(agent_mark(kind, look::icon, wp().text))
             .child(caption(name))
             .on_press(move || {
                 selected.set(

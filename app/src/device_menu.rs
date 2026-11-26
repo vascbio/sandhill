@@ -813,7 +813,7 @@ fn item(id: &str, icon_name: &str, label: &str, enabled: bool) -> View {
         .gap(px(look::GAP_6))
         .rounded(px(look::CONTROL_RADIUS))
         .test_id(id)
-        .child(icon(icon_name, look::ICON, p.muted))
+        .child(icon(icon_name, look::icon, p.muted))
         .child(
             text(label.to_string())
                 .number_of_lines(1)
@@ -926,7 +926,7 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                 .test_id(&format!("device-{}", device.host))
-                .child(icon(mark, look::ICON, p.muted))
+                .child(icon(mark, look::icon, p.muted))
                 .child(text(label).flex_1().number_of_lines(1));
             if current {
                 row = row.bg(p.ink(look::ROW_HOVER));
@@ -935,7 +935,7 @@ fn device_rows(shell: &Shell, wb: &Workbench) -> AnyElement {
                 row = row.child(look::dot(p.accent));
             }
             if current {
-                row = row.child(icon("check", look::ICON, p.text));
+                row = row.child(icon("check", look::icon, p.text));
             }
             list = list.child(row.on_press(move || {
                 s.device_menu.set(false);
@@ -965,7 +965,7 @@ fn open_other(shell: &Shell, wb: &Workbench) -> View {
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .test_id("open-other-device")
-        .child(icon("add", look::ICON, p.muted))
+        .child(icon("add", look::icon, p.muted))
         .child(text(label))
         .on_press(move || {
             close.set(false);
@@ -1101,7 +1101,7 @@ fn header(wb: &Workbench) -> AnyElement {
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_4))
-                    .child(icon(mark, look::ICON_LARGE, p.text))
+                    .child(icon(mark, look::icon_large, p.text))
                     .child(
                         text(host_label(&wb.host))
                             .flex_1()
@@ -1121,13 +1121,13 @@ fn header(wb: &Workbench) -> AnyElement {
             )
             .child(
                 text(line)
-                    .pl(px(look::ICON_LARGE + look::GAP_4))
+                    .pl(px(look::icon_large() + look::GAP_4))
                     .text_color(p.faint),
             );
         if let Link::Failed(err) = link {
             header = header.child(
                 text(err)
-                    .pl(px(look::ICON_LARGE + look::GAP_4))
+                    .pl(px(look::icon_large() + look::GAP_4))
                     .text_color(p.err),
             );
         }
@@ -1306,7 +1306,7 @@ fn details_card(wb: &Workbench) -> View {
                                         .flex_row()
                                         .items_center()
                                         .gap(px(look::GAP_6))
-                                        .child(icon(r.icon, look::ICON, p.text))
+                                        .child(icon(r.icon, look::icon, p.text))
                                         .child(
                                             text(r.name.clone()).font_weight(FontWeight::SEMIBOLD),
                                         ),

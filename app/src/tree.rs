@@ -124,8 +124,10 @@ pub struct Row {
     pub field: bool,
 }
 
+/// How far in a row at `depth` starts: `n + 2` per level, as every
+/// tree's (the look refresh; it was 16 at every Interface size).
 fn indent(depth: usize) -> f32 {
-    look::GAP_8 + 16.0 * depth as f32
+    look::GAP_8 + look::icon_large() * depth as f32
 }
 
 /// The rows to show (tracked): open folders' contents under them, sorted
@@ -351,7 +353,7 @@ fn guides(mut line: View, depth: usize) -> View {
                 .absolute()
                 .top(px(0.0))
                 .bottom(px(0.0))
-                .left(px(indent(level) + (look::ICON - 1.0) / 2.0))
+                .left(move || px(indent(level) + (look::icon() - 1.0) / 2.0))
                 .w(px(1.0))
                 .bg(p.ink(12.0)),
         );
@@ -366,9 +368,9 @@ fn line_box(depth: usize) -> View {
             .flex_row()
             .items_center()
             .h(move || px(look::row()))
-            .pl(px(indent(depth)))
+            .pl(move || px(indent(depth)))
             .pr(px(look::GAP_8))
-            .gap(px(look::GAP_4))
+            .gap(move || px(look::icon_gap()))
             .rounded(px(look::CONTROL_RADIUS))
             .overflow_hidden(),
         depth,
@@ -379,7 +381,10 @@ fn line_box(depth: usize) -> View {
 fn note_row(row: ReadSignal<Row>) -> View {
     let r = row.get_untracked();
     line_box(r.depth)
-        .pl(px(indent(r.depth) + look::ICON + look::GAP_4))
+        .pl({
+            let depth = r.depth;
+            move || px(indent(depth) + look::icon() + look::icon_gap())
+        })
         .child(
             text(r.note.unwrap_or_default())
                 .flex_1()
@@ -415,8 +420,8 @@ fn name_field(wb: &Workbench, row: ReadSignal<Row>) -> View {
     // keyboard.
     let focused = signal(false);
     line_box(depth)
-        .pl(px(indent(depth) + look::ICON + look::GAP_4))
-        .child(dynamic(move || picture(&shown.get(), look::ICON)))
+        .pl(move || px(indent(depth) + look::icon() + look::icon_gap()))
+        .child(dynamic(move || picture(&shown.get(), look::icon)))
         .child(
             nsh_core::element::input()
                 .element_ref(&files_state.name_field)
@@ -469,7 +474,10 @@ fn delete_ask(wb: &Workbench, r: &Row) -> View {
     // the error colour's).
     look::on_escape(move || files::answer_delete(&escape, false));
     line_box(r.depth)
-        .pl(px(indent(r.depth) + look::ICON + look::GAP_4))
+        .pl({
+            let depth = r.depth;
+            move || px(indent(depth) + look::icon() + look::icon_gap())
+        })
         .bg(p.ink(look::ROW_HOVER))
         .test_id("files-delete-ask")
         .child(
@@ -545,19 +553,25 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
                 }
             })
             .hover(move |s| s.bg(p.ink(7.0)))
+            // The chevron, small and muted, in a slot as wide as an icon,
+            // so names line up whether a row opens or not.
             .child(dynamic(move || {
                 let open = row.with(|r| r.open);
-                icon(
-                    if open {
-                        "chevron.down"
-                    } else {
-                        "chevron.right"
-                    },
-                    look::ICON,
-                    p.faint,
-                )
+                view()
+                    .w(move || px(look::icon()))
+                    .flex_none()
+                    .items_center()
+                    .child(icon(
+                        if open {
+                            "chevron.down"
+                        } else {
+                            "chevron.right"
+                        },
+                        look::icon_small,
+                        p.muted,
+                    ))
             }))
-            .child(picture(&folder_icon(&r.name), look::ICON))
+            .child(picture(&folder_icon(&r.name), look::icon))
             .child(name)
             .child(when(
                 move || sort.get() == SortBy::Size,
@@ -589,77 +603,80 @@ fn plain_row(wb: &Workbench, row: ReadSignal<Row>) -> View {
         let icon = file_icon(&rel);
         computed(move || icon.clone())
     };
-    line.pl(px(indent(r.depth) + look::ICON + look::GAP_4))
-        .text_color(if openable { p.text } else { p.muted })
-        .bg(move || {
-            if is_open.get() {
-                p.accent_a(0.2)
-            } else if is_selected.get() {
-                p.ink(9.0)
-            } else {
-                clear()
-            }
-        })
-        .hover(move |s| {
-            if is_open.get_untracked() {
-                s
-            } else {
-                s.bg(p.ink(7.0))
-            }
-        })
-        .child(dynamic(move || picture(&file_picture.get(), look::ICON)))
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(look::GAP_4))
-                .child(
-                    text(r.name.clone())
-                        .min_w(px(0.0))
-                        .flex_shrink(1.0)
-                        .number_of_lines(1)
-                        .text_overflow(nsh_core::EllipsizeMode::Tail),
-                )
-                // Unsaved changes: a small dot after the name.
-                .child(when(
-                    move || (is_open.get() && dirty.get()) || parked_unsaved.get(),
-                    move || view().size(px(4.0)).rounded_full().bg(p.muted),
-                )),
-        )
-        // Read from the row, so a save or a refresh shows the new size.
-        .child(
-            text(move || crate::units::file_size(row.with(|r| r.size)))
-                .tabular_nums()
-                .flex_none()
-                .text_size(move || px(look::caption()))
-                .text_color(p.faint),
-        )
-        // Open in a tab: a hollow ring, or the shown one's kernel dot
-        // (green once it runs).
-        .child(when(
-            move || in_tab.get(),
-            move || {
-                dynamic(move || {
-                    match if is_open.get() {
-                        session.get()
-                    } else {
-                        Session::None
-                    } {
-                        Session::None => view()
-                            .size(px(7.0))
-                            .flex_none()
-                            .rounded_full()
-                            .border_1()
-                            .border_color(p.faint),
-                        Session::Starting => look::dot(p.busy).flex_none(),
-                        Session::Ready(_) => look::dot(p.ok).flex_none(),
-                        Session::Failed(_) => look::dot(p.err).flex_none(),
-                    }
-                })
-            },
-        ))
+    line.pl({
+        let depth = r.depth;
+        move || px(indent(depth) + look::icon() + look::icon_gap())
+    })
+    .text_color(if openable { p.text } else { p.muted })
+    .bg(move || {
+        if is_open.get() {
+            p.accent_a(0.2)
+        } else if is_selected.get() {
+            p.ink(9.0)
+        } else {
+            clear()
+        }
+    })
+    .hover(move |s| {
+        if is_open.get_untracked() {
+            s
+        } else {
+            s.bg(p.ink(7.0))
+        }
+    })
+    .child(dynamic(move || picture(&file_picture.get(), look::icon)))
+    .child(
+        view()
+            .flex_row()
+            .items_center()
+            .flex_1()
+            .min_w(px(0.0))
+            .gap(px(look::GAP_4))
+            .child(
+                text(r.name.clone())
+                    .min_w(px(0.0))
+                    .flex_shrink(1.0)
+                    .number_of_lines(1)
+                    .text_overflow(nsh_core::EllipsizeMode::Tail),
+            )
+            // Unsaved changes: a small dot after the name.
+            .child(when(
+                move || (is_open.get() && dirty.get()) || parked_unsaved.get(),
+                move || view().size(px(4.0)).rounded_full().bg(p.muted),
+            )),
+    )
+    // Read from the row, so a save or a refresh shows the new size.
+    .child(
+        text(move || crate::units::file_size(row.with(|r| r.size)))
+            .tabular_nums()
+            .flex_none()
+            .text_size(move || px(look::caption()))
+            .text_color(p.faint),
+    )
+    // Open in a tab: a hollow ring, or the shown one's kernel dot
+    // (green once it runs).
+    .child(when(
+        move || in_tab.get(),
+        move || {
+            dynamic(move || {
+                match if is_open.get() {
+                    session.get()
+                } else {
+                    Session::None
+                } {
+                    Session::None => view()
+                        .size(px(7.0))
+                        .flex_none()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.faint),
+                    Session::Starting => look::dot(p.busy).flex_none(),
+                    Session::Ready(_) => look::dot(p.ok).flex_none(),
+                    Session::Failed(_) => look::dot(p.err).flex_none(),
+                }
+            })
+        },
+    ))
 }
 
 fn size_text(bytes: u64) -> Text {

@@ -492,14 +492,14 @@ pub(crate) fn section_title(title: impl Into<String>) -> Text {
 }
 
 /// A row's chevron: down when open.
-pub(crate) fn disclosure_icon(open: bool) -> nsh_core::element::Image {
+pub(crate) fn disclosure_icon(open: bool) -> nsh_core::element::Svg {
     icon(
         if open {
             "chevron.down"
         } else {
             "chevron.right"
         },
-        look::ICON,
+        look::icon,
         wp().muted,
     )
 }

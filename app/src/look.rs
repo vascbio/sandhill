@@ -342,9 +342,59 @@ pub const GAP_12: f32 = 12.0;
 pub const INPUT_PAD_Y: f32 = 7.0;
 pub const PANE_PAD_X: f32 = 12.0;
 pub const PANE_PAD_Y: f32 = 8.0;
-pub const ICON_SMALL: f32 = 12.0;
-pub const ICON: f32 = 14.0;
-pub const ICON_LARGE: f32 = 16.0;
+/// Icon sizes are roles that follow General's Interface size `n`, like
+/// text: an icon is the size of the text beside it, in whole points, never
+/// under 10 (`docs/design/look-refresh-plan.md`, Icons; Juanjose, 2026-11-26).
+/// The tick inside a checkbox: n − 4 (10 at the default).
+pub fn icon_tick() -> f32 {
+    (ui_size() - 4.0).max(LEAST_TEXT)
+}
+/// Chevrons, close crosses, icons beside small text: n − 2 (12).
+pub fn icon_small() -> f32 {
+    (ui_size() - 2.0).max(LEAST_TEXT)
+}
+/// Every icon beside body or label text: bars, menus, buttons, rows, file
+/// pictures in tabs and capsules: n (14).
+pub fn icon() -> f32 {
+    ui_size()
+}
+/// The title bar's buttons (no label beside them): n + 2 (16).
+pub fn icon_large() -> f32 {
+    ui_size() + 2.0
+}
+/// Agent cards and the project-icon picker: n + 10 (24).
+pub fn icon_card() -> f32 {
+    ui_size() + 10.0
+}
+/// The mark of an empty page or pane: n + 22 (36).
+pub fn icon_empty() -> f32 {
+    ui_size() + 22.0
+}
+/// Between an icon and its label: three sevenths of n (6 at the default,
+/// 5 at 12, 8 at 18).
+pub fn icon_gap() -> f32 {
+    (ui_size() * 3.0 / 7.0).round()
+}
+/// A control icon's line at `size` points: the interface text's stem
+/// rounded to half a point, 1 at Interface sizes 12 to 14 and 1.5 from 15
+/// to 18, the same at every size; a line icon at the card or empty size
+/// takes 1.5 and 2 so it doesn't look spindly.
+pub fn icon_line(size: f32) -> f32 {
+    icon_line_at(size, ui_size())
+}
+
+/// [`icon_line`] at Interface size `n`.
+pub fn icon_line_at(size: f32, n: f32) -> f32 {
+    if size >= n + 22.0 {
+        2.0
+    } else if size >= n + 10.0 {
+        1.5
+    } else if n <= 14.0 {
+        1.0
+    } else {
+        1.5
+    }
+}
 /// Hover tints, as a percentage of the text colour.
 pub const ROW_HOVER: f32 = 6.0;
 pub const BUTTON_HOVER: f32 = 8.0;
@@ -375,6 +425,27 @@ pub fn column_widths(width: f32, left_share: f32, right_share: f32) -> (f32, f32
         .min((room - 360.0 - right).max(220.0));
     let middle = (room - left - right).max(360.0);
     (left, middle, right)
+}
+
+#[cfg(test)]
+mod icon_role_tests {
+    use super::icon_line_at;
+
+    /// One line at every size: 1 point at Interface 12 to 14, 1.5 from 15
+    /// to 18; card and empty sizes 1.5 and 2.
+    #[test]
+    fn icons_have_one_line_by_interface_size() {
+        for n in [12.0, 13.0, 14.0] {
+            for size in [n - 2.0, n, n + 2.0] {
+                assert_eq!(icon_line_at(size, n), 1.0, "{size} at {n}");
+            }
+        }
+        for n in [15.0, 16.0, 18.0] {
+            assert_eq!(icon_line_at(n, n), 1.5, "{n}");
+        }
+        assert_eq!(icon_line_at(24.0, 14.0), 1.5);
+        assert_eq!(icon_line_at(36.0, 14.0), 2.0);
+    }
 }
 
 #[cfg(test)]
@@ -697,7 +768,7 @@ pub fn menu_row(lead: Option<&str>, label_text: &str, keys: Option<&str>, picked
     let row = view()
         .flex_row()
         .items_center()
-        .gap(px(GAP_6))
+        .gap(move || px(icon_gap()))
         .min_h(move || px(menu_row_h()))
         .px(px(GAP_6))
         .rounded(px(CONTROL_RADIUS))
@@ -707,9 +778,9 @@ pub fn menu_row(lead: Option<&str>, label_text: &str, keys: Option<&str>, picked
         .label(label_text.to_string())
         .child(
             view()
-                .w(px(ICON))
+                .w(move || px(icon()))
                 .flex_none()
-                .child(lead.map(|name| crate::icons::icon(name, ICON, p.muted))),
+                .child(lead.map(|name| crate::icons::icon(name, icon, p.muted))),
         )
         .child(
             text(label_text.to_string())
@@ -828,7 +899,7 @@ pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> Vie
         .items_center()
         .h(px(tab_h()))
         .px(px(TAB_PAD))
-        .gap(px(GAP_4))
+        .gap(move || px(icon_gap()))
         .rounded_full()
         .child(lead)
         .child(
@@ -894,8 +965,16 @@ pub fn icon_button(name: &str, round: bool, on: impl Fn() -> bool + 'static) -> 
         b.rounded(px(CONTROL_RADIUS))
     };
     b.child(
-        crate::icons::icon(&name, if round { ICON_LARGE } else { ICON }, p.muted)
-            .tint_color(move || if on() { p.text } else { p.muted }),
+        crate::icons::icon(
+            &name,
+            if round {
+                icon_large as fn() -> f32
+            } else {
+                icon
+            },
+            p.muted,
+        )
+        .tint_color(move || if on() { p.text } else { p.muted }),
     )
 }
 
@@ -959,13 +1038,13 @@ pub fn close_cross() -> View {
     let p = palette();
     view()
         .relative()
-        .size(px(ICON_SMALL))
+        .size(move || px(icon_small()))
         .child(
             view()
                 .absolute()
                 .inset_0()
                 .group_hover(|s| s.opacity(0.0))
-                .child(crate::icons::icon("close", ICON_SMALL, p.muted)),
+                .child(crate::icons::icon("close", icon_small, p.muted)),
         )
         .child(
             view()
@@ -973,6 +1052,6 @@ pub fn close_cross() -> View {
                 .inset_0()
                 .opacity(0.0)
                 .group_hover(|s| s.opacity(1.0))
-                .child(crate::icons::icon("close", ICON_SMALL, p.text)),
+                .child(crate::icons::icon("close", icon_small, p.text)),
         )
 }

@@ -1027,7 +1027,7 @@ pub fn pane(wb: &Workbench) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(icon("filter", look::ICON, p.faint))
+                .child(icon("filter", look::icon, p.faint))
                 .child(
                     widgets::field(pk.filter, "Filter packages")
                         .flex_1()
@@ -1392,7 +1392,7 @@ fn package_row(
         .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
         .test_id(&format!("pkg-{}", pkg.name))
         .on_press(move || open_help(&help, asked.clone()))
-        .child(icon("package", look::ICON, p.faint))
+        .child(icon("package", look::icon, p.faint))
         .child(
             text(pkg.name.clone())
                 .flex_shrink_0()

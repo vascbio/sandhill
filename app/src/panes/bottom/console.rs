@@ -875,7 +875,7 @@ pub fn kernel_offer(wb: &Workbench) -> Vec<AnyElement> {
             )
         })?;
         let lead = crate::panes::kernels::language_icon(&kernel.language.to_ascii_lowercase())
-            .map(|l| crate::icons::picture(l, look::ICON).into_element());
+            .map(|l| crate::icons::picture(l, look::icon).into_element());
         let wb = start.clone();
         let name = kernel.name;
         Some(
@@ -1024,7 +1024,7 @@ pub(super) fn tools(wb: &Workbench) -> View {
                                 }
                             }),
                     )
-                    .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+                    .child(icon("chevron.down", look::icon_small, p.faint))
             },
         ))
         .child(dynamic(move || {

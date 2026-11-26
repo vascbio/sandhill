@@ -670,13 +670,13 @@ pub fn device_capsule(wb: &Workbench) -> AnyElement {
                 .element_ref(&anchor)
                 .max_w(px(180.0))
                 .px(px(look::GAP_8))
-                .gap(px(look::GAP_4))
+                .gap(move || px(look::icon_gap()))
                 .cursor_pointer()
                 .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                 .test_id("device-capsule")
                 .tooltip(look::tip(&format!("{name}: {host}")))
                 .on_press(move || toggle.device_menu.update(|o| *o = !*o))
-                .child(dynamic(move || icon(mark(), look::ICON_SMALL, p.text)))
+                .child(dynamic(move || icon(mark(), look::icon, p.text)))
                 .child(
                     text(name)
                         .text_size(move || px(look::small()))
@@ -811,13 +811,13 @@ fn project_capsule(shell: &Shell, entry: &Entry, picked: bool) -> View {
         .on_press(move || {
             close.close(id);
         });
-    let mut picture_el = picture(&project_icon, look::ICON_LARGE);
+    let mut picture_el = picture(&project_icon, look::icon);
     if !picked {
         picture_el = picture_el.group_hover_named("capsule", |s| s.opacity(0.0));
     }
     let lead = view()
         .relative()
-        .size(px(look::ICON_LARGE))
+        .size(move || px(look::icon()))
         .flex_none()
         .items_center()
         .justify_center()

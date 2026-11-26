@@ -110,7 +110,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 ## Icons, crane and fonts
 - Icons (Juanjose, 2026-11-06): use Gruvbox Material Icons for files/folders,
   Lucide for controls, and Developer Icons for available integration/runtime
-  logos. Remove Atom Material entirely. File and folder icons keep Gruvbox's
+  logos. Controls are drawn as vectors with one line at every size, the
+  stem of the interface text rounded to half a point (1 point at
+  Interface sizes 12 to 14, 1.5 from 15 to 18; 1.5 and 2 at the card and
+  empty sizes), written into each icon for its size (Juanjose, 2026-11-26,
+  the icon design; `icons::icon`). Icon sizes are roles that follow the
+  Interface size: `look::icon()` the text's size, `icon_small()` 2 under
+  (chevrons, close crosses), `icon_large()` 2 over for the title bar's
+  buttons, `icon_tick()` 4 under, `icon_card()` 10 over, `icon_empty()`
+  22 over; never under 10. Labels sit `look::icon_gap()` from their icon
+  (6 at the default). File pictures in tabs and project capsules, and the
+  device mark, are the text's size; tree indents are `n + 2` a level, with
+  chevrons small and muted in an icon-wide slot. File and folder pictures
+  stay pictures (the vector drawing has no masks). Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each
   Gruvbox hue in the matching Xcode Default/Apple colour (blue `#41a1c0`,
   red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal `#67b7a4`, orange

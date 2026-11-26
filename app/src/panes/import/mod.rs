@@ -747,7 +747,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                 .items_center()
                 .gap(px(look::GAP_4))
                 .pb(px(look::GAP_4))
-                .child(picture(&file_icon(&q.path), look::ICON_LARGE))
+                .child(picture(&file_icon(&q.path), look::icon_large))
                 .child(
                     view()
                         .flex_1()
@@ -829,7 +829,7 @@ fn question_body(wb: &Workbench, q: &Question) -> View {
                             }
                         })
                     })
-                    .child(picture(mark, look::ICON))
+                    .child(picture(mark, look::icon))
                     .child(
                         text(import_session_label(session, &q.sessions, &specs))
                             .flex_1()
@@ -966,7 +966,7 @@ fn card_body(wb: &Workbench, c: &Card) -> View {
                     .flex_1()
                     .min_w(px(0.0))
                     .gap(px(look::GAP_4))
-                    .child(picture(&mark, look::ICON))
+                    .child(picture(&mark, look::icon))
                     .child(
                         text(shown)
                             .flex_1()

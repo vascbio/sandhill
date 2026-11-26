@@ -367,9 +367,9 @@ fn ask_row(
         .bg(p.ink(look::ROW_HOVER))
         .child(
             view()
-                .w(px(look::ICON))
+                .w(move || px(look::icon()))
                 .flex_none()
-                .child(lang.map(|l| picture(l, look::ICON))),
+                .child(lang.map(|l| picture(l, look::icon))),
         )
         .child(
             // The question reads as its row's name does: the label size.
@@ -474,7 +474,7 @@ pub fn pane(wb: &Workbench) -> View {
                                     .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
                                     .test_id("kernels-unused")
                                     .on_press(move || k.asking.set(Some(UNUSED.into())))
-                                    .child(icon("delete", look::ICON, p.muted))
+                                    .child(icon("delete", look::icon, p.muted))
                                     .child(
                                         // An action row: the label size.
                                         text(if n == 1 {
@@ -569,9 +569,9 @@ fn kernel_row(
         })
         .child(
             view()
-                .w(px(look::ICON))
+                .w(move || px(look::icon()))
                 .flex_none()
-                .child(lang.map(|l| picture(l, look::ICON))),
+                .child(lang.map(|l| picture(l, look::icon))),
         )
         // "Python 3.12 (omicverse) · qc.ipynb": the kernel, then what uses
         // it; those give way first.

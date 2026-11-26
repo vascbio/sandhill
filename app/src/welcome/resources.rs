@@ -814,7 +814,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(icon(device_icon(host), look::ICON_LARGE, p.text))
+                .child(icon(device_icon(host), look::icon_large, p.text))
                 .child(text(host_label(host)).font_weight(FontWeight::SEMIBOLD))
                 .child(view().flex_1())
                 .child(widgets::small(device.status.clone(), p.muted)),
@@ -871,7 +871,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                         .gap(px(look::GAP_4))
                         .child(icon(
                             kind_icon(&text_of(resource, "kind")),
-                            look::ICON_SMALL,
+                            look::icon_small,
                             p.muted,
                         ))
                         .child(
@@ -1064,7 +1064,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                                             } else {
                                                 "chevron.right"
                                             },
-                                            look::ICON_SMALL,
+                                            look::icon_small,
                                             p.muted,
                                         ))
                                         .child({
@@ -1156,7 +1156,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
                     } else {
                         "chevron.right"
                     },
-                    look::ICON,
+                    look::icon,
                     p.muted,
                 ))
                 .child(
@@ -1179,7 +1179,7 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
             for path in &device.projects {
                 block = block.child(
                     widgets::small(path.clone(), p.muted)
-                        .pl(px(look::ICON + look::GAP_4))
+                        .pl(px(look::icon() + look::GAP_4))
                         .font_family(look::mono_family),
                 );
             }

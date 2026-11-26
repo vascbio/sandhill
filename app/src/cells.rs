@@ -203,13 +203,13 @@ fn welcome_note(wb: &Workbench) -> View {
                 vec![
                     new(
                         NewKind::Notebook,
-                        icon("file.new", look::ICON, p.muted).into_element(),
+                        icon("file.new", look::icon, p.muted).into_element(),
                         "New Notebook",
                         "editor-new-notebook",
                     ),
                     new(
                         NewKind::Quarto,
-                        crate::icons::picture(&crate::icons::file_icon("untitled.qmd"), look::ICON)
+                        crate::icons::picture(&crate::icons::file_icon("untitled.qmd"), look::icon)
                             .into_element(),
                         "New Quarto Document",
                         "editor-new-quarto",
@@ -326,7 +326,7 @@ fn bar_button(symbol: &str, label: &str) -> View {
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(symbol, look::ICON, p.muted))
+        .child(icon(symbol, look::icon, p.muted))
         .child(
             text(label.to_string())
                 .text_size(move || px(look::label()))
@@ -376,7 +376,7 @@ fn kernel_capsule(
                     language
                         .as_deref()
                         .and_then(crate::panes::kernels::language_icon)
-                        .map(|l| picture(l, look::ICON))
+                        .map(|l| picture(l, look::icon))
                 }))
                 .child(
                     text(move || {
@@ -401,7 +401,7 @@ fn kernel_capsule(
                             Session::None => p.faint,
                         }),
                 )
-                .child(icon("chevron.down", look::ICON_SMALL, p.faint)),
+                .child(icon("chevron.down", look::icon_small, p.faint)),
         )
         .child(crate::panes::kernels::picker(wb, anchor))
 }
@@ -692,7 +692,7 @@ fn code_cell(wb: &Workbench, index: usize, cell: &notebook::Cell, language: &str
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .test_id(&format!("run-{index}"))
                         .on_press(move || run_wb.run_cell(run_id.clone()))
-                        .child(icon("run", look::ICON, p.muted)),
+                        .child(icon("run", look::icon, p.muted)),
                 ),
         )
 }

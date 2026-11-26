@@ -126,6 +126,6 @@ pub fn page(w: &Welcome) -> AnyElement {
     column.into_element()
 }
 
-fn icon_for(host: &str) -> nsh_core::element::Image {
-    crate::icons::icon(device_icon(host), look::ICON, wp().muted)
+fn icon_for(host: &str) -> nsh_core::element::Svg {
+    crate::icons::icon(device_icon(host), look::icon, wp().muted)
 }

@@ -172,7 +172,7 @@ fn restricted_chip(wb: &Workbench) -> AnyElement {
                     "Restricted Mode: nothing starts in this folder until you trust it",
                 ))
                 .on_press(move || asking.set(true))
-                .child(icon("lock", look::ICON_SMALL, p.warn))
+                .child(icon("lock", look::icon_small, p.warn))
                 .child(
                     text("Restricted")
                         .text_size(move || px(look::small()))
@@ -240,7 +240,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                     .on_press(move || {
                         close.close_tab(close_rel.clone());
                     });
-                let icon_pic = picture(&crate::icons::file_icon(&rel), look::ICON_LARGE);
+                let icon_pic = picture(&crate::icons::file_icon(&rel), look::icon);
                 let trailing = front || unsaved;
                 let lead = if trailing {
                     icon_pic.into_element()
@@ -248,7 +248,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                     // The close button over the icon, under the pointer.
                     view()
                         .relative()
-                        .size(px(16.0))
+                        .size(move || px(look::icon_large()))
                         .items_center()
                         .justify_center()
                         .child(view().group_hover(|s| s.opacity(0.0)).child(icon_pic))
@@ -297,7 +297,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .px(px(5.0))
                         .gap(px(3.0))
                         .tooltip(look::tip(&files.join("\n")))
-                        .child(picture(&key, look::ICON_LARGE))
+                        .child(picture(&key, look::icon))
                         .child(count.map(|c| {
                             text(c)
                                 .text_size(move || px(look::label()))
@@ -572,7 +572,7 @@ fn save_card(wb: &Workbench) -> AnyElement {
                                 .flex_row()
                                 .items_center()
                                 .gap(px(look::GAP_12))
-                                .child(picture(&crate::icons::file_icon(&file), look::ICON_LARGE))
+                                .child(picture(&crate::icons::file_icon(&file), look::icon_large))
                                 .child(
                                     text(title)
                                         .flex_1()
@@ -1264,7 +1264,7 @@ fn trust_card(wb: &Workbench) -> AnyElement {
                                 .flex_row()
                                 .items_center()
                                 .gap(px(look::GAP_12))
-                                .child(picture(&project_icon, look::ICON_LARGE))
+                                .child(picture(&project_icon, look::icon_large))
                                 .child(
                                     view()
                                         .flex_1()

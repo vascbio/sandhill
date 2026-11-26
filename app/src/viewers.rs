@@ -37,7 +37,7 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(symbol.map(|s| icon(s, look::ICON, p.muted)))
+        .child(symbol.map(|s| icon(s, look::icon, p.muted)))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())
                 .text_size(move || px(look::label()))
@@ -477,7 +477,7 @@ pub fn wrap_button(wb: &Workbench, ix: usize) -> Option<View> {
             .child(dynamic(move || {
                 icon(
                     "editor.wrap",
-                    look::ICON,
+                    look::icon,
                     if on() { p.accent } else { p.muted },
                 )
             }))
@@ -515,7 +515,7 @@ fn colouring_button(wb: &Workbench) -> Option<View> {
     let menu = wb.clone();
     Some(
         bar_button(None, label)
-            .child(icon("chevron.down", look::ICON_SMALL, palette().faint))
+            .child(icon("chevron.down", look::icon_small, palette().faint))
             .test_id("text-colouring")
             .tooltip(look::tip("Colour this file as"))
             .on_press(move || colouring_menu(&menu)),

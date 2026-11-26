@@ -282,7 +282,7 @@ fn down_button(i: usize) -> View {
         .test_id(&format!("rw-down-{i}"))
         .tooltip(look::tip("Move down"))
         .label("Move down".to_string())
-        .child(icon("arrow.up", look::ICON, p.muted).rotate(deg(180.0)))
+        .child(icon("arrow.up", look::icon, p.muted).rotate(deg(180.0)))
 }
 
 fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
@@ -333,14 +333,14 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
             .test_id(&format!("rw-squash-{i}"))
             .child(
                 view()
-                    .size(px(look::ICON))
+                    .size(move || px(look::icon()))
                     .items_center()
                     .justify_center()
                     .rounded(px(look::CONTROL_RADIUS))
                     .border_1()
                     .border_color(if folds { p.accent } else { p.line })
                     .bg(if folds { p.accent } else { super::clear() })
-                    .child(folds.then(|| icon("check", look::ICON_SMALL, look::primary_text()))),
+                    .child(folds.then(|| icon("check", look::icon_small, look::primary_text()))),
             )
             .child(text("Squash").text_color(p.muted));
         if last {

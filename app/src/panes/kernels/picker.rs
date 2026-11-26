@@ -31,7 +31,7 @@ pub fn heading(title: &str, language: Option<&str>, first: bool) -> View {
         .child(
             language
                 .and_then(language_icon)
-                .map(|mark| picture(mark, look::ICON_SMALL)),
+                .map(|mark| picture(mark, look::icon_small)),
         )
         .child(
             text(title.to_string())
@@ -70,7 +70,7 @@ pub fn row(r: Row, press: impl Fn() + 'static) -> View {
         .items_center()
         .min_h(move || px(look::menu_row_h()))
         .px(px(look::GAP_6))
-        .gap(px(look::GAP_6))
+        .gap(move || px(look::icon_gap()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
@@ -81,9 +81,9 @@ pub fn row(r: Row, press: impl Fn() + 'static) -> View {
         .on_press(press)
         .child(
             view()
-                .w(px(look::ICON))
+                .w(move || px(look::icon()))
                 .flex_none()
-                .child(mark.map(|m| picture(m, look::ICON))),
+                .child(mark.map(|m| picture(m, look::icon))),
         )
         .child(
             view()
@@ -110,7 +110,7 @@ pub fn row(r: Row, press: impl Fn() + 'static) -> View {
                         .text_overflow(nsh_core::EllipsizeMode::Tail)
                 })),
         )
-        .child(picked.then(|| icon("check", look::ICON, p.text)))
+        .child(picked.then(|| icon("check", look::icon, p.text)))
 }
 
 /// An action below the kernels ("Install IRkernel for R 4.5.1…", "Open R
@@ -128,7 +128,7 @@ pub fn action(
         .items_center()
         .min_h(move || px(look::menu_row_h()))
         .px(px(look::GAP_6))
-        .gap(px(look::GAP_6))
+        .gap(move || px(look::icon_gap()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
@@ -136,12 +136,11 @@ pub fn action(
         .label(label.clone())
         .test_id(test_id)
         .on_press(press)
-        .child(
-            view()
-                .w(px(look::ICON))
-                .flex_none()
-                .child(icon(lead, look::ICON, p.muted)),
-        )
+        .child(view().w(move || px(look::icon())).flex_none().child(icon(
+            lead,
+            look::icon,
+            p.muted,
+        )))
         .child(
             view()
                 .min_w(px(0.0))

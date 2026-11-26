@@ -542,7 +542,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                 .gap(px(look::GAP_2));
             for (i, (label, to)) in crumbs(&path, home.as_deref()).into_iter().enumerate() {
                 if i > 0 {
-                    trail = trail.child(icon("chevron.right", look::ICON_SMALL, p.faint));
+                    trail = trail.child(icon("chevron.right", look::icon_small, p.faint));
                 }
                 let last = to == path;
                 let go = trail_d.clone();
@@ -631,13 +631,13 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             side = side.child(place_row(
                 "Home".into(),
                 home,
-                icon("welcome", look::ICON, p.muted).into_element(),
+                icon("welcome", look::icon, p.muted).into_element(),
             ));
         }
         side = side.child(place_row(
             "/".into(),
             "/".into(),
-            icon("disk", look::ICON, p.muted).into_element(),
+            icon("disk", look::icon, p.muted).into_element(),
         ));
         if !d.places.is_empty() {
             side = side.child(widgets::menu_separator());
@@ -647,7 +647,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             side = side.child(place_row(
                 place.label.clone(),
                 place.path.clone(),
-                picture(&folder_icon(name), look::ICON).into_element(),
+                picture(&folder_icon(name), look::icon).into_element(),
             ));
         }
         side
@@ -664,7 +664,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                     .h(move || px(look::row()))
                     .px(px(look::GAP_8))
                     .gap(px(look::GAP_4))
-                    .child(picture(&folder_icon(""), look::ICON))
+                    .child(picture(&folder_icon(""), look::icon))
                     .child(
                         widgets::on_escape(widgets::field(d.naming_text, ""), {
                             let d = d.clone();
@@ -726,12 +726,12 @@ pub fn card(d: &FolderDialog) -> AnyElement {
                         .gap(px(look::GAP_4))
                         .rounded(px(look::CONTROL_RADIUS))
                         .test_id(&format!("chooser-{}", entry.name))
-                        .child(picture(&mark, look::ICON))
+                        .child(picture(&mark, look::icon))
                         .child(widgets::line(entry.name.clone()).flex_1().min_w(px(0.0)))
                         .child(entry.git.then(|| {
                             view()
                                 .tip("Git repository")
-                                .child(icon("git", look::ICON, p.muted))
+                                .child(icon("git", look::icon, p.muted))
                         }));
                     if entry.dir {
                         let go = d.clone();
@@ -803,7 +803,7 @@ pub fn card(d: &FolderDialog) -> AnyElement {
             } else {
                 folder_icon(name)
             };
-            shown = shown.child(picture(&mark, look::ICON)).child(
+            shown = shown.child(picture(&mark, look::icon)).child(
                 widgets::line(tilde(target, home.as_deref()))
                     .text_color(p.muted)
                     .font_family(look::mono_family)

@@ -134,7 +134,12 @@ pub fn rows(lines: &[DiffLine]) -> View {
         let mut row = view()
             .flex_row()
             .px(px(look::GAP_8))
-            .child(text(mark).w(px(look::ICON)).flex_none().text_color(color))
+            .child(
+                text(mark)
+                    .w(move || px(look::icon()))
+                    .flex_none()
+                    .text_color(color),
+            )
             .child(text(text_s).number_of_lines(1).text_color(color));
         if let Some(bg) = bg {
             row = row.bg(bg);

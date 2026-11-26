@@ -119,7 +119,7 @@ fn device_picker(w: &Welcome) -> View {
             look::tab_with_icon(
                 &label,
                 selected,
-                Some(icon(welcome::device_icon(&host), look::ICON, wp().text).into_element()),
+                Some(icon(welcome::device_icon(&host), look::icon, wp().text).into_element()),
             )
             .cursor_pointer()
             .role(AccessibilityRole::Button)

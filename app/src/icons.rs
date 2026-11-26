@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use nsh_core::element::{Image, ImageSrc};
+use nsh_core::element::{Image, ImageSrc, Svg, svg};
 use nsh_core::prelude::*;
 use rust_embed::RustEmbed;
 use serde_json::Value;
@@ -36,20 +36,115 @@ fn source(file: &str) -> Option<ImageSrc> {
     Some(ImageSrc::svg_markup(&text))
 }
 
-/// A one-colour system icon (`chevron.right`, `close`...), drawn in `color`.
-pub fn icon(name: &str, size: f32, color: AdaptiveColor) -> Image {
-    let src = source(&format!("system/{name}.svg")).unwrap_or_else(|| ImageSrc::from(""));
-    image(src).size(px(size)).flex_none().tint_color(color)
+/// An icon's size: one of `look.rs`'s roles (`look::icon`,
+/// `look::icon_small`, `look::icon_large`...), which follow General's
+/// Interface size, or a closure for one of the few fixed sizes
+/// (`|| 24.0`).
+pub trait IconSize: Copy + 'static {
+    fn points(self) -> f32;
+}
+
+impl<F: Fn() -> f32 + Copy + 'static> IconSize for F {
+    fn points(self) -> f32 {
+        self()
+    }
+}
+
+/// Whether control icon `name` is a filled shape (no line to set):
+/// `registry.json` says how each is painted.
+fn filled(name: &str) -> bool {
+    static FILLED: OnceLock<Vec<String>> = OnceLock::new();
+    FILLED
+        .get_or_init(|| {
+            let registry: Value = Icons::get("registry.json")
+                .and_then(|f| serde_json::from_slice(&f.data).ok())
+                .unwrap_or_default();
+            registry["icons"]
+                .as_object()
+                .map(|icons| {
+                    icons
+                        .iter()
+                        .filter(|(_, v)| v["paint"] == "fill")
+                        .map(|(k, _)| k.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .iter()
+        .any(|f| f == name)
+}
+
+/// The width of a control icon's line in its drawing's own units, so it
+/// is `line` points at `size` points: the drawings are Lucide's 24-unit
+/// grid fitted into 16 units (`build.py`), shown at `size`.
+pub fn line_units(line: f32, size: f32) -> f32 {
+    line * 24.0 / size.max(1.0)
+}
+
+/// Control icon `name`'s markup with its line written for `size` points
+/// (`look::icon_line`), one source per icon, size and line, made once.
+/// Filled icons are left as drawn. `build.py` gives every stroked icon one
+/// `stroke-width="2"`, on its group.
+fn lined(name: &str, size: f32) -> ImageSrc {
+    type Key = (String, u32, u32);
+    static CACHE: OnceLock<std::sync::Mutex<HashMap<Key, ImageSrc>>> = OnceLock::new();
+    let line = crate::look::icon_line(size);
+    let key = (
+        name.to_string(),
+        (size * 100.0).round() as u32,
+        (line * 100.0).round() as u32,
+    );
+    let Ok(mut cache) = CACHE.get_or_init(Default::default).lock() else {
+        return ImageSrc::svg_markup(EMPTY);
+    };
+    cache
+        .entry(key)
+        .or_insert_with(|| {
+            ImageSrc::svg_markup(&lined_markup(name, size, line).unwrap_or_else(|| EMPTY.into()))
+        })
+        .clone()
+}
+
+/// Control icon `name`'s markup with a `line`-point line at `size` points.
+fn lined_markup(name: &str, size: f32, line: f32) -> Option<String> {
+    let text = markup(&format!("system/{name}.svg"))?;
+    if filled(name) {
+        return Some(text);
+    }
+    let width = line_units(line, size);
+    Some(text.replacen(
+        "stroke-width=\"2\"",
+        &format!("stroke-width=\"{width:.4}\""),
+        1,
+    ))
+}
+
+/// What an icon that isn't there draws: nothing.
+const EMPTY: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"/>"#;
+
+/// A control icon (`chevron.right`, `close`...), drawn as a vector at the
+/// screen's own pixels with one line at every size (`look::icon_line`),
+/// in `color`: its `currentColor` is its text colour, so a button changes
+/// it under the pointer (`group_hover(|s| s.text_color(…))`).
+pub fn icon(name: &str, size: impl IconSize, color: AdaptiveColor) -> Svg {
+    let name = name.to_string();
+    svg(move || lined(&name, size.points()))
+        .size(move || px(size.points()))
+        .flex_none()
+        .text_color(color)
 }
 
 /// An agent’s mark, using the generic artwork for paused agents whose
 /// logos are omitted from the app.
-pub fn agent(kind: &str, size: f32, ink: AdaptiveColor) -> Image {
+pub fn agent(kind: &str, size: impl IconSize, ink: AdaptiveColor) -> Image {
     match kind {
         "codex" | "openscience" => {
             let path = format!("agents/{kind}.svg");
             let src = source(&path).unwrap_or_else(|| ImageSrc::from(""));
-            image(src).size(px(size)).flex_none().tint_color(ink)
+            image(src)
+                .size(move || px(size.points()))
+                .flex_none()
+                .tint_color(ink)
         }
         "claude" | "omp" | "pi" => picture(&format!("agents/{kind}"), size),
         _ => picture("agents/generic", size),
@@ -58,7 +153,7 @@ pub fn agent(kind: &str, size: f32, ink: AdaptiveColor) -> Image {
 
 /// A coloured icon (`bio/fastq`, `folders/data`): its light version in the
 /// light appearance when it has one.
-pub fn picture(path: &str, size: f32) -> Image {
+pub fn picture(path: &str, size: impl IconSize) -> Image {
     let light = source(&format!("{path}.light.svg"));
     let dark = source(&format!("{path}.svg")).unwrap_or_else(|| ImageSrc::from(""));
     let light = light.unwrap_or_else(|| dark.clone());
@@ -69,7 +164,7 @@ pub fn picture(path: &str, size: f32) -> Image {
             light.clone()
         }
     })
-    .size(px(size))
+    .size(move || px(size.points()))
     .flex_none()
 }
 
@@ -203,5 +298,31 @@ mod tests {
         assert_eq!(super::file_icon("reads.fastq.gz"), "bio/fastq");
         assert_eq!(super::file_icon("plot.R"), "bio/r");
         assert!(super::markup("system/chevron.right.svg").is_some());
+    }
+
+    /// Every control icon is drawn with one line, the same at every size:
+    /// 1 point at the default 14 is 24/14 of Lucide's units, 1.5 points at
+    /// 18 is 2; filled shapes keep their markup.
+    #[test]
+    fn control_icons_take_one_line_at_every_size() {
+        let close = super::lined_markup("close", 14.0, 1.0).unwrap();
+        assert!(close.contains("stroke-width=\"1.7143\""), "{close}");
+        let chevron = super::lined_markup("chevron.right", 12.0, 1.0).unwrap();
+        assert!(chevron.contains("stroke-width=\"2.0000\""), "{chevron}");
+        let large = super::lined_markup("search", 20.0, 1.5).unwrap();
+        assert!(large.contains("stroke-width=\"1.8000\""), "{large}");
+        let linux = super::lined_markup("device.linux", 14.0, 1.0).unwrap();
+        assert_eq!(linux, super::markup("system/device.linux.svg").unwrap());
+        // Each stroked icon has the one width `build.py` promises.
+        let registry: serde_json::Value =
+            serde_json::from_slice(&super::Icons::get("registry.json").unwrap().data).unwrap();
+        for (name, icon) in registry["icons"].as_object().unwrap() {
+            if icon["kind"] != "system" || icon["paint"] != "stroke" {
+                continue;
+            }
+            let svg = super::markup(&format!("system/{name}.svg")).unwrap();
+            assert_eq!(svg.matches("stroke-width=").count(), 1, "{name}");
+            assert!(svg.contains("stroke-width=\"2\""), "{name}");
+        }
     }
 }

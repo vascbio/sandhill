@@ -540,7 +540,7 @@ fn card_body(card: &Card, d: &Dialog) -> View {
                 .gap(px(look::GAP_12))
                 .child(picture(
                     &super::project_icon(&host, &path),
-                    look::ICON_LARGE,
+                    look::icon_large,
                 ))
                 .child(
                     view()
@@ -637,9 +637,9 @@ fn select(
         .cursor_pointer()
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id(&format!("settings-{language}"))
-        .child(picture(lead, look::ICON))
+        .child(picture(lead, look::icon))
         .child(widgets::line(shown).text_size(move || px(look::label())))
-        .child(icon("chevron.down", look::ICON_SMALL, p.faint))
+        .child(icon("chevron.down", look::icon_small, p.faint))
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);
     if open {

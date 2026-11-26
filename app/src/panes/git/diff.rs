@@ -379,7 +379,7 @@ fn bar_button(id: &str, label: &str, icon_name: &str) -> View {
         } else {
             label.to_string()
         })
-        .child(icon(icon_name, look::ICON, p.muted))
+        .child(icon(icon_name, look::icon, p.muted))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())
                 .text_size(move || px(look::small()))
@@ -431,7 +431,7 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         .px(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .overflow_hidden()
-        .child(picture(&file_icon(&tab.file), look::ICON))
+        .child(picture(&file_icon(&tab.file), look::icon))
         .child(
             text(tab.file.clone())
                 .min_w(px(40.0))
@@ -779,7 +779,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
     dynamic(move || {
         let title = diff.with(|d| d.as_ref().map(DiffTab::title))?;
         let p = palette();
-        let lead = icon("git", look::ICON, p.muted).into_element();
+        let lead = icon("git", look::icon, p.muted).into_element();
         let on = shown.get();
         let (show, close) = (wb.clone(), wb.clone());
         let t = if picked {
@@ -796,7 +796,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
                         .test_id("diff-close")
                         .on_press(move || close_from(&close))
-                        .child(icon("close", look::ICON_SMALL, p.muted)),
+                        .child(icon("close", look::icon_small, p.muted)),
                 )
         } else {
             view().flex_row().items_center().px(px(5.0)).child(lead)

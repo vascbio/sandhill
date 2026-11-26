@@ -381,7 +381,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
                     .collect();
                 quick_open(&drop, tables);
             })
-            .child(icon("table", look::ICON_LARGE, p.muted))
+            .child(icon("table", look::icon_large, p.muted))
             .child(widgets::line(if opening {
                 "Opening files…"
             } else {
@@ -436,7 +436,7 @@ pub fn recent(w: &Welcome) -> Option<View> {
             .gap(px(look::GAP_8))
             .rounded(px(look::CONTROL_RADIUS))
             .test_id(&format!("explored-{path}"))
-            .child(icon("table", look::ICON, p.muted))
+            .child(icon("table", look::icon, p.muted))
             .child(
                 view()
                     .flex_1()

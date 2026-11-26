@@ -315,7 +315,7 @@ fn fact(
             } else {
                 "chevron.right"
             },
-            look::ICON,
+            look::icon,
             p.faint,
         ));
     let mut fact = view().child(row);

@@ -455,7 +455,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             let success = job.exit.as_ref().and_then(|e| e.code) == Some(0);
             view().child(icon(
                 if success { "check" } else { "close" },
-                look::ICON,
+                look::icon,
                 if success { p.ok } else { p.err },
             ))
         };
@@ -470,7 +470,7 @@ fn job_row(wb: &Workbench, row: ReadSignal<TerminalInfo>) -> AnyElement {
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
             .child(
                 view()
-                    .w(px(look::ICON))
+                    .w(move || px(look::icon()))
                     .flex_shrink_0()
                     .items_center()
                     .child(mark),

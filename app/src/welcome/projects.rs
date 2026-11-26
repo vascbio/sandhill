@@ -270,7 +270,7 @@ pub(crate) fn row_button(
         .cursor_pointer()
         .tip(tip.to_string())
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
-        .child(icon(name, look::ICON, color));
+        .child(icon(name, look::icon, color));
     if shown {
         b
     } else {
@@ -356,19 +356,19 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
     let name_color = if e.exists { p.text } else { p.muted };
     let lead = if e.exists || !on_device_page {
         view()
-            .size(px(look::ICON))
+            .size(move || px(look::icon()))
             .flex_shrink_0()
-            .child(picture(&project_icon(&e.host, &e.path), look::ICON))
+            .child(picture(&project_icon(&e.host, &e.path), look::icon))
     } else {
         view()
-            .size(px(look::ICON))
+            .size(move || px(look::icon()))
             .flex_shrink_0()
             .items_center()
             .justify_center()
             .border_1()
             .border_color(p.muted)
             .rounded(px(look::CONTROL_RADIUS))
-            .child(icon("folder", look::ICON_SMALL, p.muted))
+            .child(icon("folder", look::icon_small, p.muted))
     };
     let mut under = view()
         .flex_row()
@@ -377,7 +377,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         .gap(px(look::GAP_4));
     if !on_device_page {
         under = under
-            .child(icon(device_icon(&e.host), look::ICON_SMALL, p.muted))
+            .child(icon(device_icon(&e.host), look::icon_small, p.muted))
             .child(widgets::small(host_label(&e.host), p.muted).flex_shrink_0());
     }
     under = under.child(
@@ -469,7 +469,7 @@ fn project_row(w: &Welcome, e: Entry, on_device_page: bool, last: bool) -> View 
         view()
             .absolute()
             .bottom(px(0.0))
-            .left(px(look::PANE_PAD_X + look::ICON + look::GAP_8))
+            .left(px(look::PANE_PAD_X + look::icon() + look::GAP_8))
             .right(px(look::PANE_PAD_X))
             .h(px(1.0))
             .bg(p.line)
@@ -985,7 +985,7 @@ pub fn icon_dialog(w: &Welcome, host: String, path: String) -> AnyElement {
             .cursor_pointer()
             .tip(tip)
             .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
-            .child(picture(&icon_path, 24.0))
+            .child(picture(&icon_path, look::icon_card))
             .on_press(move || {
                 prefs::save_project_icon(&set.1, &set.2, Some(&set.3));
                 set.0.close_dialog();

@@ -88,7 +88,7 @@ pub fn button(label: &str, icon_name: Option<&str>, kind: Kind, size: Size) -> V
         _ => b.hover(|s| s.opacity(0.9)),
     };
     if let Some(name) = icon_name {
-        b = b.child(icon(name, look::ICON, fg));
+        b = b.child(icon(name, look::icon, fg));
     }
     b.child(
         text(label.to_string())
@@ -119,7 +119,11 @@ pub fn icon_button(name: &str, round: bool) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .child(icon(
             name,
-            if round { look::ICON_LARGE } else { look::ICON },
+            if round {
+                look::icon_large as fn() -> f32
+            } else {
+                look::icon
+            },
             p.muted,
         ))
 }
@@ -168,9 +172,11 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         .items_center()
         .justify_center();
     let bx = if on {
-        bx.bg(p.accent)
-            .border_color(p.accent)
-            .child(icon("check", 10.0, look::primary_text()))
+        bx.bg(p.accent).border_color(p.accent).child(icon(
+            "check",
+            look::icon_tick,
+            look::primary_text(),
+        ))
     } else {
         bx.border_color(p.ink(40.0))
     };
@@ -463,7 +469,7 @@ pub fn menu_item(name: &str, label: &str, usable: bool, act: impl Fn() + 'static
         .rounded(px(look::CONTROL_RADIUS))
         .role(AccessibilityRole::Menuitem)
         .label(label.to_string())
-        .child(icon(name, look::ICON, p.muted))
+        .child(icon(name, look::icon, p.muted))
         .child(
             text(label.to_string())
                 .text_size(move || px(look::label()))

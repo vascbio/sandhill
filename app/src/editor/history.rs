@@ -415,7 +415,7 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
         .gap(px(look::GAP_8))
         .border_b(px(0.5))
         .border_b_color(p.glass_edge)
-        .child(icon("history", look::ICON, p.muted))
+        .child(icon("history", look::icon, p.muted))
         .child(
             text(move || {
                 file.with(|f| {
@@ -457,7 +457,7 @@ pub fn history_view(wb: &Workbench) -> AnyElement {
                 .tooltip(look::tip("Close the file's history"))
                 .test_id("history-close")
                 .on_press(move || close_h.close())
-                .child(icon("close", look::ICON, p.muted)),
+                .child(icon("close", look::icon, p.muted)),
         );
     view()
         .flex_1()
@@ -698,7 +698,12 @@ fn comparison_view(wb: &Workbench) -> View {
                         })
                         .child(number(o))
                         .child(number(n))
-                        .child(text(mark).w(px(look::ICON)).flex_none().text_color(p.muted))
+                        .child(
+                            text(mark)
+                                .w(move || px(look::icon()))
+                                .flex_none()
+                                .text_color(p.muted),
+                        )
                         .child(text(body).number_of_lines(1));
                     if let Some(pick) = pick {
                         row = row.on_press(pick);

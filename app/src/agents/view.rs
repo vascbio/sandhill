@@ -114,11 +114,11 @@ fn header(wb: &Workbench) -> AnyElement {
         let busy = this.switching_view.get();
         let mut strip = crate::window::strip_row(false)
             .child(if history_open {
-                icon("history", look::ICON, palette().muted)
+                icon("history", look::icon, palette().muted).into_element()
             } else if let Some(c) = &c {
-                agent_mark(&c.info.kind, look::ICON, palette().text)
+                agent_mark(&c.info.kind, look::icon, palette().text).into_element()
             } else {
-                icon("chat", look::ICON, palette().muted)
+                icon("chat", look::icon, palette().muted).into_element()
             })
             .child(
                 widgets::line(title)
@@ -318,7 +318,7 @@ fn history_list(wb: &Workbench) -> AnyElement {
         .mb(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
         .bg(palette().cap_bg)
-        .child(icon("search", look::ICON, palette().muted))
+        .child(icon("search", look::icon, palette().muted))
         .child(field);
     // Made again only when the conversations change, not at each key
     // typed in the search.
@@ -421,7 +421,7 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_6))
-                .child(agent_mark(&row.kind, look::ICON_SMALL, p.text))
+                .child(agent_mark(&row.kind, look::icon_small, p.text))
                 .child(
                     small(row.about)
                         .min_w(px(0.0))
@@ -665,7 +665,7 @@ fn start(wb: &Workbench) -> AnyElement {
                 .items_center()
                 .justify_center()
                 .gap(px(look::GAP_6))
-                .child(agent_mark(&kind, 36.0, p.text))
+                .child(agent_mark(&kind, look::icon_empty, p.text))
                 .child(
                     text(who.name)
                         .text_color(p.text)
@@ -749,7 +749,7 @@ fn start(wb: &Workbench) -> AnyElement {
                             .cursor_pointer()
                             .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
                             .test_id("agent-continue")
-                            .child(agent_mark(&c.info.kind, look::ICON, p.text))
+                            .child(agent_mark(&c.info.kind, look::icon, p.text))
                             .child(widgets::line(c.name()).flex_1().text_color(p.text))
                             .child(
                                 text(time_label(last_active(c)))
@@ -1047,7 +1047,7 @@ fn made_card(
             })
             .child(crate::icons::picture(
                 &crate::icons::file_icon(&name),
-                look::ICON,
+                look::icon,
             ))
             .child(
                 text(name)
@@ -1169,7 +1169,7 @@ fn work(
                 } else {
                     "chevron.right"
                 },
-                look::ICON_SMALL,
+                look::icon_small,
                 p.faint,
             )
         }));
@@ -1244,10 +1244,10 @@ fn story_line(wb: &Workbench, line: chat::story::Line, now: Signal<i64>) -> View
         computed(move || open_steps.with(|o| o.contains(&key)))
     };
     let mark_view = match mark {
-        Mark::Done => icon("step.done", look::ICON, p.faint).into_element(),
-        Mark::Failed => icon("step.failed", look::ICON, p.err).into_element(),
+        Mark::Done => icon("step.done", look::icon, p.faint).into_element(),
+        Mark::Failed => icon("step.failed", look::icon, p.err).into_element(),
         Mark::Running => view()
-            .size(px(look::ICON_SMALL))
+            .size(move || px(look::icon_small()))
             .m(px(1.0))
             .rounded_full()
             .border(px(1.5))
@@ -1519,7 +1519,7 @@ fn with_reply_actions(wb: &Workbench, body: TextViewElement) -> TextViewElement 
         TextViewCodeAction::new("copy"),
         TextViewCodeAction::new("actions").with_label("Code actions"),
     ])
-    .render_code_block_action(|_| icon("more", look::ICON, palette().muted))
+    .render_code_block_action(|_| icon("more", look::icon, palette().muted))
     .on_code_block_action(move |event: &TextViewCodeActionEvent| {
         if event.id.as_ref() == "actions" {
             super::edits::code_menu(
@@ -2326,7 +2326,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         .test_id("agent-model")
         .min_w(px(0.0))
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-        .child(agent_mark(&kind, look::ICON_SMALL, palette().text))
+        .child(agent_mark(&kind, look::icon_small, palette().text))
         .child(
             small(composer::short_model(&model.label))
                 .text_color(palette().text)
@@ -2452,12 +2452,12 @@ fn send_button(active: bool, ready: bool, press: impl Fn() + 'static) -> View {
         .label(if active { "Stop" } else { "Send" })
         .tooltip(look::tip(if active { "Stop" } else { "Send" }));
     let b = if active {
-        b.bg(p.text).child(icon("stop", look::ICON_SMALL, p.bg))
+        b.bg(p.text).child(icon("stop", look::icon_small, p.bg))
     } else if ready {
         b.bg(p.accent)
-            .child(icon("arrow.up", look::ICON, look::primary_text()))
+            .child(icon("arrow.up", look::icon, look::primary_text()))
     } else {
-        b.bg(p.cap_bg).child(icon("arrow.up", look::ICON, p.faint))
+        b.bg(p.cap_bg).child(icon("arrow.up", look::icon, p.faint))
     };
     if ready {
         b.cursor_pointer().on_press(press)
@@ -2572,7 +2572,7 @@ fn model_popup(wb: &Workbench) -> AnyElement {
                 .label(provider.name)
                 .tooltip(look::tip(provider.name))
                 .test_id(&format!("model-{}", provider.kind))
-                .child(agent_mark(provider.kind, look::ICON, palette().text))
+                .child(agent_mark(provider.kind, look::icon, palette().text))
                 .on_press(move || {
                     wb.agents.model_tab.set(state.into());
                     wb.agents.load_models(&wb, state);
@@ -2638,7 +2638,7 @@ fn model_popup(wb: &Workbench) -> AnyElement {
                     usable,
                 ))
                 // Picked neutrally: the check in the text colour.
-                .child(checked.then(|| icon("check", look::ICON, palette().text)))
+                .child(checked.then(|| icon("check", look::icon, palette().text)))
                 .child(fav_key.map(|key| {
                     let favourites = a.favourites;
                     icon_button(

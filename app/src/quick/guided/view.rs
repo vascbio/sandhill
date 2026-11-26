@@ -220,7 +220,7 @@ pub fn check_line(check: &GuidedCheck) -> View {
         .child(
             view()
                 .mt(px(look::GAP_2))
-                .child(icon(name, look::ICON_SMALL, colour)),
+                .child(icon(name, look::icon_small, colour)),
         )
         .child(t(check.text.clone()).flex_1().min_w(px(0.0)))
 }
@@ -281,7 +281,7 @@ fn guide_checks(step: &GuidedStep, show_passes: bool) -> Option<View> {
                     .min_w(px(0.0))
                     .gap(px(look::GAP_4))
                     .tooltip(look::tip(&check.text))
-                    .child(icon(mark, look::ICON_SMALL, color))
+                    .child(icon(mark, look::icon_small, color))
                     .child(
                         t(check.text.clone())
                             .number_of_lines(1)
@@ -367,7 +367,7 @@ pub fn result_table(label: impl Into<String>, button: View) -> View {
                 .flex_row()
                 .items_center()
                 .gap(px(look::GAP_4))
-                .child(icon("table", look::ICON_SMALL, p.muted))
+                .child(icon("table", look::icon_small, p.muted))
                 .child(t(label)),
         )
         .child(button)
@@ -659,12 +659,12 @@ fn step_row(
 ) -> View {
     let p = gp();
     let mark: View = match step.status {
-        GuidedStatus::Done => view().child(icon("step.done", look::ICON, p.ok)),
-        GuidedStatus::Warning => view().child(icon("warning", look::ICON, p.warn)),
-        GuidedStatus::OutOfDate => view().child(icon("refresh", look::ICON, p.muted)),
+        GuidedStatus::Done => view().child(icon("step.done", look::icon, p.ok)),
+        GuidedStatus::Warning => view().child(icon("warning", look::icon, p.warn)),
+        GuidedStatus::OutOfDate => view().child(icon("refresh", look::icon, p.muted)),
         GuidedStatus::NotRun => {
             let mut ring = view()
-                .size(px(look::ICON_SMALL))
+                .size(move || px(look::icon_small()))
                 .m(px(look::GAP_2 / 2.0))
                 .rounded_full()
                 .border_1()
@@ -702,7 +702,7 @@ fn step_row(
         .role(AccessibilityRole::Button)
         .label(id.label().to_string())
         .on_press(move || wb.guided_open(id))
-        .child(view().flex_none().w(px(look::ICON)).child(mark))
+        .child(view().flex_none().w(move || px(look::icon())).child(mark))
         .child(text_col);
     if narrow {
         r = r
@@ -1495,7 +1495,7 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
                     .flex_row()
                     .items_start()
                     .gap(px(look::GAP_6))
-                    .child(view().size(px(look::ICON_SMALL)).flex_none())
+                    .child(view().size(move || px(look::icon_small())).flex_none())
                     .child(view().min_w(px(0.0)).child(bold(name)).child(prose(detail))),
             );
         }
@@ -1607,12 +1607,12 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     };
     let mark: View = if mark == "circle" {
         view()
-            .size(px(look::ICON_SMALL))
+            .size(move || px(look::icon_small()))
             .rounded_full()
             .border_1()
             .border_color(p.faint)
     } else {
-        view().child(icon(mark, look::ICON_SMALL, color))
+        view().child(icon(mark, look::icon_small, color))
     };
     let mut bar = view()
         .flex_row()

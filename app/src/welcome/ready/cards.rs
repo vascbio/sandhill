@@ -1644,7 +1644,7 @@ fn ready_for(
                 })
             });
         if ready {
-            line = line.child(icon("check", look::ICON, p.ok));
+            line = line.child(icon("check", look::icon, p.ok));
         }
         line = line.child(text(title).flex_1().min_w(px(0.0)));
         if !ready && (can_add || needs_quarto) {
@@ -2153,7 +2153,7 @@ fn env_kits(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> View {
                     .flex_row()
                     .items_center()
                     .gap(px(look::GAP_6))
-                    .child(icon("check", look::ICON, p.ok))
+                    .child(icon("check", look::icon, p.ok))
                     .child(text(kit.label)),
             );
             continue;

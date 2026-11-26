@@ -1140,13 +1140,13 @@ fn sidebar_row(name: &str, label: &str, selected: bool) -> View {
         .items_center()
         .min_h(move || px(look::row()))
         .px(px(look::GAP_8))
-        .gap(px(look::GAP_4))
+        .gap(move || px(look::icon_gap()))
         .rounded(px(look::CONTROL_RADIUS))
         .cursor_pointer()
         .role(AccessibilityRole::Button)
         .label(label.to_string())
         .active(|s| s.opacity(0.8))
-        .child(icon(name, look::ICON, fg))
+        .child(icon(name, look::icon, fg))
         .child(line_text(label, fg));
     if selected {
         look::selected(row)
@@ -1247,7 +1247,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             .h(move || px(look::row()))
             .flex_shrink_0()
             .px(px(look::GAP_8))
-            .gap(px(look::GAP_4))
+            .gap(move || px(look::icon_gap()))
             .rounded(px(look::CONTROL_RADIUS))
             .cursor_pointer()
             .role(AccessibilityRole::Button)
@@ -1255,7 +1255,7 @@ fn sidebar_rows(w: &Welcome) -> View {
             .test_id(&format!("device-{device}"))
             .tip(format!("{}: {state}", host_label(&device)))
             .active(|s| s.opacity(0.8))
-            .child(icon(device_icon(&device), look::ICON, fg))
+            .child(icon(device_icon(&device), look::icon, fg))
             .child(line_text(&host_label(&device), fg).flex_1().min_w(px(0.0)))
             .child(dot)
             .on_press(move |e: &PressEvent| {

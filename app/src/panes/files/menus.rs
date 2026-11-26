@@ -117,9 +117,9 @@ fn item(
         })
         .child(
             view()
-                .w(px(look::ICON))
+                .w(move || px(look::icon()))
                 .flex_none()
-                .child(icon_name.map(|n| icon(n, look::ICON, p.muted))),
+                .child(icon_name.map(|n| icon(n, look::icon, p.muted))),
         )
         .child(text(label.to_string()).flex_1().number_of_lines(1))
         .child(

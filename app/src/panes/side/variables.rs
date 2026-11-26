@@ -302,7 +302,7 @@ fn row(
         .items_center()
         .h(move || px(look::dense_row()))
         .mx(px(look::GAP_4))
-        .pl(px(look::GAP_8 + (path.len() - 1) as f32 * look::ICON))
+        .pl(px(look::GAP_8 + (path.len() - 1) as f32 * look::icon()))
         .pr(px(look::GAP_8))
         .gap(px(look::GAP_4))
         .rounded(px(look::CONTROL_RADIUS))
@@ -333,7 +333,7 @@ fn row(
             }),
         )
     } else {
-        row.child(view().w(px(look::ICON_SMALL)).flex_none())
+        row.child(view().w(move || px(look::icon_small())).flex_none())
     };
     row = row
         .child(

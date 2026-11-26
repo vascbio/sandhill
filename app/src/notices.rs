@@ -290,7 +290,7 @@ pub fn mark(name: &str, color: AdaptiveColor, id: &str) -> View {
     view()
         .flex_none()
         .test_id(id)
-        .child(crate::icons::icon(name, look::ICON, color))
+        .child(crate::icons::icon(name, look::icon, color))
 }
 
 /// Up to three lines, the whole on hover.

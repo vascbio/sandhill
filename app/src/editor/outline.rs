@@ -435,7 +435,7 @@ pub fn bar_items(wb: &Workbench) -> View {
                             toggle.filter_input.focus();
                         }
                     })
-                    .child(icon("outline", look::ICON, p.muted))
+                    .child(icon("outline", look::icon, p.muted))
             },
         ))
         .child(popup(&popup_wb, button))

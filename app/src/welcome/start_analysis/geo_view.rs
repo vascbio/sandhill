@@ -48,7 +48,7 @@ pub(super) fn menu_button(
 ) -> View {
     let p = wp();
     let b = widgets::button(label, None, Kind::Plain, Size::Row)
-        .child(icon("chevron.down", look::ICON_SMALL, p.muted))
+        .child(icon("chevron.down", look::icon_small, p.muted))
         .test_id(id)
         .on_press(move |ev: &PressEvent| open(ev.page_position));
     widgets::enabled(b, on)
@@ -67,9 +67,11 @@ pub(super) fn tick(on: bool, usable: bool, label: &str, change: impl Fn(bool) + 
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string());
     let bx = if on {
-        bx.bg(p.accent)
-            .border_color(p.accent)
-            .child(icon("check", 10.0, look::primary_text()))
+        bx.bg(p.accent).border_color(p.accent).child(icon(
+            "check",
+            look::icon_tick,
+            look::primary_text(),
+        ))
     } else {
         bx.border_color(p.ink(40.0))
     };
@@ -117,9 +119,9 @@ pub(super) fn choice_item(label: &str, checked: bool, act: impl Fn() + 'static) 
         .on_press(act)
         .child(
             view()
-                .w(px(look::ICON))
+                .w(move || px(look::icon()))
                 .flex_shrink_0()
-                .child(checked.then(|| icon("check", look::ICON, p.text))),
+                .child(checked.then(|| icon("check", look::icon, p.text))),
         )
         .child(widgets::line(label.to_string()))
 }

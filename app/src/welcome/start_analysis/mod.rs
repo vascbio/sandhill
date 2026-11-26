@@ -492,7 +492,7 @@ fn choice(id: &str, title: &str, detail: &str, act: impl Fn() + 'static) -> View
                 .child(text(title.to_string()).font_weight(FontWeight::SEMIBOLD))
                 .child(widgets::small(detail, p.muted)),
         )
-        .child(crate::icons::icon("chevron.right", look::ICON, p.muted))
+        .child(crate::icons::icon("chevron.right", look::icon, p.muted))
 }
 
 /// The file's name and the folder it is in, on one line.

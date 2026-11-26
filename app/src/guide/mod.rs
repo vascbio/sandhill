@@ -209,7 +209,7 @@ pub fn tab(wb: &Workbench, picked: bool) -> AnyElement {
         }
         let p = palette();
         let on = picked && wb.guide_active();
-        let lead = icon("skill", look::ICON, if on { p.text } else { p.muted }).into_element();
+        let lead = icon("skill", look::icon, if on { p.text } else { p.muted }).into_element();
         let t = if picked {
             look::tab_with_icon("Guide", on, Some(lead))
         } else {
@@ -386,7 +386,7 @@ fn header(wb: &Workbench) -> View {
                 .px(px(look::GAP_6))
                 .rounded(px(look::CONTROL_RADIUS))
                 .bg(p.ink(look::ROW_HOVER))
-                .child(icon("table", look::ICON_SMALL, p.muted))
+                .child(icon("table", look::icon_small, p.muted))
                 .child(
                     text(file)
                         .text_size(move || px(look::small()))

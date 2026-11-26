@@ -748,7 +748,7 @@ pub fn tools(wb: &Workbench) -> View {
                             .text_size(move || px(look::small())),
                     )
                 } else {
-                    t.child(icon(name, look::ICON, p.muted))
+                    t.child(icon(name, look::icon, p.muted))
                 };
                 if count > 0 {
                     t = t.child(
@@ -1023,7 +1023,7 @@ fn head(wb: &Workbench) -> View {
         .h(px(head_height()))
         .gap(px(look::GAP_4))
         .px(px(look::PANE_PAD_X))
-        .child(icon("git.branch", look::ICON, p.muted))
+        .child(icon("git.branch", look::icon, p.muted))
         .child(dynamic(move || {
             let toggle = toggle.clone();
             let status = status.get().unwrap_or_default();

@@ -513,7 +513,7 @@ fn icon_button(name: &str, label: &str) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .label(label.to_string())
         .tooltip(look::tip(label))
-        .child(icon(name, look::ICON, p.muted))
+        .child(icon(name, look::icon, p.muted))
 }
 
 /// The bar, under the editor's action row while find is open.

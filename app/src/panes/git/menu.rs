@@ -86,7 +86,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
             .test_id(&format!("git-menu-{n}"))
             .role(AccessibilityRole::Menuitem)
             .label(label.clone())
-            .child(icon(icon_name, look::ICON, p.muted))
+            .child(icon(icon_name, look::icon, p.muted))
             .child(text(label).number_of_lines(1));
         if on {
             row.cursor_pointer()

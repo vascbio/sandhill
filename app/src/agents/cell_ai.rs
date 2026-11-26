@@ -281,7 +281,7 @@ pub fn deleted_lines(wb: &Workbench, at: usize) -> AnyElement {
                     .border_dashed()
                     .border_color(p.line)
                     .test_id("agent-deleted")
-                    .child(icon("delete", 12.0, p.faint))
+                    .child(icon("delete", look::icon_small, p.faint))
                     .child(widgets::small(format!("Deleted by {}", d.by), p.faint))
                     .child(
                         widgets::line(first)
@@ -391,7 +391,7 @@ pub fn under_cell(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                             .px(px(8.0))
                             .py(px(3.0))
                             .bg(p.chunk)
-                            .child(icon("sparkle.ai", 12.0, p.muted))
+                            .child(icon("sparkle.ai", look::icon_small, p.muted))
                             .child(
                                 // Told as the agent's story tells an edit
                                 // (idea A): who, what, and the lines.
@@ -617,7 +617,7 @@ pub fn ghost_after(wb: &Workbench, id: &str) -> AnyElement {
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
-                .child(icon("sparkle.ai", 12.0, p.faint))
+                .child(icon("sparkle.ai", look::icon_small, p.faint))
                 .child(widgets::small(words, p.faint).flex_1())
         };
         let body = match ghost.state {
@@ -713,7 +713,7 @@ pub fn suggest_button(wb: &Workbench) -> View {
         .label("Suggest the next cell after each run")
         .tooltip(look::tip("Suggest the next cell after each run"))
         .test_id("ghost-toggle")
-        .child(icon("sparkle.ai", look::ICON, p.muted))
+        .child(icon("sparkle.ai", look::icon, p.muted))
         .child(
             text("Suggest")
                 .text_size(move || px(look::label()))

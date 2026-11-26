@@ -99,7 +99,7 @@ fn caret_button(label: &str, on: bool, max_w: f32, id: &str, open: impl Fn() + '
     let p = gp();
     let b = widgets::button(label, None, Kind::Plain, Size::Row)
         .max_w(px(max_w))
-        .child(icon("chevron.down", look::ICON_SMALL, p.muted))
+        .child(icon("chevron.down", look::icon_small, p.muted))
         .test_id(id);
     if on {
         b.on_press(open)
@@ -122,11 +122,11 @@ fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'st
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string());
     let bx = match on {
-        Some(true) => {
-            bx.bg(p.accent)
-                .border_color(p.accent)
-                .child(icon("check", 10.0, look::primary_text()))
-        }
+        Some(true) => bx.bg(p.accent).border_color(p.accent).child(icon(
+            "check",
+            look::icon_tick,
+            look::primary_text(),
+        )),
         None => bx
             .bg(p.accent)
             .border_color(p.accent)
@@ -323,7 +323,7 @@ fn sample_table(
     let small = look::small();
     let chrome = look::body();
     // Room for the button's padding and caret, and the cell's gap.
-    let chooser_chrome = look::row() + look::ICON_LARGE + look::GAP_6;
+    let chooser_chrome = look::row() + look::icon_large() + look::GAP_6;
     let sample_w = rows
         .iter()
         .map(|(name, _)| measure(name, false, small))
@@ -912,7 +912,7 @@ fn sample_sheet_card(wb: &Workbench, q: &Quick, busy: bool) -> View {
                         .min_w(px(0.0))
                         .max_w(relative(1.0))
                         .gap(px(look::GAP_4))
-                        .child(icon("table", look::ICON_SMALL, p.muted))
+                        .child(icon("table", look::icon_small, p.muted))
                         .child(cell_text(file)),
                 )
                 .child(
