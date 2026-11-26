@@ -1,7 +1,7 @@
 name: Mac app
 
 # Checks the app in app/ and builds Sandhill.app, with sandhilld for this
-# Mac and Linux builds of it (and Ark) to install on servers. The daemon's
+# Mac and x86-64 Linux tools to install on servers. The daemon's
 # own tests are in ci.yml. A version tag (`v0.1.0-preview.1`) also
 # publishes the app as a GitHub pre-release, with the notes in
 # docs/releases/<tag>.md (Juanjose, 2026-11-18; docs/design/public-release-plan.md).
@@ -39,8 +39,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-          # Static Linux builds of sandhilld, which the app installs on servers.
-          targets: x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+          # Static Linux build of sandhilld, which the app installs on servers.
+          targets: x86_64-unknown-linux-musl
       - uses: taiki-e/install-action@v2
         with:
           # cargo-about writes the open-source libraries' notices.
@@ -86,26 +86,21 @@ jobs:
         run: |
           bash app/build-server-daemons.sh "$PWD/daemons"
           # Ark, Posit's R kernel (MIT), so R runs on servers with no setup.
-          # Its Linux builds link to glibc, so they are named for gnu triples.
+          # Its Linux build links to glibc, so it is named for the gnu triple.
           # Ark marks no release as "latest", so take the newest one, as ci.yml does.
           tag=$(gh api 'repos/posit-dev/ark/releases?per_page=30' \
             --jq '[.[] | select(.draft | not)] | (map(select(.prerelease | not)) + .)[0].tag_name')
           echo "Ark $tag"
-          for pair in x64:x86_64-unknown-linux-gnu arm64:aarch64-unknown-linux-gnu; do
-            arch=${pair%%:*}; triple=${pair#*:}
-            work=$(mktemp -d)
-            if gh release download "$tag" --repo posit-dev/ark --pattern "ark-$tag-linux-$arch.zip" --dir "$work"; then
-              unzip -q -o "$work"/*.zip -d "$work"
-              cp "$(find "$work" -type f -name ark | head -1)" "daemons/ark-$triple"
-              chmod 755 "daemons/ark-$triple"
-              # Ark's MIT licence and the notices of what it is built from,
-              # beside it, as ruff's and ty's are.
-              mkdir -p "daemons/ark-$triple.notices"
-              cp "$work/LICENSE" "$work/NOTICE" "daemons/ark-$triple.notices/"
-            elif [ "$arch" = x64 ]; then
-              echo "Ark $tag has no linux-x64 build"; exit 1
-            fi
-          done
+          work=$(mktemp -d)
+          archive="ark-$tag-linux-x64.zip"
+          gh release download "$tag" --repo posit-dev/ark --pattern "$archive" --dir "$work"
+          unzip -q "$work/$archive" -d "$work"
+          ark="daemons/ark-x86_64-unknown-linux-gnu"
+          cp "$(find "$work" -type f -name ark | head -1)" "$ark"
+          chmod 755 "$ark"
+          # Ark's MIT licence and notices go beside it, as Ruff's and ty's do.
+          mkdir "$ark.notices"
+          cp "$work/LICENSE" "$work/NOTICE" "$ark.notices/"
           ls -l daemons
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             # The release page gets the Linux builds packed, and the app
@@ -173,7 +168,7 @@ jobs:
             cp -R "$app" full/
             codesign --force --deep --sign - "full/$app"
             ditto -c -k --keepParent "full/$app" Sandhill-macos-arm64-full.zip
-            rm -f "$app"/Contents/Resources/daemons/*-linux-musl "$app"/Contents/Resources/daemons/*-linux-gnu
+            rm -f "$app"/Contents/Resources/daemons/*-x86_64-unknown-linux-musl "$app"/Contents/Resources/daemons/*-x86_64-unknown-linux-gnu
           fi
           # An ad-hoc signature, so macOS opens it once the quarantine is removed.
           codesign --force --deep --sign - "$app"
@@ -233,5 +228,6 @@ jobs:
           disk_image Sandhill-macos-arm64.zip "$small"
           disk_image Sandhill-macos-arm64-full.zip "$full"
           # The packed Linux builds are what the small app downloads.
-          gh release create "$tag" "$small" "$small.sha256" "$full" "$full.sha256" server-files/*.gz \
+          gh release create "$tag" "$small" "$small.sha256" "$full" "$full.sha256" \
+            server-files/*-x86_64-unknown-linux-{musl,gnu}.gz \
             --prerelease --title "Sandhill ${tag#v}" --notes-file "$notes" --verify-tag

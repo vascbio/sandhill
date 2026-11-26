@@ -1,5 +1,5 @@
 #!/bin/sh
-# For a release: packs the Linux builds for servers in <daemons> (sandhilld,
+# For a release: packs the x86-64 Linux builds in <daemons> (sandhilld,
 # Ark, ty, ruff) with gzip into <assets>, to attach to the release page, and
 # writes <daemons>/downloads.json, the list the app downloads them by: each
 # file's name, SHA-256 and size, unpacked and packed. The small download
@@ -15,7 +15,7 @@ tag=$4
 mkdir -p "$assets"
 
 files='[]'
-for path in "$daemons"/*-linux-musl "$daemons"/*-linux-gnu; do
+for path in "$daemons"/*-x86_64-unknown-linux-musl "$daemons"/*-x86_64-unknown-linux-gnu; do
     [ -f "$path" ] || continue
     name=$(basename "$path")
     gzip -9 -n -c "$path" > "$assets/$name.gz"

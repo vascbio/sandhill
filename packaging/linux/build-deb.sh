@@ -34,8 +34,8 @@ install -Dm644 "$repo/packaging/linux/sandhill.desktop" "$stage/usr/share/applic
 builds="$app_dir/daemons"
 sh "$repo/app/build-server-daemons.sh" "$builds" --linux-only
 
-# Posit's Ark (MIT) uses glibc. Fetch the official non-debug release for each
-# architecture and keep its complete LICENSE and NOTICE with the executable.
+# Posit's Ark (MIT) uses glibc. Keep the official x86-64 release's complete
+# LICENSE and NOTICE with the executable.
 # Asset digests are from https://api.github.com/repos/posit-dev/ark/releases/tags/0.1.252
 ark() {
     local arch=$1 triple=$2 checksum=$3
@@ -55,7 +55,6 @@ ark() {
         > "$payload.source.json"
 }
 ark x64 x86_64-unknown-linux-gnu 7dda5d05b6c4d67e7ae74e70b6bec5fd3bc526b19e222fa78306e14972cf4495
-ark arm64 aarch64-unknown-linux-gnu aed35067f053c495d1e379649620df56142870f011695e1d88580ce32bcedefe
 
 # The small crane has more readable detail at launcher sizes. Render the
 # existing Sandhill artwork, rather than shipping a separate Linux icon.
@@ -73,7 +72,7 @@ install -Dm644 "$repo/LICENSE" "$docs/copyright"
 sh "$repo/notices/make.sh" "$docs/licenses" "$target"
 # This package also distributes the static Linux builds of the daemon.
 cargo about generate --locked --fail --config "$repo/notices/about.toml" \
-    --target "$target" --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
+    --target "$target" --target x86_64-unknown-linux-musl \
     --manifest-path "$repo/Cargo.toml" --output-file "$docs/licenses/sandhilld.txt" \
     "$repo/notices/about.hbs"
 icons="$repo/docs/design/ui/icons/vendor"

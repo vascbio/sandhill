@@ -60,10 +60,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
       - uses: taiki-e/install-action@v2
         with:
           # cargo-about writes the open-source libraries' notices.
-          tool: cargo-about
+          tool: cargo-about,cargo-zigbuild
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Zig for the Linux build
+        run: python -m pip install ziglang==0.17.1
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |

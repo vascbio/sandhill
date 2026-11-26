@@ -1522,7 +1522,7 @@ matching server daemons before signing it:
 ```sh
 # From the repository root. Zig must be on PATH.
 cargo install cargo-zigbuild --locked       # once
-rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl  # once
+rustup target add x86_64-unknown-linux-musl  # once
 bash app/build-server-daemons.sh
 ```
 
@@ -1559,7 +1559,7 @@ root on Ubuntu:
 
 ```sh
 sudo apt-get install curl dpkg-dev jq librsvg2-bin unzip
-rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+rustup target add x86_64-unknown-linux-musl
 cargo install cargo-about --version 0.9.3 --locked
 cargo install cargo-zigbuild --version 0.24.1 --locked
 bash packaging/linux/build-deb.sh

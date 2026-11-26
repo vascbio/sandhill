@@ -68,7 +68,7 @@ jobs:
           SANDHILL_COMMIT: ${{ github.sha }}
         run: |
           sudo apt-get install -y --no-install-recommends curl dpkg-dev jq librsvg2-bin unzip
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          rustup target add x86_64-unknown-linux-musl
           export PATH="$HOME/.local/bin:$PATH"
           bash packaging/linux/build-deb.sh "$RUNNER_TEMP/sandhill-deb"
           dpkg-deb -I "$RUNNER_TEMP"/sandhill-deb/*.deb

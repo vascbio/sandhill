@@ -9,9 +9,8 @@
 #   cargo build --release -p sandhill-daemon
 # Needs cargo-about 0.9 for the notices (`cargo install cargo-about --locked
 # --features cli`).
-# The server builds need cargo-zigbuild, Zig and the Rust targets
-# x86_64-unknown-linux-musl and aarch64-unknown-linux-musl. Fetching Ark
-# needs curl, jq and unzip.
+# The Linux server build needs cargo-zigbuild, Zig and the Rust target
+# x86_64-unknown-linux-musl. Fetching Ark needs curl, jq and unzip.
 set -eu
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -45,28 +44,22 @@ sh app/build-server-daemons.sh "$daemons"
     jq -e '[.[] | select(.draft | not)] | (map(select(.prerelease | not)) + .)[0]' \
         "$work/releases.json" > "$work/release.json"
     tag=$(jq -er '.tag_name' "$work/release.json")
-    for pair in x64:x86_64-unknown-linux-gnu arm64:aarch64-unknown-linux-gnu; do
-        arch=${pair%%:*}
-        target=${pair#*:}
-        archive="ark-$tag-linux-$arch.zip"
-        url=$(jq -r --arg name "$archive" '.assets[] | select(.name == $name) | .browser_download_url' \
-            "$work/release.json")
-        if [ -z "$url" ]; then
-            if [ "$arch" = arm64 ]; then
-                continue
-            fi
-            echo "Ark $tag has no Linux x64 build" >&2
-            exit 1
-        fi
-        curl --fail --location --silent --show-error --connect-timeout 15 --max-time 180 \
-            "$url" -o "$work/$archive"
-        unzip -q "$work/$archive" -d "$work/$arch"
-        ark=$(find "$work/$arch" -type f -name ark | head -1)
-        cp "$ark" "$daemons/ark-$target"
-        chmod 755 "$daemons/ark-$target"
-        mkdir "$daemons/ark-$target.notices"
-        cp "$work/$arch/LICENSE" "$work/$arch/NOTICE" "$daemons/ark-$target.notices/"
-    done
+    archive="ark-$tag-linux-x64.zip"
+    url=$(jq -r --arg name "$archive" '.assets[] | select(.name == $name) | .browser_download_url' \
+        "$work/release.json")
+    if [ -z "$url" ]; then
+        echo "Ark $tag has no Linux x64 build" >&2
+        exit 1
+    fi
+    curl --fail --location --silent --show-error --connect-timeout 15 --max-time 180 \
+        "$url" -o "$work/$archive"
+    unzip -q "$work/$archive" -d "$work/x64"
+    ark=$(find "$work/x64" -type f -name ark | head -1)
+    payload="$daemons/ark-x86_64-unknown-linux-gnu"
+    cp "$ark" "$payload"
+    chmod 755 "$payload"
+    mkdir "$payload.notices"
+    cp "$work/x64/LICENSE" "$work/x64/NOTICE" "$payload.notices/"
 )
 
 # Licences: Sandhill's own, the icons', and the Rust libraries built into the
