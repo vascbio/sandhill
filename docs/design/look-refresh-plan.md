@@ -1088,7 +1088,9 @@ every line sharp, because Lucide's 24-unit grid falls between dots at
 (1 to 1.5), where the text's stem passes 1.25. The app writes the line
 into the SVG for each size before drawing it (in Lucide's units,
 `line × 24 ÷ size`), one cached drawing per icon and size; filled icons
-are left alone.
+are left alone. The card and empty sizes below mostly hold marks and
+pictures; a line icon drawn there takes 1.5 and 2 points, so it doesn't
+look spindly.
 
 **Sizes, as roles that follow the Interface size.** `n` is General's
 Interface size, 14 by default. An icon is the size of the text beside
@@ -1126,7 +1128,7 @@ it; whole points; nothing under 10.
 | At rest | muted | nothing |
 | Pointed at | text colour | ink 8% |
 | Pressed | text colour | ink 14% |
-| On (a toggle that is on, its menu open) | text colour | ink 10% (14% when pointed at) |
+| On (a toggle that is on, its menu open) | text colour | ink 10% (14% when pointed at); none for the title bar's layout toggles, whose shape shows it |
 | Picked (the check of a chosen item) | text colour | – |
 | Disabled | faint; takes no presses | nothing |
 | Keyboard focus | as above | an accent ring, the accent's only use on icons |
@@ -1158,7 +1160,7 @@ accent is never an icon's colour.
 
 | Today | Becomes |
 | --- | --- |
-| Stop: an empty square, like the sidebar icons | A filled square, as on any player (Lucide `square`, filled) |
+| Stop: an empty square, like the sidebar icons | A filled square, as on any player (drawn for Sandhill in Lucide's style) |
 | `window.restore` for "open in a new window" (Data Explorer) | `window.pop-out` (already drawn, unused) |
 | `sidebar.left` and `more` for the Data Explorer's columns | `column.select` (already drawn, unused) |
 | `history` for Welcome → Usage | A gauge (Lucide `gauge`) |
@@ -1168,6 +1170,7 @@ accent is never an icon's colour.
 | `arrow.up` and `chevron.down` for previous and next match; a turned `arrow.up` for move down | `arrow.up` and a new `arrow.down` (Lucide `arrow-down`) |
 | `check` and `close` for done and failed | `step.done` and `step.failed` everywhere a result shows; `check` only for a picked item |
 | `device.laptop` for this Mac on Welcome | `device.mac`, as in the title bar |
+| `step.done` for Welcome's R and Python page | `package` |
 | The AI pane's favourite star never fills | `star.filled` when it is a favourite |
 | The Data Explorer's group chevron never turns down | Turns down when open |
 
@@ -1178,7 +1181,8 @@ documents, green for tables, orange for reads…). The generator softens
 the colours: about 60% of today's colourfulness at the same lightness in
 both themes (OKLCH chroma × 0.6), so they sit beside the text instead of
 shouting over it; folder bodies a little darker and greyer in the dark
-theme, their emblems off-white. The light versions keep at least 3:1
+theme, their emblems off-white, and a little lighter and greyer in the
+light theme. The light versions keep at least 3:1
 against the pane, the minimum for a graphic. They stay 14 in Files and
 become 14 in file tabs and project capsules (today 16), the size of the
 text beside them. Drawn beside two other ways: as today, and one colour
@@ -1219,19 +1223,21 @@ never to the generated files by hand. Made in step 23.
 - **New sources in `system-sources.json`**, from Lucide's pinned
   revision (vendored beside the others): `pane.fold`
   (`arrow-up-to-line`), `pane.fill` (`move-vertical`), `pane.split`
-  (`rows-2`), `arrow.down`, `usage` (`gauge`), `doc.log` (`file-text`);
-  `stop` becomes Lucide's `square` with `"filled": true`.
+  (`rows-2`), `arrow.down`, `usage` (`gauge`), `doc.log` (`file-text`).
 - **Drawn for Sandhill** (`vendor/sandhill`, in Lucide's style):
   `layout.left`, `layout.middle`, `layout.right` and their `.on`
-  versions (the column filled).
+  versions (the column filled at 45%); `stop`, a filled 12-unit square.
 - **Retired** once nothing uses them: `window.minimize`,
   `window.maximize`, `window.restore` and their drawings
-  (`pane-collapse.svg`, `pane-fill.svg`, `pane-restore.svg`);
-  `sidebar.left`, `sidebar.middle`, `chat` stay for other places.
+  (`pane-collapse.svg`, `pane-fill.svg`, `pane-restore.svg`), and
+  `sidebar.left` and `sidebar.middle` (all their uses are replaced);
+  `chat` stays for the AI pane's header. The Linux window buttons
+  (`titlebar.*`) stay.
 - **Quieter file and folder colours**: a `QUIET` factor (chroma × 0.6)
-  applied after the repaint; `FOLDER_BODY` for the dark theme moves
-  from lightness 0.6, chroma 0.12 to 0.55 and 0.07; `FOLDER_EMBLEM`
-  from `#f4f6f9` to `#e6e8ee`; light versions checked to 3:1.
+  applied after the repaint; `FOLDER_BODY` moves from lightness 0.6,
+  chroma 0.12 to 0.55 and 0.07 in the dark theme, and from 0.43 and
+  0.075 to 0.52 and 0.05 in the light; `FOLDER_EMBLEM` from `#f4f6f9`
+  to `#e6e8ee`; light versions checked to 3:1.
 - `catalog.json`, `MAPPING.md`, `README.md` and `preview.html` follow.
 
 ### What nsh 0.7.1 can do
@@ -1259,7 +1265,8 @@ Each changes only once Juanjose approves; the new wording:
   `icon_card()`, `icon_empty()`), 6 points from their label
   (`look::icon_gap()`). One state rule: muted at rest, the text colour
   when pointed at, pressed, on or picked, faint when disabled; the
-  accent only for keyboard focus. One icon, one meaning."
+  accent only for keyboard focus (the title bar's layout toggles show
+  "on" in their shape). One icon, one meaning."
 - **`look.md`, file and folder colours (2026-11-14, 2026-11-16)**, if
   question 15 is answered "quieter": "… repainted in the matching Xcode
   Default/Apple colour, then softened to 60% of its chroma; the light
