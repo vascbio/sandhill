@@ -870,6 +870,16 @@ pub fn show() {
     let window = WINDOW.with(|w| w.borrow().as_ref().map(|(w, _)| w.clone()));
     match window {
         Some(window) => {
+            // Welcome is kept hidden when a project opens. Bring it back
+            // beside the window used last, just as if it were opened anew.
+            if let Some(state) = window.state()
+                && !state.visible
+                && !state.minimized
+                && let Some(display) = crate::screens::preferred()
+                && state.display != Some(display.id)
+            {
+                window.center(Some(display.id));
+            }
             window.show();
             window.focus();
             if let Some(w) = Welcome::current() {
@@ -893,7 +903,7 @@ pub fn window_spec() -> desktop::Window {
         desktop::window()
             .id("welcome")
             .title("Welcome to Sandhill")
-            .default_size(size(px(WELCOME_WIDTH), px(welcome_height())))
+            .default_size(welcome_size())
             .attributes(attributes)
             .content(welcome_window),
     )
@@ -939,11 +949,14 @@ pub fn close_pressed() {
     }
 }
 
-/// Half the display's height, at least 600.
-pub fn welcome_height() -> f32 {
-    crate::screens::height()
-        .map(|h| (h / 2.0).max(600.0))
-        .unwrap_or(800.0)
+/// Welcome fits its content and takes half the chosen screen's height.
+fn welcome_size() -> nsh_core::geometry::Size<Points> {
+    crate::screens::preferred().map_or(size(px(WELCOME_WIDTH), px(800.0)), |screen| {
+        size(
+            px(WELCOME_WIDTH.min(screen.bounds.size.width.0.max(800.0))),
+            px((screen.bounds.size.height.0 / 2.0).max(600.0)),
+        )
+    })
 }
 
 /// Welcome's window: the app's first window, or one opened beside a
@@ -1008,6 +1021,7 @@ pub fn welcome_window() -> impl IntoElement {
         .text_color(p.text)
         .font_family(look::UI_FONT)
         .text_size(move || px(look::chrome()))
+        .child(crate::screens::title_drag_owner())
         .child(
             view()
                 .flex_row()
