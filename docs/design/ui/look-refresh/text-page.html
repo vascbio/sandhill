@@ -98,60 +98,60 @@
   .how b { color: var(--gx-fg); font-weight: 600; }
   .gx-card td, .gx-card th { overflow-wrap: anywhere; }
   /* ---- The type scales. Each role is a size, a line height and a weight; every
-     size moves with General's Interface size (--s), and none goes under 10. ---- */
-  .ty-today { --s: 0px;
-    --cap: 13px; --cap-lh: 16px; --sm: 13px; --sm-lh: 16px; --lab: 14px; --lab-lh: 17px; --body: 15px; --body-lh: 18px;
-    --read: 15px; --read-lh: 25.5px; --read-k: 1.7; --read-gap: 11px; --head: 13px; --head-lh: 16px; --head-col: var(--mu);
-    --ttl: 15px; --ttl-lh: 18px; --page: 24px; --page-lh: 29px; --page-w: 700; --desc: 14px; --desc-lh: 17px;
-    --h1: 27px; --h1-lh: 34px; --h1-w: 600; --h1-tr: -0.02em; --h2: 20px; --h2-lh: 27px; --h3: 17px; --h3-lh: 23px; --h-tr: -0.012em; --hs: 0;
-    --badge: 10px; --cell: 13px; --cell-lh: 22px; --cell-font: "SF Mono", ui-monospace, Menlo, monospace; --nm-w: 600; --num: normal; --code-k: 1; --run: 13px; }
-  .ty-gentle { --s: 0px;
-    --cap: 13px; --cap-lh: 17px; --sm: 13px; --sm-lh: 17px; --lab: 14px; --lab-lh: 19px; --body: 15px; --body-lh: 20px;
-    --read: 15px; --read-lh: 22.5px; --read-k: 1.5; --read-gap: 10px; --head: 13px; --head-lh: 18px; --head-col: var(--mu);
-    --ttl: 17px; --ttl-lh: 22px; --page: 26px; --page-lh: 32px; --page-w: 700; --desc: 15px; --desc-lh: 20px;
-    --h1: 24px; --h1-lh: 30px; --h1-w: 600; --h1-tr: -0.015em; --h2: 19px; --h2-lh: 25px; --h3: 16px; --h3-lh: 22px; --h-tr: -0.01em; --hs: 1;
-    --badge: 10px; --cell: 13px; --cell-lh: 22px; --cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --nm-w: 500; --num: tabular-nums; --code-k: 1; --run: 12px; }
-  .ty-bold { --s: 0px;
-    --cap: 11px; --cap-lh: 15px; --sm: 12px; --sm-lh: 16px; --lab: 13px; --lab-lh: 18px; --body: 15px; --body-lh: 20px;
-    --read: 15px; --read-lh: 24px; --read-k: 1.6; --read-gap: 12px; --head: 12px; --head-lh: 16px; --head-col: var(--mu);
-    --ttl: 18px; --ttl-lh: 24px; --page: 28px; --page-lh: 34px; --page-w: 700; --desc: 15px; --desc-lh: 20px;
-    --h1: 28px; --h1-lh: 34px; --h1-w: 700; --h1-tr: -0.02em; --h2: 21px; --h2-lh: 27px; --h3: 17px; --h3-lh: 23px; --h-tr: -0.012em; --hs: 1;
-    --badge: 10px; --cell: 13px; --cell-lh: 22px; --cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --nm-w: 500; --num: tabular-nums; --code-k: 1; --run: 11px; }
-  .ty-today { --badge-w: 700; --th-w: 400; --th-col: var(--fg); --vname: var(--sm); --vname-lh: var(--sm-lh); }
-  .ty-gentle, .ty-bold { --badge-w: 600; --th-w: 500; --th-col: var(--mu); --vname: var(--body); --vname-lh: var(--body-lh); }
-  .mk .t-vname { font-size: calc(var(--vname) + var(--s)); line-height: calc(var(--vname-lh) + var(--s) * 1.33); }
-  .lh-today { --read-lh: 25.5px; --read-k: 1.7; --read-gap: 11px; }
-  .num-today { --num: normal; }
-  .code-optical { --code-k: 0.933; }
-  .is12 { --s: -3px; } .is18 { --s: 3px; }
-  .mk .t-cap { font-size: max(10px, calc(var(--cap) + var(--s))); line-height: calc(var(--cap-lh) + var(--s) * 1.33); }
-  .mk .t-sm { font-size: max(10px, calc(var(--sm) + var(--s))); line-height: calc(var(--sm-lh) + var(--s) * 1.33); }
-  .mk .t-lab { font-size: max(10px, calc(var(--lab) + var(--s))); line-height: calc(var(--lab-lh) + var(--s) * 1.33); }
-  .mk .t-body { font-size: calc(var(--body) + var(--s)); line-height: calc(var(--body-lh) + var(--s) * 1.33); }
-  .mk .t-desc { font-size: calc(var(--desc) + var(--s)); line-height: calc(var(--desc-lh) + var(--s) * 1.33); margin: 4px 0 4px; }
-  .mk .t-read { font-size: calc(var(--read) + var(--s)); line-height: calc((var(--read) + var(--s)) * var(--read-k)); }
-  .mk .t-head { font-size: max(10px, calc(var(--head) + var(--s))); line-height: calc(var(--head-lh) + var(--s) * 1.33); font-weight: 600; color: var(--head-col); }
-  .mk .t-ttl { font-size: calc(var(--ttl) + var(--s)); line-height: calc(var(--ttl-lh) + var(--s) * 1.33); font-weight: 600; }
-  .mk .t-page { font-size: calc(var(--page) + var(--s)); line-height: calc(var(--page-lh) + var(--s) * 1.2); font-weight: var(--page-w); }
-  .mk .t-h1 { font-size: calc(var(--h1) + var(--s) * var(--hs)); line-height: calc(var(--h1-lh) + var(--s) * var(--hs) * 1.25); font-weight: var(--h1-w); letter-spacing: var(--h1-tr); margin: 0 0 6px; }
-  .mk .t-h2 { font-size: calc(var(--h2) + var(--s) * var(--hs)); line-height: calc(var(--h2-lh) + var(--s) * var(--hs) * 1.3); font-weight: 600; letter-spacing: var(--h-tr); margin: 14px 0 4px; }
-  .mk .t-h3 { font-size: calc(var(--h3) + var(--s) * var(--hs)); line-height: calc(var(--h3-lh) + var(--s) * var(--hs) * 1.4); font-weight: 600; letter-spacing: var(--h-tr); margin: 10px 0 2px; }
-  .mk .t-badge { font-size: max(9px, calc(var(--badge) + var(--s) / 2)); line-height: 14px; }
-  .mk .t-cell { font-family: var(--cell-font); font-size: calc(var(--cell) + var(--s)); line-height: var(--cell-lh); }
-  .mk .dt tbody tr:nth-child(even) td { background: var(--stripe); }
-  .mk { --stripe: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --stripe: rgba(10,10,10,.025); }
+     size moves with General's Interface size (--ty-s), and none goes under 10. ---- */
+  .ty-today { --ty-s: 0px;
+    --ty-cap: 13px; --ty-cap-lh: 16px; --ty-sm: 13px; --ty-sm-lh: 16px; --ty-lab: 14px; --ty-lab-lh: 17px; --ty-body: 15px; --ty-body-lh: 18px;
+    --ty-read: 15px; --ty-read-lh: 25.5px; --ty-read-k: 1.7; --ty-read-gap: 11px; --ty-head: 13px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
+    --ty-ttl: 15px; --ty-ttl-lh: 18px; --ty-page: 24px; --ty-page-lh: 29px; --ty-page-w: 700; --ty-desc: 14px; --ty-desc-lh: 17px;
+    --ty-h1: 27px; --ty-h1-lh: 34px; --ty-h1-w: 600; --ty-h1-tr: -0.02em; --ty-h2: 20px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 0;
+    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: "SF Mono", ui-monospace, Menlo, monospace; --ty-nm-w: 600; --ty-num: normal; --ty-code-k: 1; --ty-run: 13px; }
+  .ty-gentle { --ty-s: 0px;
+    --ty-cap: 13px; --ty-cap-lh: 17px; --ty-sm: 13px; --ty-sm-lh: 17px; --ty-lab: 14px; --ty-lab-lh: 19px; --ty-body: 15px; --ty-body-lh: 20px;
+    --ty-read: 15px; --ty-read-lh: 22.5px; --ty-read-k: 1.5; --ty-read-gap: 10px; --ty-head: 13px; --ty-head-lh: 18px; --ty-head-col: var(--mu);
+    --ty-ttl: 17px; --ty-ttl-lh: 22px; --ty-page: 26px; --ty-page-lh: 32px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
+    --ty-h1: 24px; --ty-h1-lh: 30px; --ty-h1-w: 600; --ty-h1-tr: -0.015em; --ty-h2: 19px; --ty-h2-lh: 25px; --ty-h3: 16px; --ty-h3-lh: 22px; --ty-h-tr: -0.01em; --ty-hs: 1;
+    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 12px; }
+  .ty-bold { --ty-s: 0px;
+    --ty-cap: 11px; --ty-cap-lh: 15px; --ty-sm: 12px; --ty-sm-lh: 16px; --ty-lab: 13px; --ty-lab-lh: 18px; --ty-body: 15px; --ty-body-lh: 20px;
+    --ty-read: 15px; --ty-read-lh: 24px; --ty-read-k: 1.6; --ty-read-gap: 12px; --ty-head: 12px; --ty-head-lh: 16px; --ty-head-col: var(--mu);
+    --ty-ttl: 18px; --ty-ttl-lh: 24px; --ty-page: 28px; --ty-page-lh: 34px; --ty-page-w: 700; --ty-desc: 15px; --ty-desc-lh: 20px;
+    --ty-h1: 28px; --ty-h1-lh: 34px; --ty-h1-w: 700; --ty-h1-tr: -0.02em; --ty-h2: 21px; --ty-h2-lh: 27px; --ty-h3: 17px; --ty-h3-lh: 23px; --ty-h-tr: -0.012em; --ty-hs: 1;
+    --ty-badge: 10px; --ty-cell: 13px; --ty-cell-lh: 22px; --ty-cell-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; --ty-nm-w: 500; --ty-num: tabular-nums; --ty-code-k: 1; --ty-run: 11px; }
+  .ty-today { --ty-badge-w: 700; --ty-th-w: 400; --ty-th-col: var(--fg); --ty-vname: var(--ty-sm); --ty-vname-lh: var(--ty-sm-lh); }
+  .ty-gentle, .ty-bold { --ty-badge-w: 600; --ty-th-w: 500; --ty-th-col: var(--mu); --ty-vname: var(--ty-body); --ty-vname-lh: var(--ty-body-lh); }
+  .mk .t-vname { font-size: calc(var(--ty-vname) + var(--ty-s)); line-height: calc(var(--ty-vname-lh) + var(--ty-s) * 1.33); }
+  .lh-today { --ty-read-lh: 25.5px; --ty-read-k: 1.7; --ty-read-gap: 11px; }
+  .num-today { --ty-num: normal; }
+  .code-optical { --ty-code-k: 0.933; }
+  .is12 { --ty-s: -3px; } .is18 { --ty-s: 3px; }
+  .mk .t-cap { font-size: max(10px, calc(var(--ty-cap) + var(--ty-s))); line-height: calc(var(--ty-cap-lh) + var(--ty-s) * 1.33); }
+  .mk .t-sm { font-size: max(10px, calc(var(--ty-sm) + var(--ty-s))); line-height: calc(var(--ty-sm-lh) + var(--ty-s) * 1.33); }
+  .mk .t-lab { font-size: max(10px, calc(var(--ty-lab) + var(--ty-s))); line-height: calc(var(--ty-lab-lh) + var(--ty-s) * 1.33); }
+  .mk .t-body { font-size: calc(var(--ty-body) + var(--ty-s)); line-height: calc(var(--ty-body-lh) + var(--ty-s) * 1.33); }
+  .mk .t-desc { font-size: calc(var(--ty-desc) + var(--ty-s)); line-height: calc(var(--ty-desc-lh) + var(--ty-s) * 1.33); margin: 4px 0 4px; }
+  .mk .t-read { font-size: calc(var(--ty-read) + var(--ty-s)); line-height: calc((var(--ty-read) + var(--ty-s)) * var(--ty-read-k)); }
+  .mk .t-head { font-size: max(10px, calc(var(--ty-head) + var(--ty-s))); line-height: calc(var(--ty-head-lh) + var(--ty-s) * 1.33); font-weight: 600; color: var(--ty-head-col); }
+  .mk .t-ttl { font-size: calc(var(--ty-ttl) + var(--ty-s)); line-height: calc(var(--ty-ttl-lh) + var(--ty-s) * 1.33); font-weight: 600; }
+  .mk .t-page { font-size: calc(var(--ty-page) + var(--ty-s)); line-height: calc(var(--ty-page-lh) + var(--ty-s) * 1.2); font-weight: var(--ty-page-w); }
+  .mk .t-h1 { font-size: calc(var(--ty-h1) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h1-lh) + var(--ty-s) * var(--ty-hs) * 1.25); font-weight: var(--ty-h1-w); letter-spacing: var(--ty-h1-tr); margin: 0 0 6px; }
+  .mk .t-h2 { font-size: calc(var(--ty-h2) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h2-lh) + var(--ty-s) * var(--ty-hs) * 1.3); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 14px 0 4px; }
+  .mk .t-h3 { font-size: calc(var(--ty-h3) + var(--ty-s) * var(--ty-hs)); line-height: calc(var(--ty-h3-lh) + var(--ty-s) * var(--ty-hs) * 1.4); font-weight: 600; letter-spacing: var(--ty-h-tr); margin: 10px 0 2px; }
+  .mk .t-badge { font-size: max(9px, calc(var(--ty-badge) + var(--ty-s) / 2)); line-height: 14px; }
+  .mk .t-cell { font-family: var(--ty-cell-font); font-size: calc(var(--ty-cell) + var(--ty-s)); line-height: var(--ty-cell-lh); }
+  .mk .dt tbody tr:nth-child(even) td { background: var(--ty-stripe); }
+  .mk { --ty-stripe: rgba(250,250,250,.03); } [data-gx-theme=light] .mk { --ty-stripe: rgba(10,10,10,.025); }
   .mk .t-code { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: 15px; line-height: 20px; }
-  .mk .t-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--run) + var(--s))); line-height: 18px; }
-  .mk .nm { font-weight: var(--nm-w); }
-  .mk .num, .mk .num * { font-variant-numeric: var(--num); }
+  .mk .t-run { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: max(10px, calc(var(--ty-run) + var(--ty-s))); line-height: 18px; }
+  .mk .nm { font-weight: var(--ty-nm-w); }
+  .mk .num, .mk .num * { font-variant-numeric: var(--ty-num); }
   .mk p, .mk li, .mk ul { font-size: inherit; line-height: inherit; color: inherit; letter-spacing: inherit; }
-  .mk .prose p { margin: 0 0 var(--read-gap); }
-  .mk .prose ul { margin: 0 0 var(--read-gap); padding-left: 20px; }
+  .mk .prose p { margin: 0 0 var(--ty-read-gap); }
+  .mk .prose ul { margin: 0 0 var(--ty-read-gap); padding-left: 20px; }
   .mk .prose li { margin: 0 0 2px; }
-  .mk .prose code.ic, .mk .prose pre.cb { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc((var(--read) + var(--s)) * var(--code-k)); }
+  .mk .prose code.ic, .mk .prose pre.cb { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-size: calc((var(--ty-read) + var(--ty-s)) * var(--ty-code-k)); }
   .mk .prose code.ic { background: var(--code); border-radius: 4px; padding: 0 4px; }
-  .mk .prose pre.cb { margin: 0 0 var(--read-gap); padding: 8px 10px; border-radius: 6px; background: var(--code); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .mk .t-docs { font-size: max(10px, calc(var(--sm) + var(--s))); line-height: calc(var(--sm-lh) + var(--s) * 1.33 + 1px); }
+  .mk .prose pre.cb { margin: 0 0 var(--ty-read-gap); padding: 8px 10px; border-radius: 6px; background: var(--code); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .mk .t-docs { font-size: max(10px, calc(var(--ty-sm) + var(--ty-s))); line-height: calc(var(--ty-sm-lh) + var(--ty-s) * 1.33 + 1px); }
 
   /* ---- The drawings ---- */
   .solo { background: var(--wall); padding: 3px; border-radius: 15px; box-shadow: var(--winsh); }
@@ -159,18 +159,18 @@
   .pane.ed { background: var(--ed); }
   .mk .flex { flex: 1; min-width: 0; }
   .mk .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .strip { flex: none; height: calc(29px + var(--s)); display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; }
+  .strip { flex: none; height: calc(29px + var(--ty-s)); display: flex; align-items: center; gap: 4px; padding: 0 4px; border-bottom: .5px solid var(--sline); white-space: nowrap; }
   .strip .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-left: 4px; }
   .tsc { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .tsc::-webkit-scrollbar { display: none; }
-  .track { display: inline-flex; align-items: center; gap: 1px; height: calc(24px + var(--s)); padding: 0 2px; border-radius: 99px; background: var(--cap-bg); }
-  .tab { height: calc(20px + var(--s)); display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; color: var(--mu); white-space: nowrap; }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: calc(24px + var(--ty-s)); padding: 0 2px; border-radius: 99px; background: var(--cap-bg); }
+  .tab { height: calc(20px + var(--ty-s)); display: inline-flex; align-items: center; padding: 0 8px; border-radius: 99px; color: var(--mu); white-space: nowrap; }
   .tab.on { background: var(--capon); color: var(--fg); box-shadow: var(--tabsh); }
   .ib { width: 22px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--mu); flex: none; }
   .vlist { padding: 4px 0; }
-  .vr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--s)); padding: 0 12px; white-space: nowrap; }
+  .vr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--ty-s)); padding: 0 12px; white-space: nowrap; }
   .vr > .fa { flex: none; }
-  .fr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
+  .fr { display: flex; align-items: center; gap: 6px; height: calc(28px + var(--ty-s)); margin: 0 4px; padding: 0 8px; border-radius: 6px; white-space: nowrap; }
   .fr.on { background: var(--sel); }
   .fr .sz { margin-left: auto; color: var(--fa); flex: none; text-align: right; min-width: 56px; }
   .fr .sp { width: 12px; flex: none; }
@@ -206,7 +206,7 @@
   .stage { padding: 14px; background: var(--side); border-radius: 12px; }
   .surf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); }
   .menu { width: 236px; flex: none; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
-  .mi { display: flex; align-items: center; gap: 6px; min-height: calc(24px + var(--s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+  .mi { display: flex; align-items: center; gap: 6px; min-height: calc(24px + var(--ty-s)); padding: 0 6px; border-radius: 6px; white-space: nowrap; }
   .mi > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .mi > .i { color: var(--mu); } .mi .ky { margin-left: auto; padding-left: 12px; color: var(--fa); flex: none; }
   .mi.hl { background: var(--hov); } .mi .sp14 { width: 14px; flex: none; }
@@ -217,12 +217,12 @@
   .ci { display: flex; align-items: center; gap: 6px; padding: 0 6px; border-radius: 6px; white-space: nowrap; overflow: hidden; }
   .ci .dim { color: var(--mu); overflow: hidden; text-overflow: ellipsis; }
   .ci.sel { background: var(--hov); }
-  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font-family: -apple-system, system-ui, sans-serif; font-weight: var(--badge-w); line-height: 14px; text-align: center; color: var(--c); background: color-mix(in srgb, var(--c) 20%, transparent); }
+  .bdg { width: 14px; height: 14px; border-radius: 4px; flex: none; font-family: -apple-system, system-ui, sans-serif; font-weight: var(--ty-badge-w); line-height: 14px; text-align: center; color: var(--ty-kc); background: color-mix(in srgb, var(--ty-kc) 20%, transparent); }
   .cdoc { flex: 1; min-width: 0; padding: 8px 10px; }
   .dt { overflow-x: auto; scrollbar-width: none; }
   .dt table { border-collapse: collapse; width: 100%; margin: 0; background: none; border: 0; }
   .dt th, .dt td { padding: 0 12px; white-space: nowrap; text-align: right; border: 0; background: none; color: var(--fg); text-transform: none; letter-spacing: 0; }
-  .dt th { font-weight: var(--th-w); height: 30px; border-bottom: 1px solid var(--cline); color: var(--th-col); }
+  .dt th { font-weight: var(--ty-th-w); height: 30px; border-bottom: 1px solid var(--cline); color: var(--ty-th-col); }
   .dt th.l, .dt td.l { text-align: left; }
   .dt td.fa { color: var(--fa); }
   .dfoot { padding: 5px 12px; border-top: 1px solid var(--cline); }
@@ -242,7 +242,7 @@
   .spsample.t-code { white-space: normal; }
   .mk .spsample.t-h1, .mk .spsample.t-h2, .mk .spsample.t-h3 { margin: 0; }
   .spsample.t-badge { letter-spacing: .3em; }
-  .spsample.t-cap { color: var(--fa); font-variant-numeric: var(--num); }
+  .spsample.t-cap { color: var(--fa); font-variant-numeric: var(--ty-num); }
 </style>
 </head>
 <body>
@@ -425,7 +425,7 @@
   function popups(ty) {
     var mi = function (lead, label, keys, hl) { return '<div class="mi t-sm' + (hl ? ' hl' : '') + '">' + (lead ? ic(lead) : '<span class="sp14"></span>') + '<span>' + label + '</span>' + (keys ? '<span class="ky num">' + keys + '</span>' : '') + '</div>'; };
     var menu = '<div class="surf menu">' + mi('folder', 'Open project…', '⌘O') + mi('check', 'Show editor', '', true) + mi('check', 'Show console') + '<div class="msep"></div>' + mi('settings', 'Project settings…') + mi('close', 'Close project') + '</div>';
-    var b = function (k, c) { return '<span class="bdg t-badge" style="--c:' + c + '">' + k + '</span>'; };
+    var b = function (k, c) { return '<span class="bdg t-badge" style="--ty-kc:' + c + '">' + k + '</span>'; };
     var ci = function (k, c, n, r, sel) { return '<div class="ci t-code' + (sel ? ' sel' : '') + '">' + b(k, c) + '<span>' + n + '</span><span class="dim">' + r + '</span></div>'; };
     var comp = '<div class="surf cjoin"><div class="clist">' + ci('v', '#3fa37c', 'res', 'DESeqResults') + ci('f', '#a777e3', 'results', '(object, …)', 1) + ci('f', '#a777e3', 'resultsNames', '(object)') + ci('f', '#a777e3', 'rescale', '(x, to, …)') + '</div>' +
       '<div class="cdoc t-sm"><b style="font-weight:600">results</b> <span class="mu">{DESeq2}</span><div class="prose t-docs" style="margin-top:4px">Extract a results table from a DESeq analysis.</div></div></div>';
