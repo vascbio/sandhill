@@ -9,7 +9,7 @@ use links::{HelpLink, example_code, help_link, name_at};
 
 use std::time::Duration;
 
-use nsh_base::{TextViewLinkPressEvent, TextViewLinks};
+use nsh_base::{TextViewElement, TextViewLinkPressEvent, TextViewLinks};
 use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, FileText, HelpPage, HelpSource, HelpTopic, HelpTopics, HelpVignette, RunStarted,
@@ -591,9 +591,8 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
             let wb = wb.clone();
             let package = page.package.clone();
             contents = contents.child(match part {
-                doc_text::HelpPart::Html(html) => look::document_text()
+                doc_text::HelpPart::Html(html) => look::help_text()
                     .html(Some(SharedString::from(html)))
-                    .text_color(p.text)
                     .links(TextViewLinks::Report)
                     .on_link_press(move |e: &TextViewLinkPressEvent| {
                         wb.side.help.follow_link(&wb, &e.url, &package)
@@ -638,10 +637,9 @@ fn document(wb: &Workbench, page: &HelpPage) -> View {
     contents
 }
 
-fn markdown(text: String) -> nsh_base::TextViewElement {
-    look::document_text()
+fn markdown(text: String) -> TextViewElement {
+    look::help_text()
         .markdown(Some(SharedString::from(text)))
-        .text_color(look::palette().text)
         .links(TextViewLinks::Open)
 }
 

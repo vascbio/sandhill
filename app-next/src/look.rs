@@ -84,6 +84,28 @@ pub fn document_text() -> nsh_base::TextViewElement {
         .body_size(|| Some(chrome()))
         .code_family(|| Some(mono_family()))
 }
+
+/// Help puts R arguments in a table. Their names and descriptions use the
+/// page's reading size, like the rest of the documentation.
+pub fn help_text() -> nsh_base::TextViewElement {
+    use nsh_base::text_view::TextViewStyles;
+    use nsh_core::element::{Style, StyleRefinement};
+
+    document_text().text_color(palette().text).styles(|| {
+        let size = chrome();
+        let table = Style::from(
+            StyleRefinement::default()
+                .text_size(px(size))
+                .line_height(px(line_height(size))),
+        );
+        TextViewStyles {
+            table: Some(table.clone().into()),
+            table_header_cell: Some(table.into()),
+            ..Default::default()
+        }
+    })
+}
+
 pub fn tab_h() -> f32 {
     20.0 + shift()
 }

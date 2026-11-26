@@ -63,6 +63,26 @@ pub fn settings_already_asked(home: &Path, project: &Path) {
     std::fs::write(&file, settings.to_string()).unwrap();
 }
 
+pub fn large_code_setting(home: &Path) {
+    let app = home.join(sandhill_proto::APP_PATH);
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(
+        app.join("gpui.json"),
+        r#"{"fonts":{"interfaceSize":15,"codeSize":24,"code":"Menlo"}}"#,
+    )
+    .unwrap();
+}
+
+pub fn code_span(screen: &nsh_testing::Screen, selector: &str, size: f32) {
+    let style = screen.span_style(selector).unwrap();
+    assert_eq!(style.font_size, nsh_core::geometry::px(size), "{selector}");
+    assert_eq!(
+        style.font_family,
+        Some(nsh_core::FontFamily::new("Menlo")),
+        "{selector}"
+    );
+}
+
 /// Ends what the app started on the test's daemon, before the test stops
 /// its own: the app's `sandhilld attach --start` helpers (children of this
 /// test process; their command line names no test folder, as the socket

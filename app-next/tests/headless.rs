@@ -52,6 +52,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     let state = dir.path().join("state");
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
+    let notebook_text = "# A check\n\nText with `notebook_inline`.\n\n```\nnotebook_example\n```";
     std::fs::create_dir_all(project.join(".sandhill")).unwrap();
     std::fs::write(
         project.join(".sandhill/project.toml"),
@@ -67,7 +68,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         project.join("first.ipynb"),
         serde_json::json!({
             "cells": [
-                {"cell_type": "markdown", "id": "intro", "metadata": {}, "source": "# A check"},
+                {"cell_type": "markdown", "id": "intro", "metadata": {}, "source": notebook_text},
                 {"cell_type": "code", "id": "hello", "metadata": {}, "outputs": [],
                  "execution_count": null, "source": "x = 41\nprint('hello from nsh')\n6 * 7"},
                 {"cell_type": "code", "id": "again", "metadata": {}, "outputs": [],
@@ -103,7 +104,11 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     )
     .unwrap();
     std::fs::write(project.join("analysis.R"), "x <- 1\n").unwrap();
-    std::fs::write(project.join("notes.md"), "# Notes\n\nSome *words*.\n").unwrap();
+    std::fs::write(
+        project.join("notes.md"),
+        "# Notes\n\nSome *words* and `markdown_inline`.\n\n```\nmarkdown_example\n```\n",
+    )
+    .unwrap();
     std::fs::write(
         project.join("table.xlsx"),
         b"PK\x03\x04 not really a workbook",
@@ -138,6 +143,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_APPEARANCE", "light");
     }
+    support::large_code_setting(&home);
     support::settings_already_asked(&home, &project);
     sandhill_next::init().unwrap();
 
@@ -170,6 +176,9 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("text:first.ipynb").unwrap();
     app.wait_for_within("text:A check", long).unwrap();
     app.wait_for_within("id:run-1", long).unwrap();
+    for word in ["notebook_inline", "notebook_example"] {
+        support::code_span(app.screen(), &format!("id:cells >> text:/{word}/"), 15.0);
+    }
 
     // Its code cell, run.
     app.press("id:run-1").unwrap();
@@ -198,7 +207,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     assert_eq!(saved["cells"][2]["id"], "again", "cell ids are kept");
     assert_eq!(
         saved["cells"][0]["source"],
-        serde_json::json!(["# A check"])
+        serde_json::json!(notebook_text.split_inclusive('\n').collect::<Vec<_>>())
     );
 
     // Another notebook: the title bar's tab follows it.
@@ -296,6 +305,13 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.press("id:markdown-view").unwrap();
     app.wait_for_within("id:markdown-rendered", long).unwrap();
     app.wait_for_within("text:Edit source", long).unwrap();
+    for word in ["markdown_inline", "markdown_example"] {
+        support::code_span(
+            app.screen(),
+            &format!("id:markdown-rendered >> text:/{word}/"),
+            15.0,
+        );
+    }
     let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = asked.clone();
     app.on_dialog(move |d| {
@@ -419,6 +435,7 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     app.wait_for_within("id:help-document", long).unwrap();
     app.wait_for_within("text:Return the number of items in a container.", long)
         .unwrap();
+    support::code_span(app.screen(), "id:help-document >> text:/len\\(/", 15.0);
 
     let pandas = std::process::Command::new("python3")
         .args(["-c", "import pandas"])
