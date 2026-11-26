@@ -1409,10 +1409,11 @@ are what the eye sees):
   "not data".
 
 **The checks.**
-- **Contrast** (the table above) on the real side pane: its glass
-  flattened over the desktop is `#181818` in dark and `#f9f9f9` in light
-  on Juanjose's usual desktop, `#0c0c0c` to `#2a2a2a` and `#dddddd` to
-  `#fcfcfc` over a black or a white desktop. Every colour reaches 7:1 on
+- **Contrast** (the table above) on the real side pane: `#181818` in
+  dark and `#f9f9f9` in light, sampled from screenshots of the real
+  window; and `#0c0c0c` to `#2a2a2a` and `#dddddd` to `#fcfcfc`,
+  computed from `look.rs`'s wall and glass opacities over a black or a
+  white desktop (not measured). Every colour reaches 7:1 on
   the dark pane and 4.5:1 on the light one, and at least 3:1 (the
   minimum for a graphic) on the worst surface: glass over the opposite
   desktop, a hovered row (ink 7%) and a selected row (raised: ink 20% in
@@ -1510,7 +1511,8 @@ by hand):
 - **Checks that fail the build**: an icon without a family; a family
   colour under 4.5:1 on the side pane or 3:1 on any surface listed
   above; two families closer than 4.5 with any of the three
-  colour-vision differences; a folder emblem under 3:1 on its body.
+  colour-vision differences (the grey, not a family, has its own floor
+  of 3.0 against every family); a folder emblem under 3:1 on its body.
 - **Provenance and licences**: the shapes are still Gruvbox Material's
   (MIT) and Sandhill's drawings in its style; the vendored originals,
   `vendor/gruvbox/LICENSE` and the notices don't change. The notes in
