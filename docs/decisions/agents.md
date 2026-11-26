@@ -5,6 +5,9 @@ Moved here unchanged from `CLAUDE.md` on 2026-11-15; where an older plan
 differs, this wins.
 
 ## Conversations
+- Use PubOmixR for AI-made R plots is on by default in Welcome → General.
+  Agents write the chosen style into ggplot code and respect the user’s styling.
+  Changing the switch applies to new conversations. (Juanjose, 2026-11-26)
 - AI conversations belong to the whole project, not to one file. `@file`
   attaches a file to that one message only; `#` picks a notebook cell
   (and brings its output). No @ symbol is shown in the composer box.

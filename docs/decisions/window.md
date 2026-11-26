@@ -445,6 +445,9 @@ differs, this wins.
   ready. Explore's own window, its 2:1:1 layout with movable panels and
   its AI switch shared by Explore windows retired on 2026-11-21 for the
   main window's guided layout.
+  Explore and guided analyses get their shared theme and colours from the pinned
+  PubOmixR package. Each figure keeps its own labels, limits and layout.
+  (Juanjose, 2026-11-26)
   Explore's plot style (Juanjose, 2026-11-19): Sandhill's own plots take the
   look of PubOmixR, Juanjose's package (public on GitHub since 2026-11-21):
   `theme_classic` at 13 pt, a thin black frame, black axis text, no grid;

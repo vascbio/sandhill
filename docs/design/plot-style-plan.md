@@ -64,3 +64,12 @@ Base R plots keep their usual appearance. A later Python version would need a Ma
 - **Switch:** "Use PubOmixR for AI-made R plots" in Welcome → General, on by default.
 - **Sandhill's own figures:** move to the shared theme together with the new pin, once the before-and-after pictures match.
 - **Timing:** build the theme in PubOmixR now, locally only, for Juanjose to look at. Pushing PubOmixR, then building and pushing Sandhill's side, each wait for Juanjose's word.
+
+
+## Built (2026-11-26)
+
+Sandhill pins PubOmixR 0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47`. The daemon reports the selected R’s installed version and offers the pinned update through package confirmation. Explore and guided analyses use the shared style. A real R kernel test draws a grouped ggplot. Tests capture both sets of instructions received by Claude Code and Codex in project and Explore chats. Repeat those delivery checks before bringing back a paused agent.
+
+The UI thread has two rows left. General reads `settings::general().use_pubomixr_for_ai_plots` and saves the switch with `settings::save_flag(settings::USE_PUBOMIXR_FOR_AI_PLOTS, on)`. The app sends this Mac’s choice with each new chat, including chats on a connected server.
+
+Getting Ready reads `QuickReadiness.r.pubomixr`. Show **Install PubOmixR** for `Missing`, **PubOmixR 0.1.0 installed · Update to 0.2.0** for `Older` (use its reported version), and the installed version for `Ready`. A missing status means the check is unavailable. Use the package confirmation for the selected R and library. After updating a loaded old copy, prompt to restart R.
