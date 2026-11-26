@@ -2313,8 +2313,6 @@ dependencies = [
 [[package]]
 name = "nsh-platform-macos"
 version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2177d52709c4be516eaea9ea43f8ba03fe52134af59cdcc46d99ae4c5004506d"
 dependencies = [
  "block2",
  "crossbeam-channel",

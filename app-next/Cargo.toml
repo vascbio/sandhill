@@ -103,7 +103,8 @@ opt-level = 3
 # Sandhill's copy of an nsh crate, with its changes listed in its
 # SANDHILL.md; drop it when nsh offers the same:
 # - nsh-base 0.7.1: a hook for the completion list's kind badges and
-#   documentation panel, and one for the conversation composer's keys.
-# (nsh-platform-macos's start-up crash fix is in nsh 0.7.1, issue 3175.)
+#   documentation panel, completion ranges, and the conversation composer's keys.
+# - nsh-platform-macos 0.7.1: wheel handoff at nested scroll edges.
 [patch.crates-io]
 nsh-base = { path = "vendor/nsh-base" }
+nsh-platform-macos = { path = "vendor/nsh-platform-macos" }
