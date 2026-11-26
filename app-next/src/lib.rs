@@ -138,7 +138,7 @@ pub fn run() -> std::process::ExitCode {
     let restore = FOLDER
         .get()
         .is_some_and(Option::is_none)
-        .then(|| settings::windows().into_iter().find(|w| !w.tabs.is_empty()))
+        .then(settings::restored_projects)
         .flatten();
     let _ = RESTORE.set(restore.clone());
     let starts_on_welcome = FOLDER.get().is_some_and(Option::is_none) && restore.is_none();

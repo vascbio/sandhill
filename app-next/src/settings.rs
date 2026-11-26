@@ -482,13 +482,29 @@ pub struct Places {
 }
 
 /// The projects open at the last quit, from either app; none when the file
-/// is missing or unreadable.
-pub fn windows() -> Vec<Places> {
+/// is missing or unreadable or there are no saved projects.
+pub(crate) fn restored_projects() -> Option<Places> {
     file("gpui-windows.json")
         .and_then(|f| std::fs::read_to_string(f).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
-        .map(|v| windows_from(&v))
-        .unwrap_or_default()
+        .and_then(|v| merge_windows(windows_from(&v)))
+}
+
+/// Bring older lists with several windows into the one main window, in the
+/// same order as today's app.
+fn merge_windows(windows: Vec<Places>) -> Option<Places> {
+    let mut merged = Places::default();
+    for window in windows {
+        if merged.current.is_none() {
+            merged.current = window.current;
+        }
+        for place in window.tabs {
+            if !merged.tabs.contains(&place) {
+                merged.tabs.push(place);
+            }
+        }
+    }
+    (!merged.tabs.is_empty()).then_some(merged)
 }
 
 fn windows_from(v: &Value) -> Vec<Places> {
@@ -830,6 +846,26 @@ mod tests {
         assert_eq!(w[0].current.as_ref().map(|p| p.path.as_str()), Some("/b"));
         assert_eq!(w[1].current.as_ref().map(|p| p.path.as_str()), Some("/c"));
         assert!(windows_from(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn startup_combines_saved_windows_and_uses_welcome_for_an_empty_list() {
+        let v = json!({ "windows": [
+            { "tabs": [{ "host": "local", "path": "/a" }], "current": "local" },
+            { "tabs": [{ "host": "local", "path": "/a" }, { "host": "lab", "path": "/b" }],
+              "current": "lab" }
+        ] });
+        let restored = merge_windows(windows_from(&v)).unwrap();
+        assert_eq!(
+            restored
+                .tabs
+                .iter()
+                .map(|p| p.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/a", "/b"]
+        );
+        assert_eq!(restored.current, Some(restored.tabs[0].clone()));
+        assert!(merge_windows(windows_from(&json!({ "windows": [{ "tabs": [] }] }))).is_none());
     }
 
     /// Runs `f` with `HOME` at a new temporary folder. Tests in this
