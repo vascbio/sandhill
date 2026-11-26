@@ -3399,6 +3399,54 @@ dependencies = [
 ]
 
 [[package]]
+name = "sandhill"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "chrono",
+ "flate2",
+ "libc",
+ "lsp-types",
+ "nsh-base",
+ "nsh-core",
+ "nsh-engine",
+ "nsh-platform-macos",
+ "nsh-testing",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-core-graphics",
+ "objc2-foundation",
+ "resvg 0.46.0",
+ "rust-embed",
+ "sandhill-daemon",
+ "sandhill-link",
+ "sandhill-proto",
+ "sandhill-terminal",
+ "serde",
+ "serde_json",
+ "similar",
+ "streaming-iterator",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "tree-sitter",
+ "tree-sitter-bash",
+ "tree-sitter-css",
+ "tree-sitter-diff",
+ "tree-sitter-html",
+ "tree-sitter-javascript",
+ "tree-sitter-json",
+ "tree-sitter-md",
+ "tree-sitter-python",
+ "tree-sitter-r",
+ "tree-sitter-sequel",
+ "tree-sitter-toml-ng",
+ "tree-sitter-yaml",
+]
+
+[[package]]
 name = "sandhill-daemon"
 version = "0.1.0"
 dependencies = [
@@ -3453,51 +3501,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "sandhill"
+name = "sandhill-proto"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "base64 0.23.1",
- "chrono",
- "flate2",
- "libc",
- "lsp-types",
- "nsh-base",
- "nsh-core",
- "nsh-engine",
- "nsh-platform-macos",
- "nsh-testing",
- "objc2",
- "objc2-app-kit",
- "objc2-core-graphics",
- "objc2-foundation",
- "resvg 0.46.0",
- "rust-embed",
- "sandhill-daemon",
- "sandhill-link",
- "sandhill-terminal",
- "sandhill-proto",
  "serde",
  "serde_json",
- "similar",
- "streaming-iterator",
- "tempfile",
+ "thiserror 2.0.21",
  "tokio",
- "tracing",
- "tracing-subscriber",
- "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-css",
- "tree-sitter-diff",
- "tree-sitter-html",
- "tree-sitter-javascript",
- "tree-sitter-json",
- "tree-sitter-md",
- "tree-sitter-python",
- "tree-sitter-r",
- "tree-sitter-sequel",
- "tree-sitter-toml-ng",
- "tree-sitter-yaml",
 ]
 
 [[package]]
@@ -3517,17 +3528,6 @@ dependencies = [
  "tracing-subscriber",
  "unicode-segmentation",
  "unicode-width",
-]
-
-[[package]]
-name = "sandhill-proto"
-version = "0.1.0"
-dependencies = [
- "base64 0.23.1",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
