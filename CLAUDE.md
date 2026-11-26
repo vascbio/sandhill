@@ -34,6 +34,10 @@ like PR and CI.
 - `docs/design/gpui-plan.md`: the plan for the move to GPUI.
 - `docs/design/nsh-rewrite-plan.md`: the plan for rewriting the Mac app on
   nsh, in `app-next/`, approved by Juanjose on 2026-11-24.
+- `docs/design/look-refresh-plan.md`: the look and feel refresh (calmer
+  conversations, message box, panes, popups and motion), answered by Juanjose
+  on 2026-11-26; built after the switch. Drawings in
+  `docs/design/ui/look-refresh/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
 These plans are history: where they differ from this file or
