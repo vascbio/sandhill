@@ -37,6 +37,8 @@ use super::transport::Transport;
 const TYPING_PAUSE: Duration = Duration::from_secs(3);
 /// After the language server answers, the kernel gets this long more.
 const KERNEL_GRACE: Duration = Duration::from_millis(300);
+/// How long a session's package list may take, after `library(`.
+const PACKAGES_WAIT: Duration = Duration::from_millis(1500);
 /// A kernel busy with another request is asked again after this long.
 const KERNEL_RETRY: Duration = Duration::from_millis(150);
 /// The calls whose first argument is a package's name.
@@ -453,6 +455,36 @@ async fn fetch(
         && call
             .as_ref()
             .is_some_and(|(name, first)| *first && LIBRARY.contains(&name.as_str()));
+    // Ark offers the installed packages in `library(`; other R kernels
+    // (IRkernel) don't, so their session lists them (today's
+    // `providers.rs`).
+    if library
+        && !found
+            .iter()
+            .any(|item| item.kind == Some(CompletionItemKind::MODULE))
+        && let Some(session) = source.kernel_session.clone()
+    {
+        let client = daemon.client();
+        let listed = rt
+            .spawn(async move {
+                tokio::time::timeout(
+                    PACKAGES_WAIT,
+                    client.call::<sandhill_proto::Packages>(Call::ListPackages { session }),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+            })
+            .await
+            .ok()
+            .flatten();
+        found.extend(listed.into_iter().flat_map(|listed| {
+            listed
+                .packages
+                .into_iter()
+                .map(|package| package_item(package, token))
+        }));
+    }
     let mut ranked = items::rank(found, &text, byte, start, call.is_some(), library);
     if !library {
         let mut names: HashSet<String> = items::assigned_names(&document.text, r);
@@ -479,6 +511,20 @@ async fn fetch(
             }
         })
         .collect()
+}
+
+/// An installed package, offered after `library(`.
+fn package_item(package: sandhill_proto::Package, token: lsp_types::Range) -> CompletionItem {
+    CompletionItem {
+        text_edit: Some(CompletionTextEdit::Edit(lsp_types::TextEdit {
+            range: token,
+            new_text: package.name.clone(),
+        })),
+        kind: Some(CompletionItemKind::MODULE),
+        detail: Some(package.title).filter(|title| !title.is_empty()),
+        label: package.name,
+        ..Default::default()
+    }
 }
 
 /// An item for nsh's list, its place kept in `sort_text`.
@@ -737,6 +783,28 @@ mod tests {
         assert_eq!(open_call("f(\"(\", "), Some(("f".into(), false)));
         assert_eq!(open_call("x[1"), None);
         assert_eq!(open_call("y <- 2"), None);
+    }
+
+    #[test]
+    fn packages_become_module_items_over_the_word() {
+        let token = Range::new(
+            lsp_types::Position::new(0, 8),
+            lsp_types::Position::new(0, 10),
+        );
+        let item = package_item(
+            sandhill_proto::Package {
+                name: "DESeq2".into(),
+                title: "Differential gene expression".into(),
+                ..serde_json::from_value(json!({"name": "", "version": "1.0"})).unwrap()
+            },
+            token,
+        );
+        assert_eq!(item.label, "DESeq2");
+        assert_eq!(item.kind, Some(CompletionItemKind::MODULE));
+        assert_eq!(item.detail.as_deref(), Some("Differential gene expression"));
+        assert!(
+            matches!(item.text_edit, Some(CompletionTextEdit::Edit(ref e)) if e.range == token && e.new_text == "DESeq2")
+        );
     }
 
     #[test]

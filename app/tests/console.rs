@@ -49,6 +49,20 @@ fn python() -> Option<PathBuf> {
         .then(|| PathBuf::from(String::from_utf8_lossy(&result.stdout).trim()))
 }
 
+/// R's path, when IRkernel is installed for it.
+fn irkernel() -> Option<PathBuf> {
+    let found = Command::new("Rscript")
+        .args([
+            "-e",
+            "cat(file.path(R.home('bin'), 'R'), find.package('IRkernel'))",
+        ])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&found.stdout).to_string();
+    let r = text.split_whitespace().next()?;
+    (found.status.success() && text.split_whitespace().count() == 2).then(|| PathBuf::from(r))
+}
+
 /// Ark, when R is installed too.
 fn ark() -> Option<PathBuf> {
     let r = Command::new("R")
@@ -91,9 +105,9 @@ fn console_completes_with_python_and_ark() {
         eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
         return;
     };
-    let (python, ark) = (python(), ark());
-    if python.is_none() && ark.is_none() {
-        eprintln!("skipping: neither Python with ipykernel nor R with Ark is installed");
+    let (python, ark, irkernel) = (python(), ark(), irkernel());
+    if python.is_none() && ark.is_none() && irkernel.is_none() {
+        eprintln!("skipping: no Python with ipykernel, R with Ark or R with IRkernel");
         return;
     }
     let temp = common::tempdir().unwrap();
@@ -122,6 +136,14 @@ fn console_completes_with_python_and_ark() {
             "console-test-ark",
             json!({"argv": [ark, "--connection_file", "{connection_file}", "--session-mode", "notebook"],
                    "display_name": "Console Test Ark", "language": "R", "env": {"RUST_LOG": "error"}}),
+        );
+    }
+    if let Some(r) = &irkernel {
+        kernelspec(
+            &jupyter,
+            "console-test-ir",
+            json!({"argv": [r, "--slave", "-e", "IRkernel::main()", "--args", "{connection_file}"],
+                   "display_name": "Console Test IRkernel", "language": "R"}),
         );
     }
     std::fs::write(project.join("notes.txt"), "a file\n").unwrap();
@@ -242,6 +264,24 @@ fn console_completes_with_python_and_ark() {
         app.press_key("escape").unwrap();
     } else {
         eprintln!("skipping R: no ark (with R) on PATH");
+    }
+
+    if irkernel.is_some() {
+        start(
+            &mut app,
+            "console-test-ir",
+            "cat('ir', 'ready\\n')",
+            "ir ready",
+            wait,
+        );
+        // IRkernel answers itself; after `library(` the session's
+        // installed packages are offered too.
+        app.type_text("id:console-input", "library(sta").unwrap();
+        app.wait_for_within("text:stats4", wait).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("text:stats4", wait).unwrap();
+    } else {
+        eprintln!("skipping IRkernel: R without IRkernel");
     }
 
     drop(app);
