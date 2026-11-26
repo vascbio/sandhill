@@ -343,6 +343,12 @@ fn build(search: &Search, record_path: Option<&Path>, plan: &mut PackagePlan) ->
                     version,
                 ));
             }
+            if *action == PackageAction::Update && requested.contains(&setup::PUBOMIXR) {
+                plan.notes.push(
+                    "After updating, restart any R session that has the old PubOmixR loaded."
+                        .into(),
+                );
+            }
             if *action != PackageAction::Remove && !r.binary {
                 plan.notes.push(
                     "This R builds packages from their source code. That can take a few minutes."
@@ -1435,10 +1441,26 @@ mod tests {
         );
         assert!(
             planned.command.contains(
-                "github <- c(\"vascbio/PubOmixR@76c88aa7cbb15725f48d85551559d1871e3005bc\")"
+                "github <- c(\"vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47\")"
             ),
             "{}",
             planned.command
+        );
+        let updated = plan(
+            &Search::default(),
+            None,
+            PackageChange {
+                action: PackageAction::Update,
+                ..change.clone()
+            },
+        );
+        assert_eq!(updated.refused, None);
+        assert_eq!(updated.packages[0].spec, setup::PUBOMIXR);
+        assert!(
+            updated
+                .notes
+                .iter()
+                .any(|note| note.contains("restart any R session"))
         );
         let refused = plan(
             &Search::default(),

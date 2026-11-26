@@ -76,9 +76,21 @@ pub enum RSource {
     Other,
 }
 
+/// PubOmixR in the first visible library containing it, for this R.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum PubOmixRStatus {
+    Missing,
+    Older { version: String },
+    Ready { version: String },
+}
+
 /// The R that Quick Tools would use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickR {
+    /// Absent when the libraries could not be checked or an older daemon answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pubomixr: Option<PubOmixRStatus>,
     /// The R program: `/Library/Frameworks/R.framework/Resources/bin/R`.
     pub path: String,
     /// Like `4.6.2`; empty when R didn't say.

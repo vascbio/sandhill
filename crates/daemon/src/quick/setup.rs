@@ -8,8 +8,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Result, bail};
 use sandhill_proto::{
-    KernelspecInfo, QUICK_R_MIN, QuickAgent, QuickPackage, QuickPackageSource, QuickR,
-    QuickReadiness, QuickTool, RLibrary, RSource,
+    KernelspecInfo, PubOmixRStatus, QUICK_R_MIN, QuickAgent, QuickPackage, QuickPackageSource,
+    QuickR, QuickReadiness, QuickTool, RLibrary, RSource,
 };
 
 use super::record;
@@ -38,7 +38,25 @@ impl Source {
 /// Juanjose's PubOmixR, pinned to one commit (Juanjose, 2026-11-21;
 /// `docs/design/pubomixr-plan.md`): its updates reach Sandhill when this
 /// pin moves.
-pub const PUBOMIXR: &str = "vascbio/PubOmixR@76c88aa7cbb15725f48d85551559d1871e3005bc";
+pub const PUBOMIXR: &str = "vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47";
+
+pub(super) const PUBOMIXR_VERSION: &str = "0.2.0";
+
+/// R package versions are whole numbers separated by dots or hyphens.
+/// Missing trailing components are zero (0.2 and 0.2.0 compare equal).
+pub(super) fn pubomixr_version(version: &str) -> std::cmp::Ordering {
+    fn components(s: &str) -> Vec<u64> {
+        let mut parts: Vec<_> = s
+            .split(['.', '-'])
+            .map(|p| p.parse().unwrap_or(0))
+            .collect();
+        while parts.last() == Some(&0) {
+            parts.pop();
+        }
+        parts
+    }
+    components(version).cmp(&components(PUBOMIXR_VERSION))
+}
 
 /// scop's reviewed API revision (see `docs/design/scop-plan.md`).
 pub(super) const SCOP: &str = "mengxu98/scop@b889fd7c43324cfe0037bb31b23a9957ebf1abbc";
@@ -198,6 +216,7 @@ pub fn readiness(
         let listed = installed(&path, search);
         (
             QuickR {
+                pubomixr: listed.pubomixr(),
                 new_enough: new_enough(&version),
                 source: source(&path),
                 path: path.to_string_lossy().into_owned(),
@@ -362,6 +381,27 @@ struct Listed {
     libraries: Vec<RLibrary>,
 }
 
+impl Listed {
+    fn pubomixr(&self) -> Option<PubOmixRStatus> {
+        if self.libraries.is_empty() {
+            return None;
+        }
+        Some(
+            match self.packages.iter().find(|(name, ..)| name == "PubOmixR") {
+                None => PubOmixRStatus::Missing,
+                Some((_, version, _)) if pubomixr_version(version).is_lt() => {
+                    PubOmixRStatus::Older {
+                        version: version.clone(),
+                    }
+                }
+                Some((_, version, _)) => PubOmixRStatus::Ready {
+                    version: version.clone(),
+                },
+            },
+        )
+    }
+}
+
 /// Ask R about its library paths and package type. Read package descriptions
 /// only after the automatic discovery guard has checked the library path.
 fn installed(r: &Path, search: &Search) -> Listed {
@@ -509,6 +549,45 @@ mod tests {
     }
 
     #[test]
+    fn pubomixr_status_follows_the_selected_rs_library_order() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        for lib in [&first, &second] {
+            std::fs::create_dir_all(lib.join("PubOmixR")).unwrap();
+        }
+        let output = format!(
+            "SANDHILL_LIBPATH\t{}\tyes\t0\nSANDHILL_LIBPATH\t{}\tyes\t0\n",
+            first.display(),
+            second.display()
+        );
+        let status = || parse_installed(&output, |_| true).pubomixr().unwrap();
+        assert_eq!(status(), PubOmixRStatus::Missing);
+        for (lib, version, ready) in [
+            (&second, "0.2.0", true),
+            (&first, "0.1.0", false),
+            (&first, "0.2", true),
+            (&first, "0.10.0", true),
+        ] {
+            std::fs::write(
+                lib.join("PubOmixR/DESCRIPTION"),
+                format!("Package: PubOmixR\nVersion: {version}\nBuilt: R 4.6.2; ; ; unix\n"),
+            )
+            .unwrap();
+            let version = version.into();
+            assert_eq!(
+                status(),
+                if ready {
+                    PubOmixRStatus::Ready { version }
+                } else {
+                    PubOmixRStatus::Older { version }
+                }
+            );
+        }
+        assert_eq!(Listed::default().pubomixr(), None);
+    }
+
+    #[test]
     fn only_supported_agents_can_be_installed() {
         let record = Path::new("/tmp/record.tsv");
         let err = install_agent(
@@ -569,7 +648,7 @@ mod tests {
         assert_eq!(
             pubomixr.source,
             QuickPackageSource::Github {
-                repo: "vascbio/PubOmixR@76c88aa7cbb15725f48d85551559d1871e3005bc".into()
+                repo: "vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47".into()
             }
         );
         for (name, source, tool) in [

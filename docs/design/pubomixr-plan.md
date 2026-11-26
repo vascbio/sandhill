@@ -144,8 +144,8 @@ only for what was used: clusterProfiler, fgsea, g:Profiler, and PubOmixR
    `title_up` and `title_down` so each appears above its shaded region
    ("GBM", "control"; first "Higher in GBM", without "Higher in" since
    Juanjose, 2026-11-23), wrapped when too long for its region, and keeps the
-   axis label "log2 fold change" (Juanjose, 2026-11-23). The pinned PubOmixR
-   commit is `76c88aa7cbb15725f48d85551559d1871e3005bc`.
+   axis label "log2 fold change" (Juanjose, 2026-11-23). Sandhill now pins PubOmixR
+   0.2.0 at `1e7a62d436b5a05e06d41926a9e14e6f94997f47` (2026-11-26).
    On the R and Python page, choose the R environment, open Updates, and
    select Update for PubOmixR. Restart the R session before drawing again.
 
