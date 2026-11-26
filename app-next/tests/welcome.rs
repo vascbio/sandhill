@@ -138,6 +138,15 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     let path = project.to_string_lossy().into_owned();
     app.wait_for_within(&format!("id:project-{path}"), long)
         .unwrap();
+    app.press(&format!("id:more-{path}")).unwrap();
+    app.wait_for_within("text:Reveal in Finder", long).unwrap();
+    app.press("text:Reveal in Finder").unwrap();
+    let reveal = nsh_core::file_dialog::FileRequest::RevealPath(project.clone());
+    app.wait_until("the project sent to Finder", long, |screen| {
+        screen.file_requests().contains(&reveal)
+    })
+    .unwrap();
+    app.wait_for_gone("text:Reveal in Finder", long).unwrap();
 
     // A second project opens in the same main window, as a second capsule
     // on This Mac; each capsule brings its project to the front.

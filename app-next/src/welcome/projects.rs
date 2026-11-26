@@ -228,6 +228,17 @@ impl Welcome {
         self.menu.set(Some(Menu::Project { host, path, at }));
     }
 
+    fn reveal_project(&self, path: String) {
+        self.menu.set(None);
+        let w = self.clone();
+        let generation = w.problem_generation();
+        self.task(async move {
+            if let Err(err) = reveal_path(std::path::PathBuf::from(path)).await {
+                w.report(generation, format!("Could not show it in Finder: {err}"));
+            }
+        });
+    }
+
     /// Opens a project from its row: its window when open, else a new one.
     pub fn open_row(&self, host: String, path: String) {
         if let Some(wb) = self.open_window_of(&host, &path) {
@@ -885,13 +896,30 @@ pub fn project_menu(w: &Welcome, host: String, path: String, at: Point<Points>) 
                     .set(Some(Dialog::Icon(icon_c.1.clone(), icon_c.2.clone())));
             });
         }),
-        widgets::menu_item("close", "Remove from Recent", can_forget, move || {
+    ];
+    if host == sandhill_link::LOCAL && w.page.get() == super::Page::Projects {
+        let reveal = w.clone();
+        let path = path.clone();
+        items.push(widgets::menu_item(
+            "folder",
+            "Reveal in Finder",
+            exists,
+            move || {
+                reveal.reveal_project(path.clone());
+            },
+        ));
+    }
+    items.push(widgets::menu_item(
+        "close",
+        "Remove from Recent",
+        can_forget,
+        move || {
             forget.0.menu.set(None);
             forget
                 .0
                 .ask_forget_project(forget.1.clone(), forget.2.clone());
-        }),
-    ];
+        },
+    ));
     if can_delete {
         items.push(widgets::menu_item(
             "delete",

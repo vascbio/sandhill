@@ -87,7 +87,8 @@ differs, this wins.
   a Welcome page, also from a project window's device menu, never a dialog.
   Project rows (Juanjose, 2026-11-14) have a ⋯ menu (also on right-click): Save
   All Files, Stop All Kernels (confirmed), Close Project, Change Icon,
-  Remove from Recent (Juanjose, 2026-11-21). Every row in Recent, explored
+  Remove from Recent (Juanjose, 2026-11-21). In Recent, projects on this Mac
+  also have Reveal in Finder (Juanjose, 2026-11-25). Every row in Recent, explored
   tables included, has a × while the pointer is over it (always, when its
   folder is gone) that takes it off the list and leaves the folder as it
   is; a project with kernels running stays under Running until they stop.
