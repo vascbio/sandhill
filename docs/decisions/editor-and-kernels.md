@@ -11,6 +11,12 @@ by sentence); where an older plan differs, this wins.
   at its right, before the outline button ("30,001 ln", CSV/TSV "· 41 col")
   and, while text is selected, "· 12 ln selected" or on one line "· 3 col
   selected" (CSV/TSV columns, else characters; Juanjose, 2026-11-14).
+  The look refresh (Juanjose, 2026-11-26): the find bar says "No matches" in
+  words (it said "0 of 0"); the outline floats on the shared surface and,
+  empty, says "No headings or functions yet" (or "Nothing matches" for a
+  filter); "edited since run" opens its changes on the shared surface; an
+  empty file history says it keeps a version when the file is opened and
+  at every save, for 30 days.
 - Opening documents
   never changes the pointer; the editor shows a thin progress bar instead
   (Juanjose, 2026-11-11). A Wrap toggle in the editor's action row wraps long

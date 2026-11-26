@@ -492,9 +492,12 @@ fn version_list(wb: &Workbench) -> View {
                 .child(dynamic(move || match versions.get() {
                     Loaded::Loading => note("Loading file history…", p.muted),
                     Loaded::Failed(e) => note(&e, p.err),
-                    Loaded::Ready(v) if v.is_empty() => {
-                        note("No versions kept for this file.", p.muted)
-                    }
+                    // Why there are none, and when one will be kept
+                    // (idea D).
+                    Loaded::Ready(v) if v.is_empty() => note(
+                        "No versions kept for this file yet. Sandhill keeps one when the file is opened and each time it is saved, for 30 days.",
+                        p.muted,
+                    ),
                     Loaded::Ready(v) => {
                         let mut list = view().py(px(4.0));
                         for version in v {

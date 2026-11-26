@@ -191,6 +191,13 @@ fn welcome_opens_projects_and_keeps_its_settings() {
             .is_some_and(|a| a.iter().any(|p| p == path.as_str()))
     });
     app.wait_for_within("text:Pinned", long).unwrap();
+    // Its group has one hairline edge and no fill (groups unified).
+    let group = app
+        .screen()
+        .view_style("id:recent-group-pinned")
+        .unwrap()
+        .unwrap();
+    assert_eq!(group.background_color, None, "{group:?}");
 
     // General: the theme, saved for both apps.
     app.press("text:General").unwrap();

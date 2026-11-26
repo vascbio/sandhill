@@ -151,7 +151,7 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.wait_for_within("text:1 of 3", long).unwrap();
     app.press("text:Aa").unwrap();
     app.type_text("id:find-query", "C").unwrap();
-    app.wait_for_within("text:0 of 0", long).unwrap();
+    app.wait_for_within("text:No matches", long).unwrap();
     app.press("id:find-close").unwrap();
     app.wait_for_gone("id:find-query", long).unwrap();
 
@@ -159,6 +159,17 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.press("id:outline-button").unwrap();
     app.wait_for_within("id:outline-filter", long).unwrap();
     app.wait_for_within("text:Counting", long).unwrap();
+    // It floats on the shared surface (white in light, as the headless
+    // driver draws), and a filter that finds nothing says so.
+    let surface = app
+        .screen()
+        .view_style("id:outline-popup")
+        .unwrap()
+        .unwrap();
+    assert_eq!(surface.background_color, Some(0xFFFFFFFF), "{surface:?}");
+    app.type_text("id:outline-filter", "zzzz").unwrap();
+    app.wait_for_within("id:outline-empty >> text:Nothing matches", long)
+        .unwrap();
     app.press("id:outline-button").unwrap();
     app.wait_for_gone("id:outline-filter", long).unwrap();
 

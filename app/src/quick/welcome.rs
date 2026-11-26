@@ -348,8 +348,7 @@ fn drop_area(w: &Welcome) -> AnyElement {
             .p(px(look::PANE_PAD_X))
             .rounded(px(look::RADIUS))
             .border_1()
-            .border_color(p.glass_edge)
-            .bg(p.panel)
+            .border_color(p.line)
             .into_element();
         }
         let opening = e.opening.get();

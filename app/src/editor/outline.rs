@@ -461,13 +461,20 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                     .filter(|i| query.is_empty() || i.title.to_lowercase().contains(&query))
                     .collect();
                 if shown.is_empty() {
+                    // What is missing, in words (idea D; it said "Nothing
+                    // to show").
                     return view()
                         .px(px(8.0))
                         .py(px(6.0))
+                        .test_id("outline-empty")
                         .child(
-                            text("Nothing to show")
-                                .text_size(move || px(look::small()))
-                                .text_color(p.faint),
+                            text(if query.is_empty() {
+                                "No headings or functions yet"
+                            } else {
+                                "Nothing matches"
+                            })
+                            .text_size(move || px(look::small()))
+                            .text_color(p.muted),
                         )
                         .into_element();
                 }
@@ -482,7 +489,7 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                             .pl(px(8.0 + 12.0 * item.level as f32))
                             .pr(px(8.0))
                             .rounded(px(look::CONTROL_RADIUS))
-                            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+                            .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                             .test_id(&format!("outline-{}", item.title))
                             .on_press(move || {
                                 out.open.set(false);
@@ -504,15 +511,10 @@ fn popup(wb: &Workbench, button: ElementRef) -> AnyElement {
                 .offset(px(5.0))
                 .on_press_outside(move |_: &Point<Points>| close.open.set(false))
                 .child(
-                    view()
+                    // The shared floating surface (the look refresh).
+                    look::menu()
                         .w(px(300.0))
-                        .p(px(6.0))
-                        .gap(px(2.0))
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.glass_edge)
-                        .rounded(px(look::RADIUS))
-                        .shadow_md()
+                        .test_id("outline-popup")
                         .text_size(move || px(look::small()))
                         .text_color(p.text)
                         .child(

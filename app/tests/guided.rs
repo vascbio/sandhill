@@ -178,6 +178,17 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("text:1 Your samples", long).unwrap();
     app.wait_for_within("text:2 Quality check", long).unwrap();
     app.wait_for_within("id:guided-footer", long).unwrap();
+    // The step shown is raised and neutral, like the picked tab (white in
+    // light, as the headless driver draws), not the accent's soft fill.
+    app.press("id:guided-step-1").unwrap();
+    app.wait_until("the step shown is raised", long, |screen| {
+        screen
+            .view_style("id:guided-step-1")
+            .ok()
+            .flatten()
+            .is_some_and(|style| style.background_color == Some(0xFFFFFFFF))
+    })
+    .unwrap();
 
     // The panes are remembered for this project once they change, in the
     // shared settings, as today's app writes them.

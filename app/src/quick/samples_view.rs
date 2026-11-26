@@ -53,7 +53,6 @@ fn panel_card(title: &str, done: View) -> View {
         .rounded(px(look::RADIUS))
         .border_1()
         .border_color(p.line)
-        .bg(p.ink(look::ROW_HOVER))
         .child(
             row_of()
                 .child(
@@ -75,7 +74,6 @@ fn sample_card(title: &str) -> View {
         .rounded(px(look::RADIUS))
         .border_1()
         .border_color(p.line)
-        .bg(p.ink(look::ROW_HOVER))
         .child(
             text(title.to_string())
                 .text_size(move || px(look::group_heading()))
@@ -894,7 +892,9 @@ fn sample_sheet_card(wb: &Workbench, q: &Quick, busy: bool) -> View {
     let sheets = sheet_columns(q);
     let mut card = sample_card("Sample sheet").test_id("quick-sample-sheet");
     if sheets.is_empty() {
-        card = card.child(note("No sample sheet loaded."));
+        card = card.child(note(
+            "No sample sheet loaded. Import one to say which condition each sample is in.",
+        ));
     }
     for (ix, (sheet, key)) in sheets.into_iter().enumerate() {
         let file = crate::welcome::base_name(&sheet.file).to_owned();

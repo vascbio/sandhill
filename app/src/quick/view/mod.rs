@@ -528,7 +528,7 @@ pub fn archive_view(
             .gap(px(look::GAP_4))
             .child(line(name, p.text).font_weight(FontWeight::SEMIBOLD));
         if archive.members.is_empty() {
-            group = group.child(line("No tables found.", p.muted));
+            group = group.child(line("No tables found in this archive.", p.muted));
         }
         for (m, member) in archive.members.iter().enumerate() {
             let tick = tick.clone();

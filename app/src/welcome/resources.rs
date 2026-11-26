@@ -809,7 +809,6 @@ fn device_card(r: &Resources, host: &str, device: &Device) -> View {
         .rounded(px(look::RADIUS))
         .border_1()
         .border_color(p.line)
-        .bg(p.panel)
         .child(
             view()
                 .flex_row()

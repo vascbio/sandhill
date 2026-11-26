@@ -199,15 +199,12 @@ pub fn edited_label(
                             .offset(px(4.0))
                             .on_press_outside(move |_: &Point<Points>| open.set(false))
                             .child(
-                                view()
+                                // The shared floating surface (the look
+                                // refresh).
+                                look::float_surface()
                                     .w(px(400.0))
                                     .p(px(6.0))
                                     .gap(px(4.0))
-                                    .bg(p.bg)
-                                    .border_1()
-                                    .border_color(p.glass_edge)
-                                    .rounded(px(look::RADIUS))
-                                    .shadow_md()
                                     .test_id("edited-diff")
                                     .child(
                                         view()

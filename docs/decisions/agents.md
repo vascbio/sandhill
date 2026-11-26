@@ -139,7 +139,9 @@ differs, this wins.
   added, a changed cell shows no counts. No count shows until it is known.
   A cell's changes are numbered from the cell, which the hunk names. The
   line, the card, an opened step and Review show the same counts and
-  hunks.
+  hunks. Under a cell an agent changed, the note reads as the story tells
+  an edit, "Codex changed this cell · +2 −1", with Keep and Undo (Juanjose,
+  2026-11-26; it said "Changed by Codex").
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

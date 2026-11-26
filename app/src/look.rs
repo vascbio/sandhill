@@ -751,6 +751,19 @@ pub fn menu_separator() -> View {
         .bg(palette().line)
 }
 
+/// A page's group of rows (Welcome's lists and settings, R and Python's
+/// boxes, the agents' pages, the explored table's cards): one hairline
+/// edge, 12-point corners, no fill (the look refresh's "groups unified";
+/// some were filled with the panel colour or a grey).
+pub fn group() -> View {
+    view()
+        .w_full()
+        .rounded(px(RADIUS))
+        .border_1()
+        .border_color(palette().line)
+        .overflow_hidden()
+}
+
 /// A card on the floating surface: 20 inside, 12 between its parts, its
 /// text at the body size.
 pub fn card() -> View {

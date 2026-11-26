@@ -249,16 +249,9 @@ pub fn note(s: impl Into<String>) -> View {
         .child(text(s.into()).text_color(p.muted))
 }
 
-/// A list's box: round 12, an edge, the panel colour.
+/// A list's box: the page's group of rows (`look::group()`).
 pub fn list_box() -> View {
-    let p = wp();
-    view()
-        .w_full()
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.panel)
-        .overflow_hidden()
+    look::group()
 }
 
 /// A small heading over a group (`Pinned`, `Open`...).
@@ -275,11 +268,7 @@ pub fn group_title(s: &str) -> Text {
 /// rows with lines between them.
 pub fn settings_group(title: &str, rows: Vec<AnyElement>) -> View {
     let p = wp();
-    let mut body = view()
-        .w_full()
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.line);
+    let mut body = look::group();
     for (i, row) in rows.into_iter().enumerate() {
         let mut cell = view().w_full();
         if i > 0 {

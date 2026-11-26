@@ -393,8 +393,13 @@ pub fn under_cell(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
                             .bg(p.chunk)
                             .child(icon("sparkle.ai", 12.0, p.muted))
                             .child(
-                                widgets::small(format!("Changed by {}", change.by), p.muted)
-                                    .flex_1(),
+                                // Told as the agent's story tells an edit
+                                // (idea A): who, what, and the lines.
+                                widgets::small(
+                                    story_line(&change.by, &change.before, &now),
+                                    p.muted,
+                                )
+                                .flex_1(),
                             )
                             .child(
                                 widgets::button("Keep", Some("check"), Kind::Plain, Size::Row)
@@ -421,6 +426,12 @@ pub fn under_cell(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
         any.then_some(col)
     })
     .into_element()
+}
+
+/// "Codex changed this cell · +3 −1", as the agent's story tells an edit.
+fn story_line(by: &str, before: &str, now: &str) -> String {
+    let (added, removed) = super::chat::story::line_changes(before, now);
+    format!("{by} changed this cell · +{added} −{removed}")
 }
 
 /// Asks the agent in the AI pane to fix cell `id`'s error, or to explain
@@ -857,7 +868,15 @@ pub(super) fn check(wb: &Workbench, arg: &str) -> Result<Option<String>, String>
 
 #[cfg(test)]
 mod tests {
-    use super::{NotebookAction, outputs_text};
+    use super::{NotebookAction, outputs_text, story_line};
+
+    #[test]
+    fn a_cells_change_reads_as_the_agents_story() {
+        assert_eq!(
+            story_line("Codex", "x <- 1\ny <- 2", "x <- 1\ny <- 3\nz <- 4\n"),
+            "Codex changed this cell · +2 −1"
+        );
+    }
     use sandhill_proto::AgentOptions;
     use serde_json::json;
 

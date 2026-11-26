@@ -443,11 +443,7 @@ pub(crate) fn row_d(name: impl Into<String>, under: impl Into<String>) -> View {
 /// (`look::settings_box`).
 pub(crate) fn boxed(rows: Vec<AnyElement>) -> View {
     let p = wp();
-    let mut body = view()
-        .w_full()
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.line);
+    let mut body = look::group();
     for (i, r) in rows.into_iter().enumerate() {
         let mut cell = view().w_full();
         if i > 0 {

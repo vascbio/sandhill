@@ -546,15 +546,18 @@ pub fn find_bar(find: &Find) -> AnyElement {
                     })
             };
             let f = find.clone();
-            let (found, current) = (f.found, f.current);
+            let (found, current, asked) = (f.found, f.current, f.query);
+            // "2 of 5"; none found, in words (idea D; it said "0 of 0").
             let count = text(move || {
                 let n = found.with(Vec::len);
-                let at = if n == 0 {
-                    0
-                } else {
-                    current.get().min(n - 1) + 1
-                };
-                format!("{at} of {n}")
+                if n == 0 {
+                    return if asked.with(String::is_empty) {
+                        String::new()
+                    } else {
+                        "No matches".into()
+                    };
+                }
+                format!("{} of {n}", current.get().min(n - 1) + 1)
             })
             .test_id("find-count")
             .text_size(move || px(look::small()))

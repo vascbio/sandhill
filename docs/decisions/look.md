@@ -46,7 +46,11 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (white in light mode, text colour at 20% in dark, soft shadow, no edge).
   A selected row in a list (Welcome's sidebar, a guided step) is raised
   the same way, a touch quieter in dark (12%; `look::selected()`, Juanjose,
-  2026-11-26, question 7).
+  2026-11-26, question 7). A page's group of rows (Welcome's lists and
+  settings, R and Python's boxes, the agents' pages, Resources, the
+  explored table's cards) has one look, `look::group()`: a hairline edge,
+  12-point corners and no fill (2026-11-26; some were filled with the
+  panel colour or a grey).
   The active project's capsule is not raised; its name is in the text colour,
   others' muted, semibold. Close buttons are one 16px circle with a muted
   (not faint) cross, readable in both themes: on the picked

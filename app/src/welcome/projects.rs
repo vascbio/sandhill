@@ -645,7 +645,10 @@ pub fn recent_page(w: &Welcome) -> AnyElement {
             continue;
         }
         let count = rows.len();
-        let mut list = widgets::list_box();
+        let mut list = widgets::list_box().test_id(&format!(
+            "recent-group-{}",
+            title.to_lowercase().replace(' ', "-")
+        ));
         for (i, entry) in rows.into_iter().enumerate() {
             list = list.child(project_row(w, entry, false, i + 1 == count));
         }

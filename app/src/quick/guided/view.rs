@@ -711,8 +711,10 @@ fn step_row(
             .border_1()
             .border_color(p.glass_edge);
     }
+    // The step shown is raised and neutral, like the picked tab (Juanjose,
+    // 2026-11-26, question 7; it was the accent's soft fill).
     if shown {
-        r = r.bg(p.accent_a(0.12));
+        r = look::selected(r);
     }
     r
 }
