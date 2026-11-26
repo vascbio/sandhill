@@ -39,6 +39,19 @@ fn has_python_kernel() -> bool {
         .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("python3"))
 }
 
+fn assert_full_offer(app: &Headless, prompt: &str) {
+    let layout = |selector: &str| app.screen().layout(selector).unwrap().unwrap();
+    let bar = layout("id:document-missing-packages").bounds;
+    for selector in [prompt, "id:missing-not-now", "id:missing-install"] {
+        let control = layout(selector);
+        assert!(
+            !control.clipped && !control.hidden,
+            "{selector}: {control:?}"
+        );
+        assert_eq!(bar.intersect(&control.bounds), control.bounds, "{selector}");
+    }
+}
+
 #[test]
 fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     let Some(exe) = sandhilld() else {
@@ -54,6 +67,7 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     let socket = state.join("sandhilld.sock");
     let project = dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("analysis.py"), "import sandhillnotapkg\n").unwrap();
     std::fs::write(
         project.join("analysis.ipynb"),
         serde_json::json!({
@@ -118,13 +132,11 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     }
 
     // The notebook: the bar names what its code uses that isn't installed.
+    let offer = "text:This notebook uses sandhillnotapkg, which isn't installed. Install it?";
     app.press("text:analysis.ipynb").unwrap();
     app.wait_for_within("id:run-0", long).unwrap();
-    app.wait_for_within(
-        "text:This notebook uses sandhillnotapkg, which isn't installed. Install it?",
-        long,
-    )
-    .unwrap();
+    app.wait_for_within(offer, long).unwrap();
+    assert_full_offer(&app, offer);
     // Install… shows the review first; Cancel leaves it, and the offer
     // stays.
     app.press("id:missing-install").unwrap();
@@ -147,6 +159,12 @@ fn a_missing_package_is_offered_in_the_bar_and_under_its_error() {
     app.wait_for_gone("id:missing-review", long).unwrap();
     app.wait_for_within("id:install-error-package", long)
         .unwrap();
+
+    // A script has a fixed editor below the notice, unlike the notebook.
+    let offer = "text:This script uses sandhillnotapkg, which isn't installed. Install it?";
+    app.press("text:analysis.py").unwrap();
+    app.wait_for_within(offer, long).unwrap();
+    assert_full_offer(&app, offer);
 
     drop(app);
     support::stop_app_daemons(&state);

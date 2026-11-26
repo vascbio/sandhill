@@ -70,12 +70,15 @@ pub fn editor_pane(wb: &Workbench) -> View {
         ) && !barred.get()
     });
     let bar_wb = wb.clone();
+    let pane_height = signal(px(0.0));
     view()
         .flex_1()
         .relative()
+        .on_layout(move |bounds: &Bounds<Points>| pane_height.set(bounds.size.height))
         // The action row, then the find bar while find is open.
         .child(
             view()
+                .flex_none()
                 .z_index(1)
                 .bg(look::bar_bg(true))
                 .style_when(
@@ -86,7 +89,7 @@ pub fn editor_pane(wb: &Workbench) -> View {
                 .child(crate::editor::find::find_bar(&wb.find))
                 .child(when(
                     move || barred.get(),
-                    move || crate::missing_packages::bar(&bar_wb),
+                    move || crate::missing_packages::bar(&bar_wb, pane_height),
                 )),
         )
         .child(

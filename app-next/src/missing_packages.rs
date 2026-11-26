@@ -780,9 +780,9 @@ fn inline_install(wb: &Workbench, place: &Place, a: &Attempt) -> View {
 
 /// The bar at the top of the open document: what its code uses that isn't
 /// installed, with Not Now and Install… (or the project's setup).
-pub fn bar(wb: &Workbench) -> AnyElement {
+pub fn bar(wb: &Workbench, pane_height: Signal<Points>) -> AnyElement {
     let w = wb.clone();
-    dynamic(move || bar_view(&w)).into_element()
+    dynamic(move || bar_view(&w, pane_height)).into_element()
 }
 
 /// Whether the bar shows over the open document (tracked).
@@ -798,7 +798,7 @@ pub fn bar_shown(wb: &Workbench) -> bool {
         })
 }
 
-fn bar_view(wb: &Workbench) -> Option<View> {
+fn bar_view(wb: &Workbench, pane_height: Signal<Points>) -> Option<View> {
     let p = palette();
     let path = wb.notebook.with(|n| n.as_ref().map(|n| n.path.clone()))?;
     let setup = project::document_view(wb, &path);
@@ -809,23 +809,27 @@ fn bar_view(wb: &Workbench) -> Option<View> {
     if setup.is_none() && !visible {
         return None;
     }
-    let content = if let Some(setup) = setup {
-        setup
-    } else if let Some(a) = &bar.install {
-        inline_install(wb, &Place::Document(path.clone()), a)
-    } else {
-        let offer = bar.found.as_ref()?;
-        offer_row(wb, &path, offer)
-    };
+    let review = setup.or_else(|| {
+        bar.install
+            .as_ref()
+            .map(|attempt| inline_install(wb, &Place::Document(path.clone()), attempt))
+    });
     Some(
-        view().child(
-            scroll()
-                .max_h(relative(0.6))
-                .test_id("document-missing-packages")
-                .child(content),
-        ),
+        view()
+            .test_id("document-missing-packages")
+            .border_b(px(0.5))
+            .border_b_color(p.glass_edge)
+            .child(if let Some(review) = review {
+                // The header sizes to its children. Cap long reviews against
+                // the editor pane's height, not a percentage of the header.
+                scroll()
+                    .max_h(move || pane_height.get() * 0.6)
+                    .child(review)
+                    .into_element()
+            } else {
+                offer_row(wb, &path, bar.found.as_ref()?).into_element()
+            }),
     )
-    .map(|v| v.border_b(px(0.5)).border_b_color(p.glass_edge))
 }
 
 fn offer_row(wb: &Workbench, path: &str, offer: &Offer) -> View {
