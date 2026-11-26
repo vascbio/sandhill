@@ -462,7 +462,7 @@
     <ul class="why">
       <li><b>A colour per type</b>: numbers teal, text lavender, categories pink, dates amber, anything else grey; <code>int</code> is a paler <code>num</code> and <code>bool</code> a paler <code>cat</code>, and the word in the badge still says which. A long column list can be scanned by colour.</li>
       <li><b>One set of colours for Sandhill</b>: these are the file colours’ own, already checked; the hue wheel is full, so a new colour would sit next to one anyway. Teal numbers and lavender text match what teal (matrices) and lavender (documents) mean for files; pink and amber borrow the hue only. Green (tables, and “running fine”) and rose (variants, and errors) are left out.</li>
-      <li><b>A colour per category value</b>, in the order a default PubOmixR plot uses (a factor’s levels; text sorted A to Z; FALSE before TRUE), so “treated” has the same hue in the panel and in the plot. Up to 10 values in D3’s ten colours, 11 to 20 add D3’s paler ten, above 20 the bars keep the type’s colour.</li>
+      <li><b>A colour per category value</b>, in the order a default PubOmixR plot uses (a factor’s levels; text sorted A to Z; FALSE before TRUE), so “treated” has the same hue in the panel, in a default PubOmixR plot and in Explore’s plots, which already use these colours. Up to 10 values in D3’s ten colours, 11 to 20 add D3’s paler ten; above 20 the panel stops and the bars keep the type’s colour.</li>
       <li><b>A dot beside each value</b>, like a plot’s legend, so a rare value’s colour shows even when its share bar is a sliver.</li>
       <li><b>Colours stay put</b>: they come from all rows, so filtering a value away never recolours the others. Missing values are never coloured; table cells stay as they are.</li>
       <li><b>The accent goes back to its own job</b> (the main button, focus and links), as Juanjose decided for selected rows.</li>
@@ -478,7 +478,7 @@
   <gx-wide><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="sheet-t"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="sheet-n"></div></div><figcaption>The design</figcaption></figure></div></gx-wide>
 
   <h2>Single-cell metadata</h2>
-  <p class="how">Cell type has 14 values (D3’s ten and four of its paler ten); <code>leiden</code> has 25, more than a plot colours, so its chart stays pink.</p>
+  <p class="how">Cell type has 14 values (D3’s ten and four of its paler ten); <code>leiden</code> has 25; the panel colours at most 20 to stay calm (a plot goes on in further colours), so its chart stays pink.</p>
   <gx-wide><div class="duo"><figure class="gx-figure"><div class="gx-frame"><div data-draw="cell-t"></div></div><figcaption>Today</figcaption></figure><figure class="gx-figure"><div class="gx-frame"><div data-draw="cell-n"></div></div><figcaption>The design</figcaption></figure></div></gx-wide>
 
   <h2>Folded open</h2>
@@ -511,7 +511,7 @@
   </gx-wide>
 
   <h2>Which colours for category values</h2>
-  <p class="how">A takes the plot’s colours, so a group looks the same in the panel and in a default PubOmixR plot; B is a quieter set made like the file colours, not tied to plots. Both are drawn on cell type.</p>
+  <p class="how">A takes the plot’s colours, so a group looks the same in the panel, in a default PubOmixR plot and in Explore’s plots; B is a quieter set made like the file colours, not tied to plots. Both are drawn on cell type.</p>
   <gx-wide>
     <div class="gx-options" style="--gx-option-min:380px">
       <section data-question="Q-A" data-choice="plot colours"><span class="gx-ribbon">Recommended</span><h3>A. The plot’s colours (D3)</h3><div class="gx-frame"><div data-draw="qa-v"></div></div></section>
@@ -636,7 +636,7 @@ var DC = {"types": {"dark": {"num": "#5fc6b3", "str": "#aaa0e6", "cat": "#f0abd9
       var dot = (!today && coloured(c)) ? '<i class="dot2" style="background:' + bc + '"></i>' : '';
       out += '<div class="vr3' + (c.filtered ? ' on' : '') + (c.hvv === t[0] ? ' hv' : '') + '">' + dot + '<span class="vn">' + t[0] + '</span><span class="tr"><i style="width:' + (share * 100).toFixed(1) + '%;background:' + bc + '"></i></span><span class="vc num">' + t[1] + '</span></div>';
     });
-    if (!today && c.levels > 20) out += '<span class="note">' + c.levels + ' values: more than a default plot colours, so the bars keep the type’s colour</span>';
+    if (!today && c.levels > 20) out += '<span class="note">' + c.levels + ' values: the panel colours at most 20 (a plot goes on in further colours), so the bars keep the type’s colour</span>';
     out += '<span class="note num">' + (c.distinct || c.levels || '—') + ' distinct · ' + (c.missing || 0) + ' missing</span></div>';
     return out;
   }

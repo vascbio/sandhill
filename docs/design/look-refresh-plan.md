@@ -1586,9 +1586,13 @@ accent too, each bar the value's share of all rows. With the summaries
 the daemon sends at most ten values per column, counted on the filtered
 rows: a factor's levels in order when it has ten or fewer, otherwise the
 commonest first (`crates/daemon/src/tables.rs`). Nothing else in
-Sandhill colours types or groups: the h5ad view writes types as words
-("Category (14): …"), Variables shows object classes, and the import
-card and Explore show none, so nothing else has to change with this.
+Sandhill colours types: the h5ad view writes them as words ("Category
+(14): …") and Variables shows object classes. Explore's own R plots
+already colour groups with ggsci's D3 in level order (category10,
+category20 past ten, then "Dark 3" colours past twenty:
+`crates/daemon/assets/quick/quick.R`, `group_palette`), so the value
+colours below match Explore's plots as well as a default PubOmixR plot;
+nothing else has to change with this.
 
 **A colour per type.** Five colours, taken from the file colours (so
 they are already checked for weight and colour blindness), on the badge,
@@ -1670,8 +1674,8 @@ the little chart and the folded histogram:
 - **They stay put**: colours come from all rows, so a filter never
   recolours a value, and an active filter's value keeps its colour.
 - **Above 20 values** (`leiden`'s 25 clusters): no value colours; the
-  chart and bars keep the type's colour, with "25 values: more than a
-  default plot colours".
+  chart and bars keep the type's colour, with a note. A plot goes on past
+  twenty (in "Dark 3" colours); the panel stops there to stay calm.
 - **D3's eighth colour is grey**, so value 8 looks uncoloured, as it does
   in a plot.
 - **Missing values are never coloured**; "N missing" stays as today.
@@ -1727,8 +1731,8 @@ histogram. A category's values (a factor's levels, or text with at most
 20 values sorted A to Z, or FALSE and TRUE) take the plot style's D3
 colours in that order (category20's paler ten for 11 to 20), worked out
 from all rows so filters never recolour, with a dot before each like a
-legend; above 20 values, missing values and table cells take no value
-colour." This also takes the accent off the badges and charts, in line
+legend; columns with more than 20 values or one value per row, missing
+values and table cells take no value colour." This also takes the accent off the badges and charts, in line
 with answer 7 (the accent only for the main button, focus and links).
 
 **Risks.**
@@ -1742,6 +1746,8 @@ with answer 7 (the accent only for the main button, focus and links).
   the D3 colours aren't safe for colour blindness.
 - **A plot of filtered data** drops unused levels and can shift its
   colours; the panel keeps the whole column's.
+- **Above 20 values the panel and a plot differ**: the plot goes on in
+  "Dark 3" colours, the panel keeps the type's colour.
 
 ## Order of building
 
