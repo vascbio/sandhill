@@ -82,9 +82,10 @@ pub fn page(w: &Welcome) -> AnyElement {
                         .child((!folder.exists).then(|| widgets::small("Folder not found", p.warn)))
                         .child(
                             // × on reach (idea D): shown while the pointer
-                            // is on its row.
+                            // is on its row, and always when the folder is
+                            // gone, as Recent's.
                             widgets::icon_button("close", false)
-                                .opacity(0.0)
+                                .opacity(if folder.exists { 0.0 } else { 1.0 })
                                 .group_hover(|s| s.opacity(1.0))
                                 .tip("Stop trusting this folder")
                                 .test_id(&format!("untrust-{}", folder.path))

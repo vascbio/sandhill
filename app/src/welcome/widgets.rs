@@ -401,8 +401,10 @@ pub fn dialog(card: View, close: impl Fn() + Clone + 'static) -> AnyElement {
 pub fn dialog_of_width(card: View, width: f32, close: impl Fn() + Clone + 'static) -> AnyElement {
     let p = wp();
     let escape = close.clone();
-    // Escape wherever the keyboard is, a text field of the card included.
-    look::on_escape(escape);
+    // Escape wherever the keyboard is, a text field of the card included
+    // (a field keeps the keys it is sent: the folder chooser's clears a
+    // typed path, and its New Folder name cancels, before the card closes).
+    on_key("escape", move |_| escape());
     overlay()
         .absolute()
         .inset_0()
