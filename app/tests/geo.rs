@@ -208,7 +208,7 @@ fn a_geo_study_becomes_a_guided_analysis() {
 
     // Start an Analysis → A study in GEO.
     app.wait_for_within("text:This Mac", long).unwrap();
-    app.press("text:Start an Analysis").unwrap();
+    app.press("id:page-analysis").unwrap();
     app.wait_for_within("text:A study in GEO", long).unwrap();
     app.press("text:A study in GEO").unwrap();
     app.wait_for_within("text:Find the study", long).unwrap();
