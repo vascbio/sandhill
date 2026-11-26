@@ -307,7 +307,7 @@ fn pane(wb: &Workbench, table: &Table) -> View {
 }
 
 /// A table filtered to nothing says so, over the grid, and offers Clear
-/// All (idea D): the filters and the search go, the sort stays.
+/// Filters (idea D): the filters and the search go, the sort stays.
 fn nothing_matches(wb: &Workbench, table: &Table) -> AnyElement {
     let (wb, table) = (wb.clone(), table.clone());
     let s = &table.0;
@@ -329,7 +329,7 @@ fn nothing_matches(wb: &Workbench, table: &Table) -> AnyElement {
                     "No rows match these filters",
                     &format!("All {total} rows are hidden by the filters or the search."),
                     vec![
-                        action("Clear All")
+                        action("Clear Filters")
                             .test_id("data-clear-all")
                             .on_press(move || {
                                 clear.1.0.search.set(String::new());
