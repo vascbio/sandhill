@@ -797,7 +797,7 @@ fn heading(label: &str) -> Text {
         .px(px(look::GAP_8))
         .pt(px(look::GAP_6))
         .pb(px(look::GAP_2))
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette().faint)
 }
@@ -1110,7 +1110,7 @@ fn header(wb: &Workbench) -> AnyElement {
                             .flex_1()
                             .number_of_lines(1)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_size(move || px(look::tab_text())),
+                            .text_size(move || px(look::label())),
                     )
                     .child(
                         view()

@@ -445,7 +445,7 @@ fn card(wb: &Workbench, (order, squashed, own): Shape) -> AnyElement {
         .child(
             text("Squash and reorder commits")
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_size(move || px(look::chrome())),
+                .text_size(move || px(look::body())),
         )
         .child(text(format!(
             "Your commits that aren't pushed yet, newest at the top. Move one up or down, or squash it into the commit below. Changes not committed are put aside and brought back.{note}"

@@ -207,7 +207,7 @@ fn summary_view(summary: H5adSummary) -> View {
 fn section(label: &str) -> View {
     view().gap(px(6.0)).child(
         text(label.to_string())
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::group_heading()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(palette().muted),
     )

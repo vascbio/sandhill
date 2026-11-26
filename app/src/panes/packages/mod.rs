@@ -1349,7 +1349,7 @@ fn list(wb: &Workbench, pk: &Packages) -> View {
                 .px(px(look::PANE_PAD_X))
                 .pt(px(look::PANE_PAD_Y))
                 .pb(px(look::GAP_2))
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::group_heading()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.faint),
         );

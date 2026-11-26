@@ -480,7 +480,7 @@ fn rows(wb: &Workbench) -> View {
                     .justify_center()
                     .child(
                         text(face.initials)
-                            .text_size(px(tiny()))
+                            .text_size(move || px(tiny()))
                             .font_weight(FontWeight::BOLD)
                             .text_color(avatar_text(colors)),
                     );
@@ -683,7 +683,7 @@ pub(super) fn commit_detail(wb: &Workbench) -> View {
                                     .gap(px(look::GAP_4))
                                     .child(
                                         text("Changed")
-                                            .text_size(move || px(look::small()))
+                                            .text_size(move || px(look::group_heading()))
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .text_color(p.muted),
                                     )

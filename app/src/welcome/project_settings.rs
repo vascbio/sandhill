@@ -641,7 +641,7 @@ fn select(
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id(&format!("settings-{language}"))
         .child(picture(lead, look::ICON))
-        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
+        .child(widgets::line(shown).text_size(move || px(look::label())))
         .child(icon("chevron.down", look::ICON_SMALL, p.faint))
         .on_press(move || toggle.update(|m| *m = if *m == Some(menu) { None } else { Some(menu) }));
     let mut wrap = view().relative().flex_shrink_0().child(trigger);

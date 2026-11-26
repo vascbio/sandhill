@@ -1016,7 +1016,7 @@ pub fn welcome_window() -> impl IntoElement {
         .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(move || px(look::chrome()))
+        .text_size(move || px(look::body()))
         .child(crate::screens::title_drag_owner())
         .child(
             view()
@@ -1041,7 +1041,7 @@ pub fn welcome_window() -> impl IntoElement {
 fn sidebar_heading(label: &str) -> View {
     view().px(px(look::GAP_8)).py(px(look::GAP_6)).child(
         text(label.to_string())
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::group_heading()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(wp().muted),
     )

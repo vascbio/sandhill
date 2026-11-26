@@ -305,7 +305,7 @@ fn fact(
                     } else {
                         from_label(from)
                     })
-                    .text_size(px(tiny()))
+                    .text_size(move || px(tiny()))
                     .text_color(p.faint)
                 })),
         )

@@ -39,9 +39,14 @@ fn live() -> Live {
     })
 }
 
-/// The interface size minus 15, added to every text and row size.
+/// The interface size minus 15, added to every row size.
 fn shift() -> f32 {
-    live().typography.ui_size - crate::settings::DEFAULT_SIZE
+    ui_size() - crate::settings::DEFAULT_SIZE
+}
+
+/// General's Interface size, 12 to 18 (live).
+pub fn ui_size() -> f32 {
+    live().typography.ui_size
 }
 
 /// Whether the window has glass now (General's Glass, live).
@@ -62,15 +67,98 @@ pub fn mono_family() -> SharedString {
 pub fn line_height(s: f32) -> f32 {
     (s * 4.0 / 3.0).round()
 }
-/// The root text size of the window.
-pub fn chrome() -> f32 {
-    15.0 + shift()
+
+// ---- Text roles ----------------------------------------------------------
+//
+// Text sizes are named by what the text is (Juanjose, 2026-11-26;
+// `docs/design/look-refresh-plan.md`, Text, step 18), each a function of
+// General's Interface size `n`, so a size given as a closure
+// (`move || px(look::small())`) follows a change at once. They keep the
+// sizes the app has had (15 at the default `n`): the new scale is a later
+// step.
+
+/// What a piece of text is, for its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Welcome's page titles.
+    PageTitle,
+    /// Cards and dialogs.
+    Title,
+    /// Rows, fields, the leading name in a row; the window's own size.
+    Body,
+    /// Text one reads: replies, messages, Help, the message box.
+    Reading,
+    /// Tabs, strip buttons, title-bar capsules, picked values.
+    Label,
+    /// Secondary text, buttons, menus, popups, tooltips, notices.
+    Small,
+    /// A group's heading in panes, popups and Welcome (semibold).
+    GroupHeading,
+    /// Kind letters in completion.
+    Badge,
 }
+
+impl Role {
+    pub const ALL: [Role; 8] = [
+        Role::PageTitle,
+        Role::Title,
+        Role::Body,
+        Role::Reading,
+        Role::Label,
+        Role::Small,
+        Role::GroupHeading,
+        Role::Badge,
+    ];
+
+    /// Its size at Interface size `n`.
+    pub fn at(self, n: f32) -> f32 {
+        match self {
+            Role::PageTitle => n + 9.0,
+            Role::Title => n + 1.0,
+            Role::Body | Role::Reading => n,
+            Role::Label => n - 1.0,
+            Role::Small | Role::GroupHeading => n - 2.0,
+            Role::Badge => 10.0,
+        }
+    }
+
+    /// Its size now.
+    pub fn size(self) -> f32 {
+        self.at(ui_size())
+    }
+}
+
+/// Welcome's page titles.
+pub fn page_title() -> f32 {
+    Role::PageTitle.size()
+}
+/// Cards and dialogs.
+pub fn title() -> f32 {
+    Role::Title.size()
+}
+/// Rows, fields and the window's own text.
+pub fn body() -> f32 {
+    Role::Body.size()
+}
+/// Text one reads: replies, messages, Help, the message box.
+pub fn reading() -> f32 {
+    Role::Reading.size()
+}
+/// Tabs, strip buttons, title-bar capsules, picked values.
+pub fn label() -> f32 {
+    Role::Label.size()
+}
+/// Secondary text, buttons, menus, popups, tooltips, notices.
 pub fn small() -> f32 {
-    13.0 + shift()
+    Role::Small.size()
 }
-pub fn tab_text() -> f32 {
-    14.0 + shift()
+/// A group's heading (semibold).
+pub fn group_heading() -> f32 {
+    Role::GroupHeading.size()
+}
+/// Kind letters in completion.
+pub fn badge() -> f32 {
+    Role::Badge.size()
 }
 /// The code size (General's code size, 10 to 24).
 pub fn code() -> f32 {
@@ -81,7 +169,7 @@ pub fn code() -> f32 {
 pub fn document_text() -> nsh_base::TextViewElement {
     nsh_base::text_view()
         .font_family(UI_FONT)
-        .body_size(|| Some(chrome()))
+        .body_size(|| Some(reading()))
         .code_family(|| Some(mono_family()))
 }
 
@@ -92,7 +180,7 @@ pub fn help_text() -> nsh_base::TextViewElement {
     use nsh_core::element::{Style, StyleRefinement};
 
     document_text().text_color(palette().text).styles(|| {
-        let size = chrome();
+        let size = reading();
         let table = Style::from(
             StyleRefinement::default()
                 .text_size(px(size))
@@ -181,6 +269,39 @@ pub fn column_widths(width: f32, left_share: f32, right_share: f32) -> (f32, f32
         .min((room - 360.0 - right).max(220.0));
     let middle = (room - left - right).max(360.0);
     (left, middle, right)
+}
+
+#[cfg(test)]
+mod text_role_tests {
+    use super::Role;
+
+    /// The sizes each role had before roles had names (step 18 of the look
+    /// refresh renames them and must change no size): `chrome()` 15,
+    /// `tab_text()` 14, `small()` 13, `title()` 16, Welcome's titles
+    /// `title() + 8`, the kind letter 10, each moving with the Interface
+    /// size from its default of 15.
+    fn before(role: Role, n: f32) -> f32 {
+        let shift = n - 15.0;
+        match role {
+            Role::PageTitle => 16.0 + shift + 8.0,
+            Role::Title => 16.0 + shift,
+            Role::Body | Role::Reading => 15.0 + shift,
+            Role::Label => 14.0 + shift,
+            Role::Small | Role::GroupHeading => 13.0 + shift,
+            Role::Badge => 10.0,
+        }
+    }
+
+    #[test]
+    fn every_role_keeps_todays_size_at_every_interface_size() {
+        for n in 12..=18 {
+            let n = n as f32;
+            for role in Role::ALL {
+                assert_eq!(role.at(n), before(role, n), "{role:?} at {n}");
+                assert!(role.at(n) >= 10.0, "{role:?} at {n} is under 10");
+            }
+        }
+    }
 }
 
 // ---- Colours -----------------------------------------------------------
@@ -385,7 +506,7 @@ pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> Vie
         .child(lead)
         .child(
             text(label.to_string())
-                .text_size(px(tab_text()))
+                .text_size(move || px(self::label()))
                 .text_color(if picked { p.text } else { p.muted })
                 .number_of_lines(1),
         );
@@ -407,10 +528,6 @@ pub fn tab_with_icon(label: &str, picked: bool, lead: Option<AnyElement>) -> Vie
 /// A small coloured dot (connection state, kernel state).
 pub fn dot(color: AdaptiveColor) -> View {
     view().size(px(7.0)).rounded_full().bg(color)
-}
-
-pub fn title() -> f32 {
-    16.0 + shift()
 }
 
 /// Text on the accent (a primary button).
@@ -511,7 +628,7 @@ pub fn empty_state(title: &str, line: &str, actions: Vec<AnyElement>) -> View {
         .py(px(GAP_12))
         .child(
             text(title.to_string())
-                .text_size(move || px(chrome()))
+                .text_size(move || px(body()))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(p.text)
                 .text_center(),
@@ -538,7 +655,7 @@ pub fn tip(label: &str) -> AnyElement {
         .shadow_md()
         .child(
             text(label.to_string())
-                .text_size(px(small()))
+                .text_size(move || px(small()))
                 .text_color(p.text)
                 .number_of_lines(1),
         )

@@ -31,11 +31,6 @@ pub fn control_welcome() -> f32 {
     look::control_card() + 4.0
 }
 
-/// Welcome's heading, larger than other page titles.
-pub fn welcome_title() -> f32 {
-    look::title() + 8.0
-}
-
 /// The three heights of a labelled button (`look::ButtonSize`).
 #[derive(Clone, Copy, PartialEq)]
 pub enum Size {
@@ -234,12 +229,12 @@ pub fn page_head(title: &str, detail: impl Into<String>) -> View {
         .gap(px(look::GAP_6))
         .child(
             text(title.to_string())
-                .text_size(px(welcome_title()))
+                .text_size(move || px(look::page_title()))
                 .font_weight(FontWeight::BOLD),
         )
         .child(
             text(detail.into())
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(p.muted),
         )
 }
@@ -268,7 +263,7 @@ pub fn list_box() -> View {
 /// A small heading over a group (`Pinned`, `Open`...).
 pub fn group_title(s: &str) -> Text {
     text(s.to_string())
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(wp().muted)
 }

@@ -1500,7 +1500,7 @@ fn preview(s: &Shown, id: GuidedStepId) -> View {
     let report = id == GuidedStepId::Report;
     let mut v = view().gap(px(look::GAP_8)).pt(px(look::GAP_6)).child(
         text("What this step makes")
-            .text_size(move || px(look::tab_text()))
+            .text_size(move || px(look::label()))
             .font_weight(FontWeight::SEMIBOLD),
     );
     if !plots.is_empty() {

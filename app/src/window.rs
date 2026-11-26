@@ -26,7 +26,7 @@ pub fn project_view(wb: &Workbench) -> View {
         .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(move || px(look::chrome()))
+        .text_size(move || px(look::body()))
         .child(title_bar(wb))
         .child(columns(wb))
         .child(panes::side::plots::zoom(wb))
@@ -299,7 +299,7 @@ fn document_tab(wb: &Workbench, picked: bool) -> AnyElement {
                         .child(picture(&key, look::ICON_LARGE))
                         .child(count.map(|c| {
                             text(c)
-                                .text_size(move || px(look::tab_text()))
+                                .text_size(move || px(look::label()))
                                 .text_color(p.muted)
                         }))
                         .child(unsaved.then(|| look::dot(p.muted).size(px(4.0)))),

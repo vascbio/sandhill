@@ -496,7 +496,7 @@ fn toggle(label: &str, on: impl Fn() -> bool + 'static) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .child(
             text(label.to_string())
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(p.muted),
         )
 }

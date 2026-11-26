@@ -61,7 +61,7 @@ fn body(wb: &Workbench, menu: GitMenu) -> View {
             .px(px(look::GAP_8))
             .pt(px(look::GAP_4))
             .pb(px(look::GAP_2))
-            .text_size(move || px(look::small()))
+            .text_size(move || px(look::group_heading()))
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(p.faint)
             .into_element()

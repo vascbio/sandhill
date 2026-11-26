@@ -705,7 +705,7 @@ pub fn suggest_button(wb: &Workbench) -> View {
         .child(icon("sparkle.ai", look::ICON, p.muted))
         .child(
             text("Suggest")
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(move || if on() { p.text } else { p.muted }),
         )
         .on_press(move || {

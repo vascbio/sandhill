@@ -58,7 +58,7 @@ fn panel_card(title: &str, done: View) -> View {
             row_of()
                 .child(
                     text(title.to_string())
-                        .text_size(move || px(look::small()))
+                        .text_size(move || px(look::group_heading()))
                         .font_weight(FontWeight::SEMIBOLD),
                 )
                 .child(done),
@@ -78,7 +78,7 @@ fn sample_card(title: &str) -> View {
         .bg(p.ink(look::ROW_HOVER))
         .child(
             text(title.to_string())
-                .text_size(move || px(look::small()))
+                .text_size(move || px(look::group_heading()))
                 .font_weight(FontWeight::SEMIBOLD),
         )
 }
@@ -323,7 +323,7 @@ fn sample_table(
     let kept = |sample: &str| !show_keep || !left.iter().any(|l| l.sample == sample);
     let keep_count = rows.iter().filter(|(s, _)| kept(s)).count();
     let small = look::small();
-    let chrome = look::chrome();
+    let chrome = look::body();
     // Room for the button's padding and caret, and the cell's gap.
     let chooser_chrome = look::row() + look::ICON_LARGE + look::GAP_6;
     let sample_w = rows
@@ -679,7 +679,7 @@ fn edit_panel(wb: &Workbench, q: &Quick, kept: &[&str], busy: bool) -> Option<Vi
                                 .rounded_full()
                                 .bg(p.ink(look::ROW_HOVER))
                                 .px(px(look::GAP_6))
-                                .child(line("Reference", p.muted).text_size(px(tiny())))
+                                .child(line("Reference", p.muted).text_size(move || px(tiny())))
                         }))
                         .child(note(sample_count(count)))
                         .child(arrow("↑", "Move up", index.saturating_sub(1), index == 0))

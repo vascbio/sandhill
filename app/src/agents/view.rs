@@ -122,7 +122,7 @@ fn header(wb: &Workbench) -> AnyElement {
             })
             .child(
                 widgets::line(title)
-                    .text_size(move || px(look::tab_text()))
+                    .text_size(move || px(look::label()))
                     .text_color(palette().text)
                     .flex_1(),
             )
@@ -358,7 +358,7 @@ fn history_list(wb: &Workbench) -> AnyElement {
                     .mt(px(look::GAP_8 + look::GAP_2))
                     .mb(px(look::GAP_2))
                     .mx(px(look::GAP_6))
-                    .text_size(move || px(look::small()))
+                    .text_size(move || px(look::group_heading()))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(palette().muted),
             );
@@ -403,7 +403,7 @@ fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> 
                         .min_w(px(0.0))
                         .number_of_lines(1)
                         .font_weight(FontWeight::MEDIUM)
-                        .text_size(move || px(look::chrome()))
+                        .text_size(move || px(look::body()))
                         .text_color(p.text),
                 )
                 .child(small(row.when).flex_none().text_color(p.muted)),
@@ -1326,7 +1326,7 @@ fn step_detail(wb: &Workbench, step: &chat::Step) -> View {
         detail = detail.child(
             text(file.clone())
                 .font_family(look::mono_family)
-                .text_size(move || px(look::chrome()))
+                .text_size(move || px(look::body()))
                 .select_text(),
         );
     }
@@ -1917,7 +1917,7 @@ fn composer_box(wb: &Workbench) -> View {
                             .left(px(look::GAP_8))
                             .right(px(look::GAP_8))
                             .top(move || {
-                                px(look::GAP_8 + look::line_height(look::chrome()) + look::GAP_2)
+                                px(look::GAP_8 + look::line_height(look::reading()) + look::GAP_2)
                             })
                             .number_of_lines(1)
                             .text_size(move || px(look::small()))
@@ -1942,7 +1942,7 @@ fn composer_box(wb: &Workbench) -> View {
                         })
                         .accessibility_label(Some(SharedString::from("Message Box")))
                         .font_family(look::UI_FONT)
-                        .text_size(move || px(look::chrome()))
+                        .text_size(move || px(look::reading()))
                         .text_color(palette().text)
                         .editable(move || {
                             !turned_off(&style_wb.agents.provider())

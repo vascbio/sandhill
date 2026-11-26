@@ -963,7 +963,7 @@ pub(super) fn setup_page(w: &Welcome) -> Option<View> {
         .child(detail(step_label))
         .child(
             text(title)
-                .text_size(px(widgets::welcome_title()))
+                .text_size(move || px(look::page_title()))
                 .font_weight(FontWeight::BOLD),
         );
     let mut can_continue = !busy;

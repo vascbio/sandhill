@@ -490,7 +490,7 @@ fn ghost(name: &str) -> View {
 pub(crate) fn section_title(title: impl Into<String>) -> Text {
     text(title.into())
         .flex_1()
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(wp().muted)
 }

@@ -186,7 +186,7 @@ fn badge(kind: Option<EditorCompletionKind>) -> AnyElement {
     slot.bg(color.opacity(0.16))
         .child(
             text(letter)
-                .text_size(px(10.0))
+                .text_size(move || px(look::badge()))
                 .font_weight(FontWeight::BOLD)
                 .font_family(look::UI_FONT)
                 .text_color(color),

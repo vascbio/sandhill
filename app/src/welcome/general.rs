@@ -408,7 +408,7 @@ fn font_select(w: &Welcome, now: &Typography) -> View {
         .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .element_ref(&w.general.font_trigger)
         .test_id("general-code-font")
-        .child(widgets::line(shown).text_size(move || px(look::tab_text())))
+        .child(widgets::line(shown).text_size(move || px(look::label())))
         .child(icon("chevron.down", look::ICON_SMALL, p.faint))
         .on_press(move || {
             let opening = !toggle.general.font_menu.get_untracked();

@@ -335,7 +335,7 @@ fn bar_button(symbol: &str, label: &str) -> View {
         .child(icon(symbol, look::ICON, p.muted))
         .child(
             text(label.to_string())
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(p.muted),
         )
 }
@@ -394,7 +394,7 @@ fn kernel_capsule(
                         });
                         display.or(name).unwrap_or_else(|| "Choose a kernel".into())
                     })
-                    .text_size(move || px(look::tab_text())),
+                    .text_size(move || px(look::label())),
                 )
                 .child(
                     view()
@@ -990,7 +990,6 @@ const COLUMN_CHARS: (usize, usize) = (3, 28);
 /// scrolling sideways when wide; the kernel's note of its size under it.
 pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement {
     let p = palette();
-    let size = look::small();
     let widths: Vec<f32> = (0..table.columns.len())
         .map(|column| {
             let chars = table
@@ -1017,7 +1016,7 @@ pub(crate) fn output_table(mut table: notebook::html_table::Table) -> AnyElement
             .child(
                 text(value)
                     .font_family(look::mono_family)
-                    .text_size(px(size))
+                    .text_size(move || px(look::small()))
                     .text_color(if muted { p.muted } else { p.text })
                     .number_of_lines(1)
                     .text_overflow(nsh_core::EllipsizeMode::Tail)

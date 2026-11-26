@@ -65,8 +65,9 @@ its date.
 ## UI rules
 - Use the named values in `app/src/look.rs` for text, controls, rows,
   corners, icons, spacing and hover. Text sizes, the code font and the
-  heights of rows, tabs and buttons are functions (`look::small()`,
-  `look::mono()`, `look::row()`...) because General can change them; never
+  heights of rows, tabs and buttons are functions named by role
+  (`look::body()`, `look::label()`, `look::small()`, `look::reading()`,
+  `look::code()`, `look::row()`...) because General can change them; never
   copy their numbers. See the light and dark examples in
   [Sandhill UI rules](docs/design/ui/consistency.html).
 - Use Sandhill's Button for labelled actions (`window::button` in project

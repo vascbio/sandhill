@@ -595,7 +595,7 @@ pub fn main_window(first: Option<(String, Option<String>)>) -> impl IntoElement 
         .bg(look::wall)
         .text_color(p.text)
         .font_family(look::UI_FONT)
-        .text_size(move || px(look::chrome()))
+        .text_size(move || px(look::body()))
         .child(crate::screens::title_drag_owner())
         .child(each(
             move || body_shell.entries.get(),

@@ -717,7 +717,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
             text(host_label(&host))
                 .flex_1()
                 .min_w(px(0.0))
-                .text_size(px(widgets::welcome_title()))
+                .text_size(move || px(look::page_title()))
                 .font_weight(FontWeight::BOLD),
         );
     if !local {
@@ -736,7 +736,7 @@ pub fn device_page(w: &Welcome) -> AnyElement {
     let mut column = view().w_full().gap(px(look::GAP_12)).child(
         view().gap(px(look::GAP_6)).child(title).child(
             text(subtitle)
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(if failed { p.err } else { p.muted }),
         ),
     );

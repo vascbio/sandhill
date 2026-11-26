@@ -139,7 +139,7 @@ pub(super) fn percent(status: &Value) -> Option<f64> {
 
 fn heading(label: &str) -> Text {
     text(label.to_owned())
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(palette().muted)
 }

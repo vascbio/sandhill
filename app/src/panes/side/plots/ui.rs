@@ -423,7 +423,7 @@ fn zoom_card(wb: &Workbench, plots: &Plots) -> View {
                         .map_or("Plot".into(), |i| format!("Plot · {}", i.origin()))
                 })
             })
-            .text_size(move || px(look::chrome()))
+            .text_size(move || px(look::body()))
             .flex_1()
             .number_of_lines(1),
         )

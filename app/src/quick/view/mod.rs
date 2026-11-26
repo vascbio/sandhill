@@ -58,7 +58,7 @@ pub(crate) fn small_button(label: &str, kind: Kind, on: bool, act: impl Fn() + '
 pub(crate) fn heading(label: &str) -> Text {
     let p = gp();
     text(label.to_string())
-        .text_size(move || px(look::small()))
+        .text_size(move || px(look::group_heading()))
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(p.faint)
         .pt(px(look::GAP_8))

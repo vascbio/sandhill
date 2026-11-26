@@ -40,7 +40,7 @@ pub fn bar_button(symbol: Option<&str>, label: &str) -> View {
         .child(symbol.map(|s| icon(s, look::ICON, p.muted)))
         .child((!label.is_empty()).then(|| {
             text(label.to_string())
-                .text_size(move || px(look::tab_text()))
+                .text_size(move || px(look::label()))
                 .text_color(p.muted)
         }))
 }
