@@ -1,7 +1,25 @@
 # Sandhill's Mac app on nsh
 
-Juanjose, 2026-11-24. Status: approved by Juanjose (2026-11-24) with the recommended
-answers, except no download for macOS 12 and 13 after the switch.
+Juanjose, 2026-11-24. Status: switched on 2026-11-26. This plan and the
+[switch checklist](switch-checklist/) record the rewrite as it happened,
+using the old names and paths where the work still had them.
+
+## The switch (2026-11-26)
+
+Juanjose tested Sandhill Next, found no big issues, and said “do the switch
+now.” He chose to switch without the planned week of everyday use.
+
+The nsh app moved into `app/` as Sandhill.app. It uses the existing
+`dev.sandhill.ide` bundle ID and requires macOS 14 (Sonoma) or later.
+The previous app stays in git history. The GPUI terminal code and editor
+queries that Sandhill still uses keep their licences. Both nsh patches
+still in use at the switch keep their notes in `app/vendor/`. The editor
+uses tree-sitter, so the earlier plan to ship syntect's bundled syntaxes
+no longer applies. The Linux desktop app remains on hold.
+
+The small and full Mac downloads keep their x86-64 Linux server support.
+The first release notes after the switch are drafted in
+`docs/releases/v0.1.0-preview.2.md`.
 
 ## Why
 

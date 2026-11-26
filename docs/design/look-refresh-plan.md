@@ -1,4 +1,4 @@
-# Look and feel refresh (Sandhill Next)
+# Look and feel refresh
 
 Juanjose, 2026-11-26. Status: **Juanjose answered questions 1 to 17 on
 2026-11-26** (see "Juanjose's answers" at the end); questions 18 and 19
@@ -31,14 +31,12 @@ floating panes (question 1).
 
 ## When
 
-**Building starts after the switch.** The rewrite plan
-(`docs/design/nsh-rewrite-plan.md`, "A straight port first") keeps
-Sandhill Next looking exactly like today's app until the GPUI app is
-removed; changes to the look come after, one by one, at Juanjose's choice.
-Nothing here goes into `app/`, which gets bug fixes only.
+**Building starts after the switch.** The Mac app moved to nsh on
+2026-11-26 (`docs/design/done/nsh-rewrite-plan.md`). Build the steps below
+in `app/`, one at a time.
 
-**What could safely be built before the switch, if Juanjose asks** (question
-6): groundwork nobody can see, all inside `app-next/`, each with tests.
+Question 6 also covered three groundwork changes that could have been
+made before the switch:
 
 - Keep each step's start and end times in the conversation (the daemon
   sends them; the app drops them today).
@@ -48,12 +46,11 @@ Nothing here goes into `app/`, which gets bug fixes only.
 - Link a plot to the step and turn that made it (the "Run ID" in the
   step's result is the plot's `run`).
 
-None of these change what the window looks like, so the straight port
-stays a straight port.
+These three changes leave the window looking as it does today.
 
-## What Sandhill Next has today
+## What Sandhill has today
 
-- **Window** (`app-next/src/window.rs`, `look.rs`): a 31pt title bar, then
+- **Window** (`app/src/window.rs`, `look.rs`): a 31pt title bar, then
   three columns 1:2:1 with 7pt margins (`EDGE`) and 3pt gaps (`GAP`).
   Panes are rounded 12pt and float on the glass: the side panes and the
   Console translucent, the editor solid. Every pane bar (29pt) ends with
@@ -63,7 +60,7 @@ stays a straight port.
 - **Empty panes**: Variables says "No kernel running." at its top left;
   the Console's box says "Choose a kernel to run R or Python."; the
   editor says "Open a notebook from the Files pane." in faint text.
-- **Conversation** (`app-next/src/agents/view.rs`, `chat.rs`): each step
+- **Conversation** (`app/src/agents/view.rs`, `chat.rs`): each step
   is one raw line, the tool's short name in code type then a description
   ("bash  Rscript analysis.R", "edit  Edit analysis.R"); a click opens its
   code, diff and output. After the reply, "✓ 1m 56s · 22:14", then the
@@ -363,7 +360,7 @@ the shadows) and `window.rs` (`columns`, `splitter`).
   are frosted glass, the editor solid".
 - `look.md` (2026-11-16, Glass can be turned off): stays; off, the sheet
   is solid.
-- `look.md` (2026-11-24, Sandhill Next's glass stays as it is): the glass
+- `look.md` (2026-11-24, Sandhill's glass stays as it is): the glass
   values stay, the floating goes.
 - `look.md`, Consistency (2026-11-15): unchanged (every bar the same
   backdrop).
@@ -377,7 +374,7 @@ pane at once, so it is the hardest to undo.
 
 Juanjose, 2026-11-26: "How about those pop-up windows, dialogs, menus and any
 other hidden UIs?" The refresh covers every surface, not only the main
-window's panes. Below: what there is (from the code in `app-next/src/`),
+window's panes. Below: what there is (from the code in `app/src/`),
 one set of shared rules every popup, menu, card and window follows, what
 that changes in `look.rs` and in the settled decisions, and, surface by
 surface, which of the six ideas apply. The page draws the ones that stand
@@ -629,7 +626,7 @@ against the design, in dark and light:
 
 ### What the code shows today
 
-Read from `app-next/src` and our copy of nsh-base; nothing was run.
+Read from `app/src` and our copy of nsh-base; nothing was run.
 
 | Role | Size | Weight | Line spacing | Colour |
 | --- | --- | --- | --- | --- |
@@ -922,7 +919,7 @@ Each changes only once Juanjose approves; the new wording:
 
 - The Terminal ignores General's code font (it takes nsh's own monospace
   font), unlike the editor, the Console and outputs. A bug fix for
-  `app-next/`, and part of this design.
+  `app/`, and part of this design.
 - Help shows its page's title twice.
 - Notebook text cells set no text colour of their own, unlike replies
   and Help.
@@ -939,7 +936,7 @@ the app icon and other vendors' logos are not part of this.
 
 ### What the code and the SVGs show today
 
-Read from `app-next/src`, `docs/design/ui/icons` and the pinned nsh
+Read from `app/src`, `docs/design/ui/icons` and the pinned nsh
 crates; nothing was run.
 
 **The set.** 112 control icons (`system/`): 111 are Lucide's or drawn
@@ -1068,7 +1065,7 @@ One recommended design. Drawn against today on the approved text design
 
 **How icons are drawn: as vectors.** Control icons move from pictures
 to nsh's vector drawing (`nsh_core::element::svg`, whose `svg` feature
-is already on in `app-next/Cargo.toml`): the shapes are drawn at the
+is already on in `app/Cargo.toml`): the shapes are drawn at the
 screen's own pixels, sharp at every size, and painted in the text
 colour, so the hover and pressed colours below are a colour change.
 File and folder pictures stay pictures: nsh's vector drawing leaves out
@@ -1199,7 +1196,7 @@ cost, and stays one set on both systems.
 
 **Licences and notices.** The new Lucide icons come from the same
 pinned revision (ISC, already shipped as `Lucide-LICENSE` by
-`app-next/make-app.sh`); the layout toggles are Sandhill's (GPL, as
+`app/bundle-mac.sh`); the layout toggles are Sandhill's (GPL, as
 Sandhill). Nothing new to credit. No SF Symbols, so no Apple terms.
 
 **App size.** About 3 KB of SVG more; the softer colours change no size.
@@ -1495,7 +1492,7 @@ by hand):
   `matrices`, `figures`, `neutral`). Today's eleven file families
   (`code`, `docs`, `notebook`, `sequence`, `genomic`, `data`, `table`,
   `workflow`, `config`, `media`, `other`) and the folders' `hue` and
-  `quiet` go. No code in `app-next/src` or `app/src` reads these values
+  `quiet` go. No code in `app/src` reads these values
   (checked), and `project_icon_choices()` lists icons by folder, not
   family.
 - **`build.py`**: a `FAMILIES` table (each family's OKLCH colour in
@@ -1573,7 +1570,7 @@ by hand):
 ## Order of building
 
 Each step is one small change Juanjose can open and check in a build of
-Sandhill Next (built only when Juanjose asks). Every step is a commit of its
+Sandhill (built only when Juanjose asks). Every step is a commit of its
 own and needs only the steps before it. The main window comes first
 (1 to 9), then every other surface (10 to 17), then text (18 to 22),
 then icons (23 to 29).
@@ -1690,8 +1687,8 @@ then icons (23 to 29).
 ## How each is tested
 
 - Every step: `cargo fmt`, `cargo clippy --all-targets -- -D warnings`
-  and `cargo test` inside `app-next/`.
-- Tests in `app-next/src/agents/chat/tests.rs`: the plain words of each
+  and `cargo test` inside `app/`.
+- Tests in `app/src/agents/chat/tests.rs`: the plain words of each
   kind of step; neighbouring reads joined; durations from start and end
   times; "Stopped after" and "Failed after"; a turn that waits never
   folds; line counts (a one-line Claude Code edit counts +1 −1, a Codex
@@ -1717,10 +1714,10 @@ then icons (23 to 29).
   that a 15 saved before the update becomes 14 once, a 15 saved after
   it stays 15, and a saved 17 stays 17; that durations
   and file sizes have one format each. A check that no text in
-  `app-next/src` sets a size or a font of its own outside `look.rs`.
+  `app/src` sets a size or a font of its own outside `look.rs`.
 - Icons (steps 23 to 28): in `build.py`, the check that every stroked
   icon has one line width on its group and that `registry.json` says
-  how each is painted. In `app-next`, tests that the line written into
+  how each is painted. In `app`, tests that the line written into
   an icon is 1 point at Interface sizes 12 to 14 and 1.5 at 15 to 18
   for every icon size from 10 to 36, that filled icons are left alone,
   that every icon role is a whole point and at least 10, and every
@@ -1733,7 +1730,7 @@ then icons (23 to 29).
   every surface; families apart with each colour-vision difference;
   emblems on their bodies), run on every build; and a test that the
   generated files' colours are exactly the family colours and their
-  shades. In `app-next`, `files_and_folders_get_todays_icons` still
+  shades. In `app`, `files_and_folders_get_todays_icons` still
   passes (each kind keeps its icon).
 - Then on Juanjose's screen, the checks listed under each step above.
 
@@ -1789,7 +1786,7 @@ there; they replace question 15's answer.
 6. **When to build:**
    1. **Recommended:** everything after the switch, in the order above.
    2. The groundwork nobody can see (step times, real line counts, the
-      plot link) in `app-next/` now; the rest after the switch.
+      plot link) before the switch, with the rest afterwards.
 7. **How a selected row looks** (Welcome's sidebar, lists):
    1. Filled with the accent, as today.
    2. **Recommended:** raised and neutral, like the picked tab; the

@@ -1,10 +1,9 @@
 # Sandhill on Ubuntu
 
-Status: approved by Juanjose and built (2026-11-18); on hold until the Mac app
-is stable (Juanjose, 2026-11-18). Steps 1 to 5 are done and Juanjose checked the
-installed `.deb` on his Ubuntu 26.04. Left for when it resumes: the
-GitHub check's automatic triggers (see `.github/workflows/linux-app.yml`),
-a first `.deb` release, and moving this plan to `docs/design/done/`.
+Status: historical plan for the Ubuntu app built and checked on Juanjose's
+Ubuntu 26.04 on 2026-11-18. The desktop app remains on hold after the Mac
+switch on 2026-11-26. Resuming Linux needs its own nsh GTK 4 plan. The
+Linux server daemon continues to ship for x86-64.
 
 ## What Juanjose asked for
 - A Linux version of Sandhill, starting with Ubuntu: one Ubuntu first,

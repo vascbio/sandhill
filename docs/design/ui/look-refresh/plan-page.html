@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="ghostex-page" content="v2">
-<title>Sandhill Next look refresh: the plan in pictures</title>
+<title>Sandhill look refresh: the plan in pictures</title>
 <style>
   /* ---- Page bits (the kit paints the page itself) ---- */
   .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
@@ -18,7 +18,7 @@
   .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 18px 22px; align-items: start; }
   .pairs > * { min-width: 0; margin: 0; }
 
-  /* ---- Sandhill Next, drawn from app-next/src/look.rs. Pane surfaces are
+  /* ---- Sandhill, drawn from app/src/look.rs. Pane surfaces are
      sampled from screenshots of the real window (glass flattened). ---- */
   .mk { --wall: #2b2b2b; --side: #181818; --ed: #0c0c0c; --pedge: rgba(255,255,255,.055); --sline: rgba(38,38,38,.9); --hair: #262626;
     --fg: #fafafa; --mu: #a3a3a3; --fa: #5c5c5c; --ac: #8dacd5; --acfg: #142844; --cap: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20);
@@ -436,7 +436,7 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="vol" viewBox="0 0 440 280"></symbol></defs></svg>
 <gx-questions submit="Send to the coordinator">
   <header>
-    <span class="gx-eyebrow">Sandhill Next · look and feel</span>
+    <span class="gx-eyebrow">Sandhill · look and feel</span>
     <h1>Look refresh: the plan in pictures</h1>
     <p class="gx-lede">The six ideas you picked, drawn on the whole window, up close, and on Welcome, menus, popups and cards, each beside today. Nothing is built: building starts after the switch. Eight questions, each under its picture.</p>
     <div class="gx-chips">
@@ -452,12 +452,12 @@
   </div>
 
   <h2>The whole window, three ways</h2>
-  <p class="how">A project window at 1,280 points wide, with the 1 : 2 : 1 columns, a notebook with a plot, the Console and a finished conversation. <b>Today</b> is how Sandhill Next looks now. The other two tabs add <b>A to E</b>: the conversation as a short story, the calmer message box, and size buttons only on the bar under the pointer (here the Files bar). The last tab also makes the window <b>one sheet (F)</b>.</p>
+  <p class="how">A project window at 1,280 points wide, with the 1 : 2 : 1 columns, a notebook with a plot, the Console and a finished conversation. <b>Today</b> is how Sandhill looks now. The other two tabs add <b>A to E</b>: the conversation as a short story, the calmer message box, and size buttons only on the bar under the pointer (here the Files bar). The last tab also makes the window <b>one sheet (F)</b>.</p>
   <gx-wide size="full">
     <gx-tabs>
       <section data-tab="Today">
         <figure class="gx-figure"><div class="gx-frame"><div data-draw="win-today"></div></div>
-          <figcaption>Today. Drawn from app-next/src/window.rs, look.rs and agents/view.rs; colours sampled from screenshots of the real window.</figcaption></figure>
+          <figcaption>Today. Drawn from app/src/window.rs, look.rs and agents/view.rs; colours sampled from screenshots of the real window.</figcaption></figure>
       </section>
       <section data-tab="A to E, floating panes">
         <section data-question="Q-A" data-choice="floating">
@@ -635,10 +635,10 @@
   </gx-question>
 
   <h2>When to build</h2>
-  <p class="how">The rewrite plan keeps Sandhill Next looking exactly like today until the switch, so the look changes come after it, one small step at a time, each one you can open and check. Some groundwork nobody can see could go in now, inside <code>app-next/</code> only: keeping each step's start and end times, counting changed lines properly (today a one-line Claude Code edit shows about +40 −38), and linking a plot to the turn that made it.</p>
+  <p class="how">The Mac app switched to nsh on 2026-11-26. The look changes come one step at a time, each one you can open and check. The plan also considered starting some groundwork before the switch: keeping each step's start and end times, counting changed lines properly (today a one-line Claude Code edit shows about +40 −38), and linking a plot to the turn that made it.</p>
   <gx-question tag="Q-F" title="When should the look refresh be built?">
     <gx-choice value="after the switch" recommended>All of it after the switch<small>In the plan's order: the main window first (pane buttons, empty panes, the story, the message box, History, motion), then Welcome, menus, popups and cards.</small></gx-choice>
-    <gx-choice value="groundwork now">The invisible groundwork now<small>Step times, real line counts and the plot link in app-next now; everything you can see after the switch.</small></gx-choice>
+    <gx-choice value="groundwork now">Groundwork before the switch<small>Step times, real line counts and the plot link first, with visible changes after the switch.</small></gx-choice>
   </gx-question>
 
   <h2>Every other window, menu, popup and card</h2>

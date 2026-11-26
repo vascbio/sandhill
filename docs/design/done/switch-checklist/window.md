@@ -1,7 +1,7 @@
 # Switch checklist: window.md
 
 Every screen and action named in `docs/decisions/window.md`, ticked in
-Sandhill Next (`app-next/`) before the switch (`docs/design/nsh-rewrite-plan.md`,
+Sandhill Next (`app-next/`) before the switch (`docs/design/done/nsh-rewrite-plan.md`,
 "Checks"). Checked on 2026-11-25 by Agent K1 against `main` with nsh 0.7.0; the second round of fixes on nsh 0.7.1.
 
 **Count** (after the fourth round of fixes, 2026-11-25): 91 ✅, 0 ⚠️, 0 ❌, 2 ⏸ (and 4 more ⏸ checks with real keys and clicks at the end), 3 ➖. For Juanjose's hand checks: `app/target/release/Sandhill Next.app`, built from `1318d3d` (before the Suggest switch's live link, `55938961`).

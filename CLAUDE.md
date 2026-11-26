@@ -11,10 +11,7 @@ like PR and CI.
 - No builds of the Mac app unless Juanjose asks for one. A build Juanjose asks for
   is put together in place as `app/target/release/Sandhill.app`, beside
   the program it is made from; make no other build folders (Juanjose,
-  2026-11-21). During the move to nsh, a build of the new app (`app-next/`)
-  Juanjose asks for is put together beside it as
-  `app/target/release/Sandhill Next.app` (Juanjose, 2026-11-24); it goes at the
-  switch.
+  2026-11-21).
 - No tests or experiments that weren't asked for. When Juanjose is only asking
   or exploring, answer from what you know instead of running things.
 - Before a big change, write a plan and wait for Juanjose to approve it (Juanjose
@@ -32,11 +29,11 @@ like PR and CI.
 - `docs/design/agents-v2-plan.md`: the AI agents plan (chat pane, Claude
   Code and Codex, @ and # mentions), modeled on Posit Assistant.
 - `docs/design/gpui-plan.md`: the plan for the move to GPUI.
-- `docs/design/nsh-rewrite-plan.md`: the plan for rewriting the Mac app on
-  nsh, in `app-next/`, approved by Juanjose on 2026-11-24.
+- `docs/design/done/nsh-rewrite-plan.md`: the rewrite of the Mac app on nsh,
+  switched over on 2026-11-26.
 - `docs/design/look-refresh-plan.md`: the look and feel refresh (calmer
   conversations, message box, panes, popups and motion), answered by Juanjose
-  on 2026-11-26; built after the switch. Drawings in
+  on 2026-11-26; next to be built. Drawings in
   `docs/design/ui/look-refresh/`.
 - `docs/design/ui/`: the UI mockup, spec, icons and brand.
 - `docs/design/done/`: plans that have been built, kept as history.
@@ -72,21 +69,20 @@ its date.
   `look::mono()`, `look::row()`...) because General can change them; never
   copy their numbers. See the light and dark examples in
   [Sandhill UI rules](docs/design/ui/consistency.html).
-- Use Kit's Button for labelled actions. For a destructive action on one
-  item, ask “Verb name?” in its row, with Cancel before the red verb button.
+- Use Sandhill's Button for labelled actions (`window::button` in project
+  windows and `welcome::widgets::button` in Welcome). For a destructive
+  action on one item, ask “Verb name?” in its row, with Cancel before the red verb button.
   Keep a card for actions that affect a whole file, project or the app.
 
 ## Conventions
 - `app/` is its own Cargo project (`[workspace]` of its own, own
-  `Cargo.lock`, pinned `gpui-kit`/`gpui-webview` versions), so a root
+  `Cargo.lock`, pinned nsh versions), so a root
   `cargo build` doesn't build it. Check it with `cargo fmt`, `cargo clippy
-  --all-targets -- -D warnings` and `cargo test` inside `app/`. On Ubuntu
-  build with `build-essential pkg-config libxkbcommon-dev
-  libxkbcommon-x11-dev libwebkit2gtk-4.1-dev`. Running needs `libvulkan1`
-  and a driver such as `mesa-vulkan-drivers`; file and folder choosers
-  need `xdg-desktop-portal` and a backend such as `xdg-desktop-portal-gtk`.
-  On Wayland the app uses `xwayland` because gpui-webview embeds
-  WebKitGTK only on X11. See [app/README.md](app/README.md) for packaging.
+  --all-targets -- -D warnings` and `cargo test` inside `app/`.
+  The app needs macOS 14 or later. The Ubuntu app is on hold until its own
+  plan on nsh's GTK 4. That build will use `libgtk-4-dev` and
+  `libwebkitgtk-6.0-dev`.
+  See [app/README.md](app/README.md) for packaging.
   The terminal links Ghostty's libghostty-vt 1.0.1 through `ghostty-vt-sys`
   (0.9.0), built from source with Zig 0.17 (`ZIG=...` or `zig` on PATH).
   The shipped Mac app is built that way too: `mac-app.yml` sets
@@ -94,26 +90,15 @@ its date.
   links Ghostty's prebuilt library instead, checked against the fingerprint
   pinned in that crate. Both need access to release.files.ghostty.org. Where that host is blocked, `DOCS_RS=1 cargo
   clippy` still checks the code (it skips the library, so nothing links).
-  Current stack: Kit/Base/Component/WebView 0.11.0, Fast 0.1.19, Pre 0.3.14
-  (moved from 0.10.0 on 2026-11-24).
-  `app/vendor/gpui-cn` is the latest terminal library release (0.9.0),
-  adapted to Kit 0.11; keep its upstream licences and recorded provenance.
-  `app/vendor/gpui-component` is Component 0.11.0 through
-  `[patch.crates-io]` with Sandhill's changes to the caret menus, the
-  completion list and the hover popup (listed in its `SANDHILL.md`); drop
-  it when upstream has them.
-  `tree-sitter` stays at 0.26, Kit's own version, until Kit moves (Juanjose,
-  2026-11-13): Cargo allows only one copy of it. Kit 0.11 still uses 0.26
-  (checked 2026-11-24), so it and the grammars stay.
-- `app-next/` is the Mac app being rewritten on nsh
-  (`docs/design/nsh-rewrite-plan.md`): its own Cargo project, built into
-  `app/target`, with exact nsh versions (no `js` or `shader`), kept on
-  nsh's newest release; moved when one is out, never nightly (Juanjose,
-  2026-11-24). Check it as `app/` is:
-  `cargo fmt`, `cargo clippy --all-targets -- -D warnings` and
-  `cargo test` inside `app-next/`. Until the switch, the GPUI app in
-  `app/` gets bug fixes only; new screens are built in `app-next/`
-  (Juanjose, 2026-11-24).
+  Current stack: nsh 0.7.1 (`nsh-core`, `nsh-base`,
+  `nsh-platform-macos`, exact versions, no `js` or `shader`);
+  Rust 1.97 or later. Keep nsh on its newest release, never nightly
+  builds (Juanjose, 2026-11-24).
+  The patched copies under `app/vendor/nsh-base` and
+  `app/vendor/nsh-platform-macos` describe their changes in their
+  `SANDHILL.md` files. Drop them when nsh offers the same behaviour.
+  tree-sitter and its grammars are Sandhill's own dependencies (the
+  editor's colouring); move them together.
 - Rust workspace at the repo root; crates live in `crates/`. The app is not
   part of it (see `app/` above).
 - Keep crates small and focused; prefer adding a module over growing `main.rs`.
@@ -138,5 +123,5 @@ its date.
   when the app changed.
 - The version stays 0.1.0 until Juanjose judges Sandhill stable, with no
   obvious bugs (2026-11-13). It is written in `Cargo.toml`,
-  `app/Cargo.toml`, `app-next/Cargo.toml` and the bundle `Info.plist` in
-  `.github/workflows/mac-app.yml`; change all four together.
+  `app/Cargo.toml` and the bundle `Info.plist` in
+  `.github/workflows/mac-app.yml`; change all three together.

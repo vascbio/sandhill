@@ -10,7 +10,7 @@
 
 | Layer | Pick | Why |
 |---|---|---|
-| Mac app | **GPUI** (Zed's Rust UI toolkit) through gpui-kit, with **gpui-webview** (the system's WebKit as a native view) for HTML outputs; gpui-kit's editor, and for terminals Ghostty's engine (libghostty-vt) drawn by gpui-cn's terminal element (Apache-2.0; switched from alacritty_terminal 2026-11-02, Juanjose). Replaced the first app, Tauri 2 with a SolidJS UI, in November 2026 (§3) | No Electron or bundled Chromium. Native drawing starts faster and uses about a third of the web app's memory; notebook outputs that are HTML (plotly, htmlwidgets, interactive tables) still get a web view each. |
+| Mac app | **nsh** (Native Shell), drawn with the Mac's own views since 2026-11-26. See the [rewrite plan](design/done/nsh-rewrite-plan.md) and §3 for the switch from GPUI. | Native AppKit views and WebKit for HTML outputs. Requires macOS 14 or later. |
 | Mac ↔ server link | **System `ssh` (your `~/.ssh/config`, keys, ProxyJump)** carrying one multiplexed RPC stream to the daemon's stdio (msgpack or JSON-RPC) | This is the pattern VS Code Remote and Zed remote use. It needs no open ports and works through bastions. The app auto-uploads the daemon binary on first connect. |
 | Server daemon | **One Rust binary (tokio)** running as a **`systemd --user` service with `loginctl enable-linger`** | It survives the Mac app closing, network drops, and your logout, with no tmux. It owns kernels, jobs, PTYs, the output store and the agents. |
 | Kernels | **Jupyter protocol over ZeroMQ**: `ipykernel` for Python, **Ark** (Posit's Rust R kernel, MIT) for R | These are standard and reconnectable. Ark already speaks the variables, plots and help "comms" that Positron uses. Use the `runtimelib` / `jupyter-protocol` crates from nteract's runtimed. |
@@ -18,7 +18,7 @@
 | AI agents | Run the **official, unmodified `claude` and `codex` CLIs on the server**, under the daemon, each logged in with your own subscription **or an API key** (Anthropic or OpenAI format, with a custom base URL for compatible providers). Give both an **MCP server** exposed by the daemon ("run chunk", "read outputs", "list variables", "tail job log"). | This is the only clean way to use subscriptions without an API key. Running them server-side means agent work also survives the Mac closing. See §5. |
 | Language servers | Run on the server through the daemon: **basedpyright** or **ty**, plus **ruff** (Python); **Ark's built-in LSP** and **Air** (R formatter) | Analysis runs where the code and packages are. |
 
-**In short:** a native Rust app on the Mac (GPUI), a Rust daemon under systemd on Ubuntu, Jupyter kernels (ipykernel and Ark) behind both `.ipynb` and Quarto, sidecar output caches for Quarto, and Claude Code, Codex, Antigravity, Posit Assistant, OpenScience, Oh My Pi and pi running unmodified on the server, with an MCP bridge into your live kernels.
+**In short:** a native Rust app on the Mac (nsh), a Rust daemon under systemd on Ubuntu, Jupyter kernels (ipykernel and Ark) behind both `.ipynb` and Quarto, sidecar output caches for Quarto, and Claude Code, Codex, Antigravity, Posit Assistant, OpenScience, Oh My Pi and pi running unmodified on the server, with an MCP bridge into your live kernels.
 
 ---
 
@@ -26,8 +26,8 @@
 
 ```
 ┌──────────────── macOS (Apple silicon) ────────────────┐
-│ GPUI app (Rust, one process; WebKit views for HTML)   │
-│  ├─ Editor: gpui-kit (ipynb / qmd / Rmd / py / R)     │
+│ nsh app (Rust, one process; WebKit views for HTML)    │
+│  ├─ Editor: nsh (ipynb / qmd / Rmd / py / R)          │
 │  ├─ Inline outputs: native, or a web view for HTML    │
 │  ├─ Agent pane: a terminal attached to a server PTY,  │
 │  │   or a chat view over `codex app-server`           │
@@ -70,7 +70,7 @@ The `sandhill-link` crate (`crates/link`) is how the app reaches a daemon, on th
   - `BatchMode` means ssh never prompts, because the app has no terminal to type into. So a server needs key login (a key, the agent or the macOS keychain). Password and two-factor prompts would need an `SSH_ASKPASS` helper; that is left for when someone needs it.
   - `accept-new` trusts a server's host key the first time, like answering "yes" in a terminal, and still refuses a known server whose key changed.
 - **Check, install, attach.** Each connect first runs a short `sh` script on the server that reports its OS and CPU, the `PATH` the user's login shell sets up (`$SHELL -ilc env`, with a 10 s limit, so conda, `module` and `.bashrc` additions are there), and the SHA-256 of `~/.sandhill/bin/sandhilld`. If it is missing or differs from the bundled build, the app pipes its build through ssh into `~/.sandhill/bin`, swaps it in with `mv` and checks the checksum. It runs the installed path with `attach --start` and the login `PATH`. Once the new daemon answers, the app removes `~/.local/bin/sandhilld` only if an ownership record matches its checksum. Otherwise it leaves the old binary in place and reports it.
-- **Builds.** `Sandhill.app` carries static Linux builds of sandhilld for x86_64 and ARM in `Contents/Resources/daemons/`, cross-compiled from the Mac with `cargo zigbuild` against musl. Static builds don't depend on the server's glibc, so they run on old CentOS and new Ubuntu alike. When the app has no build for a server's platform (a Mac server, for now), it uses the sandhilld already installed there and says so if there is none. A release's small download (Juanjose, 2026-11-21; [design/server-files-plan.md](design/server-files-plan.md)) leaves the Linux builds of sandhilld, Ark, ty and ruff out and carries `downloads.json`, their names, sizes and SHA-256 checksums. The first server of a kind that needs one has it downloaded, gzip-packed, from the release page into `~/.sandhill/cache/servers/<release>/` before anything on the server changes; a file that doesn't match its checksum is thrown away. The release's full download, builds of `main` and local builds carry them all, and the app always looks inside itself first.
+- **Builds.** `Sandhill.app` carries a static Linux build of sandhilld for x86-64 in `Contents/Resources/daemons/`, cross-compiled from the Mac with `cargo zigbuild` against musl. Static builds don't depend on the server's glibc, so they run on old CentOS and new Ubuntu alike. ARM Linux servers are on hold (Juanjose, 2026-11-25). For a Mac server, the app uses the sandhilld already installed there and says so if there is none. A release's small download (Juanjose, 2026-11-21; [design/server-files-plan.md](design/server-files-plan.md)) leaves the Linux builds of sandhilld, Ark, ty and ruff out and carries `downloads.json`, their names, sizes and SHA-256 checksums. The first server of a kind that needs one has it downloaded, gzip-packed, from the release page into `~/.sandhill/cache/servers/<release>/` before anything on the server changes; a file that doesn't match its checksum is thrown away. The release's full download, builds of `main` and local builds carry them all, and the app always looks inside itself first.
 - **R with no setup (Ark).** The app also carries Linux builds of Ark, Posit's R kernel (MIT), downloaded from its GitHub releases when the app is built. The check reports whether R is on the login `PATH` and the SHA-256 of `~/.sandhill/bin/ark`; when the server has R and not this Ark, the app copies Ark there after connecting to sandhilld. The daemon offers that file as the `ark` kernel ("R (Ark)") whenever R is on `PATH`, without registering it with Jupyter, and a kernel the user registered as `ark` wins. Ark stays off `PATH` because KDE has a program called `ark` too. Ark links to glibc, so unlike sandhilld it needs a glibc Linux, which any Linux with R from the usual packages is. If copying Ark fails, the connection goes ahead and R needs a kernel installed on the server, such as IRkernel.
 - **Nothing to set up on the server.** No root, no open ports, no systemd unit: `attach --start` starts the daemon as the user and it keeps running after ssh disconnects. The systemd unit in `packaging/` stays optional, for starting the daemon at boot.
 - **Reconnecting.** When the connection drops, the app retries with backoff and the UI resubscribes from the last event it saw, so output printed while disconnected appears once it is back.
@@ -330,15 +330,13 @@ Jupyter Server keeps kernels alive after the browser closes. But in the classic 
 
 ---
 
-## 3. Mac app choice: GPUI (first Tauri)
+## 3. Mac app choice: nsh (previously GPUI and Tauri)
 
-> **Update 2026-11-24: the move to nsh.** The Mac app is being rewritten on
-> nsh in `app-next/` (`docs/design/nsh-rewrite-plan.md`). app-next stays on
-> nsh's newest release, never nightly builds (Juanjose, 2026-11-24); each move
-> is noted at the end of that plan. Moves so far: 0.6.1 (phase 1), 0.7.0
-> (released 2026-11-25, the evening of 2026-11-24 here, and moved at once),
-> 0.7.1 (released and moved 2026-11-25; it has nsh's own fix for the start-up
-> crash, so Sandhill's copy of `nsh-platform-macos` went).
+> **Update 2026-11-26: the switch to nsh.** Juanjose tried the rewrite and chose
+> to switch that day. The Mac app in `app/` is built on nsh 0.7.1 and
+> needs macOS 14 or later. The [rewrite plan](design/done/nsh-rewrite-plan.md)
+> records the switch and the checks. Keep nsh on its newest release, never
+> nightly builds (Juanjose, 2026-11-24).
 >
 > **Update 2026-11-02: the GPUI app is Sandhill.** Once it did everything the
 > Tauri app did (steps 1 to 7 of "Sandhill on GPUI"), Juanjose tried a Mac build

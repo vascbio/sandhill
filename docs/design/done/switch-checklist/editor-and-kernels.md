@@ -2,7 +2,7 @@
 
 Every screen and action named in `docs/decisions/editor-and-kernels.md`,
 checked in Sandhill Next (`app-next/`) before the switch
-(`docs/design/nsh-rewrite-plan.md`, "Checks"). Checked on 2026-11-25 by
+(`docs/design/done/nsh-rewrite-plan.md`, "Checks"). Checked on 2026-11-25 by
 Agent K2 with the check aid (`SANDHILL_NEXT_CHECKS`) in a test home of its
 own with a test daemon and the throwaway R 4.5.3 (IRkernel), reading the
 code of both apps where a picture can't show it. The Mac's screen was

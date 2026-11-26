@@ -7,7 +7,7 @@ laptop.
 
 > **Status:** preview (version 0.1.0): expect rough edges, and please
 > [report what goes wrong](https://github.com/vascbio/sandhill/issues/new/choose).
-> The app is for Macs with Apple silicon; servers run 64-bit Linux
+> The app is for Apple silicon Macs with macOS 14 or later; servers run x86-64 Linux
 > (tested on Ubuntu 24.04).
 
 ![Sandhill in the light theme: a single-cell notebook with UMAP plots and a marker table, the AnnData object open in Variables, a dot plot of the top markers in the Console, and an agent in the AI pane explaining the project after reading the live session through Sandhill's tools.](docs/readme/screenshot-light.png)
@@ -41,7 +41,8 @@ your files.
 
 ### Measured against Positron
 
-The same Mac, the same files and the same steps for both apps.
+These measurements used the previous Sandhill interface and Positron on
+the same Mac, with the same files and steps.
 
 ![Chart: Sandhill opened a 2,002-cell notebook in 0.64 s using 195 MB, Positron in 180 s using 4.5 GB; a 32,738-column table in 1.05 s using 137 MB, Positron in 0.57 s using 1.6 GB; a 30,005-line R script in 0.76 s using 155 MB, Positron in 0.58 s using 1.0 GB; start-up 2.05 s and 137 MB, Positron 3.49 s and 955 MB. Scrolling, Sandhill used 0.34 cores for the notebook and 0.22 for the R script, Positron 1.12 and 0.40.](docs/readme/performance.svg)
 
@@ -77,11 +78,11 @@ extension marketplace.
 
 Download `Sandhill-<version>-macos-arm64.dmg` from
 [Releases](https://github.com/vascbio/sandhill/releases), open it and drag
-Sandhill to Applications. It needs a Mac with Apple silicon (M1 or newer).
+Sandhill to Applications. It needs a Mac with Apple silicon (M1 or newer) and macOS 14 (Sonoma) or later.
 Sandhill doesn't update itself: new versions appear on the same page.
 
-**Which download.** The usual one is small: the first time you connect a
-Linux server of a new kind (Intel or ARM), Sandhill downloads the files it
+**Which download.** The usual one is small: the first time you connect an
+Intel or AMD Linux server, Sandhill downloads the files it
 installs there, about 35 MB, from the same release page. If your Mac can't
 reach GitHub, or you work offline, take
 `Sandhill-<version>-macos-arm64-full.dmg` instead: it has those files
@@ -119,12 +120,13 @@ OpenAI under your own accounts.
 Builds of every push to `main` are also on GitHub's Actions tab (**Mac
 app** run, **Sandhill-macos-arm64** under Artifacts, kept for a week).
 
-To build it yourself you need Rust:
+To build it yourself you need Rust 1.97 or later and Zig 0.17.
+See [building Sandhill](app/README.md) for the app bundle.
 
 ```sh
 cargo build -p sandhill-daemon        # at the repo root, once
 cd app
-cargo run -- /path/to/project         # the folder is optional
+GHOSTTY_VT_FROM_SOURCE=1 cargo run -- /path/to/project         # the folder is optional
 ```
 
 ## Work on a server
@@ -138,7 +140,7 @@ there, and the project window works as it does on the Mac.
   without a password (set up a key with `ssh-copy-id yourserver`).
 - The first time, the app installs its background program, `sandhilld`, in
   `~/.sandhill/bin` on the server. It needs no root and opens no ports. It is
-  tested on Ubuntu 24.04 and built for any 64-bit Linux, Intel or ARM; the
+  tested on Ubuntu 24.04 and built for x86-64 Linux; the
   bundled Ark R kernel needs a glibc Linux (not Alpine).
 - Sessions start with the `PATH` your login shell sets up, so conda and your
   usual tools are found.
@@ -201,7 +203,7 @@ The design, with the reasoning behind each choice, is in
 
 | Path | What |
 |---|---|
-| `app/` | The Mac app, drawn with GPUI (its own Cargo project; see [app/README.md](app/README.md)) |
+| `app/` | The Mac app, drawn with the Mac's own views through nsh (its own Cargo project; see [app/README.md](app/README.md)) |
 | `crates/daemon` | `sandhilld`: kernel sessions, output journal, agents, socket server |
 | `crates/proto` | Wire protocol types and the async client the app and CLI share |
 | `crates/link` | How the app reaches sandhilld: on this Mac, or over ssh (installing it there) |

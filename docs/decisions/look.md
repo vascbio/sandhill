@@ -4,19 +4,14 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
 `CLAUDE.md` on 2026-11-15; where an older plan differs, this wins.
 
 ## The Mac app
-- Mac app: GPUI (Rust, in `app/`; `gpui/` until 2026-11-15), Sandhill.app
-  with bundle id `dev.sandhill.ide`; its program is `sandhill`. It replaced
-  the Tauri 2 app (TypeScript UI, then also in `app/`, decided 2026-11-01,
-  retired 2026-11-02; it is in the git history). It keeps
-  the Tauri app's sizes, with every font size 2px larger. No Electron.
-- Move to nsh (Juanjose, 2026-11-24; `docs/design/nsh-rewrite-plan.md`): the
-  Mac app is rewritten on nsh in `app-next/`, as a straight port that looks
-  as today; real blur comes afterwards as small separate changes. Until the
-  switch the GPUI app gets bug fixes only. Sandhill Next.app shares the old
-  app's settings and warns when the other is open. At the switch, after the
-  checklist and a week of everyday use, the GPUI app is removed (its code
-  stays in git history) and Sandhill needs macOS 14 or later, with no
-  download for macOS 12 and 13.
+- Mac app: nsh (Native Shell; Rust, drawn with the Mac's own views, in
+  `app/`) since 2026-11-26 (Juanjose, 2026-11-24;
+  `docs/design/done/nsh-rewrite-plan.md`), Sandhill.app with bundle id
+  `dev.sandhill.ide`; its program is `sandhill`. Before it, GPUI
+  (2026-11-02 to 2026-11-26) and the Tauri 2 app; both are in the git
+  history. macOS 14 or later; nothing is offered for macOS 12 and 13.
+- Move to nsh (Juanjose, 2026-11-26): the straight port became Sandhill.
+  Changes to the look follow as separate steps.
 
 ## Glass, colours and tabs
 - Look (Juanjose, 2026-11-05): the window is frosted glass (the system blurs
@@ -29,18 +24,19 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   Editor resets its own padding every frame, so a floating header would
   cover the first line). Notebook cells hide line numbers;
   scripts and Quarto Source view keep them.
-  Kit's Default Light/Dark themes supply neutral surfaces, semantic status,
-  chart and terminal ANSI colours. Interactive accents use the crane icon's
+  Sandhill's theme supplies neutral surfaces, semantic status, chart and
+  terminal ANSI colours (the values of Kit's Default Light/Dark, kept
+  when the app moved to nsh). Interactive accents use the crane icon's
   navy `#142844`, with a lighter blue counterpart in dark mode (Juanjose, 2026-11-08).
   Glass can be turned off on Welcome → General (Juanjose, 2026-11-16; on by
   default, this Mac's choice): the window is then solid and the
-  translucent panes opaque. Sandhill Next's glass stays as it is (Juanjose,
-  2026-11-24): it matches today's app over light desktops and is about 10%
+  translucent panes opaque. Sandhill's glass stays as it was at the switch (Juanjose,
+  2026-11-24): it matches the previous app over light desktops and is about 10%
   lighter over dark ones, because GPUI blended see-through colours
   differently; it is not darkened to match.
   Preserve glass opacity and fonts; file/folder icons use Sandhill's palette
   below, other icons their source colours. Code syntax keeps
-  Xcode's Default colours and italic rules. Kit widgets and custom UI share
+  Xcode's Default colours and italic rules. nsh's controls and Sandhill's own share
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
   20px pills in a 24px track, title-bar capsules 26px; tracks and capsules

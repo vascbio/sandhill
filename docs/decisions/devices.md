@@ -105,7 +105,7 @@ where an older plan differs, this wins.
   question, saying what and how big on the connecting line. A download
   that doesn't match its checksum is thrown away. A newer app deletes
   the older versions' files. Builds of `main` and local builds stay full.
-- ARM Linux servers are dropped for now (Juanjose, 2026-11-25). Both apps keep
+- ARM Linux servers are dropped for now (Juanjose, 2026-11-25). Sandhill keeps
   the Intel/AMD (x86-64) Linux server tools and the Apple-silicon Mac's
   Ruff and ty. Connect reports that ARM Linux is unsupported before
   downloading or installing anything. Bringing it back means restoring

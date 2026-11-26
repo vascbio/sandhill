@@ -503,8 +503,7 @@ differs, this wins.
   desktop's own button setting says.
 - Linux on hold (Juanjose, 2026-11-18): the Ubuntu version works (checked on
   Juanjose's Ubuntu 26.04), but it waits until the Mac app is as stable as
-  possible. Its code stays in the app, behind platform checks that leave
-  the Mac unchanged; its GitHub check and package run only when started by
-  hand, and no `.deb` is released. It stays on hold until the Mac app has
-  moved to nsh; Linux then gets a plan of its own on nsh's GTK 4 backend
-  (Juanjose, 2026-11-24).
+  possible. The Ubuntu version was the GPUI app's; the nsh app is Mac-only
+  until Linux resumes on nsh's GTK 4 backend, in a plan of its own (Juanjose,
+  2026-11-26). The GitHub workflow still starts only by hand. No `.deb`
+  is released.

@@ -16,6 +16,11 @@ are in `look.md`.
   library under a licence not accepted in `notices/about.toml` fails the
   build; `notices/libghostty-vt/` holds the terminal engine's C/C++/Zig
   libraries' licences; Ark, ruff and ty keep theirs in `daemons/*.notices`.
+  At the nsh switch (Juanjose, 2026-11-26), nsh (Apache-2.0) and its libraries
+  are listed by cargo-about. Code reused from gpui-cn keeps its
+  `LICENSE-APACHE` and `LICENSE-MUXY`, and the colouring queries from
+  GPUI Component keep their Apache-2.0 licence. Sandhill colours code with
+  tree-sitter.
 - ComBat-ref (Juanjose, 2026-11-19): the Explore a Table R templates include
   Xiaoyu Zhang's MIT-licensed ComBat-ref code. Keep its copyright and
   permission notice with the code, including in the copy used by `steps.R`.
