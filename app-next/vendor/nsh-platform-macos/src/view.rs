@@ -1464,13 +1464,11 @@ impl ViewObj {
         };
         // A web view that does not scroll leaves wheels to the app's
         // scroll views (an embedded page in a scrolling screen).
-        if scrolling(self.mtm()) && crate::native::passes_wheel(&surface, &native) {
-            return me();
-        }
         // An input keeps only the wheels its own text scrolls by; the rest
         // scroll the app around it, as over a web textarea.
         if let Some(event) = scroll_event(self.mtm())
-            && crate::text_input::passes_wheel(&surface, &native, &event)
+            && (crate::native::passes_wheel(&surface, &native, &event)
+                || crate::text_input::passes_wheel(&surface, &native, &event))
         {
             return me();
         }
@@ -1739,11 +1737,6 @@ pub(crate) fn left_pressing(mtm: MainThreadMarker) -> bool {
                 .map(|e| e.r#type())
         })
         .is_some_and(|t| t == NSEventType::LeftMouseDown)
-}
-
-/// Whether the event AppKit handles is a mouse wheel or trackpad scroll.
-fn scrolling(mtm: MainThreadMarker) -> bool {
-    scroll_event(mtm).is_some()
 }
 
 /// The event AppKit handles, when it is a mouse wheel or trackpad scroll.

@@ -72,7 +72,7 @@ use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSView, NSWindow
 use objc2_core_foundation::CGSize;
 use objc2_foundation::{
     NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSOperationQueue, NSPoint,
-    NSRect, NSString, NSURL,
+    NSRect, NSString, NSURL, ns_string,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -902,15 +902,27 @@ fn apply_command(surface: &Rc<Surface>, view: &NshView, command: &Command) {
     }
 }
 
-/// Whether `native` is a web view whose page does not scroll
-/// (`scrollable={false}`): wheel and trackpad scrolls over it go to
-/// the root, which scrolls the app's scroll views around it.
-pub(crate) fn passes_wheel(surface: &Surface, native: &NSView) -> bool {
+/// A web view passes scrolls to the root if scrolling is off, or if it
+/// is a notebook output and the host already owns this scroll.
+pub(crate) fn passes_wheel(
+    surface: &Surface,
+    native: &NSView,
+    event: &objc2_app_kit::NSEvent,
+) -> bool {
     let Ok(hosts) = surface.native.hosts.try_borrow() else {
         return false;
     };
     hosts.values().any(|host| match host {
-        Host::Web(web) => !web.scrolls && web.is(native),
+        Host::Web(web) => {
+            web.is(native)
+                && (!web.scrolls
+                    || (crate::input::continues_in_host(surface, native, event)
+                        && web
+                            .holder
+                            .load()
+                            .and_then(|v| NshView::from_ns(&v))
+                            .is_some_and(|view| crate::input::nested_output(&view))))
+        }
         _ => false,
     })
 }
@@ -1806,6 +1818,13 @@ fn report(player: &AnyObject, emitter: &Emitter, status: &Status) {
 
 /// Lets pages talk to the app: `window.nsh.postMessage(data)`.
 const BRIDGE: &str = "window.nsh = window.nsh || { postMessage: function (data) { window.webkit.messageHandlers.nsh.postMessage(String(data)); } };";
+const OUTPUT_WHEEL: &str = include_str!("output_wheel.js");
+
+fn output_wheel_world() -> Option<Retained<AnyObject>> {
+    let class = class(c"WKContentWorld")?;
+    // SAFETY: the documented WebKit API, available on all supported macOS versions.
+    unsafe { msg_send![class, worldWithName: &*NSString::from_str("Sandhill output wheel")] }
+}
 
 /// Ivars of [`WebHandler`].
 struct WebIvars {
@@ -1845,9 +1864,20 @@ define_class!(
     impl WebHandler {
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn did_receive_message(&self, _controller: &AnyObject, message: &AnyObject) {
-            // SAFETY: `body` of a WKScriptMessage.
-            let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
+            // SAFETY: properties of a WKScriptMessage.
+            let (body, name): (Option<Retained<AnyObject>>, Retained<NSString>) =
+                unsafe { (msg_send![message, body], msg_send![message, name]) };
             let data = body.map(|b| describe(&b)).unwrap_or_default();
+            if *name == *ns_string!("sandhillOutputWheel") {
+                let emitter = &self.ivars().emitter;
+                if let Ok(dy) = data.parse()
+                    && let Some(surface) = emitter.surface.upgrade()
+                    && let Some(view) = emitter.view.load().and_then(|v| NshView::from_ns(&v))
+                {
+                    crate::input::web_wheel(&surface, &view, dy);
+                }
+                return;
+            }
             self.emit(EventKind::Message, || {
                 EventPayload::Map(vec![("data", PayloadValue::Str(data))])
             });
@@ -2498,6 +2528,27 @@ impl WebHost {
                     let _: () = msg_send![&content, addUserScript: &*script];
                 };
                 add(BRIDGE, false);
+                if self
+                    .holder
+                    .load()
+                    .and_then(|v| NshView::from_ns(&v))
+                    .is_some_and(|view| crate::input::nested_output(&view))
+                    && let Some(world) = output_wheel_world()
+                    && let Some(cls) = class(c"WKUserScript")
+                {
+                    let name = ns_string!("sandhillOutputWheel");
+                    let _: () = msg_send![&content, removeScriptMessageHandlerForName: name, contentWorld: &*world];
+                    let _: () = msg_send![&content, addScriptMessageHandler: &*self.handler, contentWorld: &*world, name: name];
+                    let alloc: Allocated<AnyObject> = msg_send![cls, alloc];
+                    let script: Retained<AnyObject> = msg_send![
+                        alloc,
+                        initWithSource: &*NSString::from_str(OUTPUT_WHEEL),
+                        injectionTime: 0isize,
+                        forMainFrameOnly: Bool::NO,
+                        inContentWorld: &*world
+                    ];
+                    let _: () = msg_send![&content, addUserScript: &*script];
+                }
                 if let Some(js) = &p.injected_js_before {
                     add(js, false);
                 }
@@ -2596,6 +2647,9 @@ impl Drop for WebHost {
             }
             let Some(config) = &self.config else { return };
             let content: Retained<AnyObject> = msg_send![config, userContentController];
+            if let Some(world) = output_wheel_world() {
+                let _: () = msg_send![&content, removeScriptMessageHandlerForName: ns_string!("sandhillOutputWheel"), contentWorld: &*world];
+            }
             let _: () = msg_send![
                 &content,
                 removeScriptMessageHandlerForName: &*NSString::from_str("nsh")

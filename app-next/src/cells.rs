@@ -781,9 +781,12 @@ fn outputs(wb: &Workbench, cell: &notebook::Cell) -> AnyElement {
     let cell_id = cell.id.clone();
     // Past 480 points the outputs scroll on their own, as today's.
     scroll()
+        .bounces(false)
+        .test_id(&format!("outputs-{}", cell.id))
         .max_h(px(look::OUTPUT_MAX_HEIGHT))
         .child(
             view()
+                .test_id(&format!("output-content-{}", cell.id))
                 .px(px(12.0))
                 .pt(px(2.0))
                 .pb(px(8.0))

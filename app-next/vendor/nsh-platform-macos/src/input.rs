@@ -40,8 +40,8 @@
 //! A scroll stays on the scroll view it began in (a trackpad gesture and
 //! its momentum until they end, mouse wheel notches while they come within
 //! 200 ms), as in browsers: inner views passing under the pointer do not
-//! take it over, and its view reaching an edge does not hand the rest to
-//! an outer one. Trackpad pinches (`magnifyWithEvent:`) and rotations
+//! take it over. A nested view that doesn't bounce hands the scroll out
+//! at its edge. Trackpad pinches (`magnifyWithEvent:`) and rotations
 //! (`rotateWithEvent:`) drive the native pinch / rotation values; mice
 //! pinch with Control + wheel. Over a zoomable scroll view nearer than a
 //! view that pinches, both zoom it around the pointer
@@ -3412,8 +3412,11 @@ fn mouse_event(surface: &Surface, view: &NshView, kind: EventKind, x: f32, y: f3
 /// scrolls the page around it, as in browsers; horizontal views take
 /// vertical wheels only where nothing around scrolls vertically.
 fn scroll_target(surface: &Surface, x: f32, y: f32, dx: f32, dy: f32) -> Option<NshView> {
-    let hit = pick(&event_root(surface), x, y)?;
-    let views = chain(&hit.view);
+    let view = pick(&event_root(surface), x, y)?.view;
+    scroll_in_chain(&chain(&view), dx, dy).cloned()
+}
+
+fn scroll_in_chain(views: &[NshView], dx: f32, dy: f32) -> Option<&NshView> {
     let horizontal = dx.abs() > dy.abs();
     // Zoomable views scroll along both axes.
     let along = |v: &NshView| {
@@ -3423,11 +3426,40 @@ fn scroll_target(surface: &Surface, x: f32, y: f32, dx: f32, dy: f32) -> Option<
             .is_some_and(|s| s.horizontal == horizontal || s.behavior.zooms())
     };
     let any_along = views.iter().any(along);
-    views.into_iter().find(|v| {
+    views.iter().find(|v| {
         v.kind() == ViewKind::Scroll
             && (!any_along || along(v))
             && crate::scroll::can_scroll(v, dx, dy)
     })
+}
+
+/// A boxed output stops at its edge. Only ancestors may take over, even
+/// when the pointer has moved over a different scroll view.
+fn edge_parent(view: &NshView, dx: f32, dy: f32) -> Option<NshView> {
+    if !crate::scroll::yields_at_edge(view) || crate::scroll::can_scroll(view, dx, dy) {
+        return None;
+    }
+    let parent = view.parent_view()?;
+    let views = chain(&parent);
+    scroll_in_chain(&views, dx, dy).cloned()
+}
+
+/// Only WebKit under a boxed output gets the notebook's wheel bridge.
+pub(crate) fn nested_output(view: &NshView) -> bool {
+    std::iter::successors(view.parent_view(), NshView::parent_view)
+        .any(|v| crate::scroll::yields_at_edge(&v))
+}
+
+/// An unused WebKit wheel turn goes to the innermost containing scroll
+/// view with room. The web view has already used all deltas up to its edge.
+pub(crate) fn web_wheel(surface: &Rc<Surface>, view: &NshView, dy: f32) {
+    if !dy.is_finite() || dy == 0.0 || view.ns().window().is_none() || !nested_output(view) {
+        return;
+    }
+    let dy = dy.clamp(-1000.0, 1000.0);
+    if let Some(target) = scroll_in_chain(&chain(view), 0.0, dy) {
+        crate::scroll::wheel(surface, target, 0.0, dy, false, crate::scroll::now());
+    }
 }
 
 /// The scroll view a trackpad gesture by `(dx, dy)` at `(x, y)` moves:
@@ -3630,6 +3662,34 @@ pub(crate) fn scrolling(surface: &Surface, event: &NSEvent) -> bool {
             })
 }
 
+/// A WebKit view under the pointer must let an already-started host
+/// scroll continue. A new gesture still gets to start on the web page.
+pub(crate) fn continues_in_host(surface: &Surface, native: &NSView, event: &NSEvent) -> bool {
+    let input = &surface.input;
+    let phase = event.phase();
+    let momentum = event.momentumPhase();
+    let window = native.window();
+    let here = |view: &NshView| window.is_some() && view.ns().window() == window;
+    if !momentum.is_empty() {
+        return input.momentum.borrow().as_ref().is_some_and(here);
+    }
+    if phase.is_empty() {
+        let time = event.timestamp() * 1000.0;
+        let horizontal = event.scrollingDeltaX().abs() > event.scrollingDeltaY().abs();
+        return input
+            .latch
+            .borrow()
+            .as_ref()
+            .is_some_and(|(v, h, last)| latch_holds(*h, *last, horizontal, time) && here(v));
+    }
+    !phase.intersects(NSEventPhase::MayBegin | NSEventPhase::Began)
+        && input
+            .wheel
+            .borrow()
+            .as_ref()
+            .is_some_and(|wheel| !wheel.held && wheel.view.as_ref().is_some_and(here))
+}
+
 /// Hands `ns_event`, which reached a hosted AppKit view, into the surface's
 /// input path as the root's `scrollWheel:` does (not by sending it to the
 /// root, which can no-op when re-entered from a nested AppKit handler).
@@ -3711,14 +3771,14 @@ fn wheel_step(surface: &Rc<Surface>, x: f32, y: f32, dx: f32, dy: f32, notched: 
     }
     let input = &surface.input;
     // One scroll stays on its view, as in browsers: an inner view passing
-    // under the pointer does not take it over, and the view reaching its
-    // edge does not hand the rest to an outer one.
+    // under the pointer does not take it over. A non-bouncing inner view
+    // at its edge can pass it to an ancestor.
     let horizontal = dx.abs() > dy.abs();
     let latched = match &*input.latch.borrow() {
         Some((view, h, last))
             if latch_holds(*h, *last, horizontal, time) && view.ns().window().is_some() =>
         {
-            Some(view.clone())
+            edge_parent(view, dx, dy).or_else(|| Some(view.clone()))
         }
         _ => None,
     };
@@ -3828,6 +3888,16 @@ fn gesture_event(
                 w.view = Some(view);
             }
         }
+        let next = input.wheel.borrow().as_ref().and_then(|wheel| {
+            let view = wheel.view.as_ref()?;
+            Some((view.clone(), edge_parent(view, dx, dy)?))
+        });
+        if let Some((old, next)) = next {
+            crate::scroll::settle(surface, &old);
+            crate::scroll::wheel_end(surface, &old, 0.0, 0.0);
+            crate::scroll::wheel_begin(surface, &next);
+            *input.wheel.borrow_mut() = Some(new_wheel(Some(next), time));
+        }
         let view = {
             let mut wheel = input.wheel.borrow_mut();
             let Some(w) = wheel.as_mut() else { return };
@@ -3868,7 +3938,15 @@ fn momentum_event(surface: &Rc<Surface>, phase: NSEventPhase, dx: f32, dy: f32, 
         return;
     }
     if phase.intersects(NSEventPhase::Began | NSEventPhase::Changed) && (dx != 0.0 || dy != 0.0) {
-        crate::scroll::momentum(surface, &view, dx, dy, time);
+        if let Some(parent) = edge_parent(&view, dx, dy) {
+            crate::scroll::settle(surface, &view);
+            crate::scroll::momentum_end(surface, &view);
+            crate::scroll::inherit_momentum(surface, &parent);
+            *input.momentum.borrow_mut() = Some(parent.clone());
+            crate::scroll::momentum(surface, &parent, dx, dy, time);
+        } else {
+            crate::scroll::momentum(surface, &view, dx, dy, time);
+        }
     }
     if phase.intersects(NSEventPhase::Ended | NSEventPhase::Cancelled) {
         end_momentum(surface);

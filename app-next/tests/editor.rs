@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use nsh_core::geometry::{px, size};
+use nsh_core::geometry::{point, px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
@@ -60,6 +60,23 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     std::fs::write(
         project.join("analysis.R"),
         "# Load ----\ncounts <- read.csv(\"counts.csv\")\ncpm <- function(x) {\n  x / sum(x)\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("scroll.ipynb"),
+        serde_json::json!({
+            "cells": [
+                {"cell_type": "code", "id": "long", "metadata": {}, "execution_count": 1,
+                 "source": "print('long output')", "outputs": [{
+                    "output_type": "stream", "name": "stdout", "text": "Long output\n".repeat(120)
+                 }]},
+                {"cell_type": "markdown", "id": "after", "metadata": {},
+                 "source": "# After the output\n\n".repeat(35)}
+            ],
+            "metadata": {"kernelspec": {"name": "python3", "language": "python"}},
+            "nbformat": 4, "nbformat_minor": 5
+        })
+        .to_string(),
     )
     .unwrap();
     let mut serve = std::process::Command::new(&exe)
@@ -170,18 +187,50 @@ fn find_the_outline_and_completion_in_scripts_and_cells() {
     app.press("id:file-tab-cells.ipynb").unwrap();
     app.wait_for_within("id:cell-2", long).unwrap();
     app.wait_for_within("id:file-tab-analysis.R", long).unwrap();
-    // Typed text goes in at the cell's start: a line of its own, then the
-    // caret back at its end.
-    app.type_text("id:cell-2", "os.pa\n").unwrap();
-    app.press_key("up").unwrap();
-    app.press_key("mod+right").unwrap();
+    // Put the expression after the import so the server knows what os is.
+    app.type_text("id:cell-2", "").unwrap();
+    app.press_key("mod+down").unwrap();
+    app.type_text("id:cell-2", "\nos.pa").unwrap();
+    app.wait_for_within("text:os.pa", long).unwrap();
+    app.press_key("escape").unwrap();
     app.press_key("tab").unwrap();
     match app.wait_for_within("text:path", Duration::from_secs(30)) {
         Ok(_) => {
             app.wait_for_within("text:M", long).unwrap();
+            app.press("text:path").unwrap();
+            app.wait_for_within("text:os.path", long).unwrap();
         }
         Err(_) => eprintln!("skipping completion: no answer from Python's language server"),
     }
+
+    app.press("text:scroll.ipynb").unwrap();
+    app.wait_for_within("id:output-content-long", long).unwrap();
+    let offsets = |app: &Headless| {
+        let top = |selector| {
+            app.screen()
+                .layout(selector)
+                .unwrap()
+                .unwrap()
+                .bounds
+                .origin
+                .y
+        };
+        let output = top("id:outputs-long");
+        (output, top("id:output-content-long") - output)
+    };
+    let (output_top, content_top) = offsets(&app);
+    let wheel = |app: &mut Headless, delta| {
+        app.wheel("id:outputs-long", point(px(0.0), px(delta)))
+            .unwrap();
+    };
+    wheel(&mut app, 80.0);
+    assert_eq!(offsets(&app), (output_top, content_top - px(80.0)));
+    wheel(&mut app, 3000.0);
+    let (still, end) = offsets(&app);
+    assert_eq!(still, output_top);
+    assert!(end < content_top - px(80.0));
+    wheel(&mut app, 80.0);
+    assert_eq!(offsets(&app), (output_top - px(80.0), end));
 
     drop(app);
     support::stop_app_daemons(&state);

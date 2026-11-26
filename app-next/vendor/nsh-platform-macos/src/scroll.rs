@@ -500,11 +500,18 @@ pub(crate) fn can_scroll(view: &NshView, dx: f32, dy: f32) -> bool {
         return false;
     }
     let (min, max) = limits(&state);
-    let (d, p) = (wheel_delta(s, dx, dy), pos(s));
+    let (d, p) = (wheel_delta(s, dx, dy), goal(s));
     let moves = |d: f32, p: f32, min: f32, max: f32| {
         max > min && ((d > 0.0 && p < max - 0.5) || (d < 0.0 && p > min + 0.5))
     };
     moves(d.x, p.x, min.x, max.x) || moves(d.y, p.y, min.y, max.y)
+}
+
+pub(crate) fn yields_at_edge(view: &NshView) -> bool {
+    view.state()
+        .scroll
+        .as_ref()
+        .is_some_and(|s| s.behavior.enabled && !s.behavior.bounces && !s.behavior.zooms())
 }
 
 /// Whether `view` is a scroll view the user can move at all: it is
@@ -695,7 +702,7 @@ fn goal(s: &ScrollState) -> Offset {
 
 /// Shows where trackpad events put `view` at once (something else moves
 /// it from there).
-fn settle(surface: &Rc<Surface>, view: &NshView) {
+pub(crate) fn settle(surface: &Rc<Surface>, view: &NshView) {
     let goal = {
         let mut state = view.state_mut();
         let Some(s) = state.scroll.as_mut() else {
@@ -2517,9 +2524,18 @@ pub(crate) fn momentum_begin(surface: &Rc<Surface>, view: &NshView) -> bool {
     if !matches!(phase(view), Phase::AwaitMomentum { .. }) {
         return false;
     }
+    start_momentum(surface, view);
+    true
+}
+
+fn start_momentum(surface: &Rc<Surface>, view: &NshView) {
     set_phase(view, Phase::Momentum);
     emit(surface, view, EventKind::MomentumStart);
-    true
+}
+
+pub(crate) fn inherit_momentum(surface: &Rc<Surface>, view: &NshView) {
+    interrupt(surface, view);
+    start_momentum(surface, view);
 }
 
 /// The system's momentum moved `view` by `(dx, dy)` points (as
