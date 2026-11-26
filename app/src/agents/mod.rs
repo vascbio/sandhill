@@ -8,6 +8,7 @@ pub mod checks;
 pub mod composer;
 mod context_panel;
 mod edits;
+pub mod history;
 mod mentions;
 pub mod quick;
 mod terminal;
@@ -257,6 +258,8 @@ pub struct Agents {
     /// a reply coming in doesn't close them.
     pub(crate) open_turns: Signal<std::collections::HashSet<String>>,
     pub(crate) open_steps: Signal<std::collections::HashSet<String>>,
+    /// What History is searched for.
+    pub(crate) history_search: Signal<String>,
 }
 
 impl Default for Agents {
@@ -299,6 +302,7 @@ impl Default for Agents {
             focus_report: signal(None),
             open_turns: signal(Default::default()),
             open_steps: signal(Default::default()),
+            history_search: signal(String::new()),
             editor_changes: signal(0),
         }
     }

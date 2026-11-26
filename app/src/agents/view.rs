@@ -288,30 +288,145 @@ fn change_conversation(wb: &Workbench, info: &TerminalInfo, name: Option<String>
     });
 }
 
+/// History (Juanjose, 2026-11-26; idea C): a search field (names and
+/// messages), then "Waiting for you", "Today" and "Earlier"; each row the
+/// name and when, then the agent's mark, the file it is about (or Console)
+/// and one quiet word of state. The open conversation's row is tinted.
 fn history_list(wb: &Workbench) -> AnyElement {
-    let mut all = wb.agents.conversations.get();
-    all.sort_by_key(|c| {
-        std::cmp::Reverse(
-            chat::last_active(&c.entries.values().cloned().collect::<Vec<_>>())
-                .unwrap_or(c.info.created_ms),
-        )
+    let a = wb.agents.clone();
+    let search = a.history_search;
+    let field = widgets::field(search, "Search conversations")
+        .test_id("agent-history-search")
+        .flex_1()
+        .min_w(px(0.0))
+        .border_color(palette().cap_bg.opacity(0.0))
+        .px(px(0.0));
+    let search_row = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .h(move || px(look::control_card()))
+        .px(px(look::GAP_8))
+        .mb(px(look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(palette().cap_bg)
+        .child(icon("search", look::ICON, palette().muted))
+        .child(field);
+    let list = dynamic(move || {
+        let now = crate::workbench::now_ms();
+        let all: Vec<super::history::Summary> = a.conversations.with(|all| {
+            all.iter()
+                .map(|c| super::history::Summary {
+                    id: c.info.id.clone(),
+                    name: c.name(),
+                    kind: c.info.kind.clone(),
+                    agent: kind_of(&c.info.kind)
+                        .map_or_else(|| c.info.kind.clone(), |k| k.name.to_string()),
+                    last_ms: chat::last_active(&c.entries.values().cloned().collect::<Vec<_>>())
+                        .unwrap_or(c.info.created_ms),
+                    running: c.info.running,
+                    reported: c
+                        .info
+                        .agent
+                        .as_ref()
+                        .and_then(|agent| agent["state"].as_str())
+                        .map(str::to_string),
+                    chat: c.chart(),
+                    file: super::history::file_of(&c.info.options, c.info.agent.as_ref()),
+                })
+                .collect()
+        });
+        let empty = all.is_empty();
+        let groups = super::history::groups(&all, &search.get(), now);
+        let mut body = view().w_full();
+        if empty {
+            return body.child(small("No conversations yet."));
+        }
+        if groups.is_empty() {
+            return body.child(small("No conversations match."));
+        }
+        let selected = a.selected.get();
+        for (group, rows) in groups {
+            body = body.child(
+                text(group.title())
+                    .mt(px(look::GAP_8 + look::GAP_2))
+                    .mb(px(look::GAP_2))
+                    .mx(px(look::GAP_6))
+                    .text_size(move || px(look::small()))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(palette().muted),
+            );
+            for row in rows {
+                body = body.child(history_row(&a, row, selected.as_deref()));
+            }
+        }
+        body
     });
-    let mut body = view().w_full().child(heading("Conversations"));
-    if all.is_empty() {
-        body = body.child(small("No conversations yet."));
-    }
-    for c in all {
-        let this = wb.agents.clone();
-        let name = c.name();
-        let id = c.info.id;
-        let active = this.selected.get().as_ref() == Some(&id);
-        body = body.child(
-            menu_row(&name, move || this.select(Some(id.clone())))
-                .test_id("agent-history-item")
-                .style_when(move || active, |s| s.bg(palette().ink(look::ROW_HOVER))),
-        );
-    }
-    body.into_element()
+    view().w_full().child(search_row).child(list).into_element()
+}
+
+/// One conversation in History: its name and when, then its agent, its
+/// file and its state.
+fn history_row(a: &Agents, row: super::history::Row, selected: Option<&str>) -> View {
+    let p = palette();
+    let open = selected == Some(row.id.as_str());
+    let waiting = matches!(row.state, super::history::State::Waiting(_));
+    let a = a.clone();
+    let id = row.id.clone();
+    view()
+        .w_full()
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_6))
+        .gap(px(look::GAP_2))
+        .rounded(px(look::CONTROL_RADIUS))
+        .cursor_pointer()
+        .test_id("agent-history-item")
+        .role(AccessibilityRole::Button)
+        .label(row.name.clone())
+        .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+        .style_when(move || open, move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+        .on_press(move || a.select(Some(id.clone())))
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    text(row.name)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .number_of_lines(1)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_size(move || px(look::chrome()))
+                        .text_color(p.text),
+                )
+                .child(small(row.when).flex_none().text_color(p.muted)),
+        )
+        .child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_6))
+                .child(agent_mark(&row.kind, look::ICON_SMALL, p.text))
+                .child(
+                    small(row.about)
+                        .min_w(px(0.0))
+                        .flex_shrink(1.0)
+                        .number_of_lines(1)
+                        .text_color(p.muted),
+                )
+                .child(view().flex_1())
+                .child(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_4 + 1.0))
+                        .flex_none()
+                        .test_id("agent-history-state")
+                        .child(waiting.then(|| look::dot(p.warn)))
+                        .child(small(row.state.word()).text_color(p.muted)),
+                ),
+        )
 }
 
 fn transcript(wb: &Workbench) -> AnyElement {

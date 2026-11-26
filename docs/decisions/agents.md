@@ -32,6 +32,12 @@ differs, this wins.
   or OpenAI (Codex) and says that the provider receives messages and any
   parts of the tables the agent reads. Continue Without AI hides only
   that session's pane (Juanjose, 2026-11-19; `docs/design/explore-next-plan.md`).
+- History (Juanjose, 2026-11-26; `docs/design/look-refresh-plan.md`): a
+  search field (names and messages), then Waiting for you, Today and
+  Earlier; each row the name and when, then the agent's mark, the file
+  (or Console) and one word of state: Working, "Asks to …" (waiting),
+  Done, Stopped, Failed. Only a running conversation's own report is
+  trusted; others read how their last turn ended.
 - New conversation has no separate agent buttons. Agent/model selection stays
   in the composer picker, including Posit Assistant; PA manages models itself.
 

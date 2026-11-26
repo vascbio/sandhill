@@ -289,6 +289,22 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
 
     app.press("id:agent-new").unwrap();
     app.press("id:agent-history").unwrap();
+    // History (Juanjose, 2026-11-26): a search field, then the groups; each
+    // row its name and when, then its agent, its file and its state.
+    app.wait_for_within("id:agent-history-search", wait)
+        .unwrap();
+    app.wait_for_within("text:Today", wait).unwrap();
+    app.wait_for_within("id:agent-history-state >> text:Done", wait)
+        .unwrap();
+    app.type_text("id:agent-history-search", "no such words")
+        .unwrap();
+    app.wait_for_within("text:No conversations match.", wait)
+        .unwrap();
+    app.clear("id:agent-history-search").unwrap();
+    // Messages are searched too, not only names.
+    app.type_text("id:agent-history-search", "AVERAGE").unwrap();
+    app.wait_for_within("id:agent-history-item", wait).unwrap();
+    app.clear("id:agent-history-search").unwrap();
     app.press("id:agent-history-item").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
