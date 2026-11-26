@@ -180,6 +180,13 @@ pub enum Item {
         start_ms: Option<i64>,
         end_ms: Option<i64>,
     },
+    /// What a finished turn made: its plots as small pictures and each
+    /// file it changed, with Review.
+    Made {
+        key: String,
+        plots: Vec<story::MadePlot>,
+        files: Vec<story::MadeFile>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -577,6 +584,11 @@ fn arrange_work(
             other => after.push(other),
         }
     }
+    // A finished turn that made something ends with one card.
+    let made = state
+        .ended()
+        .then(|| story::made(&parts))
+        .filter(|(plots, files)| !plots.is_empty() || !files.is_empty());
     if !parts.is_empty() || !state.ended() {
         items.push(Item::Work {
             key: format!("w{turn}"),
@@ -588,6 +600,13 @@ fn arrange_work(
         });
     }
     items.extend(after);
+    if let Some((plots, files)) = made {
+        items.push(Item::Made {
+            key: format!("made{turn}"),
+            plots,
+            files,
+        });
+    }
 }
 
 /// The reply without the suggestions line the agent ends it with,

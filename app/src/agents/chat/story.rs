@@ -10,7 +10,7 @@ use serde_json::Value;
 use similar::{ChangeTag, TextDiff};
 
 use super::step_details::{base_name, display_name, s, step_view};
-use super::{Step, StepStatus, WorkPart};
+use super::{Step, StepStatus, WorkPart, content_text};
 
 /// Runs shorter than this show no duration.
 pub const SHOWN_FROM_MS: i64 = 1000;
@@ -391,6 +391,221 @@ pub fn duration(ms: i64) -> String {
     }
 }
 
+/// The plots a step made: the images its result carries, each with the
+/// run it came from ("Run ID: …" in Sandhill's run tools).
+pub fn plots(step: &Step) -> Vec<MadePlot> {
+    let Some(output) = &step.output else {
+        return Vec::new();
+    };
+    let items: Vec<&Value> = match output {
+        Value::Array(items) => items.iter().collect(),
+        Value::Object(map) => map
+            .get("content")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().collect())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let text = content_text(output);
+    let run = text.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("Run ID: ")
+            .map(|id| id.trim().to_string())
+    });
+    items
+        .into_iter()
+        .filter(|item| item["type"] == "image")
+        .filter_map(|item| {
+            Some(MadePlot {
+                run: run.clone(),
+                data: item["data"].as_str()?.to_string(),
+                mime: item["mimeType"].as_str().unwrap_or("image/png").to_string(),
+            })
+        })
+        .collect()
+}
+
+/// A plot a turn made, as its step's result carries it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadePlot {
+    /// The run that made it, which Plots knows it by.
+    pub run: Option<String>,
+    /// The image, base64.
+    pub data: String,
+    pub mime: String,
+}
+
+/// A file a turn changed: its lines added and removed (when known) and
+/// the changes as a unified diff, for Review.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MadeFile {
+    /// As the agent gave it (absolute, or from the project).
+    pub path: String,
+    pub added: Option<usize>,
+    pub removed: Option<usize>,
+    /// Its hunks, `@@ … @@` and lines, as `git diff` writes them.
+    pub diff: String,
+}
+
+/// What a turn's finished steps made: plots, and the files they changed,
+/// each file once with its changes added up.
+pub fn made(parts: &[WorkPart]) -> (Vec<MadePlot>, Vec<MadeFile>) {
+    let mut plots_made = Vec::new();
+    let mut files: Vec<MadeFile> = Vec::new();
+    for part in parts {
+        let WorkPart::Step { step, .. } = part else {
+            continue;
+        };
+        if step.status != StepStatus::Done {
+            continue;
+        }
+        plots_made.extend(plots(step));
+        for change in file_changes(step) {
+            match files.iter_mut().find(|f| f.path == change.path) {
+                Some(file) => {
+                    file.added = file.added.zip(change.added).map(|(a, b)| a + b);
+                    file.removed = file.removed.zip(change.removed).map(|(a, b)| a + b);
+                    if !file.diff.is_empty() && !file.diff.ends_with('\n') {
+                        file.diff.push('\n');
+                    }
+                    file.diff.push_str(&change.diff);
+                }
+                None => files.push(change),
+            }
+        }
+    }
+    (plots_made, files)
+}
+
+/// The files one step changed.
+fn file_changes(step: &Step) -> Vec<MadeFile> {
+    let input = &step.input;
+    let path = |key: &str| input[key].as_str().unwrap_or_default().to_string();
+    let added_all = |path: String, text: &str| {
+        let lines: Vec<&str> = text.lines().collect();
+        MadeFile {
+            path,
+            added: Some(lines.len()),
+            removed: Some(0),
+            diff: whole(&lines, '+'),
+        }
+    };
+    match step.tool.as_str() {
+        "Edit" | "MultiEdit" => {
+            let edits: Vec<&Value> = if step.tool == "Edit" {
+                vec![input]
+            } else {
+                input["edits"].as_array().into_iter().flatten().collect()
+            };
+            let mut diff = String::new();
+            for edit in edits {
+                let old = edit["old_string"].as_str().unwrap_or_default();
+                let new = edit["new_string"].as_str().unwrap_or_default();
+                diff.push_str(&unified(old, new));
+            }
+            let (added, removed) = counts(step).unzip();
+            vec![MadeFile {
+                path: path("file_path"),
+                added,
+                removed,
+                diff,
+            }]
+        }
+        "Write" => vec![added_all(
+            path("file_path"),
+            input["content"].as_str().unwrap_or_default(),
+        )],
+        // Its new source only: the cell's earlier text isn't known here.
+        "NotebookEdit" => vec![MadeFile {
+            added: None,
+            removed: None,
+            ..added_all(
+                path("notebook_path"),
+                input["new_source"].as_str().unwrap_or_default(),
+            )
+        }],
+        "apply_patch" => input["changes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|change| {
+                let raw = change["diff"].as_str().unwrap_or_default();
+                let lines: Vec<&str> = raw.lines().collect();
+                let diff = match change["kind"].as_str() {
+                    Some("add") => whole(&lines, '+'),
+                    Some("delete") => whole(&lines, '-'),
+                    _ => raw.to_string(),
+                };
+                let (added, removed) = diff_counts(&diff);
+                MadeFile {
+                    path: change["path"].as_str().unwrap_or_default().to_string(),
+                    added: Some(added),
+                    removed: Some(removed),
+                    diff,
+                }
+            })
+            .collect(),
+        tool => {
+            let file = s(&input["file"])
+                .or_else(|| step_view(&step.tool, input, step.output.as_ref(), None).file);
+            match (tool.strip_prefix("mcp__sandhill__"), file) {
+                (Some("add_cell"), Some(file)) => {
+                    vec![added_all(file, input["code"].as_str().unwrap_or_default())]
+                }
+                (Some("edit_cell"), Some(file)) => vec![MadeFile {
+                    added: None,
+                    removed: None,
+                    ..added_all(file, input["code"].as_str().unwrap_or_default())
+                }],
+                _ => Vec::new(),
+            }
+        }
+    }
+}
+
+/// Every line of a new (`+`) or removed (`-`) text, as one hunk.
+fn whole(lines: &[&str], sign: char) -> String {
+    if lines.is_empty() {
+        return String::new();
+    }
+    let n = lines.len();
+    let mut out = if sign == '+' {
+        format!("@@ -0,0 +1,{n} @@\n")
+    } else {
+        format!("@@ -1,{n} +0,0 @@\n")
+    };
+    for line in lines {
+        out.push(sign);
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// `old` to `new` as unified hunks. Their line numbers count from the
+/// passage the agent quoted, not the file.
+fn unified(old: &str, new: &str) -> String {
+    TextDiff::from_lines(old, new)
+        .unified_diff()
+        .context_radius(3)
+        .to_string()
+}
+
+/// The lines a unified diff adds and removes.
+fn diff_counts(diff: &str) -> (usize, usize) {
+    diff.lines().fold((0, 0), |(a, r), line| {
+        if line.starts_with("+++") || line.starts_with("---") {
+            (a, r)
+        } else if line.starts_with('+') {
+            (a + 1, r)
+        } else if line.starts_with('-') {
+            (a, r + 1)
+        } else {
+            (a, r)
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -617,5 +832,79 @@ mod tests {
         assert_eq!(duration(116_000), "1m 56s");
         assert_eq!(duration(65_000), "1m 05s");
         assert_eq!(duration(7_380_000), "2h 03m");
+    }
+    #[test]
+    fn a_runs_plot_is_found_by_its_run_id() {
+        let mut run = step(
+            "mcp__sandhill__run_code",
+            json!({"code": "plot(1)"}),
+            StepStatus::Done,
+        );
+        run.output = Some(json!([
+            {"type": "text", "text": "Ran in R session 1a2b · ok · 0.5 s\nRun ID: run-77\n"},
+            {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"}
+        ]));
+        assert_eq!(
+            plots(&run),
+            [MadePlot {
+                run: Some("run-77".into()),
+                data: "iVBORw0KGgo=".into(),
+                mime: "image/png".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_turn_made_one_card_of_plots_and_files() {
+        let mut edit = step(
+            "Edit",
+            json!({"file_path": "/p/a.qmd", "old_string": "x <- 1\ny <- 2\n", "new_string": "x <- 1\ny <- 3\n"}),
+            StepStatus::Done,
+        );
+        edit.id = "e1".into();
+        let mut again = step(
+            "Edit",
+            json!({"file_path": "/p/a.qmd", "old_string": "z\n", "new_string": "z\nw\n"}),
+            StepStatus::Done,
+        );
+        again.id = "e2".into();
+        let mut run = step(
+            "mcp__sandhill__run_code",
+            json!({"code": "plot(1)"}),
+            StepStatus::Done,
+        );
+        run.output = Some(json!([
+            {"type": "text", "text": "Ran · ok\nRun ID: r1\n"},
+            {"type": "image", "data": "AAAA", "mimeType": "image/png"}
+        ]));
+        let failed = step(
+            "Write",
+            json!({"file_path": "/p/no.R", "content": "x"}),
+            StepStatus::Fail,
+        );
+        let patch = step(
+            "apply_patch",
+            json!({"changes": [{"path": "new.R", "kind": "add", "diff": "a\nb\n"}]}),
+            StepStatus::Done,
+        );
+        let (plots, files) = made(&[
+            part(edit),
+            part(run),
+            part(again),
+            part(failed),
+            part(patch),
+        ]);
+        assert_eq!(plots.len(), 1);
+        assert_eq!(plots[0].run.as_deref(), Some("r1"));
+        // Each file once, its changes added up; a failed step made nothing.
+        assert_eq!(files.len(), 2);
+        assert_eq!(
+            (files[0].path.as_str(), files[0].added, files[0].removed),
+            ("/p/a.qmd", Some(2), Some(1))
+        );
+        assert!(files[0].diff.starts_with("@@ "), "{}", files[0].diff);
+        assert!(files[0].diff.contains("-y <- 2\n+y <- 3"));
+        assert_eq!((files[1].added, files[1].removed), (Some(2), Some(0)));
+        assert_eq!(files[1].diff, "@@ -0,0 +1,2 @@\n+a\n+b\n");
     }
 }

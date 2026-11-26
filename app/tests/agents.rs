@@ -229,6 +229,23 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         .unwrap();
     app.wait_for_within("id:agent-steps >> text:−1", wait)
         .unwrap();
+    // The turn ends with one card of what it made; Review shows the
+    // changes in the editor's comparison view.
+    app.wait_for_within("id:agent-made >> text:1 file changed", wait)
+        .unwrap();
+    app.press("id:agent-made-review").unwrap();
+    app.wait_for_within("id:diff-body >> text:/new_value <- 2/", wait)
+        .unwrap();
+    app.wait_for_within("text:changed by Codex", wait).unwrap();
+    app.press("id:diff-close").unwrap();
+    app.wait_for_gone("id:diff-body", wait).unwrap();
+    // Under the reply: Copy, Send to Message Box and the time.
+    app.press("id:agent-reply-copy >> nth=1").unwrap();
+    assert!(
+        app.screen()
+            .clipboard()
+            .is_some_and(|text| text.starts_with("Use `mean(x)` to find the average."))
+    );
     let prose = app
         .screen()
         .span_style(&scoped("to find the average"))
@@ -264,6 +281,13 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.press("id:agent-send").unwrap();
         app.wait_for_within("text:The live kernel printed 42.", wait)
             .unwrap();
+        // A plot a run made shows in the turn's card, by its run.
+        app.type_text("id:agent-composer", "Make a plot").unwrap();
+        app.press("id:agent-send").unwrap();
+        app.wait_for_within("text:Made a plot.", wait).unwrap();
+        app.wait_for_within("id:agent-made >> text:1 plot", wait)
+            .unwrap();
+        app.wait_for_within("id:agent-made-plot", wait).unwrap();
         app.press("text:sample.ipynb").unwrap();
         app.wait_for_within("id:cell-0", wait).unwrap();
         app.type_text("id:agent-composer", "Add to the open notebook")

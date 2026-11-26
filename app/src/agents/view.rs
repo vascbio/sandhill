@@ -387,7 +387,8 @@ fn item_key(item: &Item) -> String {
         | Item::Account { key, .. }
         | Item::Error { key, .. }
         | Item::Thinking { key }
-        | Item::Work { key, .. } => key.clone(),
+        | Item::Work { key, .. }
+        | Item::Made { key, .. } => key.clone(),
     }
 }
 
@@ -717,20 +718,38 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
         }
         Item::Ask { ask, .. } if ask.answer.is_none() => ask_card(wb, &ask),
         Item::Footer {
-            at_ms, ms, next, ..
+            at_ms, text, next, ..
         } => {
-            let mut stamps = Vec::new();
-            if let Some(ms) = ms {
-                stamps.push(crate::workbench::duration(ms));
+            // Under the reply, a quiet row (Juanjose, 2026-11-26; idea A):
+            // Copy, Send to Message Box and the time; how long the turn
+            // took is on its "Worked for …".
+            let time = at_ms
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map(|at| at.with_timezone(&chrono::Local).format("%H:%M").to_string());
+            let copy = text.clone();
+            let compose = a.clone();
+            let mut actions = row()
+                .gap(px(look::GAP_2))
+                .ml(px(-look::GAP_4))
+                .test_id("agent-reply-actions");
+            if !text.is_empty() {
+                actions = actions
+                    .child(icon_button(
+                        "edit.copy",
+                        "Copy",
+                        "agent-reply-copy",
+                        move || drop(set_clipboard(copy.clone())),
+                    ))
+                    .child(icon_button(
+                        "edit.compose",
+                        "Send to Message Box",
+                        "agent-reply-compose",
+                        move || send_to_box(&compose, &text),
+                    ));
             }
-            if let Some(at) = at_ms.and_then(chrono::DateTime::from_timestamp_millis) {
-                stamps.push(at.with_timezone(&chrono::Local).format("%H:%M").to_string());
-            }
-            let mut box_ = view().gap(px(look::GAP_4)).child(
-                row()
-                    .child(icon("check", look::ICON_SMALL, palette().faint))
-                    .child(small(stamps.join(" · "))),
-            );
+            let mut box_ = view()
+                .gap(px(look::GAP_4))
+                .child(actions.child(time.map(|time| small(time).pl(px(look::GAP_4)))));
             // The latest reply's suggestions, as chips: a click only fills
             // the box (docs/decisions/agents.md, Juanjose, 2026-11-16).
             if !next.is_empty() {
@@ -775,7 +794,163 @@ fn message(wb: &Workbench, item: Item) -> AnyElement {
             end_ms,
             ..
         } => work(wb, turn, parts, state, start_ms, end_ms),
+        Item::Made { plots, files, .. } => made_card(wb, plots, files),
     }
+}
+
+/// What a finished turn made, in one card (Juanjose, 2026-11-26; idea A):
+/// "1 plot · 1 file changed" and Review, the plots as small pictures (a
+/// click opens the plot), each changed file with its lines added and
+/// removed (a click shows its changes).
+fn made_card(
+    wb: &Workbench,
+    plots: Vec<chat::story::MadePlot>,
+    files: Vec<chat::story::MadeFile>,
+) -> AnyElement {
+    let p = palette();
+    let mut said = Vec::new();
+    if !plots.is_empty() {
+        said.push(format!(
+            "{} plot{}",
+            plots.len(),
+            if plots.len() == 1 { "" } else { "s" }
+        ));
+    }
+    if !files.is_empty() {
+        said.push(format!(
+            "{} file{} changed",
+            files.len(),
+            if files.len() == 1 { "" } else { "s" }
+        ));
+    }
+    let agent = wb
+        .agents
+        .current()
+        .and_then(|c| super::kind_of(&c.info.kind).map(|k| k.name.to_string()))
+        .unwrap_or_else(|| "the agent".into());
+    // Each file from the project, with its changes, for Review.
+    let project = wb.project_path().unwrap_or_default();
+    let root = format!("{}/", project.trim_end_matches('/'));
+    let review: Vec<(String, String)> = files
+        .iter()
+        .map(|f| {
+            let rel = f.path.strip_prefix(&root).unwrap_or(&f.path).to_string();
+            (rel, f.diff.clone())
+        })
+        .collect();
+    let mut head = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_8))
+        .pl(px(look::GAP_8 + look::GAP_2))
+        .pr(px(look::GAP_8))
+        .py(px(look::GAP_6 + 1.0))
+        .child(
+            text(said.join(" · "))
+                .flex_1()
+                .min_w(px(0.0))
+                .text_size(move || px(look::small()))
+                .text_color(p.muted),
+        );
+    if !review.is_empty() {
+        let (w, agent, review) = (wb.clone(), agent.clone(), review.clone());
+        head = head.child(
+            button("Review", move || {
+                crate::panes::git::diff::open_review(&w, agent.clone(), review.clone(), 0)
+            })
+            .test_id("agent-made-review"),
+        );
+    }
+    let mut card = view()
+        .w_full()
+        .test_id("agent-made")
+        .border_1()
+        .border_color(p.line)
+        .rounded(px(look::RADIUS))
+        .overflow_hidden()
+        .child(head);
+    if !plots.is_empty() {
+        let mut thumbs = view()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(look::GAP_8))
+            .px(px(look::GAP_8 + look::GAP_2))
+            .pb(px(look::GAP_8));
+        for plot in plots {
+            let w = wb.clone();
+            let run = plot.run.clone();
+            thumbs = thumbs.child(
+                view()
+                    .test_id("agent-made-plot")
+                    .w(px(112.0))
+                    .h(px(71.0))
+                    .rounded(px(look::CONTROL_RADIUS))
+                    .overflow_hidden()
+                    .bg(look::both(0xFFFFFF, 0xFFFFFF))
+                    .border_1()
+                    .border_color(p.line)
+                    .cursor_pointer()
+                    .on_press(move || {
+                        if let Some(run) = &run {
+                            w.layout.reveal_middle();
+                            w.side.plots.open_run(&w, run);
+                        }
+                    })
+                    .child(
+                        image(crate::workbench::data_url(&plot.mime, &plot.data))
+                            .size_full()
+                            .object_fit(ResizeMode::Contain),
+                    ),
+            );
+        }
+        card = card.child(thumbs);
+    }
+    for (at, file) in files.iter().enumerate() {
+        let name = chat::step_details::base_name(&file.path);
+        let (w, agent, review) = (wb.clone(), agent.clone(), review.clone());
+        let mut row = view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_6))
+            .px(px(look::GAP_8 + look::GAP_2))
+            .py(px(look::GAP_6 + 1.0))
+            .border_t_1()
+            .border_t_color(p.line)
+            .cursor_pointer()
+            .test_id("agent-made-file")
+            .hover(move |s| s.bg(p.ink(look::ROW_HOVER)))
+            .on_press(move || {
+                crate::panes::git::diff::open_review(&w, agent.clone(), review.clone(), at)
+            })
+            .child(crate::icons::picture(
+                &crate::icons::file_icon(&name),
+                look::ICON,
+            ))
+            .child(
+                text(name)
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .number_of_lines(1)
+                    .text_size(move || px(look::small()))
+                    .text_color(p.text),
+            );
+        if let Some(added) = file.added {
+            row = row.child(
+                text(format!("+{added}"))
+                    .text_size(move || px(look::small()))
+                    .text_color(p.ok),
+            );
+        }
+        if let Some(removed) = file.removed {
+            row = row.child(
+                text(format!("−{removed}"))
+                    .text_size(move || px(look::small()))
+                    .text_color(p.err),
+            );
+        }
+        card = card.child(row);
+    }
+    card.into_element()
 }
 
 /// A turn's work as a short story (Juanjose, 2026-11-26;

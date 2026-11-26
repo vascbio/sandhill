@@ -40,11 +40,27 @@ pub struct DiffTab {
     /// Throw away the picked lines, once more to do it.
     confirm: bool,
     generation: u64,
+    /// An agent's changes under review, not git's: shown as given.
+    review: Option<Review>,
+}
+
+/// An agent's changes in a turn, shown one file after another (Juanjose,
+/// 2026-11-26; `docs/design/look-refresh-plan.md`, idea A's Review).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Review {
+    /// "Codex".
+    pub agent: String,
+    /// Each file (from the project) and its changes as unified hunks.
+    pub files: Vec<(String, String)>,
+    pub at: usize,
 }
 
 impl DiffTab {
     pub fn title(&self) -> String {
         let name = split_path(&self.file).0;
+        if let Some(review) = &self.review {
+            return format!("{name} ({})", review.agent);
+        }
         match (&self.sha, self.staged) {
             (Some(sha), _) => format!("{name} @ {}", &sha[..7.min(sha.len())]),
             (None, true) => format!("{name} (staged)"),
@@ -101,11 +117,45 @@ pub fn open(wb: &Workbench, file: String, staged: bool, sha: Option<String>) {
             all: false,
             confirm: false,
             generation: 0,
+            review: None,
         }));
     }
     git.diff_shown.set(true);
     wb.layout.reveal(Panel::Editor);
     read(wb);
+}
+
+/// Opens an agent's changes in the editor area, file `at` of `files` (each
+/// from the project, with its unified hunks); the bar goes on to the next.
+pub fn open_review(wb: &Workbench, agent: String, files: Vec<(String, String)>, at: usize) {
+    let Some((file, text)) = files.get(at).cloned() else {
+        return;
+    };
+    let lines = diff_lines(&text);
+    wb.git.diff.set(Some(DiffTab {
+        repo: String::new(),
+        file: file.clone(),
+        staged: false,
+        sha: None,
+        diff: Some(GitDiff {
+            file,
+            text,
+            truncated: false,
+            binary: false,
+            lines: false,
+        }),
+        lines,
+        error: None,
+        picked: BTreeSet::new(),
+        anchor: None,
+        all: false,
+        confirm: false,
+        generation: 0,
+        review: Some(Review { agent, files, at }),
+    }));
+    wb.git.diff_shown.set(true);
+    wb.layout.reveal_middle();
+    wb.layout.reveal(Panel::Editor);
 }
 
 pub fn close(wb: &Workbench) {
@@ -118,10 +168,10 @@ pub fn close(wb: &Workbench) {
 /// Whether a working tree diff shows, which is read again now and then.
 pub(super) fn wants_reading(wb: &Workbench) -> bool {
     wb.git.diff_shown.get_untracked()
-        && wb
-            .git
-            .diff
-            .with_untracked(|d| d.as_ref().is_some_and(|d| d.sha.is_none()))
+        && wb.git.diff.with_untracked(|d| {
+            d.as_ref()
+                .is_some_and(|d| d.sha.is_none() && d.review.is_none())
+        })
 }
 
 pub(super) fn read(wb: &Workbench) {
@@ -132,8 +182,8 @@ pub(super) fn read(wb: &Workbench) {
     let Some(tab) = diff.get_untracked() else {
         return;
     };
-    // A commit's diff never changes.
-    if tab.sha.is_some() && tab.diff.is_some() {
+    // A commit's diff never changes; an agent's is given.
+    if (tab.sha.is_some() && tab.diff.is_some()) || tab.review.is_some() {
         return;
     }
     let mine = tab.generation + 1;
@@ -358,10 +408,11 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
         DiffKind::Del => (a, r + 1),
         _ => (a, r),
     });
-    let where_ = match (&tab.sha, tab.staged) {
-        (Some(sha), _) => format!("in commit {}", &sha[..7.min(sha.len())]),
-        (None, true) => "staged".into(),
-        (None, false) => "not staged".into(),
+    let where_ = match (&tab.review, &tab.sha, tab.staged) {
+        (Some(review), _, _) => format!("changed by {}", review.agent),
+        (None, Some(sha), _) => format!("in commit {}", &sha[..7.min(sha.len())]),
+        (None, None, true) => "staged".into(),
+        (None, None, false) => "not staged".into(),
     };
     let words = format!("{picked} line{}", if picked == 1 { "" } else { "s" });
     let staged = tab.staged;
@@ -455,7 +506,31 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             })
         }));
     }
-    if tab.sha.is_none() {
+    if let Some(review) = &tab.review {
+        // The next file the agent changed, while there is one.
+        if review.at + 1 < review.files.len() {
+            let (w, review) = (wb.clone(), review.clone());
+            bar = bar.child(
+                bar_button(
+                    "diff-next-file",
+                    &format!("Next file ({} of {})", review.at + 2, review.files.len()),
+                    "chevron.right",
+                )
+                .on_press(move || {
+                    open_review(
+                        &w,
+                        review.agent.clone(),
+                        review.files.clone(),
+                        review.at + 1,
+                    )
+                }),
+            );
+        }
+        let (w, file) = (wb.clone(), tab.file.clone());
+        bar = bar.child(
+            bar_button("diff-open", "Open", "files").on_press(move || w.open_file(file.clone())),
+        );
+    } else if tab.sha.is_none() {
         let w = wb.clone();
         bar = bar.child(
             bar_button(
@@ -466,10 +541,13 @@ fn contents(wb: &Workbench, tab: &DiffTab) -> View {
             .on_press(move || toggle_file(&w)),
         );
     }
-    let (w, file) = (wb.clone(), tab.file.clone());
-    bar = bar.child(
-        bar_button("diff-open", "Open", "files").on_press(move || super::open_repo_file(&w, &file)),
-    );
+    if tab.review.is_none() {
+        let (w, file) = (wb.clone(), tab.file.clone());
+        bar = bar.child(
+            bar_button("diff-open", "Open", "files")
+                .on_press(move || super::open_repo_file(&w, &file)),
+        );
+    }
 
     let mut body = view().min_w(percentage(1.0)).test_id("diff-body");
     let note = |s: String, color: AdaptiveColor| text(s).px(px(14.0)).py(px(8.0)).text_color(color);

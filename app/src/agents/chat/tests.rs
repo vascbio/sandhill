@@ -40,6 +40,7 @@ fn kinds(chat: &Chat) -> Vec<&'static str> {
             Item::Error { .. } => "error",
             Item::Thinking { .. } => "thinking",
             Item::Work { .. } => "work",
+            Item::Made { .. } => "made",
         })
         .collect()
 }
@@ -178,8 +179,9 @@ fn a_streamed_step_repeated_with_more_text_stays_one_row() {
 #[test]
 fn shows_a_recorded_conversation() {
     let chat = build(&recorded(), false);
-    // The steps fold into the turn's work; the reply stays outside.
-    assert_eq!(kinds(&chat), ["user", "work", "reply", "footer"]);
+    // The steps fold into the turn's work; the reply stays outside, then
+    // the card of the cell it added.
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "made", "footer"]);
     assert!(matches!(
         &chat.items[1],
         Item::Work {
@@ -208,7 +210,7 @@ fn shows_a_recorded_conversation() {
         Some(json!({"behavior": "allow"}))
     );
     assert!(steps[2].ask.is_none());
-    let Item::Footer { text, ms, .. } = &chat.items[3] else {
+    let Item::Footer { text, ms, .. } = &chat.items[4] else {
         panic!()
     };
     assert!(text.starts_with("I added an R cell"));
@@ -559,4 +561,23 @@ fn a_stopped_or_failed_turn_says_so() {
     );
     let (_, state, _, end) = work_of(&working);
     assert_eq!((state, end), (WorkState::Working, None));
+}
+
+#[test]
+fn a_turn_that_changed_a_file_ends_with_its_card() {
+    let chat = build(
+        &turn(vec![
+            json!({"kind": "step", "id": "s1", "tool": "Edit", "input": {"file_path": "/p/a.R", "old_string": "a\n", "new_string": "b\n"}, "at_ms": 2_000}),
+            json!({"kind": "step_done", "id": "s1", "output": {}, "at_ms": 3_000}),
+            json!({"kind": "text", "message": "m", "text": "Changed a.R.", "at_ms": 4_000}),
+            json!({"kind": "stop", "at_ms": 5_000}),
+        ]),
+        false,
+    );
+    assert_eq!(kinds(&chat), ["user", "work", "reply", "made", "footer"]);
+    let Item::Made { files, plots, .. } = &chat.items[3] else {
+        panic!()
+    };
+    assert!(plots.is_empty());
+    assert_eq!((files[0].added, files[0].removed), (Some(1), Some(1)));
 }

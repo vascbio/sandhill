@@ -163,7 +163,8 @@ enum Read {
     },
     Zoom {
         run: String,
-        key: String,
+        /// The run's image, else its last.
+        key: Option<String>,
     },
 }
 
@@ -213,7 +214,42 @@ impl Plots {
         }) {
             self.open(wb, &item);
         } else {
-            self.read(wb, session, Read::Zoom { run, key });
+            self.read(
+                wb,
+                session,
+                Read::Zoom {
+                    run,
+                    key: Some(key),
+                },
+            );
+        }
+    }
+
+    /// Opens a plot an agent's run made, by its run, in the zoom card:
+    /// from Plots if it is there, else from the Console's kernel.
+    pub fn open_run(&self, wb: &Workbench, run: &str) {
+        if let Some(item) = self.items.with_untracked(|items| {
+            items
+                .iter()
+                .rev()
+                .find(|item| item.plot.run == run)
+                .cloned()
+        }) {
+            self.open(wb, &item);
+            return;
+        }
+        match wb.bottom.console.shown_session() {
+            Some(session) => self.read(
+                wb,
+                &session,
+                Read::Zoom {
+                    run: run.to_string(),
+                    key: None,
+                },
+            ),
+            None => wb
+                .notice
+                .problem("The plot is no longer in the kernel's history."),
         }
     }
 
@@ -285,7 +321,10 @@ impl Plots {
                                 .is_none_or(|key| key == &notebook::image_key(&item.image))
                     }
                     Read::Zoom { run, key } => {
-                        &item.plot.run == run && key == &notebook::image_key(&item.image)
+                        &item.plot.run == run
+                            && key
+                                .as_ref()
+                                .is_none_or(|key| key == &notebook::image_key(&item.image))
                     }
                 };
                 if keep {

@@ -10,7 +10,7 @@ fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_string()
 }
 
-pub(super) fn base_name(path: &str) -> String {
+pub(crate) fn base_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_string()
 }
 

@@ -101,13 +101,18 @@ differs, this wins.
   while an agent works, its steps show in plain words, one line each with
   an icon and how long it took, under "Working for …". When the turn ends
   they fold into "Worked for 1m 56s" ("Stopped after …", "Failed after
-  …"), which opens them again. Approvals say in a sentence what the agent
-  wants to do. Reads in a row join into one line; lines added and removed
+  …"), which opens them again. A turn that made plots or changed files
+  ends with one card: the plots as small pictures, each file with lines
+  added and removed, and Review. Under the reply: Copy, Send to Message
+  Box and the time, then the next-step chips. Approvals say in a sentence
+  what the agent wants to do. Reads in a row join into one line; lines added and removed
   are counted by comparing lines; durations show for runs of a second or
   more; what the agent said between steps folds with them, its last words
   stay outside; a turn waiting for the user never folds. A step the app
   can't word keeps its tool's name, and a click on any step still shows its
-  code, diff and output with Copy and ⋯.
+  code, diff and output with Copy and ⋯. Review opens the changes in the
+  editor's comparison view (Git's), one file after another; a click on a
+  plot opens it, a click on a file shows its changes.
 - Context panel (Juanjose, 2026-11-16; `docs/design/done/context-plan.md`):
   for Claude Code and Codex, the ring in the box opens a panel with how
   full the conversation is (number, %, a bar of the last request's parts,

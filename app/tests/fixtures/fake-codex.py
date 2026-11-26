@@ -6,6 +6,9 @@ import subprocess
 import sys
 
 THREAD = "019546a0-0000-7000-8000-000000000001"
+# A 4 × 4 PNG, standing in for a plot.
+PIXEL = ("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFUlEQVR4nGP8z8DAwMDAxMDAwMAAAB8AAQX0"
+         "M7cAAAAASUVORK5CYII=")
 MODEL = "test-model"
 
 
@@ -95,6 +98,18 @@ elif "app-server" in sys.argv:
             if text == "Check the live kernel":
                 reply = tool("run_code", {"language": "python", "code": "print(6 * 7)"})
                 answer = "The live kernel printed 42." if "42" in json.dumps(reply) and reply and not reply["isError"] else f"Kernel problem: {reply}"
+            elif text == "Make a plot":
+                # A small picture shown by the kernel, as a plot would be.
+                code = ("import base64; from IPython.display import Image, display; "
+                        "display(Image(data=base64.b64decode('" + PIXEL + "')))")
+                item = {"type": "mcpToolCall", "id": "plot-call", "server": "sandhill",
+                        "tool": "run_code", "arguments": {"language": "python", "code": code}}
+                send({"method": "item/started", "params": {"turnId": turn["id"], "item": item}})
+                reply = tool("run_code", {"language": "python", "code": code})
+                item["status"] = "failed" if not reply or reply["isError"] else "completed"
+                item["result"] = reply
+                send({"method": "item/completed", "params": {"turnId": turn["id"], "item": item}})
+                answer = "Made a plot."
             elif text == "Add to the open notebook":
                 reply = tool("add_cell", {"code": "print('from the agent')", "run": True})
                 answer = "Added a cell." if reply and reply and not reply["isError"] else f"Notebook problem: {reply}"
