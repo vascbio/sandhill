@@ -1870,3 +1870,11 @@ Given on the plan page.
 16. **The title bar's right end:** six buttons, the theme switch in the ☰
     menu.
 17. **The icon design:** build it as drawn.
+18. **How folders are coloured:** one neutral folder for all, with the
+    family's colour on its emblem.
+19. **The file and folder colours:** build them as drawn. Before step 29
+    is built, check each recoloured logo (Jupyter, Python, Quarto, R)
+    against its project's trademark and brand rules; a logo whose rules
+    forbid recolouring keeps its own colours, and Juanjose is told which
+    (coordinator's note, 2026-11-26: Juanjose was told this check is still
+    to do).
