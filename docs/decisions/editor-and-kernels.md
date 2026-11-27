@@ -267,7 +267,9 @@ by sentence); where an older plan differs, this wins.
   font before).
   The action row (Juanjose, 2026-11-14; `docs/design/done/data-explorer-redesign-plan.md`;
   a pane strip like every pane's since Juanjose, 2026-11-26, the look
-  refresh, with each header's ⋮ showing on reach, and a table filtered to
+  refresh, with each header's ⋮ always shown, muted (Juanjose, 2026-11-26:
+  hidden until reached, its room read as a gap, as with the pane size
+  buttons), and a table filtered to
   nothing saying "No rows match these filters" with Clear Filters (named
   so the chips' "Clear all" keeps its one meaning, 2026-11-26), which
   takes the filters and the search away and keeps the sort) holds, left, the column panel toggle, the table's name (code on hover) and

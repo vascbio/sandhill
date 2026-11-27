@@ -446,7 +446,7 @@ colour, edge, corner or shadow of its own.
 | Selection | Neutral and raised, like the picked tab (question 7). The accent is for the one main button, focus and links. A picked item's check is in the text colour. |
 | Questions in a row | Cancel, then the verb in red (`Kind::Danger`); the row keeps its height and gets the light neutral tint; one short line says what will happen; Escape is Cancel; the verb is red only when it removes or stops something. |
 | Empty states | What is missing, one line on what will appear, and the next step as a button (idea D). |
-| Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). Not the pane size buttons: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap). |
+| Reach | Secondary buttons on rows and bars (⋯, ×, pin, ⋮) show while the pointer is on them or the keyboard is in them, keeping their room; always while they show a state that isn't the usual one (idea D). Not the pane size buttons: Pane size buttons always show (Juanjose, 2026-11-26, after trying them hidden until reached: the hidden buttons' room read as an empty gap). Nor the Data Explorer's column ⋮, which always shows, muted, for the same reason (Juanjose, 2026-11-26). |
 | Motion | Hover reveals fade in 0.12 s. Menus, dropdowns and popups fade in over 0.16 s and grow from 96% from what opened them, then fade out over 0.12 s. Cards fade and rise 4 points over 0.2 s. Notices slide up 8 points and fade. The picked tab or row slides over 0.2 s on a soft spring. Popups that follow typing (completion, signature) never move while one types; the hover box only fades. Nothing moves with Reduce Motion (idea E). |
 | A limit | The floating colour is fixed (`#1C1C1C` in dark). The side panes are glass, so over a bright desktop they come out lighter than over a dark one, close to that colour; there the hairline edge and the shadow do the separating. If that isn't enough, the floating colour can be worked out from the pane surface instead. |
 | The Mac's own | Menus the Mac draws (the editor's and the AI's right-click menus, the Data Explorer's column, Export and Filter menus, a few ⋯ menus in Welcome and the guided views), alerts and file windows stay as macOS draws them. |
@@ -518,7 +518,7 @@ box, **C** state in lists, **D** reach and empty states, **E** motion,
 | --- | --- | --- | --- |
 | Project window | `window.rs`, `shell.rs` | | Ideas A to F above |
 | Welcome | `welcome/mod.rs:964` | Sidebar on glass; the selected page filled with the accent | Neutral selection (question 7); F: already one sheet, unchanged |
-| Data Explorer window | `panes/side/data/ui.rs:422` | Its own 34-point bar; its menus are the Mac's | Its bar becomes a pane strip; each column's ⋮ on reach (D); a filtered-out table says "No rows match these filters" with Clear All (D); menus stay the Mac's |
+| Data Explorer window | `panes/side/data/ui.rs:422` | Its own 34-point bar; its menus are the Mac's | Its bar becomes a pane strip; each column's ⋮ always shown, muted (Juanjose, 2026-11-26; first built on reach); a filtered-out table says "No rows match these filters" with Clear All (D); menus stay the Mac's |
 | Server folder chooser | `welcome/folder_dialog.rs:506` | S6 card | Rules; "This folder is empty" offers New Folder (D) |
 
 **Welcome's pages**
@@ -1793,7 +1793,8 @@ then icons (23 to 29).
     reach, and an empty state with its next step on every page that can
     be empty. Check: each page, with nothing open and with projects open.
 15. **The Data Explorer window and the server folder chooser**: their
-    bars, ⋮ on reach, empty results. Check: filter a table to nothing.
+    bars, ⋮ always shown (Juanjose, 2026-11-26), empty results. Check: filter
+    a table to nothing.
 16. **In-editor tools and guided work**: the find bar, outline, diffs and
     file history, the cell toolbar on reach, the Guide's and Explore's
     empty states, and the agent's steps in a cell (A). Check: each tool

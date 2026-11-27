@@ -210,12 +210,11 @@ fn pane(wb: &Workbench, table: &Table) -> View {
                                                 )
                                             })
                                         }));
-                                        // ⋮ on reach (idea D): shown while the
-                                        // pointer is on its header.
+                                        // ⋮ always shown, muted (Juanjose,
+                                        // 2026-11-26: hidden until reached, its
+                                        // room read as a gap).
                                         row = row.child(
                                             icon_action("more.vertical", "Column actions")
-                                                .opacity(0.0)
-                                                .group_hover(|s| s.opacity(1.0))
                                                 .test_id(&format!("data-column-{id}"))
                                                 .on_press(move || {
                                                     column_menu(&controls.0, &controls.1, id, None)

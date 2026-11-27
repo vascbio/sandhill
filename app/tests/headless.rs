@@ -590,15 +590,17 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         // The table's own Columns button closes the list (it starts open).
         app.press("id:data-toggle-columns").unwrap();
         app.wait_for_within("id:data-column-0", long).unwrap();
-        // The bar is a pane strip; a column's ⋮ shows on reach.
+        // The bar is a pane strip; a column's ⋮ always shows, with the
+        // pointer away from its header (Juanjose, 2026-11-26).
         app.wait_for_within("id:data-strip >> id:data-search", long)
             .unwrap();
-        let hidden = app
+        app.hover("id:data-strip >> id:data-search").unwrap();
+        let shown = app
             .screen()
             .view_style("id:data-column-0")
             .unwrap()
             .unwrap();
-        assert_eq!(hidden.opacity, 0.0, "{hidden:?}");
+        assert_eq!(shown.effective_opacity, 1.0, "{shown:?}");
         // The column picked in the table is raised in the column list
         // (opened again for this, then closed).
         app.press("id:data-toggle-columns").unwrap();
