@@ -1,0 +1,1127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Bulk RNA-seq from FASTQ: the screens</title>
+<style>
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 4px 0; }
+  .szs { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .szs > figure { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  /* ---- Sandhill as built (app/src/look.rs, welcome/widgets.rs), at Interface size 14 ---- */
+  .sh { --bg: #0a0a0a; --text: #fafafa; --mu: rgba(250,250,250,.85); --mu2: #a3a3a3; --fa: rgba(82,82,82,.9); --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --warn: #facc15; --err: #f87171; --busy: #22d3ee; --chunk: #262626; --side: #121212; --wall: #171717;
+    --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5); --scrim: rgba(10,10,10,.45);
+    --ink3: rgba(250,250,250,.03); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink12: rgba(250,250,250,.12); --ink40: rgba(250,250,250,.4);
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    color: var(--text); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --fa: rgba(163,163,163,.9); --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --warn: #eab308; --err: #ef4444; --busy: #06b6d4; --chunk: #f5f5f5; --side: #f7f7f7; --wall: #f0f0f0;
+    --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14); --scrim: rgba(10,10,10,.16);
+    --ink3: rgba(10,10,10,.03); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink12: rgba(10,10,10,.12); --ink40: rgba(10,10,10,.4);
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff; --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; border: 0; }
+  .sh .mu { color: var(--mu); } .sh .fa { color: var(--fa); } .sh .warn { color: var(--warn); } .sh .err { color: var(--err); } .sh .ok { color: var(--ok); }
+  .sh .sm { font-size: 12px; line-height: 16px; } .sh .lab { font-size: 13px; } .sh .b { font-weight: 600; } .sh .med { font-weight: 500; }
+  .sh .num { font-variant-numeric: tabular-nums; }
+  .sh .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .sh .flex { flex: 1; min-width: 0; }
+  .sh .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  /* Welcome window */
+  .wwin { width: 1036px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 60px rgba(0,0,0,.35); display: flex; overflow: hidden; position: relative; }
+  .wside2 { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 44px 8px 12px; display: flex; flex-direction: column; gap: 1px; }
+  .wside2 .it { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px; border-radius: 7px; color: var(--text); white-space: nowrap; }
+  .wside2 .it .ic { color: var(--mu2); }
+  .wside2 .it.on { background: var(--raised); box-shadow: var(--tabsh); }
+  .wside2 .it.on .ic { color: var(--text); }
+  .wside2 .hd { padding: 10px 8px 4px; font-size: 12px; font-weight: 600; color: var(--mu2); }
+  .wmain { flex: 1; min-width: 0; background: var(--bg); padding: 59px 28px 28px; display: flex; justify-content: center; }
+  .wcol { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+  .lights2 { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; z-index: 2; }
+  .lights2 i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights2 i:nth-child(2) { background: #febc2e; } .lights2 i:nth-child(3) { background: #28c840; }
+  .ptitle { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .phead .ln { font-size: 13px; color: var(--mu); margin-top: 6px; }
+  /* Buttons (widgets.rs) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 25px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.row { height: 19px; padding: 0 8px; }
+  .btn.big { height: 29px; padding: 0 14px; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  .btn.dan { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn.dis { opacity: .5; }
+  .btn.hov { background: var(--ink12); }
+  .ghost { display: inline-flex; align-items: center; height: 25px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--text); flex: none; }
+  .brow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .brow.r { justify-content: flex-end; }
+  /* Choices, boxes, rows */
+  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .choice.hov { background: var(--ink6); }
+  .choice.on { background: var(--raised); box-shadow: var(--tabsh); border-color: transparent; }
+  .choice .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .h2b { font-weight: 600; }
+  .box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; min-height: 27px; padding: 8px 12px; }
+  .srow + .srow, .box > * + * { border-top: 1px solid var(--line); }
+  .srow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cbody { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sect { font-size: 12px; font-weight: 600; color: var(--mu); }
+  .rline { display: flex; align-items: center; gap: 6px; min-height: 27px; border-radius: 6px; }
+  .pk { display: flex; flex-direction: column; padding-left: 12px; gap: 2px; }
+  .pk .p { display: flex; flex-direction: column; }
+  .cmd { padding: 8px; border-radius: 6px; background: var(--ink6); font: 12px/1.45 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .review { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 16px; }
+  .lbl110 { width: 110px; flex: none; }
+  .field { height: 25px; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; }
+  .seg2 { display: inline-flex; gap: 6px; }
+  .dot2 { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+  .cardf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .cardf .ttl { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .tbl { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .tbl table { border-collapse: collapse; width: 100%; margin: 0; background: none; border: 0; }
+  .tbl th, .tbl td { padding: 0 8px; height: 27px; text-align: left; white-space: nowrap; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 400; }
+  .tbl thead th { border-top: 0; background: var(--ink6); font-weight: 600; }
+  .tbl tbody tr:nth-child(even) td { background: var(--ink3); }
+  .tbl.wrap td { white-space: normal; height: auto; min-height: 27px; padding: 5px 8px; vertical-align: top; }
+  .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .fig { display: block; border-radius: 6px; }
+  .figbox { display: flex; flex-direction: column; gap: 6px; }
+  .figcap2 { font-size: 12px; color: var(--mu2); }
+  /* ---- The Guide, as built (quick/guided/view.rs, guide/mod.rs) ---- */
+  .sh { --chrome: #171717; --gedge: rgba(38,38,38,.55); --panel: #0a0a0a; }
+  [data-gx-theme=light] .sh { --chrome: #f8f8f8; --gedge: rgba(229,229,229,.10); --panel: #fafafa; }
+  [data-gx-theme=light] .sh .gpane { --gedge: rgba(10,10,10,.09); }
+  .gpane { background: var(--bg); border: 1px solid var(--gedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; box-shadow: 0 1px 2px rgba(10,10,10,.09); }
+  .gstrip { height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: .5px solid var(--gedge); background: var(--bg); white-space: nowrap; }
+  .gstrip .facts { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--ink6); flex: none; }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .grail { width: 232px; flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .gstep { display: flex; gap: 8px; padding: 6px; min-height: 27px; border-radius: 6px; }
+  .gstep.on { background: var(--raised); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .gstep .mk { width: 14px; flex: none; display: flex; justify-content: center; padding-top: 1px; }
+  .gstep .tx { display: flex; flex-direction: column; min-width: 0; }
+  .gstep .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gstep .su { color: var(--mu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--fa); margin: 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .ring.on { border-color: var(--ac); }
+  .ring.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .gtitle { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .prose { color: var(--mu); max-width: 480px; }
+  .sent { max-width: 480px; }
+  .gsplit { display: flex; gap: 12px; align-items: flex-start; }
+  .gsplit .res { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .gsplit .notes { width: 40%; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chk { display: flex; gap: 4px; align-items: flex-start; }
+  .chk .ic { margin-top: 2px; }
+  .chk.tint { padding: 6px; border-radius: 6px; }
+  .chk.tint.w { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+  .chk.tint.e { background: color-mix(in srgb, var(--err) 6%, transparent); }
+  .makes { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .makes .h { font-size: 13px; font-weight: 600; }
+  .makes .g { font-weight: 600; }
+  .makes .it { display: flex; gap: 6px; }
+  .makes .it i { width: 12px; flex: none; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tile { min-width: 88px; padding: 4px 8px; border: 1px solid var(--gedge); border-radius: 12px; background: var(--chrome); display: flex; flex-direction: column; }
+  .tile b { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .trow { display: flex; align-items: center; gap: 6px; }
+  .figs { display: flex; flex-wrap: wrap; gap: 6px; max-width: 566px; }
+  .thumb { width: calc(49% - 1px); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .thumb .fr { width: 100%; max-width: 280px; aspect-ratio: 4 / 3; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .thumb .fr svg { width: 100%; height: 100%; }
+  .thumb .lb { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .gfoot { min-height: 27px; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gfoot .btn, .gscroll .btn { height: 19px; padding: 0 8px; }
+  .frm { display: flex; flex-direction: column; gap: 6px; }
+  .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .nf { width: 72px; height: 19px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
+  .tf { width: 240px; height: 19px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; display: inline-flex; align-items: center; }
+  .tf.ph { color: var(--mu); }
+  .pills { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+  .pill { height: 19px; padding: 0 8px; border-radius: 99px; display: inline-flex; align-items: center; color: var(--mu); font-size: 13px; }
+  .pill.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .pill.dis { opacity: .5; }
+  .sw { width: 28px; height: 16px; border-radius: 8px; background: var(--ac); position: relative; flex: none; display: inline-block; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .sw.off { background: var(--chunk); }
+  .sw.off::after { right: auto; left: 2px; }
+  .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink40); display: inline-block; flex: none; }
+  .cbx.on { background: var(--ac); border-color: var(--ac); }
+  .qtab { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 2px 8px; max-width: 480px; }
+  .qtab .r { text-align: right; color: var(--mu); font-variant-numeric: tabular-nums; }
+  .qtab .t { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
+  .namerow { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+  .sugg { display: flex; align-items: center; gap: 6px; color: var(--mu); }
+  .sugg .src { font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 4px; background: var(--ink6); color: var(--mu); flex: none; }
+  .gwin { width: 1180px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 60px rgba(0,0,0,.35); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .gwin .tb3 { height: 31px; flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 6px 0 78px; }
+  .gwin .cap3 { display: inline-flex; align-items: center; height: 25px; border-radius: 99px; background: var(--capbg); padding: 0 3px 0 8px; gap: 6px; white-space: nowrap; }
+  .gwin .tab3 { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; color: var(--mu); font-size: 13px; }
+  .gwin .tab3.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .gwin .cols3 { padding: 3px 7px 7px; display: flex; gap: 3px; }
+  /* ---- Added for the FASTQ screens, from the same sources: look.rs, welcome/mod.rs, welcome/widgets.rs,
+     quick/guided/view.rs, guide/mod.rs, panes/viewer.rs, welcome/footprint.rs, welcome/projects.rs ---- */
+  /* Welcome's and the Guide's faint (wp()): the muted grey in light, the text at 80% in dark */
+  .sh { --gfa: rgba(250,250,250,.8); }
+  [data-gx-theme=light] .sh { --gfa: #737373; }
+  .ring { border-color: var(--gfa); }
+  .sh .busy { color: var(--busy); }
+  .sh .nowrap { flex-wrap: nowrap; }
+  .sh .ici { display: inline-flex; flex: none; }
+  .sh .lt { display: none; }
+  [data-gx-theme=light] .sh .dk { display: none; }
+  [data-gx-theme=light] .sh .lt { display: inline-block; }
+  .sh img.fi { width: 14px; height: 14px; flex: none; vertical-align: middle; }
+  .cbx { display: inline-flex; align-items: center; justify-content: center; color: var(--onac); vertical-align: middle; }
+  .cbx.dis { opacity: .5; }
+  /* Welcome's sidebar as built today: Start, Devices, Settings, ten rows (welcome/mod.rs) */
+  .wside3 { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 43px 12px 0; display: flex; flex-direction: column; gap: 2px; }
+  .wside3 .it { display: flex; align-items: center; gap: 6px; min-height: 27px; padding: 0 8px; border-radius: 6px; color: var(--mu); white-space: nowrap; }
+  .wside3 .it.dev { color: var(--text); }
+  .wside3 .it.on { background: var(--raised); box-shadow: var(--tabsh); color: var(--text); }
+  .wside3 .hd { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--mu); }
+  .wside3 .hd.gap { margin-top: 12px; }
+  .wside3 .brand { margin-top: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 20px; }
+  .wside3 .brand img { width: 62px; height: 62px; }
+  .wtheme { position: absolute; right: 7px; top: 3px; width: 25px; height: 25px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); z-index: 2; }
+  .wmain3 { flex: 1; min-width: 0; background: var(--bg); padding: 59px 28px 28px; display: flex; justify-content: center; }
+  .found { display: flex; flex-direction: column; gap: 2px; }
+  .dtabs { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtab { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; font-size: 13px; color: var(--mu); }
+  .dtab .ic { color: var(--text); }
+  .dtab.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .grp { display: flex; flex-direction: column; gap: 6px; }
+  .grp > .gt { padding: 0 12px; font-size: 12px; font-weight: 600; color: var(--mu); }
+  .prow { display: flex; align-items: center; gap: 12px; min-height: 27px; padding: 8px 12px; }
+  .prow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .prow.ask { background: var(--ink6); border-radius: 6px; }
+  .box > .prow + .prow { border-top: 1px solid var(--line); }
+  .sm.mono { font-size: 12px; }
+  /* Recent's rows (welcome/projects.rs) */
+  .rrow { display: flex; align-items: center; gap: 8px; min-height: 27px; padding: 8px 12px; border-radius: 6px; }
+  .rrow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .rrow .under { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--mu); }
+  .rrow .st { display: flex; align-items: center; gap: 4px; flex: none; }
+  /* The Guide: pane buttons, the step's progress, the review */
+  .ib { width: 23px; height: 23px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--mu); flex: none; }
+  .pbtns { display: inline-flex; gap: 2px; margin-left: 6px; }
+  .wh { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
+  .whl { display: flex; gap: 6px; align-items: flex-start; }
+  .whl .ici { margin-top: 1px; }
+  .top { display: flex; flex-direction: column; gap: 2px; max-width: 560px; }
+  .pbar { height: 6px; border-radius: 99px; background: var(--ink8); overflow: hidden; display: flex; max-width: 480px; margin: 2px 0; }
+  .pbar i { display: block; height: 100%; background: var(--ac); }
+  .pbar i.r { background: var(--busy); }
+  .rbox { max-width: 560px; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--gedge); border-radius: 6px; background: var(--chrome); }
+  [data-gx-theme=light] .sh .rbox { --gedge: rgba(10,10,10,.09); }
+  .rsect { font-size: 12px; font-weight: 600; color: var(--mu); margin-top: 4px; }
+  .rbox .pk { padding-left: 12px; }
+  .rbox .lnk { color: var(--text); text-decoration: underline; text-decoration-color: var(--ink40); }
+  .gfoot.ask { background: color-mix(in srgb, var(--text) 6%, var(--chrome)); }
+  .gfoot .msg b { font-weight: 600; }
+  .fmsg { display: inline-flex; flex: none; width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--gfa); }
+  .dotb { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); display: inline-block; flex: none; }
+  .stt { display: inline-flex; align-items: center; gap: 4px; }
+  .tbl tr.off td { color: var(--mu); }
+  .tbl td .ici { vertical-align: middle; }
+  .menu3 { position: absolute; z-index: 3; width: 210px; background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 6px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+  .menu3 .mi { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; }
+  .menu3 .mi.hov { background: var(--ink8); }
+  .scard { width: 189px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; align-self: flex-start; }
+  .scard .h { font-weight: 600; }
+  .lay { display: flex; gap: 8px; align-items: stretch; }
+  .setaside { display: flex; flex-direction: column; gap: 4px; max-width: 560px; }
+  .setaside .r { display: flex; gap: 6px; align-items: flex-start; }
+  .setaside .r .ici, .setaside .r img { margin-top: 1px; }
+  .match { max-width: 560px; }
+  .ghead { font-size: 12px; font-weight: 600; color: var(--mu); padding-top: 8px; }
+  /* The main window: title bar's right end and the collapsed Console, Terminal and Jobs */
+  .gwin .rbtns { display: inline-flex; align-items: center; gap: 10px; color: var(--mu); }
+  .gwin .rbtns .g { display: inline-flex; gap: 2px; }
+  .gwin .rbtns .c { width: 25px; height: 25px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+  .gwin .rbtns .c.on { color: var(--text); }
+  .gwin .plus { width: 25px; height: 25px; border-radius: 50%; background: var(--capbg); display: inline-flex; align-items: center; justify-content: center; color: var(--mu); }
+  .gwin .cols3.col { flex-direction: column; }
+  .bstrip { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px; border-radius: 12px; background: color-mix(in srgb, var(--bg) 62%, transparent); border: 1px solid var(--gedge); }
+  .track { display: inline-flex; align-items: center; gap: 1px; height: 23px; padding: 2px; border-radius: 99px; background: var(--capbg); }
+  .ptab { display: inline-flex; align-items: center; height: 19px; padding: 0 8px; border-radius: 99px; color: var(--mu); font-size: 13px; white-space: nowrap; }
+  .ptab.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  /* The Viewer (panes/viewer.rs) with MultiQC's page, drawn as a sketch: MultiQC draws its own page */
+  .vpane { border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--gedge); box-shadow: 0 1px 2px rgba(10,10,10,.09); }
+  .vstrip { height: 28px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 6px; border-bottom: .5px solid var(--gedge); }
+  .vrow { height: 27px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: .5px solid var(--gedge); }
+  .mqc { flex: 1; min-height: 0; display: flex; background: #fff; color: #333; font: 11px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif; overflow: hidden; }
+  .mqc .nav { width: 150px; flex: none; background: #f7f7f7; border-right: 1px solid #e3e3e3; padding: 10px 8px; display: flex; flex-direction: column; gap: 5px; color: #555; }
+  .mqc .nav b { color: #222; font-size: 13px; }
+  .mqc .main { flex: 1; min-width: 0; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .mqc .h { font-size: 15px; color: #222; font-weight: 600; }
+  .mqc .sk { height: 8px; border-radius: 2px; background: #e6e6e6; }
+  .mqc table { border-collapse: collapse; width: 100%; margin: 0; background: none; }
+  .mqc th, .mqc td { border: 0; border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; font-size: 11px; color: #333; background: none; text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .mqc th { font-weight: 600; }
+  /* A macOS notification, as macOS draws it; only the words are Sandhill's */
+  .macn { width: 344px; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 18px; background: rgba(46,46,48,.86); color: #fff; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.14), 0 10px 30px rgba(0,0,0,.35); font: 13px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; }
+  [data-gx-theme=light] .macn { background: rgba(246,246,246,.94); color: #000; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.08), 0 10px 30px rgba(0,0,0,.16); }
+  .macn img { width: 32px; height: 32px; flex: none; border-radius: 7px; }
+  .macn .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .macn .r1 { display: flex; gap: 8px; align-items: baseline; }
+  .macn .r1 b { font-weight: 600; flex: 1; min-width: 0; }
+  .macn .when { font-size: 12px; opacity: .55; flex: none; }
+  .macs { display: flex; flex-direction: column; gap: 10px; padding: 18px; border-radius: 12px; background: linear-gradient(135deg, #5a6f8f, #8f7d6a); }
+  [data-gx-theme=light] .macs { background: linear-gradient(135deg, #c9d6ea, #eadfce); }
+  /* Small drawings side by side, and the wording table */
+  .szs2 { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .szs2 > figure { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw="words"] { width: auto; }
+  .words td:first-child { color: var(--gx-muted); min-width: 0; }
+  .words td { vertical-align: top; }
+  .words td:last-child { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill · bulk RNA-seq from FASTQ · screens</span>
+    <h1>Bulk RNA-seq from FASTQ: the screens</h1>
+    <p class="gx-lede">The screens for starting a bulk analysis from a folder of FASTQ files, phases 1 and 2 of the plan you approved today, drawn in the app’s built look beside today’s bulk steps. One recommended design at real size, on a server and on this Mac; switch the page to Light to see the other theme.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Built from today’s Guide and Welcome</span>
+      <span class="gx-chip"><b>3</b> new steps, <b>8</b> in all</span>
+      <span class="gx-chip">On a server and on this Mac</span>
+      <span class="gx-chip"><b>3</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What the drawings settle</b></p>
+    <ul class="why">
+      <li><b>Starting:</b> Bulk RNA-seq asks what you start from in a step of its own, like “Work in R or Python?”. FASTQ files lead to Your reads, where “Count on:” is built like GEO’s “Download on:”. Then Name and place, as today.</li>
+      <li><b>The Guide is the same Guide</b>, with eight steps: three new ones in front of today’s five. The header names the organism and the reference, and shows the reads folder as one chip, not 24 file chips.</li>
+      <li><b>The quick check needs the reference’s index</b>, so it runs as the first part of counting, before the long run. Its result comes back to Your reads, and a sample that looks wrong stops the run and asks you.</li>
+      <li><b>One review before anything installs or downloads</b>, opened in place on the step like Python’s downloads. It lists the device’s check line by line, the tools, the reference and its folder, R’s tximport, the total, the time and the script. A refusal gives the numbers and a way on.</li>
+      <li><b>Counting:</b> a top line, the reference line and a row per sample. Stop is asked in the footer’s row. Picking up again is “Continue Counting”, because the footer’s Continue already means “go to the next step”.</li>
+      <li><b>Failures, Read quality, and the rest:</b> each failure in the plan’s words with one way forward. Read quality shows the summary, the table, warnings with Leave Out a Sample… and MultiQC in the Viewer. Also drawn: Your samples during the run, sandhill-rnaseq on R and Python, references on Sandhill’s Files, Recent’s words and the macOS notification.</li>
+      <li><b>No new marks, colours or controls.</b> Times and sizes use the settled formats (“1h 12m”, “57.6 GB”). Every size and time is the plan’s estimate, a placeholder until phase 1 measures it.</li>
+    </ul>
+  </div>
+
+  <h2>1. Starting from FASTQ files</h2>
+  <p class="how">Bulk RNA-seq now asks what you start from, in a step of its own, as single-cell asks for the language. FASTQ files lead to “Your reads”. Each device chooses a folder its usual way: the Mac’s own folder window on this Mac, Sandhill’s chooser on a server. One line says what was found. With no server connected, “Count on:” reads “This Mac” as plain words, as GEO’s row does.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="What did you sequence?"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-kind"></div></div><figcaption>Bulk RNA-seq’s line now names both starts (new wording)</figcaption></figure></section>
+      <section data-tab="What do you start from?"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-from"></div></div><figcaption>New step: the plan’s two choices, each with one line on what it needs</figcaption></figure></section>
+      <section data-tab="Your reads, nothing chosen"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-empty"></div></div><figcaption>This Mac picked first, as GEO’s row does; Continue waits for a folder</figcaption></figure></section>
+      <section data-tab="Looking"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-looking"></div></div><figcaption>Reading the folder and two folders down, on the server</figcaption></figure></section>
+      <section data-tab="Found, on a server"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-found"></div></div><figcaption>The plan’s one line on what was found, and what was set aside</figcaption></figure></section>
+      <section data-tab="Found, on this Mac"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-mac"></div></div><figcaption>A small single-end study on this Mac</figcaption></figure></section>
+      <section data-tab="Nothing found"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-none"></div></div><figcaption>Said in the problem colour, with the endings Sandhill looks for</figcaption></figure></section>
+      <section data-tab="Server not connected"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-offline"></div></div><figcaption>GEO’s connection line and Connect, word for word</figcaption></figure></section>
+      <section data-tab="Name and place"><figure class="gx-figure"><div class="gx-frame"><div data-draw="st-place"></div></div><figcaption>Today’s page; the folder is made on the device that counts</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>2. The Guide for an analysis from reads</h2>
+  <p class="how">The guided layout as built: the Guide is the editor’s first tab, the left column starts hidden, and Console, Terminal and Jobs are folded to their title row. This analysis has no AI helper signed in, so there is no AI pane. Counting is one job: it also shows in the Jobs tab with its log.</p>
+  <gx-wide size="full">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="window"></div></div><figcaption>On lab-server, counting sample 5 of 12</figcaption></figure>
+  </gx-wide>
+
+  <h2>3. Your reads</h2>
+  <p class="how">The first step: a row per sample with its tick, name, single or paired, files and size; the organism; the files set aside and why; the sample sheet and the facility’s checksums. The quick check runs when you count. Its result shows here, with a mark on the step’s line when a sample needs you.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Found"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-found"></div></div><figcaption>As found in /data/run42, with the facility’s MD5.txt beside the reads</figcaption></figure></section>
+      <section data-tab="A row’s menu"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-menu"></div></div><figcaption>A row’s ⋯ changes its files when the guess from the names is wrong</figcaption></figure></section>
+      <section data-tab="Sheet guesses"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-sheet"></div></div><figcaption>A sheet’s names that aren’t exact are guesses, confirmed as in GEO’s matching table</figcaption></figure></section>
+      <section data-tab="After the quick check"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-checked"></div></div><figcaption>Back from counting’s first part: one sample doesn’t look human</figcaption></figure></section>
+      <section data-tab="On this Mac"><figure class="gx-figure"><div class="gx-frame"><div data-draw="r-mac"></div></div><figcaption>Single-end, no sample sheet: the groups are named later, in Your samples</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>4. Before anything installs or downloads</h2>
+  <p class="how">Set Up and Count opens the review in place, above the footer, like Python’s downloads. It checks the device line by line, then lists the tools, the reference and its folder, R’s tximport, the total, the time and the script. Parts already there read “ready”. When something stops it, the review gives the reason in numbers, drops the verb and offers a way on. Nothing installs or downloads until you press the verb.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="First time on a server"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-server"></div></div><figcaption>Tools, reference and index all new on lab-server</figcaption></figure></section>
+      <section data-tab="Everything ready"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-ready"></div></div><figcaption>The next analysis on the same server: nothing to download</figcaption></figure></section>
+      <section data-tab="The script"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-script"></div></div><figcaption>Show the Script: the file written into the analysis, which also runs without Sandhill</figcaption></figure></section>
+      <section data-tab="This Mac, 36 GB"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-mac36"></div></div><figcaption>The plan’s line for a Mac: about how long, and keep it plugged in</figcaption></figure></section>
+      <section data-tab="This Mac, 16 GB"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-mac16"></div></div><figcaption>The smaller index, said in the plan’s line</figcaption></figure></section>
+      <section data-tab="Refused: 8 GB"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-mac8"></div></div><figcaption>Refused with the numbers, before anything downloads; Use a Server… opens Devices</figcaption></figure></section>
+      <section data-tab="Refused: disk"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-disk"></div></div><figcaption>Too little room once Sandhill’s reserve is kept (the smaller of 10% of the disk and 20 GB)</figcaption></figure></section>
+      <section data-tab="Small home folder"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-ref"></div></div><figcaption>The reference doesn’t fit in the server’s home folder; Change… picks another disk, remembered for lab-server</figcaption></figure></section>
+      <section data-tab="A cluster’s login node"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-login"></div></div><figcaption>The plan’s line and its tick; the verb waits for the tick</figcaption></figure></section>
+      <section data-tab="tximport missing"><figure class="gx-figure"><div class="gx-frame"><div data-draw="v-tx"></div></div><figcaption>R’s part is installed the usual way, into the library you choose; counting can start meanwhile</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>5. Count the reads</h2>
+  <p class="how">One job, so it goes on when you close Sandhill, when the connection drops or when the Mac sleeps. The footer says what runs, as for every step. The page has the top line, the reference line and a row per sample. The time left is given only once a sample is done. Show Log opens the job in Jobs.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Before"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-before"></div></div><figcaption>What will happen, in three lines</figcaption></figure></section>
+      <section data-tab="Change…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-change"></div></div><figcaption>Cores to use and Keep the trimmed reads, the plan’s two choices</figcaption></figure></section>
+      <section data-tab="Setting up"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-setup"></div></div><figcaption>The tools first, as an install job, with its own Show Details</figcaption></figure></section>
+      <section data-tab="Downloading"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-download"></div></div><figcaption>The plan’s reference line</figcaption></figure></section>
+      <section data-tab="Building the index"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-index"></div></div><figcaption>Once per device</figcaption></figure></section>
+      <section data-tab="Quick check"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-quick"></div></div><figcaption>The first million reads of every sample, before the long run</figcaption></figure></section>
+      <section data-tab="Stopped after the check"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-paused"></div></div><figcaption>A sample that doesn’t look human: decided before hours are spent</figcaption></figure></section>
+      <section data-tab="Running"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-running"></div></div><figcaption>The plan’s top line, in the settled time format</figcaption></figure></section>
+      <section data-tab="Stop counting?"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-stopask"></div></div><figcaption>Asked in the footer’s row; Escape is Cancel</figcaption></figure></section>
+      <section data-tab="Stopped"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-stopped"></div></div><figcaption>The finished samples are kept</figcaption></figure></section>
+      <section data-tab="Continued"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-continued"></div></div><figcaption>Only the unfinished samples run</figcaption></figure></section>
+      <section data-tab="Done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-done"></div></div><figcaption>The count table is handed to Your samples</figcaption></figure></section>
+      <section data-tab="Done, 11 of 12"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-done11"></div></div><figcaption>One sample’s failure doesn’t stop the others</figcaption></figure></section>
+      <section data-tab="On this Mac"><figure class="gx-figure"><div class="gx-frame"><div data-draw="c-mac"></div></div><figcaption>The same step on this Mac, counting sample 2 of 6</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <p class="how">How much of the run shows at a glance is a matter of taste: the plan has words and rows; a thin bar could sit under the top line.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:560px">
+      <section data-question="Q-A" data-choice="words and rows"><span class="gx-ribbon">Recommended</span><h3>A. Words and rows (the plan)</h3><p class="how">Nothing new on the page: the rows already show what is done. Today’s jobs and downloads have no bar either.</p><div class="gx-frame"><div data-draw="qa-words"></div></div></section>
+      <section data-question="Q-A" data-choice="a thin bar too"><h3>B. A thin bar too</h3><p class="how">The samples done, as a bar under the top line. Easier to read from across the room, but a new element in the Guide.</p><div class="gx-frame"><div data-draw="qa-bar"></div></div></section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-A" title="Counting’s progress: words and rows only, or a thin bar too?">
+    <p>Either way the top line and a row per sample stay.</p>
+    <gx-choice value="words and rows" recommended>A. Words and rows<small>As the plan has it.</small></gx-choice>
+    <gx-choice value="a thin bar too">B. A thin bar too</gx-choice>
+  </gx-question>
+
+  <h2>6. When it fails</h2>
+  <p class="how">Each row of the plan’s section 8, in its words, with its one way forward. The tool’s own error is behind Show Log. A failure in one sample lets the others finish; a failure of the whole run keeps what is done and offers Continue Counting once fixed.</p>
+  <gx-wide>
+    <div class="szs2">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-mem"></div></div><figcaption>Not enough memory, building the index</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-disk"></div></div><figcaption>The disk is full</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-cut"></div></div><figcaption>A FASTQ file cut short: the others go on</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-pair"></div></div><figcaption>Read 1 and read 2 don’t match (found by the quick check)</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-bam"></div></div><figcaption>A file that isn’t FASTQ: set aside in Your reads, nothing to do</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-tool"></div></div><figcaption>A tool missing or broken</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-net"></div></div><figcaption>No network for the tools or the reference</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-sum"></div></div><figcaption>A download that doesn’t match its checksum</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-refdir"></div></div><figcaption>The reference folder can’t be written, or is too small</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-org"></div></div><figcaption>Almost no reads counted in every sample</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-restart"></div></div><figcaption>The server restarted: what was left behind, with Clean Up</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-clean"></div></div><figcaption>Clean Up, asked in its row</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-macoff"></div></div><figcaption>This Mac was shut down</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-r"></div></div><figcaption>R stopped while adding up: the settled words, word for word</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>7. Read quality</h2>
+  <p class="how">The third step reads what fastp and Salmon measured. It shows the plan’s summary sentence, the numbers as tiles, a row per sample, and the checks, with Leave Out a Sample… beside a warning. Under the table, Open the Full Report shows MultiQC’s page in the Viewer. The cutoffs are the plan’s, for you to judge before phase 2 ships. Today’s finished steps also show their plots, so this one could too.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:1060px">
+      <section data-question="Q-B" data-choice="table and two figures"><span class="gx-ribbon">Recommended</span><h3>A. The table and two figures, like the steps around it</h3><div class="gx-frame"><div data-draw="q-figs"></div></div></section>
+      <section data-question="Q-B" data-choice="table only"><h3>B. The table only (the plan as written)</h3><div class="gx-frame"><div data-draw="q-table"></div></div></section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-B" title="Read quality: the table only, or the table and two figures?">
+    <p>A draws reads per sample and the ribosomal share in PubOmixR’s style. Both are saved in results/figures and go into the report, as the other steps’ figures do. B leaves every figure to MultiQC’s page.</p>
+    <gx-choice value="table and two figures" recommended>A. The table and two figures<small>Like Quality check and the steps after it.</small></gx-choice>
+    <gx-choice value="table only">B. The table only<small>As the plan has it.</small></gx-choice>
+  </gx-question>
+
+  <h3>Its other states</h3>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="While counting"><figure class="gx-figure"><div class="gx-frame"><div data-draw="q-wait"></div></div><figcaption>Nothing to read yet: the footer’s settled line</figcaption></figure></section>
+      <section data-tab="MultiQC in the Viewer"><figure class="gx-figure"><div class="gx-frame"><div data-draw="q-viewer"></div></div><figcaption>The Viewer as built, here shown wider than its column; MultiQC’s page is sketched, since MultiQC draws it</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>8. Your samples, while the reads are counted</h2>
+  <p class="how">Open for naming the groups while counting runs, with one line saying that its checks wait for the counts. Continue waits for the counts too. The gene symbols come with the counts, so their card has nothing to add.</p>
+  <gx-wide>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="samples"></div></div><figcaption>The sample sheet’s genotype column is already in the table</figcaption></figure>
+  </gx-wide>
+
+  <h2>9. R and Python: sandhill-rnaseq</h2>
+  <p class="how">The read-counting tools get their own row, as sandhill-omicverse has. It shows the device chosen in Welcome’s device tabs, here lab-server. Making it from Count the reads’ review needs no visit here. The row is for seeing it, making it early, and Check and Repair.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Not made"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-offer"></div></div><figcaption>Offered before the environment cards, where sandhill-omicverse’s offer is</figcaption></figure></section>
+      <section data-tab="Make…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-review"></div></div><figcaption>The ask-first review, as every install</figcaption></figure></section>
+      <section data-tab="Made"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-made"></div></div><figcaption>“Ready for counting reads”, the pinned versions, and the settled pinned line</figcaption></figure></section>
+      <section data-tab="Needs repair"><figure class="gx-figure"><div class="gx-frame"><div data-draw="rp-repair"></div></div><figcaption>One package differs from the tested list</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>10. References on Sandhill’s Files</h2>
+  <p class="how">Each reference is a row in a new References group, also when its folder is on another disk. A row gives the organism, the release, the index, the size and the analyses using it. Remove is asked in the row, and refused while an analysis is counting with it.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Listed"><figure class="gx-figure"><div class="gx-frame"><div data-draw="fs-list"></div></div><figcaption>What Sandhill Has Put on lab-server, opened from Resources and Storage</figcaption></figure></section>
+      <section data-tab="Remove the human reference?"><figure class="gx-figure"><div class="gx-frame"><div data-draw="fs-ask"></div></div><figcaption>Asked in its row, Cancel before the red Remove</figcaption></figure></section>
+      <section data-tab="In use"><figure class="gx-figure"><div class="gx-frame"><div data-draw="fs-inuse"></div></div><figcaption>Refused while an analysis counts with it</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>11. Recent, and the notification</h2>
+  <p class="how">Recent’s quiet words at a row’s right, and a macOS notification when a count ends, stops or fails while Sandhill isn’t in front. macOS asks once whether Sandhill may show them. That question comes the first time you press Count, when the reason is plain. With Sandhill quit nothing can be sent; the news waits in Recent.</p>
+  <gx-wide>
+    <div class="szs2">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="recent"></div></div><figcaption>Recent: counting, counts ready, stopped</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="notif"></div></div><figcaption>macOS draws the banner; only the words are Sandhill’s</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>New wording for your approval</h2>
+  <p class="how">Wording the plan already gives counts as yours and isn’t listed. These are the drawings’ new words; the failure sentences are the plan’s.</p>
+  <div data-draw="words"></div>
+
+  <h2>These screens, as drawn</h2>
+  <gx-wide>
+    <section data-question="Q-C" data-choice="as drawn"><span class="gx-ribbon">Recommended</span><h3>Build these screens as drawn</h3><div class="gx-frame"><div data-draw="all"></div></div></section>
+  </gx-wide>
+  <gx-question tag="Q-C" title="Build the FASTQ screens as drawn, or change something?">
+    <p>What each drawing settles is in docs/design/fastq-bulk-plan.md, under “Screens”. Answers to A and B change only their part.</p>
+    <gx-choice value="as drawn" recommended>Build them as drawn</gx-choice>
+    <gx-choice value="change something">Change something<small>Say what in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+var SYS = {"add": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />"}, "agent": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />"}, "arrow.up": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />"}, "ask": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "attach": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\" />"}, "auto": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z\" />"}, "chat": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" />\n  <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />"}, "check": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 6 9 17l-5-5\" />"}, "chevron.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m6 9 6 6 6-6\" />"}, "chevron.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m9 18 6-6-6-6\" />"}, "close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "column.select": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M12 3v18\" />"}, "compact": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m14 10 7-7\" />\n  <path d=\"M20 10h-6V4\" />\n  <path d=\"m3 21 7-7\" />\n  <path d=\"M4 14h6v6\" />"}, "context.hide": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\" />\n  <path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\" />\n  <path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\" />\n  <path d=\"m2 2 20 20\" />"}, "context.show": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "cpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 20v2\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M17 20v2\" />\n  <path d=\"M17 2v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M2 17h2\" />\n  <path d=\"M2 7h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 17h2\" />\n  <path d=\"M20 7h2\" />\n  <path d=\"M7 20v2\" />\n  <path d=\"M7 2v2\" />\n  <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" />\n  <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" />"}, "data.import": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m8 11 4 4 4-4\" />\n  <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" />"}, "delete": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 11v6\" />\n  <path d=\"M14 11v6\" />\n  <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />\n  <path d=\"M3 6h18\" />\n  <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />"}, "device.cloud": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\" />"}, "device.laptop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z\" />\n  <path d=\"M20.054 15.987H3.946\" />"}, "device.linux": {"g": "role=\"img\" fill=\"currentColor\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z\" />"}, "device.mac": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />"}, "device.server": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" />\n  <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />"}, "disk": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 16h.01\" />\n  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />\n  <path d=\"M21.946 12.013H2.054\" />\n  <path d=\"M6 16h.01\" />"}, "doc.download": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 15V3\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />\n  <path d=\"m7 10 5 5 5-5\" />"}, "doc.save-all": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 2v3a1 1 0 0 0 1 1h5\" />\n  <path d=\"M18 18v-6a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6\" />\n  <path d=\"M18 22H4a2 2 0 0 1-2-2V6\" />\n  <path d=\"M8 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9.172a2 2 0 0 1 1.414.586l2.828 2.828A2 2 0 0 1 22 6.828V16a2 2 0 0 1-2.01 2z\" />"}, "doc.save": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" />\n  <path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" />\n  <path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />"}, "edit.compose": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />\n  <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />"}, "edit.copy": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "edit.cut": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />"}, "edit.paste": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" />"}, "edit.redo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m15 14 5-5-5-5\" />\n  <path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\" />"}, "edit.rename": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 21h8\" />\n  <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />"}, "edit.undo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9 14 4 9l5-5\" />\n  <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\" />"}, "editor.wrap": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 16-3 3 3 3\" />\n  <path d=\"M3 12h14.5a1 1 0 0 1 0 7H13\" />\n  <path d=\"M3 19h6\" />\n  <path d=\"M3 5h18\" />"}, "file.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M9 15h6\" />\n  <path d=\"M12 18v-6\" />"}, "files": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />\n  <path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />\n  <path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />"}, "filter": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\" />"}, "folder.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 10v6\" />\n  <path d=\"M9 13h6\" />\n  <path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "folder": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "git.branch": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 6a9 9 0 0 0-9 9V3\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />"}, "git.pull": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17V3\" />\n  <path d=\"m6 11 6 6 6-6\" />\n  <path d=\"M19 21H5\" />"}, "git.push": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" />\n  <path d=\"m18 13-6-6-6 6\" />\n  <path d=\"M12 7v14\" />"}, "git.stash": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\" />\n  <path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\" />\n  <path d=\"M10 12h4\" />"}, "git": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"5\" cy=\"6\" r=\"3\" />\n  <path d=\"M5 9v6\" />\n  <circle cx=\"5\" cy=\"18\" r=\"3\" />\n  <path d=\"M12 3v18\" />\n  <circle cx=\"19\" cy=\"6\" r=\"3\" />\n  <path d=\"M16 15.7A9 9 0 0 0 19 9\" />"}, "git.tag": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" />\n  <circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />"}, "globe": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />"}, "gpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2 17h18a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H2\" />\n  <path d=\"M2 21V3\" />\n  <path d=\"M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3\" />\n  <circle cx=\"16\" cy=\"11\" r=\"2\" />\n  <circle cx=\"8\" cy=\"11\" r=\"2\" />"}, "help": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\" />\n  <path d=\"M12 17h.01\" />"}, "history": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />\n  <path d=\"M12 7v5l4 2\" />"}, "interrupt": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />\n  <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />"}, "link": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" />\n  <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />"}, "lock": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"16\" r=\"1\" />\n  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />\n  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />"}, "memory": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 12v-2\" />\n  <path d=\"M12 18v-2\" />\n  <path d=\"M16 12v-2\" />\n  <path d=\"M16 18v-2\" />\n  <path d=\"M2 11h1.5\" />\n  <path d=\"M20 18v-2\" />\n  <path d=\"M20.5 11H22\" />\n  <path d=\"M4 18v-2\" />\n  <path d=\"M8 12v-2\" />\n  <path d=\"M8 18v-2\" />\n  <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" />"}, "menu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />"}, "more": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />"}, "more.vertical": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"5\" r=\"1\" />\n  <circle cx=\"12\" cy=\"19\" r=\"1\" />"}, "next": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />"}, "outline": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 5h13\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"M3 10a2 2 0 0 0 2 2h3\" />\n  <path d=\"M3 5v12a2 2 0 0 0 2 2h3\" />"}, "outputs.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21\" />\n  <path d=\"m5.082 11.09 8.828 8.828\" />"}, "package": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" />\n  <path d=\"M12 22V12\" />\n  <polyline points=\"3.29 7 12 12 20.71 7\" />\n  <path d=\"m7.5 4.27 9 5.15\" />"}, "pane.bottom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M3 15h18\" />"}, "pane.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "pane.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3H5a2 2 0 0 0-2 2v3\" />\n  <path d=\"M21 8V5a2 2 0 0 0-2-2h-3\" />\n  <path d=\"M3 16v3a2 2 0 0 0 2 2h3\" />\n  <path d=\"M16 21h3a2 2 0 0 0 2-2v-3\" />"}, "pane.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3v3a2 2 0 0 1-2 2H3\" />\n  <path d=\"M21 8h-3a2 2 0 0 1-2-2V3\" />\n  <path d=\"M3 16h3a2 2 0 0 1 2 2v3\" />\n  <path d=\"M16 21v-3a2 2 0 0 1 2-2h3\" />"}, "pane.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "permissions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />\n  <path d=\"m9 12 2 2 4-4\" />"}, "pin.off": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" />\n  <path d=\"m2 2 20 20\" />\n  <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" />"}, "pin": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />"}, "plan": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />"}, "power": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v10\" />\n  <path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\" />"}, "preview.hand": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "previous": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />"}, "refresh": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />"}, "run.above": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m18 9-6-6-6 6\" />\n  <path d=\"M12 3v14\" />\n  <path d=\"M5 21h14\" />"}, "run.below": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M19 3H5\" />\n  <path d=\"M12 21V7\" />\n  <path d=\"m6 15 6 6 6-6\" />"}, "run": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />"}, "search": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />"}, "send": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\" />\n  <path d=\"m21.854 2.147-10.94 10.939\" />"}, "sessions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 10c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <path d=\"M10 16c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <rect width=\"8\" height=\"8\" x=\"14\" y=\"14\" rx=\"2\" />"}, "settings": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "share": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"18\" cy=\"5\" r=\"3\" />\n  <circle cx=\"6\" cy=\"12\" r=\"3\" />\n  <circle cx=\"18\" cy=\"19\" r=\"3\" />\n  <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" />\n  <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />"}, "sidebar.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "sidebar.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"M15 3v18\" />"}, "sidebar.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "skill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\" />\n  <path d=\"m14 7 3 3\" />\n  <path d=\"M5 6v4\" />\n  <path d=\"M19 14v4\" />\n  <path d=\"M10 2v2\" />\n  <path d=\"M7 8H3\" />\n  <path d=\"M21 16h-4\" />\n  <path d=\"M11 3H9\" />"}, "sort.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"m21 8-4-4-4 4\" />\n  <path d=\"M17 4v16\" />"}, "sort": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"M20 8h-5\" />\n  <path d=\"M15 10V6.5a2.5 2.5 0 0 1 5 0V10\" />\n  <path d=\"M15 14h5l-5 6h5\" />"}, "sparkle.ai": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />"}, "sparkle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />"}, "star.filled": {"g": "fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "star": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "step.done": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />"}, "step.failed": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m15 9-6 6\" />\n  <path d=\"m9 9 6 6\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "table": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 9h18\" />\n  <path d=\"M9 3v18\" />\n  <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />"}, "terminal": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m7 11 2-2-2-2\" />\n  <path d=\"M11 13h4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" />"}, "theme.dark": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />"}, "theme.light": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"4\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M12 20v2\" />\n  <path d=\"m4.93 4.93 1.41 1.41\" />\n  <path d=\"m17.66 17.66 1.41 1.41\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"m6.34 17.66-1.41 1.41\" />\n  <path d=\"m19.07 4.93-1.41 1.41\" />"}, "think": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 18V5\" />\n  <path d=\"M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4\" />\n  <path d=\"M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294\" />\n  <path d=\"M17.996 5.125a4 4 0 012.526 5.77\" />\n  <path d=\"M18 18a4 4 0 002-7.465\" />\n  <path d=\"M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517\" />\n  <path d=\"M6 18a4 4 0 01-2-7.465\" />\n  <path d=\"M6.004 5.125a4 4 0 00-2.526 5.77\" />"}, "titlebar.close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "titlebar.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "titlebar.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />"}, "titlebar.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "upload": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m17 8-5-5-5 5\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />"}, "warning": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" />\n  <path d=\"M12 9v4\" />\n  <path d=\"M12 17h.01\" />"}, "welcome": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />\n  <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />"}, "window.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />\n  <path d=\"M3 8h18\" />"}, "window.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"18\" height=\"7\" rx=\"2\" />\n  <path d=\"M3 12h18\" />"}, "window.pop-out": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6\" />\n  <path d=\"m21 3-9 9\" />\n  <path d=\"M15 3h6v6\" />"}, "window.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"13\" height=\"12\" rx=\"2\" />\n  <path d=\"M3 13h13\" />\n  <path d=\"M8 9V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3\" />\n  <path d=\"M8 7h13\" />"}, "zoom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"11\" cy=\"11\" r=\"8\" />\n  <line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" />\n  <line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\" />\n  <line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />"}};
+var NEWI = {"pane.fold": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" /><path d=\"m18 13-6-6-6 6\" /><path d=\"M12 7v14\" />"}, "pane.fill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v20\" /><path d=\"m8 18 4 4 4-4\" /><path d=\"m8 6 4-4 4 4\" />"}, "pane.split": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M3 12h18\" />"}, "arrow.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 5v14\" /><path d=\"m19 12-7 7-7-7\" />"}, "usage": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 14 4-4\" /><path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />"}, "doc.log": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><path d=\"M10 9H8\" /><path d=\"M16 13H8\" /><path d=\"M16 17H8\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\" fill=\"currentColor\" />"}, "layout.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.left.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"7\" y=\"4\" width=\"10\" height=\"16\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}};
+/* ---------- Shared pieces, as built (welcome/widgets.rs, look.rs, icons.rs) ---------- */
+function I(name, size, cls) {
+  var d = (typeof NEWI !== 'undefined' && NEWI[name]) || SYS[name];
+  if (!d) return '';
+  var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+  return '<svg class="ic' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+}
+/* Card-size and Row-size labelled buttons (widgets::button) */
+function B(l, k) { return '<span class="btn' + (k ? ' ' + k : '') + '">' + l + '</span>'; }
+function RB(l, k) { return B(l, 'row' + (k ? ' ' + k : '')); }
+/* A mark: done, warning, failed, or a muted control icon */
+function mk(kind, size) {
+  size = size || 12;
+  if (kind === 'ok') return '<span class="ok ici">' + I('step.done', size) + '</span>';
+  if (kind === 'warn') return '<span class="warn ici">' + I('warning', size) + '</span>';
+  if (kind === 'no') return '<span class="err ici">' + I('step.failed', size) + '</span>';
+  return '<span class="mu ici">' + I(kind, size) + '</span>';
+}
+function cbx(on, dis) { return '<span class="cbx' + (on ? ' on' : '') + (dis ? ' dis' : '') + '">' + (on ? I('check', 10) : '') + '</span>'; }
+/* File and folder pictures: the generated icons, their dark and light twins */
+function two(path) { return '<img class="fi dk" src="' + path + '.svg" alt=""><img class="fi lt" src="' + path + '.light.svg" alt="">'; }
+var FQ = two('../icons/bio/fastq'), BAM = two('../icons/bio/alignment'), PROJ = two('../icons/folders/project');
+var CRANE = '../../../../app/assets/brand/icon.png';
+
+/* The study: 12 paired-end samples on lab-server; 6 single-end on this Mac.
+   Sample, sample number, size, read pairs, kept after trimming, counted, duplicated, rRNA, mito. */
+var S12 = [
+  ['WT_1', 'S1', '4.8 GB', '31.2 M', '98.4%', '93%', '38%', '2.1%', '4.0%'], ['WT_2', 'S2', '4.6 GB', '29.8 M', '98.1%', '92%', '36%', '1.8%', '3.6%'],
+  ['WT_3', 'S3', '5.1 GB', '33.5 M', '98.6%', '94%', '40%', '2.4%', '4.4%'], ['WT_4', 'S4', '4.7 GB', '30.1 M', '98.2%', '93%', '37%', '2.0%', '3.9%'],
+  ['WT_5', 'S5', '4.5 GB', '28.4 M', '97.9%', '92%', '35%', '1.9%', '4.1%'], ['WT_6', 'S6', '5.0 GB', '32.0 M', '98.3%', '93%', '39%', '2.2%', '3.7%'],
+  ['KO_1', 'S7', '4.9 GB', '34.2 M', '98.5%', '94%', '41%', '2.3%', '4.2%'], ['KO_2', 'S8', '4.5 GB', '28.1 M', '98.0%', '91%', '36%', '2.0%', '4.6%'],
+  ['KO_3', 'S9', '4.8 GB', '30.4 M', '97.6%', '85%', '41%', '24.2%', '3.8%'], ['KO_4', 'S10', '5.2 GB', '31.7 M', '98.3%', '93%', '38%', '2.1%', '4.0%'],
+  ['KO_5', 'S11', '4.6 GB', '29.3 M', '98.1%', '92%', '37%', '1.9%', '3.5%'], ['KO_6', 'S12', '4.9 GB', '32.6 M', '98.4%', '93%', '39%', '2.2%', '4.3%']];
+var S6 = [['WT_1', 'S1', '1.6 GB', '10.4 M', '98.2%', '90%'], ['WT_2', 'S2', '1.5 GB', '9.8 M', '98.0%', '91%'], ['WT_3', 'S3', '1.7 GB', '11.1 M', '98.3%', '90%'],
+  ['KO_1', 'S4', '1.6 GB', '10.2 M', '97.9%', '89%'], ['KO_2', 'S5', '1.5 GB', '9.9 M', '98.1%', '91%'], ['KO_3', 'S6', '1.7 GB', '11.0 M', '98.2%', '90%']];
+
+/* ---------- Two figures for Read quality, in PubOmixR's look: theme_classic, a thin black frame, D3 group colours,
+   dashed grey cutoff lines with bold labels ---------- */
+var FIG = (function () {
+  var FONT = 'font-family="Helvetica Neue, Helvetica, Arial, sans-serif"';
+  var COL = { WT: '#1F77B4', KO: '#FF7F0E' };
+  function chart(o) {
+    var W = 400, H = 300, x0 = 48, y0 = 30, pw = W - x0 - 12, ph = H - y0 - 58;
+    var sy = function (v) { return y0 + ph - v / o.max * ph; };
+    var bw = pw / S12.length, out = '';
+    S12.forEach(function (q, i) {
+      var x = x0 + i * bw + bw * 0.15, w = bw * 0.7, col = COL[q[0].slice(0, 2)];
+      o.bars(q).forEach(function (seg) {
+        out += '<rect x="' + x.toFixed(1) + '" y="' + sy(seg[1]).toFixed(1) + '" width="' + w.toFixed(1) + '" height="' + (sy(seg[0]) - sy(seg[1])).toFixed(1) + '" fill="' + (seg[2] || col) + '"/>';
+      });
+      out += '<text transform="translate(' + (x + w / 2 - 3).toFixed(1) + ',' + (y0 + ph + 8) + ') rotate(50)" font-size="10">' + q[0] + '</text>';
+    });
+    var ticks = o.ticks.map(function (t) {
+      return '<line x1="' + (x0 - 4) + '" y1="' + sy(t) + '" x2="' + x0 + '" y2="' + sy(t) + '" stroke="#000"/><text x="' + (x0 - 7) + '" y="' + (sy(t) + 3.5) + '" font-size="10" text-anchor="end">' + t + '</text>';
+    }).join('');
+    var cut = '<line x1="' + x0 + '" y1="' + sy(o.cut) + '" x2="' + (x0 + pw) + '" y2="' + sy(o.cut) + '" stroke="#7f7f7f" stroke-dasharray="4 3"/>' +
+      '<text x="' + (x0 + pw - 3) + '" y="' + (sy(o.cut) - 4) + '" font-size="10" font-weight="700" text-anchor="end" fill="#444">' + o.cutLabel + '</text>';
+    var lx = x0;
+    var leg = o.legend.map(function (l) {
+      var s = '<rect x="' + lx + '" y="10" width="9" height="9" fill="' + l[1] + '"/><text x="' + (lx + 13) + '" y="18.5" font-size="10">' + l[0] + '</text>';
+      lx += 22 + l[0].length * 5.6;
+      return s;
+    }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' + out + cut +
+      '<rect x="' + x0 + '" y="' + y0 + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#000" stroke-width=".8"/>' + ticks +
+      '<text transform="translate(13,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">' + o.ylab + '</text>' + leg + '</svg>';
+  }
+  function reads() {
+    return chart({ max: 40, ticks: [0, 10, 20, 30, 40], cut: 10.3, cutLabel: 'a third of the median', ylab: 'Read pairs (millions)',
+      bars: function (q) { var t = parseFloat(q[3]), c = t * parseFloat(q[5]) / 100; return [[0, c], [c, t, '#c8c8c8']]; },
+      legend: [['WT', COL.WT], ['KO', COL.KO], ['not counted', '#c8c8c8']] });
+  }
+  function rrna() {
+    return chart({ max: 30, ticks: [0, 10, 20, 30], cut: 20, cutLabel: '20%', ylab: 'On ribosomal RNA genes (%)',
+      bars: function (q) { return [[0, parseFloat(q[7])]]; }, legend: [['WT', COL.WT], ['KO', COL.KO]] });
+  }
+  return { reads: reads, rrna: rrna };
+})();
+
+/* ---------- Welcome, as built: the sidebar (welcome/mod.rs), Start an Analysis (welcome/start_analysis),
+   R and Python (welcome/ready), Sandhill's Files (welcome/footprint.rs), Recent's rows (welcome/projects.rs) ---------- */
+var W = (function () {
+  var LINE = 'Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.';
+  function side(on, dev) {
+    var it = function (ic, l) { return '<div class="it' + (l === on ? ' on' : '') + '">' + I(ic, 14) + '<span class="ell">' + l + '</span></div>'; };
+    var d = function (ic, l) { return '<div class="it dev' + (l === dev ? ' on' : '') + '">' + I(ic, 14) + '<span class="ell flex">' + l + '</span><span class="dot2" style="background:var(--ok)"></span></div>'; };
+    return '<div class="wside3"><div class="hd">Start</div>' + it('history', 'Recent') + it('plan', 'Start an Analysis') + it('package', 'R and Python') +
+      '<div class="hd gap">Devices</div>' + d('device.mac', 'This Mac') + d('device.linux', 'lab-server') + it('add', 'Connect to Server…') +
+      '<div class="hd gap">Settings</div>' + it('settings', 'General') + it('agent', 'Agents') + it('cpu', 'Resources and Storage') + it('lock', 'Trusted Folders') +
+      '<div class="brand"><img src="' + CRANE + '" alt=""><span><b>Sandhill</b> <span class="mu">0.1.0</span></span><span class="sm mu">Elegance in discovery.</span></div></div>';
+  }
+  function win(on, body, h) {
+    return '<div class="sh wwin" style="height:' + (h || 640) + 'px"><span class="lights2"><i></i><i></i><i></i></span>' +
+      '<span class="wtheme"><span class="dk ici">' + I('theme.light', 16) + '</span><span class="lt ici">' + I('theme.dark', 16) + '</span></span>' +
+      side(on) + '<div class="wmain3"><div class="wcol">' + body + '</div></div></div>';
+  }
+  function head(t, l) { return '<div class="phead"><div class="ptitle">' + t + '</div><div class="ln">' + l + '</div></div>'; }
+  function choice(t, d, hov) {
+    return '<div class="choice' + (hov ? ' hov' : '') + '"><div class="t"><span class="h2b">' + t + '</span><span class="sm mu">' + d + '</span></div><span class="mu ici">' + I('chevron.right', 12) + '</span></div>';
+  }
+  function fileLine(label, path) {
+    return '<div class="brow nowrap" style="gap:8px"><span class="lbl110">' + label + '</span><span class="ell flex' + (path ? '' : ' mu') + '">' + (path || 'None chosen') + '</span></div>';
+  }
+  var tabs = function (pick) {
+    return '<div class="dtabs"><span class="dtab' + (pick === 'mac' ? ' on' : '') + '">' + I('device.mac', 14) + 'This Mac</span><span class="dtab' + (pick === 'mac' ? '' : ' on') + '">' + I('device.linux', 14) + 'lab-server</span></div>';
+  };
+
+  /* Start an Analysis */
+  function startKind() {
+    return win('Start an Analysis', head('Start an Analysis', LINE) + '<div class="h2b">What did you sequence?</div>' +
+      choice('Bulk RNA-seq', 'Gene expression across samples, from a count table or from the sequencer’s FASTQ files.', true) +
+      choice('Single-cell RNA-seq', 'Cells and their genes, starting from Cell Ranger output (one folder per sample).') +
+      '<div class="brow">' + B('Back') + '</div>', 620);
+  }
+  function startFrom() {
+    return win('Start an Analysis', head('Start an Analysis', LINE) + '<div class="h2b">What do you start from?</div>' +
+      choice('A count table', 'One column of counts per sample, from your core facility or a pipeline: CSV, TSV, text or Excel.') +
+      choice('FASTQ files (reads from the sequencer)', 'A folder of .fastq.gz files on this Mac or a connected server. Sandhill counts them first, with Salmon: a few hours, asked before anything installs or downloads.', true) +
+      '<div class="brow">' + B('Back') + '</div>', 620);
+  }
+  function startReads(st) {
+    var server = st !== 'mac' && st !== 'empty';
+    var dev = '<div class="brow" style="gap:6px"><span>Count on:</span>' + RB('This Mac', server ? '' : 'pri') + RB('lab-server', server ? 'pri' : '') + '</div>';
+    var conn = st === 'offline' ? '<div class="brow"><span class="sm mu">lab-server isn’t connected.</span>' + RB('Connect') + '</div>' : '';
+    var folder = { looking: '/data/run42', none: '/data/run41', found: '/data/run42', mac: '~/Documents/fastq/pilot' }[st] || null;
+    var sheet = st === 'found' ? '/data/run42/samples.xlsx' : null;
+    var found = {
+      looking: '<span class="mu">Looking for FASTQ files in /data/run42 and the two folders below it…</span>',
+      none: '<span class="err">No FASTQ files in /data/run41 or the two folders below it. Sandhill looks for .fastq.gz, .fq.gz, .fastq and .fq.</span>',
+      found: '<div class="found"><span class="med">12 samples, paired-end, 57.6 GB, in /data/run42</span><span class="sm mu">24 FASTQ files; 2 set aside (Undetermined), shown in the first step.</span></div>',
+      mac: '<div class="found"><span class="med">6 samples, single-end, 9.6 GB, in ~/Documents/fastq/pilot</span><span class="sm mu">6 FASTQ files.</span></div>'
+    }[st] || '';
+    var ok = st === 'found' || st === 'mac';
+    var body = head('Start an Analysis', LINE) + '<div class="h2b">Your reads</div>' +
+      '<span class="mu">The FASTQ files your sequencing facility gave you, in one folder on this Mac or a connected server; they are counted where they are. Sandhill looks in the folder and two folders down, and links to the files without copying them. A sample sheet says which group each sample is in; without one, you name the groups later.</span>' +
+      dev + conn + fileLine('Reads folder', folder) + fileLine('Sample sheet', sheet) + found +
+      '<div class="brow">' + B('Back') + B('Choose the Folder…') + B(sheet ? 'Remove the Sample Sheet' : 'Choose a Sample Sheet…') + B('Continue', 'pri' + (ok ? '' : ' dis')) + '</div>';
+    return win('Start an Analysis', body, 640);
+  }
+  function startPlace() {
+    var body = head('Start an Analysis', LINE) + '<div class="h2b">Name and place</div>' +
+      '<span class="mu">Sandhill makes a folder for the analysis, with links to your files in data/ (your files stay where they are and aren’t copied), the results in results/ and the report.</span>' +
+      '<div class="brow nowrap" style="gap:8px"><span class="lbl110">Name</span><span class="field flex" style="font-size:12px">KO vs WT</span></div>' +
+      '<div class="brow nowrap" style="gap:8px"><span class="lbl110">Goes in</span><span class="ell flex">/data/projects</span>' + B('Change…') + '</div>' +
+      '<div class="brow">' + B('Back') + B('Create', 'pri') + '</div>';
+    return win('Start an Analysis', body, 620);
+  }
+
+  /* R and Python: sandhill-rnaseq beside the environment cards, on lab-server */
+  var PK = function (repair) {
+    return '<div class="pk sm">' + [['salmon ' + (repair ? '2.11.0' : '2.12.0'), repair ? 'Sandhill’s list has 2.12.0' : 'bioconda'], ['fastp 1.4.0', 'bioconda'], ['multiqc 1.35', 'bioconda']].map(function (p, i) {
+      return '<div class="p"><span>' + p[0] + '</span><span class="' + (repair && i === 0 ? 'warn' : 'mu') + '">' + p[1] + '</span></div>';
+    }).join('') + '<span class="mu">and the rest of Sandhill’s tested list · <span style="color:var(--text)">Show All</span></span></div>';
+  };
+  function ready(st) {
+    var mode = '<div class="brow" style="gap:6px"><span class="sm mu">Using R and Python on lab-server ·</span><span class="ghost">Change…</span></div>';
+    var row;
+    if (st === 'offer' || st === 'review') {
+      row = '<div class="box"><div class="srow"><div class="t"><span>sandhill-rnaseq</span><span class="sm mu">For counting reads in bulk RNA-seq: Salmon, fastp and MultiQC, at the versions Sandhill tested. Made the first time you count, or now. Tools already on lab-server stay as they are.</span></div>' + B('Make…', st === 'review' ? 'pri' : '') + '</div>' +
+        (st === 'review' ? '<div class="review"><span class="med">Make sandhill-rnaseq with Salmon 2.12.0, fastp 1.4.0, MultiQC 1.35 and the packages on Sandhill’s tested list in ~/.sandhill/environment.</span><span class="mu">Why: counting reads for bulk RNA-seq.</span>' + PK() +
+          '<span class="mu">About 400 MB to download · 1.6 TB free · about 4 minutes</span><span class="mu">Tool: micromamba, Sandhill’s own, from conda-forge and bioconda.</span>' +
+          '<div class="brow"><span class="mu">Command</span><span class="flex"></span>' + B('Copy') + '</div><div class="cmd">micromamba create -p ~/.sandhill/environment/envs/sandhill-rnaseq --file sandhill-rnaseq-linux-64.txt</div>' +
+          '<div class="brow r">' + B('Cancel') + B('Make', 'pri') + '</div></div>' : '') + '</div>';
+    } else {
+      var repair = st === 'repair';
+      row = '<div class="box"><div class="srow"><div class="t"><span>sandhill-rnaseq</span><span class="sm ' + (repair ? 'warn' : 'mu') + '">' + (repair ? 'Needs repair: 1 package differs from Sandhill’s tested list' : 'Ready for counting reads') + '</span></div>' + (repair ? B('Repair…') : '') +
+        '<span class="btn" style="width:25px;padding:0;border:0;background:none"><span class="mu ici">' + I('chevron.down', 12) + '</span></span></div>' +
+        '<div class="cbody"><span class="sect">Ready for</span><div class="rline">' + mk(repair ? 'warn' : 'ok', 14) + '<span class="flex">Counting reads, bulk RNA-seq (Salmon ' + (repair ? '2.11.0' : '2.12.0') + ')</span><span class="mu ici">' + I('chevron.down', 12) + '</span></div>' + PK(repair) + '</div>' +
+        '<div class="srow sm mu">Pinned by Sandhill: these versions move only after Sandhill’s tests pass with the new ones, and you see what changed.</div>' +
+        '<div class="cbody"><div class="brow" style="gap:6px">' + B('Check and Repair') + B('More') + '</div></div></div>';
+    }
+    var rcard = '<div class="box"><div class="srow"><div class="t"><span>R 4.6.2 · conda</span><span class="sm mu">Ready for Bulk RNA-seq</span></div><span class="btn" style="width:25px;padding:0;border:0;background:none"><span class="mu ici">' + I('chevron.right', 12) + '</span></span></div></div>';
+    var body = head('R and Python', 'Check that R and Python are ready for your analyses.') + tabs('server') + mode + row + rcard +
+      '<div class="brow" style="padding:0 12px;gap:6px">' + B('New Environment…') + B('Check Again') + '</div>';
+    return win('R and Python', body, st === 'review' ? 780 : st === 'offer' ? 640 : 700);
+  }
+
+  /* Sandhill's Files: What Sandhill Has Put on lab-server, with a References group */
+  function prow(name, path, note, size, extra, more) {
+    return '<div class="prow"><div class="t"><span>' + name + '</span>' + (path ? '<span class="sm mono mu ell">' + path + '</span>' : '') + (note ? '<span class="sm mu">' + note + '</span>' : '') + (more || '') + '</div>' +
+      (size ? '<span class="sm mu num">' + size + '</span>' : '') + (extra || '') + '</div>';
+  }
+  function grp(t, rows) { return '<div class="grp"><span class="gt">' + t + '</span><div class="box">' + rows.join('') + '</div></div>'; }
+  function files(st) {
+    var human = st === 'ask'
+      ? '<div class="prow ask"><div class="t"><span>Remove the human reference, GENCODE 50?</span><span class="sm mu">19.4 GB on lab-server. The next analysis that needs it downloads it again and builds its index: about 1.1 GB and an hour.</span></div>' + B('Cancel') + B('Remove', 'dan') + '</div>'
+      : prow('Human, GENCODE 50 (GRCh38.p14)', '/scratch/sandhill-references/human-gencode-50', 'Full index (the genome as decoy), Salmon 2.12.0 · built 2026-12-03 · used by KO vs WT and Time course', '19.4 GB', B('Remove…', st === 'inuse' ? 'dis' : ''),
+        st === 'inuse' ? '<span class="sm">KO vs WT is counting with it. Remove it once counting ends.</span>' : '');
+    var body = '<div class="ptitle">What Sandhill Has Put on lab-server</div>' + tabs('server') +
+      '<div class="brow nowrap" style="gap:8px"><span class="flex">Sandhill’s folder: ~/.sandhill. Listed files: 21.9 GB.</span>' + B('Read Again') + '</div>' +
+      grp('Sandhill’s folder', [prow('History and the background program’s files', '~/.sandhill/state', '', '212 MB'),
+        prow('Sandhill’s own tools', '~/.sandhill/environment', 'sandhill-rnaseq: Salmon, fastp and MultiQC, made 2026-12-03', '1.0 GB'),
+        prow('Downloads', '~/.sandhill/cache', '', '118 MB')]) +
+      grp('References', [human, prow('Mouse, GENCODE M39 (GRCm39)', '~/.sandhill/references/mouse-gencode-m39', 'Smaller index (transcripts only), Salmon 2.12.0 · built 2026-12-08 · used by no analysis', '1.2 GB', B('Remove…'))]) +
+      '<div class="brow">' + RB('Back') + '</div>';
+    return win('Resources and Storage', body, 700);
+  }
+
+  /* Recent's rows: the quiet words at the right */
+  function recent() {
+    var row = function (name, dev, ic, path, st, dot) {
+      return '<div class="rrow">' + PROJ + '<div class="t"><span class="med ell">' + name + '</span><span class="under sm">' + I(ic, 12) + '<span style="flex:none">' + dev + '</span><span class="mono ell">' + path + '</span></span></div>' +
+        '<span class="st">' + (dot ? '<span class="dot2" style="background:var(--warn)"></span>' : '') + '<span class="sm mu">' + st + '</span></span></div>';
+    };
+    return '<div class="sh" style="width:664px;padding:16px;background:var(--bg);border-radius:12px;display:flex;flex-direction:column;gap:12px">' +
+      '<div class="grp"><span class="gt">Running</span><div class="box">' + row('KO vs WT', 'lab-server', 'device.linux', '/data/projects/KO vs WT', 'Counting: sample 5 of 12') + '</div></div>' +
+      '<div class="grp"><span class="gt">Opened before</span><div class="box">' + row('Time course', 'lab-server', 'device.linux', '/data/projects/Time course', 'Counts ready') +
+      row('Pilot', 'This Mac', 'device.mac', '~/Documents/Pilot', 'Stopped: no space left', true) + '</div></div></div>';
+  }
+  /* The macOS notification: macOS draws it; the words are Sandhill's */
+  function notif() {
+    var n = function (t, b) { return '<div class="macn"><img src="' + CRANE + '" alt=""><div class="t"><div class="r1"><b>' + t + '</b><span class="when">now</span></div><span>' + b + '</span></div></div>'; };
+    return '<div class="sh macs">' + n('KO vs WT: counts ready, 12 samples', 'Counted on lab-server in 2h 41m.') +
+      n('KO vs WT: counting stopped', 'The disk holding the analysis is full. 7 of 12 samples are done.') +
+      n('KO vs WT: 11 of 12 samples counted', 'KO_2 failed: one of its files ends in the middle of a read.') + '</div>';
+  }
+  return { startKind: startKind, startFrom: startFrom, startReads: startReads, startPlace: startPlace, ready: ready, files: files, recent: recent, notif: notif };
+})();
+
+/* ---------- The Guide, as built (quick/guided/view.rs, guide/mod.rs), with the three new steps in front ---------- */
+var G = (function () {
+  var STEPS = ['Your reads', 'Count the reads', 'Read quality', 'Your samples', 'Quality check', 'Find changed genes', 'Pathways', 'Report'];
+  var PURPOSE = ['the FASTQ files of each sample', 'how many reads fall on each gene', 'how well each sample’s reads were counted', 'which group each sample is in', 'how alike the samples are', 'the genes that differ between groups', 'what the changed genes do together', 'figures, tables and methods in one document'];
+  var DONE = ['12 samples · paired-end · 57.6 GB', '12 of 12 counted · 2h 41m', '85% to 94% counted · 1 warning', '12 samples · 2 conditions'];
+  function mark(k, open) {
+    if (k === 'done') return mk('ok', 14);
+    if (k === 'warn') return mk('warn', 14);
+    if (k === 'out') return mk('refresh', 14);
+    return '<span class="ring' + (open ? ' on' : '') + '"></span>';
+  }
+  function rail(state, sel, sums) {
+    return '<div class="grail">' + STEPS.map(function (s, i) {
+      var k = state[i] || '';
+      var su = (sums && sums[i]) || (k === 'done' && DONE[i]) || PURPOSE[i];
+      return '<div class="gstep' + (i === sel ? ' on' : '') + '"><span class="mk">' + mark(k, i === sel) + '</span><span class="tx"><span class="nm">' + (i + 1) + ' ' + s + '</span><span class="su">' + su + '</span></span></div>';
+    }).join('') + '</div>';
+  }
+  /* The header: the facts, then the inputs as chips (one for the reads folder), then the editor's size buttons */
+  function strip(o) {
+    o = o || {};
+    var chips = (o.mac ? [['folder', 'pilot · 6 FASTQ files']] : [['folder', 'run42 · 24 FASTQ files'], ['table', 'samples.xlsx']]).map(function (c) {
+      return '<span class="gchip"><span class="mu ici">' + I(c[0], 12) + '</span>' + c[1] + '</span>';
+    }).join('');
+    return '<div class="gstrip sm"><span class="facts">' + (o.mac ? 'Bulk RNA-seq · human, GENCODE 50 · 6 samples' : 'Bulk RNA-seq · human, GENCODE 50 · 12 samples') + '</span><span class="flex"></span>' +
+      '<span style="display:flex;gap:4px;overflow:hidden;min-width:0">' + chips + '</span><span class="pbtns"><span class="ib">' + I('pane.split', 14) + '</span><span class="ib">' + I('pane.maximize', 14) + '</span></span></div>';
+  }
+  /* The footer: a mark and one line, then the step's buttons; a question asked in its row */
+  function footer(o) {
+    o = o || {};
+    if (o.ask) return '<div class="gfoot ask"><span class="msg"><b>' + o.ask[0] + '</b>&nbsp;' + o.ask[1] + '</span>' + o.btns + '</div>';
+    var m = o.msg === 'ready' ? mk('ok') + 'Ready to continue' : o.msg === 'run' ? '<span class="fmsg"></span>Run this step to continue.' : mk('warn') + o.msg;
+    return '<div class="gfoot"><span class="msg">' + m + '</span>' + (o.btns || '') + '</div>';
+  }
+  function pane(o) {
+    return '<div class="sh gpane" style="width:' + (o.w || 1060) + 'px;min-height:' + (o.h || 560) + 'px">' + strip({ mac: o.mac }) + '<div class="gbody">' + rail(o.state, o.sel, o.sums) +
+      '<div class="gmain"><div class="gscroll">' + o.page + '</div>' + footer(o.foot) + '</div></div></div>';
+  }
+  var title = function (t) { return '<div class="gtitle">' + t + '</div>'; };
+  var prose = function (t) { return '<div class="prose">' + t + '</div>'; };
+  function chk(k, t, tint) {
+    return '<div class="chk' + (tint && k !== 'ok' ? ' tint ' + (k === 'warn' ? 'w' : 'e') : '') + '" style="max-width:560px">' + mk(k) + '<span>' + t + '</span></div>';
+  }
+  function tiles(arr) { return '<div class="tiles">' + arr.map(function (t) { return '<div class="tile"><b style="color:' + (t[2] || 'var(--text)') + '">' + t[0] + '</b><span>' + t[1] + '</span></div>'; }).join('') + '</div>'; }
+  function trow(l) { return '<div class="trow" style="max-width:560px">' + mk('table') + '<span class="flex">' + l + '</span>' + B('Open Table') + '</div>'; }
+  function figs(list) { return '<div class="figs">' + list.map(function (f) { return '<div class="thumb"><div class="fr">' + f[1] + '</div><span class="lb">' + f[0] + '</span></div>'; }).join('') + '</div>'; }
+  function notes(checks, look) { return '<div class="notes">' + checks + (look ? '<div><b>What to look at</b><div class="mu">' + look + '</div></div>' : '') + '</div>'; }
+  function split(res, nts) { return '<div class="gsplit"><div class="res">' + res + '</div>' + nts + '</div>'; }
+  function makes(groups) {
+    var it = function (x) { return '<div class="it"><i></i><span><b>' + x[0] + '</b><br><span class="mu">' + x[1] + '</span></span></div>'; };
+    return '<div class="makes"><span class="h">What this step makes</span>' + groups.map(function (g) { return '<span class="g">' + g[0] + '</span>' + g[1].map(it).join(''); }).join('') + '</div>';
+  }
+  var line = function (t, c) { return '<span class="' + (c || 'mu') + '" style="max-width:560px">' + t + '</span>'; };
+  var LINKED = line('Your files stay where they are: data/ links to them. Moving or deleting them stops this analysis.');
+
+  /* ---------- 1 Your reads ---------- */
+  function readsTable(o) {
+    var list = o.mac ? S6 : S12;
+    var rows = list.map(function (r) {
+      var f1 = r[0] + '_' + r[1] + '_R1_001.fastq.gz';
+      var files = o.mac ? f1 : f1 + ', ' + r[0] + '_' + r[1] + '_R2_001.fastq.gz';
+      var off = o.off === r[0];
+      return '<tr' + (off ? ' class="off"' : '') + '><td>' + cbx(!off) + '</td><td>' + r[0] + '</td><td>' + (o.mac ? 'Single' : 'Paired') + '</td><td>' + files + '</td><td class="r">' + r[2] + '</td><td><span class="mu ici">' + I('more', 14) + '</span></td></tr>';
+    }).join('');
+    return '<div style="position:relative;align-self:flex-start"><div class="tbl" style="width:max-content"><table><thead><tr><th><span class="stt">' + cbx(true) + 'Count</span></th><th>Sample</th><th>Reads</th><th>Files</th><th class="r">Size</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (o.menu ? '<div class="menu3" style="top:258px;right:-196px"><div class="mi hov">Change Files…</div><div class="mi">Rename…</div></div>' : '') + '</div>';
+  }
+  function scard(h, body) { return '<div class="scard"><span class="h">' + h + '</span>' + body + '</div>'; }
+  function yourReads(o) {
+    o = o || {};
+    var mac = !!o.mac;
+    var c = [];
+    c.push(chk('ok', mac ? 'Every sample has one file: single-end reads.' : 'Every sample has a read 1 and a read 2.'));
+    if (!mac && !o.sheet) c.push(chk('ok', 'The sample sheet names all 12 samples.'));
+    if (o.sheet) c.push(chk('warn', 'samples.xlsx names KO_1 to KO_6 a little differently. Confirm the 6 guesses below.', true));
+    if (o.checked) {
+      c.push(chk('ok', 'All 24 files match the facility’s checksums (MD5.txt).'));
+      c.push(chk('ok', 'Library type: paired-end, stranded (reverse), the same in every sample.'));
+      c.push(chk('warn', 'Only 3% of sample KO_2’s reads match the human reference. Is this mouse?', true) + '<div class="brow" style="padding-left:18px">' + RB('Don’t Count KO_2') + RB('Go On') + '</div>');
+    }
+    var summary = mac ? '6 samples, single-end, 9.6 GB, in ~/Documents/fastq/pilot' : '12 samples, paired-end, 57.6 GB, in /data/run42';
+    var org = '<div class="frow"><span>Organism</span><span class="pills"><span class="pill on">Human</span><span class="pill">Mouse</span></span><span class="mu">It picks the reference: GENCODE 50 for human, M39 for mouse.</span></div>';
+    var cards = '<div style="display:flex;flex-direction:column;gap:8px">' +
+      (mac ? scard('Sample sheet', '<span class="mu">None. You name the groups in Your samples.</span>' + RB('Choose a Sample Sheet…'))
+        : scard('Sample sheet', '<span>samples.xlsx</span><span class="mu">' + (o.sheet ? 'Matched 6 of 12 by name; 6 are guesses.' : 'Matched all 12 samples by name. Its genotype column goes to Your samples.') + '</span>' + RB('Choose Another…'))) +
+      (mac ? scard('Checksums', '<span class="mu">No checksum list from the facility beside the reads.</span>')
+        : scard('Checksums', '<span class="mu">' + (o.checked ? 'All 24 files match MD5.txt.' : 'MD5.txt is beside the reads: the quick check compares all 24 files with it.') + '</span>')) +
+      scard('Quick check', '<span class="mu">' + (o.checked ? 'Done: 11 of 12 samples look right. KO_2 needs you.' : 'Runs first when you count, once the reference is ready: the first million reads of each sample, about a minute each.') + '</span>') + '</div>';
+    var aside = mac ? '' : '<div class="setaside"><span class="ghead">Set aside</span>' +
+      '<div class="r">' + FQ + '<span>Undetermined_S0_R1_001.fastq.gz <span class="mu">· reads the sequencer couldn’t give to any sample</span></span></div>' +
+      '<div class="r">' + FQ + '<span>Undetermined_S0_R2_001.fastq.gz <span class="mu">· the same reads’ second half</span></span></div></div>';
+    var match = o.sheet ? '<div class="box match"><div class="prow"><div class="t"><span class="med">Matching samples.xlsx to the samples found</span><span class="sm mu">6 rows match by name. 6 are guesses: the same name apart from “_”.</span></div>' + RB('Confirm 6 Guesses', 'pri') + '</div>' +
+      ['KO1', 'KO2', 'KO3'].map(function (k) { return '<div class="prow"><div class="t"><span>' + k + ' → KO_' + k.slice(2) + '</span><span class="sm mu">Guess</span></div>' + RB('Confirm') + '</div>'; }).join('') +
+      '<div class="prow sm mu">KO4, KO5 and KO6 are guesses too.</div></div>' : '';
+    var page = title('Your reads') + prose('Check that Sandhill found each sample’s files. Pairs, lanes and names come from the file names; a row’s menu fixes a wrong guess. This is for standard RNA-seq: poly-A or ribosomal-RNA-depleted, full-length.') +
+      LINKED + c.join('') + '<b>' + summary + '</b>' + org + '<div class="lay">' + readsTable({ mac: mac, menu: o.menu }) + cards + '</div>' + match + aside;
+    var foot = o.sheet ? { msg: 'Confirm the sample sheet’s 6 guesses to continue.', btns: B('Continue', 'pri dis') } : { msg: 'ready', btns: B('Continue', 'pri') };
+    var state = o.checked ? ['warn', '', '', '', '', '', '', ''] : ['', '', '', '', '', '', '', ''];
+    var sums = o.checked ? { 0: '1 warning: KO_2 may not be human', 1: 'Stopped after the quick check' } : mac ? { 0: '6 samples · single-end · 9.6 GB' } : {};
+    return pane({ state: state, sel: 0, sums: sums, page: page, foot: foot, mac: mac, h: 700 });
+  }
+
+  /* ---------- 2 Count the reads ---------- */
+  var PROSE_COUNT = 'fastp trims each sample’s reads and measures them, Salmon counts them against the human transcripts, and tximport in R adds the transcripts up to genes. Your FASTQ files are only read, never changed.';
+  function willHappen(mac) {
+    var L = mac ? [['device.mac', 'On this Mac, with 10 of its 12 cores. Keep it plugged in: on battery, closing the lid pauses counting until the Mac wakes.'],
+      ['doc.download', 'First, once on this Mac: the tools (sandhill-rnaseq) and the human reference (GENCODE 50), asked before anything installs or downloads.'],
+      ['history', 'Then each sample in turn: about 3 hours for the 6, the index included.']]
+      : [['device.linux', 'On lab-server, at low priority, with 16 of its 32 cores. You can close Sandhill or this Mac: counting goes on.'],
+        ['doc.download', 'First, once on lab-server: the tools (sandhill-rnaseq) and the human reference (GENCODE 50), asked before anything installs or downloads.'],
+        ['history', 'Then each sample in turn, about 10 to 20 minutes each: 2 to 4 hours for the 12, and about an hour more the first time, for the index.']];
+    return '<div class="wh">' + L.map(function (l) { return '<div class="whl">' + mk(l[0]) + '<span>' + l[1] + '</span></div>'; }).join('') + '</div>';
+  }
+  function makesCount() {
+    return makes([['Tables', [['Gene counts', 'One row per gene with its symbol, and a column of whole numbers per sample: the table Your samples opens.'], ['Gene TPM', 'Each gene’s share of a sample’s reads, scaled for gene length.']]],
+      ['Files', [['MultiQC report', 'Every measurement fastp and Salmon made, in one page.']]]]);
+  }
+  function vl(k, t) { return '<div class="chk">' + mk(k) + '<span>' + t + '</span></div>'; }
+  var SCRIPT = ['#!/usr/bin/env bash', '# Counts the reads of KO vs WT, sample by sample. Written by Sandhill on 2026-12-03.',
+    '# It runs without Sandhill too; a sample counted before is skipped.', 'set -euo pipefail', 'ref=~/.sandhill/references/human-gencode-50/salmon-full',
+    'tail -n +2 data/reads.csv | while IFS=, read -r sample r1 r2 strandedness; do', '  out=results/reads/$sample; mkdir -p "$out"', '  [ -e "$out/done" ] && continue',
+    '  nice fastp -i "$r1" -I "$r2" -o "$out/trim_1.fq.gz" -O "$out/trim_2.fq.gz" -w 16 -j "$out/fastp.json"',
+    '  nice salmon quant -i "$ref" -l A --validateMappings --seqBias --gcBias -p 16 \\', '    -1 "$out/trim_1.fq.gz" -2 "$out/trim_2.fq.gz" -o "$out"',
+    '  rm "$out"/trim_*.fq.gz; touch "$out/done"', 'done', 'multiqc results/reads -o results/reads', '# Then the Guide adds the transcripts up to genes with tximport (steps.R).'].join('\n');
+  function review(v) {
+    var mac = v.indexOf('mac') === 0 || v === 'disk';
+    var dev = mac ? 'This Mac' : 'lab-server', n = mac ? 6 : 12;
+    var ready = v === 'ready', small = v === 'mac16';
+    var L = ['<span class="med">Count ' + n + ' samples on ' + dev + (ready ? '.' : ', after setting up what counting needs.') + '</span>', '<span class="rsect">' + dev + '</span>'];
+    if (mac) {
+      L.push(vl('ok', 'Apple silicon, 12 cores: uses 10.'));
+      L.push(v === 'mac8' ? vl('no', '8 GB of memory.') : small ? vl('ok', '16 GB of memory: enough for the smaller index.') : vl('ok', '36 GB of memory: building the full index needs about 30 GB.'));
+      L.push(v === 'disk' ? vl('no', '38 GB free on Macintosh HD.') : vl('ok', '412 GB free on Macintosh HD: counting needs about ' + (small ? '9 GB' : '27 GB') + ', the reference included.'));
+    } else {
+      L.push(vl('ok', 'Intel/AMD Linux, 32 cores: uses 16, at low priority.'));
+      L.push(vl('ok', '128 GB of memory: building the full index needs about 30 GB.'));
+      L.push(vl('ok', '2.1 TB free on /data, where the analysis is: counting needs about 7 GB.'));
+      if (v === 'login') L.push('<div class="chk tint w">' + mk('warn') + '<span>This looks like a cluster’s login node. Most clusters don’t allow heavy work here. Sandhill can’t hand work to the scheduler yet.</span></div><div class="brow" style="gap:6px;padding-left:18px">' + cbx(false) + '<span>I’m allowed to run this here</span></div>');
+    }
+    if (v === 'mac8' || v === 'disk') {
+      var why = v === 'mac8' ? 'This Mac has 8 GB of memory; counting human reads needs 16 GB.' : 'This Mac has 38 GB free; counting needs about 27 GB, and Sandhill keeps 20 GB free.';
+      return '<div class="rbox">' + L.join('') + '<span class="err">' + why + '</span><div class="brow r">' + (v === 'disk' ? RB('Free Up Space') : '') + RB('Use a Server…') + RB('Cancel') + '</div></div>';
+    }
+    L.push('<span class="rsect">Tools</span>');
+    if (ready) L.push(vl('ok', 'sandhill-rnaseq: ready (Salmon 2.12.0, fastp 1.4.0, MultiQC 1.35).'));
+    else L.push('<span>sandhill-rnaseq, made by Sandhill’s micromamba in ~/.sandhill/environment; about 1.0 GB once installed:</span><div class="pk sm">' +
+      [['salmon 2.12.0', 'bioconda'], ['fastp 1.4.0', 'bioconda'], ['multiqc 1.35', 'bioconda']].map(function (p) { return '<div class="p"><span>' + p[0] + '</span><span class="mu">' + p[1] + '</span></div>'; }).join('') +
+      '<span class="mu">and the rest of Sandhill’s tested list · <span style="color:var(--text)">Show All</span></span></div>');
+    L.push(v === 'tx' ? '<div class="brow nowrap" style="align-items:flex-start">' + '<div class="chk flex">' + mk('warn') + '<span>tximport isn’t installed in R 4.6.2 on lab-server. Counting can start now; adding the transcripts up to genes waits for it.</span></div>' + RB('Install tximport…') + '</div>'
+      : vl('ok', 'tximport 1.38, in R 4.6.2' + (mac ? '' : ' on lab-server') + ': ready.'));
+    L.push('<span class="rsect">Reference</span>');
+    if (ready) L.push(vl('ok', 'Human reference GENCODE 50: ready, built 2026-12-03 (full index), in /scratch/sandhill-references.'));
+    else {
+      L.push('<span>Human, GENCODE 50 (GRCh38.p14): the genome, the transcripts and the annotation, 1.1 GB from GENCODE (ftp.ebi.ac.uk), checked against GENCODE’s checksums.</span>');
+      L.push('<span class="mu">' + (small ? 'The smaller index (transcripts only): about 1 GB, built once in a few minutes.' : 'The full index (the whole genome as decoy): about 18 GB, built once in about an hour.') + '</span>');
+      if (small) L.push('<span>This Mac has 16 GB, so Sandhill uses the smaller index. A few genes with close look-alikes can get slightly more reads.</span>');
+      var free = mac ? '412 GB free' : v === 'ref' ? '4.2 GB free; the reference needs about 20 GB' : '1.6 TB free';
+      L.push('<div class="brow nowrap"><span class="flex"><span class="mu">Folder: </span><span class="mono sm">~/.sandhill/references</span><span class="' + (v === 'ref' ? 'err' : 'mu') + '"> · ' + free + '</span></span>' + RB('Change…') + '</div>');
+    }
+    if (v === 'ref') return '<div class="rbox">' + L.join('') + '<span class="err">The reference doesn’t fit in lab-server’s home folder. Change… picks a disk with more room, and lab-server remembers it.</span><div class="brow r">' + RB('Cancel') + '</div></div>';
+    L.push('<span class="rsect">In all</span>');
+    L.push('<span class="mu">' + (ready ? 'Nothing to download · 2.1 TB free · about 2 to 4 hours' : small ? 'About 1.5 GB to download · 412 GB free · about 2 hours' : mac ? 'About 1.5 GB to download · 412 GB free · about 3 hours, the index included' : 'About 1.5 GB to download · 2.1 TB free · about 3 to 5 hours, the index included') + '</span>');
+    if (mac) L.push('<span>This will take about ' + (small ? '2' : '3') + ' hours on this Mac. Keep it plugged in.</span>');
+    L.push('<div class="brow nowrap"><span class="flex mu">The script: results/reads/count_reads.sh, which also runs without Sandhill.</span>' + RB(v === 'script' ? 'Hide the Script' : 'Show the Script') + '</div>');
+    if (v === 'script') L.push('<div class="cmd">' + SCRIPT + '</div>');
+    if (!ready) L.push('<span class="mu">When counting ends or stops, Sandhill tells you with a macOS notification. macOS asks once whether it may.</span>');
+    return '<div class="rbox">' + L.join('') + '<div class="brow r">' + RB('Cancel') + RB(ready ? 'Count' : 'Set Up and Count', 'pri' + (v === 'login' ? ' dis' : '')) + '</div></div>';
+  }
+  function runRows(states, mac) {
+    var list = mac ? S6 : S12;
+    var cap = function (s) { return s.charAt(0).toUpperCase() + s.slice(1); };
+    var rows = list.map(function (r) {
+      var s = states[r[0]] || 'waiting';
+      var cell = s === 'done' ? mk('ok') + 'Done' : s === 'checked' ? mk('ok') + 'Checked' : s === 'failed' ? mk('no') + 'Failed'
+        : (s === 'counting' || s === 'trimming' || s === 'checking') ? '<span class="dotb"></span>' + cap(s) : '<span class="mu">' + cap(s) + '</span>';
+      return '<tr><td>' + r[0] + '</td><td><span class="stt">' + cell + '</span></td><td class="r">' + (s === 'done' || s === 'failed' || s === 'counting' ? r[3] : '') + '</td><td class="r">' + (s === 'done' ? r[5] : '') + '</td></tr>';
+    }).join('');
+    return '<div class="tbl" style="width:max-content;min-width:380px"><table><thead><tr><th>Sample</th><th>State</th><th class="r">' + (mac ? 'Reads' : 'Read pairs') + '</th><th class="r">Counted</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+  function top(t, sub, bar) {
+    return '<div class="top"><span class="b">' + t + '</span>' + (bar ? '<div class="pbar"><i style="width:' + bar[0] + '%"></i><i class="r" style="width:' + bar[1] + '%"></i></div>' : '') + (sub ? '<span class="mu">' + sub + '</span>' : '') + '</div>';
+  }
+  var D4 = { WT_1: 'done', WT_2: 'done', WT_3: 'done', WT_4: 'done' };
+  function with5(s) { var o = {}; for (var k in D4) o[k] = D4[k]; o.WT_5 = s; return o; }
+  function countPage(o) {
+    var st = o.st, mac = !!o.mac;
+    var page = title('Count the reads') + prose(PROSE_COUNT);
+    var steps = ['done', '', '', '', '', '', '', ''], sums = mac ? { 0: '6 samples · single-end · 9.6 GB' } : {}, foot;
+    var REF = vl('ok', 'Human reference GENCODE 50: ready, built today (full index).');
+    var QUICK = vl('ok', 'Quick check: every sample looks right. The details are in Your reads.');
+    var busy = function (t) { return { msg: t, btns: B('Show Log') + B('Stop') }; };
+    if (st === 'before' || st === 'change' || st.indexOf('rv-') === 0) {
+      page += willHappen(mac);
+      if (st === 'change') page += '<div class="frm"><div class="frow"><span>Cores to use</span><span class="nf">16</span><span class="mu">of 32 on lab-server; counting runs at low priority.</span></div>' +
+        '<div class="frow"><span class="sw off"></span><span>Keep the trimmed reads</span><span class="mu">About 57 GB more on lab-server. Off: each sample’s are deleted once it is counted.</span></div>' +
+        '<div class="frow">' + B('Cancel') + B('Apply', 'pri') + '</div></div>';
+      if (st.indexOf('rv-') === 0) page += review(st.slice(3));
+      page += makesCount();
+      foot = { msg: 'run', btns: B(st === 'change' ? 'Hide Choices' : 'Change...') + B(st === 'rv-ready' ? 'Count the Reads' : 'Set Up and Count', 'pri') };
+      if (mac) sums = { 0: '6 samples · single-end · 9.6 GB' };
+      return pane({ state: steps, sel: 1, sums: sums, page: page, foot: foot, mac: mac, h: o.h || 620 });
+    }
+    sums[1] = 'Sample 5 of 12 · counting';
+    if (st === 'setup') {
+      page += top('Setting up: making sandhill-rnaseq') + '<div class="brow nowrap" style="max-width:560px"><span class="flex mu">Making sandhill-rnaseq: Linking salmon-2.12.0</span>' + RB('Show Details') + '</div>' +
+        line('Then the human reference: the download, then its index.');
+      sums[1] = 'Setting up'; foot = busy('Setting up: making sandhill-rnaseq');
+    } else if (st === 'download') {
+      page += top('Downloading the human reference: 640 MB of 1.1 GB', 'From GENCODE (ftp.ebi.ac.uk) into ~/.sandhill/references on lab-server, then checked against GENCODE’s checksums.') + vl('ok', 'sandhill-rnaseq: made.');
+      sums[1] = 'Downloading the reference'; foot = busy('Downloading the human reference: 640 MB of 1.1 GB');
+    } else if (st === 'index') {
+      page += top('Building the index (once on this server) · 24m 10s so far', 'The full index takes about an hour. Then the quick check, then the 12 samples.') + vl('ok', 'Human reference GENCODE 50: downloaded and checked.');
+      sums[1] = 'Building the index'; foot = busy('Building the index (once on this server)');
+    } else if (st === 'quick') {
+      page += top('Checking the first million reads: sample 4 of 12', 'About a minute a sample. Before the long run, it catches pairs that don’t match, files cut short and the wrong organism.') + REF +
+        runRows({ WT_1: 'checked', WT_2: 'checked', WT_3: 'checked', WT_4: 'checking' });
+      sums[1] = 'Checking the reads'; foot = busy('Checking the first million reads: sample 4 of 12');
+    } else if (st === 'paused') {
+      page += top('Stopped after the quick check, before the long run.') + REF +
+        chk('warn', 'Only 3% of sample KO_2’s reads match the human reference. Is this mouse?', true) + '<div class="brow" style="padding-left:18px">' + RB('Don’t Count KO_2') + RB('Go On') + '</div>' +
+        line('If every sample is mouse, choose Mouse in Your reads; Sandhill then gets the mouse reference.');
+      steps[0] = 'warn'; sums[0] = '1 warning: KO_2 may not be human'; sums[1] = 'Stopped after the quick check';
+      foot = { msg: 'Stopped after the quick check: KO_2 needs you.', btns: B('Show Log') };
+    } else if (st === 'running' || st === 'stopask') {
+      page += top('Sample 5 of 12 · counting · 1h 12m so far · about 1h 40m left', null, o.bar ? [33.3, 4] : null) + REF + QUICK + runRows(with5('counting'));
+      foot = st === 'stopask' ? { ask: ['Stop counting?', 'The 4 finished samples are kept; WT_5 is thrown away.'], btns: B('Cancel') + B('Stop', 'dan') } : busy('Counting the reads: sample 5 of 12');
+    } else if (st === 'stopped') {
+      page += top('Stopped. 4 of 12 samples are done.', 'You stopped counting. The 4 finished samples are kept; WT_5 is counted again when you continue.') + REF + runRows(with5('stopped'));
+      sums[1] = 'Stopped: 4 of 12 done'; foot = { msg: 'Counting stopped: 4 of 12 samples are done.', btns: B('Show Log') + B('Continue Counting', 'pri') };
+    } else if (st === 'continued') {
+      page += top('Sample 5 of 12 · counting · 6m 40s so far · about 1h 50m left', 'Continued: the 4 samples counted before were skipped.') + REF + runRows(with5('counting'));
+      foot = busy('Counting the reads: sample 5 of 12');
+    } else if (st === 'mac') {
+      page += top('Sample 2 of 6 · trimming · 31m 04s so far · about 1h 20m left', 'Keep this Mac plugged in: on battery, closing the lid pauses counting until the Mac wakes.') + REF + runRows({ WT_1: 'done', WT_2: 'trimming' }, true);
+      sums[1] = 'Sample 2 of 6 · trimming'; foot = busy('Counting the reads: sample 2 of 6');
+    }
+    return pane({ state: steps, sel: 1, sums: sums, page: page, foot: foot, mac: mac, h: o.h || 620 });
+  }
+  function countDone(o) {
+    o = o || {};
+    var e = !!o.eleven;
+    var res = '<div class="sent">' + (e ? 'Counted 11 of 12 samples in 2h 37m. KO_2 failed: one of its files ends in the middle of a read.' : 'Counted 12 of 12 samples in 2h 41m: 28.1 to 34.2 million read pairs each, 85% to 94% of them counted.') + '</div>' +
+      tiles([[e ? '11' : '12', 'Samples'], ['62,754', 'Genes'], [e ? '2h 37m' : '2h 41m', 'Time']]) + trow('Gene counts') + trow('Gene TPM') +
+      (e ? '<div class="chk tint e" style="max-width:560px">' + mk('no') + '<span>KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.</span></div>' +
+        line('Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone. Or leave KO_2 out: the other 11 go on.') + '<div class="brow">' + RB('Continue Counting') + RB('Leave Out a Sample…') + '</div>' : '');
+    var nts = notes(vl('ok', 'Library type: paired-end, stranded (reverse), the same in every sample.') + vl('ok', 'The counts are Salmon’s estimates added up to genes and rounded to whole numbers; the report says so.'),
+      'Read quality, the next step: how well each sample’s reads were trimmed and counted.');
+    var sums = { 1: e ? '11 of 12 counted · KO_2 failed' : DONE[1] };
+    return pane({ state: ['done', e ? 'warn' : 'done', '', '', '', '', '', ''], sel: 1, sums: sums, h: 560, page: title('Count the reads') + split(res, nts),
+      foot: e ? { msg: '11 of 12 samples counted: KO_2 failed.', btns: B('Show Log') + B('Continue', 'pri') } : { msg: 'ready', btns: B('Show Log') + B('Continue', 'pri') } });
+  }
+
+  /* ---------- Failures (the plan's section 8): a body and a footer each ---------- */
+  function fcard(body, foot) { return '<div class="sh gpane" style="width:760px"><div class="gscroll">' + body + '</div>' + (foot ? footer(foot) : '') + '</div>'; }
+  function failure(k) {
+    var L = '<span class="err" style="max-width:560px">', E = '</span>';
+    var f = {
+      mem: [top('Building the index stopped.') + L + 'The server ran out of memory while building the index. It has 16 GB; this needs about 30 GB.' + E + '<div class="brow">' + RB('Use the Smaller Index') + '</div>', { msg: 'The server ran out of memory while building the index.', btns: B('Show Log') }],
+      disk: [top('Counting stopped: 7 of 12 samples are done.') + L + 'The disk holding the analysis is full: 2 GB free, the next sample needs about 6 GB.' + E + '<div class="brow">' + RB('Free Up Space') + '</div>', { msg: 'The disk holding the analysis is full.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
+      cut: [runRows({ KO_1: 'done', KO_2: 'failed', KO_3: 'counting' }).replace(/<tr><td>WT_[0-9][\s\S]*?<\/tr>/g, '') + '<div class="chk tint e" style="max-width:560px">' + mk('no') + '<span>KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.</span></div>' +
+        line('Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone.') + '<div class="brow">' + RB('Leave Out a Sample…') + '</div>', { msg: 'Counting the reads: sample 9 of 12. KO_2 failed.', btns: B('Show Log') + B('Stop') }],
+      pair: [top('Stopped after the quick check, before the long run.') + L + 'KO_2’s two files have different numbers of reads, so they aren’t a pair.' + E + '<div class="brow">' + RB('Choose the Files in Your Reads') + '</div>', { msg: 'Stopped after the quick check: KO_2 needs you.', btns: B('Show Log') }],
+      bam: ['<div class="setaside"><span class="ghead" style="padding-top:0">Set aside</span><div class="r">' + BAM + '<span>sample.bam <span class="mu">· an alignment file, not reads</span></span></div><div class="r">' + FQ + '<span>Undetermined_S0_R1_001.fastq.gz <span class="mu">· reads the sequencer couldn’t give to any sample</span></span></div></div>', null],
+      tool: [top('Counting stopped: 3 of 12 samples are done.') + L + 'Salmon isn’t where Sandhill installed it.' + E + '<div class="brow">' + RB('Check and Repair') + '</div>', { msg: 'Salmon isn’t where Sandhill installed it.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
+      net: [top('Setting up stopped.') + L + 'This server couldn’t reach GENCODE (ftp.ebi.ac.uk).' + E + '<div class="brow">' + RB('Try Again') + '</div>', { msg: 'This server couldn’t reach GENCODE.', btns: B('Show Log') }],
+      sum: [top('Setting up stopped.') + L + 'The download was damaged on the way and was thrown away.' + E + '<div class="brow">' + RB('Try Again') + '</div>', { msg: 'The reference download was damaged and thrown away.', btns: B('Show Log') }],
+      refdir: [top('Setting up stopped.') + L + 'Sandhill can’t write the reference to ~/.sandhill/references on lab-server: 4.2 GB free; it needs about 20 GB.' + E + '<div class="brow">' + RB('Change…') + '</div>', { msg: 'The reference folder is too small.', btns: B('Show Log') }],
+      org: [top('Stopped after the quick check, before the long run.') + '<span class="warn" style="max-width:560px">Only 3% of the reads match the human reference.</span>' + '<div class="brow">' + RB('Change the Organism…') + RB('Go On') + '</div>', { msg: 'Stopped after the quick check: the reads may not be human.', btns: B('Show Log') }],
+      restart: [top('Counting stopped when the server restarted. 7 of 12 samples are done.') + '<div class="brow nowrap" style="max-width:560px"><span class="flex mu">KO_1 left 4.1 GB of trimmed reads behind.</span>' + RB('Clean Up') + '</div>', { msg: 'Counting stopped when the server restarted.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
+      clean: [top('Counting stopped when the server restarted. 7 of 12 samples are done.') + '<div class="prow ask" style="max-width:560px;padding:4px 8px;min-height:27px"><span class="flex"><b>Clean up KO_1’s leftovers?</b> 4.1 GB of trimmed reads in results/reads/KO_1 are deleted; your FASTQ files aren’t touched.</span>' + RB('Cancel') + RB('Clean Up', 'dan') + '</div>', { msg: 'Counting stopped when the server restarted.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
+      macoff: [top('Counting stopped when this Mac was shut down. 3 of 6 samples are done.'), { msg: 'Counting stopped when this Mac was shut down.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
+      r: [L + 'R stopped before this step finished. Nothing already saved was changed. Run the step again to start R and finish it.' + E + line('All 12 samples are counted; running again only adds the transcripts up to genes.'), { msg: 'R stopped, so this step didn’t finish.', btns: B('Show Log') + B('Count the Reads', 'pri') }]
+    }[k];
+    return fcard(f[0], f[1]);
+  }
+
+  /* ---------- 3 Read quality ---------- */
+  function qcTable() {
+    var rows = S12.map(function (r) {
+      var warn = r[0] === 'KO_3';
+      return '<tr><td>' + r[0] + '</td><td class="r">' + r[3] + '</td><td class="r">' + r[4] + '</td><td class="r">' + r[5] + '</td><td>paired, stranded (reverse)</td><td class="r">' + r[6] + '</td><td class="r' + (warn ? ' warn' : '') + '">' + r[7] + '</td><td class="r">' + r[8] + '</td></tr>';
+    }).join('');
+    return '<div class="tbl" style="width:max-content"><table><thead><tr><th>Sample</th><th class="r">Read pairs</th><th class="r">Kept</th><th class="r">Counted</th><th>Library type</th><th class="r">Duplicated</th><th class="r">Ribosomal RNA</th><th class="r">Mitochondrial</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  }
+  function readQuality(o) {
+    o = o || {};
+    var res = '<div class="sent">12 samples, 28 to 34 million read pairs each; 85% to 94% counted; all paired-end, stranded (reverse).</div>' +
+      tiles([['12', 'Samples'], ['30.8 M', 'Median read pairs'], ['93%', 'Median counted'], ['1', 'Warning', 'var(--warn)']]) +
+      (o.figs ? figs([['Read pairs per sample', FIG.reads()], ['Reads on ribosomal RNA genes', FIG.rrna()]]) : '');
+    var checks = vl('ok', 'Share counted: 85% to 94%, above 70% in every sample.') + vl('ok', 'Reads per sample: none under a third of the median (30.8 million).') +
+      vl('ok', 'Library type: paired-end, stranded (reverse), the same in every sample.') +
+      '<div class="chk tint w">' + mk('warn') + '<span>KO_3: 24.2% of its reads are on ribosomal RNA genes, above 20%. The depletion or poly-A selection didn’t work well for this sample.</span></div><div>' + RB('Leave Out a Sample…') + '</div>';
+    var look = 'the share counted, usually above 70% for a good library on the right organism; reads per sample, where under a third of the median is a warning; the library type, the same in every sample; ribosomal RNA, where above 20% means the depletion or poly-A selection didn’t work well. A high duplicated share is normal in RNA-seq for highly expressed genes, and never a warning by itself.';
+    var page = title('Read quality') + prose('How each sample’s reads were trimmed and counted, from fastp’s and Salmon’s own measurements.') + split(res, notes(checks, look)) + qcTable() +
+      '<div class="brow">' + RB('Open the Full Report') + '<span class="mu">MultiQC’s page, with every figure fastp and Salmon made, in the Viewer.</span></div>' +
+      line('This way counts without aligning the reads, so there are no alignments to open in a genome browser.');
+    return pane({ state: ['done', 'done', 'warn', '', '', '', '', ''], sel: 2, page: page, w: o.w, h: 760, foot: { msg: 'ready', btns: B('Continue', 'pri') } });
+  }
+  function readQualityWaiting() {
+    return pane({ state: ['done', '', '', '', '', '', '', ''], sel: 2, sums: { 1: 'Sample 5 of 12 · counting' }, h: 420,
+      page: title('Read quality') + prose('How each sample’s reads were trimmed and counted, from fastp’s and Salmon’s own measurements.') + line('Read quality shows once the reads are counted.') +
+        makes([['Plots', [['Read pairs per sample', 'Compare the size of each library and how much of it was counted.'], ['Reads on ribosomal RNA genes', 'See whether a sample kept too much ribosomal RNA.']]], ['Tables', [['Read quality', 'Read each sample’s reads, trimming, counting and library type.']]]]),
+      foot: { msg: 'Finish the earlier steps first.', btns: B('Continue', 'pri dis') } });
+  }
+  /* MultiQC in the Viewer: the Viewer's bar as built; MultiQC's own page sketched */
+  function viewer() {
+    return '<div class="sh vpane" style="width:720px;height:540px"><div class="vstrip"><span class="track"><span class="ptab">Files</span><span class="ptab">Git</span><span class="ptab">Plots</span><span class="ptab on">Viewer</span></span><span class="flex"></span><span class="pbtns"><span class="ib">' + I('pane.fold', 14) + '</span><span class="ib">' + I('pane.maximize', 14) + '</span></span></div>' +
+      '<div class="vrow sm"><span class="ib">' + I('previous', 14) + '</span><span class="ib" style="opacity:.35">' + I('next', 14) + '</span><span class="mu">2 of 2</span><span class="flex ell" style="padding-left:4px;color:var(--text);font-size:14px">multiqc_report.html</span><span class="ib">' + I('refresh', 14) + '</span><span class="ib">' + I('globe', 14) + '</span></div>' +
+      '<div class="mqc"><div class="nav"><b>MultiQC</b><span>General Statistics</span><span>fastp</span><span style="padding-left:8px">Filtered Reads</span><span style="padding-left:8px">Duplication Rates</span><span>Salmon</span><span style="padding-left:8px">Fragment Length</span><span>Software Versions</span></div>' +
+      '<div class="main"><span class="h">General Statistics</span><table><thead><tr><th>Sample Name</th><th>% Dups</th><th>% GC</th><th>M Reads After Filtering</th><th>% Aligned</th></tr></thead><tbody>' +
+      S12.slice(0, 6).map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[6] + '</td><td>49%</td><td>' + (parseFloat(r[3]) * 2 * parseFloat(r[4]) / 100).toFixed(1) + '</td><td>' + r[5] + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<span class="h" style="margin-top:6px">fastp: Filtered Reads</span>' +
+      S12.slice(0, 6).map(function (r, i) { return '<div style="display:flex;gap:6px;align-items:center"><span style="width:38px">' + r[0] + '</span><span style="flex:1;display:flex;height:9px"><span style="width:' + (88 + i) + '%;background:#7cb5ec"></span><span style="width:2%;background:#434348"></span></span></div>'; }).join('') +
+      '<div class="sk" style="width:60%"></div><div class="sk" style="width:40%"></div></div></div></div>';
+  }
+
+  /* ---------- 4 Your samples, while the reads are counted ---------- */
+  function samplesWhile() {
+    var rows = S12.map(function (r, i) {
+      return '<tr><td>' + cbx(true) + '</td><td>' + r[0] + '</td><td><span class="btn row" style="justify-content:space-between;width:96px">' + (i < 6 ? 'WT' : 'KO') + '<span class="mu ici">' + I('chevron.down', 12) + '</span></span></td><td></td></tr>';
+    }).join('');
+    var tbl = '<div class="tbl" style="width:max-content;align-self:flex-start"><table><thead><tr><th><span class="stt">' + cbx(true) + 'Keep</span></th><th>Sample</th><th><span class="stt">genotype' + mk('chevron.down') + '</span></th><th><span class="stt">+ Factor' + mk('chevron.down') + '</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    var cards = '<div style="display:flex;flex-direction:column;gap:8px">' + scard('Sample sheet', '<span>samples.xlsx</span><span class="mu">Its genotype column is in the table.</span>' + RB('Take Factors From It')) +
+      scard('Gene symbols', '<span class="mu">They come with the counts, from GENCODE’s annotation: nothing to add.</span>') +
+      scard('View assignments', '<span class="mu">Open the sample data frame in the Data Explorer.</span>' + RB('Open as Table')) + '</div>';
+    var page = title('Your samples') + prose('Check which condition each sample belongs to. If samples were prepared on different days, record that as a batch.') +
+      line('Its checks on the counts wait for the counts: Count the reads is on sample 5 of 12. You can name the groups now.') +
+      '<b>12 samples · 2 conditions (WT 6, KO 6)</b><div class="lay">' + tbl + cards + '</div>';
+    return pane({ state: ['done', '', '', '', '', '', '', ''], sel: 3, sums: { 1: 'Sample 5 of 12 · counting', 3: '12 samples · 2 conditions' }, page: page, h: 640, foot: { msg: 'Waiting for the counts.', btns: B('Continue', 'pri dis') } });
+  }
+
+  /* The top of Count the reads while it runs, for the progress question */
+  function progressSnippet(bar) {
+    var rows = runRows(with5('counting')).replace(/<tr><td>KO_[0-9][\s\S]*?<\/tr>/g, '');
+    return '<div class="sh gpane" style="width:520px"><div class="gscroll">' + title('Count the reads') +
+      top('Sample 5 of 12 · counting · 1h 12m so far · about 1h 40m left', null, bar ? [33.3, 4] : null) + vl('ok', 'Human reference GENCODE 50: ready, built today (full index).') + rows + '</div>' +
+      footer({ msg: 'Counting the reads: sample 5 of 12', btns: B('Show Log') + B('Stop') }) + '</div>';
+  }
+
+  /* ---------- The whole window, guided layout ---------- */
+  function window_(page) {
+    var cap = function (inner) { return '<span class="cap3">' + inner + '</span>'; };
+    var right = '<span class="rbtns"><span class="g"><span class="c">' + I('welcome', 16) + '</span></span><span class="g"><span class="c">' + I('layout.left', 16) + '</span><span class="c on">' + I('layout.middle.on', 16) + '</span><span class="c">' + I('layout.right', 16) + '</span></span><span class="g"><span class="c">' + I('search', 16) + '</span><span class="c">' + I('menu', 16) + '</span></span></span>';
+    var bottom = '<div class="sh bstrip"><span class="track"><span class="ptab on">Console</span><span class="ptab">Terminal</span><span class="ptab">Jobs</span></span><span class="flex"></span><span class="pbtns"><span class="ib">' + I('pane.split', 14) + '</span><span class="ib">' + I('pane.maximize', 14) + '</span></span></div>';
+    return '<div class="sh gwin"><span class="lights2"><i></i><i></i><i></i></span><div class="tb3">' +
+      cap('<span class="ici">' + I('device.linux', 14) + '</span><span class="lab">lab-server</span><span class="dot2" style="background:var(--ok);margin-right:5px"></span>') +
+      cap(PROJ + '<span class="lab b">KO vs WT</span><span style="width:1px;height:14px;background:var(--ink12)"></span><span class="tab3 on">' + I('skill', 14) + 'Guide</span>') +
+      '<span class="plus">' + I('add', 14) + '</span><span class="flex"></span>' + right + '</div><div class="cols3 col">' + page.replace('width:1060px', 'width:1166px') + bottom + '</div></div>';
+  }
+  return { progressSnippet: progressSnippet, yourReads: yourReads, countPage: countPage, countDone: countDone, failure: failure, readQuality: readQuality, readQualityWaiting: readQualityWaiting, viewer: viewer, samplesWhile: samplesWhile, window_: window_ };
+})();
+
+/* ---------- New wording, for Juanjose's approval ---------- */
+function wording() {
+  var rows = [
+    ['Start an Analysis', 'Bulk RNA-seq’s line: “Gene expression across samples, from a count table or from the sequencer’s FASTQ files.” The step “What do you start from?”, with “One column of counts per sample, from your core facility or a pipeline: CSV, TSV, text or Excel.” and “A folder of .fastq.gz files on this Mac or a connected server. Sandhill counts them first, with Salmon: a few hours, asked before anything installs or downloads.”'],
+    ['Your reads (Start)', 'The line under “Your reads”; “Reads folder”; “24 FASTQ files; 2 set aside (Undetermined), shown in the first step.”; “Looking for FASTQ files in … and the two folders below it…”; “No FASTQ files in … or the two folders below it. Sandhill looks for .fastq.gz, .fq.gz, .fastq and .fq.”'],
+    ['The rail', '“the FASTQ files of each sample”, “how many reads fall on each gene”, “how well each sample’s reads were counted”; while running, “Sample 5 of 12 · counting”, “Setting up”, “Downloading the reference”, “Building the index”, “Checking the reads”, “Stopped after the quick check”, “Stopped: 4 of 12 done”'],
+    ['Your reads (Guide)', 'Its explanation; “Every sample has a read 1 and a read 2.” (or “one file: single-end reads.”); “Organism … It picks the reference: GENCODE 50 for human, M39 for mouse.”; the cards Sample sheet, Checksums and Quick check and their lines; “Set aside” with each file’s reason; the matching box and “Confirm 6 Guesses”; “Don’t Count KO_2” and “Go On”; the row menu “Change Files…” and “Rename…”'],
+    ['Count the reads, before', 'Its explanation; the three “what will happen” lines; “What this step makes” with Gene counts, Gene TPM and the MultiQC report; Change… with “Cores to use” and the line under “Keep the trimmed reads”'],
+    ['The review', '“Count 12 samples on lab-server, after setting up what counting needs.”; each device line (“Intel/AMD Linux, 32 cores: uses 16, at low priority.”, “128 GB of memory: building the full index needs about 30 GB.”, “2.1 TB free on /data, where the analysis is: counting needs about 7 GB.”); the Tools, Reference and In all lines; “tximport isn’t installed in R 4.6.2 on lab-server. Counting can start now; adding the transcripts up to genes waits for it.” with “Install tximport…”; “The script: … which also runs without Sandhill.” with “Show the Script”; the notification line; the refusals “This Mac has 38 GB free; counting needs about 27 GB, and Sandhill keeps 20 GB free.” and “The reference doesn’t fit in lab-server’s home folder. Change… picks a disk with more room, and lab-server remembers it.”; the buttons “Set Up and Count”, “Count” and “Count the Reads”'],
+    ['Count the reads, running', '“Setting up: making sandhill-rnaseq”; “Then the human reference: the download, then its index.”; the lines under the download, the index and the quick check; “Human reference GENCODE 50: ready, built today (full index).”; “Quick check: every sample looks right. The details are in Your reads.”; the row states Waiting, Trimming, Counting, Checking, Checked, Done, Stopped and Failed; the footer lines “Counting the reads: sample 5 of 12” and the like'],
+    ['Stop, stopped, continued', '“Stop counting? The 4 finished samples are kept; WT_5 is thrown away.”; “Stopped. 4 of 12 samples are done.”; “You stopped counting. The 4 finished samples are kept; WT_5 is counted again when you continue.”; “Continued: the 4 samples counted before were skipped.”; the button “Continue Counting”'],
+    ['Done', '“Counted 12 of 12 samples in 2h 41m: 28.1 to 34.2 million read pairs each, 85% to 94% of them counted.”; the 11 of 12 lines; “The counts are Salmon’s estimates added up to genes and rounded to whole numbers; the report says so.”'],
+    ['Failures', 'The plan’s sentences, plus their top lines (“Building the index stopped.”, “Setting up stopped.”, “Stopped after the quick check, before the long run.”), “KO_1 left 4.1 GB of trimmed reads behind.”, “Clean up KO_1’s leftovers? 4.1 GB of trimmed reads in results/reads/KO_1 are deleted; your FASTQ files aren’t touched.”, and “All 12 samples are counted; running again only adds the transcripts up to genes.”'],
+    ['Read quality', 'Its explanation; the tiles’ labels; the three check lines and the warning sentence; What to look at (made from the plan’s list); the line after Open the Full Report; the line about alignments; “Read quality shows once the reads are counted.”'],
+    ['Your samples', '“Its checks on the counts wait for the counts: Count the reads is on sample 5 of 12. You can name the groups now.”; “Waiting for the counts.”; “They come with the counts, from GENCODE’s annotation: nothing to add.”'],
+    ['R and Python', 'The sandhill-rnaseq line; “Make sandhill-rnaseq with …”, “Why: counting reads for bulk RNA-seq.”, “Tool: micromamba, Sandhill’s own, from conda-forge and bioconda.”; “Ready for counting reads”; “Counting reads, bulk RNA-seq (Salmon 2.12.0)”'],
+    ['Sandhill’s Files', 'The References group; each row’s line (“Full index (the genome as decoy), Salmon 2.12.0 · built 2026-12-03 · used by KO vs WT and Time course”); “Remove the human reference, GENCODE 50?” with its line; “KO vs WT is counting with it. Remove it once counting ends.”'],
+    ['Recent and macOS', '“Counting: sample 5 of 12”; the notifications’ second lines (“Counted on lab-server in 2h 41m.”, “The disk holding the analysis is full. 7 of 12 samples are done.”) and “KO vs WT: 11 of 12 samples counted”'],
+    ['Changed from the plan', 'Times in the settled format: “1h 12m so far”, not “1 h 12 min”; sizes as “57.6 GB”; resuming is “Continue Counting”, since Continue goes to the next step']
+  ];
+  return '<table class="words"><thead><tr><th>Where</th><th>New words</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+}
+
+(function () {
+  var D = {
+    'st-kind': function () { return W.startKind(); }, 'st-from': function () { return W.startFrom(); },
+    'st-empty': function () { return W.startReads('empty'); }, 'st-looking': function () { return W.startReads('looking'); }, 'st-found': function () { return W.startReads('found'); },
+    'st-mac': function () { return W.startReads('mac'); }, 'st-none': function () { return W.startReads('none'); }, 'st-offline': function () { return W.startReads('offline'); },
+    'st-place': function () { return W.startPlace(); },
+    'window': function () { return G.window_(G.countPage({ st: 'running', h: 660 })); },
+    'r-found': function () { return G.yourReads(); }, 'r-menu': function () { return G.yourReads({ menu: 1 }); }, 'r-sheet': function () { return G.yourReads({ sheet: 1 }); },
+    'r-checked': function () { return G.yourReads({ checked: 1 }); }, 'r-mac': function () { return G.yourReads({ mac: 1 }); },
+    'v-server': function () { return G.countPage({ st: 'rv-server', h: 900 }); }, 'v-ready': function () { return G.countPage({ st: 'rv-ready' }); },
+    'v-script': function () { return G.countPage({ st: 'rv-script', h: 1000 }); }, 'v-mac36': function () { return G.countPage({ st: 'rv-mac36', mac: 1 }); },
+    'v-mac16': function () { return G.countPage({ st: 'rv-mac16', mac: 1 }); }, 'v-mac8': function () { return G.countPage({ st: 'rv-mac8', mac: 1 }); },
+    'v-disk': function () { return G.countPage({ st: 'rv-disk', mac: 1 }); }, 'v-ref': function () { return G.countPage({ st: 'rv-ref' }); },
+    'v-login': function () { return G.countPage({ st: 'rv-login' }); }, 'v-tx': function () { return G.countPage({ st: 'rv-tx' }); },
+    'c-before': function () { return G.countPage({ st: 'before' }); }, 'c-change': function () { return G.countPage({ st: 'change' }); },
+    'c-setup': function () { return G.countPage({ st: 'setup' }); }, 'c-download': function () { return G.countPage({ st: 'download' }); },
+    'c-index': function () { return G.countPage({ st: 'index' }); }, 'c-quick': function () { return G.countPage({ st: 'quick' }); },
+    'c-paused': function () { return G.countPage({ st: 'paused' }); }, 'c-running': function () { return G.countPage({ st: 'running' }); },
+    'c-stopask': function () { return G.countPage({ st: 'stopask' }); }, 'c-stopped': function () { return G.countPage({ st: 'stopped' }); },
+    'c-continued': function () { return G.countPage({ st: 'continued' }); }, 'c-done': function () { return G.countDone(); },
+    'c-done11': function () { return G.countDone({ eleven: 1 }); }, 'c-mac': function () { return G.countPage({ st: 'mac', mac: 1 }); },
+    'qa-words': function () { return G.progressSnippet(false); },
+    'qa-bar': function () { return G.progressSnippet(true); },
+    'q-figs': function () { return G.readQuality({ figs: 1 }); }, 'q-table': function () { return G.readQuality(); },
+    'q-wait': function () { return G.readQualityWaiting(); }, 'q-viewer': function () { return G.viewer(); },
+    'samples': function () { return G.samplesWhile(); },
+    'rp-offer': function () { return W.ready('offer'); }, 'rp-review': function () { return W.ready('review'); }, 'rp-made': function () { return W.ready('made'); }, 'rp-repair': function () { return W.ready('repair'); },
+    'fs-list': function () { return W.files('list'); }, 'fs-ask': function () { return W.files('ask'); }, 'fs-inuse': function () { return W.files('inuse'); },
+    'recent': function () { return W.recent(); }, 'notif': function () { return W.notif(); },
+    'words': function () { return wording(); },
+    'all': function () { return G.window_(G.readQuality({ figs: 1 })); }
+  };
+  ['mem', 'disk', 'cut', 'pair', 'bam', 'tool', 'net', 'sum', 'refdir', 'org', 'restart', 'clean', 'macoff', 'r'].forEach(function (k) { D['f-' + k] = function () { return G.failure(k); }; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) { var f = D[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
+})();
+</script>
+</body>
+</html>
