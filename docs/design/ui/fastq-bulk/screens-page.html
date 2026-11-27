@@ -230,11 +230,12 @@
   .dotb { width: 7px; height: 7px; border-radius: 50%; background: var(--busy); display: inline-block; flex: none; }
   .stt { display: inline-flex; align-items: center; gap: 4px; }
   .tbl tr.off td { color: var(--mu); }
+  .sh .tbl th, .sh .tbl td { vertical-align: middle; }
   .tbl td .ici { vertical-align: middle; }
   .menu3 { position: absolute; z-index: 3; width: 210px; background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 6px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
   .menu3 .mi { display: flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border-radius: 6px; }
   .menu3 .mi.hov { background: var(--ink8); }
-  .scard { width: 13.5em; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; align-self: flex-start; }
+  .scard { width: 15.75em; flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; align-self: flex-start; }
   .scard .h { font-weight: 600; }
   .scard .btn { align-self: flex-start; }
   .lay { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
@@ -308,7 +309,7 @@
       <li><b>The quick check needs the reference’s index</b>, so it runs as the first part of counting, before the long run. Its result comes back to Your reads, and a sample that looks wrong stops the run and asks you.</li>
       <li><b>One review before anything installs or downloads</b>, opened in place on the step like Python’s downloads. It lists the device’s check line by line, the tools, the reference and its folder, R’s tximport, the total, the time and the script. A refusal gives the numbers and a way on.</li>
       <li><b>Counting:</b> a top line, the reference line and a row per sample. Stop is asked in the footer’s row. Picking up again is “Continue Counting”, because the footer’s Continue already means “go to the next step”.</li>
-      <li><b>Failures, Read quality, and the rest:</b> each failure in the plan’s words with one way forward. Read quality shows the summary, the table, warnings with Leave Out a Sample… and MultiQC in the Viewer. Also drawn: Your samples during the run, sandhill-rnaseq on R and Python, references on Sandhill’s Files, Recent’s words and the macOS notification.</li>
+      <li><b>Failures, Read quality, and the rest:</b> each failure in the plan’s words with one way forward. Read quality shows the summary, the table, warnings with Leave Out a Sample… and MultiQC in the Viewer. Also drawn: Your samples during the run, sandhill-rnaseq on R and Python, references on Sandhill’s Files, Recent’s words, the macOS notification and the report’s methods.</li>
       <li><b>No new marks, colours or controls.</b> Times and sizes use the settled formats (“1h 12m”, “57.6 GB”). Every size and time is the plan’s estimate, a placeholder until phase 1 measures it.</li>
     </ul>
   </div>
@@ -402,7 +403,7 @@
   <p class="how">Each row of the plan’s section 8, in its words, with its one way forward. The tool’s own error is behind Show Log. A failure in one sample lets the others finish; a failure of the whole run keeps what is done and offers Continue Counting once fixed.</p>
   <gx-wide>
     <div class="szs2">
-      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-mem"></div></div><figcaption>Not enough memory, building the index</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-mem"></div></div><figcaption>Not enough memory, building the index: checked first, so this is when building needed more than measured</figcaption></figure>
       <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-disk"></div></div><figcaption>The disk is full</figcaption></figure>
       <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-cut"></div></div><figcaption>A FASTQ file cut short: the others go on</figcaption></figure>
       <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-pair"></div></div><figcaption>Read 1 and read 2 don’t match (found by the quick check)</figcaption></figure>
@@ -475,6 +476,12 @@
       <figure class="gx-figure"><div class="gx-frame"><div data-draw="recent"></div></div><figcaption>Recent: counting, counts ready, stopped</figcaption></figure>
       <figure class="gx-figure"><div class="gx-frame"><div data-draw="notif"></div></div><figcaption>macOS draws the banner; only the words are Sandhill’s</figcaption></figure>
     </div>
+  </gx-wide>
+
+  <h2>12. The report’s methods</h2>
+  <p class="how">The report gains a paragraph on the reads, made from the record: the tools and versions, the GENCODE release and genome, which index, the library type found, the reads per sample, any sample left out and why, and that the counts are estimates rounded to whole numbers, with the tools’ citations.</p>
+  <gx-wide>
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="report"></div></div><figcaption>The Report step as built, with the methods as the report writes them</figcaption></figure>
   </gx-wide>
 
   <h2>New wording for your approval</h2>
@@ -719,7 +726,7 @@ var W = (function () {
 var G = (function () {
   var STEPS = ['Your reads', 'Count the reads', 'Read quality', 'Your samples', 'Quality check', 'Find changed genes', 'Pathways', 'Report'];
   var PURPOSE = ['the FASTQ files of each sample', 'how many reads fall on each gene', 'how well each sample’s reads were counted', 'which group each sample is in', 'how alike the samples are', 'the genes that differ between groups', 'what the changed genes do together', 'figures, tables and methods in one document'];
-  var DONE = ['12 samples · paired-end · 57.6 GB', '12 of 12 counted · 2h 41m', '85% to 94% counted · 1 warning', '12 samples · 2 conditions'];
+  var DONE = ['12 samples, paired-end, 57.6 GB, in /data/run42', 'Counted 12 of 12 samples in 2h 41m: 28.1 to 34.2 million read pairs each, 85% to 94% of them counted.', '1 warning: KO_3', '12 samples · 2 conditions', 'No warnings', '1,534 changed genes', '96 terms found', 'Report written'];
   function mark(k, open) {
     if (k === 'done') return mk('ok', 14);
     if (k === 'warn') return mk('warn', 14);
@@ -729,7 +736,7 @@ var G = (function () {
   function rail(state, sel, sums) {
     return '<div class="grail">' + STEPS.map(function (s, i) {
       var k = state[i] || '';
-      var su = (sums && sums[i]) || (k === 'done' && DONE[i]) || PURPOSE[i];
+      var su = (sums && sums[i]) || ((k === 'done' || k === 'warn') && DONE[i]) || PURPOSE[i];
       return '<div class="gstep' + (i === sel ? ' on' : '') + '"><span class="mk">' + mark(k, i === sel) + '</span><span class="tx"><span class="nm">' + (i + 1) + ' ' + s + '</span><span class="su">' + su + '</span></span></div>';
     }).join('') + '</div>';
   }
@@ -746,7 +753,7 @@ var G = (function () {
   function footer(o) {
     o = o || {};
     if (o.ask) return '<div class="gfoot ask"><span class="msg"><b>' + o.ask[0] + '</b>&nbsp;' + o.ask[1] + '</span>' + o.btns + '</div>';
-    var m = o.msg === 'ready' ? mk('ok') + 'Ready to continue' : o.msg === 'run' ? '<span class="fmsg"></span>Run this step to continue.' : mk('warn') + o.msg;
+    var m = o.msg === 'ready' ? mk('ok') + 'Ready to continue' : o.msg === 'written' ? mk('ok') + 'Report written' : o.msg === 'run' ? '<span class="fmsg"></span>Run this step to continue.' : mk('warn') + o.msg;
     return '<div class="gfoot"><span class="msg">' + m + '</span>' + (o.btns || '') + '</div>';
   }
   function pane(o) {
@@ -780,7 +787,7 @@ var G = (function () {
       return '<tr' + (off ? ' class="off"' : '') + '><td>' + cbx(!off) + '</td><td>' + r[0] + '</td><td>' + (o.mac ? 'Single' : 'Paired') + '</td><td>' + files + '</td><td class="r">' + r[2] + '</td><td><span class="mu ici">' + I('more', 14) + '</span></td></tr>';
     }).join('');
     return '<div style="position:relative;align-self:flex-start;max-width:100%;min-width:0"><div class="tbl" style="width:max-content;max-width:100%;overflow-x:auto"><table><thead><tr><th><span class="stt">' + cbx(true) + 'Count</span></th><th>Sample</th><th>Reads</th><th>Files</th><th class="r">Size</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-      (o.menu ? '<div class="menu3" style="top:258px;right:-196px"><div class="mi hov">Change Files…</div><div class="mi">Rename…</div></div>' : '') + '</div>';
+      (o.menu ? '<div class="menu3" style="top:244px;right:-196px"><div class="mi hov">Change Files…</div><div class="mi">Rename…</div></div>' : '') + '</div>';
   }
   function scard(h, body) { return '<div class="scard"><span class="h">' + h + '</span>' + body + '</div>'; }
   function yourReads(o) {
@@ -813,7 +820,7 @@ var G = (function () {
       LINKED + c.join('') + '<b>' + summary + '</b>' + org + '<div class="lay">' + readsTable({ mac: mac, menu: o.menu }) + cards + '</div>' + match + aside;
     var foot = o.sheet ? { msg: 'Confirm the sample sheet’s 6 guesses to continue.', btns: B('Continue', 'pri dis') } : { msg: 'ready', btns: B('Continue', 'pri') };
     var state = o.checked ? ['warn', '', '', '', '', '', '', ''] : ['', '', '', '', '', '', '', ''];
-    var sums = o.checked ? { 0: '1 warning: KO_2 may not be human', 1: 'Stopped after the quick check' } : mac ? { 0: '6 samples · single-end · 9.6 GB' } : {};
+    var sums = o.checked ? { 0: '1 warning: Only 3% of sample KO_2’s reads match the human reference. Is this mouse?', 1: 'Stopped after the quick check' } : mac ? { 0: '6 samples, single-end, 9.6 GB, in ~/Documents/fastq/pilot' } : {};
     return pane({ state: state, sel: 0, sums: sums, page: page, foot: foot, mac: mac, h: 700 });
   }
 
@@ -902,7 +909,7 @@ var G = (function () {
   function countPage(o) {
     var st = o.st, mac = !!o.mac;
     var page = title('Count the reads') + prose(PROSE_COUNT);
-    var steps = ['done', '', '', '', '', '', '', ''], sums = mac ? { 0: '6 samples · single-end · 9.6 GB' } : {}, foot;
+    var steps = ['done', '', '', '', '', '', '', ''], sums = mac ? { 0: '6 samples, single-end, 9.6 GB, in ~/Documents/fastq/pilot' } : {}, foot;
     var REF = vl('ok', 'Human reference GENCODE 50: ready, built today (full index).');
     var QUICK = vl('ok', 'Quick check: every sample looks right. The details are in Your reads.');
     var busy = function (t) { return { msg: t, btns: B('Show Log') + B('Stop') }; };
@@ -913,8 +920,8 @@ var G = (function () {
         '<div class="frow">' + B('Cancel') + B('Apply', 'pri') + '</div></div>';
       if (st.indexOf('rv-') === 0) page += review(st.slice(3));
       page += makesCount();
-      foot = { msg: 'run', btns: B(st === 'change' ? 'Hide Choices' : 'Change...') + B(st === 'rv-ready' ? 'Count the Reads' : 'Set Up and Count', 'pri') };
-      if (mac) sums = { 0: '6 samples · single-end · 9.6 GB' };
+      var refusal = { 'rv-mac8': 'This Mac has 8 GB of memory; counting human reads needs 16 GB.', 'rv-disk': 'This Mac has 38 GB free; counting needs about 27 GB, and Sandhill keeps 20 GB free.', 'rv-ref': 'The reference doesn’t fit in lab-server’s home folder.' }[st];
+      foot = refusal ? { msg: refusal, btns: B('Change...') + B('Set Up and Count', 'pri dis') } : { msg: 'run', btns: B(st === 'change' ? 'Hide Choices' : 'Change...') + B(st === 'rv-ready' ? 'Count the Reads' : 'Set Up and Count', 'pri') };
       return pane({ state: steps, sel: 1, sums: sums, page: page, foot: foot, mac: mac, h: o.h || 620 });
     }
     sums[1] = 'Sample 5 of 12 · counting';
@@ -936,7 +943,7 @@ var G = (function () {
       page += top('Stopped after the quick check, before the long run.') + REF +
         chk('warn', 'Only 3% of sample KO_2’s reads match the human reference. Is this mouse?', true) + '<div class="brow" style="padding-left:18px">' + RB('Don’t Count KO_2') + RB('Go On') + '</div>' +
         line('If every sample is mouse, choose Mouse in Your reads; Sandhill then gets the mouse reference.');
-      steps[0] = 'warn'; sums[0] = '1 warning: KO_2 may not be human'; sums[1] = 'Stopped after the quick check';
+      steps[0] = 'warn'; sums[0] = '1 warning: Only 3% of sample KO_2’s reads match the human reference. Is this mouse?'; sums[1] = 'Stopped after the quick check';
       foot = { msg: 'Stopped after the quick check: KO_2 needs you.', btns: B('Show Log') };
     } else if (st === 'running' || st === 'stopask') {
       page += top('Sample 5 of 12 · counting · 1h 12m so far · about 1h 40m left', null, o.bar ? [33.3, 4] : null) + REF + QUICK + runRows(with5('counting'));
@@ -951,7 +958,7 @@ var G = (function () {
       page += top('Sample 2 of 6 · trimming · 31m 04s so far · about 1h 20m left', 'Keep this Mac plugged in: on battery, closing the lid pauses counting until the Mac wakes.') + REF + runRows({ WT_1: 'done', WT_2: 'trimming' }, true);
       sums[1] = 'Sample 2 of 6 · trimming'; foot = busy('Counting the reads: sample 2 of 6');
     }
-    return pane({ state: steps, sel: 1, sums: sums, page: page, foot: foot, mac: mac, h: o.h || 620 });
+    return pane({ state: steps, sel: 1, sums: sums, page: page, foot: foot, mac: mac, h: o.h || (/^(setup|download|index)$/.test(st) ? 470 : 620) });
   }
   function countDone(o) {
     o = o || {};
@@ -962,7 +969,7 @@ var G = (function () {
         line('Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone. Or leave KO_2 out: the other 11 go on.') + '<div class="brow">' + RB('Continue Counting') + RB('Leave Out a Sample…') + '</div>' : '');
     var nts = notes(vl('ok', 'Library type: paired-end, stranded (reverse), the same in every sample.') + vl('ok', 'The counts are Salmon’s estimates added up to genes and rounded to whole numbers; the report says so.'),
       'Read quality, the next step: how well each sample’s reads were trimmed and counted.');
-    var sums = { 1: e ? '11 of 12 counted · KO_2 failed' : DONE[1] };
+    var sums = { 1: e ? '1 warning: KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely' : DONE[1] };
     return pane({ state: ['done', e ? 'warn' : 'done', '', '', '', '', '', ''], sel: 1, sums: sums, h: 560, page: title('Count the reads') + split(res, nts),
       foot: e ? { msg: '11 of 12 samples counted: KO_2 failed.', btns: B('Show Log') + B('Continue', 'pri') } : { msg: 'ready', btns: B('Show Log') + B('Continue', 'pri') } });
   }
@@ -972,7 +979,7 @@ var G = (function () {
   function failure(k) {
     var L = '<span class="err" style="max-width:560px">', E = '</span>';
     var f = {
-      mem: [top('Building the index stopped.') + L + 'The server ran out of memory while building the index. It has 16 GB; this needs about 30 GB.' + E + '<div class="brow">' + RB('Use the Smaller Index') + '</div>', { msg: 'The server ran out of memory while building the index.', btns: B('Show Log') }],
+      mem: [top('Building the index stopped.') + L + 'The server ran out of memory while building the index. It has 32 GB; this needs about 40 GB.' + E + '<div class="brow">' + RB('Use the Smaller Index') + '</div>', { msg: 'The server ran out of memory while building the index.', btns: B('Show Log') }],
       disk: [top('Counting stopped: 7 of 12 samples are done.') + L + 'The disk holding the analysis is full: 2 GB free, the next sample needs about 6 GB.' + E + '<div class="brow">' + RB('Free Up Space') + '</div>', { msg: 'The disk holding the analysis is full.', btns: B('Show Log') + B('Continue Counting', 'pri') }],
       cut: [runRows({ KO_1: 'done', KO_2: 'failed', KO_3: 'counting' }).replace(/<tr><td>WT_[0-9][\s\S]*?<\/tr>/g, '') + '<div class="chk tint e" style="max-width:560px">' + mk('no') + '<span>KO_2_R2.fastq.gz ends in the middle of a read. It was probably not copied completely.</span></div>' +
         line('Check it against the facility’s checksum and copy it again; then Continue Counting counts KO_2 alone.') + '<div class="brow">' + RB('Leave Out a Sample…') + '</div>', { msg: 'Counting the reads: sample 9 of 12. KO_2 failed.', btns: B('Show Log') + B('Stop') }],
@@ -1031,6 +1038,16 @@ var G = (function () {
       '<div class="sk" style="width:60%"></div><div class="sk" style="width:40%"></div></div></div></div>';
   }
 
+  /* ---------- 8 Report: the reads paragraph in the methods ---------- */
+  function report() {
+    var methods = 'Counting the reads. Reads were trimmed with fastp 1.4.0 and counted with Salmon 2.12.0 against the GENCODE 50 transcripts (GRCh38.p14), with the whole genome as decoy. Salmon found the library type, paired-end, stranded (reverse), and corrected for sequence and GC bias. tximport 1.38 added the transcripts up to genes as length-scaled counts, rounded to whole numbers, so the counts are estimates. 12 samples, 28.1 to 34.2 million read pairs each; none left out. MultiQC 1.35 gathered the measurements. The steps are in results/reads/count_reads.sh.';
+    var page = title('Report') + prose('One document with every step’s figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it.') +
+      '<div class="sent">Wrote report.qmd.</div><div class="brow">' + RB('Open report.qmd') + RB('Show the HTML in Finder') + '</div>' +
+      '<div class="box" style="max-width:560px;padding:8px 12px;display:flex;flex-direction:column;gap:4px"><b>Methods, as the report writes them</b><span class="mu">' + methods + '</span>' +
+      '<span class="mu">fastp: Chen et al. 2018. Salmon: Patro et al. 2017. tximport: Soneson et al. 2015. MultiQC: Ewels et al. 2016. GENCODE: Frankish et al. 2023.</span></div>';
+    return pane({ state: ['done', 'done', 'warn', 'done', 'done', 'done', 'done', 'done'], sel: 7, page: page, h: 520, foot: { msg: 'written', btns: B('Make the HTML') + B('Write Again') } });
+  }
+
   /* ---------- 4 Your samples, while the reads are counted ---------- */
   function samplesWhile() {
     var rows = S12.map(function (r, i) {
@@ -1064,7 +1081,7 @@ var G = (function () {
       cap(PROJ + '<span class="lab b">KO vs WT</span><span style="width:1px;height:14px;background:var(--ink12)"></span><span class="tab3 on">' + I('skill', 14) + 'Guide</span>') +
       '<span class="plus">' + I('add', 14) + '</span><span class="flex"></span>' + right + '</div><div class="cols3 col">' + page.replace('width:1060px', 'width:1166px') + bottom + '</div></div>';
   }
-  return { progressSnippet: progressSnippet, yourReads: yourReads, countPage: countPage, countDone: countDone, failure: failure, readQuality: readQuality, readQualityWaiting: readQualityWaiting, viewer: viewer, samplesWhile: samplesWhile, window_: window_ };
+  return { report: report, progressSnippet: progressSnippet, yourReads: yourReads, countPage: countPage, countDone: countDone, failure: failure, readQuality: readQuality, readQualityWaiting: readQualityWaiting, viewer: viewer, samplesWhile: samplesWhile, window_: window_ };
 })();
 
 /* ---------- New wording, for Juanjose's approval ---------- */
@@ -1084,6 +1101,7 @@ function wording() {
     ['Your samples', '“Its checks on the counts wait for the counts: Count the reads is on sample 5 of 12. You can name the groups now.”; “Waiting for the counts.”; “They come with the counts, from GENCODE’s annotation: nothing to add.”'],
     ['R and Python', 'The sandhill-rnaseq line; “Make sandhill-rnaseq with …”, “Why: counting reads for bulk RNA-seq.”, “Tool: micromamba, Sandhill’s own, from conda-forge and bioconda.”; “Ready for counting reads”; “Counting reads, bulk RNA-seq (Salmon 2.12.0)”'],
     ['Sandhill’s Files', 'The References group; each row’s line (“Full index (the genome as decoy), Salmon 2.12.0 · built 2026-12-03 · used by KO vs WT and Time course”); “Remove the human reference, GENCODE 50?” with its line; “KO vs WT is counting with it. Remove it once counting ends.”'],
+    ['The report', 'The reads paragraph of the methods, as drawn in section 12, and its citations line'],
     ['Recent and macOS', '“Counting: sample 5 of 12”; the notifications’ second lines (“Counted on lab-server in 2h 41m.”, “The disk holding the analysis is full. 7 of 12 samples are done.”) and “KO vs WT: 11 of 12 samples counted”'],
     ['Changed from the plan', 'Times in the settled format: “1h 12m so far”, not “1 h 12 min”; sizes as “57.6 GB”; resuming is “Continue Counting”, since Continue goes to the next step']
   ];
@@ -1118,6 +1136,7 @@ function wording() {
     'samples': function () { return G.samplesWhile(); },
     'rp-offer': function () { return W.ready('offer'); }, 'rp-review': function () { return W.ready('review'); }, 'rp-made': function () { return W.ready('made'); }, 'rp-repair': function () { return W.ready('repair'); },
     'fs-list': function () { return W.files('list'); }, 'fs-ask': function () { return W.files('ask'); }, 'fs-inuse': function () { return W.files('inuse'); },
+    'report': function () { return G.report(); },
     'recent': function () { return W.recent(); }, 'notif': function () { return W.notif(); },
     'words': function () { return wording(); },
     'all': function () { return G.window_(G.readQuality({ figs: 1 })); }

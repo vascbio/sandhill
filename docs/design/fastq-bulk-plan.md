@@ -1033,3 +1033,92 @@ All twelve as recommended, and the plan approved:
 10. **FASTQ from GEO or SRA:** out of this plan; the next plan.
 11. **Phase 1's real data:** a study of Juanjose's own on the lab server, plus a small one copied to his Mac.
 12. **Step names:** "Your reads", "Count the reads", "Read quality"; "Quality check" becomes "Sample quality" in FASTQ analyses only if Juanjose finds the two too alike.
+
+## Screens (drawn 2026-11-27)
+
+Section 11's screens for phases 1 and 2, drawn in the built app's look
+(Welcome and the Guide as they are in `app/src`), at real size, in dark
+and light, on a server and on this Mac:
+`docs/design/ui/fastq-bulk/screens-page.html`. Every size and time in the
+drawings is this plan's estimate, a placeholder until phase 1 measures
+it. What each drawing settles:
+
+1. **Starting** (screens 1 and 2): Bulk RNA-seq's line names both
+   starts, and "What do you start from?" is a step of its own, as "Work
+   in R or Python?" is. FASTQ files lead to "Your reads": "Count on:"
+   built like GEO's "Download on:", the reads folder and sample sheet
+   lines, Choose the Folder…, and one line on what was found and what was
+   set aside. Looking, nothing found and a server not connected are drawn
+   too. Name and place is today's; the folder is made on the device that
+   counts.
+2. **The Guide** (screen 10): the same Guide with eight steps. The header
+   reads "Bulk RNA-seq · human, GENCODE 50 · 12 samples", with one chip
+   for the reads folder (not one per file) and one for the sheet. Each
+   step's line follows the built rule; while counting, Count the reads'
+   line says where it is ("Sample 5 of 12 · counting"). No new marks.
+3. **Your reads** (screen 3): the summary line, Organism as two pills,
+   the table (Count tick, name, single or paired, files, size, and a ⋯
+   menu with Change Files… and Rename…), the cards Sample sheet, Checksums
+   and Quick check, the files set aside with their reasons, and a sheet's
+   guesses confirmed as in GEO's matching table. **The quick check runs
+   as the first part of counting**, since it needs the index (section 5
+   had it before the run). Its results come back to Your reads, and a
+   sample that looks wrong stops the run before the long part, with
+   Don't Count KO_2 or Go On.
+4. **The review** (screen 4): the footer's Set Up and Count (Count the
+   Reads once everything is there) opens it in place, like Python's
+   downloads. It shows the device's lines (system and cores, memory,
+   disk, each with a tick or a cross), the tools and their pins, R's
+   tximport, the reference (release, download, index, folder and
+   Change…), the total download, free space and time, the script behind
+   Show the Script, and one line that macOS will ask about notifications.
+   Parts already there read "ready". A refusal (an 8 GB Mac, too little
+   disk, a reference that doesn't fit the home folder) gives the numbers,
+   drops the verb, offers Use a Server…, Free Up Space or Change…, and the
+   footer says why. A login node gets the plan's line and its tick, and
+   the verb waits for the tick. A missing tximport is installed the usual
+   way, into the library chosen; counting can start meanwhile.
+5. **Count the reads** (screen 5): before (three lines; Change… with
+   Cores to use and Keep the trimmed reads), setting up, downloading,
+   building the index, the quick check, stopped after the check, running
+   (the top line, the reference line, a row per sample: Waiting, Trimming,
+   Counting, Done with its read pairs and share counted, or Failed), Stop
+   asked in the footer's row, stopped, continued, done, done with 11 of
+   12, and on this Mac. Picking up again is **Continue Counting**, because
+   the footer's Continue goes to the next step. Times use the settled
+   format ("1h 12m so far", not "1 h 12 min"). Page question A: words
+   and rows only, or a thin bar too.
+6. **Failures** (section 8): each row in this plan's words with its one
+   way forward and Show Log. One sample's failure lets the others finish;
+   Clean Up is asked in its row; R stopping uses the settled words.
+7. **Read quality** (screen 6): the summary sentence, tiles, the
+   per-sample table under them, the checks with Leave Out a Sample…
+   beside a warning, What to look at, Open the Full Report, and the line
+   that this way makes no alignments. Page question B: two figures (reads
+   per sample, and the ribosomal share), like the steps around it, or the
+   table only.
+8. **MultiQC in the Viewer** (screen 7): the Viewer as built. MultiQC's
+   page is sketched; how it looks in dark is checked in phase 2.
+9. **Your samples during counting** (screen 11): open for naming groups,
+   one line saying its checks wait for the counts, and Continue waiting
+   too. The gene symbols card says they come with the counts.
+10. **R and Python** (screen 12): sandhill-rnaseq as its own row before
+    the environment cards, on the device picked in the device tabs: Make…
+    and its review; "Ready for counting reads" with the pins and the
+    settled pinned line; Needs repair with Repair….
+11. **Sandhill's Files** (screen 13): a References group with a row per
+    reference (organism, release and assembly, folder, index and Salmon
+    version, when built, which analyses use it, size). Remove is asked in
+    the row and refused while an analysis counts with it. sandhill-rnaseq
+    is listed under Sandhill's folder.
+12. **Recent and the notification** (screens 9 and 14): Recent's words
+    "Counting: sample 5 of 12", "Counts ready" and "Stopped: no space
+    left" (with the waiting dot). A macOS banner says counts ready,
+    counting stopped, or 11 of 12 counted. macOS asks once, the first time
+    Count is pressed.
+13. **The report** (screen 15): the reads paragraph of the methods, with
+    the tools' citations.
+
+Not drawn: the nf-core screens (phase 4). The page lists its new wording
+for Juanjose's approval; wording this plan gives is approved already. The
+page's last question asks whether to build these screens as drawn.
