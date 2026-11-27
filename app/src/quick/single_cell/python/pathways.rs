@@ -202,7 +202,13 @@ pub fn download_line(plan: &ScGeneSetDownloadPlan) -> Option<String> {
         ScGeneSetState::Ready => None,
         ScGeneSetState::Missing => {
             let mut size = format!("about {}", download::decimal_size(plan.info.bytes));
-            if let Some(first) = plan.info.sources.first() {
+            // KEGG's label already says "from Enrichr".
+            if let Some(first) = plan
+                .info
+                .sources
+                .first()
+                .filter(|s| !plan.info.label.ends_with(&format!("from {}", s.name)))
+            {
                 size.push_str(&format!(", from {}", source_name(&first.name)));
             }
             Some(format!(
@@ -313,7 +319,20 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
-            wb.guide.sc.update(|sc| sc.libraries = Some(listed));
+            wb.guide.sc.update(|sc| {
+                sc.libraries = Some(listed);
+                // A download that worked is done with once the chosen
+                // library reads ready.
+                if chosen(sc).is_some_and(Reviewed::ready)
+                    && sc
+                        .gene_sets
+                        .job
+                        .as_ref()
+                        .is_some_and(|j| j.finished == Some(true))
+                {
+                    sc.gene_sets.job = None;
+                }
+            });
         });
     }
 

@@ -77,12 +77,18 @@ impl Workbench {
         self.py_recheck(id);
     }
 
-    /// Opens the step after `id`.
+    /// Opens the step after `id`; in Python it asks again what that step
+    /// needs, as opening it from the rail does.
     pub fn guided_open_next(&self, id: GuidedStepId) {
+        let mut next = None;
         self.update_quick(|q| {
             q.step_open = q.analysis.as_ref().and_then(|a| next_step(a, id));
             q.guide_choices = None;
+            next = q.step_open;
         });
+        if let Some(next) = next {
+            self.py_recheck(next);
+        }
     }
 
     /// Shows or hides a step's additional choices.

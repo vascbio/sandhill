@@ -74,7 +74,7 @@ fn the_download_is_said_before_run_with_its_real_size_and_source() {
     assert_eq!(
         download_line(&kegg).as_deref(),
         Some(
-            "KEGG 2021 human, from Enrichr isn't in this analysis yet. Running downloads it once (about 210 KB, from Enrichr) into results/genesets/, so the report can run again offline."
+            "KEGG 2021 human, from Enrichr isn't in this analysis yet. Running downloads it once (about 210 KB) into results/genesets/, so the report can run again offline."
         )
     );
     // Ready: nothing to say; damaged: the background program's words.
