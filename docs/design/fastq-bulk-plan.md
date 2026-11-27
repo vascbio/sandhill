@@ -1056,6 +1056,8 @@ it. What each drawing settles:
    for the reads folder (not one per file) and one for the sheet. Each
    step's line follows the built rule; while counting, Count the reads'
    line says where it is ("Sample 5 of 12 · counting"). No new marks.
+   The rail keeps "Quality check"; the page asks Juanjose to say whether it
+   reads too much like "Read quality" (answer 12).
 3. **Your reads** (screen 3): the summary line, Organism as two pills,
    the table (Count tick, name, single or paired, files, size, and a ⋯
    menu with Change Files… and Rename…), the cards Sample sheet, Checksums

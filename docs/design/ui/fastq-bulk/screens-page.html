@@ -331,7 +331,7 @@
   </gx-wide>
 
   <h2>2. The Guide for an analysis from reads</h2>
-  <p class="how">The guided layout as built: the Guide is the editor’s first tab, the left column starts hidden, and Console, Terminal and Jobs are folded to their title row. This analysis has no AI helper signed in, so there is no AI pane. Counting is one job: it also shows in the Jobs tab with its log.</p>
+  <p class="how">The guided layout as built: the Guide is the editor’s first tab, the left column starts hidden, and Console, Terminal and Jobs are folded to their title row. This analysis has no AI helper signed in, so there is no AI pane. Counting is one job: it also shows in the Jobs tab with its log. The rail keeps “Quality check” as step 5. If it reads too much like “Read quality”, say so in the note under the last question, and it becomes “Sample quality” in these analyses (your answer 12).</p>
   <gx-wide size="full">
     <figure class="gx-figure"><div class="gx-frame"><div data-draw="window"></div></div><figcaption>On lab-server, counting sample 5 of 12</figcaption></figure>
   </gx-wide>
@@ -1044,7 +1044,7 @@ var G = (function () {
     var page = title('Report') + prose('One document with every step’s figures, explanations and methods, to share or keep with the results. Its code is folded away: a click shows it.') +
       '<div class="sent">Wrote report.qmd.</div><div class="brow">' + RB('Open report.qmd') + RB('Show the HTML in Finder') + '</div>' +
       '<div style="max-width:560px;padding:8px 12px;display:flex;flex-direction:column;gap:4px;border:1px solid var(--line);border-radius:12px"><b>Methods, as the report writes them</b><span class="mu">' + methods + '</span>' +
-      '<span class="mu">fastp: Chen et al. 2018. Salmon: Patro et al. 2017. tximport: Soneson et al. 2015. MultiQC: Ewels et al. 2016. GENCODE: Frankish et al. 2023.</span></div>';
+      '<span class="mu">With the citations fastp, Salmon, tximport, MultiQC and GENCODE ask for.</span></div>';
     return pane({ state: ['done', 'done', 'warn', 'done', 'done', 'done', 'done', 'done'], sel: 7, page: page, h: 520, foot: { msg: 'written', btns: B('Make the HTML') + B('Write Again') } });
   }
 
