@@ -58,7 +58,7 @@ def guide_write_lock(output):
         yield
 
 
-def publish_guided_object(output, adata, figures, designs, table=None):
+def publish_guided_object(output, adata, figures, designs, tables=()):
     reported = []
     with tempfile.TemporaryDirectory(prefix=".guide-", dir=output.parent) as temporary:
         staging = Path(temporary)
@@ -66,9 +66,8 @@ def publish_guided_object(output, adata, figures, designs, table=None):
         if adata is not None:
             adata.write_h5ad(data)
         pending = []
-        if table is not None:
-            target, rows = table
-            temporary_csv = staging / target.name
+        for index, (target, rows) in enumerate(tables):
+            temporary_csv = staging / f"table-{index}.csv"
             rows.to_csv(temporary_csv, index=False)
             pending.append((temporary_csv, target))
         for suffix, label, figure in designs:
@@ -83,12 +82,14 @@ def publish_guided_object(output, adata, figures, designs, table=None):
             # Roll back the CSV and PNGs if publishing the object fails.
             written = []
             try:
-                for temporary_file, target in pending:
+                for index, (temporary_file, target) in enumerate(pending):
+                    if not target.parent.is_dir() or target.parent.resolve() != target.parent:
+                        raise GuideProblem(f"{target.parent.name} is not a regular results folder.")
                     backup = None
                     if target.exists() or target.is_symlink():
                         if not target.is_file() or target.is_symlink():
                             raise GuideProblem(f"{target.name} is not a regular result file.")
-                        backup = staging / f"previous-{target.name}"
+                        backup = staging / f"previous-{index}"
                         shutil.copyfile(target, backup)
                     temporary_file.replace(target)
                     written.append((target, backup))

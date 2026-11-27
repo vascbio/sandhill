@@ -793,6 +793,7 @@ impl Daemon {
             QuickRequest::ScNamesPython { .. } | QuickRequest::ScSuggestScsa { .. } => {
                 Some(GuidedStepId::Names)
             }
+            QuickRequest::ScComparePython { .. } => Some(GuidedStepId::Compare),
             _ => None,
         };
         let single_cell = matches!(
@@ -853,6 +854,11 @@ impl Daemon {
                 (_, QuickRequest::ScNames { .. }) => {
                     return quick_problem(
                         "Use the Python Name the clusters request for this analysis.".into(),
+                    );
+                }
+                (_, QuickRequest::ScCompare { .. }) => {
+                    return quick_problem(
+                        "Use the Python Compare conditions settings for this analysis.".into(),
                     );
                 }
                 _ => {

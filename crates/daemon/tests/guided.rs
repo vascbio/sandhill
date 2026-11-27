@@ -3424,13 +3424,19 @@ async fn guided_single_cell_compares_summed_samples_and_replays_pathways_in_the_
 
 #[tokio::test]
 async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_monocytes() {
-    let source = Path::new("/Users/me/Documents/projects/sandhill-sample-real/data/kang2018");
-    let filtered = source.join("filtered");
-    let annotations = source.join("cells.tsv.gz");
+    let filtered = std::env::var_os("SANDHILL_KANG2018_FILTERED")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home)
+                    .join("Documents/projects/sandhill-sample-real/data/kang2018/filtered")
+            })
+        })
+        .unwrap_or_default();
+    let annotations = filtered.with_file_name("cells.tsv.gz");
     if !filtered.is_dir() || !annotations.is_file() {
         eprintln!(
-            "skipping Kang 2018: no prepared 10x matrices and annotations at {}",
-            source.display()
+            "skipping Kang 2018: no SANDHILL_KANG2018_FILTERED with local 10x data and cells.tsv.gz"
         );
         return;
     }
@@ -3544,6 +3550,38 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
             lfc > 1.0 && padj < 0.05,
             "not higher after stimulation: {gene}"
         );
+    }
+
+    // Opt-in measurement: give the Python Guide these exact cells and
+    // raw counts so clustering and quality filters do not affect the comparison.
+    if let Some(folder) = std::env::var_os("SANDHILL_KANG2018_PARITY") {
+        let folder = PathBuf::from(folder);
+        assert!(folder.is_dir());
+        offline_sc(&r, project.path(), r#"
+        suppressPackageStartupMessages(library(Seurat))
+        folder <- commandArgs(trailingOnly = TRUE)[1L]
+        sc <- JoinLayers(readRDS('results/sc_named.rds'), assay = 'RNA', layers = 'counts', new = 'counts')
+        counts <- LayerData(sc, assay = 'RNA', layer = 'counts')
+        meta <- sc[[]][colnames(counts), c('sample', 'cluster', 'cell_type'), drop = FALSE]
+        features <- sc[['RNA']][[]][rownames(counts), c('gene_id', 'gene_symbol'), drop = FALSE]
+        Matrix::writeMM(counts, file.path(folder, 'matrix.mtx'))
+        write.table(data.frame(cell = rownames(meta), meta), file.path(folder, 'cells.tsv'), sep = '\t', row.names = FALSE)
+        write.table(data.frame(gene = rownames(features), features), file.path(folder, 'genes.tsv'), sep = '\t', row.names = FALSE)
+        "#, &[folder.to_str().unwrap()]).await;
+        for file in outputs
+            .iter()
+            .filter(|file| file.starts_with(SC_PSEUDOBULK) && file.ends_with(".csv"))
+        {
+            let dest = folder.join("r").join(file);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(project.path().join(file), dest).unwrap();
+        }
+        fs::write(
+            folder.join("r-facts.json"),
+            serde_json::to_vec_pretty(&result.facts).unwrap(),
+        )
+        .unwrap();
+        return;
     }
 
     // PrepareDB can build human GO BP entirely from installed annotation

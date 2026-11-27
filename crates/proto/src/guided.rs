@@ -927,6 +927,23 @@ impl Default for ScCompareSettings {
     }
 }
 
+/// The Python Guide always compares sample-level counts with PyDESeq2.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScPythonCompareSettings {
+    pub min_cells: u32,
+    pub cutoffs: crate::QuickCutoffs,
+}
+
+impl Default for ScPythonCompareSettings {
+    fn default() -> Self {
+        Self {
+            min_cells: default_min_cells(),
+            cutoffs: crate::QuickCutoffs::default(),
+        }
+    }
+}
+
 /// How single-cell Pathways runs, with scop (`docs/design/scop-plan.md`):
 /// over-representation (`RunEnrichment`) of the genes higher and lower
 /// apart, or GSEA (`RunGSEA`), for every compared cell type and comparison.

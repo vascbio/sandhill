@@ -1405,6 +1405,20 @@ pub enum QuickRequest {
         output: String,
         directory: String,
     },
+    /// OmicVerse pseudobulk and PyDESeq2. The first condition is the reference.
+    /// Returns the shared comparison summary, changed-gene tables, and
+    /// `facts.cell_types`. `facts.status` is `compared`, `shares_only`,
+    /// `no_eligible_cell_types` or `skipped`. Shares are descriptive.
+    ScComparePython {
+        #[serde(default = "default_sc_python_named")]
+        input: String,
+        samples: Vec<crate::ScSample>,
+        conditions: Vec<String>,
+        #[serde(default)]
+        settings: crate::ScPythonCompareSettings,
+        #[serde(default = "default_sc_pseudobulk")]
+        directory: String,
+    },
     /// Single-cell, "Pathways", with scop (`docs/design/scop-plan.md`): on
     /// `input` (`results/sc_compared.rds`), for every compared cell type and
     /// comparison, over-representation of the genes higher and of those
@@ -1444,6 +1458,10 @@ fn default_sc_python_clustered() -> String {
 
 fn default_sc_python_named() -> String {
     crate::SC_PYTHON_NAMED.into()
+}
+
+fn default_sc_pseudobulk() -> String {
+    "results/pseudobulk".into()
 }
 
 fn default_sc_compared() -> String {

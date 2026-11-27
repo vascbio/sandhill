@@ -31,6 +31,8 @@ pub(super) const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/python_markers.py"),
     "\n",
     include_str!("../../assets/quick/python_names.py"),
+    "\n",
+    include_str!("../../assets/quick/python_compare.py"),
 );
 
 /// JSON strings are also Python string literals.

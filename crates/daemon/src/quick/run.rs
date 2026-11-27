@@ -494,7 +494,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             let root = folder.canonicalize()?;
             sc_write_at(&root, SC_PYTHON_MARKERS, "csv")?;
             QuickRequest::ScMarkersPython {
-                input: sc_python_clustered(&root, input)?,
+                input: sc_python_input(&root, input, SC_PYTHON_CLUSTERED)?,
             }
         }
         QuickRequest::ScSuggestScsa { input, species } => {
@@ -502,7 +502,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             scsa::destination(&root)?;
             sc_write_at(&root, SC_PYTHON_MARKERS, "csv")?;
             QuickRequest::ScSuggestScsa {
-                input: sc_python_clustered(&root, input)?,
+                input: sc_python_input(&root, input, SC_PYTHON_CLUSTERED)?,
                 species: *species,
             }
         }
@@ -531,7 +531,7 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             }
             sc_write_at(&root, SC_CLUSTER_NAMES, "csv")?;
             QuickRequest::ScNamesPython {
-                input: sc_python_clustered(&root, input)?,
+                input: sc_python_input(&root, input, SC_PYTHON_CLUSTERED)?,
                 names: names.clone(),
                 output: sc_path(sc_write_at(&root, output, "h5ad")?)?,
             }
@@ -552,24 +552,35 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                     "Choose at least one cell per sample, an adjusted p-value cutoff above 0 and at most 1, and a non-negative log2 fold change cutoff."
                 );
             }
-            let mut samples = samples.clone();
-            for sample in &mut samples {
-                // The RDS already has the cells. The matrix paths only
-                // document the samples and should stay portable.
-                let path = sc_relative(&root, &sample.path)?;
-                inside(&root, path)?;
-                if Path::new(&sample.path).is_absolute() {
-                    sample.path = path.to_owned();
-                }
-            }
             let (input, output) = sc_object_pair(&root, input, output, ext)?;
             QuickRequest::ScCompare {
                 input,
-                samples,
+                samples: sc_compare_samples(&root, samples)?,
                 conditions: conditions.clone(),
                 settings: *settings,
                 output,
                 directory,
+            }
+        }
+        QuickRequest::ScComparePython {
+            input,
+            samples,
+            conditions,
+            settings,
+            directory,
+        } => {
+            if settings.min_cells == 0 || !valid_cutoffs(settings.cutoffs) {
+                bail!(
+                    "Choose at least one cell per sample, an adjusted p-value cutoff above 0 and at most 1, and a non-negative log2 fold change cutoff."
+                );
+            }
+            let root = folder.canonicalize()?;
+            QuickRequest::ScComparePython {
+                input: sc_python_input(&root, input, SC_PYTHON_NAMED)?,
+                directory: sc_output_dir(&root, directory, PSEUDOBULK)?,
+                samples: sc_compare_samples(&root, samples)?,
+                conditions: conditions.clone(),
+                settings: *settings,
             }
         }
         QuickRequest::ScPathways {
@@ -779,12 +790,24 @@ fn sc_python_pair(
     ))
 }
 
-fn sc_python_clustered(root: &Path, input: &str) -> Result<String> {
-    if sc_relative(root, input)? != SC_PYTHON_CLUSTERED {
-        bail!("This step reads {SC_PYTHON_CLUSTERED}.");
+fn sc_python_input(root: &Path, input: &str, expected: &str) -> Result<String> {
+    if sc_relative(root, input)? != expected {
+        bail!("This step reads {expected}.");
     }
     sc_write_at(root, input, "h5ad")?;
     sc_path(sc_object(root, input, "h5ad")?)
+}
+
+fn sc_compare_samples(root: &Path, samples: &[ScSample]) -> Result<Vec<ScSample>> {
+    let mut samples = samples.to_vec();
+    for sample in &mut samples {
+        // The saved object already includes the cells. The paths document
+        // which samples were used and stay relative to the analysis.
+        let path = sc_relative(root, &sample.path)?;
+        inside(root, path)?;
+        sample.path = path.to_owned();
+    }
+    Ok(samples)
 }
 
 fn sc_object_pair(
@@ -865,6 +888,16 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             relative(input)?;
             relative_samples(samples)?;
             relative(output)?;
+            relative(directory)?;
+        }
+        QuickRequest::ScComparePython {
+            input,
+            samples,
+            directory,
+            ..
+        } => {
+            relative(input)?;
+            relative_samples(samples)?;
             relative(directory)?;
         }
         QuickRequest::ScPathways {
@@ -1040,7 +1073,9 @@ pub(crate) fn figure_target(
         (Step::Names, QuickRequest::ScNames { .. } | QuickRequest::ScNamesPython { .. }) => {
             ("name-the-clusters", None)
         }
-        (Step::Compare, QuickRequest::ScCompare { .. }) => ("compare-conditions", None),
+        (Step::Compare, QuickRequest::ScCompare { .. } | QuickRequest::ScComparePython { .. }) => {
+            ("compare-conditions", None)
+        }
         (Step::Pathways, QuickRequest::ScPathways { .. }) => ("pathways", None),
         _ => return Ok(None),
     };
@@ -1054,7 +1089,7 @@ pub(crate) fn figure_target(
             bail!("This analysis has no {} step.", figure_step.label());
         }
     }
-    let directory = sc_output_dir(folder, FIGURES, FIGURES)?;
+    let directory = sc_output_dir(&folder.canonicalize()?, FIGURES, FIGURES)?;
     fs::create_dir_all(&directory).with_context(|| format!("Could not create {FIGURES}."))?;
     let plot = plot.map(|(name, label)| {
         let name = match request {
@@ -1452,7 +1487,7 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             )?);
             result.sentence = sc_sentence(&reply)?;
         }
-        QuickRequest::ScCompare { .. } => {
+        QuickRequest::ScCompare { .. } | QuickRequest::ScComparePython { .. } => {
             result.sentence = sc_sentence(&reply)?;
             if let Some(raw) = reply
                 .get_mut("table")

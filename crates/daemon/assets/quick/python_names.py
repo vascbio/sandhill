@@ -64,7 +64,7 @@ def sc_names_python(request, context, figures):
                 ov.pl.embedding(adata, basis="X_umap", color="cell_type", ax=figure.subplots(),
                                 frameon="small", use_raw=False, title=title, show=False)
                 designs.append(("umap-by-cell-type", title, figure))
-            saved = publish_guided_object(output, adata, figures, designs, table=(table_path, table))
+            saved = publish_guided_object(output, adata, figures, designs, tables=[(table_path, table)])
         display_guide_figures(output.parent.parent, saved)
 
     unknown = sum(row["name"] == "Unknown" for row in rows)

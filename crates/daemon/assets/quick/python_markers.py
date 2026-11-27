@@ -123,7 +123,7 @@ def sc_markers_python(request, context, figures):
 
         with guide_plot_style(ov):
             saved = publish_guided_object(output, None, figures, marker_figure(ov, adata, top) if figures else [],
-                                          table=(output, table))
+                                          tables=[(output, table)])
         display_guide_figures(output.parent.parent, saved)
 
     leaders = "; ".join(f"Cluster {row['cluster']}: {row['genes'][0] if row['genes'] else 'none'}" for row in top)
