@@ -1016,3 +1016,20 @@ Each with the choices, what each costs, and the recommendation.
       kind of analysis.
     - Keep "Quality check" as it is everywhere. Costs: two steps with
       "quality" in the name, three apart.
+
+## Juanjose's answers (2026-11-27)
+
+All twelve as recommended, and the plan approved:
+
+1. **Counts:** Salmon first (fastp, Salmon, tximport, MultiQC); nf-core/rnaseq later, on servers (phase 4).
+2. **Where:** a connected server or this Mac, wherever the reads are, with the device checked first.
+3. **Index:** the full index (whole genome as decoy) from 32 GB of memory up, the small index below, said in one line and in the methods.
+4. **Reference:** once per device in `~/.sandhill/references`, with Change… to another disk, remembered for that device.
+5. **Trimming:** yes, with fastp.
+6. **Groups:** named in Your samples, which opens while the reads are counted.
+7. **Trimmed reads:** deleted as each sample finishes; "Keep the trimmed reads" behind Change….
+8. **Notification:** yes, a macOS notification when a count ends or fails.
+9. **Clusters with a scheduler:** out of this plan.
+10. **FASTQ from GEO or SRA:** out of this plan; the next plan.
+11. **Phase 1's real data:** a study of Juanjose's own on the lab server, plus a small one copied to his Mac.
+12. **Step names:** "Your reads", "Count the reads", "Read quality"; "Quality check" becomes "Sample quality" in FASTQ analyses only if Juanjose finds the two too alike.
