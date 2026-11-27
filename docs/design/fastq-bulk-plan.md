@@ -1124,3 +1124,7 @@ it. What each drawing settles:
 Not drawn: the nf-core screens (phase 4). The page lists its new wording
 for Juanjose's approval; wording this plan gives is approved already. The
 page's last question asks whether to build these screens as drawn.
+
+## Juanjose's answer on the screens (2026-11-27)
+
+**Build the screens as drawn** (Q221). He left the other four questions unanswered, so the drawn (recommended) answers stand: counting's progress as words and a row per sample, no bar; Read quality with its table and two figures (read pairs per sample, reads on ribosomal RNA genes); the drawings' new wording as drawn; and "Quality check" keeps its name beside "Read quality".
