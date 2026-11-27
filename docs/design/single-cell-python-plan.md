@@ -492,3 +492,76 @@ files from GEO as input (worth its own plan).
 5. **Cell-type shares:** scCODA, in its own later part once its install
    size is measured; the shares figure only until then.
 6. **The plan:** approved. Building starts after the look refresh.
+
+## Screens (drawn 2026-11-27)
+
+Section 9's screens, drawn in the built app's look (the look refresh as
+built, the Guide and Welcome as they are in `app/src`), at real size, in
+dark and light: `docs/design/ui/single-cell-python/screens-page.html`.
+What each drawing settles:
+
+1. **Choosing the language:** its own step in Start an Analysis after
+   Single-cell RNA-seq ("Work in R or Python?"), two choices built like
+   the page's others, each with one line saying what it needs (Python:
+   sandhill-omicverse ready, not made yet with its size, or the person's
+   own OmicVerse and its version), and a row that opens the plan's
+   comparison. A GEO study asks with a "Work in: R / Python" row, built
+   like its "Download on:" row. "Start Again in R…" (or Python) is a ☰
+   menu row, asked in a card; nothing is removed. (Page question A: its
+   own step, or a row in Your files.)
+2. **Getting ready:** sandhill-omicverse is offered as its own row on
+   R and Python, with "Make…"; the ask-first review shows what, why,
+   size, free space, time, the tool and both commands (conda, then pip
+   for OmicVerse), and the privacy line, before anything installs. Once
+   made, its card reads "Ready for single-cell in Python", lists the
+   pinned versions under its Ready for line and says they move only
+   after Sandhill's tests. A person's own OmicVerse: 2.4.x runs with a
+   note; older is refused with the reason and the pinned environment
+   offered; a missing package is named; a wrapper kernel gets the
+   settled "Protection not confirmed…" line word for word. The Single-cell
+   in Python kit stays Scanpy for notebooks, with one line pointing to
+   the guided analysis's own environment. Sizes, times and the tested
+   list are placeholders until phase 0.
+3. **The Guide:** the same Guide (rail, step page, footer, tiles,
+   figures, buttons), nine steps, the header reading "Single-cell RNA-seq
+   · Python, OmicVerse 2.4.3 · …". No new marks or colours: running is
+   the footer's busy line, a failure is the reason in red, as in R.
+4. **Quality check, Change...:** "Fixed cutoffs" (OmicVerse's own) or
+   "Deviations in each sample" as pills; fewest counts 500, fewest genes
+   250, most % mitochondrial 20; Remove doublets; no Remove red blood
+   cells (% hemoglobin and % ribosomal shown, never used); the table
+   names the doublet method that ran, "scDblFinder (Python)".
+5. **Normalise:** variable genes 2,000, PCA dimensions 50, Correct for
+   Sample Differences off at first; the result says every gene and its
+   raw counts are kept.
+6. **Clusters:** "Choose Automatically" or "Set It" as pills; after a
+   run, the chosen resolution as a tile, the stability curve (your cells
+   against shuffled cells, 0.2 to 1.5) as a figure, and a cell-cycle map.
+   Clusters are numbered from 1, as in R.
+7. **Marker genes:** Wilcoxon, so no method to choose; OmicVerse's dot
+   plot; the "exploratory" wording kept.
+8. **Name the clusters:** SCSA's suggestion and the AI helper's, each
+   marked with where it comes from and taking a click; SCSA's database
+   fetched once, asked first. (Page question B: both shown, or one at a
+   time.)
+9. **Compare conditions, Change...:** no method choice; PyDESeq2 is a
+   line of text. Until scCODA is added, the shares figure says it has no
+   test; with scCODA, "credible change" in its own words, no p-values.
+10. **Pathways:** gene sets named with their year; the one-time download
+    said before Run (the button reads "Download and Find Pathways"); for
+    mouse, the limitation said plainly above the choices.
+11. **Report:** as in R, in Python; the methods name OmicVerse, the
+    environment, CPU mode and the privacy block.
+12. **Figures:** UMAP, quality violins, the stability curve, the marker
+    dot plot, volcano and shares drawn as OmicVerse 2.4.3 draws them,
+    beside scop's R map: the reports will differ.
+
+Python wordings to read before they ship (all on the page): the
+language step's lines; "Starting Python…", "Checking cell quality…
+finding doublets in stim1", "Choosing a resolution: 6 of 14 tried…",
+"Waiting for Python."; "Missing Python packages: …"; "OmicVerse 2.3.2
+is older than the guided analysis needs (2.4 or newer)."; "Tested with
+OmicVerse 2.4.3; this Python has 2.4.1."; each step's explanation.
+
+The page's last question (C) asks whether to build these screens as
+drawn.
