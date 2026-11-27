@@ -173,13 +173,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   each owner's published rules). Logos are drawn in two shades of their
   family's colour (Python and R blue; R's ring grey); R Markdown has its
   own (a page with Markdown's arrow and a small R). The language marks and
-  the agents' marks keep their own colours. Formats Gruvbox
+  the agents' marks keep their own colours, except the shell's, which is
+  Sandhill's own drawing in place of Bash's logo: a prompt (>_) in the
+  document style, in the code family's blue (Juanjose, 2026-11-26). Formats Gruvbox
   has no artwork for are drawn for Sandhill in its document style
   (`vendor/sandhill`, GPL like Sandhill: FASTA, FASTQ, BAM, VCF, GFF, BED,
   h5ad, mtx, HDF5, Parquet, RDS, Nextflow, WDL, CWL, index files, signal
   tracks, phylogenetic trees, Excel; and, without their owners' logos,
   Jupyter notebooks, Quarto, Word, PowerPoint, Snakemake and the
-  notebooks folder); one icon covers a family of extensions
+  notebooks folder; and the shell's language mark); one icon covers a family of extensions
   (`catalog.json`). A folder that is one data set (`.zarr`) shows its
   format's file icon. PLINK's binary `.bed` is told from BED intervals by
   the `.bim`/`.fam` beside it (icon) and by its first bytes (opening);

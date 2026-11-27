@@ -310,6 +310,27 @@ mod tests {
         assert!(super::markup("system/chevron.right.svg").is_some());
     }
 
+    /// The shell's language mark is Sandhill's own prompt, in the code
+    /// family's blue in each theme, not Bash's logo (Juanjose, 2026-11-26).
+    #[test]
+    fn the_shell_mark_is_sandhills_own_prompt() {
+        let dark = super::markup("lang/shell.svg").unwrap();
+        let light = super::markup("lang/shell.light.svg").unwrap();
+        for (svg, blue) in [(&dark, "#81cffc"), (&light, "#06658e")] {
+            assert!(svg.contains("a prompt, >_"), "{svg}");
+            assert!(svg.contains(blue), "{svg}");
+        }
+        let registry: serde_json::Value =
+            serde_json::from_str(&super::markup("registry.json").unwrap()).unwrap();
+        let source = &registry["icons"]["lang.shell"]["source"];
+        assert_eq!(source["library"], "sandhill", "{source}");
+        assert_eq!(source["path"], "icons/shell-prompt.svg", "{source}");
+        assert_eq!(
+            crate::panes::kernels::language_icon("bash"),
+            Some("lang/shell")
+        );
+    }
+
     /// Every control icon is drawn with one line, the same at every size:
     /// 1 point at the default 14 is 24/14 of Lucide's units, 1.5 points at
     /// 18 is 2; filled shapes keep their markup.

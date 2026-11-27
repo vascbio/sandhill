@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Shell"><!-- Sandhill: the shell: a prompt, >_. Drawn for Sandhill in its document style, in place of Bash's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="lang-shell-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 12.3l2.7 2.7-2.7 2.7M11.9 17.7h4.5" /></g>
+</mask>
+<path fill="#06658e" mask="url(#lang-shell-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>Shell</title></svg>

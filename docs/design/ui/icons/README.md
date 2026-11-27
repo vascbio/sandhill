@@ -132,7 +132,7 @@ embedded asset set; only normalized output SVGs and the registry are embedded.
   spreadsheet grid, and (2026-11-26, in place of their owners' logos)
   Jupyter notebooks two cells, Quarto documents the letter Q, Word lines of
   text, PowerPoint a slide with a small chart, and Snakemake a step taking
-  an input to an output. One icon
+  an input to an output; and the shell's language mark a prompt, >_. One icon
   covers a family of extensions (`catalog.json`): PAF, PSL and BLAST use the
   alignment icon, gVCF and MAF the variant one, peaks and BEDPE the interval
   one, h5mu AnnData's, cool/mcool HDF5's, PLINK's `.bim`, `.fam`, `.pgen`,
@@ -169,8 +169,11 @@ Word (`doc`, `docx`, `docm`, `dot`, `dotx`) and PowerPoint (`ppt`, `pptx`,
 document, not Microsoft's logo; Gruvbox's table drawing stays with CSV/TSV.
 All these Office files open only with the default app, not in Sandhill.
 
-Developer Icons supplies the R, Python, Bash, Claude and OpenAI integration
-and runtime logos; OpenAI's logo identifies Codex. Agent marks are drawn
+Developer Icons supplies the R, Python, Claude and OpenAI integration
+and runtime logos; OpenAI's logo identifies Codex. The shell's language
+mark is Sandhill's own drawing, a prompt (>_) in its document style in the
+code family's blue, in place of Bash's logo (Juanjose, 2026-11-26); it has a
+`*.light.svg` like the file icons. Agent marks are drawn
 without a background (Juanjose). Codex's OpenAI logo and OpenScience's Synthetic
 Sciences mark are one colour, drawn in the text colour so they read on light
 and dark. Posit Assistant uses Posit's blue and orange mark from posit.co,

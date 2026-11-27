@@ -1416,6 +1416,7 @@
     "lang.shell": {
       "file": "lang/shell.svg",
       "kind": "language",
+      "family": "code",
       "label": "Shell"
     }
   },

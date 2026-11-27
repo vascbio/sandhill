@@ -348,8 +348,8 @@
     "note": "Generic workflow artwork for the Nextflow runtime; not the Nextflow logo."
   },
   "lang.shell": {
-    "library": "developer",
-    "path": "icons/bash.svg",
-    "note": "Bash artwork represents the general shell runtime category."
+    "library": "sandhill",
+    "path": "icons/shell-prompt.svg",
+    "note": "A prompt, >_, drawn for Sandhill in its document style in the code family's colour, in place of Bash's logo (Juanjose, 2026-11-26)."
   }
 }

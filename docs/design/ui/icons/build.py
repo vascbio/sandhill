@@ -513,16 +513,19 @@ def main():
             source.get("strip_style", False),
             source.get("viewBox"),
         )
-        coloured = item["kind"] in ("file", "folder")
+        # Files and folders, and a language mark Sandhill draws itself (the
+        # shell's prompt), take their family's colour in each theme.
+        coloured = item["kind"] in ("file", "folder") or (
+            item["kind"] == "language" and "family" in item)
         if coloured and item.get("family") not in FAMILIES:
             raise ValueError(f"{ident} has no family (catalog.json: one of {', '.join(FAMILIES)})")
         if coloured and source["library"] not in REPAINTED:
             raise ValueError(f"{ident}: file and folder artwork comes from {REPAINTED}")
         unthemed = copy.deepcopy(svg) if coloured else None
-        if item["kind"] == "file":
-            paint_file(svg, ident, item["family"], source, dark=True)
-        elif item["kind"] == "folder":
+        if item["kind"] == "folder":
             paint_folder(svg, item["family"], dark=True)
+        elif coloured:
+            paint_file(svg, ident, item["family"], source, dark=True)
         if item["kind"] == "system":
             item["paint"] = source.get("paint", "stroke")
             check_line(ident, svg, item["paint"])
@@ -547,10 +550,10 @@ def main():
         light_path = HERE / item["file"].replace(".svg", ".light.svg")
         if unthemed is not None:
             light = unthemed
-            if item["kind"] == "file":
-                paint_file(light, ident, item["family"], source, dark=False)
-            else:
+            if item["kind"] == "folder":
                 paint_folder(light, item["family"], dark=False)
+            else:
+                paint_file(light, ident, item["family"], source, dark=False)
             item["light"] = item["file"].replace(".svg", ".light.svg")
             write(light_path, ET.tostring(light, encoding="unicode") + "\n")
         elif light_path.exists():

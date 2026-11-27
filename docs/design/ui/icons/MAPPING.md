@@ -192,7 +192,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `lang.r` |  | `developer/icons/r.svg` |  |
 | `lang.python` |  | `developer/icons/python.svg` |  |
 | `lang.nextflow` |  | `lucide/icons/workflow.svg` | Generic workflow artwork for the Nextflow runtime; not the Nextflow logo. |
-| `lang.shell` |  | `developer/icons/bash.svg` | Bash artwork represents the general shell runtime category. |
+| `lang.shell` |  | `sandhill/icons/shell-prompt.svg` | A prompt, >_, drawn for Sandhill in its document style in the code family's colour, in place of Bash's logo (Juanjose, 2026-11-26). |
 
 File/folder association rules are preserved in `catalog.json`.
 Compression suffixes are stripped before extension matching, so `.fastq.gz` remains FASTQ.

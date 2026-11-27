@@ -2451,12 +2451,14 @@
   "lang.shell": {
    "file": "lang/shell.svg",
    "kind": "language",
+   "family": "code",
    "label": "Shell",
    "source": {
-    "library": "developer",
-    "path": "icons/bash.svg",
-    "note": "Bash artwork represents the general shell runtime category."
-   }
+    "library": "sandhill",
+    "path": "icons/shell-prompt.svg",
+    "note": "A prompt, >_, drawn for Sandhill in its document style in the code family's colour, in place of Bash's logo (Juanjose, 2026-11-26)."
+   },
+   "light": "lang/shell.light.svg"
   }
  },
  "resolve": {

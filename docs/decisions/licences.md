@@ -24,8 +24,10 @@ are in `look.md`.
 - File and language logos (Juanjose, 2026-11-26, after reading each owner's
   published rules): Sandhill draws its own icons for Jupyter notebooks,
   Word, PowerPoint, Quarto and Snakemake files, using no part of their
-  owners' logos; Python, R, Git and Markdown keep their marks with the
-  credit their owners ask for. `docs/design/ui/icons/vendor/NOTICE.txt`,
+  owners' logos, and its own shell mark (a prompt, >_) in place of
+  Bash's logo, whose Developer Icons copy is gone (Juanjose, 2026-11-26);
+  Python, R, Git and Markdown keep their marks with the credit their
+  owners ask for. `docs/design/ui/icons/vendor/NOTICE.txt`,
   which the app ships in `Resources/licenses/icons/`, credits the R logo
   (© The R Foundation, CC-BY-SA 4.0, modified; Sandhill's adapted R
   artwork is shared under the same licence, chosen over GPL-2-only, which
