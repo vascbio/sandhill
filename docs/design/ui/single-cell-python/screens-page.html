@@ -1,0 +1,837 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ghostex-page" content="v2">
+<title>Single-cell in Python: the screens</title>
+<style>
+  .how { margin: -2px 0 12px; font-size: 14px; line-height: 1.5; color: var(--gx-muted); }
+  .why { margin: 0; padding-left: 18px; } .why li { margin: 4px 0; }
+  .szs { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-items: flex-start; }
+  .szs > figure { margin: 0; min-width: 0; max-width: 100%; }
+  [data-draw] { width: max-content; margin: 0 auto; }
+  /* ---- Sandhill as built (app/src/look.rs, welcome/widgets.rs), at Interface size 14 ---- */
+  .sh { --bg: #0a0a0a; --text: #fafafa; --mu: rgba(250,250,250,.85); --mu2: #a3a3a3; --fa: rgba(82,82,82,.9); --line: #262626; --ac: #8dacd5; --onac: #142844;
+    --ok: #4ade80; --warn: #facc15; --err: #f87171; --busy: #22d3ee; --chunk: #262626; --side: #121212; --wall: #171717;
+    --float: #1c1c1c; --fedge: rgba(255,255,255,.09); --fsh: 0 0 0 .5px rgba(0,0,0,.85), 0 12px 32px rgba(0,0,0,.5); --scrim: rgba(10,10,10,.45);
+    --ink3: rgba(250,250,250,.03); --ink6: rgba(250,250,250,.06); --ink8: rgba(250,250,250,.08); --ink12: rgba(250,250,250,.12); --ink40: rgba(250,250,250,.4);
+    --capbg: rgba(250,250,250,.075); --capon: rgba(250,250,250,.20); --raised: rgba(250,250,250,.12); --tabsh: 0 1px 2px rgba(10,10,10,.35);
+    color: var(--text); font: 14px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; text-align: left; letter-spacing: 0; -webkit-font-smoothing: antialiased; }
+  [data-gx-theme=light] .sh { --bg: #ffffff; --text: #0a0a0a; --mu: #737373; --mu2: #737373; --fa: rgba(163,163,163,.9); --line: #e5e5e5; --ac: #142844; --onac: #ffffff;
+    --ok: #22c55e; --warn: #eab308; --err: #ef4444; --busy: #06b6d4; --chunk: #f5f5f5; --side: #f7f7f7; --wall: #f0f0f0;
+    --float: #ffffff; --fedge: rgba(0,0,0,.08); --fsh: 0 0 0 .5px rgba(0,0,0,.05), 0 12px 32px rgba(10,10,10,.14); --scrim: rgba(10,10,10,.16);
+    --ink3: rgba(10,10,10,.03); --ink6: rgba(10,10,10,.06); --ink8: rgba(10,10,10,.08); --ink12: rgba(10,10,10,.12); --ink40: rgba(10,10,10,.4);
+    --capbg: rgba(10,10,10,.055); --capon: #ffffff; --raised: #ffffff; --tabsh: 0 0 0 .5px rgba(10,10,10,.06), 0 1px 3px rgba(10,10,10,.10); }
+  .sh *, .sh *::before, .sh *::after { box-sizing: border-box; }
+  .sh p, .sh h1, .sh h2, .sh h3, .sh ul, .sh li { margin: 0; padding: 0; font-size: inherit; line-height: inherit; color: inherit; font-weight: inherit; border: 0; }
+  .sh .mu { color: var(--mu); } .sh .fa { color: var(--fa); } .sh .warn { color: var(--warn); } .sh .err { color: var(--err); } .sh .ok { color: var(--ok); }
+  .sh .sm { font-size: 12px; line-height: 16px; } .sh .lab { font-size: 13px; } .sh .b { font-weight: 600; } .sh .med { font-weight: 500; }
+  .sh .num { font-variant-numeric: tabular-nums; }
+  .sh .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+  .sh .flex { flex: 1; min-width: 0; }
+  .sh .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .sh .ic { display: inline-block; flex: none; vertical-align: middle; }
+  /* Welcome window */
+  .wwin { width: 1036px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 60px rgba(0,0,0,.35); display: flex; overflow: hidden; position: relative; }
+  .wside2 { width: 260px; flex: none; background: var(--side); border-right: 1px solid var(--line); padding: 44px 8px 12px; display: flex; flex-direction: column; gap: 1px; }
+  .wside2 .it { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 8px; border-radius: 7px; color: var(--text); white-space: nowrap; }
+  .wside2 .it .ic { color: var(--mu2); }
+  .wside2 .it.on { background: var(--raised); box-shadow: var(--tabsh); }
+  .wside2 .it.on .ic { color: var(--text); }
+  .wside2 .hd { padding: 10px 8px 4px; font-size: 12px; font-weight: 600; color: var(--mu2); }
+  .wmain { flex: 1; min-width: 0; background: var(--bg); padding: 59px 28px 28px; display: flex; justify-content: center; }
+  .wcol { width: 100%; max-width: 720px; display: flex; flex-direction: column; gap: 12px; }
+  .lights2 { position: absolute; left: 12px; top: 12px; display: flex; gap: 8px; z-index: 2; }
+  .lights2 i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; } .lights2 i:nth-child(2) { background: #febc2e; } .lights2 i:nth-child(3) { background: #28c840; }
+  .ptitle { font-size: 26px; line-height: 32px; font-weight: 700; }
+  .phead .ln { font-size: 13px; color: var(--mu); margin-top: 6px; }
+  /* Buttons (widgets.rs) */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 25px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--chunk); color: var(--text); font-size: 13px; white-space: nowrap; flex: none; }
+  .btn.row { height: 19px; padding: 0 8px; }
+  .btn.big { height: 29px; padding: 0 14px; }
+  .btn.pri { background: var(--ac); border-color: var(--ac); color: var(--onac); }
+  .btn.dan { background: var(--err); border-color: var(--err); color: #fff; }
+  .btn.dis { opacity: .5; }
+  .btn.hov { background: var(--ink12); }
+  .ghost { display: inline-flex; align-items: center; height: 25px; padding: 0 8px; border-radius: 6px; font-size: 12px; color: var(--text); flex: none; }
+  .brow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .brow.r { justify-content: flex-end; }
+  /* Choices, boxes, rows */
+  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .choice.hov { background: var(--ink6); }
+  .choice.on { background: var(--raised); box-shadow: var(--tabsh); border-color: transparent; }
+  .choice .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .h2b { font-weight: 600; }
+  .box { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .srow { display: flex; align-items: center; gap: 12px; min-height: 27px; padding: 8px 12px; }
+  .srow + .srow, .box > * + * { border-top: 1px solid var(--line); }
+  .srow .t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cbody { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+  .sect { font-size: 12px; font-weight: 600; color: var(--mu); }
+  .rline { display: flex; align-items: center; gap: 6px; min-height: 27px; border-radius: 6px; }
+  .pk { display: flex; flex-direction: column; padding-left: 12px; gap: 2px; }
+  .pk .p { display: flex; flex-direction: column; }
+  .cmd { padding: 8px; border-radius: 6px; background: var(--ink6); font: 12px/1.45 "SF Mono", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .review { padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 16px; }
+  .lbl110 { width: 110px; flex: none; }
+  .field { height: 25px; display: flex; align-items: center; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line); font-size: 12px; }
+  .seg2 { display: inline-flex; gap: 6px; }
+  .dot2 { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+  .cardf { background: var(--float); border: 1px solid var(--fedge); border-radius: 12px; box-shadow: var(--fsh); padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+  .cardf .ttl { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .tbl { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 12px; }
+  .tbl table { border-collapse: collapse; width: 100%; margin: 0; background: none; border: 0; }
+  .tbl th, .tbl td { padding: 0 8px; height: 27px; text-align: left; white-space: nowrap; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 400; }
+  .tbl thead th { border-top: 0; background: var(--ink6); font-weight: 600; }
+  .tbl tbody tr:nth-child(even) td { background: var(--ink3); }
+  .tbl td.r, .tbl th.r { text-align: right; font-variant-numeric: tabular-nums; }
+  .fig { display: block; border-radius: 6px; }
+  .figbox { display: flex; flex-direction: column; gap: 6px; }
+  .figcap2 { font-size: 12px; color: var(--mu2); }
+  /* ---- The Guide, as built (quick/guided/view.rs, guide/mod.rs) ---- */
+  .sh { --chrome: #171717; --gedge: rgba(38,38,38,.55); --panel: #0a0a0a; }
+  [data-gx-theme=light] .sh { --chrome: #f8f8f8; --gedge: rgba(229,229,229,.10); --panel: #fafafa; }
+  [data-gx-theme=light] .sh .gpane { --gedge: rgba(10,10,10,.09); }
+  .gpane { background: var(--bg); border: 1px solid var(--gedge); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; font-size: 12px; line-height: 1.35; box-shadow: 0 1px 2px rgba(10,10,10,.09); }
+  .gstrip { height: 28px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-bottom: .5px solid var(--gedge); background: var(--bg); white-space: nowrap; }
+  .gstrip .facts { max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+  .gchip { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 6px; border-radius: 6px; background: var(--ink6); flex: none; }
+  .gbody { flex: 1; min-height: 0; display: flex; }
+  .grail { width: 232px; flex: none; background: var(--chrome); border-right: 1px solid var(--gedge); padding: 8px; display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
+  .gstep { display: flex; gap: 8px; padding: 6px; min-height: 27px; border-radius: 6px; }
+  .gstep.on { background: var(--raised); box-shadow: 0 0 0 .5px rgba(0,0,0,.06), 0 1px 3px rgba(0,0,0,.10); }
+  .gstep .mk { width: 14px; flex: none; display: flex; justify-content: center; padding-top: 1px; }
+  .gstep .tx { display: flex; flex-direction: column; min-width: 0; }
+  .gstep .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gstep .su { color: var(--mu); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ring { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--fa); margin: 1px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .ring.on { border-color: var(--ac); }
+  .ring.on::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); }
+  .gmain { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .gscroll { flex: 1; min-height: 0; overflow: hidden; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .gtitle { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .prose { color: var(--mu); max-width: 480px; }
+  .sent { max-width: 480px; }
+  .gsplit { display: flex; gap: 12px; align-items: flex-start; }
+  .gsplit .res { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+  .gsplit .notes { width: 40%; flex: none; display: flex; flex-direction: column; gap: 6px; }
+  .chk { display: flex; gap: 4px; align-items: flex-start; }
+  .chk .ic { margin-top: 2px; }
+  .chk.tint { padding: 6px; border-radius: 6px; }
+  .chk.tint.w { background: color-mix(in srgb, var(--warn) 6%, transparent); }
+  .chk.tint.e { background: color-mix(in srgb, var(--err) 6%, transparent); }
+  .makes { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; }
+  .makes .h { font-size: 13px; font-weight: 600; }
+  .makes .g { font-weight: 600; }
+  .makes .it { display: flex; gap: 6px; }
+  .makes .it i { width: 12px; flex: none; }
+  .tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+  .tile { min-width: 88px; padding: 4px 8px; border: 1px solid var(--gedge); border-radius: 12px; background: var(--chrome); display: flex; flex-direction: column; }
+  .tile b { font-size: 17px; line-height: 1.3; font-weight: 600; }
+  .trow { display: flex; align-items: center; gap: 6px; }
+  .figs { display: flex; flex-wrap: wrap; gap: 6px; max-width: 566px; }
+  .thumb { width: calc(49% - 1px); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .thumb .fr { width: 100%; max-width: 280px; aspect-ratio: 4 / 3; padding: 4px; border: 1px solid var(--line); border-radius: 6px; background: #fff; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+  .thumb .fr svg { width: 100%; height: 100%; }
+  .thumb .lb { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .gfoot { min-height: 27px; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--chrome); border-top: 1px solid var(--gedge); }
+  .gfoot .msg { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gfoot .btn, .gscroll .btn { height: 19px; padding: 0 8px; }
+  .frm { display: flex; flex-direction: column; gap: 6px; }
+  .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .nf { width: 72px; height: 19px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; display: inline-flex; align-items: center; font-variant-numeric: tabular-nums; }
+  .tf { width: 240px; height: 19px; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; display: inline-flex; align-items: center; }
+  .tf.ph { color: var(--mu); }
+  .pills { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+  .pill { height: 19px; padding: 0 8px; border-radius: 99px; display: inline-flex; align-items: center; color: var(--mu); font-size: 13px; }
+  .pill.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .pill.dis { opacity: .5; }
+  .sw { width: 28px; height: 16px; border-radius: 8px; background: var(--ac); position: relative; flex: none; display: inline-block; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; }
+  .sw.off { background: var(--chunk); }
+  .sw.off::after { right: auto; left: 2px; }
+  .cbx { width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--ink40); display: inline-block; flex: none; }
+  .cbx.on { background: var(--ac); border-color: var(--ac); }
+  .qtab { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 2px 8px; max-width: 480px; }
+  .qtab .r { text-align: right; color: var(--mu); font-variant-numeric: tabular-nums; }
+  .qtab .t { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
+  .namerow { display: flex; flex-direction: column; gap: 4px; padding: 4px 0; }
+  .sugg { display: flex; align-items: center; gap: 6px; color: var(--mu); }
+  .sugg .src { font-size: 10px; font-weight: 600; padding: 0 4px; border-radius: 4px; background: var(--ink6); color: var(--mu); flex: none; }
+  .gwin { width: 1180px; border-radius: 12px; background: var(--wall); box-shadow: 0 0 0 .5px rgba(0,0,0,.6), 0 24px 60px rgba(0,0,0,.35); display: flex; flex-direction: column; overflow: hidden; position: relative; }
+  .gwin .tb3 { height: 31px; flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 6px 0 78px; }
+  .gwin .cap3 { display: inline-flex; align-items: center; height: 25px; border-radius: 99px; background: var(--capbg); padding: 0 3px 0 8px; gap: 6px; white-space: nowrap; }
+  .gwin .tab3 { display: inline-flex; align-items: center; gap: 6px; height: 19px; padding: 0 8px; border-radius: 99px; color: var(--mu); font-size: 13px; }
+  .gwin .tab3.on { background: var(--capon); color: var(--text); box-shadow: var(--tabsh); }
+  .gwin .cols3 { padding: 3px 7px 7px; display: flex; gap: 3px; }
+</style>
+</head>
+<body>
+<gx-questions submit="Send to the coordinator">
+  <header>
+    <span class="gx-eyebrow">Sandhill · single-cell in Python · screens</span>
+    <h1>Single-cell in Python: the screens</h1>
+    <p class="gx-lede">The screens that are new or differ for the guided single-cell analysis in Python, with OmicVerse, drawn in the app’s built look so they sit beside the R analysis without a seam. One recommended design, at real size; switch the page to Light to see the other theme.</p>
+    <div class="gx-chips">
+      <span class="gx-chip">Built from the R Guide’s own parts</span>
+      <span class="gx-chip">Nine steps, Normalise new</span>
+      <span class="gx-chip">OmicVerse’s own figures</span>
+      <span class="gx-chip"><b>3</b> questions</span>
+    </div>
+  </header>
+
+  <div class="gx-callout">
+    <p><b>What the drawings settle</b></p>
+    <ul class="why">
+      <li><b>The language is chosen once</b>, in its own step of Start an Analysis, with one line saying what Python needs; a GEO study asks the same in its card. “Start Again in R…” (or Python) is a ☰ menu row asked in a card; nothing is removed.</li>
+      <li><b>Python gets its own pinned environment</b>, sandhill-omicverse, made on R and Python after a review that shows the size, the time, both commands and the privacy line before anything installs. A person’s own OmicVerse works with a note, or is refused when older than 2.4.</li>
+      <li><b>The Guide is the same Guide</b>: the same rail, step pages, footer, tiles, figures and buttons; nine steps; the language and OmicVerse’s version in the header. Each Python step says OmicVerse’s own rules plainly.</li>
+      <li><b>New parts are few</b>: Normalise; Choose Automatically with its stability curve; SCSA’s suggestions beside the AI’s; the gene-set download line; the mouse note; the scCODA result. No new marks, colours or controls.</li>
+      <li><b>The figures are OmicVerse’s</b>, so the Python and R reports will look different, on purpose.</li>
+    </ul>
+  </div>
+
+  <h2>Choosing the language</h2>
+  <p class="how">After “Single-cell RNA-seq”, Start an Analysis asks once. A puts the question in its own step, like the page’s other questions; B puts it as a row at the top of Your files.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:1060px">
+      <section data-question="Q-A" data-choice="its own step"><span class="gx-ribbon">Recommended</span><h3>A. Its own step</h3><div class="gx-frame"><div data-draw="lang-a"></div></div></section>
+      <section data-question="Q-A" data-choice="a row in Your files"><h3>B. A row in Your files</h3><div class="gx-frame"><div data-draw="lang-b"></div></div></section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-A" title="Where should the language be chosen?">
+    <p>A has room to say what each language needs and how they differ, before any files are chosen. B is one step shorter, but the readiness line and the comparison crowd the file list.</p>
+    <gx-choice value="its own step" recommended>A. Its own step</gx-choice>
+    <gx-choice value="a row in Your files">B. A row in Your files</gx-choice>
+  </gx-question>
+
+  <h3>The same choice, in its other states</h3>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Python not ready yet"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-missing"></div></div><figcaption>The Python line in warn colour until sandhill-omicverse is made; choosing Python still works, and the first step says what to make</figcaption></figure></section>
+      <section data-tab="Your own OmicVerse"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-own"></div></div><figcaption>When the chosen Python is the person’s own: its version, and that results will carry a note</figcaption></figure></section>
+      <section data-tab="How the two differ"><figure class="gx-figure"><div class="gx-frame"><div data-draw="lang-compare"></div></div><figcaption>The comparison from the plan, opened from the row under the two choices</figcaption></figure></section>
+      <section data-tab="A study in GEO"><figure class="gx-figure"><div class="gx-frame"><div data-draw="geo"></div></div><figcaption>The study card asks with a “Work in:” row, built like its “Download on:” row (GEO’s buttons are row-sized)</figcaption></figure></section>
+      <section data-tab="Start Again in R…"><figure class="gx-figure"><div class="gx-frame"><div data-draw="again"></div></div><figcaption>The ☰ menu row, and the card that asks; this analysis stays as it is</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>Getting ready for Python</h2>
+  <p class="how">Welcome → R and Python. The size and time shown are placeholders until phase 0 measures them.</p>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Make it"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-offer"></div></div><figcaption>sandhill-omicverse offered as its own row, with what it is for and that the person’s own Python stays as it is</figcaption></figure></section>
+      <section data-tab="Before anything installs"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-review"></div></div><figcaption>The ask-first review, as every install: what, why, size, free space and time, the tool, both commands (conda first, then pip for OmicVerse), the privacy line</figcaption></figure></section>
+      <section data-tab="Made"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-made"></div></div><figcaption>Its card: “Ready for single-cell in Python”; the pinned versions under its Ready for line; the privacy line as it already shows on Python cards</figcaption></figure></section>
+      <section data-tab="Your own, newer than 2.4"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-own"></div></div><figcaption>A person’s own OmicVerse 2.4.1: runs, with a note; a package the Quality check needs is missing</figcaption></figure></section>
+      <section data-tab="Your own, too old"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-old"></div></div><figcaption>OmicVerse 2.3.2: refused with the reason, and the pinned environment offered</figcaption></figure></section>
+      <section data-tab="Protection not confirmed"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-wrap"></div></div><figcaption>A wrapper kernel: the settled quiet line, word for word</figcaption></figure></section>
+      <section data-tab="Kits"><figure class="gx-figure"><div class="gx-frame"><div data-draw="kits"></div></div><figcaption>The Single-cell in Python kit stays Scanpy for notebooks; one line says the guided analysis has its own environment</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>The Guide in Python</h2>
+  <p class="how">The guided layout, with the Quality check done. The header says the language and OmicVerse’s version; the rail has nine steps.</p>
+  <gx-wide size="full">
+    <figure class="gx-figure"><div class="gx-frame"><div data-draw="window"></div></div><figcaption>The Guide in the editor, as for R; only the steps’ content is Python’s</figcaption></figure>
+  </gx-wide>
+
+  <h3>Each step where it differs from R</h3>
+  <gx-wide>
+    <gx-tabs>
+      <section data-tab="Your samples"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-samples"></div></div><figcaption>As in R, with a check naming the OmicVerse that will run</figcaption></figure></section>
+      <section data-tab="Quality check: Change..."><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-qc-change"></div></div><figcaption>Fixed cutoffs (OmicVerse’s own) or its deviation rule; the three numbers; doublets on or off; no Remove red blood cells</figcaption></figure></section>
+      <section data-tab="Quality check: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-qc"></div></div><figcaption>The table names the doublet method that really ran; OmicVerse’s violins</figcaption></figure></section>
+      <section data-tab="Normalise"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-norm"></div></div><figcaption>New: variable genes, dimensions, Correct for Sample Differences (off at first)</figcaption></figure></section>
+      <section data-tab="Normalise: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-norm-done"></div></div><figcaption>Every gene kept, raw counts included, for Compare conditions</figcaption></figure></section>
+      <section data-tab="Clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-clu"></div></div><figcaption>Choose Automatically, with its stability curve, the chosen resolution as a tile, and the cell-cycle map</figcaption></figure></section>
+      <section data-tab="Marker genes"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-mk"></div></div><figcaption>Wilcoxon, so no method to choose; OmicVerse’s dot plot</figcaption></figure></section>
+      <section data-tab="Name the clusters"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-names"></div></div><figcaption>SCSA’s suggestion beside the AI helper’s, each taking a click; SCSA’s database fetched once, asked first</figcaption></figure></section>
+      <section data-tab="Compare: before"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp-change"></div></div><figcaption>Change... has no method choice: PyDESeq2 is a line of text</figcaption></figure></section>
+      <section data-tab="Compare: done"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp"></div></div><figcaption>Until scCODA is added: the shares figure, said to be without a test</figcaption></figure></section>
+      <section data-tab="Compare: with scCODA"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-cmp-sccoda"></div></div><figcaption>Later: credible changes, in scCODA’s own words, not p-values</figcaption></figure></section>
+      <section data-tab="Pathways"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-pw"></div></div><figcaption>The gene sets by name and year; the one-time download said before Run</figcaption></figure></section>
+      <section data-tab="Pathways: mouse"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-pw-mouse"></div></div><figcaption>The mouse limitation said plainly, above the choices</figcaption></figure></section>
+      <section data-tab="Report"><figure class="gx-figure"><div class="gx-frame"><div data-draw="s-report"></div></div><figcaption>As in R, in Python; the methods name OmicVerse, the environment and the privacy block</figcaption></figure></section>
+    </gx-tabs>
+  </gx-wide>
+
+  <h2>States</h2>
+  <p class="how">Built from the R Guide’s own states: the busy line in the footer, the reason in red, checks as rows. Python adds no new marks.</p>
+  <gx-wide>
+    <div class="szs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-waiting"></div></div><figcaption>The kernel starting</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-running"></div></div><figcaption>Running: the busy line says what OmicVerse is doing now</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-finished"></div></div><figcaption>Finished</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-failed"></div></div><figcaption>Failed, in the footer…</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="b-failed"></div></div><figcaption>…and with the whole reason under the title</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-missing"></div></div><figcaption>A package missing</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="b-missing"></div></div><figcaption>The reason, and the way to R and Python</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="f-old"></div></div><figcaption>OmicVerse older than 2.4</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="b-own"></div></div><figcaption>Outside the tested version: a warning, and the step still runs</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="b-unconfirmed"></div></div><figcaption>A wrapper kernel: protection not confirmed, said in Your samples and in the methods</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>SCSA beside the AI</h2>
+  <p class="how">Both suggest names from the same markers; neither fills a name without a click. A shows both, marked with where they come from; B shows one at a time.</p>
+  <gx-wide>
+    <div class="gx-options" style="--gx-option-min:1060px">
+      <section data-question="Q-B" data-choice="both"><span class="gx-ribbon">Recommended</span><h3>A. Both, each marked</h3><div class="gx-frame"><div data-draw="qb-both"></div></div></section>
+      <section data-question="Q-B" data-choice="one"><h3>B. One at a time: the AI’s when there is one, else SCSA’s</h3><div class="gx-frame"><div data-draw="qb-one"></div></div></section>
+    </div>
+  </gx-wide>
+  <gx-question tag="Q-B" title="How should SCSA’s and the AI’s suggestions show?">
+    <p>A lets the two be compared at a glance, and disagreement is useful; B is calmer but hides the second opinion.</p>
+    <gx-choice value="both" recommended>A. Both, each marked</gx-choice>
+    <gx-choice value="one">B. One at a time</gx-choice>
+  </gx-question>
+
+  <h2>Python’s figures are OmicVerse’s</h2>
+  <p class="how">Drawn here as OmicVerse 2.4.3 draws them (its colours, the small corner axes, the Spectral dot plot), beside scop’s R map. The two reports will look different, on purpose.</p>
+  <gx-wide>
+    <div class="szs">
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="fig-ov"></div></div><figcaption>Python: OmicVerse’s UMAP</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="fig-r"></div></div><figcaption>R: scop’s UMAP</figcaption></figure>
+      <figure class="gx-figure"><div class="gx-frame"><div data-draw="fig-dot"></div></div><figcaption>Python: OmicVerse’s marker dot plot</figcaption></figure>
+    </div>
+  </gx-wide>
+
+  <h2>All nine steps, done</h2>
+  <gx-wide>
+    <section data-question="Q-C" data-choice="as drawn"><span class="gx-ribbon">Recommended</span><h3>These screens, as drawn</h3><div class="gx-frame"><div data-draw="all"></div></div></section>
+  </gx-wide>
+  <gx-question tag="Q-C" title="Build these screens as drawn?">
+    <p>What each drawing settles is in docs/design/single-cell-python-plan.md, “Screens”.</p>
+    <gx-choice value="as drawn" recommended>Build them as drawn</gx-choice>
+    <gx-choice value="change something">Change something<small>Say what in the note.</small></gx-choice>
+  </gx-question>
+</gx-questions>
+<script>
+var SYS = {"add": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"M12 5v14\" />"}, "agent": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 8V4H8\" />\n  <rect width=\"16\" height=\"12\" x=\"4\" y=\"8\" rx=\"2\" />\n  <path d=\"M2 14h2\" />\n  <path d=\"M20 14h2\" />\n  <path d=\"M15 13v2\" />\n  <path d=\"M9 13v2\" />"}, "arrow.up": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m5 12 7-7 7 7\" />\n  <path d=\"M12 19V5\" />"}, "ask": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "attach": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551\" />"}, "auto": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.914 4a1.5 1.5 0 00-2.474-1.561l-9 9A1.5 1.5 0 005.5 14h4.002a.5.5 0 01.471.666L8.086 20a1.5 1.5 0 002.475 1.56l9-9A1.5 1.5 0 0018.5 10h-3.997a.5.5 0 01-.472-.667z\" />"}, "chat": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z\" />\n  <path d=\"M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1\" />"}, "check": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 6 9 17l-5-5\" />"}, "chevron.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m6 9 6 6 6-6\" />"}, "chevron.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m9 18 6-6-6-6\" />"}, "close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "column.select": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M12 3v18\" />"}, "compact": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m14 10 7-7\" />\n  <path d=\"M20 10h-6V4\" />\n  <path d=\"m3 21 7-7\" />\n  <path d=\"M4 14h6v6\" />"}, "context.hide": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49\" />\n  <path d=\"M14.084 14.158a3 3 0 0 1-4.242-4.242\" />\n  <path d=\"M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143\" />\n  <path d=\"m2 2 20 20\" />"}, "context.show": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "cpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 20v2\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M17 20v2\" />\n  <path d=\"M17 2v2\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M2 17h2\" />\n  <path d=\"M2 7h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"M20 17h2\" />\n  <path d=\"M20 7h2\" />\n  <path d=\"M7 20v2\" />\n  <path d=\"M7 2v2\" />\n  <rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"2\" />\n  <rect x=\"8\" y=\"8\" width=\"8\" height=\"8\" rx=\"1\" />"}, "data.import": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m8 11 4 4 4-4\" />\n  <path d=\"M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4\" />"}, "delete": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 11v6\" />\n  <path d=\"M14 11v6\" />\n  <path d=\"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6\" />\n  <path d=\"M3 6h18\" />\n  <path d=\"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2\" />"}, "device.cloud": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z\" />"}, "device.laptop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z\" />\n  <path d=\"M20.054 15.987H3.946\" />"}, "device.linux": {"g": "role=\"img\" fill=\"currentColor\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.504 0c-.155 0-.315.008-.48.021-4.226.333-3.105 4.807-3.17 6.298-.076 1.092-.3 1.953-1.05 3.02-.885 1.051-2.127 2.75-2.716 4.521-.278.832-.41 1.684-.287 2.489a.424.424 0 00-.11.135c-.26.268-.45.6-.663.839-.199.199-.485.267-.797.4-.313.136-.658.269-.864.68-.09.189-.136.394-.132.602 0 .199.027.4.055.536.058.399.116.728.04.97-.249.68-.28 1.145-.106 1.484.174.334.535.47.94.601.81.2 1.91.135 2.774.6.926.466 1.866.67 2.616.47.526-.116.97-.464 1.208-.946.587-.003 1.23-.269 2.26-.334.699-.058 1.574.267 2.577.2.025.134.063.198.114.333l.003.003c.391.778 1.113 1.132 1.884 1.071.771-.06 1.592-.536 2.257-1.306.631-.765 1.683-1.084 2.378-1.503.348-.199.629-.469.649-.853.023-.4-.2-.811-.714-1.376v-.097l-.003-.003c-.17-.2-.25-.535-.338-.926-.085-.401-.182-.786-.492-1.046h-.003c-.059-.054-.123-.067-.188-.135a.357.357 0 00-.19-.064c.431-1.278.264-2.55-.173-3.694-.533-1.41-1.465-2.638-2.175-3.483-.796-1.005-1.576-1.957-1.56-3.368.026-2.152.236-6.133-3.544-6.139zm.529 3.405h.013c.213 0 .396.062.584.198.19.135.33.332.438.533.105.259.158.459.166.724 0-.02.006-.04.006-.06v.105a.086.086 0 01-.004-.021l-.004-.024a1.807 1.807 0 01-.15.706.953.953 0 01-.213.335.71.71 0 00-.088-.042c-.104-.045-.198-.064-.284-.133a1.312 1.312 0 00-.22-.066c.05-.06.146-.133.183-.198.053-.128.082-.264.088-.402v-.02a1.21 1.21 0 00-.061-.4c-.045-.134-.101-.2-.183-.333-.084-.066-.167-.132-.267-.132h-.016c-.093 0-.176.03-.262.132a.8.8 0 00-.205.334 1.18 1.18 0 00-.09.4v.019c.002.089.008.179.02.267-.193-.067-.438-.135-.607-.202a1.635 1.635 0 01-.018-.2v-.02a1.772 1.772 0 01.15-.768c.082-.22.232-.406.43-.533a.985.985 0 01.594-.2zm-2.962.059h.036c.142 0 .27.048.399.135.146.129.264.288.344.465.09.199.14.4.153.667v.004c.007.134.006.2-.002.266v.08c-.03.007-.056.018-.083.024-.152.055-.274.135-.393.2.012-.09.013-.18.003-.267v-.015c-.012-.133-.04-.2-.082-.333a.613.613 0 00-.166-.267.248.248 0 00-.183-.064h-.021c-.071.006-.13.04-.186.132a.552.552 0 00-.12.27.944.944 0 00-.023.33v.015c.012.135.037.2.08.334.046.134.098.2.166.268.01.009.02.018.034.024-.07.057-.117.07-.176.136a.304.304 0 01-.131.068 2.62 2.62 0 01-.275-.402 1.772 1.772 0 01-.155-.667 1.759 1.759 0 01.08-.668 1.43 1.43 0 01.283-.535c.128-.133.26-.2.418-.2zm1.37 1.706c.332 0 .733.065 1.216.399.293.2.523.269 1.052.468h.003c.255.136.405.266.478.399v-.131a.571.571 0 01.016.47c-.123.31-.516.643-1.063.842v.002c-.268.135-.501.333-.775.465-.276.135-.588.292-1.012.267a1.139 1.139 0 01-.448-.067 3.566 3.566 0 01-.322-.198c-.195-.135-.363-.332-.612-.465v-.005h-.005c-.4-.246-.616-.512-.686-.71-.07-.268-.005-.47.193-.6.224-.135.38-.271.483-.336.104-.074.143-.102.176-.131h.002v-.003c.169-.202.436-.47.839-.601.139-.036.294-.065.466-.065zm2.8 2.142c.358 1.417 1.196 3.475 1.735 4.473.286.534.855 1.659 1.102 3.024.156-.005.33.018.513.064.646-1.671-.546-3.467-1.089-3.966-.22-.2-.232-.335-.123-.335.59.534 1.365 1.572 1.646 2.757.13.535.16 1.104.021 1.67.067.028.135.06.205.067 1.032.534 1.413.938 1.23 1.537v-.043c-.06-.003-.12 0-.18 0h-.016c.151-.467-.182-.825-1.065-1.224-.915-.4-1.646-.336-1.77.465-.008.043-.013.066-.018.135-.068.023-.139.053-.209.064-.43.268-.662.669-.793 1.187-.13.533-.17 1.156-.205 1.869v.003c-.02.334-.17.838-.319 1.35-1.5 1.072-3.58 1.538-5.348.334a2.645 2.645 0 00-.402-.533 1.45 1.45 0 00-.275-.333c.182 0 .338-.03.465-.067a.615.615 0 00.314-.334c.108-.267 0-.697-.345-1.163-.345-.467-.931-.995-1.788-1.521-.63-.4-.986-.87-1.15-1.396-.165-.534-.143-1.085-.015-1.645.245-1.07.873-2.11 1.274-2.763.107-.065.037.135-.408.974-.396.751-1.14 2.497-.122 3.854a8.123 8.123 0 01.647-2.876c.564-1.278 1.743-3.504 1.836-5.268.048.036.217.135.289.202.218.133.38.333.59.465.21.201.477.335.876.335.039.003.075.006.11.006.412 0 .73-.134.997-.268.29-.134.52-.334.74-.4h.005c.467-.135.835-.402 1.044-.7zm2.185 8.958c.037.6.343 1.245.882 1.377.588.134 1.434-.333 1.791-.765l.211-.01c.315-.007.577.01.847.268l.003.003c.208.199.305.53.391.876.085.4.154.78.409 1.066.486.527.645.906.636 1.14l.003-.007v.018l-.003-.012c-.015.262-.185.396-.498.595-.63.401-1.746.712-2.457 1.57-.618.737-1.37 1.14-2.036 1.191-.664.053-1.237-.2-1.574-.898l-.005-.003c-.21-.4-.12-1.025.056-1.69.176-.668.428-1.344.463-1.897.037-.714.076-1.335.195-1.814.12-.465.308-.797.641-.984l.045-.022zm-10.814.049h.01c.053 0 .105.005.157.014.376.055.706.333 1.023.752l.91 1.664.003.003c.243.533.754 1.064 1.189 1.637.434.598.77 1.131.729 1.57v.006c-.057.744-.48 1.148-1.125 1.294-.645.135-1.52.002-2.395-.464-.968-.536-2.118-.469-2.857-.602-.369-.066-.61-.2-.723-.4-.11-.2-.113-.602.123-1.23v-.004l.002-.003c.117-.334.03-.752-.027-1.118-.055-.401-.083-.71.043-.94.16-.334.396-.4.69-.533.294-.135.64-.202.915-.47h.002v-.002c.256-.268.445-.601.668-.838.19-.201.38-.336.663-.336zm7.159-9.074c-.435.201-.945.535-1.488.535-.542 0-.97-.267-1.28-.466-.154-.134-.28-.268-.373-.335-.164-.134-.144-.333-.074-.333.109.016.129.134.199.2.096.066.215.2.36.333.292.2.68.467 1.167.467.485 0 1.053-.267 1.398-.466.195-.135.445-.334.648-.467.156-.136.149-.267.279-.267.128.016.034.134-.147.332a8.097 8.097 0 01-.69.468zm-1.082-1.583V5.64c-.006-.02.013-.042.029-.05.074-.043.18-.027.26.004.063 0 .16.067.15.135-.006.049-.085.066-.135.066-.055 0-.092-.043-.141-.068-.052-.018-.146-.008-.163-.065zm-.551 0c-.02.058-.113.049-.166.066-.047.025-.086.068-.14.068-.05 0-.13-.02-.136-.068-.01-.066.088-.133.15-.133.08-.031.184-.047.259-.005.019.009.036.03.03.05v.02h.003z\" />"}, "device.mac": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\" />\n  <line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\" />\n  <line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\" />"}, "device.server": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"8\" x=\"2\" y=\"2\" rx=\"2\" ry=\"2\" />\n  <rect width=\"20\" height=\"8\" x=\"2\" y=\"14\" rx=\"2\" ry=\"2\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"6\" y2=\"6\" />\n  <line x1=\"6\" x2=\"6.01\" y1=\"18\" y2=\"18\" />"}, "disk": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 16h.01\" />\n  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />\n  <path d=\"M21.946 12.013H2.054\" />\n  <path d=\"M6 16h.01\" />"}, "doc.download": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 15V3\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />\n  <path d=\"m7 10 5 5 5-5\" />"}, "doc.save-all": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 2v3a1 1 0 0 0 1 1h5\" />\n  <path d=\"M18 18v-6a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6\" />\n  <path d=\"M18 22H4a2 2 0 0 1-2-2V6\" />\n  <path d=\"M8 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9.172a2 2 0 0 1 1.414.586l2.828 2.828A2 2 0 0 1 22 6.828V16a2 2 0 0 1-2.01 2z\" />"}, "doc.save": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z\" />\n  <path d=\"M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7\" />\n  <path d=\"M7 3v4a1 1 0 0 0 1 1h7\" />"}, "edit.compose": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7\" />\n  <path d=\"M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z\" />"}, "edit.copy": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "edit.cut": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"6\" cy=\"6\" r=\"3\" />\n  <path d=\"M8.12 8.12 12 12\" />\n  <path d=\"M20 4 8.12 15.88\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />\n  <path d=\"M14.8 14.8 20 20\" />"}, "edit.paste": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" />\n  <path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" />"}, "edit.redo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m15 14 5-5-5-5\" />\n  <path d=\"M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13\" />"}, "edit.rename": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 21h8\" />\n  <path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" />"}, "edit.undo": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9 14 4 9l5-5\" />\n  <path d=\"M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11\" />"}, "editor.wrap": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m16 16-3 3 3 3\" />\n  <path d=\"M3 12h14.5a1 1 0 0 1 0 7H13\" />\n  <path d=\"M3 19h6\" />\n  <path d=\"M3 5h18\" />"}, "file.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" />\n  <path d=\"M14 2v5a1 1 0 0 0 1 1h5\" />\n  <path d=\"M9 15h6\" />\n  <path d=\"M12 18v-6\" />"}, "files": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 2h-4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8\" />\n  <path d=\"M16.706 2.706A2.4 2.4 0 0 0 15 2v5a1 1 0 0 0 1 1h5a2.4 2.4 0 0 0-.706-1.706z\" />\n  <path d=\"M5 7a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h8a2 2 0 0 0 1.732-1\" />"}, "filter": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z\" />"}, "folder.new": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 10v6\" />\n  <path d=\"M9 13h6\" />\n  <path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "folder": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z\" />"}, "git.branch": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 6a9 9 0 0 0-9 9V3\" />\n  <circle cx=\"18\" cy=\"6\" r=\"3\" />\n  <circle cx=\"6\" cy=\"18\" r=\"3\" />"}, "git.pull": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17V3\" />\n  <path d=\"m6 11 6 6 6-6\" />\n  <path d=\"M19 21H5\" />"}, "git.push": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" />\n  <path d=\"m18 13-6-6-6 6\" />\n  <path d=\"M12 7v14\" />"}, "git.stash": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\" />\n  <path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\" />\n  <path d=\"M10 12h4\" />"}, "git": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"5\" cy=\"6\" r=\"3\" />\n  <path d=\"M5 9v6\" />\n  <circle cx=\"5\" cy=\"18\" r=\"3\" />\n  <path d=\"M12 3v18\" />\n  <circle cx=\"19\" cy=\"6\" r=\"3\" />\n  <path d=\"M16 15.7A9 9 0 0 0 19 9\" />"}, "git.tag": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z\" />\n  <circle cx=\"7.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />"}, "globe": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20\" />\n  <path d=\"M2 12h20\" />"}, "gpu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M2 17h18a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2H2\" />\n  <path d=\"M2 21V3\" />\n  <path d=\"M7 17v3a1 1 0 0 0 1 1h5a1 1 0 0 0 1-1v-3\" />\n  <circle cx=\"16\" cy=\"11\" r=\"2\" />\n  <circle cx=\"8\" cy=\"11\" r=\"2\" />"}, "help": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3\" />\n  <path d=\"M12 17h.01\" />"}, "history": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" />\n  <path d=\"M3 3v5h5\" />\n  <path d=\"M12 7v5l4 2\" />"}, "interrupt": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"14\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />\n  <rect x=\"5\" y=\"3\" width=\"5\" height=\"18\" rx=\"1\" />"}, "link": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" />\n  <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />"}, "lock": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"16\" r=\"1\" />\n  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />\n  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />"}, "memory": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 12v-2\" />\n  <path d=\"M12 18v-2\" />\n  <path d=\"M16 12v-2\" />\n  <path d=\"M16 18v-2\" />\n  <path d=\"M2 11h1.5\" />\n  <path d=\"M20 18v-2\" />\n  <path d=\"M20.5 11H22\" />\n  <path d=\"M4 18v-2\" />\n  <path d=\"M8 12v-2\" />\n  <path d=\"M8 18v-2\" />\n  <rect x=\"2\" y=\"6\" width=\"20\" height=\"10\" rx=\"2\" />"}, "menu": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 5h16\" />\n  <path d=\"M4 12h16\" />\n  <path d=\"M4 19h16\" />"}, "more": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"19\" cy=\"12\" r=\"1\" />\n  <circle cx=\"5\" cy=\"12\" r=\"1\" />"}, "more.vertical": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"1\" />\n  <circle cx=\"12\" cy=\"5\" r=\"1\" />\n  <circle cx=\"12\" cy=\"19\" r=\"1\" />"}, "next": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />\n  <path d=\"m12 5 7 7-7 7\" />"}, "outline": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 5h13\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"M3 10a2 2 0 0 0 2 2h3\" />\n  <path d=\"M3 5v12a2 2 0 0 0 2 2h3\" />"}, "outputs.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21\" />\n  <path d=\"m5.082 11.09 8.828 8.828\" />"}, "package": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z\" />\n  <path d=\"M12 22V12\" />\n  <polyline points=\"3.29 7 12 12 20.71 7\" />\n  <path d=\"m7.5 4.27 9 5.15\" />"}, "pane.bottom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M3 15h18\" />"}, "pane.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "pane.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3H5a2 2 0 0 0-2 2v3\" />\n  <path d=\"M21 8V5a2 2 0 0 0-2-2h-3\" />\n  <path d=\"M3 16v3a2 2 0 0 0 2 2h3\" />\n  <path d=\"M16 21h3a2 2 0 0 0 2-2v-3\" />"}, "pane.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M8 3v3a2 2 0 0 1-2 2H3\" />\n  <path d=\"M21 8h-3a2 2 0 0 1-2-2V3\" />\n  <path d=\"M3 16h3a2 2 0 0 1 2 2v3\" />\n  <path d=\"M16 21v-3a2 2 0 0 1 2-2h3\" />"}, "pane.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "permissions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />\n  <path d=\"m9 12 2 2 4-4\" />"}, "pin.off": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89\" />\n  <path d=\"m2 2 20 20\" />\n  <path d=\"M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11\" />"}, "pin": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 17v5\" />\n  <path d=\"M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z\" />"}, "plan": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M13 5h8\" />\n  <path d=\"M13 12h8\" />\n  <path d=\"M13 19h8\" />\n  <path d=\"m3 17 2 2 4-4\" />\n  <path d=\"m3 7 2 2 4-4\" />"}, "power": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v10\" />\n  <path d=\"M18.4 6.6a9 9 0 1 1-12.77.04\" />"}, "preview.hand": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2\" />\n  <path d=\"M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2\" />\n  <path d=\"M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8\" />\n  <path d=\"M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15\" />"}, "previous": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 19-7-7 7-7\" />\n  <path d=\"M19 12H5\" />"}, "refresh": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\" />\n  <path d=\"M21 3v5h-5\" />\n  <path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\" />\n  <path d=\"M8 16H3v5\" />"}, "run.above": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m18 9-6-6-6 6\" />\n  <path d=\"M12 3v14\" />\n  <path d=\"M5 21h14\" />"}, "run.below": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M19 3H5\" />\n  <path d=\"M12 21V7\" />\n  <path d=\"m6 15 6 6 6-6\" />"}, "run": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\" />"}, "search": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21 21-4.34-4.34\" />\n  <circle cx=\"11\" cy=\"11\" r=\"8\" />"}, "send": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z\" />\n  <path d=\"m21.854 2.147-10.94 10.939\" />"}, "sessions": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M4 10c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <path d=\"M10 16c-1.1 0-2-.9-2-2v-4c0-1.1.9-2 2-2h4c1.1 0 2 .9 2 2\" />\n  <rect width=\"8\" height=\"8\" x=\"14\" y=\"14\" rx=\"2\" />"}, "settings": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915\" />\n  <circle cx=\"12\" cy=\"12\" r=\"3\" />"}, "share": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"18\" cy=\"5\" r=\"3\" />\n  <circle cx=\"6\" cy=\"12\" r=\"3\" />\n  <circle cx=\"18\" cy=\"19\" r=\"3\" />\n  <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" />\n  <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />"}, "sidebar.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />"}, "sidebar.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M9 3v18\" />\n  <path d=\"M15 3v18\" />"}, "sidebar.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />\n  <path d=\"M15 3v18\" />"}, "skill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72\" />\n  <path d=\"m14 7 3 3\" />\n  <path d=\"M5 6v4\" />\n  <path d=\"M19 14v4\" />\n  <path d=\"M10 2v2\" />\n  <path d=\"M7 8H3\" />\n  <path d=\"M21 16h-4\" />\n  <path d=\"M11 3H9\" />"}, "sort.clear": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"m21 8-4-4-4 4\" />\n  <path d=\"M17 4v16\" />"}, "sort": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m3 16 4 4 4-4\" />\n  <path d=\"M7 20V4\" />\n  <path d=\"M20 8h-5\" />\n  <path d=\"M15 10V6.5a2.5 2.5 0 0 1 5 0V10\" />\n  <path d=\"M15 14h5l-5 6h5\" />"}, "sparkle.ai": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />"}, "sparkle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z\" />\n  <path d=\"M20 2v4\" />\n  <path d=\"M22 4h-4\" />\n  <circle cx=\"4\" cy=\"20\" r=\"2\" />"}, "star.filled": {"g": "fill=\"currentColor\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "star": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z\" />"}, "step.done": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m16 9-5.5 5.5L8 12\" />"}, "step.failed": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"10\" />\n  <path d=\"m15 9-6 6\" />\n  <path d=\"m9 9 6 6\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "table": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M3 9h18\" />\n  <path d=\"M9 3v18\" />\n  <rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />"}, "terminal": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m7 11 2-2-2-2\" />\n  <path d=\"M11 13h4\" />\n  <rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\" />"}, "theme.dark": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\" />"}, "theme.light": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"12\" cy=\"12\" r=\"4\" />\n  <path d=\"M12 2v2\" />\n  <path d=\"M12 20v2\" />\n  <path d=\"m4.93 4.93 1.41 1.41\" />\n  <path d=\"m17.66 17.66 1.41 1.41\" />\n  <path d=\"M2 12h2\" />\n  <path d=\"M20 12h2\" />\n  <path d=\"m6.34 17.66-1.41 1.41\" />\n  <path d=\"m19.07 4.93-1.41 1.41\" />"}, "think": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 18V5\" />\n  <path d=\"M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4\" />\n  <path d=\"M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294\" />\n  <path d=\"M17.996 5.125a4 4 0 012.526 5.77\" />\n  <path d=\"M18 18a4 4 0 002-7.465\" />\n  <path d=\"M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517\" />\n  <path d=\"M6 18a4 4 0 01-2-7.465\" />\n  <path d=\"M6.004 5.125a4 4 0 00-2.526 5.77\" />"}, "titlebar.close": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M18 6 6 18\" />\n  <path d=\"m6 6 12 12\" />"}, "titlebar.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" />"}, "titlebar.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 12h14\" />"}, "titlebar.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />\n  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />"}, "upload": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 3v12\" />\n  <path d=\"m17 8-5-5-5 5\" />\n  <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />"}, "warning": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3\" />\n  <path d=\"M12 9v4\" />\n  <path d=\"M12 17h.01\" />"}, "welcome": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8\" />\n  <path d=\"M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\" />"}, "window.maximize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\" />\n  <path d=\"M3 8h18\" />"}, "window.minimize": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"18\" height=\"7\" rx=\"2\" />\n  <path d=\"M3 12h18\" />"}, "window.pop-out": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M21 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h6\" />\n  <path d=\"m21 3-9 9\" />\n  <path d=\"M15 3h6v6\" />"}, "window.restore": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"3\" y=\"9\" width=\"13\" height=\"12\" rx=\"2\" />\n  <path d=\"M3 13h13\" />\n  <path d=\"M8 9V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3\" />\n  <path d=\"M8 7h13\" />"}, "zoom": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<circle cx=\"11\" cy=\"11\" r=\"8\" />\n  <line x1=\"21\" x2=\"16.65\" y1=\"21\" y2=\"16.65\" />\n  <line x1=\"11\" x2=\"11\" y1=\"8\" y2=\"14\" />\n  <line x1=\"8\" x2=\"14\" y1=\"11\" y2=\"11\" />"}};
+var NEWI = {"pane.fold": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M5 3h14\" /><path d=\"m18 13-6-6-6 6\" /><path d=\"M12 7v14\" />"}, "pane.fill": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 2v20\" /><path d=\"m8 18 4 4 4-4\" /><path d=\"m8 6 4-4 4 4\" />"}, "pane.split": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M3 12h18\" />"}, "arrow.down": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M12 5v14\" /><path d=\"m19 12-7 7-7-7\" />"}, "usage": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"m12 14 4-4\" /><path d=\"M3.34 19a10 10 0 1 1 17.32 0\" />"}, "doc.log": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><path d=\"M10 9H8\" /><path d=\"M16 13H8\" /><path d=\"M16 17H8\" />"}, "stop": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"6\" y=\"6\" width=\"12\" height=\"12\" rx=\"2\" fill=\"currentColor\" />"}, "layout.left": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.left.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M7 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.middle.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<rect x=\"7\" y=\"4\" width=\"10\" height=\"16\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}, "layout.right.on": {"g": "fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" transform=\"matrix(0.666667 0 0 0.666667 0 0)\"", "in": "<path d=\"M17 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3z\" fill=\"currentColor\" fill-opacity=\".45\" stroke=\"none\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M7 4v16M17 4v16\" />"}};
+/* Figures drawn for the page as SVG, in OmicVerse 2.4.3's look (ov.plot_set: white, no grid, its sc_color list,
+   ov.pl.embedding's "small" frame, ov.pl.markers_dotplot's Spectral_r) and, for comparison, scop's R look (D3 colours, framed). */
+var FIG = (function () {
+  var SC = ['#1F577B', '#A56BA7', '#E0A7C8', '#7CBB5F', '#368650', '#01A0A7', '#75C8CC', '#E069A6', '#941456', '#FCBC10', '#EF7B77', '#279AD7'];
+  var D3 = ['#1F77B4', '#FF7F0E', '#2CA02C', '#D62728', '#9467BD', '#8C564B', '#E377C2', '#7F7F7F', '#BCBD22', '#17BECF'];
+  var SPECTRAL_R = ['#5e4fa2', '#3288bd', '#66c2a5', '#abdda4', '#e6f598', '#ffffbf', '#fee08b', '#fdae61', '#f46d43', '#d53e4f', '#9e0142'];
+  function rng(seed) { var s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+  function gauss(r) { var u = r() || 1e-9, v = r(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function lerp(cols, t) {
+    t = Math.max(0, Math.min(1, t)); var i = t * (cols.length - 1), a = Math.floor(i), b = Math.min(cols.length - 1, a + 1), f = i - a;
+    var pa = cols[a].match(/\w\w/g).map(function (h) { return parseInt(h, 16); }), pb = cols[b].match(/\w\w/g).map(function (h) { return parseInt(h, 16); });
+    return 'rgb(' + pa.map(function (x, k) { return Math.round(x + (pb[k] - x) * f); }).join(',') + ')';
+  }
+  /* PBMC3k-like clusters: centre, spread, count, name */
+  var CL = [
+    { x: -6.5, y: 2.5, s: 1.1, n: 260, nm: 'CD4 T naive' }, { x: -4.8, y: 4.6, s: 0.9, n: 190, nm: 'CD4 T memory' },
+    { x: -3.6, y: 0.6, s: 0.8, n: 120, nm: 'CD8 T' }, { x: -1.6, y: -1.2, s: 0.7, n: 70, nm: 'NK' },
+    { x: 5.8, y: 3.8, s: 1.0, n: 190, nm: 'CD14 Mono' }, { x: 7.4, y: 1.6, s: 0.6, n: 70, nm: 'FCGR3A Mono' },
+    { x: 1.8, y: -5.6, s: 0.9, n: 150, nm: 'B' }, { x: 4.4, y: 6.4, s: 0.35, n: 16, nm: 'DC' }, { x: 2.6, y: 7.6, s: 0.3, n: 10, nm: 'Platelet' }
+  ];
+  function points(seed) {
+    var r = rng(seed), pts = [];
+    CL.forEach(function (c, i) { for (var k = 0; k < c.n; k++) pts.push([c.x + gauss(r) * c.s, c.y + gauss(r) * c.s * 0.8, i]); });
+    return pts;
+  }
+  var FONT = 'font-family="Helvetica Neue, Helvetica, Arial, sans-serif"';
+  /* ov.pl.embedding(adata, basis='X_umap', color='cluster', frameon='small') */
+  function ovUmap(o) {
+    o = o || {}; var W = o.w || 430, H = o.h || 300, pw = H - 50, x0 = 22, y0 = 26;
+    var pts = points(7), out = [];
+    var sx = function (x) { return x0 + (x + 9) / 18 * pw; }, sy = function (y) { return y0 + (9 - y) / 18 * pw; };
+    pts.forEach(function (p) {
+      var col = o.sample ? SC[[0, 1, 3, 5][(Math.floor(p[0] * 13 + p[1] * 7) % 4 + 4) % 4]] : o.phase ? ['#1F577B', '#E0A7C8', '#7CBB5F'][(p[2] * 7 + Math.floor(p[0] * 3)) % 3 === 0 ? 1 : ((p[2] + Math.floor(p[1] * 2)) % 5 === 0 ? 2 : 0)] : SC[p[2] % SC.length];
+      out.push('<circle cx="' + sx(p[0]).toFixed(1) + '" cy="' + sy(p[1]).toFixed(1) + '" r="1.6" fill="' + col + '"/>');
+    });
+    var leg = (o.sample ? [['ctrl1', SC[0]], ['ctrl2', SC[1]], ['stim1', SC[3]], ['stim2', SC[5]]] : o.phase ? [['G1', '#1F577B'], ['S', '#E0A7C8'], ['G2M', '#7CBB5F']] : CL.map(function (c, i) { return [String(i + 1), SC[i]]; })).map(function (l, i) {
+      return '<circle cx="' + (x0 + pw + 18) + '" cy="' + (y0 + 14 + i * 17) + '" r="4.5" fill="' + l[1] + '"/><text x="' + (x0 + pw + 28) + '" y="' + (y0 + 18 + i * 17) + '" font-size="11" fill="#000">' + l[0] + '</text>';
+    }).join('');
+    var ax = '<line x1="' + x0 + '" y1="' + (y0 + pw) + '" x2="' + (x0 + pw * 0.2) + '" y2="' + (y0 + pw) + '" stroke="#000" stroke-width="1.2"/>' +
+      '<line x1="' + x0 + '" y1="' + (y0 + pw) + '" x2="' + x0 + '" y2="' + (y0 + pw * 0.8) + '" stroke="#000" stroke-width="1.2"/>' +
+      '<text x="' + x0 + '" y="' + (y0 + pw + 14) + '" font-size="11" fill="#000">UMAP1</text>' +
+      '<text transform="translate(' + (x0 - 5) + ',' + (y0 + pw) + ') rotate(-90)" font-size="11" fill="#000">UMAP2</text>';
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<text x="' + (x0 + pw / 2) + '" y="16" text-anchor="middle" font-size="12" fill="#000">' + (o.sample ? 'sample' : o.phase ? 'phase' : 'cluster') + '</text>' + out.join('') + ax + leg + '</svg>';
+  }
+  /* scop's CellDimPlot in R, for comparison: D3 colours, a full frame with axes, labels on the clusters */
+  function rUmap(o) {
+    o = o || {}; var W = o.w || 430, H = o.h || 300, pw = H - 56, x0 = 40, y0 = 14;
+    var pts = points(11), out = [];
+    var sx = function (x) { return x0 + (x + 9) / 18 * pw; }, sy = function (y) { return y0 + (9 - y) / 18 * pw; };
+    pts.forEach(function (p) { out.push('<circle cx="' + sx(p[0] * 0.95 + 0.3).toFixed(1) + '" cy="' + sy(-p[1] * 0.9).toFixed(1) + '" r="1.5" fill="' + D3[p[2] % 10] + '"/>'); });
+    var labels = CL.map(function (c, i) { return '<text x="' + sx(c.x * 0.95 + 0.3) + '" y="' + sy(-c.y * 0.9) + '" font-size="10" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="2.4" paint-order="stroke">' + (i + 1) + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<rect x="' + x0 + '" y="' + y0 + '" width="' + pw + '" height="' + pw + '" fill="none" stroke="#000" stroke-width=".8"/>' + out.join('') + labels +
+      '<text x="' + (x0 + pw / 2) + '" y="' + (y0 + pw + 30) + '" text-anchor="middle" font-size="11">UMAP_1</text><text transform="translate(14,' + (y0 + pw / 2) + ') rotate(-90)" text-anchor="middle" font-size="11">UMAP_2</text>' +
+      [0, 0.5, 1].map(function (t) { return '<line x1="' + (x0 + t * pw) + '" y1="' + (y0 + pw) + '" x2="' + (x0 + t * pw) + '" y2="' + (y0 + pw + 4) + '" stroke="#000"/>'; }).join('') +
+      CL.map(function (c, i) { return '<rect x="' + (x0 + pw + 14) + '" y="' + (y0 + 6 + i * 16) + '" width="9" height="9" fill="' + D3[i] + '"/><text x="' + (x0 + pw + 28) + '" y="' + (y0 + 14 + i * 16) + '" font-size="10.5">' + (i + 1) + '</text>'; }).join('') + '</svg>';
+  }
+  /* ov.pl.markers_dotplot(adata, groupby='cluster', n_genes=3): Spectral_r, standard_scale='var' */
+  var MK = [['IL7R', 'CCR7', 'LEF1'], ['IL7R', 'S100A4', 'AQP3'], ['CD8A', 'CD8B', 'GZMK'], ['GNLY', 'NKG7', 'GZMB'], ['LYZ', 'CD14', 'S100A9'], ['FCGR3A', 'MS4A7', 'LST1'], ['MS4A1', 'CD79A', 'CD79B'], ['FCER1A', 'CST3', 'CLEC10A'], ['PPBP', 'PF4', 'GNG11']];
+  function ovDotplot(o) {
+    o = o || {}; var genes = [], groups = MK.length;
+    MK.forEach(function (g, i) { g.forEach(function (n) { genes.push([n, i]); }); });
+    var cw = 15, rh = 17, x0 = 30, y0 = 70, W = x0 + genes.length * cw + 120, H = y0 + groups * rh + 30;
+    var r = rng(3), out = [];
+    for (var gi = 0; gi < groups; gi++) {
+      genes.forEach(function (g, j) {
+        var own = g[1] === gi, rel = (g[1] === 0 && gi === 1) || (g[1] === 1 && gi === 0) || (g[1] === 2 && gi === 3) || (g[1] === 3 && gi === 2) || (g[1] === 4 && gi === 5) || (g[1] === 5 && gi === 4);
+        var frac = own ? 0.75 + r() * 0.25 : rel ? 0.35 + r() * 0.3 : r() * 0.18, val = own ? 0.8 + r() * 0.2 : rel ? 0.35 + r() * 0.3 : r() * 0.2;
+        if (frac < 0.03) return;
+        out.push('<circle cx="' + (x0 + j * cw + cw / 2) + '" cy="' + (y0 + gi * rh + rh / 2) + '" r="' + (1.2 + Math.sqrt(frac) * 6.4).toFixed(2) + '" fill="' + lerp(SPECTRAL_R, val) + '" stroke="#000" stroke-width=".25"/>');
+      });
+    }
+    var heads = MK.map(function (g, i) { var a = x0 + i * 3 * cw + 2, b = a + 3 * cw - 4; return '<path d="M' + a + ' ' + (y0 - 4) + 'V' + (y0 - 8) + 'H' + b + 'V' + (y0 - 4) + '" fill="none" stroke="#000" stroke-width=".7"/><text x="' + ((a + b) / 2) + '" y="' + (y0 - 11) + '" font-size="9.5" text-anchor="middle">' + (i + 1) + '</text>'; }).join('');
+    var gl = genes.map(function (g, j) { return '<text transform="translate(' + (x0 + j * cw + cw / 2 + 3) + ',' + (y0 + groups * rh + 4) + ') rotate(90)" font-size="8.5" font-style="normal">' + g[0] + '</text>'; }).join('');
+    var rl = MK.map(function (g, i) { return '<text x="' + (x0 - 6) + '" y="' + (y0 + i * rh + rh / 2 + 3.5) + '" font-size="10" text-anchor="end">' + (i + 1) + '</text>'; }).join('');
+    var cbx = x0 + genes.length * cw + 22, grad = '<defs><linearGradient id="spr" x1="0" x2="1">' + SPECTRAL_R.map(function (c, i) { return '<stop offset="' + (i / (SPECTRAL_R.length - 1)) + '" stop-color="' + c + '"/>'; }).join('') + '</linearGradient></defs>';
+    var cb = '<text x="' + cbx + '" y="' + (y0 + 6) + '" font-size="8.5">Mean expression</text><text x="' + cbx + '" y="' + (y0 + 16) + '" font-size="8.5">in group</text><rect x="' + cbx + '" y="' + (y0 + 22) + '" width="70" height="8" fill="url(#spr)"/><text x="' + cbx + '" y="' + (y0 + 40) + '" font-size="8">0</text><text x="' + (cbx + 70) + '" y="' + (y0 + 40) + '" font-size="8" text-anchor="end">1</text>' +
+      '<text x="' + cbx + '" y="' + (y0 + 66) + '" font-size="8.5">Fraction of cells</text><text x="' + cbx + '" y="' + (y0 + 76) + '" font-size="8.5">in group (%)</text>' +
+      [20, 40, 60, 80, 100].map(function (f, i) { return '<circle cx="' + (cbx + 6 + i * 15) + '" cy="' + (y0 + 92) + '" r="' + (1.2 + Math.sqrt(f / 100) * 6.4).toFixed(1) + '" fill="#999" stroke="#000" stroke-width=".25"/><text x="' + (cbx + 6 + i * 15) + '" y="' + (y0 + 110) + '" font-size="7.5" text-anchor="middle">' + f + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '>' + grad + '<rect width="100%" height="100%" fill="#fff"/>' +
+      '<rect x="' + x0 + '" y="' + y0 + '" width="' + genes.length * cw + '" height="' + groups * rh + '" fill="none" stroke="#000" stroke-width=".6"/>' + heads + out.join('') + rl + gl + cb + '</svg>';
+  }
+  /* The resolution curve: auto_resolution's stability (real, matched random) per resolution */
+  function resCurve(o) {
+    o = o || {}; var W = o.w || 430, H = o.h || 220, x0 = 46, y0 = 18, pw = W - 66, ph = H - 58;
+    var res = [], real = [], nul = [];
+    real = [0.93, 0.94, 0.95, 0.96, 0.955, 0.93, 0.90, 0.88, 0.86, 0.84, 0.83, 0.82, 0.81, 0.80];
+    nul = [0.70, 0.66, 0.62, 0.58, 0.56, 0.55, 0.54, 0.53, 0.52, 0.51, 0.50, 0.50, 0.49, 0.49];
+    for (var i = 0; i < 14; i++) res.push(0.2 + i * 0.1);
+    var ex = real.map(function (v, i) { return v - nul[i]; }), best = 0;
+    ex.forEach(function (v, i) { if (v > ex[best]) best = i; });
+    var sx = function (r) { return x0 + (r - 0.2) / 1.3 * pw; }, sy = function (v) { return y0 + (1 - v) * ph; };
+    var line = function (arr, col, dash) { return '<polyline fill="none" stroke="' + col + '" stroke-width="1.6"' + (dash ? ' stroke-dasharray="4 3"' : '') + ' points="' + arr.map(function (v, i) { return sx(res[i]).toFixed(1) + ',' + sy(v).toFixed(1); }).join(' ') + '"/>' + arr.map(function (v, i) { return '<circle cx="' + sx(res[i]).toFixed(1) + '" cy="' + sy(v).toFixed(1) + '" r="2.4" fill="' + col + '"/>'; }).join(''); };
+    var bx = sx(res[best]);
+    var ticks = [0.2, 0.6, 1.0, 1.4].map(function (t) { return '<line x1="' + sx(t) + '" y1="' + (y0 + ph) + '" x2="' + sx(t) + '" y2="' + (y0 + ph + 4) + '" stroke="#000"/><text x="' + sx(t) + '" y="' + (y0 + ph + 15) + '" font-size="10" text-anchor="middle">' + t.toFixed(1) + '</text>'; }).join('') +
+      [0, 0.5, 1].map(function (t) { return '<line x1="' + (x0 - 4) + '" y1="' + sy(t) + '" x2="' + x0 + '" y2="' + sy(t) + '" stroke="#000"/><text x="' + (x0 - 7) + '" y="' + (sy(t) + 3.5) + '" font-size="10" text-anchor="end">' + t.toFixed(1) + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<line x1="' + bx + '" y1="' + y0 + '" x2="' + bx + '" y2="' + (y0 + ph) + '" stroke="#bbb" stroke-dasharray="2 2"/>' +
+      '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (x0 + pw) + '" fill="none" stroke="#000" stroke-width=".9"/>' + ticks +
+      line(real, '#1F577B') + line(nul, '#A56BA7', true) +
+      '<circle cx="' + bx + '" cy="' + sy(real[best]) + '" r="5" fill="none" stroke="#000" stroke-width="1.2"/>' +
+      '<text x="' + (bx + 7) + '" y="' + (sy(real[best]) - 8) + '" font-size="10.5">chosen ' + res[best].toFixed(1) + '</text>' +
+      '<text x="' + (x0 + pw / 2) + '" y="' + (H - 8) + '" font-size="11" text-anchor="middle">resolution</text>' +
+      '<text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="11" text-anchor="middle">stability (ARI)</text>' +
+      '<line x1="' + (x0 + pw - 120) + '" y1="' + (y0 + ph - 34) + '" x2="' + (x0 + pw - 104) + '" y2="' + (y0 + ph - 34) + '" stroke="#1F577B" stroke-width="1.6"/><text x="' + (x0 + pw - 100) + '" y="' + (y0 + ph - 30.5) + '" font-size="10">your cells</text>' +
+      '<line x1="' + (x0 + pw - 120) + '" y1="' + (y0 + ph - 20) + '" x2="' + (x0 + pw - 104) + '" y2="' + (y0 + ph - 20) + '" stroke="#A56BA7" stroke-width="1.6" stroke-dasharray="4 3"/><text x="' + (x0 + pw - 100) + '" y="' + (y0 + ph - 16.5) + '" font-size="10">shuffled cells</text></svg>';
+  }
+  /* OmicVerse's quality violins: counts, genes, % mito per sample */
+  function qcViolins(o) {
+    o = o || {}; var W = o.w || 560, H = o.h || 190, panels = [['nUMIs', 500], ['detected_genes', 250], ['mito_perc', 20]], pw = (W - 40) / 3;
+    var r = rng(5), out = '';
+    panels.forEach(function (pn, k) {
+      var px0 = 30 + k * pw, ph = H - 60, y0 = 22;
+      out += '<text x="' + (px0 + pw / 2 - 10) + '" y="14" font-size="11" text-anchor="middle">' + pn[0] + '</text><path d="M' + px0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (px0 + pw - 24) + '" fill="none" stroke="#000" stroke-width=".8"/>';
+      ['S1', 'S2', 'S3', 'S4'].forEach(function (s, i) {
+        var cx = px0 + 14 + i * ((pw - 40) / 4), path = '', w = 8 + r() * 2;
+        for (var t = 0; t <= 20; t++) { var yy = y0 + 6 + t / 20 * (ph - 12), ww = w * Math.exp(-Math.pow((t - 13 + r()) / 4.5, 2)) + 0.6; path += (t ? 'L' : 'M') + (cx - ww).toFixed(1) + ' ' + yy.toFixed(1); }
+        for (var t2 = 20; t2 >= 0; t2--) { var yy2 = y0 + 6 + t2 / 20 * (ph - 12), ww2 = w * Math.exp(-Math.pow((t2 - 13) / 4.5, 2)) + 0.6; path += 'L' + (cx + ww2).toFixed(1) + ' ' + yy2.toFixed(1); }
+        out += '<path d="' + path + 'Z" fill="' + SC[i] + '" fill-opacity=".85" stroke="#000" stroke-width=".4"/><text x="' + cx + '" y="' + (y0 + ph + 13) + '" font-size="9.5" text-anchor="middle">' + s + '</text>';
+      });
+      var cy = k === 2 ? y0 + ph * 0.32 : y0 + ph * 0.84;
+      out += '<line x1="' + px0 + '" y1="' + cy + '" x2="' + (px0 + pw - 24) + '" y2="' + cy + '" stroke="#CB3E35" stroke-dasharray="3 2"/><text x="' + (px0 + pw - 26) + '" y="' + (cy - 3) + '" font-size="8.5" text-anchor="end" fill="#CB3E35">' + (k === 2 ? '20%' : pn[1]) + '</text>';
+    });
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' + out + '</svg>';
+  }
+  /* ov.pl.volcano: up red, down blue, grey others */
+  function volcano(o) {
+    o = o || {}; var W = o.w || 300, H = o.h || 230, x0 = 38, y0 = 14, pw = W - 52, ph = H - 50, r = rng(9), pts = '';
+    for (var i = 0; i < 900; i++) {
+      var fc = gauss(r) * 1.1, p = Math.abs(fc) * (1.2 + r() * 3.5) + r() * 1.2, col = '#c8c8c8';
+      if (fc > 1 && p > 2.5) col = '#E07370'; else if (fc < -1 && p > 2.5) col = '#279AD7';
+      pts += '<circle cx="' + (x0 + (fc + 4.5) / 9 * pw).toFixed(1) + '" cy="' + (y0 + ph - Math.min(p, 16) / 16 * ph).toFixed(1) + '" r="1.6" fill="' + col + '"/>';
+    }
+    var lab = [['ISG15', 3.6, 15], ['IFI6', 3.1, 13.4], ['IFIT3', 3.3, 12.2], ['CCL2', -2.7, 9.5]].map(function (g) { return '<text x="' + (x0 + (g[1] + 4.5) / 9 * pw + 4) + '" y="' + (y0 + ph - g[2] / 16 * ph) + '" font-size="9">' + g[0] + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<rect x="' + x0 + '" y="' + y0 + '" width="' + pw + '" height="' + ph + '" fill="none" stroke="#000" stroke-width=".8"/>' + pts + lab +
+      '<text x="' + (x0 + pw / 2) + '" y="' + (H - 10) + '" font-size="10.5" text-anchor="middle">log2FC</text><text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="10.5" text-anchor="middle">−log10(padj)</text></svg>';
+  }
+  /* ov.pl.cellproportion: stacked shares per condition */
+  function shares(o) {
+    o = o || {}; var W = o.w || 330, H = o.h || 230, x0 = 40, y0 = 14, ph = H - 48, bw = 58;
+    var groups = [[0.32, 0.2, 0.11, 0.07, 0.15, 0.05, 0.08, 0.02], [0.28, 0.18, 0.1, 0.06, 0.24, 0.08, 0.04, 0.02]];
+    var out = '';
+    groups.forEach(function (g, i) {
+      var y = y0 + ph, x = x0 + 20 + i * (bw + 34);
+      g.forEach(function (v, k) { var h = v * ph; y -= h; out += '<rect x="' + x + '" y="' + y.toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" fill="' + SC[k] + '"/>'; });
+      out += '<text x="' + (x + bw / 2) + '" y="' + (y0 + ph + 14) + '" font-size="10" text-anchor="middle">' + ['control', 'stimulated'][i] + '</text>';
+    });
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (W - 96) + '" fill="none" stroke="#000" stroke-width=".8"/>' + out +
+      ['CD4 T', 'CD8 T', 'NK', 'B', 'CD14 Mono', 'FCGR3A Mono', 'DC', 'pDC'].map(function (n, k) { return '<rect x="' + (W - 90) + '" y="' + (y0 + 4 + k * 14) + '" width="8" height="8" fill="' + SC[k] + '"/><text x="' + (W - 78) + '" y="' + (y0 + 11.5 + k * 14) + '" font-size="8.5">' + n + '</text>'; }).join('') +
+      '<text transform="translate(12,' + (y0 + ph / 2) + ') rotate(-90)" font-size="10.5" text-anchor="middle">Share of cells</text></svg>';
+  }
+  /* Quality check outcomes: cells kept and removed, by reason, per sample */
+  function qcOutcome(o) {
+    o = o || {}; var W = o.w || 330, H = o.h || 248, x0 = 44, y0 = 16, ph = H - 52, bw = 40;
+    var S = [['ctrl1', 2701, [48, 61, 37, 57]], ['ctrl2', 2560, [52, 70, 30, 48]], ['stim1', 2790, [55, 62, 41, 64]], ['stim2', 2931, [40, 55, 33, 52]]];
+    var cols = ['#1F577B', '#E0A7C8', '#A56BA7', '#FCBC10', '#EF7B77'], out = '';
+    S.forEach(function (s, i) {
+      var tot = s[1] + s[2].reduce(function (a, b) { return a + b; }, 0), y = y0 + ph, x = x0 + 12 + i * (bw + 14);
+      [s[1]].concat(s[2]).forEach(function (v, k) { var h = v / 3200 * ph; y -= h; out += '<rect x="' + x + '" y="' + y.toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" fill="' + cols[k] + '"/>'; });
+      out += '<text x="' + (x + bw / 2) + '" y="' + (y0 + ph + 13) + '" font-size="9.5" text-anchor="middle">' + s[0] + '</text>';
+    });
+    var lg = ['kept', 'few genes', 'few counts', 'high % mito', 'doublets'].map(function (n, k) { return '<rect x="' + (W - 82) + '" y="' + (y0 + 4 + k * 14) + '" width="8" height="8" fill="' + cols[k] + '"/><text x="' + (W - 70) + '" y="' + (y0 + 11.5 + k * 14) + '" font-size="8.5">' + n + '</text>'; }).join('');
+    return '<svg class="fig" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" ' + FONT + '><rect width="100%" height="100%" fill="#fff"/>' +
+      '<path d="M' + x0 + ' ' + y0 + 'V' + (y0 + ph) + 'H' + (W - 90) + '" fill="none" stroke="#000" stroke-width=".8"/>' + out + lg +
+      '<text transform="translate(14,' + (y0 + ph / 2) + ') rotate(-90)" font-size="10" text-anchor="middle">Cells</text></svg>';
+  }
+  return { qcOutcome: qcOutcome, ovUmap: ovUmap, rUmap: rUmap, ovDotplot: ovDotplot, resCurve: resCurve, qcViolins: qcViolins, volcano: volcano, shares: shares, SC: SC };
+})();
+/* Welcome: Start an Analysis and R and Python, as built (welcome/start_analysis, welcome/ready), with the Python additions. */
+var W = (function () {
+  function svgI(name, size, cls) {
+    var d = (typeof NEWI !== 'undefined' && NEWI[name]) || SYS[name];
+    if (!d) return '';
+    var g = d.g.replace(/stroke-width="[^"]*"/, 'stroke-width="' + (24 / size).toFixed(3) + '"');
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 16 16" aria-hidden="true"><g ' + g + '>' + d['in'] + '</g></svg>';
+  }
+  var chev = function (d) { return '<span class="mu" style="display:inline-flex">' + svgI(d ? 'chevron.down' : 'chevron.right', 12) + '</span>'; };
+  var done = function () { return '<span class="ok" style="display:inline-flex">' + svgI('step.done', 14) + '</span>'; };
+  function btn(label, k) { return '<span class="btn' + (k ? ' ' + k : '') + '">' + label + '</span>'; }
+  function side(on) {
+    var it = function (ic, l) { return '<div class="it' + (l === on ? ' on' : '') + '">' + svgI(ic, 14) + '<span class="ell">' + l + '</span></div>'; };
+    return '<div class="wside2">' + it('history', 'Recent') + it('plan', 'Start an Analysis') + it('package', 'R and Python') +
+      '<div class="hd">Devices</div>' + it('device.mac', 'This Mac') + it('device.server', 'lab-gpu') + it('add', 'Connect to Server…') +
+      '<div class="hd">Manage</div>' + it('settings', 'General') + it('cpu', 'Resources and Storage') + it('folder', 'On This Computer') + it('lock', 'Trusted Folders') + it('agent', 'Agents') + it('usage', 'Usage') + '</div>';
+  }
+  function win(on, body, h) { return '<div class="sh wwin" style="height:' + (h || 700) + 'px"><span class="lights2"><i></i><i></i><i></i></span>' + side(on) + '<div class="wmain"><div class="wcol">' + body + '</div></div></div>'; }
+  function head(t, l) { return '<div class="phead"><div class="ptitle">' + t + '</div><div class="ln">' + l + '</div></div>'; }
+  function choice(t, d, o) { o = o || {}; return '<div class="choice' + (o.cls ? ' ' + o.cls : '') + '"><div class="t"><span class="h2b">' + t + '</span><span class="sm mu">' + d + '</span>' + (o.extra || '') + '</div>' + (o.right || chev()) + '</div>'; }
+
+  /* Start an Analysis, the new stage after "Single-cell RNA-seq": which language */
+  function startLanguage(state) {
+    var py = state === 'missing'
+      ? '<span class="sm warn">Needs its own environment, sandhill-omicverse: about 1.2 GB, made once on R and Python before the first step.</span>'
+      : state === 'own' ? '<span class="sm mu">Runs in your environment omicverse (OmicVerse 2.4.1; tested with 2.4.3, so results carry a note).</span>'
+        : '<span class="sm mu">Runs in sandhill-omicverse: OmicVerse 2.4.3, at the versions Sandhill tested. Ready.</span>';
+    var body = head('Start an Analysis', 'Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.') +
+      '<div class="h2b">Work in R or Python?</div>' +
+      choice('R', 'Seurat and scop: eight steps, saving .rds files. Ready.', { cls: state === 'pick-r' ? 'on' : '' }) +
+      choice('Python', 'OmicVerse, in its own order and defaults: nine steps, saving .h5ad files.', { cls: state === 'hover' ? 'hov' : '', extra: py }) +
+      '<div class="box"><div class="srow"><div class="t"><span>How the two differ</span><span class="sm mu">The same data keeps different cells and gives different clusters, on purpose. Tables can be opened by either; .rds and .h5ad files can’t.</span></div>' + chev(state === 'compare') + '</div>' +
+      (state === 'compare' ? compareTable() : '') + '</div>' +
+      '<div class="brow">' + btn('Back') + '</div>';
+    return win('Start an Analysis', body, state === 'compare' ? 1010 : 660);
+  }
+  function compareTable() {
+    var rows = [['Cells removed', 'Per sample: 2.5 deviations below or 5 above the median', 'Fixed: 500 counts or fewer, 250 genes or fewer'], ['Mitochondrial', 'Over 20%', 'Over 20%'],
+      ['Doublets', 'scDblFinder, before other filters', 'OmicVerse’s scDblFinder, after them'], ['Normalising', '10,000 counts per cell, then log', '500,000 per cell, then log'],
+      ['Dimensions, neighbours', '30, 20', '50, 15'], ['Clusters', 'Louvain, resolution 0.5', 'Leiden, resolution chosen automatically'],
+      ['Compare conditions', 'DESeq2 (scop)', 'PyDESeq2, on the same added-up counts'], ['Shares of cell types', 'propeller', 'Figure only, then scCODA'], ['Pathways', 'scop’s gene sets', 'Enrichr’s 2021 and 2022 libraries'], ['Figures', 'scop’s, D3 colours', 'OmicVerse’s own look']];
+    return '<div class="cbody"><div class="tbl"><table><thead><tr><th></th><th>R</th><th>Python</th></tr></thead><tbody>' + rows.map(function (r) { return '<tr><td class="mu">' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  /* The GEO study card with its Work in row (Row-size buttons, as the device row) */
+  function geoCard(lang) {
+    var body = head('Start an Analysis', 'Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.') +
+      '<div class="h2b">Find the study</div><div class="brow" style="gap:6px"><span>Download on:</span>' + btn('This Mac', 'row pri') + '</div>' +
+      '<div class="brow"><span class="field" style="width:324px">GSE96583</span>' + btn('Look Up', 'pri') + '</div>' +
+      '<div class="box" style="padding:12px;display:flex;flex-direction:column;gap:6px"><span class="h2b">GSE96583: Multiplexed droplet single-cell RNA-sequencing using natural genetic variation</span><span class="mu">Homo sapiens</span>' +
+      '<span class="mu">Peripheral blood mononuclear cells from eight lupus patients, cultured with or without interferon-β for six hours, pooled and sequenced together… </span>' +
+      '<span>Single-cell RNA-seq: 2 samples with 10x files (1.9 GB)</span>' +
+      '<div class="brow" style="gap:6px;margin-top:4px"><span>Work in:</span>' + btn('R', 'row' + (lang === 'r' ? ' pri' : '')) + btn('Python', 'row' + (lang === 'py' ? ' pri' : '')) + '</div>' +
+      '<span class="sm ' + (lang === 'py' ? 'warn' : 'mu') + '">' + (lang === 'py' ? 'Python runs in sandhill-omicverse, which isn’t made yet: about 1.2 GB on R and Python, before the first step.' : 'R runs with Seurat and scop. Ready.') + '</span>' +
+      '<div class="brow">' + btn('Analyse as bulk', 'row') + '</div></div>' +
+      '<div class="brow">' + btn('Back', 'row') + btn('Continue', 'row pri') + '</div>';
+    return win('Start an Analysis', body, 640);
+  }
+  /* R and Python: the pinned environment, made on request */
+  function readyPage(state) {
+    var pin = '<div class="pk sm">' + [['omicverse 2.4.3', 'PyPI'], ['scanpy 1.11.4', 'PyPI, with OmicVerse'], ['pyscdblfinder 0.3.2', 'PyPI'], ['pydeseq2 0.5.2', 'PyPI'], ['anndata 0.11.4', 'conda-forge'], ['harmonypy 0.0.10', 'conda-forge']].map(function (p) {
+      return '<div class="p"><span>' + p[0] + '</span><span class="mu">' + p[1] + '</span></div>'; }).join('') + '<span class="mu">and 63 more, at the versions Sandhill tested · Show All</span></div>';
+    var made = state !== 'offer' && state !== 'review';
+    var omic;
+    if (!made) {
+      omic = '<div class="box"><div class="srow"><div class="t"><span>sandhill-omicverse</span><span class="sm mu">For single-cell analyses in Python: OmicVerse 2.4.3 and what it needs, at the versions Sandhill tested. Your own Python stays as it is.</span></div>' + btn('Make…', state === 'review' ? 'pri' : '') + '</div>' +
+        (state === 'review' ? '<div class="review"><span class="med">Make sandhill-omicverse with Python 3.12, OmicVerse 2.4.3 and 68 packages in ~/miniforge3/envs/sandhill-omicverse.</span><span class="mu">Why: the guided single-cell analysis in Python.</span>' +
+          '<span class="mu">About 1.2 GB to download · 41 GB free · about 6 minutes</span><span class="mu">Tool: mamba for 65 packages from conda-forge, then pip for OmicVerse and 2 packages conda-forge doesn’t have at these versions.</span>' +
+          '<div class="brow"><span class="mu">Command</span><span class="flex"></span>' + btn('Copy') + '</div><div class="cmd">mamba create -n sandhill-omicverse --file sandhill-omicverse-2.4.3.txt\nmamba run -n sandhill-omicverse pip install --no-deps -r sandhill-omicverse-pip-2.4.3.txt</div>' +
+          '<span class="mu">Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.</span>' +
+          '<div class="brow r">' + btn('Cancel') + btn('Make', 'pri') + '</div></div>' : '') + '</div>';
+    } else {
+      omic = '<div class="box"><div class="srow"><div class="t"><span>Python 3.12 · sandhill-omicverse</span><span class="sm mu">Ready for single-cell in Python</span></div><span class="btn" style="width:25px;padding:0;border:0;background:none">' + chev(true) + '</span></div>' +
+        '<div class="cbody"><span class="sect">Ready for</span><div class="rline">' + done() + '<span class="flex">Single-cell in Python, guided (OmicVerse 2.4.3)</span>' + chev(true) + '</div>' + pin +
+        '<div class="rline">' + done() + '<span class="flex">Plots and reports</span>' + chev() + '</div></div>' +
+        '<div class="srow sm mu">Pinned by Sandhill: these versions move only after Sandhill’s tests pass with the new ones, and you see what changed.</div>' +
+        '<div class="srow sm mu">Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.</div>' +
+        '<div class="cbody"><div class="brow" style="gap:6px">' + btn('Add Packages…') + btn('Updates') + btn('Check and Repair') + btn('More') + '</div></div></div>';
+    }
+    var own = '<div class="box"><div class="srow"><div class="t"><span>Python 3.12 · omicverse</span><span class="sm ' + (state === 'old' ? 'warn' : 'mu') + '">' + (state === 'old' ? 'OmicVerse 2.3.2 is older than the guided analysis needs (2.4)' : 'Ready for notebooks and single-cell in Python, with a note') + '</span></div>' + (state === 'old' ? btn('Use sandhill-omicverse…') : '') + '<span class="btn" style="width:25px;padding:0;border:0;background:none">' + chev(true) + '</span></div>' +
+      '<div class="cbody"><span class="sect">Ready for</span><div class="rline">' + (state === 'old' ? '<span class="warn" style="display:inline-flex">' + svgI('warning', 14) + '</span>' : done()) + '<span class="flex">Single-cell in Python, guided</span>' + chev(true) + '</div>' +
+      '<div class="pk sm"><div class="p"><span>omicverse ' + (state === 'old' ? '2.3.2' : '2.4.1') + '</span><span class="' + (state === 'old' ? 'warn' : 'mu') + '">' + (state === 'old' ? 'yours · older than 2.4.0, whose defaults changed: refused' : 'yours · tested with 2.4.3: runs, and every result says which version ran') + '</span></div>' +
+      '<div class="p"><span>pyscdblfinder</span><span class="warn">Not installed · the Quality check needs it to find doublets</span></div><div class="p"><span>pydeseq2 0.5.2</span><span class="mu">yours</span></div></div></div>' +
+      '<div class="srow sm mu">' + (state === 'wrap' ? 'Protection not confirmed for this kernel (Python 3.12 (omicverse)): its launcher may drop Sandhill’s OmicVerse block.' : 'Sandhill sets up a block for the known OmicVerse usage report, but this version has not been reviewed for other reporting.') + '</div>' +
+      '<div class="srow sm mu">Sandhill never changes this environment; the guided analysis asks before it would.</div></div>';
+    var body = head('R and Python', 'Check that R and Python are ready for your analyses.') + '<div class="brow" style="gap:6px"><span class="sm mu">Using R and Python on this Mac ·</span><span class="ghost">Change…</span></div>' +
+      (state === 'own' || state === 'old' || state === 'wrap' ? own : omic) +
+      '<div class="box"><div class="srow"><div class="t"><span>R 4.6.2 · Homebrew</span><span class="sm mu">Ready for Bulk RNA-seq and Single-cell in R</span></div><span class="btn" style="width:25px;padding:0;border:0;background:none">' + chev() + '</span></div></div>' +
+      '<div class="brow" style="padding:0 12px;gap:6px">' + btn('New Environment…') + btn('Check Again') + '</div>';
+    return win('R and Python', body, state === 'review' ? 760 : 700);
+  }
+  /* The kit choice block (set-up and Add Kits), with the line that sends the guided analysis to its own environment */
+  function kits() {
+    var k = function (on, l, about, pk, extra) { return '<div style="padding:8px 12px;display:flex;flex-direction:column;gap:2px"><div class="brow" style="gap:6px"><span class="ic" style="width:14px;height:14px;border-radius:4px;' + (on ? 'background:var(--ac)' : 'border:1px solid var(--ink40)') + '"></span><span>' + l + '</span></div><span class="sm mu" style="padding-left:20px">' + about + '</span><span class="sm mu" style="padding-left:20px">' + pk + '</span>' + (extra ? '<span class="sm mu" style="padding-left:20px">' + extra + '</span>' : '') + '</div>'; };
+    return '<div class="sh" style="width:660px;padding:16px;background:var(--bg);border-radius:12px"><div class="box">' +
+      '<div class="srow"><div class="t"><span>Core is always included</span><span class="sm mu">What Sandhill itself needs: the kernels and Explore a Table’s plots.</span></div></div>' +
+      k(true, 'Bulk RNA-seq', 'Find changed genes, handle batches, read Salmon or kallisto output, gene symbols for human and mouse.', 'DESeq2, edgeR, limma, apeglm, sva, RUVSeq, tximport, AnnotationDbi, org.Hs.eg.db, org.Mm.eg.db') +
+      k(false, 'Single-cell in R', 'Seurat, joining batches, SCTransform, finding doublets and comparing cell-type shares.', 'Seurat, SeuratObject, harmony, glmGamPoi, SingleCellExperiment, scater, scran, scDblFinder, speckle') +
+      k(true, 'Single-cell in Python', 'Scanpy, clustering, joining batches, plots.', 'scanpy, anndata, python-igraph, leidenalg, harmonypy, seaborn, scikit-learn', 'The guided single-cell analysis in Python uses its own environment, sandhill-omicverse, made when you start one.') +
+      '</div></div>';
+  }
+  /* The alternative: the choice as a row at the top of "Your files" */
+  function filesRow() {
+    var body = head('Start an Analysis', 'Sandhill guides you through it step by step: each step says what it is for, what it found and what to look at, and you keep a report of it all.') +
+      '<div class="brow" style="gap:6px"><span>Work in:</span>' + btn('R') + btn('Python', 'pri') + '<span class="sm mu">OmicVerse 2.4.3 in sandhill-omicverse. Ready.</span></div>' +
+      '<div class="h2b">Your files</div><div class="mu">Choose each sample’s outs folder, its filtered_feature_bc_matrix folder or the .h5 file. ⌘-click picks several at once. Sandhill links to the filtered matrix, not the rest of the Cell Ranger output.</div>' +
+      ['~/data/kang/ctrl1/outs', '~/data/kang/ctrl2/outs', '~/data/kang/stim1/outs', '~/data/kang/stim2/outs'].map(function (s) { return '<div class="brow"><span class="flex ell">' + s + '</span>' + btn('Remove') + '</div>'; }).join('') +
+      '<div class="mu">A sample sheet can say which condition each sample is in.</div><div class="brow"><span class="lbl110">Sample sheet</span><span>~/data/kang/samples.csv</span></div>' +
+      '<div class="brow">' + btn('Back') + btn('Add Samples…') + btn('Remove the Sample Sheet') + btn('Continue', 'pri') + '</div>';
+    return win('Start an Analysis', body, 660);
+  }
+  return { startLanguage: startLanguage, filesRow: filesRow, geoCard: geoCard, readyPage: readyPage, kits: kits, svgI: svgI, btn: btn, chev: chev, done: done, win: win, head: head };
+})();
+/* The Guide in Python: the R Guide's parts as built, with OmicVerse's steps. */
+var G = (function () {
+  var I = W.svgI, B = function (l, k) { return '<span class="btn' + (k ? ' ' + k : '') + '">' + l + '</span>'; };
+  var STEPS = ['Your samples', 'Quality check', 'Normalise', 'Clusters', 'Marker genes', 'Name the clusters', 'Compare conditions', 'Pathways', 'Report'];
+  var PURPOSE = ['cells, genes and conditions', 'which cells to keep', 'which genes vary, and the main differences between cells', 'which cells are alike', 'the genes that stand out in each cluster', 'what each cluster may be', 'what changed in each cell type between conditions', 'what the changed genes do together', 'figures, tables and methods in one document'];
+  var DONE = ['4 samples · 2 conditions', '10,982 cells kept', '2,000 variable genes · 50 dimensions', '9 clusters', '9 clusters with markers', '9 of 9 named', '8 comparisons · 1,214 changed genes', '8 comparisons · 96 terms found', 'Report written'];
+  function mark(k, open) {
+    if (k === 'done') return '<span class="ok" style="display:inline-flex">' + I('step.done', 14) + '</span>';
+    if (k === 'warn') return '<span class="warn" style="display:inline-flex">' + I('warning', 14) + '</span>';
+    if (k === 'out') return '<span class="mu" style="display:inline-flex">' + I('refresh', 14) + '</span>';
+    return '<span class="ring' + (open ? ' on' : '') + '"></span>';
+  }
+  /* state: array of 'done' | 'warn' | 'out' | '' per step; sel: open step index */
+  function rail(state, sel, sums) {
+    return '<div class="grail">' + STEPS.map(function (s, i) {
+      var k = state[i] || '';
+      var su = (sums && sums[i]) || (k === 'done' ? DONE[i] : k === 'out' ? 'Out of date: run it again' : k === 'warn' ? '1 warning: ' + (i === 1 ? 'tested with OmicVerse 2.4.3; this Python has 2.4.1' : 'look at it') : PURPOSE[i]);
+      return '<div class="gstep' + (i === sel ? ' on' : '') + '"><span class="mk">' + mark(k, i === sel) + '</span><span class="tx"><span class="nm">' + (i + 1) + ' ' + s + '</span><span class="su">' + su + '</span></span></div>';
+    }).join('') + '</div>';
+  }
+  function strip(facts) {
+    var chips = ['ctrl1', 'ctrl2', 'stim1', 'stim2'].map(function (s) { return '<span class="gchip"><span class="mu" style="display:inline-flex">' + I('table', 12) + '</span>' + s + ' · outs</span>'; }).join('');
+    return '<div class="gstrip sm"><span class="facts">' + (facts || 'Single-cell RNA-seq · Python, OmicVerse 2.4.3 · human · 4 samples') + '</span><span style="display:flex;gap:4px;overflow:hidden;flex:1;min-width:0">' + chips + '</span></div>';
+  }
+  function footer(o) {
+    o = o || {};
+    var m = o.msg === 'ready' ? '<span class="ok" style="display:inline-flex">' + I('step.done', 12) + '</span>Ready to continue'
+      : o.msg === 'run' ? '<span class="ring"></span>Run this step to continue.'
+        : o.msg === 'again' ? '<span class="mu" style="display:inline-flex">' + I('refresh', 12) + '</span>Run this step again to continue.'
+            : o.msg === 'written' ? '<span class="ok" style="display:inline-flex">' + I('step.done', 12) + '</span>Report written'
+          : '<span class="warn" style="display:inline-flex">' + I('warning', 12) + '</span>' + o.msg;
+    return '<div class="gfoot"><span class="msg">' + m + '</span>' + (o.btns || '') + '</div>';
+  }
+  function pane(o) {
+    return '<div class="sh gpane" style="width:' + (o.w || 1060) + 'px;min-height:' + (o.h || 640) + 'px">' + strip(o.facts) + '<div class="gbody">' + rail(o.state, o.sel, o.sums) +
+      '<div class="gmain"><div class="gscroll">' + o.page + '</div>' + footer(o.foot) + '</div></div></div>';
+  }
+  /* Parts */
+  var title = function (t) { return '<div class="gtitle">' + t + '</div>'; };
+  var prose = function (t) { return '<div class="prose">' + t + '</div>'; };
+  function chk(k, t, tint) {
+    var ic = k === 'ok' ? '<span class="ok" style="display:inline-flex">' + I('step.done', 12) + '</span>' : k === 'warn' ? '<span class="warn" style="display:inline-flex">' + I('warning', 12) + '</span>' : '<span class="err" style="display:inline-flex">' + I('step.failed', 12) + '</span>';
+    return '<div class="chk' + (tint && k !== 'ok' ? ' tint ' + (k === 'warn' ? 'w' : 'e') : '') + '">' + ic + '<span>' + t + '</span></div>';
+  }
+  function makes(plots, tables) {
+    var it = function (x) { return '<div class="it"><i></i><span><b>' + x[0] + '</b><br><span class="mu">' + x[1] + '</span></span></div>'; };
+    return '<div class="makes"><span class="h">What this step makes</span>' + (plots && plots.length ? '<span class="g">Plots</span>' + plots.map(it).join('') : '') + (tables && tables.length ? '<span class="g">Tables</span>' + tables.map(it).join('') : '') + '</div>';
+  }
+  function tiles(arr) { return '<div class="tiles">' + arr.map(function (t) { return '<div class="tile"><b style="color:' + (t[2] || 'var(--text)') + '">' + t[0] + '</b><span>' + t[1] + '</span></div>'; }).join('') + '</div>'; }
+  function trow(l) { return '<div class="trow"><span class="mu" style="display:inline-flex">' + I('table', 12) + '</span><span class="flex">' + l + '</span>' + B('Open Table') + '</div>'; }
+  function figs(list) { return '<div class="figs">' + list.map(function (f) { return '<div class="thumb"><div class="fr">' + f[1] + '</div><span class="lb">' + f[0] + '</span></div>'; }).join('') + '</div>'; }
+  function notes(checks, look) { return '<div class="notes">' + checks + '<div><b>What to look at</b><div class="mu">' + look + '</div></div></div>'; }
+  function split(res, nts) { return '<div class="gsplit"><div class="res">' + res + '</div>' + nts + '</div>'; }
+  var rest = ['done', 'done', 'done', 'done', 'done', 'done', 'done', 'done', 'done'];
+  function st(n, k, sel) { var a = []; for (var i = 0; i < 9; i++) a.push(i < n ? 'done' : ''); if (k) a[sel] = k; return a; }
+
+  /* ---------- Pages ---------- */
+  function samples() {
+    var rows = [['ctrl1', 'control', '2,904', '33,538'], ['ctrl2', 'control', '2,760', '33,538'], ['stim1', 'stimulated', '3,012', '33,538'], ['stim2', 'stimulated', '2,891', '33,538']];
+    var tbl = '<div class="tbl" style="width:max-content"><table><thead><tr><th>Sample</th><th>condition ▾</th><th class="r">Cells</th><th class="r">Genes</th><th>+ Factor ▾</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + ' ▾</td><td class="r">' + r[2] + '</td><td class="r">' + r[3] + '</td><td></td></tr>'; }).join('') + '</tbody></table></div>';
+    return pane({ state: st(1, '', 0), sel: 0, page: title('Your samples') + prose('Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions.') +
+      chk('ok', 'Every sample has raw counts.', true) + chk('ok', 'OmicVerse 2.4.3 in sandhill-omicverse, the version Sandhill tested.', true) +
+      '<b>4 samples · 2 conditions (control 2, stimulated 2)</b>' + tbl + '<span class="mu">Human, from MT- gene names</span>' +
+      '<div class="sent">ctrl1: 2,904 cells, 33,538 genes; ctrl2: 2,760 cells; stim1: 3,012 cells; stim2: 2,891 cells. Gene names suggest human.</div>',
+      foot: { msg: 'ready', btns: B('Change...') + B('Continue', 'pri') } });
+  }
+  function quality(o) {
+    o = o || {};
+    var form = '<div class="frm"><div class="frow"><span class="pills"><span class="pill on">Fixed cutoffs</span><span class="pill">Deviations in each sample</span></span></div>' +
+      '<span class="mu">Fixed cutoffs are OmicVerse’s own. Deviations in each sample: cells more than 5 deviations from their sample’s median counts and genes, either way.</span>' +
+      '<div class="frow"><span>Fewest counts</span><span class="nf">500</span><span>Fewest genes</span><span class="nf">250</span></div>' +
+      '<div class="frow"><span>Most % mitochondrial</span><span class="nf">20</span></div>' +
+      '<div class="frow"><span>Remove doublets</span><span class="sw"></span></div>' +
+      '<span class="mu">% hemoglobin and % ribosomal are shown for each sample; OmicVerse removes neither.</span>' +
+      '<div class="frow">' + B('Cancel') + B('Apply Cutoffs', 'pri') + '</div></div>';
+    var rules = '<div class="sent">OmicVerse’s rules: fewer than 500 counts or 250 genes; more than 20% mitochondrial; genes in at least 3 cells kept; doublets found with OmicVerse’s scDblFinder, after the other filters.</div>';
+    var qt = '<div class="qtab"><span class="t">ctrl1 · 2,701 of 2,904 cells kept</span><span class="mu">Reason</span><span class="r">Removed</span><span class="r">Cutoff</span>' +
+      '<span>Few counts</span><span class="r">61</span><span class="r">500</span><span>Few genes</span><span class="r">48</span><span class="r">250</span><span>High % mito.</span><span class="r">37</span><span class="r">20%</span>' +
+      '<span>Doublets</span><span class="r">57</span><span class="r">scDblFinder (Python)</span>' +
+      '<span class="mu">Read share</span><span class="r">Median</span><span class="r">Cells above 5%</span><span>% hemoglobin</span><span class="r">0.01</span><span class="r">3, kept</span><span>% ribosomal</span><span class="r">31.2</span><span class="r">Not filtered</span></div><span class="mu">A cell can be counted under more than one reason.</span>';
+    if (o.before) return pane({ state: st(1, '', 1), sel: 1, page: title('Quality check') + prose('OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet.') +
+      rules + (o.change ? form : '') + makes([['Cell quality metrics', 'See where the cutoffs fall for each sample.'], ['Quality check outcomes', 'See how many cells are kept or removed.']]),
+      foot: o.busy ? { msg: 'Checking cell quality… finding doublets in stim1', btns: B('Change...', 'dis') + B('Run the Quality Check', 'pri dis') } : o.fail ? { msg: o.fail, btns: B('Change...') + B('Run the Quality Check', 'pri') } : { msg: 'run', btns: B(o.change ? 'Hide Choices' : 'Change...') + B('Run the Quality Check', 'pri' + (o.change ? ' dis' : '')) } });
+    var res = tiles([['11,567', 'Cells read'], ['10,982', 'Cells kept', 'var(--ok)'], ['585', 'Cells removed']]) +
+      '<div class="sent">Kept 2,701 of 2,904 cells in ctrl1: 48 had few genes, 61 few counts, 37 a high share of mitochondrial reads, 57 were called as doublets. … Saved sc_filtered.h5ad.</div>' +
+      figs([['Cell quality metrics', FIG.qcViolins({ w: 400, h: 300 })], ['Quality check outcomes', FIG.qcOutcome({ w: 330, h: 248 })]]) + qt;
+    var ck = (o.own ? chk('warn', 'Tested with OmicVerse 2.4.3; this Python has 2.4.1. The methods say which version ran.') : '') + chk('ok', 'Doublets found with scDblFinder (Python), the method asked for.') + chk('ok', 'Every sample kept more than half of its cells.');
+    return pane({ state: st(2, o.own ? 'warn' : '', 1), sel: 1, sums: o.own ? null : null, page: title('Quality check') + (o.err ? '<div class="err" style="max-width:480px">' + o.err + '</div>' : '') + rules + split(res, notes(ck, 'where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others.')),
+      foot: o.err ? { msg: o.err, btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } : { msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } });
+  }
+  function normalise(o) {
+    o = o || {};
+    var form = '<div class="frm"><div class="frow"><span>Variable genes</span><span class="nf">2000</span></div><span class="mu">The genes that vary most between cells, found with Pearson residuals; PCA is computed from them. Every gene is kept for later steps.</span>' +
+      '<div class="frow"><span>PCA dimensions</span><span class="nf">50</span></div><span class="mu">More dimensions keep finer differences; fewer keep the strongest.</span>' +
+      '<div class="frow"><span class="cbx"></span><span>Correct for Sample Differences</span></div><span class="mu">Uses Harmony to join samples before clustering.</span></div>';
+    if (!o.after) return pane({ state: st(2, '', 2), sel: 2, page: title('Normalise') + prose('OmicVerse makes cells comparable (each scaled to 500,000 counts, then log), finds the genes that vary most and the main directions in which cells differ. A new step in Python: Clusters can then be tried again without redoing it.') +
+      form + makes([['Variable genes', 'See which genes vary most between cells.'], ['PCA elbow plot', 'See how much variation each dimension explains.']]),
+      foot: { msg: 'run', btns: B('Normalise Cells', 'pri') } });
+    return pane({ state: st(3, '', 2), sel: 2, page: title('Normalise') + split(tiles([['2,000', 'Variable genes'], ['50', 'Dimensions'], ['33,538', 'Genes kept']]) +
+      '<div class="sent">Normalised 10,982 cells to 500,000 counts each, then log; 2,000 variable genes by Pearson residuals; 50 PCA dimensions. Raw counts kept for every gene. Saved sc_normalised.h5ad.</div>' +
+      figs([['Variable genes', FIG.volcano({ w: 300, h: 225 })], ['PCA elbow plot', FIG.resCurve({ w: 300, h: 225 })]]), notes(chk('ok', 'Raw counts kept for all 33,538 genes in layers[‘counts’]; Compare conditions reads them.'), 'where the PCA line flattens: dimensions past it add little.')),
+      foot: { msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } });
+  }
+  function clusters(o) {
+    o = o || {};
+    var form = '<div class="frm"><div class="frow"><span>Resolution</span><span class="pills"><span class="pill on">Choose Automatically</span><span class="pill">Set It</span></span>' + (o.set ? '<span class="nf">1.0</span>' : '') + '</div>' +
+      '<span class="mu">Choose Automatically tries resolutions from 0.2 to 1.5 and keeps the one whose clusters hold together best when the cells are resampled. Higher resolution makes more, smaller clusters.</span></div>';
+    if (o.before) return pane({ state: st(3, '', 3), sel: 3, page: title('Clusters') + prose('OmicVerse groups cells with similar gene expression (Leiden) and draws a map of the groups. It marks each cell’s cell-cycle phase on the map; no cells are removed for it.') + form +
+      makes([['Resolution stability', 'See how stable each resolution’s clusters are, and which was chosen.'], ['UMAP by cluster', 'See how the cells group by expression.'], ['UMAP by cell-cycle phase', 'See whether a cluster is cells dividing.']]),
+      foot: o.busy ? { msg: 'Choosing a resolution: 6 of 14 tried…', btns: B('Find Clusters', 'pri dis') } : { msg: 'run', btns: B('Find Clusters', 'pri') } });
+    var res = tiles([['9', 'Clusters'], ['10,982', 'Cells'], ['0.6', 'Resolution, chosen']]) +
+      '<div class="sent">9 clusters from 10,982 cells at resolution 0.6, chosen automatically (the most stable of 0.2 to 1.5), from 50 PCA dimensions with 15 neighbours. Saved sc_clustered.h5ad.</div>' +
+      figs([['Resolution stability', FIG.resCurve({ w: 330, h: 248 })], ['UMAP by cluster', FIG.ovUmap({ w: 330, h: 248 })], ['UMAP by cell-cycle phase', FIG.ovUmap({ w: 330, h: 248, phase: 1 })], ['UMAP by sample', FIG.ovUmap({ w: 330, h: 248, sample: 1 })]]);
+    return pane({ state: st(4, '', 3), sel: 3, h: o.h || 760, page: title('Clusters') + split(res, notes(chk('ok', 'Every cluster mixes cells from all four samples.'), 'whether the chosen resolution sits where the stability line is still high, and whether the same clusters mix samples on the map.')),
+      foot: { msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } });
+  }
+  function markers() {
+    return pane({ state: st(5, '', 4), sel: 4, page: title('Marker genes') + '<span class="mu">Markers describe clusters; they aren’t evidence that a condition changed a gene.</span>' +
+      split(tiles([['1,940', 'Marker rows']]) + '<div class="sent">1,940 exploratory markers from sc_clustered.h5ad, by OmicVerse’s Wilcoxon test on all kept genes. Cluster 1: CCR7; Cluster 5: LYZ; … These describe clusters, not differences between conditions.</div>' +
+        figs([['Top cluster marker genes', FIG.ovDotplot()]]) + trow('Marker genes'),
+        notes(chk('ok', 'Marker detection fractions and adjusted p-values were checked against all 33,538 kept genes.'), 'larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene.')),
+      foot: { msg: 'ready', btns: B('Run Again') + B('Continue', 'pri') } });
+  }
+  function names(o) {
+    o = o || {};
+    var rows = [['1', '2,034', 'CCR7, LEF1, IL7R', 'CD4 T naive', 'Naive CD4 T cell', 0.91, 'CCR7, LEF1'], ['2', '1,486', 'S100A4, IL7R, AQP3', 'CD4 T memory', 'Memory CD4 T cell', 0.84, 'S100A4, IL7R'],
+      ['3', '1,210', 'GZMK, CD8A, CCL5', '', 'CD8 T cell', 0.88, 'CD8A, GZMK'], ['4', '1,402', 'LYZ, S100A9, CD14', '', 'Monocyte', 0.95, 'LYZ, CD14'], ['5', '388', 'PPBP, PF4', 'Unknown', 'Megakaryocyte', 0.62, 'PPBP, PF4']];
+    var list = rows.map(function (r, i) {
+      var ai = (o.ai !== false && i < 3) ? '<div class="sugg"><span class="src">AI</span><span>AI suggests ' + (r[4] === 'Naive CD4 T cell' ? 'CD4 T naive' : r[4] === 'Memory CD4 T cell' ? 'CD4 T memory' : 'CD8 T cytotoxic') + ', from ' + r[6] + '</span>' + B('Use') + '</div>' : '';
+      var sc = '<div class="sugg"><span class="src">SCSA</span><span>SCSA suggests ' + r[4] + ' (score ' + r[5].toFixed(2) + '), from ' + r[6] + '</span>' + B('Use') + '</div>';
+      return '<div class="namerow"><span>Cluster ' + r[0] + ' · ' + r[1] + ' cells · ' + r[2] + '</span><span class="tf' + (r[3] ? '' : ' ph') + '">' + (r[3] || 'Unknown') + '</span>' + (o.one ? (ai || sc) : sc + ai) + '</div>';
+    }).join('');
+    return pane({ state: st(5, '', 5), sel: 5, h: o.h || 760, page: title('Name the clusters') + prose('Use marker genes to name each cluster, or leave its name as Unknown. Suggestions take a click: SCSA matches each cluster’s markers against a marker database on this Mac; the AI helper reads the same markers.') +
+      (o.db ? '<div class="frow"><span class="mu" style="display:inline-flex">' + I('doc.download', 12) + '</span><span class="flex">SCSA needs its marker database once: about 12 MB, kept in results/genesets/scsa so it works offline afterwards.</span>' + B('Get the Database') + '</div>' : '') +
+      list + '<div class="frow">' + B('Suggest Names with SCSA') + B('Suggest Names with AI') + '</div>' + makes([['UMAP by named cluster', 'See the assigned cell types on the map.']], [['Cluster names', 'Read the names and cell counts for each cluster.']]),
+      foot: { msg: 'run', btns: B('Save Names', 'pri') } });
+  }
+  function compare(o) {
+    o = o || {};
+    var shares = o.sccoda
+      ? '<b>Changes in cell type shares</b><span class="mu">scCODA estimates which cell types’ shares changed between conditions, with the samples as replicates, against a reference cell type it chooses. It reports credible changes, not p-values.</span>' +
+        '<span>CD14 Mono: stimulated vs control</span><span class="mu">Credible change · log2 fold change +0.84</span><span>B naive: stimulated vs control</span><span class="mu">No credible change</span>' + trow('Changes in cell type shares')
+      : '<b>Changes in cell type shares</b><span class="mu">Testing whether a cell type’s share changed (scCODA) is coming later; the figure shows each sample’s share of each cell type, without a test.</span>';
+    if (o.before) return pane({ state: st(6, '', 6), sel: 6, page: title('Compare conditions') + prose('Each sample’s cells of a cell type are added up, so each sample counts once. The test compares samples, not cells, because cells from one person are not independent.') +
+      '<div class="sent">Compares stimulated vs control in each cell type.</div><div class="sent">Changed: adjusted p below 0.05 and more than 2-fold (|log2 fold change| above 1).</div>' +
+      '<span class="mu">PyDESeq2 (DESeq2 in Python, through OmicVerse), ~ condition; at least 10 cells of a cell type in each sample used.</span>' +
+      (o.change ? '<div class="frm"><span class="mu">Method: PyDESeq2, the only one in Python.</span><div class="frow"><span>Adjusted p below</span><span class="nf">0.05</span><span>|log2 fold change| above</span><span class="nf">1</span></div><div class="frow"><span>Fewest cells of a cell type in a sample</span><span class="nf">10</span></div><div class="frow">' + B('Cancel') + B('Apply', 'pri') + '</div></div>' : '') +
+      makes([['Genes higher and lower by cell type', ''], ['Each sample’s share of each cell type', ''], ['Volcano', '']].map(function (x) { return [x[0], 'One for each cell type.']; }), [['Changed genes', 'Read the test’s results for each cell type.']]),
+      foot: { msg: 'run', btns: B(o.change ? 'Hide Choices' : 'Change...') + B('Compare Conditions', 'pri') } });
+    var res = '<div class="sent">In 8 of 9 cell types: most changed in CD14 Mono (412 genes higher, 198 lower in stimulated).</div>' +
+      figs([['Volcano: CD14 Mono: stimulated vs control', FIG.volcano({ w: 300, h: 225 })], ['Each sample’s share of each cell type', FIG.shares({ w: 300, h: 225 })]]) + trow('Comparison summary') +
+      '<b>CD14 Mono</b><span class="mu">stimulated vs control</span>' + tiles([['412', 'Higher', '#e41a1c'], ['198', 'Lower', '#1f78b4']]) + trow('Changed genes') + shares;
+    return pane({ state: st(7, '', 6), sel: 6, h: o.h || 800, page: title('Compare conditions') + split(res, notes(chk('ok', 'Raw counts added up from layers[‘counts’]; 2 samples in each condition for every compared cell type.') + chk('warn', 'pDC: only 1 stimulated sample has 10 or more of them. Not compared.'), 'compare genes higher and lower in each cell type. The test is PyDESeq2’s; R’s DESeq2 on the same counts gives close but not identical numbers.')),
+      foot: { msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') } });
+  }
+  function pathways(o) {
+    o = o || {};
+    var libs = ['GO biological process 2021', 'GO cellular component 2021', 'GO molecular function 2021', 'Reactome 2022', 'WikiPathways 2021 human', 'KEGG 2021 human, from Enrichr'];
+    var mouse = o.mouse ? '<div class="chk tint w" style="max-width:480px"><span class="warn" style="display:inline-flex">' + I('warning', 12) + '</span><span>Mouse genes: these gene sets are made for human genes. OmicVerse writes their names the mouse way (ISG15 becomes Isg15) rather than matching genes between species, so some sets are incomplete. WikiPathways 2019 Mouse is made for mouse.</span></div>' : '';
+    return pane({ state: st(7, '', 7), sel: 7, page: title('Pathways') + prose('Find the pathways that stand out among changed genes, separately for each cell type and condition comparison.') + mouse +
+      '<div class="frm"><b>Method</b><span class="pills"><span class="pill on">Over-representation</span><span class="pill">GSEA</span></span><span class="mu">Looks for gene sets among the changed genes, higher and lower apart, with the genes tested as the background.</span>' +
+      '<b>Gene sets</b><span class="pills">' + (o.mouse ? ['GO biological process 2021', 'Reactome 2022', 'WikiPathways 2019 mouse'] : libs).map(function (l, i) { return '<span class="pill' + (i === 0 ? ' on' : '') + '">' + l + '</span>'; }).join('') + '</span>' +
+      '<div class="frow"><span>Term adjusted p below</span><span class="nf">0.05</span><span>Smallest gene set</span><span class="nf">10</span><span>Largest gene set</span><span class="nf">500</span></div></div>' +
+      '<div class="frow" style="max-width:560px"><span class="mu" style="display:inline-flex">' + I('doc.download', 12) + '</span><span class="flex">GO biological process 2021 isn’t in this analysis yet. Running downloads it once (about 7 MB, from Stanford’s data repository) into results/genesets/, so the report can run again offline.</span></div>' +
+      makes([['Pathway enrichment', 'See which terms stand out in each comparison.']], [['Higher terms', 'Read the terms found among genes with higher expression.'], ['Lower terms', 'Read the terms found among genes with lower expression.']]),
+      foot: { msg: 'run', btns: B('Change...') + B('Download and Find Pathways', 'pri') } });
+  }
+  function report() {
+    return pane({ state: st(9, '', 8), sel: 8, page: title('Report') + prose('One document with every step’s figures, explanations and methods, to share or keep with the results. Its code is Python and folded away: a click shows it.') +
+      '<div class="sent">Wrote report.qmd.</div><div class="frow">' + B('Open report.qmd') + B('Show the HTML in Finder') + '</div>' +
+      '<div class="box" style="max-width:560px;padding:8px 12px;display:flex;flex-direction:column;gap:4px"><b>Methods, as the report writes them</b><span class="mu">Cells were filtered and clustered with OmicVerse 2.4.3 (Zeng et al. 2024) in Python 3.12, CPU mode, in Sandhill’s pinned environment sandhill-omicverse. Doublets: scDblFinder (Python). Clusters: Leiden at resolution 0.6, chosen automatically. Conditions: PyDESeq2 on pseudobulk counts. Pathways: GO biological process 2021, over-representation.</span><span class="mu">Sandhill blocked OmicVerse’s location lookup and usage report during this analysis.</span></div>' +
+      makes(null, null).replace('<span class="h">What this step makes</span>', '<span class="h">What this step makes</span><span class="g">Files</span><div class="it"><i></i><span><b>Quarto report</b><br><span class="mu">Keep the analysis, figures and methods in one editable document.</span></span></div><div class="it"><i></i><span><b>HTML report</b><br><span class="mu">Render a version you can open in a browser or share.</span></span></div>'),
+      foot: { msg: 'written', btns: B('Make the HTML') + B('Write Again') } });
+  }
+  /* States */
+  function stateFoot(kind) {
+    var f = {
+      running: footer({ msg: 'Checking cell quality… finding doublets in stim1', btns: B('Change...', 'dis') + B('Run the Quality Check', 'pri dis') }),
+      finished: footer({ msg: 'ready', btns: B('Change...') + B('Run Again') + B('Continue', 'pri') }),
+      failed: footer({ msg: 'The doublet finder fell back to Scrublet, so the step stopped.', btns: B('Change...') + B('Run the Quality Check', 'pri') }),
+      missing: footer({ msg: 'Missing Python packages: pyscdblfinder.', btns: B('Open R and Python') + B('Run the Quality Check', 'pri dis') }),
+      old: footer({ msg: 'OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer).', btns: B('Open R and Python') + B('Run the Quality Check', 'pri dis') }),
+      waiting: footer({ msg: 'Starting Python…', btns: B('Run the Quality Check', 'pri dis') })
+    };
+    return '<div class="sh gpane" style="width:760px">' + f[kind] + '</div>';
+  }
+  function stateBody(kind) {
+    var b = {
+      failed: '<div class="err sent">The doublet finder fell back to Scrublet, so the step stopped: scDblFinder (Python) couldn’t start in sandhill-omicverse (its xgboost didn’t load). Check and Repair sandhill-omicverse on R and Python, then run again.</div>',
+      missing: '<div class="err sent">Missing Python packages: pyscdblfinder. Your environment omicverse doesn’t have it; Sandhill won’t install into it without asking.</div><div class="frow">' + B('Open R and Python') + '</div>',
+      own: chk('warn', 'Tested with OmicVerse 2.4.3; this Python has 2.4.1. The step ran; the methods say which version ran.', true),
+      unconfirmed: chk('warn', 'Protection not confirmed for this kernel (Python 3.12 (omicverse)): its launcher may drop Sandhill’s OmicVerse block. The methods will say so.', true)
+    };
+    return '<div class="sh gpane" style="width:760px;padding:8px 12px;gap:8px">' + b[kind] + '</div>';
+  }
+  /* The whole window, guided layout: title bar with the Guide tab, the Guide in the editor */
+  function window_(page) {
+    return '<div class="sh gwin"><span class="lights2"><i></i><i></i><i></i></span><div class="tb3"><span class="cap3"><span class="sm">' + I('device.mac', 14) + '</span><span class="lab">This Mac</span><span class="dot2" style="background:var(--ok)"></span></span>' +
+      '<span class="cap3"><span class="lab b">kang-pbmc</span><span style="width:1px;height:14px;background:var(--ink12)"></span><span class="tab3 on">' + I('skill', 14) + 'Guide</span></span><span class="flex"></span></div>' +
+      '<div class="cols3">' + page.replace('width:1060px', 'width:1166px') + '</div></div>';
+  }
+  /* "Start Again in R…": the ☰ menu row and its card */
+  function startAgain() {
+    var menu = '<div class="sh" style="width:240px;background:var(--float);border:1px solid var(--fedge);border-radius:12px;box-shadow:var(--fsh);padding:6px;display:flex;flex-direction:column;gap:2px;font-size:13px">' +
+      ['Open project…', 'Guided layout', 'Close Guide', '—', 'Start Again in R…', '—', 'Project settings…', 'Close project'].map(function (l) {
+        if (l === '—') return '<div style="height:1px;background:var(--line);margin:3px 6px"></div>';
+        return '<div style="display:flex;align-items:center;gap:6px;min-height:24px;padding:0 6px;border-radius:6px' + (l === 'Start Again in R…' ? ';background:var(--ink8)' : '') + '">' + (l === 'Guided layout' ? I('check', 14) : '<span style="width:14px"></span>') + l + '</div>';
+      }).join('') + '</div>';
+    var card = '<div class="sh cardf" style="width:420px"><div class="ttl">Start again in R?</div><div>Sandhill makes a new analysis, kang-pbmc (R), with the same data and samples and no results. It works through R’s eight steps with Seurat and scop, saving .rds files.</div>' +
+      '<div class="mu sm">This analysis stays as it is. Tables can be opened by either; .h5ad files can’t be read in R.</div><div class="brow r">' + B('Cancel') + B('Start Again in R', 'pri') + '</div></div>';
+    return '<div style="display:flex;gap:28px;align-items:flex-start;flex-wrap:wrap">' + menu + card + '</div>';
+  }
+  return { pane: pane, samples: samples, quality: quality, normalise: normalise, clusters: clusters, markers: markers, names: names, compare: compare, pathways: pathways, report: report, stateFoot: stateFoot, stateBody: stateBody, window_: window_, startAgain: startAgain, rail: rail };
+})();
+(function () {
+  var box = function (svg) { return '<div style="background:#fff;border-radius:8px;padding:6px;display:inline-block">' + svg + '</div>'; };
+  var D = {
+    'lang-a': function () { return W.startLanguage('ready'); }, 'lang-b': function () { return W.filesRow(); },
+    'lang-missing': function () { return W.startLanguage('missing'); }, 'lang-own': function () { return W.startLanguage('own'); },
+    'lang-compare': function () { return W.startLanguage('compare'); }, 'geo': function () { return W.geoCard('py'); }, 'again': function () { return G.startAgain(); },
+    'ready-offer': function () { return W.readyPage('offer'); }, 'ready-review': function () { return W.readyPage('review'); }, 'ready-made': function () { return W.readyPage('made'); },
+    'ready-own': function () { return W.readyPage('own'); }, 'ready-old': function () { return W.readyPage('old'); }, 'ready-wrap': function () { return W.readyPage('wrap'); }, 'kits': function () { return W.kits(); },
+    'window': function () { return G.window_(G.quality()); },
+    's-samples': function () { return G.samples(); }, 's-qc-change': function () { return G.quality({ before: 1, change: 1 }); }, 's-qc': function () { return G.quality(); },
+    's-norm': function () { return G.normalise(); }, 's-norm-done': function () { return G.normalise({ after: 1 }); }, 's-clu': function () { return G.clusters(); },
+    's-mk': function () { return G.markers(); }, 's-names': function () { return G.names({ db: 1 }); }, 's-cmp-change': function () { return G.compare({ before: 1, change: 1 }); },
+    's-cmp': function () { return G.compare(); }, 's-cmp-sccoda': function () { return G.compare({ sccoda: 1 }); }, 's-pw': function () { return G.pathways(); },
+    's-pw-mouse': function () { return G.pathways({ mouse: 1 }); }, 's-report': function () { return G.report(); },
+    'f-waiting': function () { return G.stateFoot('waiting'); }, 'f-running': function () { return G.stateFoot('running'); }, 'f-finished': function () { return G.stateFoot('finished'); },
+    'f-failed': function () { return G.stateFoot('failed'); }, 'f-missing': function () { return G.stateFoot('missing'); }, 'f-old': function () { return G.stateFoot('old'); },
+    'b-failed': function () { return G.stateBody('failed'); }, 'b-missing': function () { return G.stateBody('missing'); }, 'b-own': function () { return G.stateBody('own'); }, 'b-unconfirmed': function () { return G.stateBody('unconfirmed'); },
+    'qb-both': function () { return G.names({}); }, 'qb-one': function () { return G.names({ one: 1 }); },
+    'fig-ov': function () { return box(FIG.ovUmap({ w: 430, h: 320 })); }, 'fig-r': function () { return box(FIG.rUmap({ w: 430, h: 320 })); }, 'fig-dot': function () { return box(FIG.ovDotplot()); },
+    'all': function () { return G.report(); }
+  };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-draw]'), function (el) { var f = D[el.getAttribute('data-draw')]; if (f) el.innerHTML = f(); });
+})();
+</script>
+</body>
+</html>
