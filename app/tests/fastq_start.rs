@@ -2,15 +2,15 @@
 //! test-owned sandhilld and a temporary home (Juanjose, 2026-11-27,
 //! `docs/design/fastq-bulk-plan.md`): "What do you start from?", Your
 //! reads finding the fixture's six samples, Name and place, then the Guide
-//! with Your reads and Count the reads and the review opened in place. The
-//! review is cancelled: nothing installs or downloads here.
+//! with Your reads and Count the reads. It opens and cancels the review on
+//! a device that can count, and checks the refusal on a smaller one.
 //!
 //! Skips (with a message) when sandhilld isn't built. A file of its own,
 //! so its `HOME` is its own process's.
 
 #![cfg(target_os = "macos")]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -18,6 +18,7 @@ use nsh_core::geometry::{px, size};
 use nsh_core::platform::Os;
 use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
+use sandhill_proto::{Call, ReadsOptions, ReadsPlan, client::Client};
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
 mod common;
@@ -46,6 +47,61 @@ fn literal(s: &str) -> String {
     }
     out.push_str("$/");
     out
+}
+
+fn count_plan(socket: &Path, project: &Path) -> ReadsPlan {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(30), async {
+                let client = Client::connect_unix(socket).await.unwrap();
+                client
+                    .call(Call::PlanReads {
+                        project: project.to_string_lossy().into_owned(),
+                        options: ReadsOptions::default(),
+                    })
+                    .await
+                    .unwrap()
+            })
+            .await
+            .expect("the test daemon did not review the count")
+        })
+}
+
+fn expected_refusal(plan: &ReadsPlan) -> Option<String> {
+    if let Some(bytes) = plan
+        .memory_bytes
+        .filter(|&bytes| bytes < plan.minimum_memory_bytes)
+    {
+        let gb = (bytes as f64 / (1_u64 << 30) as f64).round() as u64;
+        let need = plan.minimum_memory_bytes / 1_000_000_000;
+        return Some(format!(
+            "text:{}",
+            literal(&format!(
+                "This Mac has {gb} GB of memory; counting human reads needs {need} GB."
+            ))
+        ));
+    }
+    if plan.space.iter().any(|disk| !disk.enough) {
+        // A fresh test home keeps its tools, reference, and analysis on
+        // the same disk. The Guide gives the measured space and reserve.
+        return Some(
+            "text:/^This Mac has .+ free; counting needs about .+, and Sandhill keeps .+ free\\.$/"
+                .into(),
+        );
+    }
+    if plan.device_cores < plan.minimum_cores {
+        return Some(format!(
+            "text:{}",
+            literal(&format!(
+                "This device has {} cores. Counting reads needs at least {}.",
+                plan.device_cores, plan.minimum_cores,
+            ))
+        ));
+    }
+    None
 }
 
 #[test]
@@ -233,22 +289,35 @@ fn start_from_fastq_files_and_review_the_count() {
         long,
     )
     .unwrap();
-    app.wait_for_within("text:Run this step to continue.", long)
+    let plan = count_plan(&socket, &made);
+    if let Some(refusal) = expected_refusal(&plan) {
+        assert!(plan.review.is_none(), "{plan:?}");
+        app.wait_for_within(&refusal, long).unwrap();
+        assert!(!app.screen().enabled("id:reads-set-up").unwrap());
+        assert!(!app.screen().matches("id:reads-review").unwrap());
+    } else {
+        assert!(plan.review.is_some(), "{:?}", plan.problems);
+        app.wait_for_within("text:Run this step to continue.", long)
+            .unwrap();
+        app.wait_until("Set Up and Count is available", long, |screen| {
+            screen.enabled("id:reads-set-up").unwrap_or(false)
+        })
         .unwrap();
-    app.press("id:reads-set-up").unwrap();
-    app.wait_for_within("id:reads-review", long).unwrap();
-    app.wait_for_within(
-        "text:Count 6 samples on this Mac, after setting up what counting needs.",
-        long,
-    )
-    .unwrap();
-    app.wait_for_within(
-        "text:/^sandhill-rnaseq, made by Sandhill’s micromamba/",
-        long,
-    )
-    .unwrap();
-    app.press("id:reads-review-cancel").unwrap();
-    app.wait_for_gone("id:reads-review", long).unwrap();
+        app.press("id:reads-set-up").unwrap();
+        app.wait_for_within("id:reads-review", long).unwrap();
+        app.wait_for_within(
+            "text:Count 6 samples on this Mac, after setting up what counting needs.",
+            long,
+        )
+        .unwrap();
+        app.wait_for_within(
+            "text:/^sandhill-rnaseq, made by Sandhill’s micromamba/",
+            long,
+        )
+        .unwrap();
+        app.press("id:reads-review-cancel").unwrap();
+        app.wait_for_gone("id:reads-review", long).unwrap();
+    }
     // Your samples waits for the counts.
     app.press("id:guided-step-3").unwrap();
     app.wait_for_within("text:Your samples opens once the reads are counted.", long)
