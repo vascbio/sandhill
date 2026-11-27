@@ -100,8 +100,11 @@ differs, this wins.
   and neutral, like the picked tab, not filled with the accent
   (`look::selected()`, question 7). An empty Recent says what will show
   and offers Start an Analysis and Open Folder…; Trusted Folders' × shows
-  on reach; Resources asks Stop, Force Stop and Clean in the action's own
-  row (Cancel, then the red verb; Escape is Cancel). Devices can be renamed and
+  on reach; Resources asks Stop, Force Stop and Clean on a card over the
+  dimmed window, since they affect everything running on the device (Juanjose,
+  2026-11-26; first asked in the action's row): the card says what will
+  stop or be deleted, then Cancel and the red verb; Escape, or a press on
+  the dimmed window, is Cancel. Devices can be renamed and
   projects given a built-in folder/file icon; both are this Mac's app
   settings, never written to the device or folder. Resources and Storage is
   a Welcome page, also from a project window's device menu, never a dialog.

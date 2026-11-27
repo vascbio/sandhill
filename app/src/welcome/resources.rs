@@ -1244,16 +1244,11 @@ fn actions(w: &Welcome, r: &Resources) -> View {
             .on_press(move || force_r.request(Action::Force)),
         );
     }
-    column = column.child(match asking {
-        Some(action @ (Action::Stop | Action::Force)) => {
-            question(w, r, action, &devices, &categories)
-        }
-        _ => row(
-            "Stop background work",
-            "Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.".into(),
-            stop_buttons,
-        ),
-    });
+    column = column.child(row(
+        "Stop background work",
+        "Stops kernels, terminals, jobs and agents on the ticked devices, then their backend. Nothing is deleted. Read restarts only the backend.".into(),
+        stop_buttons,
+    ));
     let ticked: u64 = devices
         .values()
         .filter(|d| d.selected)
@@ -1276,22 +1271,22 @@ fn actions(w: &Welcome, r: &Resources) -> View {
         )
     };
     let clean_r = r.clone();
-    column = column.child(if asking == Some(Action::Clean) {
-        question(w, r, Action::Clean, &devices, &categories)
-    } else {
-        row(
-            "Clean ticked storage",
-            clean_detail,
-            vec![
-                widgets::enabled(
-                    widgets::button("Clean…", None, Kind::Plain, Size::Card),
-                    !(busy || categories.is_empty()),
-                )
-                .test_id("resources-clean")
-                .on_press(move || clean_r.request(Action::Clean)),
-            ],
-        )
-    });
+    column = column.child(row(
+        "Clean ticked storage",
+        clean_detail,
+        vec![
+            widgets::enabled(
+                widgets::button("Clean…", None, Kind::Plain, Size::Card),
+                !(busy || categories.is_empty()),
+            )
+            .test_id("resources-clean")
+            .on_press(move || clean_r.request(Action::Clean)),
+        ],
+    ));
+    // Stop, Force Stop and Clean affect everything on the ticked devices,
+    // so they ask on a card over the dimmed window (Juanjose, 2026-11-26).
+    column =
+        column.child(asking.map(|action| question(w, r, action, &devices, &categories, ticked)));
     let open_w = w.clone();
     column.child(row(
         "What Sandhill Has Put on This Computer",
@@ -1306,92 +1301,197 @@ fn actions(w: &Welcome, r: &Resources) -> View {
     ))
 }
 
-/// The question asked in an action's own row (the shared rules; it was a
-/// grey box in place of the actions): the light neutral tint, what will
-/// happen in one short line, Cancel, then the red verb; Escape is Cancel.
+/// What a Stop stops on the ticked devices that have been read ("2
+/// kernels, 1 terminal and 1 agent", or "Nothing"); none before a read.
+fn running_summary(devices: &BTreeMap<String, Device>) -> Option<String> {
+    let mut read = false;
+    // Kernels, jobs, terminals, agents.
+    let mut counts = [0usize; 4];
+    for device in devices.values().filter(|d| d.selected) {
+        let Some(resources) = &device.resources else {
+            continue;
+        };
+        read = true;
+        for resource in resources["resources"].as_array().into_iter().flatten() {
+            let kind = text_of(resource, "kind");
+            counts[match kind.as_str() {
+                "kernel" => 0,
+                k if k == sandhill_proto::TERMINAL_JOB => 1,
+                k if k == sandhill_proto::TERMINAL_SHELL => 2,
+                _ => 3,
+            }] += 1;
+        }
+    }
+    read.then(|| {
+        let names = [
+            ("kernel", "kernels"),
+            ("job", "jobs"),
+            ("terminal", "terminals"),
+            ("agent", "agents"),
+        ];
+        let parts: Vec<String> = counts
+            .iter()
+            .zip(names)
+            .filter(|(n, _)| **n > 0)
+            .map(|(n, (one, many))| format!("{n} {}", if *n == 1 { one } else { many }))
+            .collect();
+        match parts.as_slice() {
+            [] => "Nothing".to_string(),
+            [one] => one.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        }
+    })
+}
+
+/// The words of `action`'s card: its question, what will stop or be
+/// deleted, and its verb.
+fn question_words(
+    action: Action,
+    devices: &str,
+    running: Option<String>,
+    categories: &str,
+    size: &str,
+) -> (String, Vec<String>, &'static str) {
+    let stops = match running.as_deref() {
+        None => "Kernels, terminals, jobs and agents stop, then the backend.".to_string(),
+        Some("Nothing") => "Nothing is running; the backend stops.".to_string(),
+        Some(running) => format!("{running} stop, then the backend."),
+    };
+    match action {
+        Action::Stop => (
+            format!("Stop background work on {devices}?"),
+            vec![stops, "Nothing is deleted.".to_string()],
+            "Stop",
+        ),
+        Action::Force => (
+            format!("Force stop on {devices}?"),
+            vec![
+                stops,
+                "Work held in memory can be lost. Use it only when Stop didn't finish.".to_string(),
+            ],
+            "Force Stop",
+        ),
+        Action::Clean => (
+            format!("Clean {categories} on {devices}?"),
+            vec![
+                format!("{size} of ticked files are deleted."),
+                "History can't be brought back, and cleaning app settings closes Sandhill."
+                    .to_string(),
+            ],
+            "Clean",
+        ),
+    }
+}
+
+/// An action's card (the card rule: it affects everything running on the
+/// device): its question, what will stop or be deleted, then Cancel and
+/// the red verb.
+fn question_card(
+    title: String,
+    lines: Vec<String>,
+    verb: &'static str,
+    cancel: impl Fn() + 'static,
+    go: impl Fn() + 'static,
+) -> View {
+    let p = wp();
+    let mut card = view()
+        .test_id("resources-confirm")
+        .child(widgets::dialog_title(title));
+    for line in lines {
+        card = card.child(text(line).text_color(p.muted));
+    }
+    card.child(widgets::dialog_buttons(vec![
+        widgets::button("Cancel", None, Kind::Plain, Size::Card)
+            .test_id("resources-confirm-cancel")
+            .on_press(cancel),
+        widgets::button(verb, None, Kind::Danger, Size::Card)
+            .test_id("resources-confirm-go")
+            .on_press(go),
+    ]))
+}
+
+/// Stop's, Force Stop's or Clean's card over the dimmed window: Escape or
+/// a press on the dimmed window is Cancel (Juanjose, 2026-11-26; they were
+/// asked in the action's row).
 fn question(
     w: &Welcome,
     r: &Resources,
     action: Action,
     devices: &BTreeMap<String, Device>,
     categories: &BTreeSet<String>,
-) -> View {
-    let p = wp();
+    ticked: u64,
+) -> AnyElement {
     let selected = devices
         .iter()
         .filter(|(_, d)| d.selected && (action != Action::Force || d.force_available))
         .map(|(host, _)| host_label(host))
         .collect::<Vec<_>>()
         .join(", ");
-    let (title, line, verb) = match action {
-        Action::Stop => (
-            format!("Stop background work on {selected}?"),
-            "Kernels, terminals, jobs and agents stop, then the backend. Nothing is deleted."
-                .to_string(),
-            "Stop",
+    let categories = categories
+        .iter()
+        .map(|c| category_label(c))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (title, lines, verb) = question_words(
+        action,
+        &selected,
+        running_summary(devices),
+        &categories,
+        &crate::units::file_size(ticked),
+    );
+    let (cancel_r, run_r, run_w, close_r) = (r.clone(), r.clone(), w.clone(), r.clone());
+    widgets::dialog(
+        question_card(
+            title,
+            lines,
+            verb,
+            move || cancel_r.cancel_question(),
+            move || run_r.run(&run_w),
         ),
-        Action::Force => (
-            format!("Force stop on {selected}?"),
-            "Work held in memory can be lost. Use it only when Stop didn't finish.".to_string(),
-            "Force Stop",
-        ),
-        Action::Clean => (
-            format!(
-                "Clean {} on {selected}?",
-                categories
-                    .iter()
-                    .map(|c| category_label(c))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
-            "The ticked files are deleted; history can't be brought back, and cleaning app settings closes Sandhill."
-                .to_string(),
-            "Clean",
-        ),
-    };
-    let (cancel_r, run_r, run_w, escape) = (r.clone(), r.clone(), w.clone(), r.clone());
-    look::on_escape(move || escape.cancel_question());
-    view()
-        .flex_row()
-        .items_center()
-        .w_full()
-        .gap(px(look::GAP_12))
-        .p(px(look::GAP_12))
-        .rounded(px(look::RADIUS))
-        .border_1()
-        .border_color(p.line)
-        .bg(p.ink(look::ROW_HOVER))
-        .test_id("resources-confirm")
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(look::GAP_4))
-                .child(text(title).font_weight(FontWeight::SEMIBOLD))
-                .child(widgets::small(line, p.muted)),
-        )
-        .child(
-            view()
-                .flex_row()
-                .flex_shrink_0()
-                .gap(px(look::GAP_8))
-                .child(
-                    widgets::button("Cancel", None, Kind::Plain, Size::Card)
-                        .test_id("resources-confirm-cancel")
-                        .on_press(move || cancel_r.cancel_question()),
-                )
-                .child(
-                    widgets::button(verb, None, Kind::Danger, Size::Card)
-                        .test_id("resources-confirm-go")
-                        .on_press(move || run_r.run(&run_w)),
-                ),
-        )
+        move || close_r.cancel_question(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{local_categories_only, operation_succeeded, resources_stopped};
+    use super::{
+        Action, local_categories_only, operation_succeeded, question_words, resources_stopped,
+    };
     use serde_json::json;
+
+    /// Each card says what will stop or be deleted, and its verb.
+    #[test]
+    fn each_card_says_what_happens() {
+        let (title, lines, verb) = question_words(
+            Action::Stop,
+            "This Mac",
+            Some("2 kernels and 1 terminal".into()),
+            "",
+            "",
+        );
+        assert_eq!(title, "Stop background work on This Mac?");
+        assert_eq!(
+            lines,
+            [
+                "2 kernels and 1 terminal stop, then the backend.",
+                "Nothing is deleted."
+            ]
+        );
+        assert_eq!(verb, "Stop");
+        let (_, lines, _) = question_words(Action::Stop, "This Mac", None, "", "");
+        assert_eq!(
+            lines[0],
+            "Kernels, terminals, jobs and agents stop, then the backend."
+        );
+        let (_, lines, verb) = question_words(Action::Force, "lab", Some("Nothing".into()), "", "");
+        assert_eq!(lines[0], "Nothing is running; the backend stops.");
+        assert_eq!(verb, "Force Stop");
+        let (title, lines, verb) =
+            question_words(Action::Clean, "This Mac", None, "Media previews", "12 MB");
+        assert_eq!(title, "Clean Media previews on This Mac?");
+        assert_eq!(lines[0], "12 MB of ticked files are deleted.");
+        assert_eq!(verb, "Clean");
+    }
 
     #[test]
     fn stop_requires_explicit_empty_inventory_and_no_errors() {
@@ -1440,5 +1540,94 @@ mod tests {
         assert!(!local_categories_only(
             &["projects".to_string()].into_iter().collect()
         ));
+    }
+}
+
+/// Stop's and Clean's card: over the dimmed window, its words, Cancel then
+/// the red verb, and Escape or the dimmed window is Cancel (Juanjose,
+/// 2026-11-26).
+#[cfg(test)]
+mod card_tests {
+    use std::time::Duration;
+
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    use super::super::widgets;
+    use super::question_card;
+
+    #[component]
+    fn Card() -> impl IntoElement {
+        let open = signal(true);
+        let said = signal(String::new());
+        view()
+            .w_full()
+            .h_full()
+            .child(dynamic(move || text(format!("said: {}", said.get()))))
+            .child(dynamic(move || {
+                open.get().then(|| {
+                    widgets::dialog(
+                        question_card(
+                            "Stop background work on This Mac?".into(),
+                            vec![
+                                "2 kernels and 1 terminal stop, then the backend.".into(),
+                                "Nothing is deleted.".into(),
+                            ],
+                            "Stop",
+                            move || {
+                                said.set("cancel".into());
+                                open.set(false);
+                            },
+                            move || said.set("stop".into()),
+                        ),
+                        move || {
+                            said.set("closed".into());
+                            open.set(false);
+                        },
+                    )
+                })
+            }))
+    }
+
+    fn start() -> Headless {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Card>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(600.0));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("id:resources-confirm", Duration::from_secs(5))
+            .unwrap();
+        app
+    }
+
+    #[test]
+    fn the_card_asks_and_escape_cancels() {
+        let limit = Duration::from_secs(5);
+        let mut app = start();
+        for words in [
+            "Stop background work on This Mac?",
+            "2 kernels and 1 terminal stop, then the backend.",
+            "Nothing is deleted.",
+        ] {
+            app.wait_for_within(&format!("id:resources-confirm >> text:{words}"), limit)
+                .unwrap();
+        }
+        // Cancel first, then the red verb.
+        let x = |app: &Headless, sel: &str| {
+            app.screen().layout(sel).unwrap().unwrap().bounds.origin.x.0
+        };
+        assert!(x(&app, "id:resources-confirm-cancel") < x(&app, "id:resources-confirm-go"));
+        // The verb asks for the action; Escape closes the card.
+        app.press("id:resources-confirm-go").unwrap();
+        app.wait_for_within("text:said: stop", limit).unwrap();
+        app.press_key("escape").unwrap();
+        app.wait_for_gone("id:resources-confirm", limit).unwrap();
+        app.wait_for_within("text:said: closed", limit).unwrap();
+        drop(app);
+        // Cancel closes it too.
+        let mut app = start();
+        app.press("id:resources-confirm-cancel").unwrap();
+        app.wait_for_gone("id:resources-confirm", limit).unwrap();
+        app.wait_for_within("text:said: cancel", limit).unwrap();
     }
 }
