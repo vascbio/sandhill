@@ -541,6 +541,8 @@ async fn anndata_accessors_equal_walked_nodes_and_search_is_bounded() {
     } else {
         return;
     };
+    // The temporary directory cleans up the kernel on every exit path.
+    // Graceful shutdown has its own tests.
     let dir = common::tempdir().unwrap();
     let daemon = TestDaemon::start(dir.path()).await;
     let mut client = daemon.client().await;
@@ -548,7 +550,6 @@ async fn anndata_accessors_equal_walked_nodes_and_search_is_bounded() {
     run(&mut client, &session, "try:\n    import anndata as ad, numpy as np, pandas as pd\n    have_packages = True\nexcept ImportError:\n    have_packages = False", None, None).await;
     if find(&list(&client, &session, &[]).await, "have_packages").summary != "True" {
         eprintln!("skipping: anndata/numpy/pandas are not installed in {kernel}");
-        client.shutdown(&session).await.unwrap();
         return;
     }
     run(
@@ -662,5 +663,4 @@ del _sandhill_check_accessors
             .len(),
         before
     );
-    client.shutdown(&session).await.unwrap();
 }
