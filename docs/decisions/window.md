@@ -272,7 +272,7 @@ differs, this wins.
   folder or its `.h5`), links only the filtered matrix into
   `data/<sample>/` (never a BAM; a raw matrix is refused), and names each
   sample after the folder Cell Ranger wrote. Add Samples… picks several
-  at once (Juanjose, 2026-11-22). Its steps: Your samples
+  at once (Juanjose, 2026-11-22). In R, its steps are Your samples
   (cells, genes, raw counts, organism from MT-/mt- names, conditions),
   Quality check, Clusters
   (30 PCA dimensions, resolution 0.5, optional Correct for Sample
@@ -317,6 +317,16 @@ differs, this wins.
   replaces "shown, never tested" of earlier the same day). Pathways runs
   for every compared cell type with changed genes, with scop's
   enrichment; bulk keeps PubOmixR.
+  In Python (Juanjose, 2026-11-26,
+  `docs/design/single-cell-python-plan.md`), OmicVerse runs its own
+  workflow with its defaults and the agreed cutoffs. The nine steps are
+  Your samples, Quality check, Normalise, Clusters, Marker genes, Name
+  the clusters, Compare conditions, Pathways and Report. The analysis
+  records its language once at the start. Older records read as R.
+  Start Again in the other language makes a new analysis beside the first
+  with the same data and samples and an empty results folder. Both
+  languages can open the tables. R saves its objects as `.rds` and Python
+  as `.h5ad`, and each uses its own objects.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
@@ -385,6 +395,12 @@ differs, this wins.
   Apple-silicon Macs, is built there with Apple's developer tools,
   offered by Install Developer Tools; without them the set-up goes on
   without it and says so.
+  The pinned `sandhill-omicverse` environment for the Python Guide is an
+  exception to the conda-only rules above (Juanjose, 2026-11-26). Its
+  OmicVerse and a few packages come from PyPI through pip at exact
+  versions. The review shows both commands before Make: conda first,
+  then pip. The owner can also choose an existing OmicVerse environment
+  for the Guide. Sandhill checks that environment without changing it.
   R and Python (Juanjose, 2026-11-20; `docs/design/clean-footprint-plan.md`):
   Getting Ready is renamed R and Python (Start → R and Python). It shows
   the choice above, the tools and Install Without Asking, one card per

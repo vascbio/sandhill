@@ -2,8 +2,8 @@
 
 Proposed for Juanjose, 2026-11-26, and revised the same day to his answers
 (section 13): OmicVerse does the work, following its own workflow and
-defaults. Status: a design; nothing is built. Building starts after the
-look refresh.
+defaults. Phase 0 covers the background program through Your samples.
+The screens and later analysis steps are separate phases.
 
 Juanjose asked: "In 'Start an Analysis' in Welcome, is single cell in Python
 available now?" It is not. This plan adds one beside the R analysis.
@@ -232,25 +232,40 @@ phase 6.
 
 - **Which Python:** question 3; recommended, a separate pinned
   environment, `sandhill-omicverse` (Python 3.12), made on request.
-- **The pin:** one list of exact versions of every package in that
-  environment, made and tested in phase 0 and shipped with Sandhill:
-  OmicVerse 2.4.3 with its `scanpy` extra; pyscdblfinder 0.3.2 (which
-  brings xgboost); PyDESeq2 at the version tested (OmicVerse names the
-  design the old way, which PyDESeq2 has warned since 0.5.0 it will
-  remove; 0.7.0 still accepts it); pertpy 1.4.0 with its JAX extra if
-  scCODA is used (the newest that runs on Python 3.12).
+- **The pin:** [one list shipped with Sandhill](../../crates/daemon/assets/quick/sandhill-omicverse.json)
+  gives the exact versions and conda builds for Apple silicon and x86-64
+  Linux. It includes Python 3.12.16, OmicVerse 2.4.3 with its `scanpy`
+  extra, Scanpy 1.12.5, pyscdblfinder 0.3.2 with CPU xgboost, and
+  PyDESeq2 0.7.0. That release accepts the old design argument OmicVerse
+  uses. The conda-forge builds of scikit-misc examined in phase 0 report
+  a Python package version of 0.0.0, which fails OmicVerse's dependency
+  check. The pin uses the PyPI wheel for scikit-misc 0.5.3.
 - **Installing:** conda-forge has only OmicVerse 2.2.3, so OmicVerse
   comes from PyPI with pip, given the exact list; packages that conda has
   at the same versions come from conda. The ask-first row in R and
   Python shows both commands, the folder and the size; nothing installs
   until the user clicks. Pip here changes a settled rule (section 11).
-  PyTorch is expected not to be needed; phase 0 confirms it.
-- **Size and time:** OmicVerse itself is 15.6 MB; everything it pulls in
-  was not measured. Phase 0 measures size and time with a dry run on an
-  Apple-silicon Mac and on x86-64 Linux, and the review shows them.
+  The pin contains no PyTorch on either platform.
+- **Size and time** (measured 2026-11-27). The review shows these estimates
+  and the current free space on the disk where the environment will go.
+
+  | Platform | Download | Environment on disk | Time to make |
+  |---|---:|---:|---:|
+  | Apple silicon | 358.3 MB (317.4 MB conda, 40.9 MB pip) | 2.02 GB | 54 seconds |
+  | Linux x86-64 | 438.3 MB (395.0 MB conda, 43.2 MB pip) | Unmeasured | Unmeasured |
+
+  The Mac measurement ran from an empty conda package cache and bypassed
+  the pip cache. The disk size counts the environment folder. The
+  download sums the conda archives and PyPI wheels. The Linux measurement
+  used a conda dry run with glibc 2.28 and a Linux 5.15 kernel and checked
+  the wheel set for x86-64. Linux still needs a real install and kernel run.
+- **scCODA later:** the Mac dry run resolved pertpy 1.4.0 with JAX and
+  jaxlib 0.12.1 while holding the phase 0 Python packages at their pinned
+  versions. That solve needed a source package, blitzgsea 1.3.54. The later
+  phase will need to test the install and measure its size.
 - **Apple silicon, servers, GPU:** OmicVerse's compiled helpers have
-  ready builds for Apple silicon and x86-64 Linux, so nothing is built
-  from source. Sandhill runs OmicVerse in its default CPU mode: its GPU
+  ready builds in the phase 0 pin for Apple silicon and x86-64 Linux.
+  Sandhill runs OmicVerse in its default CPU mode: its GPU
   mode needs NVIDIA's RAPIDS, and its mixed mode would use the Mac's GPU
   for only some parts, making results depend on the machine. The mode is
   in the methods.
@@ -374,6 +389,84 @@ Sizes: small about a day, medium a few days, large about a week.
 | 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
 
 Nothing is pushed without Juanjose's word.
+
+### Phase 0 handoff for the screens
+
+- **Choose and reopen the language.** `GuidedCreate.language` and
+  `GuidedCreateGeo.language` accept `"r"` or `"python"` for single-cell.
+  Omitting them means R. GEO takes Python with `source.kind = tenx`. Read
+  `GuidedRead → GuidedAnalysis.language` and `steps[].id` for the rail.
+  Python includes `normalise` between Quality check and Clusters. Use
+  `GuidedStartAgain { project, language }` after the user confirms the
+  card. It takes the other language and returns the sibling project path.
+  See [the calls](../../crates/proto/src/lib.rs) and
+  [the record](../../crates/proto/src/guided.rs).
+- **Choose a Python.** `GuidedPythonReadiness { kernel?, project? }` takes
+  a kernel ID and optionally the project folder. Omit the kernel to check
+  the pin. The reply has `pinned.{name,folder,kernel,state,packages,measurements}`
+  and a nullable `selected`. For `pinned.state = ready`, show “Ready for
+  single-cell in Python”. For `not_made`, offer “Make…” and use the
+  measured size. `needs_attention` means that folder exists with a missing
+  kernel or packages that differ from the pin. `unsupported_platform` means
+  the pin is unavailable on this machine. `measurements` has
+  `download_bytes`, `installed_bytes` and `install_seconds`. Linux has
+  only the download size. `packages[]` has `name`, `spec`, `version`
+  and `source` (`conda-forge` or `PyPI`).
+- **Describe the selected Python.** `selected` has `kernel`,
+  `display_name`, `environment`, `python_version`, `pinned`,
+  `omicverse_version`, `compatibility`, `package_versions`,
+  `missing_packages` and `omicverse_privacy`. For `compatibility =
+  tested`, the version matches 2.4.3. For `untested`, use “Tested with
+  OmicVerse 2.4.3; this Python has 2.4.1.” with the actual version.
+  For `too_old`, use “OmicVerse 2.3.2 is older than the guided analysis
+  needs (2.4 or newer).” with the actual version and offer the pin.
+  For `missing`, name OmicVerse. For `unchecked`, the selected interpreter
+  could not be read before it starts. Show “Missing Python packages: …”
+  for the packages a step needs. The R and Python cards already have
+  wording for the four privacy values (`reviewed`, `not_reviewed`,
+  `not_installed`, `protection_not_confirmed`). See
+  [the readiness types](../../crates/proto/src/guided.rs) and
+  [the privacy wording](../decisions/editor-and-kernels.md#kernels-and-the-console).
+- **Review and make the environment.** Use `PlanRuntime` with
+  `NewRuntime::GuidedOmicverse` (`kind: guided_omicverse`). The
+  `RuntimePlan` includes `tool`, `folder`, `command`, `download_mb`,
+  `refused` and `refused_fix`. Its `details` has the two `commands` in
+  order, `packages`, `measurements`, live `free_mb`, `reason` and the
+  approved `privacy` line. Show the review, then use `RunRuntime` with
+  the same runtime when the user clicks Make. It returns `QuickInstalling`
+  with the job and its log. See [the install types](../../crates/proto/src/install.rs).
+- **Run Your samples.** Start the selected kernel with `StartSession`
+  (pass the project as the working directory and project). Pass its ID
+  to `QuickRun` with `QuickRequest::ScRead { samples }` and
+  `guided_step: samples`. The usual session `stream` events carry
+  “Reading ‹sample›…”. `QuickResult.problem` has `message` and
+  `missing_packages` on a stopped Python run. It also has
+  `python_compatibility` if the step stops because OmicVerse is
+  `too_old`, `missing` or `unchecked`. Use those values to offer the
+  pinned environment even for a wrapper. The same first two fields carry
+  missing R packages in the Guide, and `facts.integration_suggested`
+  is the R Clusters flag for “Correct for Sample Differences”.
+  A successful Python read gives `sentence`, `facts.samples[]`
+  (`sample`, `cells`, `genes`, `raw`, `mito_genes`,
+  `antibody_rows_set_aside`, `other_feature_rows_set_aside`),
+  `facts.organism` (`human`, `mouse` or absent), `facts.methods`
+  and `facts.python` (`environment`, `pinned`, `python_version`,
+  `omicverse_version`, `compatibility`, `omicverse_privacy` and
+  `mode: cpu`). The version and wrapper checks come ready to show in
+  `facts.checks[]`, each with `outcome` and `text`. The pin says
+  “OmicVerse 2.4.3 in sandhill-omicverse, the version Sandhill tested.”
+  A wrapper says “Protection not confirmed for this kernel (…): its
+  launcher may drop Sandhill's OmicVerse block. The methods will say so.”
+  The tool checks the standard Cell Ranger raw matrix names and any
+  explicit unfiltered barcode mask. A renamed raw matrix without either
+  marker can be indistinguishable from a filtered matrix. Conditions are
+  on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
+- **Later screens.** The Python Quality check through Report, including
+  their progress, facts, figures, downloads and sizes, still need their
+  phases. The existing GEO download can create a Python record for a
+  10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
+  package versions are only known once its Python runs. Sample sheets
+  still go through the existing table tools.
 
 ## 11. Settled decisions this touches
 
