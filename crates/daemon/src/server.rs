@@ -407,13 +407,14 @@ impl Daemon {
                     .await?
             }
             Call::GuidedCreate {
+                language,
                 kind,
                 parent,
                 name,
                 inputs,
                 sheet,
             } => {
-                self.guided_create(kind, parent, name, inputs, sheet)
+                self.guided_create(kind, language, parent, name, inputs, sheet)
                     .await?
             }
             Call::GeoLookup { query } => self.geo_lookup(query).await?,
@@ -431,6 +432,7 @@ impl Daemon {
                     .await?
             }
             Call::GuidedCreateGeo {
+                language,
                 accession,
                 parent,
                 name,
@@ -443,6 +445,7 @@ impl Daemon {
             } => {
                 self.guided_create_geo(
                     crate::quick::geo::Create {
+                        language,
                         accession,
                         parent,
                         name,
@@ -458,6 +461,9 @@ impl Daemon {
             }
             Call::GeoProgress { task } => serde_json::to_value(crate::quick::geo::progress(&task))?,
             Call::CancelGeo { task } => serde_json::to_value(crate::quick::geo::cancel(&task))?,
+            Call::GuidedStartAgain { project, language } => {
+                self.guided_start_again(project, language).await?
+            }
             Call::GuidedRead { project } => self.guided_read(project).await?,
             Call::GuidedInputs { project } => self.guided_inputs(project).await?,
             Call::GuidedLocate {

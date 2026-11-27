@@ -1233,6 +1233,8 @@ pub enum Call {
     /// (unfiltered) matrix, and inputs it can't use. Returns the new
     /// folder's path.
     GuidedCreate {
+        #[serde(default)]
+        language: GuidedLanguage,
         kind: GuidedKind,
         parent: String,
         name: String,
@@ -1263,6 +1265,8 @@ pub enum Call {
     /// `group` is the label to compare; `also_use` lists extra factors in display order.
     /// `combine` lists labels to compare as one factor instead, in display order.
     GuidedCreateGeo {
+        #[serde(default)]
+        language: GuidedLanguage,
         accession: String,
         parent: String,
         name: String,
@@ -1283,6 +1287,11 @@ pub enum Call {
     /// Stops a GEO download or discards its unused count preview.
     CancelGeo {
         task: String,
+    },
+    /// Start a sibling analysis with the same sample inputs, in the other language.
+    GuidedStartAgain {
+        project: String,
+        language: GuidedLanguage,
     },
     /// The project's guided analysis. Returns [`GuidedAnalysis`].
     GuidedRead {

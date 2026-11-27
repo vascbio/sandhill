@@ -819,6 +819,7 @@ mod tests {
     #[test]
     fn samples_and_quality_exclusions_apply_at_their_own_steps() {
         let mut analysis = GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
@@ -944,6 +945,7 @@ mod tests {
     #[test]
     fn a_changed_step_puts_the_steps_after_it_out_of_date_and_opens_the_first_not_done() {
         let mut analysis = GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),
@@ -1056,6 +1058,7 @@ mod tests {
             }),
         };
         let mut analysis = GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             name: "Treated vs control".into(),

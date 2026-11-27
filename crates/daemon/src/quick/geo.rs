@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
+use sandhill_proto::GuidedLanguage::{self, R};
 use sandhill_proto::{
     CANCELLED_ERROR, GEO_DESCRIPTION, GEO_SOURCE_NAME, GEO_SYMBOL_COLUMN, GEO_TITLE_GROUP,
     GeoAuthorChoice, GeoAuthorColumn, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
@@ -1432,6 +1433,7 @@ fn keep_annotation(
 }
 
 pub(crate) struct Create {
+    pub language: GuidedLanguage,
     pub accession: String,
     pub parent: String,
     pub name: String,
@@ -1450,6 +1452,7 @@ struct Factors<'a> {
 
 pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
     let Create {
+        language,
         accession: query,
         parent,
         name,
@@ -1484,9 +1487,13 @@ pub(crate) fn create(request: Create, task: &Task) -> Result<PathBuf> {
         },
         combine: &combine,
     };
+    ensure!(
+        source == GeoCountSource::Tenx || language == R,
+        "Bulk RNA-seq runs in R."
+    );
     let made = match &source {
         GeoCountSource::Ready => create_ready(&id, &parent, &name, &keep, factors, task),
-        GeoCountSource::Tenx => tenx::create(&id, &parent, &name, &keep, factors, task),
+        GeoCountSource::Tenx => tenx::create(language, &id, &parent, &name, &keep, factors, task),
         GeoCountSource::Authors { preview, matches } => {
             let prepared = JOBS
                 .lock()
@@ -1698,7 +1705,7 @@ fn create_authors(
         genome: "",
         date: prepared.date.clone(),
     };
-    guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
+    guided::create_with_inputs(GuidedKind::BulkRnaseq, R, parent, name, |data| {
         task.stage(GeoStage::Creating, None);
         let mut inputs = prepared.matrices.clone();
         for input in &inputs {
@@ -1803,7 +1810,7 @@ fn create_ready(
         genome: &ready.genome,
         date: record::today(),
     };
-    guided::create_with_inputs(GuidedKind::BulkRnaseq, parent, name, |data| {
+    guided::create_with_inputs(GuidedKind::BulkRnaseq, R, parent, name, |data| {
         let (mut inputs, meta) =
             keep_matrices(&geo, &matrices, data, &mut study, &provenance, false, task)?;
         study.samples.retain(|sample| keep.contains(&sample.gsm));

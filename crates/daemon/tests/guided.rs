@@ -347,6 +347,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     // alone.
     let folder: String = client
         .call(Call::GuidedCreate {
+            language: Default::default(),
             kind: GuidedKind::BulkRnaseq,
             parent: downloads.to_string_lossy().into_owned(),
             name: "Treated vs control".into(),
@@ -381,6 +382,7 @@ async fn a_guided_analysis_checks_quality_finds_pathways_and_writes_its_report()
     );
     let taken = client
         .call::<String>(Call::GuidedCreate {
+            language: Default::default(),
             kind: GuidedKind::BulkRnaseq,
             parent: downloads.to_string_lossy().into_owned(),
             name: "Treated vs control".into(),
@@ -1470,6 +1472,7 @@ impl<'a> ScProject<'a> {
     ) -> Self {
         let folder: String = client
             .call(Call::GuidedCreate {
+                language: Default::default(),
                 kind: GuidedKind::SingleCell,
                 parent: parent.to_string_lossy().into_owned(),
                 name: name.into(),

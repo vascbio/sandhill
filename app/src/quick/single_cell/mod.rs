@@ -479,6 +479,7 @@ mod tests {
 
     fn analysis() -> GuidedAnalysis {
         GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind: GuidedKind::SingleCell,
             name: "PBMC analysis".into(),

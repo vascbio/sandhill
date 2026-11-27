@@ -212,6 +212,7 @@ mod tests {
 
     fn record(kind: GuidedKind) -> GuidedAnalysis {
         GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind,
             name: "Test".into(),

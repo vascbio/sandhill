@@ -1,7 +1,7 @@
 //! A guided analysis (`docs/design/guided-analysis-plan.md`, section 3): the
 //! folder Start an Analysis makes, its record in `.sandhill/analysis.json`,
 //! and the report written from that record. The app runs the steps as
-//! Quick Tools templates in the project's R session and saves the record.
+//! Quick Tools templates in the project's kernel and saves the record.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -15,9 +15,9 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use sandhill_proto::{
     GUIDED_RECORD, GeneIds, GeoMatchMethod, GuidedAnalysis, GuidedAuthorCounts, GuidedDownload,
-    GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedMissingInput,
-    GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId, QuickCard,
-    QuickRequest, hex,
+    GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind, GuidedLanguage,
+    GuidedMissingInput, GuidedOutcome, GuidedReportWritten, GuidedStatus, GuidedStep, GuidedStepId,
+    QuickCard, QuickRequest, hex,
 };
 use sha2::{Digest, Sha256};
 
@@ -38,6 +38,7 @@ const RENDER_LINES: usize = 20;
 /// and the record. Returns the folder's canonical path.
 pub fn create(
     kind: GuidedKind,
+    language: GuidedLanguage,
     parent: &str,
     name: &str,
     inputs: &[String],
@@ -73,7 +74,7 @@ pub fn create(
             "The count table and the sample sheet have the same file name. Rename one of them first."
         );
     }
-    create_with_inputs(kind, parent, name, |data| {
+    create_with_inputs(kind, language, parent, name, |data| {
         let mut linked = Vec::with_capacity(tables.len() + matrices.len());
         let mut names: HashSet<_> = tables
             .iter()
@@ -121,10 +122,15 @@ pub fn create(
 /// Makes the project around its prepared inputs, removing it if any step fails.
 pub(super) fn create_with_inputs(
     kind: GuidedKind,
+    language: GuidedLanguage,
     parent: &str,
     name: &str,
     prepare: impl FnOnce(&Path) -> Result<(Vec<GuidedInput>, QuickCard)>,
 ) -> Result<PathBuf> {
+    anyhow::ensure!(
+        kind == GuidedKind::SingleCell || language == GuidedLanguage::R,
+        "Bulk RNA-seq runs in R."
+    );
     let dest = folder::make_named(parent, name)?;
     let made = (|| {
         let data = dest.join("data");
@@ -138,10 +144,15 @@ pub(super) fn create_with_inputs(
             &GuidedAnalysis {
                 version: VERSION,
                 kind,
+                language,
                 name: name.trim().to_string(),
                 inputs,
                 geo_symbol_package: None,
-                steps: kind.steps().iter().map(|&id| GuidedStep::new(id)).collect(),
+                steps: kind
+                    .steps_in(language)
+                    .iter()
+                    .map(|&id| GuidedStep::new(id))
+                    .collect(),
                 report_file: None,
                 report_sha256: None,
             },
@@ -154,6 +165,74 @@ pub(super) fn create_with_inputs(
     made
 }
 
+/// Reuse input links at their current locations. Copy inputs that the first
+/// project owns (including GEO downloads), so either project can be moved.
+pub fn start_again(project: &Path, language: GuidedLanguage) -> Result<PathBuf> {
+    let analysis = read(project)?;
+    anyhow::ensure!(
+        analysis.kind == GuidedKind::SingleCell && analysis.language != language,
+        "Choose the other language for a single-cell analysis."
+    );
+    let parent = project
+        .parent()
+        .and_then(Path::to_str)
+        .context("No parent folder for this analysis.")?;
+    let base = format!("{} ({})", analysis.name, language.label());
+    let mut name = base.clone();
+    for suffix in 2.. {
+        if Path::new(parent).join(&name).symlink_metadata().is_err() {
+            break;
+        }
+        name = format!("{base} {suffix}");
+    }
+    let old_card = folder::card(project)?;
+    create_with_inputs(analysis.kind, language, parent, &name, |data| {
+        for input in &analysis.inputs {
+            let relative = Path::new(&input.file)
+                .strip_prefix("data")?
+                .to_str()
+                .context("Invalid input path")?;
+            let dest = inside(data, relative)?;
+            let source = inside(project, &input.file)?
+                .canonicalize()
+                .with_context(|| format!("Find {} before starting again.", input.file))?;
+            let outside = !source.starts_with(project);
+            if outside {
+                anyhow::ensure!(
+                    input_link(project, input)?.is_some(),
+                    "The input is outside the data folder."
+                );
+            }
+            fs::create_dir_all(dest.parent().context("Invalid input path")?)?;
+            if outside {
+                symlink(source, dest)?;
+            } else if matrix_directory(input) {
+                let files =
+                    cell_ranger::matrix_files(&source).context("Incomplete Cell Ranger matrix.")?;
+                // GEO records both the directory and the files it downloaded into it.
+                fs::create_dir_all(&dest)?;
+                for file in files {
+                    let target = dest.join(file);
+                    if !target.is_file() {
+                        fs::copy(source.join(file), target)?;
+                    }
+                }
+            } else if !dest.is_file() {
+                fs::copy(source, dest)?;
+            }
+        }
+        Ok((
+            analysis.inputs,
+            QuickCard {
+                factors: old_card.factors,
+                organism: old_card.organism,
+                sources: old_card.sources,
+                ..Default::default()
+            },
+        ))
+    })
+}
+
 /// The project's record.
 pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let path = project.join(GUIDED_RECORD);
@@ -161,7 +240,9 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
     let mut analysis: GuidedAnalysis = serde_json::from_slice(&bytes)
         .with_context(|| format!("{} can't be read", path.display()))?;
     if analysis.kind == GuidedKind::SingleCell
-        && [GuidedStepId::Compare, GuidedStepId::Pathways]
+        && analysis
+            .kind
+            .steps_in(analysis.language)
             .iter()
             .any(|id| !analysis.steps.iter().any(|step| step.id == *id))
     {
@@ -298,15 +379,19 @@ pub fn save(project: &Path, mut analysis: GuidedAnalysis) -> Result<()> {
     if analysis.kind != stored.kind {
         bail!("An analysis can't change its kind.");
     }
+    anyhow::ensure!(
+        analysis.language == stored.language,
+        "Choose Start Again to change the language of an analysis."
+    );
     let kind = analysis.kind;
     if !analysis
         .steps
         .iter()
         .map(|step| step.id)
-        .eq(kind.steps().iter().copied())
+        .eq(kind.steps_in(stored.language).iter().copied())
     {
         let labels: Vec<String> = kind
-            .steps()
+            .steps_in(stored.language)
             .iter()
             .map(|id| id.label().to_string())
             .collect();
@@ -402,6 +487,10 @@ pub(crate) fn record_geo_symbol_package(
 /// user changed, and records it as the Report step's output.
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     let mut analysis = read(project)?;
+    anyhow::ensure!(
+        analysis.language == GuidedLanguage::R,
+        "The guided Python report is not available yet."
+    );
     run::write_templates(project)?;
     let text = report_text(&analysis, &super::record::today());
     let file = report_target(project, &analysis)?;
@@ -1085,6 +1174,7 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
         GuidedStepId::Quality => {
             "Before looking for changed genes, this step checks that the samples can be compared. The library sizes plot shows how many reads were counted for each sample; a sample with far fewer reads than the others gives less reliable counts. The count distribution shows one box per sample for log2(raw count + 1) across its genes. In the PCA plot samples with similar expression lie close together, and the correlation heatmap shows how alike each pair of samples is, redder for more alike: samples of the same group should sit together, apart from the other groups."
         }
+        GuidedStepId::Normalise => "Prepare the cells for clustering.",
         GuidedStepId::Changed => {
             "This step tests every gene for a difference in expression between the groups compared, and adjusts the p-values for testing thousands of genes at once. In the volcano plot each dot is a gene: further from the middle means a larger fold change, higher up means stronger evidence, and the coloured genes pass the cutoffs. The MA plot shows each gene's fold change against its average expression, so you can see whether the changes rest on genes with few reads."
         }
@@ -1270,6 +1360,7 @@ mod tests {
         let (counts, sheet) = inputs(dir);
         create(
             GuidedKind::BulkRnaseq,
+            GuidedLanguage::R,
             &dir.to_string_lossy(),
             "Treated vs control",
             &[counts],
@@ -1429,6 +1520,7 @@ mod tests {
         made(dir.path());
         let taken = create(
             GuidedKind::BulkRnaseq,
+            GuidedLanguage::R,
             &parent,
             "Treated vs control",
             std::slice::from_ref(&counts),
@@ -1439,6 +1531,7 @@ mod tests {
         assert!(
             create(
                 GuidedKind::BulkRnaseq,
+                GuidedLanguage::R,
                 &parent,
                 "../up",
                 std::slice::from_ref(&counts),
@@ -1453,6 +1546,7 @@ mod tests {
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
         let unwritable = create(
             GuidedKind::BulkRnaseq,
+            GuidedLanguage::R,
             &locked.to_string_lossy(),
             "Mine",
             std::slice::from_ref(&counts),
@@ -1471,6 +1565,7 @@ mod tests {
         fs::write(&same, "sample,group\n").unwrap();
         let twice = create(
             GuidedKind::BulkRnaseq,
+            GuidedLanguage::R,
             &parent,
             "Twice",
             &[counts],
@@ -1524,6 +1619,7 @@ mod tests {
         ];
         let project = create(
             GuidedKind::SingleCell,
+            GuidedLanguage::R,
             &parent.to_string_lossy(),
             "Single cells",
             &strings,
@@ -1609,6 +1705,7 @@ mod tests {
         let source = matrix(&dir.path().join("raw/sample"), files);
         let project = create(
             GuidedKind::SingleCell,
+            GuidedLanguage::R,
             dir.path().to_str().unwrap(),
             "Project",
             &[source],
@@ -1652,6 +1749,7 @@ mod tests {
         for choices in [vec![], vec![counts, sheet]] {
             let err = create(
                 GuidedKind::BulkRnaseq,
+                GuidedLanguage::R,
                 &parent,
                 "No project",
                 &choices,
@@ -1672,6 +1770,7 @@ mod tests {
         for path in [&raw, &raw_v2, &dir.path().join("run")] {
             let err = create(
                 GuidedKind::SingleCell,
+                GuidedLanguage::R,
                 &parent,
                 "No project",
                 &[path.to_string_lossy().into()],
@@ -1688,6 +1787,7 @@ mod tests {
         matrix(&genomes.join("mm10"), v2);
         let err = create(
             GuidedKind::SingleCell,
+            GuidedLanguage::R,
             &parent,
             "No project",
             &[genomes.to_string_lossy().into()],
@@ -1700,6 +1800,7 @@ mod tests {
         );
         let err = create(
             GuidedKind::SingleCell,
+            GuidedLanguage::R,
             &parent,
             "No project",
             &["missing".into()],
@@ -1901,6 +2002,7 @@ mod tests {
         steps[3].status = GuidedStatus::OutOfDate;
         steps[3].methods = Some("clusterProfiler's enrichGO.".into());
         GuidedAnalysis {
+            language: Default::default(),
             version: 1,
             kind: GuidedKind::BulkRnaseq,
             name: "Treated: \"vs\" control".into(),

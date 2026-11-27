@@ -19,6 +19,8 @@ pub struct GuidedAnalysis {
     /// 1.
     pub version: u32,
     pub kind: GuidedKind,
+    #[serde(default)]
+    pub language: GuidedLanguage,
     /// The name the user gave it, which is also the folder's.
     pub name: String,
     /// The inputs in `data/`.
@@ -42,8 +44,8 @@ impl GuidedAnalysis {
     /// earlier Sandhill lacks (a single-cell analysis made before Compare
     /// conditions and Pathways, 2026-11-22), keeping the kind's order.
     pub fn add_missing_steps(&mut self) {
-        let mut steps = Vec::with_capacity(self.kind.steps().len());
-        for &id in self.kind.steps() {
+        let mut steps = Vec::with_capacity(self.kind.steps_in(self.language).len());
+        for &id in self.kind.steps_in(self.language) {
             match self.steps.iter().position(|step| step.id == id) {
                 Some(at) => steps.push(self.steps.swap_remove(at)),
                 None => steps.push(GuidedStep::new(id)),
@@ -75,9 +77,37 @@ pub enum GuidedKind {
     SingleCell,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GuidedLanguage {
+    #[default]
+    R,
+    Python,
+}
+
+impl GuidedLanguage {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::R => "R",
+            Self::Python => "Python",
+        }
+    }
+}
+
 impl GuidedKind {
     /// The steps of this kind, in order.
     pub fn steps(self) -> &'static [GuidedStepId] {
+        self.steps_in(GuidedLanguage::R)
+    }
+
+    /// The steps for this kind of analysis in its recorded language.
+    pub fn steps_in(self, language: GuidedLanguage) -> &'static [GuidedStepId] {
+        if self == Self::SingleCell && language == GuidedLanguage::Python {
+            use GuidedStepId::*;
+            return &[
+                Samples, Quality, Normalise, Clusters, Markers, Names, Compare, Pathways, Report,
+            ];
+        }
         match self {
             Self::BulkRnaseq => &[
                 GuidedStepId::Samples,
@@ -240,6 +270,7 @@ pub enum GuidedStepId {
     Quality,
     /// Find changed genes (Explore's Find Changed Genes).
     Changed,
+    Normalise,
     /// Enriched gene sets of the changed genes (Explore's Find Enriched
     /// Pathways): over-representation or GSEA. Single-cell: for every
     /// compared cell type and comparison with changed genes.
@@ -263,6 +294,7 @@ impl GuidedStepId {
         match self {
             Self::Samples => "Your samples",
             Self::Quality => "Quality check",
+            Self::Normalise => "Normalise",
             Self::Changed => "Find changed genes",
             Self::Pathways => "Pathways",
             Self::Clusters => "Clusters",

@@ -18,10 +18,10 @@ use sandhill_proto::{
     GeoAuthorChoice, GeoAuthorFile, GeoAuthorMatch, GeoAuthorPreview, GeoAuthorVerdict,
     GeoAvailability, GeoCountSource, GeoKind, GeoMatchMethod, GeoProgress, GeoSample, GeoStage,
     GeoStudy, GuidedAnalysis, GuidedInput, GuidedInputRole, GuidedInputsStatus, GuidedKind,
-    GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs, QuickDeBatch,
-    QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings, QuickFactor,
-    QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues, SessionInfo,
-    TrustedFolder, geo_group_names,
+    GuidedLanguage, GuidedReportWritten, Known, QuickCard, QuickComparison, QuickCutoffs,
+    QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod, QuickDeOutput, QuickDeSettings,
+    QuickFactor, QuickRequest, QuickResult, QuickSettings, QuickTableKind, QuickValues,
+    SessionInfo, TrustedFolder, geo_group_names,
 };
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -960,6 +960,7 @@ impl TestPlace {
 
     fn create(&self, name: &str, group: Option<&str>, task: &str) -> Call {
         Call::GuidedCreateGeo {
+            language: Default::default(),
             accession: ACCESSION.into(),
             parent: self.projects.to_string_lossy().into_owned(),
             name: name.into(),
@@ -974,6 +975,7 @@ impl TestPlace {
 
     fn create_mouse(&self) -> Call {
         Call::GuidedCreateGeo {
+            language: Default::default(),
             accession: MOUSE_ACCESSION.into(),
             parent: self.projects.to_string_lossy().into_owned(),
             name: "Mouse GEO".into(),
@@ -994,6 +996,7 @@ impl TestPlace {
         task: &str,
     ) -> Call {
         Call::GuidedCreateGeo {
+            language: Default::default(),
             accession: accession.into(),
             parent: self.projects.to_string_lossy().into_owned(),
             name: task.into(),
@@ -1015,6 +1018,7 @@ impl TestPlace {
             }
         }
         Call::GuidedCreateGeo {
+            language: Default::default(),
             accession: spec.accession.into(),
             parent: self.projects.to_string_lossy().into_owned(),
             name: spec.name.into(),
@@ -3831,16 +3835,22 @@ async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
     assert!(report.contains(r"GSM9998802\_B\_5DGE\_matrix.mtx.gz"));
     assert_eq!(mock.data.requested(SC_ARCHIVE), 0);
 
-    let project: String = client
-        .call(place.create_tenx(
-            SC_ACCESSION,
-            &[SC_KEPT[0], SC_KEPT[1], "GSM9998803"],
-            Some(SC_GROUP),
-            "Filtered H5",
-        ))
-        .await
-        .unwrap();
+    let mut create = place.create_tenx(
+        SC_ACCESSION,
+        &[SC_KEPT[0], SC_KEPT[1], "GSM9998803"],
+        Some(SC_GROUP),
+        "Filtered H5",
+    );
+    if let Call::GuidedCreateGeo { language, .. } = &mut create {
+        *language = GuidedLanguage::Python;
+    }
+    let project: String = client.call(create).await.unwrap();
     let analysis = record(&client, &project).await;
+    assert_eq!(analysis.language, GuidedLanguage::Python);
+    assert_eq!(
+        analysis.steps[2].id,
+        sandhill_proto::GuidedStepId::Normalise
+    );
     let matrix = analysis
         .inputs
         .iter()
@@ -3863,8 +3873,13 @@ async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
         matrix.downloaded.as_ref().unwrap().sha256,
         sha256(&source.body)
     );
-    let card: QuickCard = client.call(Call::QuickCard { project }).await.unwrap();
-    let factors = card.factors.unwrap().value;
+    let card: QuickCard = client
+        .call(Call::QuickCard {
+            project: project.clone(),
+        })
+        .await
+        .unwrap();
+    let factors = &card.factors.as_ref().unwrap().value;
     assert_eq!(factors.len(), 1);
     assert_eq!(factors[0].name, SC_GROUP);
     assert_eq!(factors[0].levels, ["Healthy", "Ill"]);
@@ -3876,6 +3891,25 @@ async fn geo_tenx_creates_two_samples_with_original_file_provenance() {
             ("Donor.B".into(), "Healthy".into()),
         ]
     );
+
+    let sibling: String = client
+        .call(Call::GuidedStartAgain {
+            project: project.clone(),
+            language: GuidedLanguage::R,
+        })
+        .await
+        .unwrap();
+    let restarted = record(&client, &sibling).await;
+    assert_eq!(restarted.language, GuidedLanguage::R);
+    assert_eq!(restarted.inputs, analysis.inputs);
+    let copy = Path::new(&sibling).join(&matrix.file);
+    assert!(!copy.is_symlink());
+    assert_eq!(fs::read(copy).unwrap(), source.body);
+    let sibling_card: QuickCard = client
+        .call(Call::QuickCard { project: sibling })
+        .await
+        .unwrap();
+    assert_eq!(sibling_card.factors, card.factors);
 }
 
 #[tokio::test]

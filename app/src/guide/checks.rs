@@ -58,6 +58,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 (GuidedStepId::Samples, _) => return Err("Your samples has no Run".into()),
                 (GuidedStepId::Quality, true) => wb.sc_run_quality(),
                 (GuidedStepId::Quality, false) => wb.guided_run_quality(),
+                (GuidedStepId::Normalise, _) => {
+                    return Err("Normalise is coming in a later phase.".into());
+                }
                 (GuidedStepId::Changed, _) => wb.guided_run_changed(),
                 (GuidedStepId::Pathways, true) => wb.sc_run_pathways(),
                 (GuidedStepId::Pathways, false) => wb.guided_run_pathways(),

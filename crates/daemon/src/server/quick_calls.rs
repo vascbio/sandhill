@@ -777,6 +777,7 @@ impl Daemon {
     pub(super) async fn guided_create(
         &self,
         kind: GuidedKind,
+        language: sandhill_proto::GuidedLanguage,
         parent: String,
         name: String,
         inputs: Vec<String>,
@@ -784,12 +785,29 @@ impl Daemon {
     ) -> Result<Value> {
         let journal = self.journal.clone();
         let made = blocking(move || {
-            let made = guided::create(kind, &parent, &name, &inputs, sheet.as_deref())?;
+            let made = guided::create(kind, language, &parent, &name, &inputs, sheet.as_deref())?;
             projects::trust::trust(&journal, &made.to_string_lossy())?;
             Ok(made)
         })
         .await?;
         Ok(Value::String(made.to_string_lossy().into_owned()))
+    }
+
+    pub(super) async fn guided_start_again(
+        &self,
+        project: String,
+        language: sandhill_proto::GuidedLanguage,
+    ) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?);
+        self.trusted(vec![root.clone()], "start another guided analysis")
+            .await?;
+        let journal = self.journal.clone();
+        blocking(move || {
+            let made = guided::start_again(&root, language)?;
+            projects::trust::trust(&journal, &made.to_string_lossy())?;
+            Ok(Value::String(made.to_string_lossy().into_owned()))
+        })
+        .await
     }
 
     pub(super) async fn geo_lookup(&self, query: String) -> Result<Value> {

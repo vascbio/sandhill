@@ -405,6 +405,7 @@ impl Welcome {
         s.creating.set(true);
         s.problem.set(None);
         let created = daemon.call::<String>(Call::GuidedCreate {
+            language: Default::default(),
             kind: s.kind.get_untracked(),
             parent,
             name,

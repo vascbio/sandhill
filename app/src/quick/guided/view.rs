@@ -70,6 +70,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
         GuidedStepId::Samples if single_cell => "cells, genes and conditions",
         GuidedStepId::Quality if single_cell => "which cells to keep",
+        GuidedStepId::Normalise => "prepare the cells for clustering",
         GuidedStepId::Clusters => "which cells are alike",
         GuidedStepId::Markers => "the genes that stand out in each cluster",
         GuidedStepId::Names => "what each cluster may be",
@@ -85,6 +86,7 @@ fn purpose(id: GuidedStepId, single_cell: bool) -> &'static str {
 /// What the open step explains first.
 fn explanation(id: GuidedStepId, single_cell: bool) -> &'static str {
     match id {
+        GuidedStepId::Normalise => "",
         GuidedStepId::Samples if single_cell => {
             "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions."
         }
@@ -1476,7 +1478,7 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
                 ),
             ],
         ),
-        Step::Samples => (&[], &[]),
+        Step::Samples | Step::Normalise => (&[], &[]),
     }
 }
 
@@ -1761,7 +1763,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     let form = s.sc.form.as_ref();
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
-        Step::Samples => return None,
+        Step::Samples | Step::Normalise => return None,
         Step::Quality if single_cell => (
             "Run the Quality Check",
             Workbench::sc_run_quality,

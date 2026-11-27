@@ -265,6 +265,7 @@ fn size(bytes: u64) -> String {
 }
 
 pub(super) fn create(
+    language: sandhill_proto::GuidedLanguage,
     id: &str,
     parent: &str,
     name: &str,
@@ -337,7 +338,7 @@ pub(super) fn create(
         genome: "",
         date: record::today(),
     };
-    guided::create_with_inputs(GuidedKind::SingleCell, parent, name, |data| {
+    guided::create_with_inputs(GuidedKind::SingleCell, language, parent, name, |data| {
         let mut inputs = Vec::new();
         let mut index = 0;
         for selected in &chosen {
