@@ -218,7 +218,7 @@
   </gx-wide>
 
   <h2>Getting ready for Python</h2>
-  <p class="how">Welcome → R and Python. The size and time shown are placeholders until phase 0 measures them.</p>
+  <p class="how">Welcome → R and Python. The download size, the time and the tested list are made and measured in phase 0; the numbers drawn here are placeholders.</p>
   <gx-wide>
     <gx-tabs>
       <section data-tab="Make it"><figure class="gx-figure"><div class="gx-frame"><div data-draw="ready-offer"></div></div><figcaption>sandhill-omicverse offered as its own row, with what it is for and that the person’s own Python stays as it is</figcaption></figure></section>
@@ -541,14 +541,14 @@ var W = (function () {
   }
   /* R and Python: the pinned environment, made on request */
   function readyPage(state) {
-    var pin = '<div class="pk sm">' + [['omicverse 2.4.3', 'PyPI'], ['scanpy 1.11.4', 'PyPI, with OmicVerse'], ['pyscdblfinder 0.3.2', 'PyPI'], ['pydeseq2 0.5.2', 'PyPI'], ['anndata 0.11.4', 'conda-forge'], ['harmonypy 0.0.10', 'conda-forge']].map(function (p) {
-      return '<div class="p"><span>' + p[0] + '</span><span class="mu">' + p[1] + '</span></div>'; }).join('') + '<span class="mu">and 63 more, at the versions Sandhill tested · Show All</span></div>';
+    var pin = '<div class="pk sm">' + [['omicverse 2.4.3', 'PyPI, with its scanpy extra'], ['pyscdblfinder 0.3.2', 'PyPI'], ['pydeseq2', 'PyPI, at the version Sandhill tested'], ['Python 3.12', 'conda-forge']].map(function (p) {
+      return '<div class="p"><span>' + p[0] + '</span><span class="mu">' + p[1] + '</span></div>'; }).join('') + '<span class="mu">and the rest of Sandhill’s tested list · Show All</span></div>';
     var made = state !== 'offer' && state !== 'review';
     var omic;
     if (!made) {
       omic = '<div class="box"><div class="srow"><div class="t"><span>sandhill-omicverse</span><span class="sm mu">For single-cell analyses in Python: OmicVerse 2.4.3 and what it needs, at the versions Sandhill tested. Your own Python stays as it is.</span></div>' + btn('Make…', state === 'review' ? 'pri' : '') + '</div>' +
-        (state === 'review' ? '<div class="review"><span class="med">Make sandhill-omicverse with Python 3.12, OmicVerse 2.4.3 and 68 packages in ~/miniforge3/envs/sandhill-omicverse.</span><span class="mu">Why: the guided single-cell analysis in Python.</span>' +
-          '<span class="mu">About 1.2 GB to download · 41 GB free · about 6 minutes</span><span class="mu">Tool: mamba for 65 packages from conda-forge, then pip for OmicVerse and 2 packages conda-forge doesn’t have at these versions.</span>' +
+        (state === 'review' ? '<div class="review"><span class="med">Make sandhill-omicverse with Python 3.12, OmicVerse 2.4.3 and the packages on Sandhill’s tested list in ~/miniforge3/envs/sandhill-omicverse.</span><span class="mu">Why: the guided single-cell analysis in Python.</span>' +
+          '<span class="mu">About 1.2 GB to download · 41 GB free · about 6 minutes</span><span class="mu">Tool: mamba for what conda-forge has at these versions, then pip for OmicVerse and the few packages it doesn’t.</span>' +
           '<div class="brow"><span class="mu">Command</span><span class="flex"></span>' + btn('Copy') + '</div><div class="cmd">mamba create -n sandhill-omicverse --file sandhill-omicverse-2.4.3.txt\nmamba run -n sandhill-omicverse pip install --no-deps -r sandhill-omicverse-pip-2.4.3.txt</div>' +
           '<span class="mu">Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.</span>' +
           '<div class="brow r">' + btn('Cancel') + btn('Make', 'pri') + '</div></div>' : '') + '</div>';
