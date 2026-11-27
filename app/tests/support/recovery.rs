@@ -1,0 +1,223 @@
+//! The Guide's recovery after its kernel stops mid-step
+//! (`src/quick/guided/stopped.rs`), shared by `guided_recovery_r.rs` and
+//! `guided_recovery_python.rs`: a single-cell analysis of the local PBMC3k
+//! matrix reads its samples, its kernel is killed while the Quality check
+//! runs, the step says so plainly, and its Run starts a new kernel in the
+//! project and finishes the step. Each test is a file of its own, so its
+//! `HOME` is its own process's.
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Stdio};
+use std::time::{Duration, Instant};
+
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    Call, GuidedAnalysis, GuidedStatus, GuidedStepId, SessionInfo, SessionStatus, client,
+};
+
+pub fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+/// The local PBMC3k 10x matrix, read only.
+pub fn pbmc3k() -> Option<PathBuf> {
+    std::env::var_os("SANDHILL_PBMC3K_MATRIX")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home).join(
+                    "Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19",
+                )
+            })
+        })
+        .filter(|path| path.is_dir())
+}
+
+/// One call to the test's daemon, on a connection of its own.
+pub fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            tokio::time::timeout(Duration::from_secs(120), async {
+                let client = client::Client::connect_unix(socket).await?;
+                client.call::<T>(request).await
+            })
+            .await
+            .expect("the test daemon didn't answer within two minutes")
+        })
+        .unwrap()
+}
+
+/// The test daemon, seeing only the test's home (`extra` adds to it); its
+/// kernels keep their caches there and write no bytecode.
+pub fn serve(exe: &Path, home: &Path, state: &Path, extra: &[(&str, &str)]) -> Child {
+    let log = std::fs::File::create(state.with_extension("log")).unwrap();
+    let mut command = std::process::Command::new(exe);
+    command
+        .arg("--state-dir")
+        .arg(state)
+        .arg("serve")
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+        .env("JUPYTER_PATH", home.join("jupyter"))
+        .env("IPYTHONDIR", home.join("ipython"))
+        .env("MPLCONFIGDIR", home.join("matplotlib"))
+        .env("NUMBA_CACHE_DIR", home.join("numba"))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONNOUSERSITE", "1");
+    for (name, value) in extra {
+        command.env(name, value);
+    }
+    let mut serve = command.stdin(Stdio::null()).stderr(log).spawn().unwrap();
+    super::wait_for_daemon(&state.join("sandhilld.sock"), &mut serve);
+    serve
+}
+
+/// The app on the headless driver with the test's home and daemon, and
+/// `project` opened.
+pub fn open(exe: &Path, home: &Path, state: &Path, project: &str) -> Headless {
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("HOME", home);
+        std::env::set_var("SANDHILL_DAEMON", exe);
+        std::env::set_var("SANDHILL_SOCKET", state.join("sandhilld.sock"));
+        std::env::set_var("SANDHILL_STATE_DIR", state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+        for name in [
+            "CONDA_PREFIX",
+            "CONDA_EXE",
+            "CONDA_DEFAULT_ENV",
+            "CONDA_SHLVL",
+            "MAMBA_EXE",
+            "MAMBA_ROOT_PREFIX",
+        ] {
+            std::env::remove_var(name);
+        }
+    }
+    super::settings_already_asked(home, Path::new(project));
+    sandhill::init().unwrap();
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within(
+        "text:File → Open Folder… (⌘O) to open a project.",
+        Duration::from_secs(120),
+    )
+    .unwrap();
+    app.on_pick_paths(vec![PathBuf::from(project)]).unwrap();
+    app.press_key("mod+o").unwrap();
+    app
+}
+
+/// The project's running session: any, or one running code (`busy`), or
+/// one running nothing (`idle`).
+fn session(socket: &Path, project: &str, pending: impl Fn(u32) -> bool) -> Option<SessionInfo> {
+    call::<Vec<SessionInfo>>(socket, Call::ListSessions)
+        .into_iter()
+        .find(|s| {
+            s.status == SessionStatus::Running
+                && s.project.as_deref() == Some(project)
+                && pending(s.pending_runs)
+        })
+}
+
+/// Polls (every 50 ms, two minutes at most) for the project's session
+/// that `pending` accepts.
+fn wait_session(
+    app: &Headless,
+    socket: &Path,
+    project: &str,
+    what: &str,
+    pending: impl Fn(u32) -> bool,
+) -> SessionInfo {
+    let start = Instant::now();
+    loop {
+        if let Some(found) = session(socket, project, &pending) {
+            return found;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "no session {what} within two minutes\n{:?}",
+            app.screen().texts()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Reads the samples, starts the Quality check, kills the kernel while
+/// the step's code runs, checks the words, and runs the step again.
+pub fn stop_and_run_again(app: &mut Headless, socket: &Path, project: &str, language: &str) {
+    let texts = |app: &Headless| format!("{:?}", app.screen().texts());
+    for words in [
+        "text:Every sample has raw counts.",
+        "text:Ready to continue",
+    ] {
+        app.wait_for_within(words, Duration::from_secs(300))
+            .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
+    }
+    wait_session(app, socket, project, "idle after reading", |n| n == 0);
+    app.press("id:guided-continue").unwrap();
+    app.wait_for_within("id:guided-run", Duration::from_secs(30))
+        .unwrap();
+    app.press("id:guided-run").unwrap();
+
+    // Mid-step: the Quality check's code is running in the kernel.
+    let running = wait_session(app, socket, project, "running the step", |n| n > 0);
+    let pid = running.pid.expect("the kernel's process").to_string();
+    let killed = std::process::Command::new("kill")
+        .args(["-9", &pid])
+        .status()
+        .unwrap();
+    assert!(killed.success(), "kill -9 {pid}");
+
+    let footer = format!("text:{language} stopped, so this step didn't finish.");
+    let page = format!(
+        "text:{language} stopped before this step finished. Nothing already saved was \
+         changed. Run the step again to start {language} and finish it."
+    );
+    for words in [&footer, &page] {
+        app.wait_for_within(words, Duration::from_secs(60))
+            .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
+    }
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|text| text.contains("daemon error")),
+        "{}",
+        texts(app)
+    );
+
+    // Run again: a new kernel in the same project finishes the step, and
+    // Your samples keeps what it read.
+    app.press("id:guided-run").unwrap();
+    app.wait_for_within("text:Ready to continue", Duration::from_secs(300))
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(app)));
+    let again = wait_session(app, socket, project, "after Run", |_| true);
+    assert_ne!(again.id, running.id);
+    let analysis: GuidedAnalysis = call(
+        socket,
+        Call::GuidedRead {
+            project: project.into(),
+        },
+    );
+    for id in [GuidedStepId::Samples, GuidedStepId::Quality] {
+        let step = analysis.steps.iter().find(|s| s.id == id).unwrap();
+        assert_eq!(step.status, GuidedStatus::Done, "{id:?}");
+    }
+}

@@ -2,6 +2,8 @@
 //! test uses what it needs.
 #![allow(dead_code)]
 
+pub mod recovery;
+
 use std::ffi::OsStr;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
