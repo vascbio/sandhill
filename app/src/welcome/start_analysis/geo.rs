@@ -27,8 +27,8 @@ use sandhill_link::LOCAL;
 use sandhill_proto::client::ClientError;
 use sandhill_proto::{
     CANCELLED_ERROR, Call, DirEntry, DiskStats, EntryKind, GeoAuthorChoice, GeoCountSource,
-    GeoGroups, GeoKind, GeoProgress, GeoSample, GeoStudy, GeoTenx, QuickFactor, SystemStats,
-    geo_factor, geo_group_names, geo_group_values_vary, geo_groups,
+    GeoGroups, GeoKind, GeoProgress, GeoSample, GeoStudy, GeoTenx, GuidedLanguage, QuickFactor,
+    SystemStats, geo_factor, geo_group_names, geo_group_values_vary, geo_groups,
 };
 
 use super::super::Welcome;
@@ -141,6 +141,8 @@ impl Geo {
 pub(crate) struct GeoData {
     stage: Stage,
     host: String,
+    /// A single-cell study's Work in row: R (at first) or Python.
+    language: GuidedLanguage,
     looking_up: bool,
     /// The query submitted, and GEO's answer.
     lookup: Option<(String, Result<GeoStudy, String>)>,
@@ -379,6 +381,23 @@ impl GeoData {
 
     fn study(&self) -> Option<&GeoStudy> {
         self.lookup.as_ref()?.1.as_ref().ok()
+    }
+
+    /// The study shows as single-cell, with 10x files to work from: its
+    /// card asks Work in R or Python.
+    fn asks_language(&self) -> bool {
+        self.study()
+            .is_some_and(|study| shows_single_cell(self, study) && !study.tenx.is_empty())
+    }
+
+    /// The language the analysis is made in: the Work in row's choice for
+    /// a single-cell study's 10x files, else R.
+    fn language_made(&self) -> GuidedLanguage {
+        if self.source.is_tenx() {
+            self.language
+        } else {
+            GuidedLanguage::R
+        }
     }
 
     /// Lets go of the authors' preview, cancelling its reading on the device.
@@ -783,34 +802,56 @@ fn lookup(w: &Welcome, part: Option<&str>) {
     let lookup = daemon.call::<GeoStudy>(Call::GeoLookup {
         query: query.clone(),
     });
+    let w = w.clone();
     geo.spawn(async move {
         let answer = lookup.await.map_err(geo_error);
         if let Ok(study) = &answer {
             geo.name.set(study_name(study));
         }
-        geo.write(|d| {
+        let asks = geo.write(|d| {
             d.looking_up = false;
             if answer.is_ok() {
                 d.cancelled = false;
             }
             d.lookup = Some((query, answer));
+            d.asks_language()
         });
+        if asks {
+            w.omicverse_check(&host, false);
+        }
     });
+}
+
+/// The Work in row's R or Python; Python reads what the device has for
+/// it, if it wasn't read yet.
+fn choose_language(w: &Welcome, language: GuidedLanguage) {
+    let host = w.geo.write(|d| {
+        d.language = language;
+        d.host.clone()
+    });
+    if language == GuidedLanguage::Python {
+        w.omicverse_check(&host, false);
+    }
 }
 
 /// The study card's switch: Analyse as single-cell, or as bulk.
 fn switch_kind(w: &Welcome, single_cell: bool) {
-    w.geo.write(|d| {
+    let (asks, host) = w.geo.write(|d| {
         d.kind_override = Some(if single_cell {
             GeoKind::Bulk
         } else {
             GeoKind::SingleCell
         });
+        d.language = GuidedLanguage::R;
         d.abandon_authors();
         d.clear_samples();
         d.cancelled = false;
         d.problem = None;
+        (d.asks_language(), d.host.clone())
     });
+    if asks {
+        w.omicverse_check(&host, false);
+    }
 }
 
 /// Whether the study shows as single-cell: GEO's label, unless switched.
@@ -1011,7 +1052,7 @@ fn create(w: &Welcome) {
         Some((
             d.host.clone(),
             Call::GuidedCreateGeo {
-                language: Default::default(),
+                language: d.language_made(),
                 accession: study.accession.clone(),
                 parent,
                 name: name.clone(),
@@ -1160,6 +1201,8 @@ mod tests {
         QuickFactor,
     };
 
+    use sandhill_proto::GuidedLanguage;
+
     use super::{
         DownloadSize, GeoData, SampleSource, compare_detail, count, excerpt,
         leaves_too_little_space, study_name, study_tenx_summary,
@@ -1229,6 +1272,41 @@ mod tests {
             "Single-cell RNA-seq: 2 samples with 10x files (size not listed)"
         );
         assert_eq!(DownloadSize::from_samples(&study.tenx).known, 1_288_491_213);
+    }
+
+    /// The Work in row (drawn as `geoCard`): asked for a single-cell study
+    /// with 10x files, R at first, and the analysis is made in Python only
+    /// from those files.
+    #[test]
+    fn work_in_asks_for_10x_files_and_python_goes_with_them() {
+        let mut d = GeoData {
+            lookup: Some(("GSE1".into(), Ok(study()))),
+            ..GeoData::default()
+        };
+        assert!(d.asks_language());
+        assert_eq!(d.language, GuidedLanguage::R);
+        d.language = GuidedLanguage::Python;
+        d.select_samples(SampleSource::tenx(&study()));
+        assert_eq!(d.language_made(), GuidedLanguage::Python);
+        // GEO's ready counts are bulk's, in R.
+        d.select_samples(SampleSource::Ready);
+        assert_eq!(d.language_made(), GuidedLanguage::R);
+        // Analysed as bulk, or without 10x files, the row isn't asked.
+        d.kind_override = Some(sandhill_proto::GeoKind::Bulk);
+        assert!(!d.asks_language());
+        let mut whole = study();
+        whole.tenx.clear();
+        let d = GeoData {
+            lookup: Some(("GSE1".into(), Ok(whole))),
+            ..GeoData::default()
+        };
+        assert!(!d.asks_language());
+        // R's line says Ready only when the device's R is.
+        assert_eq!(
+            super::view::r_line(true),
+            "R runs with Seurat and scop. Ready."
+        );
+        assert_eq!(super::view::r_line(false), "R runs with Seurat and scop.");
     }
 
     #[test]

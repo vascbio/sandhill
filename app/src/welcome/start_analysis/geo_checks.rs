@@ -5,6 +5,7 @@
 //! - `geo-lookup QUERY`: QUERY typed, then Look Up; `geo-part GSE`: a
 //!   SuperSeries part's Look Up;
 //! - `geo-switch`: the study card's Analyse as single-cell / as bulk;
+//! - `geo-language r|python`: a single-cell study's Work in row;
 //! - `geo-continue`: the lookup's Continue; `geo-authors`: Choose the
 //!   Authors' Files (or Use the Authors' File Instead);
 //! - `geo-preview NAME`: an authors' file's Preview; `geo-confirm-guesses`,
@@ -50,6 +51,14 @@ pub fn run(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
             let single = geo.peek(|d| d.study().is_some_and(|s| shows_single_cell(d, s)));
             switch_kind(w, single);
         }
+        "geo-language" => choose_language(
+            w,
+            match arg {
+                "r" => GuidedLanguage::R,
+                "python" => GuidedLanguage::Python,
+                _ => return Err(format!("no language {arg:?}")),
+            },
+        ),
         "geo-continue" => continue_to_samples(w),
         "geo-authors" => set_stage(w, Stage::Authors),
         "geo-preview" => authors::preview_named(w, arg)?,
@@ -113,10 +122,12 @@ pub fn run(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
                     )
                 });
                 format!(
-                    ": stage {:?}, host {}, study {study}, kept {}/{}, compare {compare:?}, \
-                     also {:?}, parent {:?}, job {job:?}, problem {:?}{}",
+                    ": stage {:?}, host {}, study {study}, language {:?} (made in {:?}), kept {}/{}, \
+                     compare {compare:?}, also {:?}, parent {:?}, job {job:?}, problem {:?}{}",
                     d.stage,
                     d.host,
+                    d.language,
+                    d.language_made(),
                     d.n_kept(),
                     d.kept.len(),
                     {

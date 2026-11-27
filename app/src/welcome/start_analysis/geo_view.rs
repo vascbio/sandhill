@@ -298,7 +298,7 @@ fn lookup_page(w: &Welcome) -> View {
                     .on_press(move || lookup(&w, None))
                 };
                 let found = answer.map(|answer| match answer {
-                    Ok(study) => study_card(&w, study, single_cell).into_element(),
+                    Ok(study) => study_card(&w, d, study, single_cell).into_element(),
                     Err(problem) => text(problem.clone()).text_color(p.err).into_element(),
                 });
                 let mut actions = row().child(back_button(&w, Stage::Off, !d.looking_up));
@@ -344,9 +344,70 @@ fn lookup_page(w: &Welcome) -> View {
         .child(answer)
 }
 
-/// What GEO said of the study: its title, organism and summary, the switch
-/// between single-cell and bulk, and what Sandhill can use.
-fn study_card(w: &Welcome, study: &GeoStudy, single_cell: bool) -> View {
+/// "Work in: R / Python" on a single-cell study's card (drawn as
+/// `geoCard`), built like "Download on:", with what the language needs on
+/// the device under it.
+fn work_in(w: &Welcome, d: &GeoData) -> View {
+    let p = wp();
+    let mut picker = row().gap(px(look::GAP_6)).child(text("Work in:"));
+    for (language, id) in [
+        (GuidedLanguage::R, "geo-language-r"),
+        (GuidedLanguage::Python, "geo-language-python"),
+    ] {
+        let w = w.clone();
+        picker = picker.child(
+            small_button(
+                language.label(),
+                if d.language == language {
+                    Kind::Primary
+                } else {
+                    Kind::Plain
+                },
+                true,
+                id,
+            )
+            .on_press(move || choose_language(&w, language)),
+        );
+    }
+    let line = match d.language {
+        GuidedLanguage::R => Some((
+            r_line(super::super::super::ready::r_single_cell_ready(w, &d.host)),
+            p.muted,
+        )),
+        GuidedLanguage::Python => {
+            super::super::super::ready::python_answer(w, &d.host).map(|answer| {
+                let (line, tone) = super::super::super::ready::python_line(&answer);
+                (
+                    line,
+                    match tone {
+                        super::super::super::ready::Tone::Muted => p.muted,
+                        super::super::super::ready::Tone::Warn => p.warn,
+                    },
+                )
+            })
+        }
+    };
+    view()
+        .gap(px(look::GAP_6))
+        .test_id("geo-work-in")
+        .child(picker)
+        .child(line.map(|(line, color)| widgets::small(line, color).test_id("geo-language-line")))
+}
+
+/// R's line under the Work in row: what it runs, and "Ready." when the
+/// device's R has the single-cell packages.
+pub(super) fn r_line(ready: bool) -> String {
+    let mut line = String::from("R runs with Seurat and scop.");
+    if ready {
+        line.push_str(" Ready.");
+    }
+    line
+}
+
+/// What GEO said of the study: its title, organism and summary, what
+/// Sandhill can use, the language for 10x files, and the switch between
+/// single-cell and bulk (last on a single-cell study, as drawn).
+fn study_card(w: &Welcome, d: &GeoData, study: &GeoStudy, single_cell: bool) -> View {
     let p = wp();
     let mut card = view()
         .w_full()
@@ -363,24 +424,22 @@ fn study_card(w: &Welcome, study: &GeoStudy, single_cell: bool) -> View {
     if !study.summary.is_empty() {
         card = card.child(text(excerpt(&study.summary)).text_color(p.muted));
     }
-    if !matches!(study.availability, GeoAvailability::SuperSeries { .. }) {
+    let switch = (!matches!(study.availability, GeoAvailability::SuperSeries { .. })).then(|| {
         let w = w.clone();
-        card = card.child(
-            row().child(
-                small_button(
-                    if single_cell {
-                        "Analyse as bulk"
-                    } else {
-                        "Analyse as single-cell"
-                    },
-                    Kind::Plain,
-                    true,
-                    "geo-switch-kind",
-                )
-                .on_press(move || switch_kind(&w, single_cell)),
-            ),
-        );
-    }
+        row().child(
+            small_button(
+                if single_cell {
+                    "Analyse as bulk"
+                } else {
+                    "Analyse as single-cell"
+                },
+                Kind::Plain,
+                true,
+                "geo-switch-kind",
+            )
+            .on_press(move || switch_kind(&w, single_cell)),
+        )
+    });
     if single_cell {
         card = card.child(text(study_tenx_summary(study)));
         if study.tenx.is_empty() {
@@ -392,9 +451,12 @@ fn study_card(w: &Welcome, study: &GeoStudy, single_cell: bool) -> View {
                     "The guided single-cell analysis needs one 10x output per sample for now.",
                 ))
                 .child(row().child(open_page_button(study)));
+        } else {
+            card = card.child(work_in(w, d));
         }
-        return card;
+        return card.child(switch);
     }
+    card = card.child(switch);
     match &study.availability {
         GeoAvailability::Ready { genome } => card.child(text(format!(
             "Ready counts from GEO: {} {} ({genome}).",
