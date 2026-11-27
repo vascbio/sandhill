@@ -39,6 +39,8 @@ const JOURNALED: &[&str] = &[
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// ipykernel can wait ten seconds for an output flush after acknowledging shutdown.
+const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(15);
 /// How long a kernel has to stop of itself before a run in it is interrupted.
 const SHUTDOWN_INTERRUPT: Duration = Duration::from_secs(1);
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(2);
@@ -924,8 +926,9 @@ impl Actor {
             .await
             .context("The kernel is still getting ready. Try stopping it again in a moment.")?;
         let started = tokio::time::Instant::now();
-        let deadline = started + SHUTDOWN_GRACE;
+        let mut deadline = started + SHUTDOWN_GRACE;
         let msg = JupyterMessage::new(ShutdownRequest { restart: false }, None);
+        let request_id = msg.header.msg_id.clone();
         // A vanished/disconnected kernel must not hang management forever.
         let sent = match tokio::time::timeout_at(deadline, self.conn.control.send(msg)).await {
             Ok(Ok(())) => "sent",
@@ -940,20 +943,29 @@ impl Actor {
         let busy = !self.runs.is_empty();
         let interrupt_at = tokio::time::Instant::now() + SHUTDOWN_INTERRUPT;
         let mut interrupted = !busy;
-        while self.kernel_alive() && tokio::time::Instant::now() < deadline {
-            if !interrupted && tokio::time::Instant::now() >= interrupt_at {
+        let mut acknowledged = false;
+        while self.kernel_alive() {
+            let now = tokio::time::Instant::now();
+            if !acknowledged
+                && self.conn.shutdown_reply.borrow().as_deref() == Some(request_id.as_str())
+            {
+                acknowledged = true;
+                deadline = now + SHUTDOWN_EXIT_GRACE;
+            }
+            if now >= deadline {
+                break;
+            }
+            if !interrupted && now >= interrupt_at {
                 interrupted = true;
                 let _ = tokio::time::timeout_at(deadline, self.interrupt()).await;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tokio::time::sleep_until(deadline.min(now + Duration::from_millis(100))).await;
         }
         if self.kernel_alive() {
-            // Says what happened, so a stop that fails only now and then
-            // (seen on CI) can be told apart: a request that never got there,
-            // or a kernel that got it and was slow to exit.
+            let response = if acknowledged { "acknowledged" } else { sent };
             bail!(
                 "kernel did not stop gracefully; explicit force is required \
-                 (shutdown request {sent}; {}; still running after {:.1} s)",
+                 (shutdown request {response}; {}; still running after {:.1} s)",
                 if busy {
                     "a run was interrupted"
                 } else {
@@ -1004,7 +1016,6 @@ impl Actor {
         match msg {
             KernelMsg::IoPub(msg) => self.on_iopub(msg).await,
             KernelMsg::Shell(msg) => self.on_shell(msg),
-            KernelMsg::Control(_) => {}
             KernelMsg::Stdin(msg) => self.on_stdin(msg).await,
         }
     }
@@ -1324,10 +1335,7 @@ pub(crate) async fn wait_until_ready(
         let (mut reply, mut iopub_seen) = (None, false);
         let deadline = tokio::time::Instant::now() + Duration::from_millis(1000);
         while let Ok(Some(msg)) = tokio::time::timeout_at(deadline, rx.recv()).await {
-            let (KernelMsg::IoPub(m)
-            | KernelMsg::Shell(m)
-            | KernelMsg::Control(m)
-            | KernelMsg::Stdin(m)) = &msg;
+            let (KernelMsg::IoPub(m) | KernelMsg::Shell(m) | KernelMsg::Stdin(m)) = &msg;
             let is_ours =
                 m.parent_header.as_ref().map(|h| h.msg_id.as_str()) == Some(request_id.as_str());
             match &msg {

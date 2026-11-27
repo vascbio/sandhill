@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 use anyhow::{Context, Result};
-use jupyter_protocol::{ConnectionInfo, JupyterMessage, connection_info::Transport};
+use jupyter_protocol::{
+    ConnectionInfo, JupyterMessage, JupyterMessageContent, ReplyStatus, connection_info::Transport,
+};
 use jupyter_zmq_client::{
     DealerSendConnection, KernelspecDir, create_client_control_connection,
     create_client_heartbeat_connection, create_client_iopub_connection,
@@ -14,7 +16,7 @@ use jupyter_zmq_client::{
 };
 use sandhill_proto::KernelspecInfo;
 use tokio::process::Child;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::kernelspecs::{self, Search};
@@ -290,7 +292,6 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 pub enum KernelMsg {
     IoPub(JupyterMessage),
     Shell(JupyterMessage),
-    Control(JupyterMessage),
     /// A question for the user (`input_request`), from code that is running.
     Stdin(JupyterMessage),
 }
@@ -302,6 +303,9 @@ pub struct KernelConnection {
     pub shell: DealerSendConnection,
     pub control: DealerSendConnection,
     pub stdin: DealerSendConnection,
+    /// The request ID of the last successful shutdown reply. Keep it separate
+    /// from output so the actor can see it while waiting for the process to exit.
+    pub(crate) shutdown_reply: watch::Receiver<Option<String>>,
     readers: Vec<JoinHandle<()>>,
 }
 
@@ -339,7 +343,7 @@ pub async fn connect(
     let iopub_tx = tx.clone();
     let shell_tx = tx.clone();
     let stdin_tx = tx.clone();
-    let control_tx = tx;
+    let (shutdown_tx, shutdown_reply) = watch::channel(None);
     let readers = vec![
         tokio::spawn(async move {
             loop {
@@ -375,8 +379,11 @@ pub async fn connect(
             loop {
                 match crate::quirks::read(&mut control_recv).await {
                     Ok(msg) => {
-                        if control_tx.send(KernelMsg::Control(msg)).await.is_err() {
-                            break;
+                        if matches!(msg.content, JupyterMessageContent::ShutdownReply(reply)
+                            if reply.status == ReplyStatus::Ok && !reply.restart)
+                            && let Some(parent) = msg.parent_header
+                        {
+                            let _ = shutdown_tx.send(Some(parent.msg_id));
                         }
                     }
                     Err(err) if skippable(&err) => {
@@ -406,6 +413,7 @@ pub async fn connect(
         shell: shell_send,
         control: control_send,
         stdin: stdin_send,
+        shutdown_reply,
         readers,
     })
 }
