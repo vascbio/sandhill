@@ -31,6 +31,7 @@ Run these commands from the repository root:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
+export RUSTFLAGS="--remap-path-prefix=$HOME=~"
 MACOSX_DEPLOYMENT_TARGET=14.0 GHOSTTY_VT_FROM_SOURCE=1 cargo build --locked --release -p sandhill-daemon
 (cd app && MACOSX_DEPLOYMENT_TARGET=14.0 GHOSTTY_VT_FROM_SOURCE=1 cargo build --locked --release)
 sh app/bundle-mac.sh
@@ -40,7 +41,9 @@ The script puts the ad-hoc signed bundle in
 `app/target/release/Sandhill.app`, beside the `sandhill` program. It includes
 sandhilld for this Mac, the icon catalog and fallback icon, and the
 programs and notices for servers. It replaces an existing bundle at that
-path.
+path. `RUSTFLAGS` keeps this Mac's home folder out of the programs, whose
+panic messages name the source files they were built from; the script
+refuses a program built without it.
 
 GitHub builds of `main` and local builds include all server tools. A release
 also has a small download that fetches the x86-64 Linux tools on first use.

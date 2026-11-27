@@ -9,7 +9,10 @@ destination=${1:-"$repo/app/target/debug/Sandhill.app/Contents/Resources/daemons
 mkdir -p "$destination"
 
 target=x86_64-unknown-linux-musl
-cargo zigbuild --manifest-path "$repo/Cargo.toml" --locked --release \
+# The remap keeps this computer's home folder out of the program: its panic
+# messages name the source files they come from.
+RUSTFLAGS="--remap-path-prefix=$HOME=~${RUSTFLAGS:+ $RUSTFLAGS}" \
+    cargo zigbuild --manifest-path "$repo/Cargo.toml" --locked --release \
     --package sandhill-daemon --bin sandhilld --target "$target"
 cp "$repo/target/$target/release/sandhilld" "$destination/sandhilld-$target"
 chmod 755 "$destination/sandhilld-$target"

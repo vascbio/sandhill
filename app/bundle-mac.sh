@@ -2,7 +2,11 @@
 # Puts together app/target/release/Sandhill.app from the release builds.
 # Local bundles include all server tools, like GitHub builds of main.
 #
-# Build first, from the repository's root:
+# Build first, from the repository's root. RUSTFLAGS keeps this Mac's home
+# folder out of the programs: their panic messages name the source files
+# they come from, and those sit in the home folder (cargo's and rustup's
+# downloads, and this repository).
+#   export RUSTFLAGS="--remap-path-prefix=$HOME=~"
 #   (cd app && MACOSX_DEPLOYMENT_TARGET=14.0 GHOSTTY_VT_FROM_SOURCE=1 cargo build --locked --release)
 #   MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --locked --release -p sandhill-daemon
 # Needs cargo-about 0.9 for the notices (`cargo install cargo-about --locked
@@ -16,6 +20,17 @@ cd "$repo"
 app="app/target/release/Sandhill.app"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
 commit=$(git rev-parse --short=7 HEAD)
+
+# Refuse a program built without the RUSTFLAGS above, before the old bundle
+# is replaced.
+refuse_home() {
+    if LC_ALL=C grep -q -F "$HOME/" "$1"; then
+        echo "$1 names $HOME: build it again with the RUSTFLAGS at the top of this script" >&2
+        exit 1
+    fi
+}
+refuse_home app/target/release/sandhill
+refuse_home target/release/sandhilld
 
 rm -rf 'app/target/release/Sandhill.app'
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/licenses/icons"
@@ -31,6 +46,7 @@ cp app/assets/icon/icon.icns "$app/Contents/Resources/Sandhill.icns"
 # Ruff downloads, including the Apple silicon builds used on this Mac.
 daemons="$app/Contents/Resources/daemons"
 sh app/build-server-daemons.sh "$daemons"
+refuse_home "$daemons/sandhilld-x86_64-unknown-linux-musl"
 
 # Same Ark release and asset names as the Mac workflow. Ark links glibc
 # on Linux, so its targets use -gnu while the other Linux builds use musl.
