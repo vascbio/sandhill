@@ -316,6 +316,9 @@ pub const QUICK_R_MIN: (u32, u32) = (4, 4);
 /// What Quick Tools needs on this computer, and what is there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickReadiness {
+    /// This daemon protects newly started Python kernels from the OmicVerse usage report.
+    #[serde(default)]
+    pub omicverse_report_blocked: bool,
     /// The R an R kernel runs, else the newest R found; `None` without R.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r: Option<QuickR>,

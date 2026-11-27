@@ -253,6 +253,7 @@ pub fn readiness(
     let python = super::python::readiness(search, &super::sources::chosen(record_path));
     let (tools, brew, brew_version) = super::install::readiness_tools(search, python.tool.as_ref());
     QuickReadiness {
+        omicverse_report_blocked: true,
         r,
         kernel: kernel.map(|(name, _)| name),
         packages,

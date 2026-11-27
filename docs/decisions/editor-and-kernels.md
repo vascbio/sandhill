@@ -67,6 +67,20 @@ by sentence); where an older plan differs, this wins.
   2026-11-16).
 
 ## Kernels and the Console
+- Sandhill blocks OmicVerse’s location lookup and usage report in every new
+  Python kernel, on this Mac and on connected servers (Juanjose, 2026-11-26).
+  OmicVerse 2.4.3 silently sends location, public IP and computer details
+  over plain HTTP when its settings first load. Sandhill disables its sender
+  in memory. An unreviewed OmicVerse release or a change to the checked
+  source files stops the OmicVerse import with an explanation. Review a new
+  release with both requests redirected locally before allowing it.
+  The R and Python page reads `QuickReadiness.omicverse_report_blocked`
+  from the selected device (absent on older daemons, treated as false).
+  Page text: “Sandhill blocks OmicVerse’s location lookup and usage report
+  in every Python session it starts.” Methods for a protected analysis:
+  “Sandhill blocked OmicVerse’s location lookup and usage report during
+  this analysis.” A session already running when the daemon is upgraded
+  needs a restart for the protection to apply.
 - Kernel status is a dot inside the picker,
   after the kernel name. The Console's picker shows its bound file and kernel
   together; it lists the bound file's kernel, the device's other sessions and
