@@ -1222,6 +1222,16 @@ pub enum Call {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         guided_step: Option<GuidedStepId>,
     },
+    /// Inspect the local database and review its source, size and destination.
+    /// Downloads nothing. Returns [`ScsaDownloadPlan`].
+    PlanScsaDownload {
+        project: String,
+    },
+    /// After the person approves the review, fetch and verify the SCSA database.
+    /// Requires [`Call::PlanScsaDownload`] for this project. Returns [`QuickInstalling`].
+    RunScsaDownload {
+        project: String,
+    },
     /// Makes a guided analysis (`docs/design/guided-analysis-plan.md`):
     /// the folder `parent/name` with `data/` (links to `inputs` and the
     /// optional `sheet`, all absolute paths), `results/`, an Explore card

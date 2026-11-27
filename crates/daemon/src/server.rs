@@ -96,6 +96,7 @@ pub struct Daemon {
     project_setup_plans: Mutex<HashMap<(String, String), crate::quick::project_packages::Work>>,
     own_copy_plan: Mutex<Option<(sandhill_proto::OwnSetup, crate::quick::own::Work)>>,
     guided_runtime_review: Mutex<Option<sandhill_proto::RuntimePlan>>,
+    scsa_download_reviews: Mutex<HashSet<PathBuf>>,
     pub(crate) maintenance: AtomicBool,
     pub(crate) stopping: AtomicBool,
     pub(crate) analysis_gate: tokio::sync::Mutex<()>,
@@ -171,6 +172,7 @@ impl Daemon {
             project_setup_plans: Mutex::default(),
             own_copy_plan: Mutex::default(),
             guided_runtime_review: Mutex::default(),
+            scsa_download_reviews: Mutex::default(),
             next_connection: AtomicU64::new(1),
             options,
             started_ms: crate::journal::now_ms(),
@@ -408,6 +410,8 @@ impl Daemon {
                 self.quick_run(session, project, request, guided_step)
                     .await?
             }
+            Call::PlanScsaDownload { project } => self.plan_scsa_download(project).await?,
+            Call::RunScsaDownload { project } => self.run_scsa_download(project).await?,
             Call::GuidedCreate {
                 language,
                 kind,

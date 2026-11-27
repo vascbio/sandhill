@@ -783,6 +783,42 @@ impl Default for ScPythonCutoffs {
 pub const SC_PYTHON_FILTERED: &str = "results/sc_filtered.h5ad";
 pub const SC_PYTHON_NORMALISED: &str = "results/sc_normalised.h5ad";
 pub const SC_PYTHON_CLUSTERED: &str = "results/sc_clustered.h5ad";
+pub const SC_PYTHON_NAMED: &str = "results/sc_named.h5ad";
+pub const SC_PYTHON_MARKERS: &str = "results/sc_markers.csv";
+pub const SC_CLUSTER_NAMES: &str = "results/sc_cluster_names.csv";
+pub const SCSA_DATABASE: &str = "results/genesets/scsa/pySCSA_2023_v2_plus.db";
+
+/// Species for local SCSA name suggestions. An omitted choice uses the gene symbols.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScsaSpecies {
+    Human,
+    Mouse,
+}
+
+/// Whether the published SCSA reference is present and matches the shipped digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScsaDatabaseState {
+    Missing,
+    Ready,
+    Invalid,
+}
+
+/// Review shown before the Guide can fetch the local SCSA reference.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScsaDownloadPlan {
+    pub state: ScsaDatabaseState,
+    pub what: String,
+    pub reason: String,
+    /// The full destination file path. Its parent is the folder shown in the review.
+    pub file: String,
+    pub source: String,
+    pub bytes: u64,
+    pub sha256: String,
+    pub free_mb: Option<u64>,
+    pub refused: Option<String>,
+}
 
 /// The Python Guide computes PCA once, before trying clustering settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

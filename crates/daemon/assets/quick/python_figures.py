@@ -58,7 +58,7 @@ def guide_write_lock(output):
         yield
 
 
-def publish_guided_object(output, adata, figures, designs):
+def publish_guided_object(output, adata, figures, designs, table=None):
     reported = []
     with tempfile.TemporaryDirectory(prefix=".guide-", dir=output.parent) as temporary:
         staging = Path(temporary)
@@ -66,6 +66,11 @@ def publish_guided_object(output, adata, figures, designs):
         if adata is not None:
             adata.write_h5ad(data)
         pending = []
+        if table is not None:
+            target, rows = table
+            temporary_csv = staging / target.name
+            rows.to_csv(temporary_csv, index=False)
+            pending.append((temporary_csv, target))
         for suffix, label, figure in designs:
             name = f"{figures['prefix']}-{suffix}.png"
             temporary_png = staging / name
@@ -75,17 +80,17 @@ def publish_guided_object(output, adata, figures, designs):
             reported.append({"file": f"results/figures/{name}", "label": label})
 
         with guide_write_lock(output):
-            # Roll back the small PNGs if publishing the object fails.
+            # Roll back the CSV and PNGs if publishing the object fails.
             written = []
             try:
-                for temporary_png, target in pending:
+                for temporary_file, target in pending:
                     backup = None
                     if target.exists() or target.is_symlink():
                         if not target.is_file() or target.is_symlink():
-                            raise GuideProblem(f"{target.name} is not a regular figure file.")
+                            raise GuideProblem(f"{target.name} is not a regular result file.")
                         backup = staging / f"previous-{target.name}"
                         shutil.copyfile(target, backup)
-                    temporary_png.replace(target)
+                    temporary_file.replace(target)
                     written.append((target, backup))
                 if adata is not None:
                     data.replace(output)

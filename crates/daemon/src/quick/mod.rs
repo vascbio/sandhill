@@ -30,6 +30,7 @@ pub mod recognise;
 pub mod record;
 pub mod run;
 mod runtime_plan;
+pub(crate) mod scsa;
 pub mod setup;
 pub(crate) mod sources;
 mod space;

@@ -1334,6 +1334,22 @@ pub enum QuickRequest {
     /// `facts.top`: `[{cluster, genes}]` (five per cluster),
     /// `facts.checks` and `facts.methods`.
     ScMarkers { input: String, table: String },
+    /// OmicVerse's Wilcoxon markers on all kept log-normalised genes. Returns
+    /// `table`, `figures`, and `facts.rows`, `top` (`[{cluster, genes}]`),
+    /// `genes_tested`, `method`, `exploratory`, `outputs`, `checks` and `methods`.
+    ScMarkersPython {
+        #[serde(default = "default_sc_python_clustered")]
+        input: String,
+    },
+    /// Local SCSA suggestions from the saved marker table. Returns
+    /// `facts.suggestions` (`[{cluster, name, score, markers, source}]`),
+    /// `species` and `database`. Writes no names and never downloads.
+    ScSuggestScsa {
+        #[serde(default = "default_sc_python_clustered")]
+        input: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        species: Option<crate::ScsaSpecies>,
+    },
     /// Single-cell, "Name the clusters": `names` (every cluster, "Unknown"
     /// allowed) on `input` (`results/sc_clustered.rds`), a UMAP labelled by
     /// name, saved as `output` (`results/sc_named.rds`) and
@@ -1341,6 +1357,16 @@ pub enum QuickRequest {
     ScNames {
         input: String,
         names: Vec<crate::ScClusterName>,
+        output: String,
+    },
+    /// Save the names the person chose, including Unknown. Returns `table`,
+    /// `figures` and `facts.names` (`[{cluster, name, cells, markers}]`),
+    /// `named`, `unknown`, `outputs`, `checks` and `methods`.
+    ScNamesPython {
+        #[serde(default = "default_sc_python_clustered")]
+        input: String,
+        names: Vec<crate::ScClusterName>,
+        #[serde(default = "default_sc_python_named")]
         output: String,
     },
     /// Single-cell, "Compare conditions" (`docs/design/pseudobulk-plan.md`,
@@ -1414,6 +1440,10 @@ fn default_sc_python_normalised() -> String {
 
 fn default_sc_python_clustered() -> String {
     crate::SC_PYTHON_CLUSTERED.into()
+}
+
+fn default_sc_python_named() -> String {
+    crate::SC_PYTHON_NAMED.into()
 }
 
 fn default_sc_compared() -> String {

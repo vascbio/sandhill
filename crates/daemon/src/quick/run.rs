@@ -12,8 +12,8 @@ use sandhill_proto::{
     GuidedLanguage, GuidedOutcome, GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch,
     QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
     QuickProblem, QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind,
-    QuickValues, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonClustering,
-    ScSample, hex,
+    QuickValues, SC_CLUSTER_NAMES, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED, SC_PYTHON_MARKERS,
+    SC_PYTHON_NAMED, SC_PYTHON_NORMALISED, ScPythonClustering, ScSample, hex,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,7 +21,7 @@ use sha2::{Digest, Sha256};
 
 use super::cell_ranger;
 use super::folder::inside;
-use super::guided;
+use super::{guided, scsa};
 
 /// The templates (`assets/quick/quick.R`).
 pub const SCRIPT: &str = concat!(
@@ -490,6 +490,22 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 table: table.clone(),
             }
         }
+        QuickRequest::ScMarkersPython { input } => {
+            let root = folder.canonicalize()?;
+            sc_write_at(&root, SC_PYTHON_MARKERS, "csv")?;
+            QuickRequest::ScMarkersPython {
+                input: sc_python_clustered(&root, input)?,
+            }
+        }
+        QuickRequest::ScSuggestScsa { input, species } => {
+            let root = folder.canonicalize()?;
+            scsa::destination(&root)?;
+            sc_write_at(&root, SC_PYTHON_MARKERS, "csv")?;
+            QuickRequest::ScSuggestScsa {
+                input: sc_python_clustered(&root, input)?,
+                species: *species,
+            }
+        }
         QuickRequest::ScNames {
             input,
             names,
@@ -502,6 +518,22 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 input,
                 names: names.clone(),
                 output,
+            }
+        }
+        QuickRequest::ScNamesPython {
+            input,
+            names,
+            output,
+        } => {
+            let root = folder.canonicalize()?;
+            if sc_relative(&root, output)? != SC_PYTHON_NAMED {
+                bail!("This step saves {SC_PYTHON_NAMED}.");
+            }
+            sc_write_at(&root, SC_CLUSTER_NAMES, "csv")?;
+            QuickRequest::ScNamesPython {
+                input: sc_python_clustered(&root, input)?,
+                names: names.clone(),
+                output: sc_path(sc_write_at(&root, output, "h5ad")?)?,
             }
         }
         QuickRequest::ScCompare {
@@ -747,6 +779,14 @@ fn sc_python_pair(
     ))
 }
 
+fn sc_python_clustered(root: &Path, input: &str) -> Result<String> {
+    if sc_relative(root, input)? != SC_PYTHON_CLUSTERED {
+        bail!("This step reads {SC_PYTHON_CLUSTERED}.");
+    }
+    sc_write_at(root, input, "h5ad")?;
+    sc_path(sc_object(root, input, "h5ad")?)
+}
+
 fn sc_object_pair(
     root: &Path,
     input: &str,
@@ -807,11 +847,14 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         QuickRequest::ScCluster { input, output, .. }
         | QuickRequest::ScNormalisePython { input, output, .. }
         | QuickRequest::ScClusterPython { input, output, .. }
+        | QuickRequest::ScNamesPython { input, output, .. }
         | QuickRequest::ScNames { input, output, .. } => {
             relative(input)?;
             relative(output)?;
         }
-        QuickRequest::ScMarkers { input, .. } => relative(input)?,
+        QuickRequest::ScMarkers { input, .. }
+        | QuickRequest::ScMarkersPython { input }
+        | QuickRequest::ScSuggestScsa { input, .. } => relative(input)?,
         QuickRequest::ScCompare {
             input,
             samples,
@@ -991,8 +1034,12 @@ pub(crate) fn figure_target(
         (Step::Clusters, QuickRequest::ScCluster { .. } | QuickRequest::ScClusterPython { .. }) => {
             ("clusters", None)
         }
-        (Step::Markers, QuickRequest::ScMarkers { .. }) => ("marker-genes", None),
-        (Step::Names, QuickRequest::ScNames { .. }) => ("name-the-clusters", None),
+        (Step::Markers, QuickRequest::ScMarkers { .. } | QuickRequest::ScMarkersPython { .. }) => {
+            ("marker-genes", None)
+        }
+        (Step::Names, QuickRequest::ScNames { .. } | QuickRequest::ScNamesPython { .. }) => {
+            ("name-the-clusters", None)
+        }
         (Step::Compare, QuickRequest::ScCompare { .. }) => ("compare-conditions", None),
         (Step::Pathways, QuickRequest::ScPathways { .. }) => ("pathways", None),
         _ => return Ok(None),
@@ -1389,6 +1436,22 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             result.table = Some(markers);
             result.sentence = sc_sentence(&reply)?;
         }
+        QuickRequest::ScMarkersPython { .. } => {
+            result.table = Some(sc_cluster_table(
+                reply["table"].take(),
+                "sc_markers",
+                SC_PYTHON_MARKERS.into(),
+            )?);
+            result.sentence = sc_sentence(&reply)?;
+        }
+        QuickRequest::ScNamesPython { .. } => {
+            result.table = Some(sc_cluster_table(
+                reply["table"].take(),
+                "sc_cluster_names",
+                SC_CLUSTER_NAMES.into(),
+            )?);
+            result.sentence = sc_sentence(&reply)?;
+        }
         QuickRequest::ScCompare { .. } => {
             result.sentence = sc_sentence(&reply)?;
             if let Some(raw) = reply
@@ -1421,11 +1484,22 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
         | QuickRequest::ScNormalisePython { .. }
         | QuickRequest::ScClusterPython { .. }
         | QuickRequest::ScCluster { .. }
+        | QuickRequest::ScSuggestScsa { .. }
         | QuickRequest::ScNames { .. } => {
             result.sentence = sc_sentence(&reply)?;
         }
     }
     Ok(result)
+}
+
+fn sc_cluster_table(value: Value, name: &str, file: String) -> Result<QuickTable> {
+    let raw: RawTable = serde_json::from_value(value).context("the cluster table can't be read")?;
+    if raw.name != name {
+        bail!("The template returned an unexpected cluster table.");
+    }
+    let mut table = raw.recognized(file, None);
+    table.recognition.kind = QuickTableKind::Unknown;
+    Ok(table)
 }
 
 fn sc_tables(raw: Value, directory: &str, kind: QuickTableKind) -> Result<Vec<QuickTable>> {

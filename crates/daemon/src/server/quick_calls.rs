@@ -9,14 +9,14 @@ use sandhill_proto::{
     EVENT_RUN_FINISHED, EnvAction, EnvMode, GeoAuthorChoice, GeoAuthorMatch, GeoMatchMethod,
     GeoSample, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId, InstalledKey, NewRuntime,
     OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling,
-    QuickProblem, QuickRequest, QuickResult,
+    QuickProblem, QuickRequest, QuickResult, ScsaDatabaseState,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
 use crate::quick::geo;
 use crate::quick::{
-    archive, folder, guided, guided_python, install, own, python, record, run, setup,
+    archive, folder, guided, guided_python, install, own, python, record, run, scsa, setup,
 };
 use crate::quick::{env_actions, env_updates, environments, package_search, python_run};
 use crate::terminal::Launch;
@@ -731,6 +731,48 @@ impl Daemon {
         Ok(Value::Null)
     }
 
+    pub(super) async fn plan_scsa_download(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?).canonicalize()?;
+        self.trusted(vec![root.clone()], "use the SCSA database")
+            .await?;
+        self.scsa_download_reviews.lock().unwrap().remove(&root);
+        let plan = blocking({
+            let root = root.clone();
+            move || scsa::plan(&root)
+        })
+        .await?;
+        if plan.state != ScsaDatabaseState::Ready && plan.refused.is_none() {
+            self.scsa_download_reviews.lock().unwrap().insert(root);
+        }
+        Ok(serde_json::to_value(plan)?)
+    }
+
+    pub(super) async fn run_scsa_download(&self, project: String) -> Result<Value> {
+        let root = PathBuf::from(projects::normalize(&project)?).canonicalize()?;
+        self.trusted(vec![root.clone()], "download the SCSA database")
+            .await?;
+        ensure!(
+            self.scsa_download_reviews.lock().unwrap().remove(&root),
+            "Review the SCSA database download before starting it."
+        );
+        let executable = self.options.executable.clone();
+        let record = self.install_record();
+        self.quick_job(move |log| {
+            let plan = scsa::plan(&root)?;
+            if let Some(refused) = plan.refused {
+                bail!("{refused}");
+            }
+            install::launch(
+                &executable,
+                &record,
+                install::Job::ScsaDatabase(root),
+                log,
+                "Get the Database",
+            )
+        })
+        .await
+    }
+
     /// Defines the templates quietly, then runs the request as one visible
     /// line, shown as run by Sandhill so its plot reaches Plots.
     pub(super) async fn quick_run(
@@ -747,6 +789,10 @@ impl Daemon {
             QuickRequest::ScQualityPython { .. } => Some(GuidedStepId::Quality),
             QuickRequest::ScNormalisePython { .. } => Some(GuidedStepId::Normalise),
             QuickRequest::ScClusterPython { .. } => Some(GuidedStepId::Clusters),
+            QuickRequest::ScMarkersPython { .. } => Some(GuidedStepId::Markers),
+            QuickRequest::ScNamesPython { .. } | QuickRequest::ScSuggestScsa { .. } => {
+                Some(GuidedStepId::Names)
+            }
             _ => None,
         };
         let single_cell = matches!(
@@ -797,6 +843,16 @@ impl Daemon {
                 (_, QuickRequest::ScCluster { .. }) => {
                     return quick_problem(
                         "Use the Python Clusters settings for this analysis.".into(),
+                    );
+                }
+                (_, QuickRequest::ScMarkers { .. }) => {
+                    return quick_problem(
+                        "Use the Python Marker genes request for this analysis.".into(),
+                    );
+                }
+                (_, QuickRequest::ScNames { .. }) => {
+                    return quick_problem(
+                        "Use the Python Name the clusters request for this analysis.".into(),
                     );
                 }
                 _ => {

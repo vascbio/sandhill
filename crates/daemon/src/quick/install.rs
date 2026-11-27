@@ -352,6 +352,7 @@ pub(crate) fn set_preferred_tool(
 pub(crate) enum Job {
     Packages(PackagePlan),
     Runtime(RuntimePlan),
+    ScsaDatabase(PathBuf),
     OwnSetup(super::own::Work),
     Environment(super::env_actions::Work),
     ProjectSetup(super::project_packages::Work),
@@ -511,6 +512,7 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
     match job {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
         Job::Runtime(plan) => runtime_plan::run(record_path, &plan),
+        Job::ScsaDatabase(project) => super::scsa::download(&project),
         Job::OwnSetup(plan) => super::own::run(record_path, &plan),
         Job::Environment(work) => super::env_actions::run(record_path, work).await,
         Job::ProjectSetup(work) => super::project_packages::run(record_path, work).await,

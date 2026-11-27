@@ -2,11 +2,12 @@
 //! source. The visible command carries only the request and its reply token.
 
 use anyhow::Result;
-use sandhill_proto::{QuickRequest, hex};
+use sandhill_proto::{QuickRequest, SCSA_DATABASE, hex};
 use sha2::{Digest, Sha256};
 
 use super::guided_python::RunContext;
 use super::run::FigureTarget;
+use super::scsa;
 
 pub(super) const SCRIPT: &str = concat!(
     "import sys\n",
@@ -26,6 +27,10 @@ pub(super) const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/python_normalise.py"),
     "\n",
     include_str!("../../assets/quick/python_clusters.py"),
+    "\n",
+    include_str!("../../assets/quick/python_markers.py"),
+    "\n",
+    include_str!("../../assets/quick/python_names.py"),
 );
 
 /// JSON strings are also Python string literals.
@@ -34,8 +39,14 @@ fn literal(s: &str) -> String {
 }
 
 pub(crate) fn define_code() -> String {
-    let digest = hex(&Sha256::digest(SCRIPT.as_bytes()));
-    let source = literal(SCRIPT);
+    let script = format!(
+        "SCSA_REFERENCE = ({}, {}, {})\n{SCRIPT}",
+        literal(SCSA_DATABASE),
+        scsa::BYTES,
+        literal(scsa::SHA256)
+    );
+    let digest = hex(&Sha256::digest(script.as_bytes()));
+    let source = literal(&script);
     format!(
         "if globals().get('_sandhill_quick_py_digest') != '{digest}':\n    \
              _sandhill_quick_py_scope = {{}}\n    \

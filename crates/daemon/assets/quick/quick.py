@@ -273,6 +273,12 @@ def sandhill_quick(request_json, token, context_json, figures_json="null"):
             result = sc_normalise_python(request, context, json.loads(figures_json))
         elif request["action"] == "sc_cluster_python":
             result = sc_cluster_python(request, context, json.loads(figures_json))
+        elif request["action"] == "sc_markers_python":
+            result = sc_markers_python(request, context, json.loads(figures_json))
+        elif request["action"] == "sc_suggest_scsa":
+            result = sc_suggest_scsa(request, context)
+        elif request["action"] == "sc_names_python":
+            result = sc_names_python(request, context, json.loads(figures_json))
         else:
             raise GuideProblem("This step is not available in Python yet.")
     except GuideProblem as error:
