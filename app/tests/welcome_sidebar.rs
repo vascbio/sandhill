@@ -206,11 +206,16 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
         serde_json::json!([SERVER]).to_string(),
     )
     .unwrap();
-    // `ssh` fails at once, so nothing here can reach a real server.
+    // `ssh` fails at once, so nothing here can reach a real server; it
+    // leaves a mark when it is run.
     let ssh = root.join("ssh");
+    let ssh_ran = root.join("ssh-ran");
     std::fs::write(
         &ssh,
-        "#!/bin/sh\necho 'ssh: Could not resolve hostname (test stand-in)' >&2\nexit 255\n",
+        format!(
+            "#!/bin/sh\ntouch '{}'\necho 'ssh: Could not resolve hostname (test stand-in)' >&2\nexit 255\n",
+            ssh_ran.display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -530,6 +535,37 @@ fn the_sidebar_tabs_files_and_links_follow_the_chosen_device() {
     })
     .unwrap();
     assert!(picked(&app, "id:device-tab-local"));
+
+    // ---- A server Sandhill was uninstalled from: its tab chooses it but
+    // doesn't connect, which would install Sandhill there again; the
+    // page's Connect stays the way to do that ----
+    let settings = app_dir.join("gpui.json");
+    let mut saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    saved["uninstalledServers"] = serde_json::json!([SERVER]);
+    std::fs::write(&settings, saved.to_string()).unwrap();
+    app.press("id:page-resources").unwrap();
+    open_files(&mut app);
+    app.wait_for_within("text:What Sandhill Has Put on This Mac", long)
+        .unwrap();
+    let _ = std::fs::remove_file(&ssh_ran);
+    app.press("id:device-tab-lab-gpu").unwrap();
+    app.wait_for_within("text:What Sandhill Has Put on lab-gpu", long)
+        .unwrap();
+    app.wait_for_within(
+        "id:footprint-not-connected >> text:This device isn't connected. Connect to see what Sandhill put here.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("id:footprint-not-connected >> text:Connect", long)
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(!ssh_ran.exists(), "the tab connected lab-gpu");
+    assert!(
+        !app.screen()
+            .matches("id:footprint-not-connected >> text:Connecting…")
+            .unwrap()
+    );
 
     drop(app);
     support::stop_app_daemons(&state);

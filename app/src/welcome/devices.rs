@@ -15,14 +15,16 @@ use crate::look;
 impl Welcome {
     /// A device tab's press ([`device_tabs`]): `host` becomes the device
     /// chosen in Welcome, shown by every page about one device, and is
-    /// connected unless it is, as Agents' tabs always did. R and Python
-    /// can't leave a device while something runs there.
+    /// connected unless it is. Not a server Sandhill was uninstalled from,
+    /// nor one under maintenance: connecting would install Sandhill there
+    /// again, which only the page's own Connect does. R and Python can't
+    /// leave a device while something runs there.
     pub fn choose_device(&self, host: &str) {
         if self.page.get_untracked() == Page::Ready && !self.ready.show_host(host) {
             return;
         }
         self.selected_host.set(host.to_string());
-        self.connect_machine(host, true);
+        self.connect_machine(host, false);
         self.clear_problem();
     }
 

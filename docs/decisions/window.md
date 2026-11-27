@@ -96,7 +96,10 @@ differs, this wins.
   device rule (Juanjose, 2026-11-27): every Welcome page about one device
   (Agents and its tabs, R and Python, Sandhill's Files) shows the same
   device tabs and the device chosen in Welcome, and choosing one there
-  chooses it for all of them; a link from a project window or its AI pane
+  chooses it for all of them and connects it, but never a server
+  Sandhill was uninstalled from or one under maintenance (connecting
+  would install Sandhill there again; the page's Connect does that); a
+  link from a project window or its AI pane
   brings that window's device (a server window's "Open R and Python"
   shows the server's, also when Welcome wasn't open), and the links that
   speak of this Mac (Explore a Table's, Start an Analysis's) bring This
