@@ -3,8 +3,9 @@ use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
 use crate::quick::test_common::tempdir;
 use sandhill_proto::{
     Call, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
-    QuickDeOutput, QuickDeSettings, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
-    ReadsOrganism, ReadsSelection, ReadsToolsState, SessionInfo, client::Client,
+    QuickDeOutput, QuickDeSettings, QuickPlot, QuickRequest, QuickResult, QuickSettings,
+    QuickTableKind, QuickValues, ReadsOrganism, ReadsSelection, ReadsToolsState, SessionInfo,
+    client::Client,
 };
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
@@ -383,7 +384,8 @@ fn check_guide(project: &Path) {
             .unwrap();
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         let table = loaded.table.unwrap();
-        assert_eq!(table.rows, 36);
+        let fixture_rows = usize::try_from(table.rows).unwrap();
+        assert_eq!(fixture_rows, 36);
         assert_eq!(table.recognition.kind, QuickTableKind::Counts);
         assert_eq!(table.recognition.gene.as_deref(), Some("gene_id"));
         assert!(
@@ -394,6 +396,25 @@ fn check_guide(project: &Path) {
         );
         let samples = table.recognition.samples;
         assert_eq!(samples.len(), 6);
+
+        // Pad the measured counts to 82,323 genes with all-zero rows.
+        let sparse = "data/fixture-sparse-counts.tsv";
+        fs::copy(project.join(READS_COUNTS), project.join(sparse)).unwrap();
+        let mut counts = std::io::BufWriter::new(
+            fs::OpenOptions::new()
+                .append(true)
+                .open(project.join(sparse))
+                .unwrap(),
+        );
+        for i in fixture_rows..82_323 {
+            writeln!(counts, "ENSG9{i:010}\tUnexpressed{i}\t0\t0\t0\t0\t0\t0").unwrap();
+        }
+        counts.flush().unwrap();
+        drop(counts);
+        let loaded = quick(GuidedStepId::Samples, load(sparse, "counts"))
+            .await
+            .unwrap();
+        assert_eq!(loaded.table.unwrap().rows, 82_323);
 
         let mut sheet = String::from("sample\tcondition\n");
         for sample in &samples {
@@ -440,6 +461,23 @@ fn check_guide(project: &Path) {
         );
         assert!(!result.facts["checks"].as_array().unwrap().is_empty());
 
+        let comparison = QuickComparison {
+            higher: "treated".into(),
+            lower: "control".into(),
+        };
+        let plot_settings = QuickSettings {
+            gene: Some("gene_id".into()),
+            label: Some("gene_name".into()),
+            fc: Some("log2FoldChange".into()),
+            padj: Some("padj".into()),
+            expression_table: Some("normalized".into()),
+            samples: samples.clone(),
+            values: Some(QuickValues::Logged),
+            groups: factors[0].assignments.clone(),
+            group_levels: factors[0].levels.clone(),
+            comparison: Some(comparison.clone()),
+            ..Default::default()
+        };
         let result = quick(
             GuidedStepId::Changed,
             QuickRequest::Differential {
@@ -462,10 +500,7 @@ fn check_guide(project: &Path) {
                     cutoffs: Default::default(),
                     outputs: vec![QuickDeOutput {
                         name: "changed".into(),
-                        comparison: QuickComparison {
-                            higher: "treated".into(),
-                            lower: "control".into(),
-                        },
+                        comparison,
                         contrast: QuickDeContrast::Levels {
                             factor: "condition".into(),
                             higher: "treated".into(),
@@ -481,8 +516,17 @@ fn check_guide(project: &Path) {
         .await
         .unwrap();
         assert!(result.problem.is_none(), "{:?}", result.problem);
-        let output = fs::File::open(project.join("results/changed.csv")).unwrap();
-        let rows = crate::quick::geo::counts::sample_sheet("changed.csv", output).unwrap();
+        let changed = project.join("results/changed.csv");
+        let saved = fs::read_to_string(&changed).unwrap();
+        // The count table and the results keep their row order.
+        let fixture_results = saved
+            .lines()
+            .take(fixture_rows + 1)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let rows =
+            crate::quick::geo::counts::sample_sheet("changed.csv", fixture_results.as_bytes())
+                .unwrap();
         let mut rows = rows.iter();
         let header = rows.next().unwrap();
         let at = |field| header.iter().position(|h| h == field).unwrap();
@@ -504,6 +548,42 @@ fn check_guide(project: &Path) {
         expected.sort_unstable();
         raised.sort_unstable();
         assert_eq!(raised, expected);
+
+        let plot = quick(
+            GuidedStepId::Changed,
+            QuickRequest::Plot {
+                plot: QuickPlot::ResultsHeatmap,
+                table: "changed".into(),
+                settings: Box::new(plot_settings),
+                output: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(plot.problem.is_none(), "{:?}", plot.problem);
+        assert!(plot.figures.is_empty(), "{:?}", plot.figures);
+        assert_eq!(
+            plot.sentence.as_deref(),
+            Some("Heatmap skipped because normalized expression values are missing for the changed genes.")
+        );
+        let history = client.history(&session.id, 0, None).await.unwrap();
+        assert_eq!(
+            history
+                .events
+                .iter()
+                .filter(|event| event.msg_type == "stream" && event.content["name"] == "stdout")
+                .filter_map(|event| event.content["text"].as_str())
+                .flat_map(str::lines)
+                .filter(|line| Some(*line) == plot.sentence.as_deref())
+                .count(),
+            1
+        );
+        assert!(
+            !project
+                .join("results/figures/find-changed-genes-heatmap-treated-vs-control.png")
+                .exists()
+        );
+        assert_eq!(fs::read_to_string(changed).unwrap(), saved);
         serving.abort();
         let _ = serving.await;
     });

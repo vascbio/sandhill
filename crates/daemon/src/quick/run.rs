@@ -1366,7 +1366,10 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             ));
         }
         QuickRequest::Plot { plot, settings, .. } => {
-            result.sentence = sentence(*plot, settings, &result.facts);
+            result.sentence = reply["sentence"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| sentence(*plot, settings, &result.facts));
         }
         QuickRequest::Pairs { .. } => {
             result.pairs = serde_json::from_value(reply["pairs"].clone())

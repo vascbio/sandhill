@@ -1,6 +1,8 @@
 sandhill_quick <- local({
   fail <- function(message) stop(message, call. = FALSE)
 
+  skip_figure <- function(message) stop(errorCondition(message, class = "sandhill_skip_figure"))
+
   need_packages <- function(packages) {
     missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
     if (length(missing)) {
@@ -951,14 +953,26 @@ sandhill_quick <- local({
       facts <- list(genes = length(changed), up = length(top_up), down = length(top_down),
                     samples = length(s$samples))
       if (!length(changed)) {
-        render(grid::textGrob(paste0(title, "\n\nNo genes pass the cutoffs with a direction."),
-                              gp = grid::gpar(fontsize = 13)), draw = draw_grid)
-        return(list(facts = facts))
+        skip_figure("Heatmap skipped because no genes pass the cutoffs with a direction.")
       }
       expression <- if (!is.null(s$expression_table)) get_table(s$expression_table) else tab
-      if (nrow(expression) != nrow(tab)) fail("The expression values no longer match the results table.")
-      expr <- sample_values(expression, s)
-      corrected <- plot_batch_values(expr$x[changed, , drop = FALSE], s)
+      if (nrow(expression) != nrow(tab)) {
+        skip_figure("Heatmap skipped because the expression values no longer match the results table.")
+      }
+      if (identical(s$values, "logged") || identical(s$values, "normalized")) {
+        # Only the rows in the heatmap need normalized values.
+        selected <- expression[changed, , drop = FALSE]
+        columns <- selected[intersect(strings(s$samples), names(selected))]
+        if (any(vapply(columns, function(x) !is.numeric(x) || any(!is.finite(x)), logical(1)))) {
+          skip_figure("Heatmap skipped because normalized expression values are missing for the changed genes.")
+        }
+        expr <- sample_values(selected, s)
+      } else {
+        # Raw counts still need the whole table to calculate library sizes.
+        expr <- sample_values(expression, s)
+        expr$x <- expr$x[changed, , drop = FALSE]
+      }
+      corrected <- plot_batch_values(expr$x, s)
       draw_heatmap(z_scores(corrected$x), expr$group, render,
                    labels_row = gene_labels(tab, s, changed), title = plot_title(title, corrected$note),
                    group_name = s$group_name, cluster_rows = FALSE, grouped_cols = TRUE,
@@ -993,6 +1007,7 @@ sandhill_quick <- local({
 
     rows <- which(tested)
     if (plot == "volcano") {
+      if (!length(rows)) skip_figure("Volcano plot skipped because no genes have both a fold change and an adjusted p-value.")
       # PubOmixR counts changed genes by the same rule and titles each
       # high-change shaded region with the name of the group higher there,
       # wrapped when it is long.
@@ -1017,6 +1032,7 @@ sandhill_quick <- local({
     status[down] <- "down"
     average <- column(tab, s[["mean"]], "average expression", numeric = TRUE)
     rows <- rows[is.finite(average[rows]) & (isTRUE(s$mean_log) | average[rows] > 0)]
+    if (!length(rows)) skip_figure("MA plot skipped because no tested genes have usable average expression values.")
     d <- data.frame(average = average[rows], fc = fc[rows], change = factor(status[rows], keys))
     p <- ggplot2::ggplot(d, ggplot2::aes(x = average, y = fc, colour = change)) +
       ggplot2::geom_hline(yintercept = c(-lfc, lfc), linetype = "dashed", colour = "grey40", linewidth = 0.5) +
@@ -1055,8 +1071,8 @@ sandhill_quick <- local({
     if (length(unique(samples)) < 2L) fail("Choose at least two samples.")
     for (sample in samples) column(tab, sample, "samples", numeric = TRUE)
     x <- as.matrix(tab[samples])
-    if (!nrow(x)) fail("The table has no values to plot.")
-    if (any(!is.finite(x))) fail("The sample columns have missing or invalid values.")
+    if (!nrow(x)) skip_figure("Figure skipped because the table has no values to plot.")
+    if (any(!is.finite(x))) skip_figure("Figure skipped because the sample columns have missing or invalid values.")
     if (!is.null(raw_plot) && !identical(s$values, "counts")) fail(raw_plot)
     if (is.null(s$values)) fail("Choose whether the sample values are counts, normalized, or already logged.")
     if (s$values == "counts") {
@@ -1064,7 +1080,7 @@ sandhill_quick <- local({
       if (any(x < 0)) fail("Raw counts cannot be negative.")
       if (is.null(raw_plot)) {
         totals <- colSums(x)
-        if (any(totals == 0)) fail("Each sample needs at least one count above zero.")
+        if (any(totals == 0)) skip_figure("Figure skipped because at least one sample has no counts above zero.")
         x <- log_cpm(x, totals)
       }
     } else if (s$values == "normalized") {
@@ -1086,7 +1102,11 @@ sandhill_quick <- local({
   plot_title <- function(title, note) if (is.null(note)) title else paste(title, note, sep = "\n")
   plot_group_name <- function(name) if (is.null(name)) "Group" else name
 
-  row_variances <- function(x) rowSums((x - rowMeans(x))^2) / (ncol(x) - 1L)
+  row_variances <- function(x) {
+    # Shift each gene by its first sample so identical values give exactly zero.
+    x <- x - x[, 1L]
+    rowSums((x - rowMeans(x))^2) / (ncol(x) - 1L)
+  }
 
   z_scores <- function(x) {
     x <- x - rowMeans(x)
@@ -1104,6 +1124,7 @@ sandhill_quick <- local({
   draw_heatmap <- function(x, group, render, labels_row = rownames(x), title, bound = max(1, abs(x)),
                            group_name = NULL, range = NULL, cluster_rows = nrow(x) > 1L,
                            grouped_cols = FALSE, gaps_row = NULL, height = 1200L) {
+    need_packages(c("pheatmap", if (!is.null(group)) "ggsci"))
     gaps_col <- NULL
     if (grouped_cols && !is.null(group)) {
       columns <- order(group)
@@ -1196,9 +1217,9 @@ sandhill_quick <- local({
     variance <- row_variances(x)
     if (plot == "correlation") {
       varying <- x[variance > 0, , drop = FALSE]
-      if (nrow(varying) < 2L) fail("At least two genes need to vary across samples to compare them.")
+      if (nrow(varying) < 2L) skip_figure("Sample correlation skipped because fewer than two genes vary across samples.")
       if (any(apply(varying, 2L, function(col) all(col == col[1L])))) {
-        fail("Each sample needs more than one expression value to compare it with the others.")
+        skip_figure("Sample correlation skipped because at least one sample has no variation across genes.")
       }
       r <- stats::cor(varying)
       pairs <- which(lower.tri(r), arr.ind = TRUE)
@@ -1220,7 +1241,9 @@ sandhill_quick <- local({
       return(list(facts = list(genes = length(selected), samples = ncol(x), batch = corrected$note)))
     }
 
-    if (length(selected) < 2L || !any(variance > 0)) fail("PCA needs at least two genes and some variation across samples.")
+    if (length(selected) < 2L || !any(variance > 0)) {
+      skip_figure("PCA skipped because it needs at least two genes and some variation across samples.")
+    }
     pc <- stats::prcomp(t(x[selected, , drop = FALSE]), rank. = 2L)
     percent <- round(100 * pc$sdev[1:2]^2 / sum(pc$sdev^2), 1L)
     d <- data.frame(sample = colnames(x), pc1 = pc$x[, 1L], pc2 = pc$x[, 2L])
@@ -1241,7 +1264,7 @@ sandhill_quick <- local({
     if (any(padj[is.finite(padj)] < 0 | padj[is.finite(padj)] > 1)) fail("Adjusted p-values must be between 0 and 1.")
     valid <- which(is.finite(padj) & !is.na(terms) & nzchar(terms))
     rows <- utils::head(valid[order(padj[valid])], 20L)
-    if (!length(rows)) fail("No terms have both a name and an adjusted p-value.")
+    if (!length(rows)) skip_figure("Enrichment figure skipped because no terms have both a name and an adjusted p-value.")
     shown <- length(rows)
     d <- data.frame(term = rev(seq_len(shown)), padj = padj[rows])
     labels <- vapply(terms[rows], function(term) paste(strwrap(term, width = 32L), collapse = "\n"), character(1))
@@ -1719,7 +1742,7 @@ sandhill_quick <- local({
     title <- if (!is.null(comparison)) paste(comparison$higher, "vs", comparison$lower)
     if (gsea) {
       result <- res$result
-      if (is.null(result) || !nrow(result)) fail("No gene sets passed the cutoff, so there is nothing to plot.")
+      if (is.null(result) || !nrow(result)) skip_figure("Pathway figure skipped because no gene sets passed the cutoff.")
       facts <- list(up = sum(result$NES > 0), down = sum(result$NES < 0))
       p <- PubOmixR::vizEnrichment(res, type = switch(plot, gsea_volcano = "volcano", gsea_ridge = "ridge", gsea_bar = "bar"),
                                    title = title)
@@ -1729,7 +1752,7 @@ sandhill_quick <- local({
         if (is.null(df)) 0L else nrow(df)
       }
       facts <- list(up = terms(res$up), down = terms(res$down))
-      if (!facts$up && !facts$down) fail("No terms passed the cutoff, so there is nothing to plot.")
+      if (!facts$up && !facts$down) skip_figure("Pathway figure skipped because no terms passed the cutoff.")
       p <- if (plot == "enrichment_dot") {
         titles <- if (is.null(comparison)) c("Positive fold change", "Negative fold change") else
           paste("Higher in", c(comparison$higher, comparison$lower))
@@ -3606,8 +3629,8 @@ sandhill_quick <- local({
     plot <- request$plot
     s <- request$settings
     groups <- if (!is.null(s$groups) && length(s$groups)) "ggsci"
-    need_packages(switch(plot, top_genes = character(), results_heatmap = , variable_heatmap = ,
-                         correlation = c("pheatmap", groups), pca = c("ggplot2", "ggrepel", groups),
+    need_packages(switch(plot, top_genes = , results_heatmap = , variable_heatmap = ,
+                         correlation = character(), pca = c("ggplot2", "ggrepel", groups),
                          library_sizes = , count_distribution = , gene_by_group = c("ggplot2", groups),
                          volcano = c("ggplot2", if (!is.null(s$gene)) "ggrepel"),
                          enrichment_dot = c("ggplot2", "patchwork"),
@@ -3624,8 +3647,7 @@ sandhill_quick <- local({
     expression_plots(plot, tab, s, render)
   }
 
-  function(request) {
-    template_plot <- identical(request$action, "plot") && request$plot != "top_genes"
+  run_request <- function(request, template_plot) {
     uses_style <- template_plot || request$action %in% c("sc_quality", "sc_cluster", "sc_markers", "sc_names", "sc_compare")
     style_problem <- if (uses_style) plot_style_problem()
     if (!is.null(style_problem) && template_plot && request$plot %in% c("volcano", enrichment_plot_names)) {
@@ -3652,5 +3674,21 @@ sandhill_quick <- local({
       result$plot_style_note <- paste0("Drawn with basic styling. ", style_problem, " for the full plot style.")
     }
     result
+  }
+
+  function(request) {
+    template_plot <- identical(request$action, "plot") && !identical(request$plot, "top_genes")
+    if (!template_plot) return(run_request(request, FALSE))
+    tryCatch(run_request(request, TRUE), error = function(e) {
+      text <- conditionMessage(e)
+      if (!inherits(e, "sandhill_skip_figure")) {
+        # A named Guide figure is optional. Explore requests still report
+        # setup errors when there is no figure in the Guide to skip.
+        if (is.null(request$figure_label)) stop(e)
+        text <- paste0(request$figure_label, " skipped. ", trimws(gsub("[[:space:]]+", " ", text)))
+      }
+      cat(text, "\n", sep = "")
+      list(sentence = text)
+    })
   }
 })
