@@ -92,6 +92,15 @@ by sentence); where an older plan differs, this wins.
   For an uncertain launcher: “Sandhill could not confirm OmicVerse usage
   reporting was blocked during this analysis.” Omit the methods line when
   OmicVerse was not used.
+  On Welcome → R and Python, each open Python card shows one quiet line
+  for its kernel's entry, with no button (2026-11-26): reviewed, “Sandhill
+  sets up a block for OmicVerse’s known location lookup and usage report
+  in every Python session it starts.”; not reviewed, “Sandhill sets up a
+  block for the known OmicVerse usage report, but this version has not
+  been reviewed for other reporting.”; protection not confirmed,
+  “Protection not confirmed for this kernel (<kernel name>): its launcher
+  may drop Sandhill’s OmicVerse block.”; nothing when OmicVerse isn't
+  installed or there is no entry.
 - Kernel status is a dot inside the picker,
   after the kernel name. The Console's picker shows its bound file and kernel
   together; it lists the bound file's kernel, the device's other sessions and

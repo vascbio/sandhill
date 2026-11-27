@@ -14,8 +14,9 @@ use nsh_core::prelude::*;
 use super::lasting;
 use sandhill_proto::{
     CORE_KIT, Call, EnvAction, EnvActionPlan, EnvCard, EnvKitPackage, EnvMode, InstallPrefs,
-    InstallTarget, InstallTool, KITS, Kit, PackageAction, PackageChange, PackageHit, PackageUpdate,
-    QuickPackage, QuickPackageSource, QuickReadiness, QuickTool, RUpgrade, UndoInfo,
+    InstallTarget, InstallTool, KITS, Kit, OmicversePrivacy, PackageAction, PackageChange,
+    PackageHit, PackageUpdate, QuickPackage, QuickPackageSource, QuickReadiness, QuickTool,
+    RUpgrade, UndoInfo,
 };
 
 use super::super::install_confirm::{self as review, Review};
@@ -1582,6 +1583,7 @@ fn environment_card(
     if let Some(open) = open {
         rows.push(ready_for(w, card, open, found, blocked));
         rows.extend(pubomixr_row(w, card, found, blocked).map(IntoElement::into_element));
+        rows.extend(omicverse_privacy_row(card, found).map(IntoElement::into_element));
         rows.push(card_actions(w, card, open, blocked));
         rows.push(card_details(w, card, open, blocked).into_element());
         if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
@@ -1801,6 +1803,56 @@ fn pubomixr_view(
         );
     }
     line
+}
+
+/// OmicVerse privacy on a Python card (Juanjose, 2026-11-26;
+/// `docs/decisions/editor-and-kernels.md`, "Kernels and the Console"): the
+/// decision's words for its kernel's state, from
+/// `QuickReadiness.python.omicverse_privacy`; nothing without a kernel,
+/// without an entry (an absent entry carries no assurance) or without
+/// OmicVerse.
+fn omicverse_privacy_row(card: &EnvCard, found: &QuickReadiness) -> Option<View> {
+    if is_r(card) {
+        return None;
+    }
+    let state = found
+        .python
+        .omicverse_privacy
+        .get(card.kernel.as_deref()?)?;
+    omicverse_privacy_view(*state, &card.name)
+}
+
+/// The words for an OmicVerse privacy `state`; `kernel`, the kernel's name.
+fn omicverse_privacy_words(state: OmicversePrivacy, kernel: &str) -> Option<String> {
+    Some(match state {
+        OmicversePrivacy::Reviewed => "Sandhill sets up a block for OmicVerse’s known location \
+             lookup and usage report in every Python session it starts."
+            .to_owned(),
+        OmicversePrivacy::NotReviewed => "Sandhill sets up a block for the known OmicVerse usage \
+             report, but this version has not been reviewed for other reporting."
+            .to_owned(),
+        OmicversePrivacy::ProtectionNotConfirmed => format!(
+            "Protection not confirmed for this kernel ({kernel}): its launcher may drop \
+             Sandhill’s OmicVerse block."
+        ),
+        OmicversePrivacy::NotInstalled => return None,
+    })
+}
+
+/// [`omicverse_privacy_row`]'s quiet line for `state`, with no button.
+fn omicverse_privacy_view(state: OmicversePrivacy, kernel: &str) -> Option<View> {
+    let words = omicverse_privacy_words(state, kernel)?;
+    Some(
+        view()
+            .flex_row()
+            .items_center()
+            .w_full()
+            .min_h(move || px(look::row()))
+            .px(px(look::PANE_PAD_X))
+            .py(px(look::PANE_PAD_Y))
+            .test_id("env-omicverse-privacy")
+            .child(detail(words).flex_1().min_w(px(0.0))),
+    )
 }
 
 /// An R session runs on the device shown (it may have PubOmixR loaded).
@@ -2844,5 +2896,117 @@ mod pubomixr_tests {
         app.press("id:older >> id:env-pubomixr-go").unwrap();
         app.wait_for_within("text:asked: Update from 0.1.0", limit)
             .unwrap();
+    }
+}
+
+/// OmicVerse privacy on a Python card: the decision's words for each state
+/// (Juanjose, 2026-11-26), and none without OmicVerse.
+#[cfg(test)]
+mod omicverse_privacy_tests {
+    use std::time::Duration;
+
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+    use sandhill_proto::{EnvCard, OmicversePrivacy, QuickReadiness};
+
+    use super::{omicverse_privacy_row, omicverse_privacy_view};
+
+    const KERNEL: &str = "Python 3.12 (omicverse)";
+
+    #[component]
+    fn Rows() -> impl IntoElement {
+        let mut rows = view();
+        for (id, state) in [
+            ("reviewed", OmicversePrivacy::Reviewed),
+            ("not-reviewed", OmicversePrivacy::NotReviewed),
+            ("unconfirmed", OmicversePrivacy::ProtectionNotConfirmed),
+            ("not-installed", OmicversePrivacy::NotInstalled),
+        ] {
+            rows = rows.child(
+                view()
+                    .test_id(id)
+                    .min_h(px(4.0))
+                    .child(omicverse_privacy_view(state, KERNEL)),
+            );
+        }
+        rows
+    }
+
+    #[test]
+    fn each_state_says_the_decisions_words() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Rows>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(500.0));
+        let mut app = Headless::start(config).unwrap();
+        let limit = Duration::from_secs(5);
+        app.wait_for_within(
+            "id:reviewed >> text:Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.",
+            limit,
+        )
+        .unwrap();
+        app.wait_for_within(
+            "id:not-reviewed >> text:Sandhill sets up a block for the known OmicVerse usage report, but this version has not been reviewed for other reporting.",
+            limit,
+        )
+        .unwrap();
+        app.wait_for_within(
+            "id:unconfirmed >> text:Protection not confirmed for this kernel (Python 3.12 (omicverse)): its launcher may drop Sandhill’s OmicVerse block.",
+            limit,
+        )
+        .unwrap();
+        // Without OmicVerse there is no line, and no state has a button.
+        let screen = app.screen();
+        assert!(
+            !screen
+                .matches("id:not-installed >> id:env-omicverse-privacy")
+                .unwrap()
+        );
+        assert!(
+            screen
+                .matches("id:reviewed >> id:env-omicverse-privacy")
+                .unwrap()
+        );
+        for id in ["reviewed", "not-reviewed", "unconfirmed"] {
+            assert!(
+                !screen.matches(&format!("id:{id} >> role:button")).unwrap(),
+                "{id} has a button"
+            );
+        }
+    }
+
+    fn card(language: &str, kernel: Option<&str>) -> EnvCard {
+        serde_json::from_value(serde_json::json!({
+            "id": "python:/test", "language": language, "name": KERNEL,
+            "kind": "conda", "program": "/test/bin/python", "folder": "/test",
+            "status": "Ready", "kernel": kernel,
+        }))
+        .unwrap()
+    }
+
+    fn readiness(states: serde_json::Value) -> QuickReadiness {
+        serde_json::from_value(serde_json::json!({
+            "packages": [], "python": {"omicverse_privacy": states},
+        }))
+        .unwrap()
+    }
+
+    /// A card's line follows its own kernel's entry, by kernel ID: none for
+    /// another kernel's, for a card without a kernel, for R, or from an older
+    /// daemon that sends no entries.
+    #[test]
+    fn a_card_reads_its_own_kernels_entry() {
+        let found = readiness(
+            serde_json::json!({"omicverse": "reviewed", "other": "protection_not_confirmed"}),
+        );
+        assert!(omicverse_privacy_row(&card("python", Some("omicverse")), &found).is_some());
+        assert!(omicverse_privacy_row(&card("python", Some("python3")), &found).is_none());
+        assert!(omicverse_privacy_row(&card("python", None), &found).is_none());
+        assert!(omicverse_privacy_row(&card("r", Some("omicverse")), &found).is_none());
+        let older: QuickReadiness =
+            serde_json::from_value(serde_json::json!({"packages": []})).unwrap();
+        assert!(omicverse_privacy_row(&card("python", Some("omicverse")), &older).is_none());
+        let none = readiness(serde_json::json!({"omicverse": "not_installed"}));
+        assert!(omicverse_privacy_row(&card("python", Some("omicverse")), &none).is_none());
     }
 }
