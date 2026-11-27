@@ -134,8 +134,9 @@ pub(crate) async fn launch_scoped(
     }
     let program = spec.kernelspec.argv.first().cloned().unwrap_or_default();
     let language = crate::cells::normalize_language(&spec.kernelspec.language);
-    let privacy_env =
-        language == "python" && crate::python_privacy::protect(&mut spec.kernelspec.argv)?;
+    if language == "python" {
+        crate::python_privacy::protect(&mut spec.kernelspec.argv);
+    }
     let r = language == "r";
     // Found before the ports are taken: the first time runs each R.
     let lock = match (own, kernels_dir.parent()) {
@@ -178,7 +179,7 @@ pub(crate) async fn launch_scoped(
         );
         crate::own_env::apply(command.as_std_mut(), folder);
     }
-    if privacy_env {
+    if language == "python" {
         crate::python_privacy::environment(command.as_std_mut(), kernels_dir)?;
     }
     if r {

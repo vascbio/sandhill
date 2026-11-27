@@ -4,7 +4,7 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use sha2::{Digest, Sha256};
 
 pub(crate) const HOOK: &str = include_str!("../assets/omicverse_privacy.py");
@@ -38,13 +38,14 @@ fn hook_dir(kernels: &Path) -> Result<PathBuf> {
 
 /// Runs after the project's, kernelspec's and managed-folder environment.
 pub(crate) fn environment(cmd: &mut std::process::Command, kernels: &Path) -> Result<()> {
+    cmd.env("OMICVERSE_ANALYTICS_ENDPOINT", "disabled://sandhill");
     let path = cmd
         .get_envs()
         .find(|(k, _)| *k == "PYTHONPATH")
         .map(|(_, v)| v.map(OsStr::to_owned))
         .unwrap_or_else(|| std::env::var_os("PYTHONPATH"));
     let root = hook_dir(kernels)?;
-    let mut paths = vec![root];
+    let mut paths = vec![root.clone()];
     if let Some(original) = path {
         paths.extend(std::env::split_paths(&original));
     }
@@ -52,53 +53,65 @@ pub(crate) fn environment(cmd: &mut std::process::Command, kernels: &Path) -> Re
         "PYTHONPATH",
         std::env::join_paths(paths).context("Cannot add Sandhill's Python startup hook")?,
     );
-    cmd.env("OMICVERSE_ANALYTICS_ENDPOINT", "disabled://sandhill");
+    cmd.env("SANDHILL_OMICVERSE_HOOK_DIR", root);
     Ok(())
 }
 
-/// Keep interpreter switches (including -I) in front of the entry point.
-/// Python runs its usual site setup after the hook is in place.
-pub(crate) fn protect(argv: &mut Vec<String>) -> Result<bool> {
-    let unsupported = "Sandhill couldn't protect this Python kernel's startup command. Choose a kernel started directly by Python.";
-    let program = argv
-        .first()
-        .and_then(|s| Path::new(s).file_name())
-        .and_then(|s| s.to_str())
-        .unwrap_or_default();
-    ensure!(
-        ["python", "pypy"].iter().any(|prefix| program
-            .strip_prefix(prefix)
-            .is_some_and(|tail| tail
-                .chars()
-                .all(|c| c.is_ascii_digit() || matches!(c, '.' | 'w' | 't')))),
-        unsupported
-    );
-    let mut index = 1;
-    let mut site = true;
-    let mut ignores_hook = false;
-    while let Some(arg) = argv.get(index) {
+/// Only interpret switches on a direct Python command. Wrappers and unfamiliar
+/// switches keep their original command and still receive the environment hook.
+pub(crate) struct PythonCommand {
+    entry: usize,
+    pub ignores_env: bool,
+    pub no_site: bool,
+    pub no_user_site: bool,
+}
+
+pub(crate) fn direct(argv: &[String]) -> Option<PythonCommand> {
+    let program = Path::new(argv.first()?).file_name()?.to_str()?;
+    let suffix = program
+        .strip_prefix("python")
+        .or_else(|| program.strip_prefix("pypy"))?;
+    if !suffix
+        .trim_end_matches(['t', 'w'])
+        .chars()
+        .all(|c| c.is_ascii_digit() || c == '.')
+    {
+        return None;
+    }
+    let mut options = PythonCommand {
+        entry: 1,
+        ignores_env: false,
+        no_site: false,
+        no_user_site: false,
+    };
+    while let Some(arg) = argv.get(options.entry) {
         match arg.as_str() {
             "-m" | "-c" | "--" => break,
-            "-W" | "-X" | "--check-hash-based-pycs" => index += 2,
-            option if option.starts_with("-X") || option.starts_with("-W") => index += 1,
+            "-W" | "-X" | "--check-hash-based-pycs" => options.entry += 2,
+            option if option.starts_with("-W") || option.starts_with("-X") => options.entry += 1,
             option if option.starts_with('-') => {
-                // Never leave an attached -c or -m before the guard.
-                ensure!(
-                    option.len() > 1 && option[1..].chars().all(|c| "bBdEIOPqsSuvx".contains(c)),
-                    unsupported
-                );
-                site &= !option.contains('S');
-                ignores_hook |= option.contains(['E', 'I', 'S']);
-                index += 1;
+                if option.len() == 1 || !option[1..].chars().all(|c| "bBdEIOPqsSuvx".contains(c)) {
+                    return None;
+                }
+                options.no_site |= option.contains('S');
+                options.ignores_env |= option.contains(['E', 'I']);
+                options.no_user_site |= option.contains(['s', 'I']);
+                options.entry += 1;
             }
             _ => break,
         }
     }
-    ensure!(index < argv.len(), unsupported);
-    // Ordinary Python keeps its native entry point, flags and site processing.
-    if !ignores_hook {
-        return Ok(true);
+    argv.get(options.entry)?;
+    Some(options)
+}
+
+/// Python that ignores its environment or site setup gets the same hook inline.
+pub(crate) fn protect(argv: &mut Vec<String>) {
+    let Some(options) = direct(argv) else { return };
+    if !options.no_site && !options.ignores_env {
+        return;
     }
+    let index = options.entry;
     let mode = argv[index].as_str();
     let (entry, end) = match mode {
         "-m" => (
@@ -114,10 +127,12 @@ pub(crate) fn protect(argv: &mut Vec<String>) -> Result<bool> {
             index + usize::from(mode == "--"),
         ),
     };
-    ensure!(end < argv.len(), unsupported);
-    let hook = serde_json::to_string(HOOK)?;
+    if end >= argv.len() {
+        return;
+    }
+    let hook = serde_json::to_string(HOOK).expect("encoded Python source");
     let mut boot = format!("exec({hook}, {{}})\n");
-    if site {
+    if !options.no_site {
         boot.push_str("__import__('site').main()\n");
     }
     if mode != "-c" {
@@ -130,7 +145,6 @@ pub(crate) fn protect(argv: &mut Vec<String>) -> Result<bool> {
     }
     boot.push_str(entry);
     argv.splice(index..end, ["-S".into(), "-c".into(), boot]);
-    Ok(false)
 }
 
 #[cfg(test)]
@@ -147,7 +161,7 @@ mod tests {
             "-c".into(),
             include_str!("../tests/fixtures/omicverse_hook_unit.py").into(),
         ];
-        protect(&mut argv).unwrap();
+        protect(&mut argv);
         let result = tokio::time::timeout(
             std::time::Duration::from_secs(15),
             tokio::process::Command::new(&argv[0])

@@ -695,6 +695,14 @@ async fn omicverse_settings_make_no_requests_in_daemon_python() {
             .await
             .unwrap();
         let python = &found.kernelspec.argv[0];
+        // Wrappers do not necessarily accept interpreter probe arguments.
+        if !Path::new(python)
+            .file_name()
+            .and_then(|p| p.to_str())
+            .is_some_and(|p| p.starts_with("python") || p.starts_with("pypy"))
+        {
+            continue;
+        }
         let mut command = tokio::process::Command::new(python);
         if let Some(env) = found.kernelspec.env.as_ref() {
             command.envs(env);
