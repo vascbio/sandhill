@@ -472,3 +472,23 @@ files from GEO as input (worth its own plan).
    default, scCODA, in its own part of phase 4 once its install size is
    known; until then, the shares figure only. scCODA reports credible
    changes rather than p-values, and brings pertpy and JAX.
+
+## Juanjose's answers to the new questions (2026-11-26)
+
+1. **Defaults that pull apart:** the recommended set (20% mitochondrial;
+   the automatic resolution chooser, shown and changeable; Wilcoxon
+   markers; Sandhill's settled cutoffs for changed genes; adjusted
+   p-values with the tested genes as background).
+2. **The usage report:** stop it in every Python session Sandhill starts
+   (the Console, notebooks, guided analyses, agents' sessions), say so on
+   R and Python and in a guided analysis's methods, and ask OmicVerse's
+   authors for an off switch. Built now, ahead of the rest, since it
+   reaches Juanjose's own OmicVerse use in Sandhill today.
+3. **Which Python:** a separate pinned `sandhill-omicverse` environment,
+   with pip allowed for OmicVerse there (an exception to conda-only);
+   Juanjose's own environment can be chosen instead, with a version warning,
+   and is never changed.
+4. **Name suggestions:** SCSA beside the AI helper's suggestions.
+5. **Cell-type shares:** scCODA, in its own later part once its install
+   size is measured; the shares figure only until then.
+6. **The plan:** approved. Building starts after the look refresh.
