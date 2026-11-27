@@ -53,6 +53,23 @@ where
     config
 }
 
+/// Presses Send once the agent's last turn has ended. While a turn runs the
+/// round button is Stop, and the agent's answer shows before the turn's end
+/// arrives: a press in between stopped the turn instead of sending, and the
+/// next answer never came (2 runs in 5 failed this way).
+fn send(app: &mut Headless, wait: Duration) {
+    app.wait_until("the agent's turn to end", wait, |s| {
+        s.accessibility(Some("id:agent-send"))
+            .ok()
+            .flatten()
+            .and_then(|button| button.label)
+            .as_deref()
+            == Some("Send")
+    })
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    app.press("id:agent-send").unwrap();
+}
+
 #[test]
 fn project_chat_and_welcome_use_an_isolated_daemon() {
     let (Some(exe), Some(python)) = (sandhilld(), python()) else {
@@ -261,7 +278,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         "Show me `mean(x)` with an example.\n\n```r\nsent_example <- 1\n```",
     )
     .unwrap();
-    app.press("id:agent-send").unwrap();
+    send(&mut app, wait);
     let scoped = |needle: &str| format!("id:agent-transcript >> text:/{needle}/");
     app.wait_for_within(&scoped("to find the average"), wait)
         .unwrap();
@@ -354,12 +371,12 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     if has_kernel {
         app.type_text("id:agent-composer", "Check the live kernel")
             .unwrap();
-        app.press("id:agent-send").unwrap();
+        send(&mut app, wait);
         app.wait_for_within("text:The live kernel printed 42.", wait)
             .unwrap();
         // A plot a run made shows in the turn's card, by its run.
         app.type_text("id:agent-composer", "Make a plot").unwrap();
-        app.press("id:agent-send").unwrap();
+        send(&mut app, wait);
         app.wait_for_within("text:Made a plot.", wait).unwrap();
         app.wait_for_within("id:agent-made >> text:1 plot", wait)
             .unwrap();
@@ -373,7 +390,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         app.wait_for_within("id:cell-0", wait).unwrap();
         app.type_text("id:agent-composer", "Add to the open notebook")
             .unwrap();
-        app.press("id:agent-send").unwrap();
+        send(&mut app, wait);
         app.wait_for_within("text:Added a cell.", wait).unwrap();
         app.wait_for_within("text:from the agent", wait).unwrap();
         let saved: Value =
@@ -385,7 +402,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
         // show on the card, in the story and in Review alike.
         app.type_text("id:agent-composer", "Tidy the first cell")
             .unwrap();
-        app.press("id:agent-send").unwrap();
+        send(&mut app, wait);
         app.wait_for_within("text:Tidied the first cell.", wait)
             .unwrap();
         let last = |app: &Headless, id: &str| {
@@ -425,7 +442,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     // An approval: the turn waits, open, and says what Codex wants.
     app.type_text("id:agent-composer", "Install apeglm")
         .unwrap();
-    app.press("id:agent-send").unwrap();
+    send(&mut app, wait);
     app.wait_for_within("id:agent-ask >> text:Codex wants to run a command", wait)
         .unwrap();
     app.wait_for_within("id:agent-steps >> text:Waiting for you", wait)
@@ -440,7 +457,7 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
 
     app.type_text("id:agent-composer", "Ask me a question")
         .unwrap();
-    app.press("id:agent-send").unwrap();
+    send(&mut app, wait);
     app.wait_for_within("text:Which chart?", wait).unwrap();
     app.type_text("id:agent-other-answer", "A scatter plot")
         .unwrap();
