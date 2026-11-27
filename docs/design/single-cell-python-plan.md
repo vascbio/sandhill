@@ -219,18 +219,27 @@ or leave the field blank to save “Unknown”.
   changed genes are compared and the numbers written into this plan for
   Juanjose before the step ships.
 
-**Pathways.** OmicVerse's over-representation test runs on the computer
-(no web service); its GSEA is its own. The gene sets come from
-`ov.utils.download_pathway_database`: GO Biological Process, Cellular
-Component and Molecular Function (2021), Reactome (2022), WikiPathways
-(2021 human, 2019 mouse), from Stanford's data repository with figshare
-as fallback; other Enrichr libraries, KEGG among them, by name from
-Enrichr's site. They are downloaded once, named before downloading, and
-kept in `results/genesets/` (OmicVerse's functions are pointed there, not
-at a `genesets` folder in whatever folder is current), so the report runs
-again offline. **Mouse:** OmicVerse turns human gene names into mouse
-spelling (ISG15 to Isg15) rather than matching genes between species;
-WikiPathways 2019 Mouse is truly mouse. The methods say which.
+**Pathways.** OmicVerse runs over-representation and GSEA on the
+computer. Each test reads a saved Compare conditions table and uses
+the tested gene symbols. Over-representation uses the saved changed
+gene cutoffs and tests higher and lower genes separately with
+Benjamini–Hochberg adjusted p-values. GSEA ranks tested genes by signed
+−log10 of the gene p-value, with 1,000 permutations and seed 42. Its
+term cutoff uses OmicVerse's false discovery rate. Both methods use
+the chosen gene set size limits after matching the tested genes.
+
+The Guide downloads the chosen library once after approval, checks its
+size and SHA-256, and keeps it in `results/genesets/`. The sources are the
+versioned files OmicVerse lists for `ov.utils.download_pathway_database`,
+plus KEGG 2021 from Enrichr. The download sends a request for that one
+public reference. OmicVerse receives the saved gene sets as a
+dictionary and runs the analysis offline.
+
+**Mouse.** WikiPathways 2019 Mouse was made for mouse genes. GO
+biological process 2021 and Reactome 2022 use human gene names in
+mouse spelling (ISG15 becomes Isg15). The spelling change can leave
+some sets incomplete because genes differ between species. The result
+and methods say which library was used.
 
 **Report.** R's sections, Python code: each step is replayed from
 `.sandhill/quick.py`, as R's from `.sandhill/quick.R`. Citations come
@@ -471,7 +480,7 @@ Sizes: small about a day, medium a few days, large about a week.
 | 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found; the full stability curve and pick checked offline. | Medium |
 | 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers in their cluster only. Local human and mouse SCSA, download review, saving names and reading them back, and no network during analysis. | Small |
 | 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, and a shares figure. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; results beside R's on the same counts. | The pseudobulk plan's planted-genes test, 10-cell and 2-sample rules, one condition, and the local Kang comparison. | Medium |
-| 5. Pathways | Gene sets saved, ORA and GSEA, figures, mouse. | Kang et al. 2018: a virus or interferon response tops the genes higher in stimulated monocytes. | Runs again from saved gene sets offline. | Medium |
+| 5. Pathways | Asked-first gene set download, over-representation and GSEA, figures, mouse. | Kang et al. 2018: terms higher in stimulated CD14 monocytes, beside R's. | Runs again offline, tests both mouse library types, handles a cell type with no changed genes, and detects missing or damaged files. | Medium |
 | 6. Report and comparison | `report.qmd` in Python; the R-against-Python record; the agents' guide moved. | Both reports; the comparison written into this plan. | The report renders; a changed report is never written over. | Medium |
 | 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
 
@@ -598,6 +607,67 @@ CD14+ monocyte genes. scop reapplies Benjamini–Hochberg to its 14,872
 non-missing p-values for that type. The comparison leaves both Guides'
 tested methods in place for Juanjose to review.
 
+### Phase 5 download measurements
+
+The download review uses the byte lengths from files fetched on this
+Mac. Each of the six figshare copies matched the corresponding Stanford
+file byte for byte. Each project stores only the libraries it uses.
+The hashes and exact addresses live in [the library list](../../crates/daemon/assets/quick/pathway-libraries.json).
+
+| Library | Bytes | Sources in order |
+|---|---:|---|
+| GO biological process 2021 | 1,537,117 | Stanford Digital Repository, figshare |
+| GO cellular component 2021 | 275,406 | Stanford Digital Repository, figshare |
+| GO molecular function 2021 | 337,792 | Stanford Digital Repository, figshare |
+| Reactome 2022 | 780,732 | Stanford Digital Repository, figshare |
+| WikiPathways 2021 human | 188,411 | Stanford Digital Repository, figshare |
+| WikiPathways 2019 mouse | 63,863 | Stanford Digital Repository, figshare |
+| KEGG 2021 human, from Enrichr | 209,631 | Enrichr |
+
+### Phase 5 Pathways on Kang 2018
+
+The Python Guide used the matched run from phase 4, with 5,415 CD14+
+monocytes across 16 samples. Both Guides used the same cell labels and
+raw counts for Compare conditions. Each used its own changed gene
+list, GO annotations, and test background for Pathways.
+
+| Over-representation | Higher terms below 0.05 | First higher term | Adjusted p |
+|---|---:|---|---:|
+| R, scop's locally installed human GO BP | 460 | Defense response to virus | 4.60 × 10⁻²⁷ |
+| Python, GO biological process 2021 | 169 | Type I interferon signaling pathway | 1.35 × 10⁻²⁵ |
+
+Python used 9,968 distinct tested gene symbols and also had 22 lower
+terms below the cutoff. Cellular response to type I interferon
+(GO:0071357) tied for first with type I interferon signaling pathway
+(GO:0060337). Defense response to virus came fourth in Python
+(GO:0051607, adjusted p 4.28 × 10⁻²³). R's first interferon term was
+response to type II interferon at rank 22 (adjusted p 2.71 × 10⁻¹⁴).
+
+With the same Python comparison and library, GSEA returned **41
+positive** and **16 negative** terms below the cutoff. **Intra-Golgi
+vesicle-mediated transport** (GO:0006891, NES +1.63) is the first
+positive row in a tie at the smallest reported FDR. **Positive
+regulation of interferon-beta production**, **response to
+interferon-gamma**, and **regulation of viral genome replication** are
+among the other terms in the tie. OmicVerse reported zero for those
+FDRs from its sampled null.
+
+The workspace test also ran Pathways after the Python Guide's own
+quality filter on the local annotated samples. Its first higher ORA
+term was type I interferon signaling pathway (adjusted p 1.54 × 10⁻²³).
+Its first positive GSEA row was positive regulation of defense response
+to virus by host, tied at the smallest reported FDR.
+
+The Python kernel recorded no network attempts. The mouse fixture
+found the planted type II interferon term in the native WikiPathways
+file and the planted interferon-gamma signaling term in the human GO
+file with mouse spelling. It also checked the tested background,
+adjusted cutoff, identical reruns and the warnings for a quiet cell
+type. To rerun those tests, point `SANDHILL_PATHWAY_REFERENCE_DIR` at
+the local copies of the two files. The Kang test can use
+`SANDHILL_KANG2018_PARITY` from the phase 4 measurement to repeat the
+same-cell comparison.
+
 ### Phase 0 handoff for the screens
 
 - **Choose and reopen the language.** `GuidedCreate.language` and
@@ -669,8 +739,7 @@ tested methods in place for Juanjose to review.
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** Python Pathways and Report, including
-  their progress, facts, figures, downloads and sizes, still need their phases.
+- **Later screens.** Python Report and its replay still need phase 6.
   The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
   package versions are only known once its Python runs. Sample sheets
@@ -924,6 +993,70 @@ tested methods in place for Juanjose to review.
   results](../../crates/proto/src/quick.rs), [the settings](../../crates/proto/src/guided.rs),
   and [the runner](../../crates/daemon/assets/quick/python_compare.py).
 
+### Phase 5 handoff for the screens
+
+- **Choose Pathways settings.** From `crates/proto/src/guided.rs`, use
+  `ScPythonPathwaysSettings` with `method` (`ora` for
+  “Over-representation”, the default, or `gsea` for “GSEA”),
+  `library` (default `go_bp_2021`), `term_padj` (“Term adjusted p
+  below”, default 0.05), `min_size` (“Smallest gene set”, default 10),
+  and `max_size` (“Largest gene set”, default 500). The term cutoff
+  can be above zero through one. The sizes are positive whole numbers
+  with the smallest at most the largest. ORA uses the saved Compare
+  conditions cutoffs. GSEA uses a ranking of all tested genes.
+- **Library choices.** `PathwayLibraries { project, organism }` in
+  `crates/proto/src/lib.rs` returns `ScPathwayLibraries` without a
+  download. Use its `libraries[]` in order and display each `label`.
+  For `human` the IDs are `go_bp_2021`, `go_cc_2021`, `go_mf_2021`,
+  `reactome_2022`, `wikipathways_human_2021`, and `kegg_human_2021`.
+  For `mouse` they are `go_bp_2021`, `reactome_2022`, and
+  `wikipathways_mouse_2019`. Show `mouse_note` above the choices
+  when present. It explains mouse spelling, gives ISG15 as the
+  example, and identifies the native mouse set.
+- **Download review.** On “Download and Find Pathways”, call
+  `PlanPathwayDownload { project, library }`. Its
+  `ScGeneSetDownloadPlan` fields, also used by each library choice, are
+  `library`, `label`, `year`, `native_species` (`human` or
+  `mouse`), `sources[] { name, url }` (primary first),
+  `bytes`, `sha256`, `file` (absolute, show the parent folder),
+  `state` (`missing`, `invalid` or `ready`), `reason` (ready
+  to show), `free_mb` (or null), and `refused` (or null).
+  A ready library can use “Find Pathways”. For a missing or invalid
+  library with no refusal, show the review first. Call
+  `RunPathwayDownload { project, library }` only after approval. It
+  requires the matching review and returns `QuickInstalling`; wait
+  for the job to succeed before running Pathways.
+- **Find Pathways.** Send `QuickRun` with `guided_step = pathways` and
+  `ScPathwaysPython` (`action = sc_pathways_python` in
+  `crates/proto/src/quick.rs`) in the analysis's Python session.
+  It takes `organism`, `settings`, and `directory` (defaults to
+  `results/pathways`). Save Compare conditions via `GuidedSave` first.
+  Pathways reads that step's recorded comparisons and its changed-gene
+  tables. Progress is “Finding pathways for ‹cell type›: ‹higher› vs
+  ‹lower›…”.
+- **Results.** `QuickResult` has `sentence`, `problem`, `tables[]`,
+  `figures[] { label, file }`, and `plot_run`. In `facts`,
+  `status` is `tested`, `no_changed_genes`, `no_usable_ranking`
+  or `no_comparisons`. `pathways[]` holds `cell_type`, `folder`,
+  `higher`, `lower`, `tested_genes`, `up` and `down` (passing
+  terms), and `tables[] { direction, table, file }`. `direction` gives
+  `up` (“Higher terms”), `down` (“Lower terms”), or `gsea` (“Gene
+  set enrichment”). Figures are “Pathway enrichment: ‹cell type›:
+  ‹higher› vs ‹lower›” for ORA and “Gene set enrichment: …” for GSEA.
+  `facts.library` is the display label. `facts.gene_set_origin` is
+  `native_human`, `native_mouse` or `human_spelling`.
+  `facts.organism`, `mouse_note`, `settings`, `checks` and
+  `methods` explain what ran. `facts.genesets[]` and
+  `facts.outputs[]` list project-relative files. Save the result through
+  `GuidedSave`. Python Report integration is phase 6.
+- **Saved CSVs.** Under `results/pathways/<cell type>/`, the filenames
+  use the same stems as Compare conditions, followed by `_up.csv`,
+  `_down.csv` or `_gsea.csv`. The shared columns are `term_id`,
+  `term_name`, `pvalue`, `p.adjust`, `Groups`, `Database` and
+  `Version`. ORA also has `GeneRatio`, `BgRatio`, `FoldEnrichment`,
+  `geneID` and `Count`. GSEA also has `setSize`, `enrichmentScore`,
+  `NES` and `core_enrichment`. Display significance from `p.adjust`.
+
 ## 11. Settled decisions this touches
 
 Written into `docs/decisions/window.md`, with the date, once approved:
@@ -952,8 +1085,9 @@ Written into `docs/decisions/window.md`, with the date, once approved:
   two conditions doesn't reach the model, so Sandhill passes it an
   object that holds only two.
 - **Gene sets come from websites** (Stanford's repository, figshare,
-  Enrichr) that can change or vanish; saving them in the project limits
-  the harm. GO here is from 2021.
+  Enrichr) that can change or vanish. Phase 5 checks the reviewed file's
+  size and hash, and keeps it in the project for future offline runs.
+  A missing or different copy asks for a fresh review. GO is from 2021.
 - **Two versions to keep in step.** Every later change to the
   single-cell steps is made twice, and the languages answer differently
   by design.
