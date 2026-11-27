@@ -21,6 +21,9 @@
 //!   `py-use-scsa CLUSTER` and `py-use-ai CLUSTER` (each suggestion's Use),
 //!   `py-get-database` (Get the Database, its review), `py-database-cancel`
 //!   and `py-database-download` (the review's Cancel and Download);
+//! - Compare conditions' Change… (`change` opens and closes it), its
+//!   `compare-padj N`, `compare-lfc N`, `compare-min-cells N` (typed) and
+//!   `compare-apply` (Apply);
 //! - `start-again`: the ☰ menu's Start Again in R… (or Python…) in a
 //!   single-cell analysis, which opens its card; `start-again-cancel` and
 //!   `start-again-confirm`: the card's Cancel and Start Again in R (which
@@ -76,6 +79,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Clusters => wb.py_run_clusters(),
             GuidedStepId::Markers => wb.py_run_markers(),
             GuidedStepId::Names => wb.py_run_names(),
+            GuidedStepId::Compare => wb.py_run_compare(),
             GuidedStepId::Report => wb.guided_report(false),
             _ => return Err(NOT_YET.into()),
         },
@@ -167,7 +171,33 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 wb.py_open_cutoffs();
             }
         }
+        // Compare conditions' Change… opens its numbers (both languages).
+        "change" if open()? == GuidedStepId::Compare => {
+            if wb
+                .guide
+                .sc
+                .with_untracked(|sc| sc.compare.as_ref().is_some_and(|f| f.editor.is_some()))
+            {
+                wb.sc_close_compare_choices(false);
+            } else {
+                wb.sc_open_compare_choices();
+            }
+        }
         "change" => wb.guided_toggle_choices(open()?),
+        "compare-padj" | "compare-lfc" | "compare-min-cells" => {
+            let editor = wb
+                .guide
+                .sc
+                .with_untracked(|sc| sc.compare.as_ref().and_then(|f| f.editor.clone()))
+                .ok_or("Compare conditions' Change… isn't open")?;
+            let field = match cmd {
+                "compare-padj" => editor.padj,
+                "compare-lfc" => editor.lfc,
+                _ => editor.min_cells,
+            };
+            field.set(arg.to_string());
+        }
+        "compare-apply" => wb.sc_close_compare_choices(true),
         "leave" => {
             let (sample, reason) = arg.split_once(' ').ok_or("leave SAMPLE REASON")?;
             wb.guided_leave_out(sample.to_string(), reason.to_string());

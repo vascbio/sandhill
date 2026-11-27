@@ -120,6 +120,21 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
+        // What it compares, the cutoffs and PyDESeq2 as a line; Change…
+        // without a method; the results by cell type and the shares.
+        GuidedStepId::Compare => {
+            page = page.child(super::compare::compare_body(s, step, busy));
+            if ran {
+                with_notes(
+                    s,
+                    page,
+                    super::compare::compare_results(s, step, busy),
+                    step,
+                )
+            } else {
+                before_run(s, page, step)
+            }
+        }
         // As in R: the file written, Open, Show the HTML in Finder; then the
         // methods as the report writes them, and what the step makes.
         GuidedStepId::Report => page

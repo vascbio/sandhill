@@ -67,6 +67,14 @@ fn spec(name: &str, language: &str, env: Option<&str>) -> KernelspecInfo {
     }
 }
 
+/// What a step makes with Choose Automatically.
+fn automatic() -> Makes {
+    Makes {
+        automatic: true,
+        ..Makes::default()
+    }
+}
+
 fn used(kernel: GuidedPythonKernel, pin: Option<&str>) -> PythonUse {
     PythonUse {
         kernel: Some(kernel.kernel.clone()),
@@ -615,15 +623,15 @@ fn what_each_step_makes_and_says_to_look_at() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        names(outputs(GuidedStepId::Quality, true)),
+        names(outputs(GuidedStepId::Quality, automatic())),
         ["Cell quality metrics", "Quality check outcomes"]
     );
     assert_eq!(
-        names(outputs(GuidedStepId::Normalise, true)),
+        names(outputs(GuidedStepId::Normalise, automatic())),
         ["Variable genes", "PCA elbow plot"]
     );
     assert_eq!(
-        names(outputs(GuidedStepId::Clusters, true)),
+        names(outputs(GuidedStepId::Clusters, automatic())),
         [
             "Resolution stability",
             "UMAP by cluster",
@@ -632,11 +640,11 @@ fn what_each_step_makes_and_says_to_look_at() {
     );
     // Set It draws no stability curve.
     assert_eq!(
-        names(outputs(GuidedStepId::Clusters, false)),
+        names(outputs(GuidedStepId::Clusters, Makes::default())),
         ["UMAP by cluster", "UMAP by cell-cycle phase"]
     );
     assert_eq!(
-        names(outputs(GuidedStepId::Markers, true)),
+        names(outputs(GuidedStepId::Markers, automatic())),
         ["Top cluster marker genes", "Marker genes"]
     );
     assert!(runs_in_python(GuidedStepId::Clusters));
@@ -833,7 +841,7 @@ fn the_report_is_written_from_the_record_in_python() {
             .collect::<Vec<_>>()
     };
     assert_eq!(
-        names(outputs(GuidedStepId::Report, true)),
+        names(outputs(GuidedStepId::Report, automatic())),
         ["Quarto report", "HTML report"]
     );
     assert_eq!(METHODS_TITLE, "Methods, as the report writes them");

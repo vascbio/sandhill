@@ -1306,8 +1306,12 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
     use GuidedStepId as Step;
     let single_cell = s.single_cell();
     if sc::python::is_python(&s.analysis) {
-        let automatic = s.sc.py.as_ref().is_none_or(|f| f.automatic);
-        return sc::python::outputs(id, automatic);
+        let makes = sc::python::Makes {
+            automatic: s.sc.py.as_ref().is_none_or(|f| f.automatic),
+            shares_only: sc::compare::design(&s.q).is_some_and(|d| d.shares_only().is_some()),
+            gsea: false,
+        };
+        return sc::python::outputs(id, makes);
     }
     match id {
         Step::Quality if single_cell => (
@@ -1952,6 +1956,15 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         ),
         Step::Markers if python => ("Find Marker Genes", Workbench::py_run_markers, py.is_none()),
         Step::Names if python => ("Save Names", Workbench::py_run_names, s.sc.names.is_empty()),
+        Step::Compare if python => (
+            if sc::compare::design(q).is_some_and(|d| d.shares_only().is_some()) {
+                "Show Cell Shares"
+            } else {
+                "Compare Conditions"
+            },
+            Workbench::py_run_compare,
+            s.sc.compare.as_ref().is_none_or(|f| f.editor.is_some()),
+        ),
         Step::Report if python => ("Write the Report", |wb| wb.guided_report(false), false),
         _ if python => return None,
         Step::Samples | Step::Normalise => return None,
@@ -2072,6 +2085,23 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
                 )
             }
             // Before a run their choices show; after it, Change… shows them.
+            // Change… opens the three numbers; Hide Choices closes them.
+            GuidedStepId::Compare
+                if sc::compare::design(q)
+                    .is_some_and(|d| d.description().is_ok() && d.shares_only().is_none()) =>
+            {
+                let opened = s.sc.compare.as_ref()?.editor.is_some();
+                b(
+                    if opened { "Hide Choices" } else { "Change..." },
+                    Box::new(move || {
+                        if opened {
+                            wb.sc_close_compare_choices(false);
+                        } else {
+                            wb.sc_open_compare_choices();
+                        }
+                    }),
+                )
+            }
             GuidedStepId::Normalise | GuidedStepId::Clusters | GuidedStepId::Names
                 if finished(step.status) =>
             {

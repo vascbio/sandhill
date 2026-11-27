@@ -57,9 +57,16 @@ impl CompareEditor {
     }
 }
 
+/// The choices Compare conditions last ran with; Python's have no method
+/// (PyDESeq2 always), so theirs reads as the default.
 pub fn compare_settings(analysis: &GuidedAnalysis) -> Option<ScCompareSettings> {
     match step(analysis, GuidedStepId::Compare)?.requests.last()? {
         QuickRequest::ScCompare { settings, .. } => Some(*settings),
+        QuickRequest::ScComparePython { settings, .. } => Some(ScCompareSettings {
+            min_cells: settings.min_cells,
+            cutoffs: settings.cutoffs,
+            ..ScCompareSettings::default()
+        }),
         _ => None,
     }
 }
@@ -135,6 +142,21 @@ impl Design<'_> {
             "Comparing conditions needs at least 2 samples in each condition; {}. With one sample, a difference between conditions can't be told apart from a difference between samples. The figure shows each sample's share of each cell type.",
             listed(&few),
         ))
+    }
+
+    /// Python's request: OmicVerse's pseudobulk and PyDESeq2 on the named
+    /// cells, the first condition the reference.
+    pub fn python_request(self, settings: ScCompareSettings) -> Option<QuickRequest> {
+        (self.conditions.len() >= 2).then(|| QuickRequest::ScComparePython {
+            input: sandhill_proto::SC_PYTHON_NAMED.into(),
+            samples: self.samples.to_vec(),
+            conditions: self.conditions,
+            settings: sandhill_proto::ScPythonCompareSettings {
+                min_cells: settings.min_cells,
+                cutoffs: settings.cutoffs,
+            },
+            directory: DIRECTORY.into(),
+        })
     }
 
     pub fn request(self, settings: ScCompareSettings) -> Option<QuickRequest> {

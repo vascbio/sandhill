@@ -7,6 +7,7 @@
 //! does the work; `run` asks for it and `view` draws the pages. R's
 //! single-cell steps stay as they are in `single_cell`.
 
+pub mod compare;
 pub mod download;
 pub mod names;
 pub mod run;
@@ -56,6 +57,8 @@ const READ: &[&str] = &[
     "h5py",
 ];
 const DOUBLETS: &str = "pyscdblfinder";
+/// Compare conditions' test.
+const PYDESEQ2: &str = "pydeseq2";
 
 /// The Python a Python analysis runs in, as the Guide chose it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -97,6 +100,7 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
             | GuidedStepId::Clusters
             | GuidedStepId::Markers
             | GuidedStepId::Names
+            | GuidedStepId::Compare
     )
 }
 
@@ -296,6 +300,7 @@ pub fn block(python: &PythonUse, id: GuidedStepId, doublets: bool) -> Option<Blo
     let needed = |name: &&String| {
         READ.contains(&name.as_str())
             || (name.as_str() == DOUBLETS && id == GuidedStepId::Quality && doublets)
+            || (name.as_str() == PYDESEQ2 && id == GuidedStepId::Compare)
     };
     let missing: Vec<String> = selected
         .missing_packages
@@ -525,6 +530,7 @@ pub fn look_at(step: &GuidedStep) -> Option<&'static str> {
         GuidedStepId::Names => Some(
             "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
         ),
+        GuidedStepId::Compare => compare::look_at(step),
         _ => None,
     }
 }
@@ -543,9 +549,25 @@ const MAPS: [(&str, &str); 2] = [
     ),
 ];
 
+/// What the list of what a step makes depends on: Clusters' Choose
+/// Automatically, a comparison that can only show the shares, Pathways'
+/// GSEA.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Makes {
+    pub automatic: bool,
+    pub shares_only: bool,
+    pub gsea: bool,
+}
+
+const SHARES_FIGURE: (&str, &str) = (
+    "Each sample's share of each cell type",
+    "Compare cell type proportions by sample.",
+);
+
 /// What a Python step makes, listed before it runs: plots, then tables.
 /// The stability curve comes only with Choose Automatically.
-pub fn outputs(id: GuidedStepId, automatic: bool) -> (Outputs, Outputs) {
+pub fn outputs(id: GuidedStepId, makes: Makes) -> (Outputs, Outputs) {
+    let automatic = makes.automatic;
     match id {
         GuidedStepId::Quality => (
             &[
@@ -587,6 +609,30 @@ pub fn outputs(id: GuidedStepId, automatic: bool) -> (Outputs, Outputs) {
             &[(
                 "Cluster names",
                 "Read the names and cell counts for each cluster.",
+            )],
+        ),
+        GuidedStepId::Compare if makes.shares_only => (
+            &[SHARES_FIGURE],
+            &[(
+                "Comparison summary",
+                "See which cell types can be compared.",
+            )],
+        ),
+        GuidedStepId::Compare => (
+            &[
+                (
+                    "Genes higher and lower by cell type",
+                    "See where each condition changes more genes.",
+                ),
+                SHARES_FIGURE,
+                (
+                    "Volcano",
+                    "Read the size and evidence of changes within each cell type.",
+                ),
+            ],
+            &[(
+                "Changed genes",
+                "Read the test's results for each cell type.",
             )],
         ),
         GuidedStepId::Report => (
