@@ -124,7 +124,7 @@ pub struct AgentAccount {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AgentOptions {
     /// This Mac's General choice when the conversation started. Older clients
-    /// and saved conversations use the default, on.
+    /// omit it. New chats default to on, and pre-switch chats keep it off.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_pubomixr_for_ai_plots: Option<bool>,
     /// A model name or alias the CLI accepts (`opus`, `gpt-5-codex`).

@@ -370,6 +370,8 @@ pub async fn launch(kind: &str, options: &AgentOptions, context: &Context<'_>) -
         launch.args = vec!["-l".into()];
         return Ok(launch);
     }
+    // Record the default for new chats started by clients that omit the switch.
+    launch.options.use_pubomixr_for_ai_plots.get_or_insert(true);
     let Some(agent) = AGENTS.iter().find(|a| a.kind == kind) else {
         bail!("unknown kind of terminal: {kind}");
     };

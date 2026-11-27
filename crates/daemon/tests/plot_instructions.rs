@@ -74,7 +74,13 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
             .await
             .unwrap();
         for agent in ["claude", "codex"] {
-            for enabled in [true, false] {
+            let choices = if !explore && agent == "claude" {
+                &[Some(true), Some(false), None][..]
+            } else {
+                &[Some(true), Some(false)][..]
+            };
+            for &choice in choices {
+                let enabled = choice.unwrap_or(true);
                 let info: TerminalInfo = client
                     .call(Call::StartTerminal {
                         kind: agent.into(),
@@ -84,13 +90,14 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
                         rows: None,
                         prompt: None,
                         options: AgentOptions {
-                            use_pubomixr_for_ai_plots: Some(enabled),
+                            use_pubomixr_for_ai_plots: choice,
                             ..Default::default()
                         },
                     })
                     .await
                     .unwrap();
-                let terminal = state.join("terminals").join(info.id);
+                assert_eq!(info.options.use_pubomixr_for_ai_plots, Some(enabled));
+                let terminal = state.join("terminals").join(&info.id);
                 let received = wait_for_capture(&terminal).await;
                 for text in received {
                     assert_eq!(
@@ -106,10 +113,51 @@ async fn claude_and_codex_receive_the_plot_choice_in_project_and_explore_chats()
                         );
                     }
                 }
+                if !explore && agent == "claude" && choice != Some(true) {
+                    check_resume(&client, &terminal, info.id, choice.is_none()).await;
+                }
             }
         }
     }
     daemon.kill().await.unwrap();
+}
+
+/// A new preference cannot restyle an existing conversation, including one
+/// saved before Sandhill had the switch.
+async fn check_resume(client: &Client, terminal: &Path, id: String, legacy: bool) {
+    if legacy {
+        // Reproduce a saved conversation from before the switch existed.
+        let path = terminal.join("meta.json");
+        let mut meta: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        meta["options"]
+            .as_object_mut()
+            .unwrap()
+            .remove("use_pubomixr_for_ai_plots");
+        fs::write(path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    }
+    fs::rename(
+        terminal.join("received.json"),
+        terminal.join("initial.json"),
+    )
+    .unwrap();
+    let resumed: TerminalInfo = client
+        .call(Call::RestartTerminal {
+            terminal: id,
+            options: Some(AgentOptions {
+                use_pubomixr_for_ai_plots: Some(true),
+                ..Default::default()
+            }),
+            cols: None,
+            rows: None,
+            prompt: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(resumed.options.use_pubomixr_for_ai_plots, Some(false));
+    for text in wait_for_capture(terminal).await {
+        assert!(!text.contains("PubOmixR"));
+    }
 }
 
 async fn wait_for_capture(terminal: &Path) -> [String; 2] {

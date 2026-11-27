@@ -124,7 +124,11 @@ impl Daemon {
             resume: resume.id.as_deref(),
         };
         let mut options = options.unwrap_or_else(|| info.options.clone());
-        options.use_pubomixr_for_ai_plots = info.options.use_pubomixr_for_ai_plots;
+        if crate::agents::is_agent(&info.kind) {
+            // Conversations saved before the switch had no plot instructions.
+            options.use_pubomixr_for_ai_plots =
+                Some(info.options.use_pubomixr_for_ai_plots.unwrap_or(false));
+        }
         let mut launch = crate::agents::launch(&info.kind, &options, &context).await?;
         launch.size = cols.zip(rows);
         self.name_trust(&mut launch).await?;
