@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 
 THREAD = "019546a0-0000-7000-8000-000000000001"
 # A 4 × 4 PNG, standing in for a plot.
@@ -12,8 +14,31 @@ PIXEL = ("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAFUlEQVR4nGP8z8DAwMDAxM
 MODEL = "test-model"
 
 
+SENDING = threading.Lock()
+
+
 def send(value):
-    print(json.dumps(value), flush=True)
+    # The report stream writes from its own thread.
+    with SENDING:
+        print(json.dumps(value), flush=True)
+
+
+def stream_reports(stop):
+    """Token reports a few milliseconds apart, as a busy Codex sends
+    them, until `stop` (or a minute) passes: each changes how full the
+    conversation is."""
+    n = 0
+    end = time.time() + float(os.environ.get("FAKE_CODEX_STREAM_SECONDS", "60"))
+    while not stop.is_set() and time.time() < end:
+        n += 1
+        # 5% full, then 0.1% more with each report, round again past 94%.
+        used = 400 + 8 * (n % 900)
+        tokens = {"inputTokens": used, "cachedInputTokens": 0, "outputTokens": 0,
+                  "reasoningOutputTokens": 0, "totalTokens": used}
+        send({"method": "thread/tokenUsage/updated", "params": {
+            "threadId": THREAD, "turnId": "stream",
+            "tokenUsage": {"modelContextWindow": 8000, "last": tokens, "total": tokens}}})
+        time.sleep(0.004)
 
 
 def finish(turn, answer):
@@ -58,11 +83,20 @@ elif "--help" in sys.argv:
 elif "app-server" in sys.argv:
     number = 0
     waiting = None
+    # "Stream reports": its turn runs until Stop, while reports stream in.
+    streaming = None
+    stop_stream = threading.Event()
     directory = Path(__file__).parent
     for line in sys.stdin:
         request = json.loads(line)
         method = request.get("method")
         if "id" not in request:
+            continue
+        if method == "turn/interrupt" and streaming is not None:
+            send({"id": request["id"], "result": {}})
+            streaming["status"] = "interrupted"
+            send({"method": "turn/completed", "params": {"turn": streaming}})
+            streaming = None
             continue
         if request["id"] == "test-approval" and waiting is not None:
             finish(waiting, "Installed apeglm.")
@@ -97,6 +131,17 @@ elif "app-server" in sys.argv:
             turn = {"id": f"test-turn-{number}", "status": "inProgress", "items": []}
             send({"id": request["id"], "result": {"turn": turn}})
             send({"method": "turn/started", "params": {"turn": turn}})
+            if text == "Stream reports":
+                # Reports stream in while the turn runs, and after it ends,
+                # until "Stop streaming".
+                streaming = turn
+                stop_stream.clear()
+                threading.Thread(target=stream_reports, args=(stop_stream,), daemon=True).start()
+                continue
+            if text == "Stop streaming":
+                stop_stream.set()
+                finish(turn, "Quiet now.")
+                continue
             if text == "Ask me a question":
                 waiting = turn
                 send({"id": "test-question", "method": "item/tool/requestUserInput", "params": {

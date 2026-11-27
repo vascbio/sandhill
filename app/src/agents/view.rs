@@ -2014,7 +2014,7 @@ fn composer_box(wb: &Workbench) -> View {
                     },
                 )),
         )
-        .child(dynamic(move || composer_actions(&actions_wb, reference)))
+        .child(composer_actions(&actions_wb, reference))
         .child(dynamic(move || {
             composer_popup(&menu_wb, reference, anchor, box_frame)
         }))
@@ -2253,22 +2253,80 @@ pub(super) fn recall(a: &Agents, older: bool, text: String) -> bool {
     true
 }
 
-fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
+/// What the row of pills under the message shows. The row is made once
+/// for each conversation and its parts follow this, each in place: before,
+/// the whole row was made again with every report of a running agent and
+/// every key typed, and a press that reached a pill just replaced was lost
+/// (Stop or Send doing nothing; seen in the full test run, 2026-11-27).
+#[derive(Clone, PartialEq)]
+struct Pills {
+    kind: String,
+    /// The agent takes messages here: turned on, its command line not shown.
+    on: bool,
+    /// The mode, in the agent's own words.
+    mode: Option<&'static str>,
+    /// Code goes to the Console, not the file.
+    console: bool,
+    /// How full the conversation is, once the agent has said.
+    percent: Option<f64>,
+    /// The model's name, short.
+    model: String,
+    /// The effort chosen and how many levels the model has.
+    bars: Option<(usize, usize)>,
+    /// A turn runs: the round button is Stop.
+    active: bool,
+    /// Send (or Stop) can be pressed.
+    ready: bool,
+    /// The agent's name, when it isn't installed on this device.
+    missing: Option<String>,
+}
+
+fn pills(wb: &Workbench) -> Pills {
     let a = &wb.agents;
     let c = a.current();
     let kind = a.provider();
     let options = a.options(c.as_ref());
     let models = a.available_models(&kind, options.model.as_deref());
     let model = selected_model(&models, options.model.as_deref());
-    let mode = composer::mode(&kind, options.permission.as_deref());
-    let status = c
+    let percent = c
         .as_ref()
         .and_then(|c| c.info.agent.as_ref())
-        .map(|json| &json["status"]);
-    let percent = status.and_then(context_percent);
+        .and_then(|json| context_percent(&json["status"]));
     let on = !turned_off(&kind) && !a.command_line.get();
-    let pending = a.pending.get();
     let active = c.as_ref().is_some_and(Conversation::active);
+    let ready = on
+        && !a.pending.get()
+        && (active || {
+            let draft = a.draft();
+            !draft.text.trim().is_empty() || !draft.refs.is_empty()
+        });
+    let missing = a.installed.with(|all| {
+        all.iter()
+            .find(|agent| agent.kind == kind && agent.path.is_none())
+            .map(|agent| agent.name.clone())
+    });
+    Pills {
+        mode: composer::mode(&kind, options.permission.as_deref()).map(|mode| mode.label),
+        console: options.code.as_deref() == Some("console"),
+        percent,
+        model: composer::short_model(&model.label),
+        bars: effort_level(&models, &model, &options),
+        active,
+        ready,
+        missing,
+        on,
+        kind,
+    }
+}
+
+fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View {
+    let shown = {
+        let wb = wb.clone();
+        computed(move || pills(&wb))
+    };
+    let a = &wb.agents;
+    let p = palette();
+    let on = move || shown.with(|s| s.on);
     // One row, as today's app: +, the mode and Code File at the left; the
     // ring, the model and send at the right; the model's name shortens
     // first when the pane is narrow.
@@ -2281,35 +2339,58 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         } else {
             a.mention(&mention_wb, '@', String::new(), false);
         }
-    });
-    actions = actions.child(widgets::enabled(add, on));
-    if let Some(mode) = mode {
-        actions = actions.child(pill(mode.label, "agent-mode", toggle(a, Menu::Mode)));
-    }
-    let console = options.code.as_deref() == Some("console");
-    let code_wb = wb.clone();
+    })
+    .disabled(move || !on())
+    .style_when(move || !on(), |s| s.opacity(0.5));
+    actions = actions.child(add);
+    let mode_menu = a.clone();
+    actions = actions.child(when(
+        move || shown.with(|s| s.mode.is_some()),
+        move || {
+            pill_of(
+                move || shown.with(|s| s.mode.unwrap_or_default()),
+                "agent-mode",
+                toggle(&mode_menu, Menu::Mode),
+            )
+        },
+    ));
     // Explore has no editor to put code in.
-    if wb.with_quick_untracked(|_| ()).is_none() {
-        actions = actions.child(pill(
-            if console { "Console" } else { "Code File" },
-            "agent-code-target",
-            move || {
-                let a = &code_wb.agents;
-                let code = if console { "file" } else { "console" };
-                a.set_choice(
-                    &code_wb,
-                    a.current(),
-                    |o| o.code = (!console).then(|| code.into()),
-                    json!({"code":code}),
-                );
-            },
-        ));
-    }
+    let (explore, code_wb) = (wb.clone(), wb.clone());
+    actions = actions.child(when(
+        move || explore.with_quick(|_| ()).is_none(),
+        move || {
+            let code_wb = code_wb.clone();
+            pill_of(
+                move || {
+                    if shown.with(|s| s.console) {
+                        "Console"
+                    } else {
+                        "Code File"
+                    }
+                },
+                "agent-code-target",
+                move || {
+                    let a = &code_wb.agents;
+                    let console = shown.with_untracked(|s| s.console);
+                    let code = if console { "file" } else { "console" };
+                    a.set_choice(
+                        &code_wb,
+                        a.current(),
+                        |o| o.code = (!console).then(|| code.into()),
+                        json!({"code":code}),
+                    );
+                },
+            )
+        },
+    ));
     // How full the conversation is, once the agent has said: a ring drawn
     // to the amount and the percentage (Juanjose, 2026-11-16), with the pills
     // at the left (Juanjose, 2026-11-26).
-    if let Some(percent) = percent {
-        actions = actions.child(
+    let context_menu = a.clone();
+    actions = actions.child(when(
+        move || shown.with(|s| s.percent.is_some()),
+        move || {
+            let percent = move || shown.with(|s| s.percent.unwrap_or_default());
             look::capsule(look::control_row())
                 .px(px(look::GAP_6))
                 .gap(px(look::GAP_4))
@@ -2319,20 +2400,22 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 .label("Context")
                 .test_id("agent-context")
                 .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-                .child(super::context_panel::ring(percent))
+                .child(super::context_panel::ring_following(percent))
                 .child(
-                    small(format!("{percent:.0}%"))
+                    text(move || SharedString::from(format!("{:.0}%", percent())))
+                        .text_size(move || px(look::small()))
                         .tabular_nums()
-                        .text_color(palette().muted),
+                        .text_color(p.muted),
                 )
-                .on_press(toggle(a, Menu::Context)),
-        );
-    }
+                .on_press(toggle(&context_menu, Menu::Context))
+        },
+    ));
     actions = actions.child(view().flex_1().min_w(px(0.0)));
     // The model: the agent's mark, its name and the effort as small bars
-    // (Juanjose, 2026-11-26; idea B).
+    // (Juanjose, 2026-11-26; idea B). A click opens the model popup (and a
+    // second closes it), the caret staying in the message box for its keys.
     let model_wb = wb.clone();
-    let mut model_pill = look::capsule(look::control_row())
+    let model_pill = look::capsule(look::control_row())
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .cursor_pointer()
@@ -2341,39 +2424,48 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
         .test_id("agent-model")
         .min_w(px(0.0))
         .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
-        .child(agent_mark(&kind, look::icon_small, palette().text))
+        .child(each(
+            move || vec![shown.with(|s| s.kind.clone())],
+            |kind: &String| kind.clone(),
+            |kind, _| agent_mark(&kind.get_untracked(), look::icon_small, palette().text),
+        ))
         .child(
-            small(composer::short_model(&model.label))
-                .text_color(palette().text)
+            text(move || SharedString::from(shown.with(|s| s.model.clone())))
+                .text_size(move || px(look::small()))
+                .text_color(p.text)
                 .number_of_lines(1)
                 .min_w(px(0.0)),
-        );
-    if let Some((level, levels)) = effort_level(&models, &model, &options) {
-        let muted = palette().muted;
-        model_pill = model_pill.child(view().ml(px(look::GAP_2)).child(super::picker::view::bars(
-            level,
-            levels,
-            move || muted,
-        )));
-    }
-    // A click opens the model popup (and a second closes it), the caret
-    // staying in the message box for its keys.
-    actions = actions.child(model_pill.on_press(move || {
-        let a = &model_wb.agents;
-        if a.menu.get_untracked() == Some(Menu::Models) {
-            a.menu.set(None);
-        } else {
-            a.open_models(&model_wb, false);
-        }
-    }));
-    let send_wb = wb.clone();
-    let ready = on
-        && !pending
-        && (active || {
-            let draft = a.draft();
-            !draft.text.trim().is_empty() || !draft.refs.is_empty()
+        )
+        .child(each(
+            move || {
+                shown.with(|s| {
+                    s.bars
+                        .map(|(_, levels)| levels)
+                        .into_iter()
+                        .collect::<Vec<_>>()
+                })
+            },
+            |levels: &usize| *levels,
+            move |levels, _| {
+                let level = move || shown.with(|s| s.bars.map_or(0, |(level, _)| level));
+                view().ml(px(look::GAP_2)).child(super::picker::view::bars(
+                    level,
+                    levels.get_untracked(),
+                    move || p.muted,
+                ))
+            },
+        ))
+        .on_press(move || {
+            let a = &model_wb.agents;
+            if a.menu.get_untracked() == Some(Menu::Models) {
+                a.menu.set(None);
+            } else {
+                a.open_models(&model_wb, false);
+            }
         });
-    actions = actions.child(send_button(active, ready, move || {
+    actions = actions.child(model_pill);
+    let send_wb = wb.clone();
+    actions = actions.child(send_button(shown, move || {
         let a = &send_wb.agents;
         if let Some(c) = a.current().filter(Conversation::active) {
             a.stop(&send_wb, &c);
@@ -2381,31 +2473,33 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             a.send(&send_wb);
         }
     }));
-    let mut body = view().child(actions);
-    if !on {
-        return body.child(small(
-            "This agent is off. Older conversations can still be read.",
-        ));
-    }
-    if let Some(info) = a
-        .installed
-        .with(|all| all.iter().find(|agent| agent.kind == kind).cloned())
-        && info.path.is_none()
-    {
-        body = body.child(
-            view()
-                .px(px(look::GAP_8))
-                .pb(px(look::GAP_4))
-                .child(small(format!(
-                    "{} is not installed on this device.",
-                    info.name
-                )))
-                .child(button("Open Agents", || {
-                    welcome::show_page(welcome::Page::Accounts)
-                })),
-        );
-    }
-    body
+    view()
+        .child(actions)
+        .child(when(
+            move || !on(),
+            || small("This agent is off. Older conversations can still be read."),
+        ))
+        .child(when(
+            move || shown.with(|s| s.on && s.missing.is_some()),
+            move || {
+                view()
+                    .px(px(look::GAP_8))
+                    .pb(px(look::GAP_4))
+                    .child(
+                        text(move || {
+                            SharedString::from(format!(
+                                "{} is not installed on this device.",
+                                shown.with(|s| s.missing.clone().unwrap_or_default())
+                            ))
+                        })
+                        .text_size(move || px(look::small()))
+                        .text_color(palette().muted),
+                    )
+                    .child(button("Open Agents", || {
+                        welcome::show_page(welcome::Page::Accounts)
+                    }))
+            },
+        ))
 }
 
 /// The effort chosen and how many levels the chosen model has, for the
@@ -2426,10 +2520,20 @@ fn effort_level(
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
 /// accent once there is something to send, faint while the box is empty,
-/// a round stop while the agent works.
-fn send_button(active: bool, ready: bool, press: impl Fn() + 'static) -> View {
+/// a round stop while the agent works; one view throughout, its looks
+/// following `shown`, so a press on it is never lost to a new one.
+fn send_button(shown: Memo<Pills>, press: impl Fn() + 'static) -> View {
     let p = palette();
-    let b = view()
+    let active = move || shown.with(|s| s.active);
+    let ready = move || shown.with(|s| s.ready);
+    let size = move || {
+        if active() {
+            look::icon_small()
+        } else {
+            look::icon()
+        }
+    };
+    view()
         .flex_row()
         .items_center()
         .justify_center()
@@ -2439,22 +2543,52 @@ fn send_button(active: bool, ready: bool, press: impl Fn() + 'static) -> View {
         .ml(px(look::GAP_2))
         .test_id("agent-send")
         .role(AccessibilityRole::Button)
-        .label(if active { "Stop" } else { "Send" })
-        .tooltip(look::tip(if active { "Stop" } else { "Send" }));
-    let b = if active {
-        b.bg(p.text).child(icon("stop", look::icon_small, p.bg))
-    } else if ready {
-        b.bg(p.accent)
-            .child(icon("arrow.up", look::icon, look::primary_text()))
-    } else {
-        b.bg(p.cap_bg).child(icon("arrow.up", look::icon, p.faint))
-    };
-    if ready {
-        b.cursor_pointer().on_press(press)
-    } else {
-        // Faint, not faded: it takes no presses.
-        b.disabled(true)
-    }
+        .label(move || SharedString::from(if active() { "Stop" } else { "Send" }))
+        .tooltip(tip_of(move || if active() { "Stop" } else { "Send" }))
+        .bg(move || {
+            if active() {
+                p.text
+            } else if ready() {
+                p.accent
+            } else {
+                p.cap_bg
+            }
+        })
+        // Faint, not faded, while there is nothing to send: it takes no
+        // presses.
+        .disabled(move || !ready())
+        .style_when(ready, |s| s.cursor_pointer())
+        .child(
+            crate::icons::glyph_of(
+                move || if active() { "stop" } else { "arrow.up" }.to_owned(),
+                size,
+            )
+            .text_color(move || {
+                if active() {
+                    p.bg
+                } else if ready() {
+                    look::primary_text()
+                } else {
+                    p.faint
+                }
+            }),
+        )
+        .on_press(press)
+}
+
+/// A tooltip whose words follow `label`.
+fn tip_of(label: impl Fn() -> &'static str + 'static) -> AnyElement {
+    let p = palette();
+    look::float_on(view(), look::CONTROL_RADIUS)
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_4))
+        .child(
+            text(move || SharedString::from(label()))
+                .text_size(move || px(look::small()))
+                .text_color(p.text)
+                .number_of_lines(1),
+        )
+        .into_element()
 }
 
 fn composer_popup(
@@ -2688,6 +2822,26 @@ fn icon_button(symbol: &str, label: &str, id: &str, press: impl Fn() + 'static) 
         .label(label.to_owned())
         .test_id(id)
         .tooltip(look::tip(label))
+        .on_press(press)
+}
+/// [`pill`] whose words follow `label`, made once.
+fn pill_of(
+    label: impl Fn() -> &'static str + Copy + 'static,
+    id: &str,
+    press: impl Fn() + 'static,
+) -> View {
+    look::capsule(look::control_row())
+        .px(px(look::GAP_6))
+        .child(
+            text(move || SharedString::from(label()))
+                .text_size(move || px(look::small()))
+                .text_color(palette().muted),
+        )
+        .test_id(id)
+        .label(move || SharedString::from(label()))
+        .role(AccessibilityRole::Button)
+        .cursor_pointer()
+        .hover(|s| s.bg(palette().ink(look::ROW_HOVER)))
         .on_press(press)
 }
 fn pill(label: &str, id: &str, press: impl Fn() + 'static) -> View {

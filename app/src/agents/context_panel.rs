@@ -79,35 +79,43 @@ fn ring_svgs(fraction: f32, size: f32) -> (String, Option<String>) {
 
 /// How full the context is, as a ring drawn to the amount: the accent,
 /// amber from 70%, red from 90%, as in the panel (today's app's
-/// `composer_view.rs` ring, 14 points).
-pub(super) fn ring(percent: f64) -> View {
+/// `composer_view.rs` ring, 14 points). It follows `percent` in place, as
+/// the agent's reports move it.
+pub(super) fn ring_following(percent: impl Fn() -> f64 + Copy + 'static) -> View {
     let p = palette();
-    let color = if percent >= 90. {
-        p.err
-    } else if percent >= 70. {
-        p.warn
-    } else {
-        p.accent
-    };
     const SIZE: f32 = 14.;
-    let (track, arc) = ring_svgs((percent / 100.) as f32, SIZE);
-    let layer = |markup: &str, tint: AdaptiveColor| {
-        nsh_core::element::svg(nsh_core::element::ImageSrc::svg_markup(markup))
-            .absolute()
-            .top(px(0.))
-            .left(px(0.))
-            .size(px(SIZE))
-            .text_color(tint)
+    let color = move || {
+        let percent = percent();
+        if percent >= 90. {
+            p.err
+        } else if percent >= 70. {
+            p.warn
+        } else {
+            p.accent
+        }
     };
-    let mut ring = view()
+    let (track, _) = ring_svgs(0., SIZE);
+    // Nothing used yet draws no arc: an empty picture of the ring's size.
+    let empty = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{SIZE}\" height=\"{SIZE}\" viewBox=\"0 0 {SIZE} {SIZE}\"></svg>"
+    );
+    let arc = move || {
+        let (_, arc) = ring_svgs((percent() / 100.) as f32, SIZE);
+        nsh_core::element::ImageSrc::svg_markup(&arc.unwrap_or_else(|| empty.clone()))
+    };
+    let layer =
+        |svg: nsh_core::element::Svg| svg.absolute().top(px(0.)).left(px(0.)).size(px(SIZE));
+    view()
         .relative()
         .size(px(SIZE))
         .flex_shrink_0()
-        .child(layer(&track, p.ink(14.)));
-    if let Some(arc) = arc {
-        ring = ring.child(layer(&arc, color));
-    }
-    ring
+        .child(
+            layer(nsh_core::element::svg(
+                nsh_core::element::ImageSrc::svg_markup(&track),
+            ))
+            .text_color(p.ink(14.)),
+        )
+        .child(layer(nsh_core::element::svg(arc)).text_color(color))
 }
 
 /// How full the conversation is, in percent, from what the agent reported.

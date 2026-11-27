@@ -527,13 +527,13 @@ fn level_row(
                 .flex_1()
                 .min_w(px(0.0)),
         )
-        .child(bars(i, count, lit))
+        .child(bars(move || i, count, lit))
 }
 
 /// Rising bars, those up to `level` lit in `lit`'s colour and the rest
-/// faint (the model pill's, and each level's).
+/// faint (the model pill's, and each level's); both follow as they change.
 pub(in crate::agents) fn bars(
-    level: usize,
+    level: impl Fn() -> usize + Clone + 'static,
     levels: usize,
     lit: impl Fn() -> AdaptiveColor + Clone + 'static,
 ) -> View {
@@ -547,13 +547,13 @@ pub(in crate::agents) fn bars(
             .flex_none()
             .test_id("agent-effort-ticks"),
         |bars, (i, height)| {
-            let lit = lit.clone();
+            let (lit, level) = (lit.clone(), level.clone());
             bars.child(
                 view()
                     .w(px(3.0))
                     .h(px(height))
                     .rounded(px(1.0))
-                    .bg(move || if i <= level { lit() } else { p.faint }),
+                    .bg(move || if i <= level() { lit() } else { p.faint }),
             )
         },
     )
