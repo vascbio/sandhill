@@ -437,7 +437,9 @@ impl Workbench {
             wb.sc_load_record(read);
             let session = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
             if let Some(session) = session {
-                wb.quick_load(session, crate::quick::TableLoad::New);
+                // As at a project's start: the Guide stays in front with
+                // the finished step; the table is one click away.
+                wb.quick_load(session, crate::quick::TableLoad::All);
             }
         });
     }
