@@ -4,7 +4,8 @@
     "repository": "https://github.com/navernoedenis/gruvbox-material-icons",
     "revision": "e0b2995f75a7dee359d6c55a8014c37d13622061",
     "license": "MIT",
-    "licenseFile": "gruvbox/LICENSE"
+    "licenseFile": "gruvbox/LICENSE",
+    "note": "Shapes kept; each file and folder icon is painted in its family's colour (build.py FAMILIES, catalog.json family; Juanjose, 2026-11-26)."
   },
   "lucide": {
     "name": "Lucide",
@@ -36,7 +37,7 @@
   },
   "sandhill": {
     "name": "Sandhill",
-    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
+    "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
     "license": "GPL-3.0-or-later, as Sandhill"
   }
 }

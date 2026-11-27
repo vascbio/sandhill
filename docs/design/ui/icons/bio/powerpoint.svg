@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="PowerPoint presentation"><g transform="matrix(0.666667 0 0 0.666667 0 0)"><path fill="#fc6a5d" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5zM8 11v2h1v6H8v1h4v-1h-1v-2h2a3 3 0 0 0 3-3 3 3 0 0 0-3-3zm5 2a1 1 0 0 1 1 1 1 1 0 0 1-1 1h-2v-2z" /></g><title>PowerPoint presentation</title></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="PowerPoint presentation"><!-- Sandhill: PowerPoint presentations: a slide with a small chart. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-powerpoint-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6.4" y="11.2" width="11.2" height="8" rx="0.8" /><path d="M9.4 17v-1.6M12 17v-3M14.6 17v-2.2" /></g>
+</mask>
+<path fill="#aaa0e6" mask="url(#file-powerpoint-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>PowerPoint presentation</title></svg>

@@ -1017,329 +1017,326 @@
     "file.quarto": {
       "file": "bio/quarto.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "Quarto document"
     },
     "file.rmarkdown": {
       "file": "bio/rmarkdown.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "R Markdown"
     },
     "file.markdown": {
       "file": "bio/markdown.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "Markdown"
     },
     "file.readme": {
       "file": "bio/readme.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "Read me"
     },
     "file.agent-notes": {
       "file": "bio/agent-notes.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "Agent instructions (CLAUDE.md, AGENTS.md)"
     },
     "file.notebook": {
       "file": "bio/notebook.svg",
       "kind": "file",
-      "family": "notebook",
+      "family": "documents",
       "label": "Jupyter notebook"
     },
     "file.fasta": {
       "file": "bio/fasta.svg",
       "kind": "file",
-      "family": "sequence",
+      "family": "reads",
       "label": "FASTA sequences"
     },
     "file.fastq": {
       "file": "bio/fastq.svg",
       "kind": "file",
-      "family": "sequence",
+      "family": "reads",
       "label": "FASTQ reads with qualities"
     },
     "file.alignment": {
       "file": "bio/alignment.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "reads",
       "label": "Aligned reads (BAM, SAM, CRAM)"
     },
     "file.variants": {
       "file": "bio/variants.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "features",
       "label": "Variants (VCF, BCF)"
     },
     "file.annotation": {
       "file": "bio/annotation.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "features",
       "label": "Gene annotation (GFF, GTF)"
     },
     "file.intervals": {
       "file": "bio/intervals.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "features",
       "label": "Genomic intervals (BED)"
     },
     "file.signal": {
       "file": "bio/signal.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "features",
       "label": "Signal track (bigWig, wiggle)"
     },
     "file.index": {
       "file": "bio/index.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "neutral",
       "label": "Index (BAI, FAI, TBI)"
     },
     "file.tree": {
       "file": "bio/tree.svg",
       "kind": "file",
-      "family": "genomic",
+      "family": "features",
       "label": "Phylogenetic tree (Newick, Nexus)"
     },
     "file.r-object": {
       "file": "bio/r-object.svg",
       "kind": "file",
-      "family": "data",
+      "family": "matrices",
       "label": "R object (RDS, RData)"
     },
     "file.anndata": {
       "file": "bio/anndata.svg",
       "kind": "file",
-      "family": "data",
+      "family": "matrices",
       "label": "AnnData (h5ad)"
     },
     "file.hdf5": {
       "file": "bio/hdf5.svg",
       "kind": "file",
-      "family": "data",
+      "family": "matrices",
       "label": "HDF5 (h5, h5Seurat)"
     },
     "file.sparse-matrix": {
       "file": "bio/sparse-matrix.svg",
       "kind": "file",
-      "family": "data",
+      "family": "matrices",
       "label": "Sparse matrix (mtx)"
     },
     "file.table": {
       "file": "bio/table.svg",
       "kind": "file",
-      "family": "table",
+      "family": "tables",
       "label": "Table (CSV, TSV)"
     },
     "file.parquet": {
       "file": "bio/parquet.svg",
       "kind": "file",
-      "family": "table",
+      "family": "tables",
       "label": "Parquet (column store)"
     },
     "file.nextflow": {
       "file": "bio/nextflow.svg",
       "kind": "file",
-      "family": "workflow",
+      "family": "code",
       "label": "Nextflow"
     },
     "file.snakemake": {
       "file": "bio/snakemake.svg",
       "kind": "file",
-      "family": "workflow",
+      "family": "code",
       "label": "Snakemake"
     },
     "file.wdl": {
       "file": "bio/wdl.svg",
       "kind": "file",
-      "family": "workflow",
+      "family": "code",
       "label": "WDL"
     },
     "file.cwl": {
       "file": "bio/cwl.svg",
       "kind": "file",
-      "family": "workflow",
+      "family": "code",
       "label": "CWL"
     },
     "file.yaml": {
       "file": "bio/yaml.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "YAML"
     },
     "file.json": {
       "file": "bio/json.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "JSON"
     },
     "file.toml": {
       "file": "bio/toml.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "TOML / config"
     },
     "file.lock": {
       "file": "bio/lock.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "Lock file"
     },
     "file.license": {
       "file": "bio/license.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "Licence"
     },
     "file.git": {
       "file": "bio/git.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "Git settings (.gitignore)"
     },
     "file.archive": {
       "file": "bio/archive.svg",
       "kind": "file",
-      "family": "config",
+      "family": "neutral",
       "label": "Archive (zip, tar)"
     },
     "file.image": {
       "file": "bio/image.svg",
       "kind": "file",
-      "family": "media",
+      "family": "figures",
       "label": "Image"
     },
     "file.pdf": {
       "file": "bio/pdf.svg",
       "kind": "file",
-      "family": "media",
+      "family": "figures",
       "label": "PDF"
     },
     "file.svg": {
       "file": "bio/svg.svg",
       "kind": "file",
-      "family": "media",
+      "family": "figures",
       "label": "SVG drawing"
     },
     "file.word": {
       "file": "bio/word.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "Word document"
     },
     "file.excel": {
       "file": "bio/excel.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "tables",
       "label": "Excel workbook"
     },
     "file.powerpoint": {
       "file": "bio/powerpoint.svg",
       "kind": "file",
-      "family": "docs",
+      "family": "documents",
       "label": "PowerPoint presentation"
     },
     "file.bibliography": {
       "file": "bio/bibliography.svg",
       "kind": "file",
-      "family": "other",
+      "family": "documents",
       "label": "Bibliography (bib)"
     },
     "file.file": {
       "file": "bio/file.svg",
       "kind": "file",
-      "family": "other",
+      "family": "neutral",
       "label": "Other file"
     },
     "folder.project": {
       "file": "folders/project.svg",
       "kind": "folder",
       "label": "Project root",
-      "hue": 255
+      "family": "neutral"
     },
     "folder.data": {
       "file": "folders/data.svg",
       "kind": "folder",
       "label": "data",
-      "hue": 85
+      "family": "neutral"
     },
     "folder.results": {
       "file": "folders/results.svg",
       "kind": "folder",
       "label": "results",
-      "hue": 25
+      "family": "tables"
     },
     "folder.figures": {
       "file": "folders/figures.svg",
       "kind": "folder",
       "label": "figures, plots",
-      "hue": 145
+      "family": "figures"
     },
     "folder.tests": {
       "file": "folders/tests.svg",
       "kind": "folder",
       "label": "tests",
-      "hue": 300
+      "family": "code"
     },
     "folder.sandhill": {
       "file": "folders/sandhill.svg",
       "kind": "folder",
       "label": ".sandhill (Sandhill settings)",
-      "hue": 240,
-      "quiet": true
+      "family": "neutral"
     },
     "folder.notebooks": {
       "file": "folders/notebooks.svg",
       "kind": "folder",
       "label": "notebooks",
-      "hue": 50
+      "family": "documents"
     },
     "folder.scripts": {
       "file": "folders/scripts.svg",
       "kind": "folder",
       "label": "scripts, R, src",
-      "hue": 195
+      "family": "code"
     },
     "folder.cache": {
       "file": "folders/cache.svg",
       "kind": "folder",
       "label": "cache, tmp, work",
-      "hue": 230,
-      "quiet": true
+      "family": "neutral"
     },
     "folder.other": {
       "file": "folders/other.svg",
       "kind": "folder",
       "label": "Any other folder",
-      "hue": 255,
-      "quiet": true
+      "family": "neutral"
     },
     "folder.qc": {
       "file": "folders/qc.svg",
       "kind": "folder",
       "label": "qc, fastqc, multiqc",
-      "hue": 130
+      "family": "reads"
     },
     "folder.fastq": {
       "file": "folders/fastq.svg",
       "kind": "folder",
       "label": "fastq, reads",
-      "hue": 65
+      "family": "reads"
     },
     "folder.bam": {
       "file": "folders/bam.svg",
       "kind": "folder",
       "label": "bam, alignments",
-      "hue": 220
+      "family": "reads"
     },
     "folder.tenx": {
       "file": "folders/tenx.svg",
       "kind": "folder",
       "label": "10x Genomics output (outs, cellranger)",
-      "hue": 350
+      "family": "matrices"
     },
     "agent.claude": {
       "file": "agents/claude.svg",

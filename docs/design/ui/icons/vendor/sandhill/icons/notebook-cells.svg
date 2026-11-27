@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<!-- Sandhill: Notebooks (.ipynb): two cells of a notebook, one above the other. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). -->
+<mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white"/>
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11.2" width="10" height="3.4" rx="0.9"/><rect x="7" y="16.6" width="10" height="3.4" rx="0.9"/></g>
+</mask>
+<path fill="#7daea3" mask="url(#cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z"/>
+</svg>

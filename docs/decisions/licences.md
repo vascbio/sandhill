@@ -21,6 +21,18 @@ are in `look.md`.
   `LICENSE-APACHE` and `LICENSE-MUXY`, and the colouring queries from
   GPUI Component keep their Apache-2.0 licence. Sandhill colours code with
   tree-sitter.
+- File and language logos (Juanjose, 2026-11-26, after reading each owner's
+  published rules): Sandhill draws its own icons for Jupyter notebooks,
+  Word, PowerPoint, Quarto and Snakemake files, using no part of their
+  owners' logos; Python, R, Git and Markdown keep their marks with the
+  credit their owners ask for. `docs/design/ui/icons/vendor/NOTICE.txt`,
+  which the app ships in `Resources/licenses/icons/`, credits the R logo
+  (© The R Foundation, CC-BY-SA 4.0, modified; Sandhill's adapted R
+  artwork is shared under the same licence, chosen over GPL-2-only, which
+  doesn't sit with a GPL-3 app) and the Git logo (by Jason Long, CC BY
+  3.0, modified), and notes the Python logo under the PSF's trademark
+  policy (recoloured file icons that refer to Python are allowed; a
+  commercial use would need permission) and the Markdown mark (CC0).
 - ComBat-ref (Juanjose, 2026-11-19): the Explore a Table R templates include
   Xiaoyu Zhang's MIT-licensed ComBat-ref code. Keep its copyright and
   permission notice with the code, including in the copy used by `steps.R`.

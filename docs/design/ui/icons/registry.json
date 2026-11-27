@@ -1634,7 +1634,7 @@
    "source": {
     "library": "sandhill",
     "path": "icons/r.svg",
-    "note": "The R logo's ring and R in two colours (Juanjose, 2026-11-16), geometry from Developer Icons' r.svg."
+    "note": "The R logo (\u00a9 2016 The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt), geometry from Developer Icons' r.svg; R in the code family's colour, its ring grey."
    },
    "light": "bio/r.light.svg"
   },
@@ -1645,7 +1645,12 @@
    "label": "Python script",
    "source": {
     "library": "gruvbox",
-    "path": "icons/python.svg"
+    "path": "icons/python.svg",
+    "main": "#7daea3",
+    "shades": {
+     "#e3ae5a": 0.08
+    },
+    "note": "The Python logo, recoloured as a file icon that refers to Python (the PSF's trademark policy allows this; see README.md); its yellow is a lighter shade of the code family's blue."
    },
    "light": "bio/python.light.svg"
   },
@@ -1664,43 +1669,43 @@
   "file.quarto": {
    "file": "bio/quarto.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "Quarto document",
    "source": {
     "library": "sandhill",
-    "path": "icons/quarto.svg",
-    "note": "Gruvbox Material's Quarto quarters in two blues (Juanjose, 2026-11-16).",
-    "shades": true
+    "path": "icons/qmd.svg",
+    "note": "The letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "bio/quarto.light.svg"
   },
   "file.rmarkdown": {
    "file": "bio/rmarkdown.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "R Markdown",
    "source": {
     "library": "sandhill",
     "path": "icons/rmarkdown.svg",
-    "note": "Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (Juanjose, 2026-11-16)."
+    "note": "Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (\u00a9 The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt)."
    },
    "light": "bio/rmarkdown.light.svg"
   },
   "file.markdown": {
    "file": "bio/markdown.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "Markdown",
    "source": {
     "library": "gruvbox",
-    "path": "icons/markdown.svg"
+    "path": "icons/markdown.svg",
+    "note": "The Markdown mark by Dustin Curtis (CC0), in the documents family's colour."
    },
    "light": "bio/markdown.light.svg"
   },
   "file.readme": {
    "file": "bio/readme.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "Read me",
    "source": {
     "library": "gruvbox",
@@ -1711,7 +1716,7 @@
   "file.agent-notes": {
    "file": "bio/agent-notes.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "Agent instructions (CLAUDE.md, AGENTS.md)",
    "source": {
     "library": "gruvbox",
@@ -1723,19 +1728,19 @@
   "file.notebook": {
    "file": "bio/notebook.svg",
    "kind": "file",
-   "family": "notebook",
+   "family": "documents",
    "label": "Jupyter notebook",
    "source": {
     "library": "sandhill",
-    "path": "icons/jupyter.svg",
-    "note": "Gruvbox Material's Jupyter mark with the logo's two colours, orange arcs and grey moons (Juanjose, 2026-11-16)."
+    "path": "icons/notebook-cells.svg",
+    "note": "Two notebook cells, one above the other. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "bio/notebook.light.svg"
   },
   "file.fasta": {
    "file": "bio/fasta.svg",
    "kind": "file",
-   "family": "sequence",
+   "family": "reads",
    "label": "FASTA sequences",
    "source": {
     "library": "sandhill",
@@ -1747,7 +1752,7 @@
   "file.fastq": {
    "file": "bio/fastq.svg",
    "kind": "file",
-   "family": "sequence",
+   "family": "reads",
    "label": "FASTQ reads with qualities",
    "source": {
     "library": "sandhill",
@@ -1759,7 +1764,7 @@
   "file.alignment": {
    "file": "bio/alignment.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "reads",
    "label": "Aligned reads (BAM, SAM, CRAM)",
    "source": {
     "library": "sandhill",
@@ -1771,7 +1776,7 @@
   "file.variants": {
    "file": "bio/variants.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "features",
    "label": "Variants (VCF, BCF)",
    "source": {
     "library": "sandhill",
@@ -1783,7 +1788,7 @@
   "file.annotation": {
    "file": "bio/annotation.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "features",
    "label": "Gene annotation (GFF, GTF)",
    "source": {
     "library": "sandhill",
@@ -1795,7 +1800,7 @@
   "file.intervals": {
    "file": "bio/intervals.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "features",
    "label": "Genomic intervals (BED)",
    "source": {
     "library": "sandhill",
@@ -1807,7 +1812,7 @@
   "file.signal": {
    "file": "bio/signal.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "features",
    "label": "Signal track (bigWig, wiggle)",
    "source": {
     "library": "sandhill",
@@ -1819,7 +1824,7 @@
   "file.index": {
    "file": "bio/index.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "neutral",
    "label": "Index (BAI, FAI, TBI)",
    "source": {
     "library": "sandhill",
@@ -1831,7 +1836,7 @@
   "file.tree": {
    "file": "bio/tree.svg",
    "kind": "file",
-   "family": "genomic",
+   "family": "features",
    "label": "Phylogenetic tree (Newick, Nexus)",
    "source": {
     "library": "sandhill",
@@ -1843,7 +1848,7 @@
   "file.r-object": {
    "file": "bio/r-object.svg",
    "kind": "file",
-   "family": "data",
+   "family": "matrices",
    "label": "R object (RDS, RData)",
    "source": {
     "library": "sandhill",
@@ -1855,7 +1860,7 @@
   "file.anndata": {
    "file": "bio/anndata.svg",
    "kind": "file",
-   "family": "data",
+   "family": "matrices",
    "label": "AnnData (h5ad)",
    "source": {
     "library": "sandhill",
@@ -1867,7 +1872,7 @@
   "file.hdf5": {
    "file": "bio/hdf5.svg",
    "kind": "file",
-   "family": "data",
+   "family": "matrices",
    "label": "HDF5 (h5, h5Seurat)",
    "source": {
     "library": "sandhill",
@@ -1879,7 +1884,7 @@
   "file.sparse-matrix": {
    "file": "bio/sparse-matrix.svg",
    "kind": "file",
-   "family": "data",
+   "family": "matrices",
    "label": "Sparse matrix (mtx)",
    "source": {
     "library": "sandhill",
@@ -1891,7 +1896,7 @@
   "file.table": {
    "file": "bio/table.svg",
    "kind": "file",
-   "family": "table",
+   "family": "tables",
    "label": "Table (CSV, TSV)",
    "source": {
     "library": "gruvbox",
@@ -1902,7 +1907,7 @@
   "file.parquet": {
    "file": "bio/parquet.svg",
    "kind": "file",
-   "family": "table",
+   "family": "tables",
    "label": "Parquet (column store)",
    "source": {
     "library": "sandhill",
@@ -1914,7 +1919,7 @@
   "file.nextflow": {
    "file": "bio/nextflow.svg",
    "kind": "file",
-   "family": "workflow",
+   "family": "code",
    "label": "Nextflow",
    "source": {
     "library": "sandhill",
@@ -1926,18 +1931,19 @@
   "file.snakemake": {
    "file": "bio/snakemake.svg",
    "kind": "file",
-   "family": "workflow",
+   "family": "code",
    "label": "Snakemake",
    "source": {
-    "library": "gruvbox",
-    "path": "icons/snakemake.svg"
+    "library": "sandhill",
+    "path": "icons/workflow-rule.svg",
+    "note": "A step taking an input to an output. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "bio/snakemake.light.svg"
   },
   "file.wdl": {
    "file": "bio/wdl.svg",
    "kind": "file",
-   "family": "workflow",
+   "family": "code",
    "label": "WDL",
    "source": {
     "library": "sandhill",
@@ -1949,7 +1955,7 @@
   "file.cwl": {
    "file": "bio/cwl.svg",
    "kind": "file",
-   "family": "workflow",
+   "family": "code",
    "label": "CWL",
    "source": {
     "library": "sandhill",
@@ -1961,7 +1967,7 @@
   "file.yaml": {
    "file": "bio/yaml.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "YAML",
    "source": {
     "library": "gruvbox",
@@ -1972,7 +1978,7 @@
   "file.json": {
    "file": "bio/json.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "JSON",
    "source": {
     "library": "gruvbox",
@@ -1983,18 +1989,21 @@
   "file.toml": {
    "file": "bio/toml.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "TOML / config",
    "source": {
     "library": "gruvbox",
-    "path": "icons/toml.svg"
+    "path": "icons/toml.svg",
+    "shades": {
+     "#ebdbb2": 0.23
+    }
    },
    "light": "bio/toml.light.svg"
   },
   "file.lock": {
    "file": "bio/lock.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "Lock file",
    "source": {
     "library": "gruvbox",
@@ -2005,7 +2014,7 @@
   "file.license": {
    "file": "bio/license.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "Licence",
    "source": {
     "library": "gruvbox",
@@ -2016,18 +2025,19 @@
   "file.git": {
    "file": "bio/git.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "Git settings (.gitignore)",
    "source": {
     "library": "gruvbox",
-    "path": "icons/git.svg"
+    "path": "icons/git.svg",
+    "note": "The Git logo by Jason Long (CC BY 3.0; credited in vendor/NOTICE.txt), in the grey."
    },
    "light": "bio/git.light.svg"
   },
   "file.archive": {
    "file": "bio/archive.svg",
    "kind": "file",
-   "family": "config",
+   "family": "neutral",
    "label": "Archive (zip, tar)",
    "source": {
     "library": "gruvbox",
@@ -2038,7 +2048,7 @@
   "file.image": {
    "file": "bio/image.svg",
    "kind": "file",
-   "family": "media",
+   "family": "figures",
    "label": "Image",
    "source": {
     "library": "gruvbox",
@@ -2049,7 +2059,7 @@
   "file.pdf": {
    "file": "bio/pdf.svg",
    "kind": "file",
-   "family": "media",
+   "family": "figures",
    "label": "PDF",
    "source": {
     "library": "gruvbox",
@@ -2060,7 +2070,7 @@
   "file.svg": {
    "file": "bio/svg.svg",
    "kind": "file",
-   "family": "media",
+   "family": "figures",
    "label": "SVG drawing",
    "source": {
     "library": "gruvbox",
@@ -2071,18 +2081,19 @@
   "file.word": {
    "file": "bio/word.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "Word document",
    "source": {
-    "library": "gruvbox",
-    "path": "icons/word.svg"
+    "library": "sandhill",
+    "path": "icons/doc-lines.svg",
+    "note": "Lines of text. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "bio/word.light.svg"
   },
   "file.excel": {
    "file": "bio/excel.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "tables",
    "label": "Excel workbook",
    "source": {
     "library": "sandhill",
@@ -2094,29 +2105,36 @@
   "file.powerpoint": {
    "file": "bio/powerpoint.svg",
    "kind": "file",
-   "family": "docs",
+   "family": "documents",
    "label": "PowerPoint presentation",
    "source": {
-    "library": "gruvbox",
-    "path": "icons/powerpoint.svg"
+    "library": "sandhill",
+    "path": "icons/slide.svg",
+    "note": "A slide with a small chart. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "bio/powerpoint.light.svg"
   },
   "file.bibliography": {
    "file": "bio/bibliography.svg",
    "kind": "file",
-   "family": "other",
+   "family": "documents",
    "label": "Bibliography (bib)",
    "source": {
     "library": "gruvbox",
-    "path": "icons/bibliography.svg"
+    "path": "icons/bibliography.svg",
+    "main": "#e3ae5a",
+    "shades": {
+     "#a9b665": -0.035,
+     "#ea6962": -0.08,
+     "#7daea3": -0.08
+    }
    },
    "light": "bio/bibliography.light.svg"
   },
   "file.file": {
    "file": "bio/file.svg",
    "kind": "file",
-   "family": "other",
+   "family": "neutral",
    "label": "Other file",
    "source": {
     "library": "gruvbox",
@@ -2128,7 +2146,7 @@
    "file": "folders/project.svg",
    "kind": "folder",
    "label": "Project root",
-   "hue": 255,
+   "family": "neutral",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-project.svg"
@@ -2139,7 +2157,7 @@
    "file": "folders/data.svg",
    "kind": "folder",
    "label": "data",
-   "hue": 85,
+   "family": "neutral",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-database.svg",
@@ -2151,7 +2169,7 @@
    "file": "folders/results.svg",
    "kind": "folder",
    "label": "results",
-   "hue": 25,
+   "family": "tables",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-dist.svg",
@@ -2163,7 +2181,7 @@
    "file": "folders/figures.svg",
    "kind": "folder",
    "label": "figures, plots",
-   "hue": 145,
+   "family": "figures",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-images.svg",
@@ -2175,7 +2193,7 @@
    "file": "folders/tests.svg",
    "kind": "folder",
    "label": "tests",
-   "hue": 300,
+   "family": "code",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-test.svg"
@@ -2186,8 +2204,7 @@
    "file": "folders/sandhill.svg",
    "kind": "folder",
    "label": ".sandhill (Sandhill settings)",
-   "hue": 240,
-   "quiet": true,
+   "family": "neutral",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-config.svg",
@@ -2199,11 +2216,11 @@
    "file": "folders/notebooks.svg",
    "kind": "folder",
    "label": "notebooks",
-   "hue": 50,
+   "family": "documents",
    "source": {
-    "library": "gruvbox",
-    "path": "icons/folder-jupyter.svg",
-    "note": "Jupyter-folder artwork represents the notebook/analysis-document family, including non-Jupyter documents."
+    "library": "sandhill",
+    "path": "icons/folder-notebooks.svg",
+    "note": "Two notebook cells on Gruvbox Material's folder. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
    },
    "light": "folders/notebooks.light.svg"
   },
@@ -2211,7 +2228,7 @@
    "file": "folders/scripts.svg",
    "kind": "folder",
    "label": "scripts, R, src",
-   "hue": 195,
+   "family": "code",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-scripts.svg"
@@ -2222,8 +2239,7 @@
    "file": "folders/cache.svg",
    "kind": "folder",
    "label": "cache, tmp, work",
-   "hue": 230,
-   "quiet": true,
+   "family": "neutral",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-temp.svg",
@@ -2235,8 +2251,7 @@
    "file": "folders/other.svg",
    "kind": "folder",
    "label": "Any other folder",
-   "hue": 255,
-   "quiet": true,
+   "family": "neutral",
    "source": {
     "library": "gruvbox",
     "path": "icons/folder-other.svg"
@@ -2247,7 +2262,7 @@
    "file": "folders/qc.svg",
    "kind": "folder",
    "label": "qc, fastqc, multiqc",
-   "hue": 130,
+   "family": "reads",
    "source": {
     "library": "sandhill",
     "path": "icons/folder-qc.svg",
@@ -2259,7 +2274,7 @@
    "file": "folders/fastq.svg",
    "kind": "folder",
    "label": "fastq, reads",
-   "hue": 65,
+   "family": "reads",
    "source": {
     "library": "sandhill",
     "path": "icons/folder-fastq.svg",
@@ -2271,7 +2286,7 @@
    "file": "folders/bam.svg",
    "kind": "folder",
    "label": "bam, alignments",
-   "hue": 220,
+   "family": "reads",
    "source": {
     "library": "sandhill",
     "path": "icons/folder-bam.svg",
@@ -2283,7 +2298,7 @@
    "file": "folders/tenx.svg",
    "kind": "folder",
    "label": "10x Genomics output (outs, cellranger)",
-   "hue": 350,
+   "family": "matrices",
    "source": {
     "library": "sandhill",
     "path": "icons/folder-tenx.svg",
@@ -2649,7 +2664,8 @@
    "repository": "https://github.com/navernoedenis/gruvbox-material-icons",
    "revision": "e0b2995f75a7dee359d6c55a8014c37d13622061",
    "license": "MIT",
-   "licenseFile": "gruvbox/LICENSE"
+   "licenseFile": "gruvbox/LICENSE",
+   "note": "Shapes kept; each file and folder icon is painted in its family's colour (build.py FAMILIES, catalog.json family; Juanjose, 2026-11-26)."
   },
   "lucide": {
    "name": "Lucide",
@@ -2681,7 +2697,7 @@
   },
   "sandhill": {
    "name": "Sandhill",
-   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
+   "source": "Drawn for Sandhill (Juanjose, 2026-11-14): in Gruvbox Material's document style, bioinformatics, workflow and spreadsheet formats Gruvbox has no artwork for, and (2026-11-26) Jupyter notebooks, Quarto, Word, PowerPoint and Snakemake files and the notebooks folder without their owners' logos; in Lucide's stroke style (2026-11-26) the title bar's layout toggles and a filled stop; the 2026-11-14 pane height controls were replaced by Lucide's.",
    "license": "GPL-3.0-or-later, as Sandhill"
   }
  }

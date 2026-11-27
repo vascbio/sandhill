@@ -4,9 +4,10 @@ Sandhill's 188 shared interface, file, folder, language and integration icons
 use [Gruvbox Material Icons](https://github.com/navernoedenis/gruvbox-material-icons),
 [Lucide](https://github.com/lucide-icons/lucide) and
 [Developer Icons](https://github.com/xandemon/developer-icons), selected by
-Juanjose on 2026-11-06, 18 file icons drawn for Sandhill in Gruvbox's
-document style (Juanjose, 2026-11-14; R, R Markdown, Quarto and Jupyter redrawn
-in two colours and four bioinformatics folders added on 2026-11-16). The look refresh (Juanjose,
+Juanjose on 2026-11-06, file icons drawn for Sandhill in Gruvbox's
+document style (Juanjose, 2026-11-14; R and R Markdown redrawn and four
+bioinformatics folders added on 2026-11-16; Jupyter, Quarto, Word,
+PowerPoint and Snakemake drawn without their owners' logos on 2026-11-26). The look refresh (Juanjose,
 2026-11-26) adds the new pane buttons, a down arrow, a gauge and a page
 with lines from Lucide, and draws the title bar's three layout toggles
 (each with an "on" version, its column filled) and a filled stop in
@@ -28,9 +29,28 @@ Open [`preview.html`](preview.html) for every icon in light and dark themes;
 |---|---|---|
 | `system/` | Window, toolbar, editor, run, resources, Git and agent controls | 119 |
 | `bio/` | File types, including bioinformatics formats | 43 |
-| `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders, each in its own colour | 14 |
+| `folders/` | Project, data, results, figures, notebooks, QC, FASTQ, BAM, 10x output and other folders: one quiet folder, the emblem in its family's colour | 14 |
 | `agents/` | Agent integrations | 8 |
 | `lang/` | R, Python, Nextflow and shell runtimes | 4 |
+
+## Logos kept, and their owners' terms
+
+Sandhill draws its own icons for Jupyter notebooks, Word, PowerPoint,
+Quarto and Snakemake files (and the notebooks folder), using no part of
+their owners' logos; Python, R, Git and Markdown keep their marks with the
+credit their owners ask for (Juanjose, 2026-11-26, after reading each owner's
+published rules). The credits are in `vendor/NOTICE.txt`, which the app
+ships.
+- **Python**: the PSF's trademark policy
+  (https://www.python.org/psf/trademarks/) allows "freely distributable
+  derived logos as icons for files and executables" that refer to the
+  Python language, and says modifications that keep the shape, "but not
+  necessarily the colors", are likely to be approved. A commercial use
+  would need the PSF's permission (Sandhill is free and non-commercial).
+- **R**: CC-BY-SA 4.0, © The R Foundation; Sandhill's adapted R artwork is
+  shared under the same license.
+- **Git**: by Jason Long, CC BY 3.0.
+- **Markdown**: the mark by Dustin Curtis, CC0.
 
 ## Source of truth
 
@@ -81,21 +101,25 @@ embedded asset set; only normalized output SVGs and the registry are embedded.
   the control's normal, hovered, selected and disabled text colours. The
   selected favourite star fills the same upstream star geometry via the
   source map's `filled` flag. No new interaction or animation is introduced.
-- Gruvbox supplies 35 file and folder icons and Sandhill's drawings the other
-  18. Their shapes are kept and their colours replaced (Juanjose, 2026-11-14):
-  Gruvbox's warm palette did not sit with Sandhill's cool glass, navy and
-  Xcode code colours. `build.py` (`PALETTE`, `in_palette`) moves each Gruvbox
-  hue family to the matching Xcode Default (Dark) or Apple system colour,
-  blue `#41a1c0`, red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal
-  `#67b7a4`, orange `#fd8f3f`, pink `#fc5fa3`; a family's darker shade keeps
-  its distance in lightness and its share of chroma, and warm greys become
-  cool (the folder body is slate `#3b4558`). Vendored originals are
-  untouched. The palette is made for dark panes, so each icon also gets a
-  `*.light.svg` for the light theme: every colour under 4.5:1 on `#efefef`
-  is darkened in OKLCH, hue kept and chroma reduced only to stay in sRGB,
-  until it reaches 4.5:1. Folder emblems stop at 3:1, because they sit
-  partly on the dark folder body and would sink into it. The app picks the
-  light versions while the light theme is on (`look::picture`).
+- Gruvbox supplies 27 file and folder icons and Sandhill's drawings the other
+  30. Their shapes are kept and their colour says their family (Juanjose,
+  2026-11-26; `docs/design/look-refresh-plan.md`, "File and folder
+  colours"): code and workflows blue, documents and notebooks lavender,
+  tables green, reads and sequences amber, variants and annotations rose,
+  matrices and single-cell teal, figures and images pink; settings,
+  archives and everything else grey. `build.py` (`FAMILIES`) holds each
+  family's colour as a designed pair for dark and light, one OKLCH chroma
+  (0.10) and a lightness within 0.06 of a base; each icon's `family` is in
+  `catalog.json`. An icon's main colour becomes its family's, a second
+  colour a shade of it (the source map's `shades`, at most 0.08 lighter or
+  darker), greys the grey. Every folder has one quiet body (`#494d54`
+  dark, `#d6dbe3` light) and its emblem in the family's colour. Each file
+  and folder icon has a `*.light.svg` painted from the light colours; the
+  app picks it while the light theme is on (`icons::picture`). The build
+  fails on an icon without a family, a colour under 4.5:1 on the side pane
+  or 3:1 on any row it may sit on, two families closer than 4.5 (OKLab ×
+  100) with protan, deutan or tritan vision (the grey's floor is 3.0), or
+  an emblem under 3:1 on its folder. Vendored originals are untouched.
 - Sandhill's drawings use Gruvbox's filled document with a folded corner,
   its palette, and a glyph cut out of the document with a mask (strokes of
   1.6 on its 24px grid): FASTA a helix, FASTQ a helix over quality bars,
@@ -103,9 +127,12 @@ embedded asset set; only normalized output SVGs and the registry are embedded.
   GFF/GTF a gene model, BED bounded intervals, h5ad an annotated matrix, mtx
   a sparse matrix, HDF5/Loom a tree of groups, Parquet columns, RDS/RData a
   box, Nextflow, WDL and CWL workflows that join, chain and fan out, index
-  files (BAI, FAI, TBI…) a list of entries in grey, signal tracks (bigWig,
-  wiggle) a coverage curve, phylogenetic trees a rooted tree, and Excel a
-  spreadsheet grid in green. One icon
+  files (BAI, FAI, TBI…) a list of entries, signal tracks (bigWig,
+  wiggle) a coverage curve, phylogenetic trees a rooted tree, Excel a
+  spreadsheet grid, and (2026-11-26, in place of their owners' logos)
+  Jupyter notebooks two cells, Quarto documents the letter Q, Word lines of
+  text, PowerPoint a slide with a small chart, and Snakemake a step taking
+  an input to an output. One icon
   covers a family of extensions (`catalog.json`): PAF, PSL and BLAST use the
   alignment icon, gVCF and MAF the variant one, peaks and BEDPE the interval
   one, h5mu AnnData's, cool/mcool HDF5's, PLINK's `.bim`, `.fam`, `.pgen`,

@@ -2,5 +2,5 @@
 <rect width="24" height="24" fill="white" />
 <g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.2 12h.01M10 12h7M7.2 15.3h.01M10 15.3h7M7.2 18.6h.01M10 18.6h4.5" /></g>
 </mask>
-<path fill="#626d7e" mask="url(#file-index-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+<path fill="#525252" mask="url(#file-index-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
 </g><title>Index (BAI, FAI, TBI)</title></svg>

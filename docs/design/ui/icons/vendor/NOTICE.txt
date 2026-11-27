@@ -30,6 +30,35 @@ The Linux icon is a monochrome rendering of Tux. The app's combined
 third-party notice includes the Tux credit and Simple Icons' CC0 text.
 See simple-icons/NOTICE.txt and simple-icons/LICENSE.
 
+Language and file logos kept with their owners' terms (Juanjose, 2026-11-26)
+The R logo: Copyright (c) 2016 The R Foundation, distributed under the
+Creative Commons Attribution-ShareAlike 4.0 International license
+(https://creativecommons.org/licenses/by-sa/4.0/), from
+https://www.r-project.org/logo/. Sandhill's copies are modified: fitted
+to a 16-point icon, recoloured in the code family's blue with the ring
+grey (bio/r.svg, from Developer Icons' r.svg), set small on a page in the
+R Markdown icon (bio/rmarkdown.svg), and unchanged in colour as the R
+language mark (lang/r.svg). These adapted R artworks are shared under
+the same CC-BY-SA 4.0 license.
+The Git logo: by Jason Long, licensed under the Creative Commons
+Attribution 3.0 Unported License
+(https://creativecommons.org/licenses/by/3.0/), from
+https://git-scm.com/community/logos (Gruvbox Material's git.svg).
+Sandhill's copy is modified: fitted to a 16-point icon and recoloured
+grey (bio/git.svg).
+The Python logo is a trademark of the Python Software Foundation; it is
+used, recoloured, as the icon of Python files, which the PSF's trademark
+policy allows for derived logos that refer to the Python language
+(https://www.python.org/psf/trademarks/).
+The Markdown mark by Dustin Curtis is dedicated to the public domain
+(CC0, https://github.com/dcurtis/markdown-mark).
+Sandhill draws its own icons for Jupyter notebooks, Word, PowerPoint,
+Quarto and Snakemake files and the notebooks folder, in its document
+style, using no part of their owners' logos (sandhill/icons/
+notebook-cells.svg, qmd.svg, doc-lines.svg, slide.svg,
+workflow-rule.svg, folder-notebooks.svg); these are Sandhill's, under
+its GPL-3.0-or-later license.
+
 User-supplied provider marks (Juanjose, 2026-11-06)
 brands/antigravity.svg: copied unchanged from the supplied file
 Google-Antigravity-Icon-Full-Color.svg. The mark belongs to Google.
@@ -66,8 +95,10 @@ backplate for contrast. Agent marks have no background (Juanjose): Oh My Pi's
 dark tile and the white behind Posit's logo are not drawn, and Oh My Pi,
 Posit and pi are cropped to the mark. The app draws the one-colour OpenAI
 (Codex) and Synthetic Sciences marks in the surrounding text colour, so
-they read on light and dark. Gruvbox colors are not recolored or
-luminance-tuned. Original SVGs are retained without modification.
+they read on light and dark. File and folder icons are repainted in
+their family's colour (Juanjose, 2026-11-26; the colours are in build.py,
+each icon's family in catalog.json). Original SVGs are retained without
+modification.
 
 Third-party artwork retains its upstream license. Sandhill's GPL license
 does not claim ownership of vendor trademarks or imply endorsement.

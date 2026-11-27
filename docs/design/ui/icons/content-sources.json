@@ -2,11 +2,16 @@
   "file.r": {
     "library": "sandhill",
     "path": "icons/r.svg",
-    "note": "The R logo's ring and R in two colours (Juanjose, 2026-11-16), geometry from Developer Icons' r.svg."
+    "note": "The R logo (© 2016 The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt), geometry from Developer Icons' r.svg; R in the code family's colour, its ring grey."
   },
   "file.python": {
     "library": "gruvbox",
-    "path": "icons/python.svg"
+    "path": "icons/python.svg",
+    "main": "#7daea3",
+    "shades": {
+      "#e3ae5a": 0.08
+    },
+    "note": "The Python logo, recoloured as a file icon that refers to Python (the PSF's trademark policy allows this; see README.md); its yellow is a lighter shade of the code family's blue."
   },
   "file.shell": {
     "library": "gruvbox",
@@ -15,18 +20,18 @@
   },
   "file.quarto": {
     "library": "sandhill",
-    "path": "icons/quarto.svg",
-    "note": "Gruvbox Material's Quarto quarters in two blues (Juanjose, 2026-11-16).",
-    "shades": true
+    "path": "icons/qmd.svg",
+    "note": "The letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "file.rmarkdown": {
     "library": "sandhill",
     "path": "icons/rmarkdown.svg",
-    "note": "Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (Juanjose, 2026-11-16)."
+    "note": "Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (© The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt)."
   },
   "file.markdown": {
     "library": "gruvbox",
-    "path": "icons/markdown.svg"
+    "path": "icons/markdown.svg",
+    "note": "The Markdown mark by Dustin Curtis (CC0), in the documents family's colour."
   },
   "file.readme": {
     "library": "gruvbox",
@@ -39,8 +44,8 @@
   },
   "file.notebook": {
     "library": "sandhill",
-    "path": "icons/jupyter.svg",
-    "note": "Gruvbox Material's Jupyter mark with the logo's two colours, orange arcs and grey moons (Juanjose, 2026-11-16)."
+    "path": "icons/notebook-cells.svg",
+    "note": "Two notebook cells, one above the other. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "file.fasta": {
     "library": "sandhill",
@@ -122,8 +127,9 @@
     "note": "Drawn for Sandhill in Gruvbox Material's document style: Nextflow: a workflow joining steps."
   },
   "file.snakemake": {
-    "library": "gruvbox",
-    "path": "icons/snakemake.svg"
+    "library": "sandhill",
+    "path": "icons/workflow-rule.svg",
+    "note": "A step taking an input to an output. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "file.wdl": {
     "library": "sandhill",
@@ -145,7 +151,10 @@
   },
   "file.toml": {
     "library": "gruvbox",
-    "path": "icons/toml.svg"
+    "path": "icons/toml.svg",
+    "shades": {
+      "#ebdbb2": 0.23
+    }
   },
   "file.lock": {
     "library": "gruvbox",
@@ -157,7 +166,8 @@
   },
   "file.git": {
     "library": "gruvbox",
-    "path": "icons/git.svg"
+    "path": "icons/git.svg",
+    "note": "The Git logo by Jason Long (CC BY 3.0; credited in vendor/NOTICE.txt), in the grey."
   },
   "file.archive": {
     "library": "gruvbox",
@@ -176,8 +186,9 @@
     "path": "icons/svg.svg"
   },
   "file.word": {
-    "library": "gruvbox",
-    "path": "icons/word.svg"
+    "library": "sandhill",
+    "path": "icons/doc-lines.svg",
+    "note": "Lines of text. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "file.excel": {
     "library": "sandhill",
@@ -185,12 +196,19 @@
     "note": "Drawn for Sandhill in Gruvbox Material's document style: Excel workbooks, a spreadsheet grid cut out of a green document, not Microsoft's logo. Gruvbox has no Excel artwork; its table icon remains for delimited text."
   },
   "file.powerpoint": {
-    "library": "gruvbox",
-    "path": "icons/powerpoint.svg"
+    "library": "sandhill",
+    "path": "icons/slide.svg",
+    "note": "A slide with a small chart. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "file.bibliography": {
     "library": "gruvbox",
-    "path": "icons/bibliography.svg"
+    "path": "icons/bibliography.svg",
+    "main": "#e3ae5a",
+    "shades": {
+      "#a9b665": -0.035,
+      "#ea6962": -0.08,
+      "#7daea3": -0.08
+    }
   },
   "file.file": {
     "library": "gruvbox",
@@ -225,9 +243,9 @@
     "note": "Configuration-folder artwork denotes .sandhill settings; the crane/app identity is unchanged."
   },
   "folder.notebooks": {
-    "library": "gruvbox",
-    "path": "icons/folder-jupyter.svg",
-    "note": "Jupyter-folder artwork represents the notebook/analysis-document family, including non-Jupyter documents."
+    "library": "sandhill",
+    "path": "icons/folder-notebooks.svg",
+    "note": "Two notebook cells on Gruvbox Material's folder. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules)."
   },
   "folder.scripts": {
     "library": "gruvbox",

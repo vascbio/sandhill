@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Jupyter notebook"><!-- Sandhill: Jupyter notebook: Gruvbox Material's jupyter.svg (MIT, vendor/gruvbox/LICENSE) with the Jupyter logo's two colours, orange arcs and grey moons (Juanjose, 2026-11-16). --><g transform="matrix(0.5 0 0 0.5 0 0)"><path fill="#ab5505" d="M6.2 18a22.7 22.7 0 0 0 9.8 2 22.7 22.7 0 0 0 9.8-2 10.002 10.002 0 0 1-19.6 0m19.6-4a22.7 22.7 0 0 0-9.8-2 22.7 22.7 0 0 0-9.8 2 10.002 10.002 0 0 1 19.6 0" /><circle cx="27" cy="5" r="3" fill="#626d7e" /><circle cx="5" cy="27" r="3" fill="#626d7e" /><circle cx="5" cy="5" r="3" fill="#626d7e" /></g><title>Jupyter notebook</title></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Jupyter notebook"><!-- Sandhill: Notebooks (.ipynb): two cells of a notebook, one above the other. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-notebook-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="11.2" width="10" height="3.4" rx="0.9" /><rect x="7" y="16.6" width="10" height="3.4" rx="0.9" /></g>
+</mask>
+<path fill="#746aab" mask="url(#file-notebook-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>Jupyter notebook</title></svg>

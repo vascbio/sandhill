@@ -34,8 +34,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   2026-11-24): it matches the previous app over light desktops and is about 10%
   lighter over dark ones, because GPUI blended see-through colours
   differently; it is not darkened to match.
-  Preserve glass opacity and fonts; file/folder icons use Sandhill's palette
-  below, other icons their source colours. Code syntax keeps
+  Preserve glass opacity and fonts; file/folder icons use their families' colours (Icons,
+  below), other icons their source colours. Code syntax keeps
   Xcode's Default colours and italic rules. nsh's controls and Sandhill's own share
   the same brand palette; do not tint all surfaces blue or cream.
   Tabs and capsules (Juanjose, 2026-11-14): one shape, fully round. Pane tabs are
@@ -149,42 +149,37 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   only for a picked item); this Mac is the monitor on a stand everywhere;
   R and Python is `package`; a favourite's star fills. The old pane-height
   drawings and sidebar toggles are retired. File pictures in tabs and
-  project capsules sit `icon_gap()` from their names (step 28).
-- Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
-  small and quick, about 0.2 s on one soft spring with no bounce. One
-  raised pill behind a strip's tabs slides to the picked tab (the pane
-  strips and the title bar's file tabs); Sandhill's menus and popups
-  open with a short fade and a grow from 96% (the @ and # list, the
-  completion list, the signature hint and the hover box, which follow
-  typing or the pointer, don't move); cards fade and rise 4 points;
-  notices slide up 8 points; a turn's steps and a step's details fold and
-  unfold smoothly. Closing doesn't fade yet (the plan's 0.12 s fade out
-  is not built). Numbers don't count up, nothing
-  loops but a working spinner, menus the Mac draws itself are left
-  alone, and with the Mac's Reduce Motion on everything lands at once. Remove Atom Material entirely. File and folder icons keep Gruvbox's
-  shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each
-  Gruvbox hue in the matching Xcode Default/Apple colour (blue `#41a1c0`,
-  red `#fc6a5d`, yellow `#d0bf69`, green `#78c88a`, teal `#67b7a4`, orange
-  `#fd8f3f`, pink `#fc5fa3`; folder body slate `#3b4558`), so icons and code
-  share one palette. The light theme uses generated `*.light.svg` versions
-  darkened in OKLCH, hue kept, to 4.5:1 on `#efefef` (folder emblems 3:1, as
-  they sit on the dark folder body). Folders (Juanjose, 2026-11-16) each have
-  their own colour (`hue` in `catalog.json`; cache, other and .sandhill
-  nearly grey): in the dark theme the folder is that colour with a white
-  emblem, in the light theme a dark tint of it with the emblem in its own
-  colour. QC (qc, quality_control, fastqc, multiqc), FASTQ (fastq, fastqs,
+  project capsules sit `icon_gap()` from their names (step 28). Remove Atom Material entirely. File and folder icons keep Gruvbox's
+  shapes; their colour says their family (Juanjose, 2026-11-26): code and
+  workflows blue, documents and notebooks lavender, tables green, reads
+  and sequences amber, variants and annotations rose, matrices and
+  single-cell teal, figures and images pink; settings, archives and
+  everything else grey. One chroma (0.10) and lightness within 0.06 of a
+  base, designed as a pair for dark and light, at least 4.5:1 on the side
+  pane and 3:1 on any row; the colours are in `build.py`, each icon's
+  family in `catalog.json`. Icons no longer share the code editor's
+  colours (they did from 2026-11-14). Folders share one neutral body; the
+  emblem is in the folder's family colour (fastq, bam and qc amber, 10x
+  output teal, results green, figures pink, scripts and tests blue,
+  notebooks lavender; data, the project and other folders grey; Juanjose,
+  2026-11-26, question 18: A; each had its own colour from 2026-11-16).
+  QC (qc, quality_control, fastqc, multiqc), FASTQ (fastq, fastqs,
   reads, raw_reads), BAM (bam, bams, alignments, aligned) and 10x Genomics
   output (outs, filtered/raw_feature_bc_matrix, cellranger, spaceranger)
-  folders have their own icons. Jupyter, Quarto and R icons have two
-  colours (Jupyter's orange and grey, Quarto's two blues, R's grey ring and
-  blue R); R Markdown has its own (a page with Markdown's arrow and a small
-  R). Other vendors' logos keep their own
-  colours. Formats Gruvbox
+  folders have their own icons. Sandhill draws its own icons for Jupyter
+  notebooks, Word, PowerPoint, Quarto and Snakemake files, using no part
+  of their owners' logos; Python, R, Git and Markdown keep their marks
+  with the credit their owners ask for (Juanjose, 2026-11-26, after reading
+  each owner's published rules). Logos are drawn in two shades of their
+  family's colour (Python and R blue; R's ring grey); R Markdown has its
+  own (a page with Markdown's arrow and a small R). The language marks and
+  the agents' marks keep their own colours. Formats Gruvbox
   has no artwork for are drawn for Sandhill in its document style
   (`vendor/sandhill`, GPL like Sandhill: FASTA, FASTQ, BAM, VCF, GFF, BED,
   h5ad, mtx, HDF5, Parquet, RDS, Nextflow, WDL, CWL, index files, signal
-  tracks, phylogenetic trees, Excel; Word and PowerPoint use Gruvbox's own
-  art, none of them Microsoft's logos); one icon covers a family of extensions
+  tracks, phylogenetic trees, Excel; and, without their owners' logos,
+  Jupyter notebooks, Quarto, Word, PowerPoint, Snakemake and the
+  notebooks folder); one icon covers a family of extensions
   (`catalog.json`). A folder that is one data set (`.zarr`) shows its
   format's file icon. PLINK's binary `.bed` is told from BED intervals by
   the `.bim`/`.fam` beside it (icon) and by its first bytes (opening);
@@ -263,3 +258,15 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   mark for Posit Assistant; Oh My Pi's gradient π; Antigravity uses his
   supplied full-colour SVG. Brand marks without a redistribution licence need
   permission documented separately from the icon-library licenses.
+- Motion (Juanjose, 2026-11-26, question 5; `look::motion`, one helper):
+  small and quick, about 0.2 s on one soft spring with no bounce. One
+  raised pill behind a strip's tabs slides to the picked tab (the pane
+  strips and the title bar's file tabs); Sandhill's menus and popups
+  open with a short fade and a grow from 96% (the @ and # list, the
+  completion list, the signature hint and the hover box, which follow
+  typing or the pointer, don't move); cards fade and rise 4 points;
+  notices slide up 8 points; a turn's steps and a step's details fold and
+  unfold smoothly. Closing doesn't fade yet (the plan's 0.12 s fade out
+  is not built). Numbers don't count up, nothing
+  loops but a working spinner, menus the Mac draws itself are left
+  alone, and with the Mac's Reduce Motion on everything lands at once.

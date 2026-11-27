@@ -2080,12 +2080,14 @@ Given on the plan page.
 17. **The icon design:** build it as drawn.
 18. **How folders are coloured:** one neutral folder for all, with the
     family's colour on its emblem.
-19. **The file and folder colours:** build them as drawn. Before step 29
-    is built, check each recoloured logo (Jupyter, Python, Quarto, R)
-    against its project's trademark and brand rules; a logo whose rules
-    forbid recolouring keeps its own colours, and Juanjose is told which
-    (coordinator's note, 2026-11-26: Juanjose was told this check is still
-    to do).
+19. **The file and folder colours:** build them as drawn. Each recoloured
+    logo was checked against its owner's published rules (2026-11-26), and
+    Juanjose answered: "Own drawings where the rules are strict or unclear."
+    Sandhill draws its own icons for Jupyter notebooks, Word, PowerPoint,
+    Quarto and Snakemake files (and the notebooks folder), using no part
+    of their owners' logos; Python, R, Git and Markdown keep their marks
+    with the credit their owners ask for (`vendor/NOTICE.txt`). Built in
+    step 29.
 20. **Which colours category values use:** left unanswered; Juanjose chose
     "as drawn" for the whole design, and the drawing uses the plot's D3
     colours, so that is what is built.

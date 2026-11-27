@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Quarto document"><!-- Sandhill: Quarto document: Gruvbox Material's quarto.svg (MIT, vendor/gruvbox/LICENSE) with its quarters in two blues across the diagonals (Juanjose, 2026-11-16). --><g transform="matrix(1 0 0 1 0 0)"><path fill="#41a1c0" d="M9 1v6h6c-.246-2.918-3.083-5.754-6-6M1 9c.25 2.91 3.09 5.75 6 6V9z" /><path fill="#84cce6" d="M7 1c-2.906.25-5.747 3.09-6 6h6zM9 9v6c2.91-.25 5.747-3.093 6-6z" /></g><title>Quarto document</title></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" role="img" aria-label="Quarto document"><!-- Sandhill: Quarto documents (.qmd): the letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26). --><g transform="matrix(0.666667 0 0 0.666667 0 0)"><mask id="file-quarto-cut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+<rect width="24" height="24" fill="white" />
+<g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="15" rx="3.3" ry="3.9" /><path d="M12.6 16.3l3 3.4" /></g>
+</mask>
+<path fill="#aaa0e6" mask="url(#file-quarto-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+</g><title>Quarto document</title></svg>

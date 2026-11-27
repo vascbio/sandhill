@@ -124,15 +124,15 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `chevron.right` | i-chevr | `lucide/icons/chevron-right.svg` |  |
 | `arrow.up` | i-up | `lucide/icons/arrow-up.svg` |  |
 | `arrow.down` |  | `lucide/icons/arrow-down.svg` |  |
-| `file.r` |  | `sandhill/icons/r.svg` | The R logo's ring and R in two colours (Juanjose, 2026-11-16), geometry from Developer Icons' r.svg. |
-| `file.python` |  | `gruvbox/icons/python.svg` |  |
+| `file.r` |  | `sandhill/icons/r.svg` | The R logo (© 2016 The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt), geometry from Developer Icons' r.svg; R in the code family's colour, its ring grey. |
+| `file.python` |  | `gruvbox/icons/python.svg` | The Python logo, recoloured as a file icon that refers to Python (the PSF's trademark policy allows this; see README.md); its yellow is a lighter shade of the code family's blue. |
 | `file.shell` |  | `gruvbox/icons/console.svg` | Generic shell-script artwork represents sh, Bash and zsh. |
-| `file.quarto` |  | `sandhill/icons/quarto.svg` | Gruvbox Material's Quarto quarters in two blues (Juanjose, 2026-11-16). |
-| `file.rmarkdown` |  | `sandhill/icons/rmarkdown.svg` | Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (Juanjose, 2026-11-16). |
-| `file.markdown` |  | `gruvbox/icons/markdown.svg` |  |
+| `file.quarto` |  | `sandhill/icons/qmd.svg` | The letter Q, its tail crossing the ring. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
+| `file.rmarkdown` |  | `sandhill/icons/rmarkdown.svg` | Drawn for Sandhill: a page with Markdown's down arrow and a small R logo (© The R Foundation, CC-BY-SA 4.0; credited in vendor/NOTICE.txt). |
+| `file.markdown` |  | `gruvbox/icons/markdown.svg` | The Markdown mark by Dustin Curtis (CC0), in the documents family's colour. |
 | `file.readme` |  | `gruvbox/icons/readme.svg` |  |
 | `file.agent-notes` |  | `gruvbox/icons/agent.svg` | Gruvbox's agent artwork for agent instruction files (CLAUDE.md, AGENTS.md). |
-| `file.notebook` |  | `sandhill/icons/jupyter.svg` | Gruvbox Material's Jupyter mark with the logo's two colours, orange arcs and grey moons (Juanjose, 2026-11-16). |
+| `file.notebook` |  | `sandhill/icons/notebook-cells.svg` | Two notebook cells, one above the other. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
 | `file.fasta` |  | `sandhill/icons/fasta.svg` | Drawn for Sandhill in Gruvbox Material's document style: FASTA sequences: a DNA helix. |
 | `file.fastq` |  | `sandhill/icons/fastq.svg` | Drawn for Sandhill in Gruvbox Material's document style: FASTQ reads: a helix over per-base quality bars. |
 | `file.alignment` |  | `sandhill/icons/alignment.svg` | Drawn for Sandhill in Gruvbox Material's document style: Aligned reads (BAM, SAM, CRAM) stacked in a pileup. |
@@ -149,7 +149,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `file.table` |  | `gruvbox/icons/table.svg` |  |
 | `file.parquet` |  | `sandhill/icons/parquet.svg` | Drawn for Sandhill in Gruvbox Material's document style: Parquet: data stored by column. |
 | `file.nextflow` |  | `sandhill/icons/nextflow.svg` | Drawn for Sandhill in Gruvbox Material's document style: Nextflow: a workflow joining steps. |
-| `file.snakemake` |  | `gruvbox/icons/snakemake.svg` |  |
+| `file.snakemake` |  | `sandhill/icons/workflow-rule.svg` | A step taking an input to an output. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
 | `file.wdl` |  | `sandhill/icons/wdl.svg` | Drawn for Sandhill in Gruvbox Material's document style: WDL: a chain of workflow tasks. |
 | `file.cwl` |  | `sandhill/icons/cwl.svg` | Drawn for Sandhill in Gruvbox Material's document style: CWL: a workflow fanning out to steps. |
 | `file.yaml` |  | `gruvbox/icons/yaml.svg` |  |
@@ -157,14 +157,14 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `file.toml` |  | `gruvbox/icons/toml.svg` |  |
 | `file.lock` |  | `gruvbox/icons/lock.svg` |  |
 | `file.license` |  | `gruvbox/icons/license.svg` |  |
-| `file.git` |  | `gruvbox/icons/git.svg` |  |
+| `file.git` |  | `gruvbox/icons/git.svg` | The Git logo by Jason Long (CC BY 3.0; credited in vendor/NOTICE.txt), in the grey. |
 | `file.archive` |  | `gruvbox/icons/zip.svg` |  |
 | `file.image` |  | `gruvbox/icons/image.svg` |  |
 | `file.pdf` |  | `gruvbox/icons/pdf.svg` |  |
 | `file.svg` |  | `gruvbox/icons/svg.svg` |  |
-| `file.word` |  | `gruvbox/icons/word.svg` |  |
+| `file.word` |  | `sandhill/icons/doc-lines.svg` | Lines of text. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
 | `file.excel` |  | `sandhill/icons/excel.svg` | Drawn for Sandhill in Gruvbox Material's document style: Excel workbooks, a spreadsheet grid cut out of a green document, not Microsoft's logo. Gruvbox has no Excel artwork; its table icon remains for delimited text. |
-| `file.powerpoint` |  | `gruvbox/icons/powerpoint.svg` |  |
+| `file.powerpoint` |  | `sandhill/icons/slide.svg` | A slide with a small chart. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
 | `file.bibliography` |  | `gruvbox/icons/bibliography.svg` |  |
 | `file.file` |  | `gruvbox/icons/document.svg` |  |
 | `folder.project` |  | `gruvbox/icons/folder-project.svg` |  |
@@ -173,7 +173,7 @@ Original files and licenses are in `vendor/`; pinned revisions are in `vendor/li
 | `folder.figures` |  | `gruvbox/icons/folder-images.svg` | Image-folder artwork represents figures and plots. |
 | `folder.tests` |  | `gruvbox/icons/folder-test.svg` |  |
 | `folder.sandhill` |  | `gruvbox/icons/folder-config.svg` | Configuration-folder artwork denotes .sandhill settings; the crane/app identity is unchanged. |
-| `folder.notebooks` |  | `gruvbox/icons/folder-jupyter.svg` | Jupyter-folder artwork represents the notebook/analysis-document family, including non-Jupyter documents. |
+| `folder.notebooks` |  | `sandhill/icons/folder-notebooks.svg` | Two notebook cells on Gruvbox Material's folder. Drawn for Sandhill in its document style, using no part of the owner's logo (Juanjose, 2026-11-26, after reading each owner's published rules). |
 | `folder.scripts` |  | `gruvbox/icons/folder-scripts.svg` |  |
 | `folder.cache` |  | `gruvbox/icons/folder-temp.svg` | Temporary-folder artwork represents cache, temporary and work directories. |
 | `folder.other` |  | `gruvbox/icons/folder-other.svg` |  |

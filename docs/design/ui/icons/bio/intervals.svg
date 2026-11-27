@@ -2,5 +2,5 @@
 <rect width="24" height="24" fill="white" />
 <g fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 13h5M7 11.8v2.4M12 11.8v2.4M10 18.5h7M10 17.3v2.4M17 17.3v2.4" /></g>
 </mask>
-<path fill="#67b7a4" mask="url(#file-intervals-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
+<path fill="#e3928b" mask="url(#file-intervals-cut)" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m7 1.5V9h5.5z" />
 </g><title>Genomic intervals (BED)</title></svg>

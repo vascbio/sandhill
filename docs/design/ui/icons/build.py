@@ -21,51 +21,57 @@ MOCKUP = HERE.parent / "sandhill-layout.html"
 NS = "http://www.w3.org/2000/svg"
 ET.register_namespace("", NS)
 
-# Palette (Juanjose, 2026-11-14): Gruvbox Material's warm, earthy colours did not
-# sit with Sandhill's cool glass, navy accent and Xcode code colours. File
-# and folder icons from Gruvbox, and Sandhill's drawings in its style, keep
-# their shapes and are repainted: each Gruvbox hue family becomes the
-# matching Xcode Default (Dark) or Apple system colour, a darker or lighter
-# shade of a family keeping its distance in lightness and its share of
-# chroma (OKLCH). Warm greys become cool ones. Vendored originals are
-# untouched.
-PALETTE = {
-    # Gruvbox's main colour: its replacement
-    "#7daea3": "#41a1c0",  # blue
-    "#ea6962": "#fc6a5d",  # red
-    "#e3ae5a": "#d0bf69",  # yellow
-    "#a9b665": "#78c88a",  # green (Apple's system green, softened)
-    "#89b482": "#67b7a4",  # teal
-    "#e78a4e": "#fd8f3f",  # orange
-    "#d3869b": "#fc5fa3",  # pink
+# File and folder colours (Juanjose, 2026-11-26; docs/design/look-refresh-plan.md,
+# "File and folder colours"): every file and folder icon belongs to one
+# family, and each family has one colour, designed as a pair for the dark
+# and the light theme (dark, light). One OKLCH chroma (0.10) and a
+# lightness within 0.06 of one base (0.78 dark, 0.50 light); the grey,
+# `neutral`, is for settings, archives and anything else. Each icon's
+# family is in catalog.json. Vendored originals are untouched.
+FAMILIES = {
+    "code": ("#81cffc", "#06658e"),       # code and workflows
+    "documents": ("#aaa0e6", "#746aab"),  # documents and notebooks
+    "tables": ("#a8db9d", "#37652d"),
+    "reads": ("#d3aa64", "#8d671d"),      # reads and sequences
+    "features": ("#e3928b", "#a75c56"),   # variants and annotations
+    "matrices": ("#5fc6b3", "#008171"),   # matrices and single-cell
+    "figures": ("#f0abd9", "#82456f"),    # figures and images
+    "neutral": ("#a4a4a4", "#525252"),    # settings, archives and other
 }
-NEUTRALS = {
-    "#45403d": "#3b4558",  # the folder body: slate with a little of the navy
-    "#665c54": "#5b6678",
-    "#ebdbb2": "#e6e8ee",
-    "#796a45": "#6c7986",
-    "#928374": "#8590a2",  # Gruvbox's grey: auxiliary files (indexes)
-}
-REPAINTED = ("gruvbox", "sandhill")
+# Every folder has one quiet body; its emblem takes its family's colour
+# (Juanjose, 2026-11-26, question 18: A).
+FOLDER_BODY = ("#494d54", "#d6dbe3")
+# A source colour below this OKLCH chroma is a grey: it becomes the grey.
+GREYISH = 0.035
+# A second colour in an icon is a shade of its family: at most this much
+# lighter or darker (the source map gives each shade's offset).
+MOST_SHADE = 0.08
 
-# Light theme (Juanjose, 2026-11-14): the palette is made for dark backgrounds.
-# For the light theme each file/folder icon gets a variant whose
-# colours reach LIGHT_CONTRAST against LIGHT_SURFACE (the light panes, with
-# their hover and pale fills): a too-light colour is darkened in OKLCH,
-# keeping its hue and as much chroma as fits in sRGB. Colours already clear
-# enough, and the dark theme's icons, are unchanged.
-LIGHT_SURFACE = "#efefef"
-LIGHT_CONTRAST = 4.5
-# A folder's emblem sits partly on its dark body: darkened to 4.5
-# it would sink into the body, so emblems stop at 3:1, which still leaves
-# about 3:1 against the body.
-FOLDER_CONTRAST = 3.0
-# Folder colours (Juanjose, 2026-11-16): OKLCH lightness and chroma of a
-# folder's body, in each theme, from its catalog `hue`; `quiet` folders
-# (cache, other, .sandhill) stay nearly grey. The dark theme's emblems are
-# white on the coloured folder.
-FOLDER_BODY = {True: (0.6, 0.12, 0.03), False: (0.43, 0.075, 0.025)}
-FOLDER_EMBLEM = "#f4f6f9"
+# The surfaces the colours must read on (the plan's checks): the side
+# pane, sampled from the real window, and the glass over a black or a white
+# desktop (from look.rs's wall and glass opacities), each also hovered
+# (ink 7%) and, in dark, selected (raised, ink 20%); in light a selected
+# row is white.
+SIDE_PANE = ("#181818", "#f9f9f9")
+GLASS = (("#0c0c0c", "#181818", "#2a2a2a"), ("#dddddd", "#f9f9f9", "#fcfcfc"))
+PANE_CONTRAST = 4.5
+SURFACE_CONTRAST = 3.0
+EMBLEM_CONTRAST = 3.0
+# Families must stay apart for colour-blind readers (OKLab distance x 100,
+# simulated at full strength, Machado, Oliveira and Fernandes, 2009, in
+# linear RGB); the grey, not a family, has its own floor against them.
+FAMILY_DISTANCE = 4.5
+GREY_DISTANCE = 3.0
+VISION = {
+    "protan": ((0.152286, 1.052583, -0.204868), (0.114503, 0.786281, 0.099216),
+               (-0.003882, -0.048116, 1.051998)),
+    "deutan": ((0.367322, 0.860646, -0.227968), (0.280085, 0.672501, 0.047413),
+               (-0.011820, 0.042940, 0.968881)),
+    "tritan": ((1.255528, -0.076749, -0.178779), (-0.078411, 0.930809, 0.147602),
+               (0.004733, 0.691367, 0.303900)),
+}
+
+REPAINTED = ("gruvbox", "sandhill")
 
 
 def _linear(c):
@@ -119,127 +125,168 @@ def _from_oklch(L, C, H):
     return "#" + "".join(f"{round(_gamma(c) * 255):02x}" for c in rgb)
 
 
-def for_light(hex_color, target=LIGHT_CONTRAST):
-    """`hex_color`, darkened just enough to reach `target` on the light theme."""
-    if contrast(hex_color, LIGHT_SURFACE) >= target:
-        return hex_color.lower()
-    L, C, H = _to_oklch(hex_color)
-    while L > 0:
-        L -= 0.005
-        chroma = C
-        found = _from_oklch(L, chroma, H)
-        while found is None and chroma > 0:
-            chroma = max(chroma - 0.005, 0)
-            found = _from_oklch(L, chroma, H)
-        if found and contrast(found, LIGHT_SURFACE) >= target:
-            return found
-    return "#000000"
+def _hex(rgb):
+    return "#" + "".join(f"{round(max(0.0, min(1.0, c)) * 255):02x}" for c in rgb)
 
 
-def repaint(svg, convert):
-    """Passes every hex colour in `svg` through `convert`; whether any changed."""
-    changed = False
-    paint = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
-    for node in svg.iter():
-        for attr in ("fill", "stroke", "stop-color", "style"):
-            value = node.get(attr)
-            if not value:
-                continue
-            new = paint.sub(lambda m: convert(m.group(0)), value)
-            if new.lower() != value.lower():
-                node.set(attr, new)
-                changed = True
-    return changed
+def blend(base, ink, alpha):
+    """`ink` over `base` at `alpha` (sRGB, as a wash is drawn)."""
+    b, i = _rgb(base), _rgb(ink)
+    return _hex([b[k] * (1 - alpha) + i[k] * alpha for k in range(3)])
 
 
-def darken(hex_color, by):
-    """`hex_color` with its OKLCH lightness lowered `by`, chroma trimmed to fit."""
+def seen(hex_color, vision):
+    """`hex_color` as seen with a colour-vision difference (VISION)."""
+    if vision is None:
+        return hex_color
+    m = VISION[vision]
+    v = [_linear(c) for c in _rgb(hex_color)]
+    return _hex([_gamma(max(0.0, min(1.0, sum(m[i][j] * v[j] for j in range(3)))))
+                 for i in range(3)])
+
+
+def oklab_distance(a, b):
+    """OKLab distance x 100 (about 2 is just noticeable on large swatches)."""
+    import math
+    def lab(c):
+        L, C, H = _to_oklch(c)
+        return (L, C * math.cos(H), C * math.sin(H))
+    return 100 * math.dist(lab(a), lab(b))
+
+
+def surfaces(dark):
+    """Every surface a file icon may sit on, in the theme (see GLASS)."""
+    out = []
+    for glass in GLASS[0 if dark else 1]:
+        out.append(glass)
+        if dark:
+            out += [blend(glass, "#ffffff", 0.07), blend(glass, "#ffffff", 0.20)]
+        else:
+            out.append(blend(glass, "#0a0a0a", 0.07))
+    if not dark:
+        out.append("#ffffff")
+    return out
+
+
+def check_families():
+    """The checks that fail the build (the plan's "Checks"): each colour
+    reads on the side pane and on every surface; families stay apart with
+    every colour vision; the grey stays apart from every family; a folder's
+    emblem reads on its body. Numbers are compared as the plan states them,
+    to one decimal."""
+    def one(x):
+        return round(x + 1e-9, 1)
+    for t, dark in ((0, True), (1, False)):
+        theme = "dark" if dark else "light"
+        for name, pair in FAMILIES.items():
+            colour = pair[t]
+            if one(contrast(colour, SIDE_PANE[t])) < PANE_CONTRAST:
+                raise ValueError(f"{name} ({theme}) is under {PANE_CONTRAST}:1 on the side pane")
+            worst = min(contrast(colour, s) for s in surfaces(dark))
+            if one(worst) < SURFACE_CONTRAST:
+                raise ValueError(f"{name} ({theme}) is {worst:.2f}:1 on its worst surface")
+            if one(contrast(colour, FOLDER_BODY[t])) < EMBLEM_CONTRAST:
+                raise ValueError(f"{name} ({theme}) is under {EMBLEM_CONTRAST}:1 as a folder emblem")
+        families = [n for n in FAMILIES if n != "neutral"]
+        for vision in (None, *VISION):
+            for i, a in enumerate(families):
+                for b in families[i + 1:]:
+                    d = oklab_distance(seen(FAMILIES[a][t], vision), seen(FAMILIES[b][t], vision))
+                    if one(d) < FAMILY_DISTANCE:
+                        raise ValueError(f"{a} and {b} ({theme}, {vision or 'normal'}) are {d:.1f} apart")
+                d = oklab_distance(seen(FAMILIES["neutral"][t], vision), seen(FAMILIES[a][t], vision))
+                if one(d) < GREY_DISTANCE:
+                    raise ValueError(f"the grey and {a} ({theme}, {vision or 'normal'}) are {d:.1f} apart")
+
+
+def shade(hex_color, by):
+    """`hex_color` with its OKLCH lightness moved `by`, chroma trimmed to fit."""
     L, C, H = _to_oklch(hex_color)
     chroma = C
     while chroma >= 0:
-        found = _from_oklch(max(L - by, 0.0), chroma, H)
+        found = _from_oklch(max(0.0, min(1.0, L + by)), chroma, H)
         if found:
             return found
         chroma -= 0.005
     return "#000000"
 
 
-def light_variant(svg, target=LIGHT_CONTRAST, shades=False):
-    """A copy of a coloured icon for the light theme, or None if every
-    colour already reads there. With `shades` (two tones of one colour, as
-    Quarto's quarters) every colour drops by the same lightness, the most
-    any of them needs, so the tones stay apart."""
-    light = copy.deepcopy(svg)
-    if not shades:
-        return light if repaint(light, lambda c: for_light(c, target)) else None
-    paint = re.compile(r"#[0-9a-fA-F]{6}\b")
-    found = {c.lower() for node in svg.iter() for attr in ("fill", "stroke")
-             for c in paint.findall(node.get(attr) or "")}
-    drop = max((_to_oklch(c)[0] - _to_oklch(for_light(c, target))[0] for c in found), default=0)
-    return light if drop > 0 and repaint(light, lambda c: darken(c, drop)) else None
-
-
-def folder_body(hue, quiet, dark):
-    """A folder's body colour: its hue at the theme's lightness, with as much
-    of the chroma as fits in sRGB."""
-    import math
-    lightness, chroma, quiet_chroma = FOLDER_BODY[dark]
-    chroma = quiet_chroma if quiet else chroma
-    while chroma > 0:
-        found = _from_oklch(lightness, chroma, math.radians(hue))
-        if found:
-            return found
-        chroma -= 0.005
-    return _from_oklch(lightness, 0, 0)
-
-
-def theme_folder(svg, hue, quiet, dark):
-    """Paints a folder's body (`…-folder`) for the theme; in the dark theme
-    its emblem (`…-motive`) turns white, masks inside it untouched."""
-    def whiten(node):
-        if node.tag == f"{{{NS}}}mask":
+def painted(svg):
+    """The elements whose own paints are drawn (not a mask's or a clip
+    path's insides), in document order."""
+    skip = {f"{{{NS}}}mask", f"{{{NS}}}clipPath"}
+    def walk(node):
+        if node.tag in skip:
             return
-        for attr in ("fill", "stroke"):
-            value = node.get(attr)
-            if value and value.startswith("#"):
-                node.set(attr, FOLDER_EMBLEM)
+        yield node
         for child in node:
-            whiten(child)
+            yield from walk(child)
+    return list(walk(svg))
 
+
+def repaint(nodes, convert):
+    """Passes every hex colour of `nodes` through `convert`."""
+    paint = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+    for node in nodes:
+        for attr in ("fill", "stroke", "stop-color", "style"):
+            value = node.get(attr)
+            if value:
+                node.set(attr, paint.sub(lambda m: convert(m.group(0)), value))
+
+
+def _full(hex_color):
+    color = hex_color.lower()
+    return "#" + "".join(c * 2 for c in color[1:]) if len(color) == 4 else color
+
+
+def paint_file(svg, ident, family, source, dark):
+    """A file icon in its family's colour for the theme: its main colour
+    the family's, another colour the shade the source map gives it
+    (`shades`: offsets in OKLCH lightness, at most MOST_SHADE apart unless
+    the icon is grey), greys the grey. `main` names the main colour when
+    an icon has more than one."""
+    t = 0 if dark else 1
+    colour = FAMILIES[family][t]
+    grey = FAMILIES["neutral"][t]
+    shades = {_full(c): by for c, by in source.get("shades", {}).items()}
+    main = _full(source["main"]) if "main" in source else None
+    paints = re.compile(r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b")
+    found = []
+    for node in painted(svg):
+        for attr in ("fill", "stroke", "stop-color", "style"):
+            found += [_full(c) for c in paints.findall(node.get(attr) or "")]
+    chromatic = sorted({c for c in found if _to_oklch(c)[1] >= GREYISH})
+    if family != "neutral" and main is None:
+        if len(chromatic) > 1 and not set(chromatic[1:]) <= shades.keys() | {chromatic[0]}:
+            raise ValueError(f"{ident}: several colours {chromatic}; name its `main` and `shades`")
+        main = next((c for c in chromatic if c not in shades), None)
+    for c, by in shades.items():
+        if family != "neutral" and abs(by) > MOST_SHADE + 1e-9:
+            raise ValueError(f"{ident}: shade {c} is {by} from its main colour")
+
+    def convert(c):
+        c = _full(c)
+        if c in shades:
+            return shade(grey if family == "neutral" else colour, shades[c])
+        if family == "neutral" or _to_oklch(c)[1] < GREYISH:
+            return grey
+        if c == main:
+            return colour
+        raise ValueError(f"{ident}: colour {c} has no shade; give it one in `shades`")
+    repaint(painted(svg), convert)
+
+
+def paint_folder(svg, family, dark):
+    """A folder for the theme: the quiet body (`…-folder`), its emblem
+    (`…-motive`) in the family's colour."""
+    t = 0 if dark else 1
     for node in svg.iter():
         ident = node.get("id") or ""
         if ident.endswith("-folder"):
-            node.set("fill", folder_body(hue, quiet, dark))
-        elif ident.endswith("-motive") and dark:
-            whiten(node)
-
-
-def in_palette(hex_color):
-    """A Gruvbox colour in Sandhill's palette (see PALETTE)."""
-    color = hex_color.lower()
-    if len(color) == 4:
-        color = "#" + "".join(c * 2 for c in color[1:])
-    if color in NEUTRALS:
-        return NEUTRALS[color]
-    L, C, H = _to_oklch(color)
-    if C < 0.02:
-        return color
-
-    def turn(main):
-        d = abs(_to_oklch(main)[2] - H)
-        return min(d, 360 - d)
-
-    main = min(PALETTE, key=turn)
-    main_l, main_c, _ = _to_oklch(main)
-    to_l, to_c, to_h = _to_oklch(PALETTE[main])
-    lightness = max(0.0, min(1.0, to_l + (L - main_l)))
-    chroma = to_c * C / main_c
-    while chroma >= 0:
-        found = _from_oklch(lightness, chroma, to_h)
-        if found:
-            return found
-        chroma -= 0.005
-    return color
+            node.set("fill", FOLDER_BODY[t])
+            node.attrib.pop("style", None)
+        elif ident.endswith("-motive"):
+            repaint(painted(node), lambda c: FAMILIES[family][t])
 
 
 def write(path, text):
@@ -435,12 +482,13 @@ figcaption {{ font-size:10px; text-align:center; overflow-wrap:anywhere; }}
 .st:disabled {{ opacity:.38; }}
 @media(max-width:900px) {{ .cols {{ grid-template-columns:1fr; }} }}
 </style></head><body><div class="cols">
-<div class="theme"><h1>Sandhill icons</h1><p class="sub">Gruvbox Material (repainted) + Lucide + Developer Icons · 16px · Light (file and folder colours darkened to {LIGHT_CONTRAST}:1 on {LIGHT_SURFACE})</p>{light_content}</div>
+<div class="theme"><h1>Sandhill icons</h1><p class="sub">Gruvbox Material (repainted) + Lucide + Developer Icons · 16px · Light (file and folder colours from each family's light colour)</p>{light_content}</div>
 <div class="theme dark"><h1>Sandhill icons</h1><p class="sub">Same assets · Dark</p>{content}</div>
 </div></body></html>'''
 
 
 def main():
+    check_families()
     catalog = json.loads((HERE / "catalog.json").read_text())
     sources = {}
     for name in ("system-sources.json", "content-sources.json"):
@@ -465,8 +513,16 @@ def main():
             source.get("strip_style", False),
             source.get("viewBox"),
         )
-        if item["kind"] in ("file", "folder") and source["library"] in REPAINTED:
-            repaint(svg, in_palette)
+        coloured = item["kind"] in ("file", "folder")
+        if coloured and item.get("family") not in FAMILIES:
+            raise ValueError(f"{ident} has no family (catalog.json: one of {', '.join(FAMILIES)})")
+        if coloured and source["library"] not in REPAINTED:
+            raise ValueError(f"{ident}: file and folder artwork comes from {REPAINTED}")
+        unthemed = copy.deepcopy(svg) if coloured else None
+        if item["kind"] == "file":
+            paint_file(svg, ident, item["family"], source, dark=True)
+        elif item["kind"] == "folder":
+            paint_folder(svg, item["family"], dark=True)
         if item["kind"] == "system":
             item["paint"] = source.get("paint", "stroke")
             check_line(ident, svg, item["paint"])
@@ -479,28 +535,22 @@ def main():
                     for attr in ("fill", "stroke"):
                         if node.get(attr) == "currentColor":
                             node.set(attr, "#808080")
-            svg.set("role", "img")
-            svg.set("aria-label", item["label"])
-            ET.SubElement(svg, f"{{{NS}}}title").text = item["label"]
+            for each in (svg, unthemed) if unthemed is not None else (svg,):
+                each.set("role", "img")
+                each.set("aria-label", item["label"])
+                ET.SubElement(each, f"{{{NS}}}title").text = item["label"]
         item["source"] = source
-        # Folders (Juanjose, 2026-11-16): each kind its own colour, `hue` in the
-        # catalog. Dark theme: the folder in that colour, its emblem white.
-        # Light theme: a dark tint of it, the emblem in its own colour.
-        unthemed = None
-        if item["kind"] == "folder":
-            unthemed = copy.deepcopy(svg)
-            theme_folder(svg, item["hue"], item.get("quiet", False), dark=True)
         write(HERE / item["file"], ET.tostring(svg, encoding="unicode") + "\n")
         artwork[ident] = body(svg)
+        # The light theme's version, painted from each family's light colour
+        # (a designed pair, not the dark colours darkened).
         light_path = HERE / item["file"].replace(".svg", ".light.svg")
-        light = None
         if unthemed is not None:
-            theme_folder(unthemed, item["hue"], item.get("quiet", False), dark=False)
-            darkened = light_variant(unthemed, FOLDER_CONTRAST)
-            light = unthemed if darkened is None else darkened
-        elif item["kind"] == "file":
-            light = light_variant(svg, LIGHT_CONTRAST, source.get("shades", False))
-        if light is not None:
+            light = unthemed
+            if item["kind"] == "file":
+                paint_file(light, ident, item["family"], source, dark=False)
+            else:
+                paint_folder(light, item["family"], dark=False)
             item["light"] = item["file"].replace(".svg", ".light.svg")
             write(light_path, ET.tostring(light, encoding="unicode") + "\n")
         elif light_path.exists():
