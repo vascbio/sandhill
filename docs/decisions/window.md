@@ -234,8 +234,12 @@ differs, this wins.
   project. Ordinary projects have no Guide tab. Start an Analysis asks
   "What do you have?" (data from my own experiment, a table someone gave
   me, a study in GEO, a project folder); bulk RNA-seq from a count table, and single-cell
-  RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21: before
-  FASTQ). A study in GEO (Juanjose, 2026-11-22,
+  RNA-seq with Seurat from Cell Ranger output (Juanjose, 2026-11-21).
+  Bulk RNA-seq also starts from FASTQ on the device that holds the reads
+  (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
+  In the Guide, Your reads, Count the reads and Read quality come before
+  Your samples. People may name sample groups while counting runs.
+  A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them
   (NCBI-generated, which NCBI makes for human studies; gene symbols from

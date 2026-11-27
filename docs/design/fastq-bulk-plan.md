@@ -1,12 +1,10 @@
 # Bulk RNA-seq from FASTQ files
 
-Juanjose, 2026-11-27 ("write the FASTQ plan for bulk RNA-seq"). Status:
-approved by Juanjose on 2026-11-27, with every recommended answer (at the end).
-Nothing here is built. Design only: no code was written and nothing was
-run, installed or measured for this plan, so every size and time below is
-marked as **read** (from a page named in section 15) or **estimate** (from
-general experience with these tools, to be replaced by Sandhill's own
-measurement in phase 1).
+Juanjose approved every recommended answer on 2026-11-27. Phase 1's
+background program and Mac measurements are recorded here. The approved
+screen drawings and Juanjose's openings of his own studies are separate
+work. Figures for nf-core and larger studies are still estimates unless
+marked as measured.
 
 ## Why
 
@@ -111,8 +109,9 @@ anything starts, from numbers the background program already reports):
 | Network | reaches conda-forge, bioconda and GENCODE, once | the same |
 | Rights | an ordinary account; no administrator password | the same |
 
-These memory figures are **estimates**; phase 1 measures them with the
-pinned Salmon and the page then shows the measured ones.
+The device review uses the approved 16 GB minimum and selects the full
+index from 32 GB. On the Mac, the largest measured build peaked at
+26.78 GB. The four index measurements are in section 4.
 
 **What a server does not need:** Docker, Singularity, Java, Nextflow, a
 scheduler, R (unless the analysis itself lives there, as today).
@@ -190,19 +189,37 @@ genes. This is the route Bioconductor's own DESeq2 workflow teaches, and
 it is what nf-core runs inside `star_salmon` for the counting itself.
 
 What it costs:
-- **Memory:** about 7 GB a sample with the full index (**read**: Salmon's
-  2.11.0 release notes report a peak of 6.94 GB at 8 threads for cDNA
-  plus the whole GRCh38 genome as decoy). Building the full index takes
-  "considerably more memory" (**read**, Salmon's manual, which gives no
-  number); **estimate** 20 to 30 GB. The small index builds in a few GB.
-- **Disk:** the reference (section 4), under 1 GB of results for 12
-  samples, and one sample's trimmed reads at a time (about 5 GB), deleted
-  as each sample finishes. **No work folder of hundreds of GB.**
-- **Time:** Salmon's 2.10.0 notes report 15 seconds for 4.4 million read
-  pairs at 8 threads (**read**), which scales to a few minutes for 30
-  million; with trimming, **estimate 10 to 20 minutes a sample on 8
-  cores, so 2 to 4 hours for the 12**, plus about an hour once for the
-  full index.
+- **Mac measurement (Apple silicon, 64 GB, 20 cores, 16 used):** One
+  million paired reads from a human GEUVADIS library (ENA ERR188297),
+  153.63 MB compressed, used 141.47 MB of trimmed files. This was a
+  standalone measurement outside the automated checks.
+
+  | Step | Wall time | Peak resident memory |
+  |---|---:|---:|
+  | fastp | 14.21 s | 1.49 GB |
+  | Salmon, small index | 17.46 s | 4.47 GB |
+  | Salmon, full index | 30.96 s | 13.28 GB |
+
+  Trimming and counting took 31.67 s with the small index and 45.17 s
+  with the full index. Time includes loading the index. These times
+  exclude input verification, tximport and MultiQC. Adding up the
+  genes once per analysis took 70.80 s (small) and 71.10 s (full),
+  peaking at 0.76 GB and 0.71 GB respectively. Each table held 82,323
+  genes with the matching annotation. The daemon also ran the full
+  count with the macOS lock on and a reference location outside its
+  default reference folder. fastp kept 965,682
+  pairs. Salmon placed 94.72% of those with the small index and 91.76%
+  with the full index. The small and full indexes have separate methods
+  records because their counts can differ. Disk sizes and memory use
+  decimal GB and MB. The benchmark ran the same program options as the
+  counting script. [ENA run record](https://www.ebi.ac.uk/ena/browser/view/ERR188297)
+- **Space in an analysis:** The script holds one sample's trimmed reads
+  at a time by default and deletes them when that sample finishes. The
+  review reserves 1.5 times the largest sample's input size for those
+  files, or 1.5 times all input sizes when keeping them, plus room for
+  the count tables and logs.
+- **Larger studies:** The review estimates time from input size, index
+  and cores. A 30-million-pair sample and a server have yet to be timed.
 - **Software:** three programs from bioconda (Salmon 2.12.0, fastp 1.4.0,
   MultiQC 1.35 are the current ones, **read**) and tximport in R. Salmon
   and fastp are built for Intel/AMD Linux and for Apple-silicon Macs, and
@@ -249,8 +266,9 @@ For each sample, in turn (several at once on a big server):
 3. The trimmed reads are deleted; the sample is marked done.
 
 Then once:
-4. **tximport**, in the analysis's R session, adds transcripts up to
-   genes and writes the gene count table. The counts are tximport's
+4. **tximport**, using the pinned counting environment's R, adds
+   transcripts up to genes and writes the gene count table. Your
+   samples reads that table in the analysis's R session. The counts are tximport's
    length-scaled ones, which DESeq2, edgeR and limma can take as an
    ordinary count table; they are rounded to whole numbers, and the
    report says they are estimates, as the settled rule for Salmon files
@@ -269,13 +287,19 @@ Sandhill's tests pass with the new versions.
 - **Asked first, with the usual review:** what and why ("Salmon, fastp
   and MultiQC, to count your reads"), the packages and versions, the
   measured download and installed size, the free space, the tool, the
-  folder and the commands. Expected about 1 GB installed (**estimate**).
+  folder and the commands. The Mac package archives total 462.30 MB and
+  the installed environment measured 2.11 GB. The tools live under
+  `environment/reads-tools`, separate from the R and Python setup.
+  They installed in 72 seconds
+  in the isolated test home. The Linux archives total 535.09 MB from
+  a package solve for x86-64 Linux. Its installed size awaits a server.
 - **Recorded** in What Sandhill Installed, so it is listed with its size
   and can be removed there; Check and Repair compares it with the shipped
   list.
-- **tximport** is an R package. It is asked for in the step through the
-  existing missing-packages row, into the R library the person picks, as
-  every R package is.
+- **tximport** is pinned at 1.38.2 in the same reviewed environment.
+  The counting job uses that environment's R to add up the transcripts.
+  Your samples and the later Guide steps read its table in the analysis's
+  chosen R session. Counting leaves that session's packages alone.
 - **Why not use what the server already has** (its own Salmon, a module,
   a conda of the person's): the index a Salmon builds is tied to its
   version, and Sandhill can only stand behind what it tested. "Use the
@@ -304,12 +328,32 @@ not offered, since nf-core itself calls it a last resort.
 | | Human | Mouse |
 |---|---|---|
 | Release now (**read**) | GENCODE 50, GRCh38.p14 | GENCODE M39, GRCm39 |
-| Genome (primary assembly), download | 806 MB | 739 MB |
-| Transcripts, download | 175 MB | 129 MB |
-| Annotation (GTF), download | 119 MB | 87 MB |
-| Together | about 1.1 GB | about 1 GB |
-| Full index on disk (**estimate**) | 15 to 20 GB | 13 to 18 GB |
-| Small index on disk (**estimate**) | about 1 GB | about 1 GB |
+| Genome (primary assembly), download | 845.64 MB | 774.68 MB |
+| All transcripts, download | 183.55 MB | 135.51 MB |
+| Matching all-regions annotation (GTF), download | 128.72 MB | 91.74 MB |
+| Together for the full index | 1.16 GB | 1.00 GB |
+| Small index on disk, measured | 2.08 GB | 1.42 GB |
+| Full index on disk, measured | 10.54 GB | 8.71 GB |
+
+The Mac measurements used Salmon 2.12.0 at 16 threads. Wall time below is
+Salmon's index build, after the checked downloads. Peak scratch and index
+space were sampled during the build. The compressed sources are extra.
+
+| Index | Wall time | Peak resident memory | Peak build space seen |
+|---|---:|---:|---:|
+| Human, small | 10.56 s | 5.31 GB | 4.44 GB |
+| Mouse, small | 7.79 s | 4.70 GB | 2.65 GB |
+| Human, full | 185.59 s | 26.78 GB | 20.86 GB |
+| Mouse, full | 185.41 s | 23.59 GB | 20.14 GB |
+
+The full build puts the primary genome after the transcripts and lists
+its sequence names as decoys. The all-regions GTF includes patches,
+alternate loci and scaffolds from the all-transcript FASTA. The
+chromosome-only human GTF left 12,136 transcripts without annotation in
+the first measurement. Repeating tximport with the all-regions GTF
+matched the transcripts. The compressed files are pinned to the sizes
+and MD5 checksums published with [human release 50](https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_human/release_50/MD5SUMS)
+and [mouse release M39](https://ftp.ebi.ac.uk/pub/databases/gencode/Gencode_mouse/release_M39/MD5SUMS).
 
 Why GENCODE:
 - It is the same gene annotation as Ensembl's for human and mouse
@@ -338,8 +382,8 @@ small and quick and is what many labs use.
   of memory or more; the small index below that,** with one line saying
   so ("This Mac has 16 GB, so Sandhill uses the smaller index. A few
   genes with close look-alikes can get slightly more reads."). Which
-  index was used is written in the report's methods. The 32 GB line is
-  replaced by the measured need after phase 1.
+  index was used is stored with the analysis. The 32 GB line leaves room
+  above the measured Mac build. Server measurements still need to be made.
 
 **Where it is kept:** a new part of Sandhill's folder,
 `~/.sandhill/references/<organism>-<release>/`, on the device that
@@ -803,12 +847,10 @@ Written into the decision files, with the date, once approved.
   2026-11-26) is the rule used here too.
 - **ARM Linux servers** stay refused at Connect, so nothing is added for
   them.
-- **`docs/decisions/licences.md`:** nothing is bundled. Salmon and
-  MultiQC (GPL-3), fastp (MIT) and tximport are installed from bioconda
-  and Bioconductor at the person's request, like R packages; the report
-  cites them. Those licences are from memory, not read for this plan:
-  the builder confirms each one and GENCODE's terms of use when the pins
-  are written.
+- **`docs/decisions/licences.md`:** Salmon 2.12.0 (BSD-3-Clause),
+  fastp (MIT), MultiQC (GPL-3.0-or-later) and tximport (LGPL >= 2) are
+  installed into the reviewed environment. GENCODE makes its data
+  open access. See the sources in the decision file.
 - **`docs/decisions/agents.md`:** a conversation in a FASTQ analysis
   starts with the Read quality table as an @ chip beside the others.
 - **A new permission:** macOS notifications, if question 8 is answered
@@ -817,16 +859,12 @@ Written into the decision files, with the date, once approved.
 ## 14. Risks and what is left out
 
 **Risks**
-- **Salmon changed recently.** Version 2 (2.12.0 on 2026-11-19) is new
-  enough that this plan's knowledge of its memory, speed and files comes
-  from its release notes, and its manual page still carries the heading
-  "Salmon 1.12.0 documentation". Phase 1 starts by running it on real
-  data and checking that tximport reads its output. If version 2 isn't
-  ready, Sandhill pins the last version 1.
-- **The estimates may be off,** above all the memory to build the full
-  index. If it needs more than most of Juanjose's colleagues have, the
-  small index becomes the usual one, and that should be said openly in
-  the methods.
+- **Salmon's new index format:** Salmon 2.12.0 produced counts on the
+  real human benchmark, and tximport read both sets of results. The
+  reference folder records which Salmon version built each index.
+- **Server estimates:** The measured times are from this Mac. The review
+  gives an estimate for time, with a remaining time based on completed
+  samples once they start to finish.
 - **Two indexes mean two slightly different answers** for a few genes on
   different machines. The methods say which; an analysis never switches
   index half-way.

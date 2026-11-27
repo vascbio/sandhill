@@ -1442,6 +1442,102 @@ open HTML with `serve_page`, or PDFs with the existing file-preview calls.
 {"type": "terminal", "terminal": {"terminal": "job-id", "exit": {"code": 0, "ended_ms": 42}, "output_paths": ["/data/project/report.html"]}}
 ```
 
+### Bulk RNA-seq from FASTQ
+
+Connect to the daemon on the device holding the FASTQ files. Text paths
+are on that device. In Rust the requests are in `Call` and the response
+types are in `crates/proto/src/reads.rs`. On the wire use these method and
+parameter names.
+
+| Method | Parameters | Result |
+|---|---|---|
+| `find_reads` | `folder` | `ReadsFound` |
+| `read_reads_sheet` | `path` | `ReadsSheet` |
+| `create_reads` | `parent`, `name`, `selection` | Absolute project path |
+| `save_reads` | `project`, `selection` | `GuidedAnalysis` |
+| `plan_reads` | `project`, optional `options` | `ReadsPlan` |
+| `start_reads` | `project`, `review`, optional `allow_scheduler_node` (false) | `ReadsRunState` |
+| `continue_reads` | `project` | `ReadsRunState` |
+| `reads_state` | `project` | `ReadsRunState` |
+| `stop_reads` | `project` | `ReadsRunState` |
+| `clean_reads` | `project` | `ReadsRunState` |
+| `list_reads_references` | None | `ReadsReferences` |
+| `set_reads_reference_folder` | `folder` (null for the default) | `ReadsReferences` |
+| `remove_reads_reference` | `reference` from a listed entry | `ReadsReferences` |
+
+**Your reads.** `ReadsFound` fields are `folder`, `samples`, `excluded`,
+`layout` (`empty`, `single_end`, `paired_end`, `mixed`) and total
+`bytes`. Each sample has `name`, `included` and `lanes`. Each lane
+has `lane`, `read1` and nullable `read2`. A file has `path` and
+`bytes`. Excluded rows have `file` and `reason`.
+`ReadsSheet` is `{kind:"nf_core", samples}` or
+`{kind:"conditions", samples, columns, rows}`. In a conditions sheet,
+`samples` is the list of source names in row order, and `rows` holds
+each row's condition values in column order. Match exact names first
+and confirm guesses before passing factors to Your samples.
+A `selection` has `organism` (`human` or `mouse`), `samples` and
+optional `sample_sheet` (a source path). Use the file objects from
+discovery or supply paths the reader selected on this device. Saving
+replaces the linked selection before the first approval.
+
+**Review.** `options` has optional `cores` and `keep_trimmed` (false).
+`ReadsPlan` has `review`, `options`, `device_cores`, `memory_bytes`,
+`minimum_cores`, `minimum_memory_bytes`, `full_index_memory_bytes`,
+`cores_to_use`, `scheduler`, `tools`, `reference`, `space`,
+`download_bytes`, `estimated_seconds`, `problems` and `script`.
+A null `review` means the device cannot start the count. Show the
+review before passing its value to Start. A new review or edited
+selection invalidates the previous approval. When `scheduler` names a
+command, Start requires `allow_scheduler_node: true` after the person
+confirms. A stopped job keeps its approved settings and reference.
+Reopen its review if an installed prerequisite needs to be rebuilt.
+
+- `tools` has `name`, `folder`, `tool`,
+  `state` (`not_installed`, `ready`, `needs_repair`, `unsupported`),
+  `packages` (`name`, `spec`, `source`, `version`),
+  `download_bytes`, `installed_bytes` and `steps` (`what`, `command`).
+- `reference` has `reference`, `ready`, `files`
+  (`name`, `url`, `md5`, `bytes`, `ready`), `download_bytes`,
+  `build_bytes`, `build_seconds` and `note`.
+- `space` has one row per disk with `path`, `purposes`, `free_bytes`,
+  `reserve_bytes`, `needed_bytes` and `enough`.
+
+**Progress.** Poll `reads_state` after reconnecting or while counting.
+Its fields are `stage`, `terminal`, `started_at` (Unix seconds),
+`elapsed_seconds`, `estimated_remaining_seconds`, `completed_samples`,
+`samples`, `transfer`, `message`, `counts`, `multiqc_report`,
+`can_continue` and `temporary_bytes`. An unfinished Stop can initially
+return the current stage while a tool or transfer exits. The stages are
+`not_started`, `installing_tools`, `waiting_for_reference`,
+`downloading_reference`, `building_index`, `counting_samples`,
+`adding_up_counts`, `making_report`, `done`, `stopped` and `failed`.
+A sample row contains `name`, `stage` (`waiting`, `trimming`,
+`counting`, `done`, `failed`), `reads` (fragments processed by Salmon),
+`percent_counted` (0–100), `library_type` (Salmon's code) and
+`message`. A transfer contains `file`, `bytes` and `total_bytes`,
+cumulative across the current download. Show Log uses the `terminal` ID
+in Jobs. Confirm Clean Up before calling `clean_reads`.
+
+**Your samples.** The record is still `bulk-rnaseq` in R. Its optional
+`reads` field has `selection`, `reference` and `tools`
+(`name`, `version`). The three leading steps are `reads`,
+`count-reads` and `read-quality` in that order. Sample names come from
+the included selection while counting runs. When `counts` becomes
+available, read the record again with `guided_read`. The generated table
+is the `counts` input at `results/reads/gene_counts.tsv`. Load it through
+the existing `quick_run` with the `load` request. The daemon owns the
+three reads steps when `guided_save` saves the Guide. A partial run can
+have both `stage: "failed"` and a usable count table for completed samples.
+If Continue adds samples, the dependent steps become out of date. Each
+`fastq` input stores its `file`, original `source`, `bytes`, `sample`
+and `sha256`. The checksum is filled in when its sample finishes.
+
+**Reference folder.** `ReadsReferences` has the current `folder` and
+`entries` (`reference`, `built_on`, `bytes`, `in_use`). Each reference
+object has `organism`, `release`, `genome`, `index` (`small` or
+`full`), `folder` and `salmon_version`. Confirm removal using an entry
+from the list. The daemon refuses while a job holds that index.
+
 ## Windows and agents' edits
 
 A project window tells the daemon where the user is with `set_focus`:

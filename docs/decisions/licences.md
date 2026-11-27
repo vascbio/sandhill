@@ -40,3 +40,11 @@ are in `look.md`.
   permission notice with the code, including in the copy used by `steps.R`.
   `crates/daemon/assets/quick/combat_ref.R` records the pinned upstream
   revision and carries the full notice.
+- FASTQ counting (Juanjose, 2026-11-27): Sandhill's review asks before
+  installing [Salmon 2.12.0](https://github.com/COMBINE-lab/salmon/blob/v2.12.0/LICENSE)
+  (BSD-3-Clause), [fastp](https://github.com/OpenGene/fastp/blob/master/LICENSE)
+  (MIT), [MultiQC](https://github.com/MultiQC/MultiQC/blob/main/LICENSE)
+  (GPL-3.0-or-later) and [tximport](https://bioconductor.org/packages/release/bioc/html/tximport.html)
+  (LGPL >= 2). The reference downloads use
+  [GENCODE's open-access data](https://www.gencodegenes.org/pages/data_access.html).
+  The test fixture keeps short reference fragments and simulated reads.

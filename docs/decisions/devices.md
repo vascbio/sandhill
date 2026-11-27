@@ -79,6 +79,15 @@ where an older plan differs, this wins.
   remain only what the system decides: one Keychain entry, macOS's
   folders for the app id, a temporary socket folder, and the Antigravity
   entry when asked for.
+- FASTQ reference storage (Juanjose, 2026-11-27,
+  [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)):
+  downloaded GENCODE files and built indexes are shared by analyses on
+  the same device, under `~/.sandhill/references`. Change… remembers a
+  different folder for new references on that device. Previously built
+  references stay listed and can be removed while idle if they are as
+  Sandhill left them. The read-counting tools are owned by Sandhill in
+  its separate `sandhill-rnaseq` environment. The review asks before
+  installing the tools or downloading a reference.
 - What Sandhill has put here, and uninstalling (Juanjose, 2026-11-20;
   `docs/design/clean-footprint-plan.md`, section 7): Sandhill's Files,
   the last row of Settings → Resources and Storage, opens What Sandhill
