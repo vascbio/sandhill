@@ -276,7 +276,7 @@ differs, this wins.
   phase 2, Read quality isn't drawn (its step stays in the record), Your
   samples waits for the counts, and the quick check, the failure pages,
   Clean Up, the notification and the R and Python and Storage rows are
-  left out.
+  left out. Juanjose approved phase 1's new wording on 2026-11-27.
   A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them
