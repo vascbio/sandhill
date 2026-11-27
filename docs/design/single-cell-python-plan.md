@@ -48,7 +48,7 @@ exactly that: read, not seen running.
 | UMAP | minimum distance 0.3 | minimum distance 0.5 |
 | Marker genes | Wilcoxon: higher, in 25% of cells, log2 fold change 0.25 | OmicVerse Wilcoxon on all kept genes (question 1) |
 | Compare conditions | scop's DESeq2 | OmicVerse's pseudobulk, then PyDESeq2 |
-| Shares of cell types | propeller | Figure only in phase 4. scCODA comes later. |
+| Shares of cell types | propeller | Figure, plus scCODA with the optional add-on. |
 | Pathways | scop's gene sets | Enrichr's 2021 and 2022 libraries |
 | Figures | scop's, D3 colours | OmicVerse's own look |
 
@@ -109,7 +109,7 @@ default in a later release can't change a result unnoticed.
 | Clusters | `ov.pp.neighbors(n_neighbors=15, n_pcs=50)` on the PCA or Harmony result, `ov.pp.umap(min_dist=0.5)`, `ov.pp.leiden(resolution=…)` or `ov.single.auto_resolution(...)` (which one starts is question 1); `ov.pp.score_genes_cell_cycle` shown on the UMAP. | `results/sc_clustered.h5ad` | Resolution, or choose it automatically. |
 | Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon', pts=True)` on the log values of all kept genes. | `results/sc_markers.csv` with the R columns. OmicVerse's dot plot of the top markers. | |
 | Name the clusters | The user's names, with separate suggestions from the signed-in AI helper and local OmicVerse SCSA. | `results/sc_named.h5ad`, `results/sc_cluster_names.csv`, and a UMAP coloured by name. | Names. |
-| Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type. The shares figure is descriptive. | `results/pseudobulk/`, R's files and columns | Cutoffs and minimum cells per sample. |
+| Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type. The optional add-on runs `ov.single.DCT(method='sccoda')` on the shares. | `results/pseudobulk/`, including `shares.csv` when scCODA runs | Cutoffs and minimum cells per sample. |
 | Pathways | `ov.bulk.geneset_enrichment` or `ov.bulk.pyGSEA` per cell type and comparison. | `results/pathways/`, `results/genesets/` | Library, over-representation or GSEA, cutoffs. |
 | Report | `report.qmd` in Python. | `report.qmd`, `report.html` | As in R. |
 
@@ -218,6 +218,18 @@ or leave the field blank to save “Unknown”.
   added-up counts; the fold changes, adjusted p-values and lists of
   changed genes are compared and the numbers written into this plan for
   Juanjose before the step ships.
+
+**Changes in cell type shares.** If the tested scCODA add-on is present
+and each condition has at least two samples, the Guide uses
+`ov.single.DCT(method='sccoda')` on the counts of each cell type in each
+sample. For each pair it supplies an object with only the two conditions
+and the column named `condition`. The first condition is the baseline.
+scCODA chooses its reference cell type and uses CPU JAX, 1,000 warmup
+draws, 10,000 posterior draws and seed 42. The gene test's minimum-cell
+cutoff applies only to expression. The composition table records the
+reference, each credible change and its log2 fold change, and which
+types had no credible change. The shares figure is descriptive whenever
+a model cannot run.
 
 **Pathways.** OmicVerse runs over-representation and GSEA on the
 computer. Each test reads a saved Compare conditions table and uses
@@ -361,10 +373,25 @@ before Quarto is installed.
   the conda archives and PyPI wheels. The Linux estimate combines the
   original solve and checked wheels with the report package sizes.
   Linux still needs a real install and kernel run.
-- **scCODA later:** the Mac dry run resolved pertpy 1.4.0 with JAX and
-  jaxlib 0.12.1 while holding the phase 0 Python packages at their pinned
-  versions. That solve needed a source package, blitzgsea 1.3.54. The later
-  phase will need to test the install and measure its size.
+- **scCODA add-on.** A separate [exact package list](../../crates/daemon/assets/quick/sandhill-sccoda.json)
+  includes pertpy 1.4.0, JAX and jaxlib 0.12.1, and NumPyro 0.22.0.
+  Install it only after reviewing both commands and approving it in
+  Sandhill's own `sandhill-omicverse`. Check and Repair verifies and
+  restores it once approved. The Mac install compared every original
+  Python distribution version and conda build before and after.
+  All original versions and builds matched, and pip reported no broken
+  requirements. The original PyPI solve required building blitzgsea
+  1.3.54 from source. This lock uses conda-forge's blitzgsea 1.3.40
+  build and mpmath 1.4.1, then 20 PyPI wheels. All packages are prebuilt.
+
+  | Platform | Extra download | Extra disk space | Time to add |
+  |---|---:|---:|---:|
+  | Apple silicon, measured | 72,677,940 bytes | 360,235,008 bytes | 20 seconds |
+  | Linux x86-64, dry run | 97,411,677 bytes | Unmeasured | Unmeasured |
+
+  The download includes 553,189 bytes from conda-forge on each platform.
+  The Linux dry run used the existing Linux pin with glibc 2.28 and
+  selected the Linux CPU wheels. The Linux kernel still needs a run.
 - **Apple silicon, servers, GPU:** OmicVerse's compiled helpers have
   ready builds in the phase 0 pin for Apple silicon and x86-64 Linux.
   Sandhill runs OmicVerse in its default CPU mode: its GPU
@@ -457,8 +484,8 @@ is drawn here.
 7. **Marker genes:** Wilcoxon with OmicVerse's marker dot plot.
 8. **Name the clusters:** an SCSA suggestion beside the AI's, and the
    one-time download of SCSA's database (question 4).
-9. **Compare conditions, Change…:** PyDESeq2 is a line of text. The
-   shares figure is descriptive until scCODA is added (question 5).
+9. **Compare conditions, Change…:** PyDESeq2 is a line of text. When the
+   add-on runs, show scCODA's credible changes alongside the shares figure.
 10. **Pathways:** the library list, the download row before it happens,
     and the mouse note.
 
@@ -486,6 +513,7 @@ Sizes: small about a day, medium a few days, large about a week.
 | 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found; the full stability curve and pick checked offline. | Medium |
 | 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers in their cluster only. Local human and mouse SCSA, download review, saving names and reading them back, and no network during analysis. | Small |
 | 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, and a shares figure. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; results beside R's on the same counts. | The pseudobulk plan's planted-genes test, 10-cell and 2-sample rules, one condition, and the local Kang comparison. | Medium |
+| 4. scCODA add-on | Optional install and repair of the exact versions, with a shares test in Compare conditions. | Kang 2018 with the same samples and cell types. | Asked-first installation, repair, missing add-on, sample limits, offline result and fixed-seed repeat. | Medium |
 | 5. Pathways | Asked-first gene set download, over-representation and GSEA, figures, mouse. | Kang et al. 2018: terms higher in stimulated CD14 monocytes, beside R's. | Runs again offline, tests both mouse library types, handles a cell type with no changed genes, and detects missing or damaged files. | Medium |
 | 6. Report and comparison | `report.qmd` in Python; the R-against-Python record; the agents' guide moved. | Both reports; the comparison written into this plan. | The report renders; a changed report is never written over. | Medium |
 | 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
@@ -612,6 +640,14 @@ filtering, leaving finite adjusted p-values and fold changes for 9,970
 CD14+ monocyte genes. scop reapplies Benjamini–Hochberg to its 14,872
 non-missing p-values for that type. The comparison leaves both Guides'
 tested methods in place for Juanjose to review.
+
+The scCODA add-on used the same 24,155 cells, seven cell types and eight
+samples per condition. It chose dendritic cells as the reference and
+found no credible change in any of the other six cell types. Both runs
+with seed 42 returned identical rows and CSV bytes. The real-kernel test
+recorded no network attempts. To repeat it, point
+`SANDHILL_SCCODA_TEST_PREFIX` at a separate `sandhill-omicverse` with the
+add-on and `SANDHILL_SCCODA_KANG` at the matched Kang counts folder above.
 
 ### Phase 5 download measurements
 
@@ -1015,10 +1051,9 @@ the privacy block, and the test recorded no outgoing Python requests.
   `min_samples: 2`, and `cutoffs`. Save the finished result through `GuidedSave`.
 - **Figures.** “Genes higher and lower by cell type”, “Volcano: ‹cell type›:
   ‹higher› vs ‹lower›”, and “Each sample’s share of each cell type”.
-  `facts.shares_tested` is false and `facts.shares` is empty.
-  Display `facts.shares_note`: “Testing whether a cell type’s share
-  changed (scCODA) is coming later. The figure shows each sample’s share
-  of each cell type, without a test.” scCODA results are a later part.
+  Display `facts.shares_note` with the figure. For a descriptive run it
+  says “The figure shows each sample’s share of each cell type, without
+  a test.” The scCODA fields below supply the tested result.
 - **When it can't test.** `facts.status` is `compared`, `shares_only`
   (fewer than 2 samples in a condition), `no_eligible_cell_types` (enough
   assigned samples, but all types fall below the rule), or `skipped` (fewer
@@ -1037,6 +1072,43 @@ the privacy block, and the test recorded no outgoing Python requests.
   “Comparing ‹cell type›… ‹higher› vs ‹lower›”. See [the requests and
   results](../../crates/proto/src/quick.rs), [the settings](../../crates/proto/src/guided.rs),
   and [the runner](../../crates/daemon/assets/quick/python_compare.py).
+
+### scCODA handoff for the screens
+
+- **Add-on availability.** `GuidedPythonReadiness.pinned.sccoda` in
+  [the record types](../../crates/proto/src/guided.rs) is `not_installed`,
+  `ready`, `needs_attention` or `unavailable`. Offer “Add scCODA…”
+  for `not_installed` with `pinned.can_repair`. For `needs_attention`,
+  Check and Repair lists the missing or different add-on versions in
+  the existing `pinned.problems[]`. Before adding, a ready base remains
+  ready for the rest of the Guide.
+- **Review.** Use `PlanRuntime { runtime: { kind: "guided_omicverse_sccoda" } }`
+  and `RunRuntime` with the same runtime after the click. The existing
+  `RuntimePlan` provides `tool`, `folder`, `command`, `download_mb`,
+  `refused`, `refused_fix`, and `details` with the two `commands`, exact `packages`,
+  `measurements`, `free_mb`, `reason`, and `privacy`. Read the exact
+  measured bytes in `details.measurements`. The install returns
+  `QuickInstalling { job, log }`. Refresh readiness on completion.
+  The usual `guided_omicverse_repair` plan includes the add-on once
+  installation was approved. These are [existing install types](../../crates/proto/src/install.rs).
+- **Results.** The unchanged `ScComparePython` request now returns
+  `facts.sccoda`. Its `status` is `tested`, `partial` (some pairs
+  ran), `not_installed`, `unavailable`, `needs_attention`,
+  `one_condition`, `too_few_samples`, or `could_not_test`. It has
+  `rows[]`, `skipped[] { higher, lower, reason }`, optional `seed`
+  (42 when tried), and optional `file`
+  (`results/pseudobulk/shares.csv` when any pair ran).
+  Show those results when `facts.shares_tested` is true. The R-style
+  `facts.shares` stays empty in Python. Use `facts.shares_note` and
+  the existing `facts.checks[]` for the ready-to-show message.
+- **Changes in cell type shares.** Each `rows[]` entry has
+  `cell_type`, `higher`, `lower`, `reference`, `outcome`, and
+  nullable `log2_fold_change`. Display `credible_change` as
+  “Credible change · log2 fold change ‹value›”, `no_credible_change`
+  as “No credible change”, and `reference` as “Reference cell type”.
+  Use `file` for the CSV. The stream says “Testing cell type shares
+  with scCODA… ‹higher› vs ‹lower›”. The report shows the same saved
+  composition table.
 
 ### Phase 5 handoff for the screens
 
@@ -1146,10 +1218,10 @@ Written into `docs/decisions/window.md`, with the date, once approved:
   close agreement in direction and fold change and more changed genes
   from Python. Juanjose can use the measurements to review the step
   before it ships. If the differences are too large, hold the step back.
-- **scCODA** has two problems read in OmicVerse's code: the condition
-  column must be named `condition` (Sandhill's is), and limiting it to
-  two conditions doesn't reach the model, so Sandhill passes it an
-  object that holds only two.
+- **scCODA** in OmicVerse expects the column named `condition`, and the
+  wrapper's condition filter does not reach the model. Sandhill passes
+  an object holding just the two conditions and checks the resulting
+  sample rows, treatment indicator and cell counts before fitting.
 - **Gene sets come from websites** (Stanford's repository, figshare,
   Enrichr) that can change or vanish. Phase 5 checks the reviewed file's
   size and hash, and keeps it in the project for future offline runs.

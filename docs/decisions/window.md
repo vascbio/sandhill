@@ -406,8 +406,14 @@ differs, this wins.
   Marker genes uses exploratory Wilcoxon on all kept genes. SCSA
   uses an approved one-time reference download saved with the
   analysis. Compare conditions uses PyDESeq2 and the same sample
-  and changed-gene rules as R, with descriptive shares. Pathways uses
-  the tested genes as background and adjusted p-values. Its dated
+  and changed-gene rules as R. The scCODA add-on (Juanjose,
+  2026-11-27) is a separate, measured, asked-first install for
+  Sandhill's pinned Python. Check and Repair checks it after approval.
+  With the add-on and at least two samples per condition, Compare
+  conditions also tests changes in cell type shares, one pair of
+  conditions at a time. It shows scCODA's reference and credible
+  changes. The shares figure is descriptive when the model cannot run.
+  Pathways uses the tested genes as background and adjusted p-values. Its dated
   libraries are individually approved, stored with the analysis and
   reused offline. A mouse result explains which references were made
   for mouse and which used human gene names in mouse spelling.
