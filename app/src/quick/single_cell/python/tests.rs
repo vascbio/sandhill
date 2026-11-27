@@ -819,8 +819,7 @@ fn marker_genes_says_what_it_found_and_opens_its_table_from_the_file() {
 
 #[test]
 fn the_report_is_written_from_the_record_in_python() {
-    // Not a kernel step: no package blocks it, and it has its screen.
-    assert!(ready_in_python(GuidedStepId::Report));
+    // Not a kernel step: no package blocks it.
     assert!(!runs_in_python(GuidedStepId::Report));
     let unusable = PythonUse {
         unusable: Some(Block::Unusable(NO_OMICVERSE)),

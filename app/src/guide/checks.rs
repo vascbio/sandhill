@@ -43,7 +43,7 @@
 use sandhill_proto::{GuidedStepId, ScPythonQualityMode};
 
 use crate::quick::guided::{finished, open_step};
-use crate::quick::single_cell::python::{self as py, NOT_YET};
+use crate::quick::single_cell::python as py;
 use crate::workbench::Workbench;
 
 pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
@@ -87,7 +87,9 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Compare => wb.py_run_compare(),
             GuidedStepId::Pathways => wb.py_pathways_go(),
             GuidedStepId::Report => wb.guided_report(false),
-            _ => return Err(NOT_YET.into()),
+            GuidedStepId::Changed => {
+                return Err("a Python analysis has no Changed genes step".into());
+            }
         },
         "run" => {
             let single_cell = wb

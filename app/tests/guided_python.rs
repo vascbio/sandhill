@@ -2,7 +2,7 @@
 //! window, when the only Python on the computer has no OmicVerse: the
 //! Guide names the language in its header and has Python's nine steps,
 //! starts no kernel, and says what is missing, with Open R and Python on
-//! the page and in the footer.
+//! the page and in the footer, on Your samples and on Marker genes.
 //!
 //! Against a test-owned sandhilld whose environment is cleared (this Mac's
 //! shell may point at a person's own OmicVerse), a temporary home, made-up
@@ -266,14 +266,21 @@ fn a_python_analysis_without_omicverse_says_what_is_missing() {
         .unwrap();
     assert_eq!(row.background_color, Some(0xFFFFFFFF), "{row:?}");
 
-    // A step Python can't run yet says so instead of Run.
+    // Marker genes onward say the same, with Run off: every step has its
+    // Python screen now.
     app.press("id:guided-step-5").unwrap();
-    app.wait_for_within(
-        "id:guided-footer >> text:This step isn't ready in Python yet: it comes with a later Sandhill.",
-        wait,
-    )
-    .unwrap();
-    assert!(!app.screen().matches("id:guided-run").unwrap());
+    app.wait_for_within(&format!("id:guided-footer >> text:{missing}"), wait)
+        .unwrap();
+    assert!(
+        app.screen()
+            .matches("id:guided-run >> text:Find Marker Genes")
+            .unwrap()
+    );
+    assert!(!app.screen().enabled("id:guided-run").unwrap());
+    assert!(
+        !app.screen()
+            .shows("This step isn't ready in Python yet: it comes with a later Sandhill.")
+    );
 
     // The Guide started no kernel: not R, not that Python.
     let sessions: Vec<SessionInfo> = call(&socket, Call::ListSessions);

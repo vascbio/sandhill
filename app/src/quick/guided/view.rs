@@ -1569,8 +1569,6 @@ struct FooterState {
     /// A Python step that can't run in the chosen Python, or whose run
     /// stopped for a package or OmicVerse's version.
     open_ready: bool,
-    /// A step Python can't run yet: its line, and no buttons.
-    not_yet: bool,
 }
 
 /// The footer's line for the open step, as drawn (the check aid's `guide
@@ -1587,22 +1585,19 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let busy = s.busy();
     let analysis = &s.analysis;
     let python = sc::python::is_python(analysis);
-    // Steps without a Python screen yet.
-    let not_yet = python && !sc::python::ready_in_python(id);
     let ready_before = !single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id);
-    let compare_problem = (single_cell && !not_yet && id == GuidedStepId::Compare && ready_before)
+    let compare_problem = (single_cell && id == GuidedStepId::Compare && ready_before)
         .then(|| sc::compare::design(q).and_then(|d| d.description().err()))
         .flatten();
-    let pathways_problem =
-        if single_cell && !not_yet && id == GuidedStepId::Pathways && ready_before {
-            if python {
-                sc::python::pathways::problem(s)
-            } else {
-                sc::view::pathways_problem(s)
-            }
+    let pathways_problem = if single_cell && id == GuidedStepId::Pathways && ready_before {
+        if python {
+            sc::python::pathways::problem(s)
         } else {
-            None
-        };
+            sc::view::pathways_problem(s)
+        }
+    } else {
+        None
+    };
     let sample_problem = (id == GuidedStepId::Samples)
         .then(|| samples_problem(s))
         .flatten();
@@ -1668,7 +1663,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         .or_else(|| s.links.status.missing.first().map(|input| input.message()))
         .or(busy_line)
         .or_else(|| blocked.clone())
-        .or_else(|| (!ready_before && !not_yet).then(|| "Finish the earlier steps first.".into()))
+        .or_else(|| (!ready_before).then(|| "Finish the earlier steps first.".into()))
         .or(sample_problem)
         .or_else(|| compare_problem.map(str::to_string))
         .or_else(|| pathways_problem.or(bulk_problem).map(str::to_string))
@@ -1683,7 +1678,7 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             }
         })
         .or_else(|| {
-            (busy && q.loaded_in.is_none() && !not_yet).then(|| {
+            (busy && q.loaded_in.is_none()).then(|| {
                 if python {
                     sc::python::WAITING.into()
                 } else {
@@ -1693,8 +1688,6 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         });
     let (message, mark, color) = if let Some(problem) = &problem {
         (problem.clone(), "warning", p.warn)
-    } else if not_yet {
-        (sc::python::NOT_YET.into(), "circle", p.muted)
     } else if id == GuidedStepId::Report {
         if ready {
             ("Report written".into(), "step.done", p.ok)
@@ -1728,7 +1721,6 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
             || blocked.is_some()
             || stopped_for_python,
         open_ready: blocked.is_some() || stopped_for_python,
-        not_yet,
     }
 }
 
@@ -1747,7 +1739,6 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
         ran,
         run_blocked,
         open_ready,
-        not_yet,
     } = footer_state(s, step);
     let mark: View = if mark == "circle" {
         view()
@@ -1779,9 +1770,6 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
                 .min_w(px(0.0))
                 .test_id("guided-footer-message"),
         );
-    if not_yet {
-        return bar;
-    }
     if ready_before && let Some(change) = change_button(s, step, busy) {
         bar = bar.child(change);
     }

@@ -26,8 +26,6 @@ use serde::Deserialize;
 use crate::daemon::Daemon;
 use crate::quick::guided::{count, finished, step};
 
-/// What a step Python can't run yet says instead of Run.
-pub const NOT_YET: &str = "This step isn't ready in Python yet: it comes with a later Sandhill.";
 /// The busy line while the Guide finds and starts its Python.
 pub const STARTING: &str = "Starting Python…";
 /// The footer while the Python session isn't there yet.
@@ -91,7 +89,8 @@ pub fn is_python(analysis: &GuidedAnalysis) -> bool {
     analysis.kind == GuidedKind::SingleCell && analysis.language == GuidedLanguage::Python
 }
 
-/// The steps the background program runs in Python today.
+/// The steps that run in the analysis's Python kernel (the Report is
+/// written by the background program from the record).
 pub fn runs_in_python(id: GuidedStepId) -> bool {
     matches!(
         id,
@@ -104,12 +103,6 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
             | GuidedStepId::Compare
             | GuidedStepId::Pathways
     )
-}
-
-/// The steps a Python analysis's Guide can run: those its kernel runs,
-/// and the Report, which the background program writes from the record.
-pub fn ready_in_python(id: GuidedStepId) -> bool {
-    runs_in_python(id) || id == GuidedStepId::Report
 }
 
 /// Above the methods on the Report step (drawn).
@@ -286,8 +279,9 @@ impl Block {
 
 /// Why a step can't run in the chosen Python: no usable Python, an
 /// OmicVerse older than 2.4, or packages it needs missing (the Quality
-/// check needs the doublet finder only with `doublets`). Steps Python
-/// can't run yet say so instead ([`NOT_YET`]).
+/// check needs the doublet finder only with `doublets`, Compare
+/// conditions PyDESeq2). The Report isn't a kernel step and is never
+/// blocked.
 pub fn block(python: &PythonUse, id: GuidedStepId, doublets: bool) -> Option<Block> {
     if !runs_in_python(id) {
         return None;
