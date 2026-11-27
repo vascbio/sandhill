@@ -8,6 +8,7 @@ use nsh_core::element::desktop::{self, MenuItem, popup_menu, popup_menu_at};
 
 use super::*;
 use crate::{
+    look::data::{self, DataType},
     panes::side::{action, field, icon_action, note, tool_row},
     settings,
 };
@@ -916,6 +917,56 @@ fn column_panel(wb: &Workbench, table: &Table) -> View {
         ))))
 }
 
+/// A column's type, as its badge says.
+fn data_type(spec: &TableColumn) -> DataType {
+    match spec.kind.as_str() {
+        // `integer`, `int64`, `Int64`, `uint8`… (today's `contains("int")`).
+        "number" if spec.kind_detail.to_lowercase().contains("int") => DataType::Int,
+        "number" => DataType::Num,
+        "text" => DataType::Str,
+        "category" => DataType::Cat,
+        "logical" => DataType::Bool,
+        "date" => DataType::Date,
+        _ => DataType::Other,
+    }
+}
+
+/// Whether column `col` is the one picked in the table: a whole column,
+/// counted as "Select" counts them (the row numbers are the table's first).
+fn column_picked(table: &Table, col: u32) -> bool {
+    let Some(at) = table
+        .0
+        .selected
+        .get()
+        .filter(|s| s.row.is_none())
+        .and_then(|s| s.column)
+    else {
+        return false;
+    };
+    at.checked_sub(1)
+        .is_some_and(|i| table.shown_columns(true).get(i as usize) == Some(&col))
+}
+
+/// The "over twenty" note: a category, text or yes-or-no column with more
+/// values than the panel colours (unless each row has its own), whose
+/// values are listed.
+fn too_many_values(ty: DataType, stats: &ColumnSummary, rows: u64) -> Option<String> {
+    let distinct = stats.distinct?;
+    (ty.has_values()
+        && stats.levels.is_empty()
+        && stats.histogram.is_empty()
+        && !stats.top.is_empty()
+        && distinct > data::MOST_VALUES as u64
+        && distinct < rows)
+        .then(|| {
+            format!(
+                "{distinct} values: the panel colours at most {} (a plot goes on in further \
+                 colours), so the bars keep the type’s colour",
+                data::MOST_VALUES
+            )
+        })
+}
+
 fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> View {
     let p = look::palette();
     let expanded = table.0.expanded;
@@ -926,203 +977,290 @@ fn column_row(wb: &Workbench, table: &Table, col: u32, spec: TableColumn) -> Vie
     let fold = (wb.clone(), table.clone());
     let hide = (wb.clone(), table.clone());
     let value_filter = (wb.clone(), table.clone());
+    let unfilter = (wb.clone(), table.clone());
+    let picked = table.clone();
+    let ty = data_type(&spec);
     let name = spec.name;
-    let badge = match spec.kind.as_str() {
-        // `integer`, `int64`, `Int64`, `uint8`… (today's `contains("int")`).
-        "number" if spec.kind_detail.to_lowercase().contains("int") => "int",
-        "number" => "num",
-        "text" => "str",
-        "category" => "cat",
-        "logical" => "bool",
-        "date" => "date",
-        _ => "other",
-    };
-    view()
+    let chip_name = name.clone();
+    let hidden = move || state.with(|v| v.hidden.contains(&col));
+    // Each type its colour on the badge, the little chart and the folded
+    // histogram; a category's values the plot's D3 colours (Juanjose,
+    // 2026-11-26; `look::data`).
+    let head = tool_row()
+        .h(move || px(look::row() + look::GAP_4))
+        .mx(px(look::GAP_4))
+        .px(px(look::PANE_PAD_X - look::GAP_4))
+        .rounded(px(look::CONTROL_RADIUS))
+        .test_id(&format!("data-col-row-{col}"))
+        .hover(move |s| s.bg(p.ink(look::LIST_HOVER)));
+    // The column picked in the table is raised (Juanjose's answer 7).
+    let head = look::selected_when(head, move || column_picked(&picked, col))
         .child(
-            tool_row()
-                .h(px(look::row() + look::GAP_4))
+            // Turns down while its statistics show (it never did).
+            look::chevron_button(move || expanded.get() == Some(col))
+                .label("Column statistics".to_string())
+                .tooltip(look::tip("Column statistics"))
+                .test_id(&format!("data-col-fold-{col}"))
+                .on_press(move || {
+                    if expanded.get_untracked() == Some(col) {
+                        expanded.set(None);
+                    } else {
+                        expanded.set(Some(col));
+                        fold.1.summary(&fold.0, col);
+                    }
+                }),
+        )
+        .child(
+            note(ty.word(), ty.badge_text())
+                .bg(ty.tint())
+                .px(px(look::GAP_4))
+                .rounded(px(look::CODE_RADIUS))
+                .test_id(&format!("data-col-badge-{col}"))
+                .style_when(hidden, |s| s.opacity(data::HIDDEN)),
+        )
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
                 .child(
-                    // Turns down while its statistics show (it never did).
-                    look::chevron_button(move || expanded.get() == Some(col))
-                        .label("Column statistics".to_string())
-                        .tooltip(look::tip("Column statistics"))
-                        .on_press(move || {
-                            if expanded.get_untracked() == Some(col) {
-                                expanded.set(None);
-                            } else {
-                                expanded.set(Some(col));
-                                fold.1.summary(&fold.0, col);
-                            }
-                        }),
+                    note(name, p.text)
+                        .number_of_lines(1)
+                        .text_color(move || if hidden() { p.muted } else { p.text }),
                 )
-                .child(
-                    note(badge, p.accent)
-                        .bg(p.accent_a(0.12))
-                        .px(px(look::GAP_4))
-                        .rounded(px(look::CODE_RADIUS)),
-                )
-                .child(
+                .on_press(move || {
+                    if let Some(api) = grid.api::<DataTableApi>() {
+                        api.scroll_to_column(col.to_string(), Some(false));
+                    }
+                }),
+        )
+        // A sparkline of its values (today's summary.rs): the histogram's
+        // bins, else its commonest values' shares; 3n wide and n high at
+        // Interface size n, in the type's colour or each value's own.
+        .child(dynamic(move || {
+            let bars: Vec<(f32, AdaptiveColor)> = summaries.with(|all| {
+                let c = all.get(&col)?;
+                let bars: Vec<(f32, AdaptiveColor)> = if c.histogram.is_empty() {
+                    c.top
+                        .iter()
+                        .take(8)
+                        .map(|t| {
+                            let colour = data::colour_of(&c.levels, &t.value);
+                            (t.count as f32, colour.unwrap_or(ty.colour()))
+                        })
+                        .collect()
+                } else {
+                    c.histogram
+                        .iter()
+                        .map(|n| (*n as f32, ty.colour()))
+                        .collect()
+                };
+                (!bars.is_empty()).then_some(bars)
+            })?;
+            let most = bars.iter().map(|b| b.0).fold(0.0_f32, f32::max).max(1.0);
+            let mut line = view()
+                .flex_row()
+                .items_end()
+                .flex_none()
+                .w(move || px(3.0 * look::ui_size()))
+                .h(move || px(look::ui_size()))
+                .gap(px(1.0))
+                .style_when(hidden, |s| s.opacity(data::HIDDEN))
+                .test_id(&format!("sparkline-{col}"));
+            for (i, (n, colour)) in bars.into_iter().take(16).enumerate() {
+                let share = n / most;
+                line = line.child(
                     view()
                         .flex_1()
-                        .min_w(px(0.0))
-                        .child(note(name, p.text).number_of_lines(1))
-                        .on_press(move || {
-                            if let Some(api) = grid.api::<DataTableApi>() {
-                                api.scroll_to_column(col.to_string(), Some(false));
-                            }
-                        }),
-                )
-                // A sparkline of its values (today's summary.rs): the
-                // histogram's bins, else its commonest values' shares.
-                .child(dynamic(move || {
-                    let bars: Vec<f64> = summaries.with(|all| {
-                        let c = all.get(&col)?;
-                        let counts: Vec<f64> = if c.histogram.is_empty() {
-                            c.top.iter().take(8).map(|t| t.count as f64).collect()
+                        .h(move || px((share * look::ui_size()).max(1.0)))
+                        .rounded(px(1.0))
+                        .bg(colour)
+                        .test_id(&format!("data-col-bar-{col}-{i}")),
+                );
+            }
+            Some(line)
+        }))
+        .child(dynamic(move || {
+            let missing = summaries.with(|all| all.get(&col).map(|v| v.missing))?;
+            let count = shape.get().0.max(1);
+            let share = missing as f64 * 100.0 / count as f64;
+            // Today's: "<0.1%" for a few missing among many.
+            let label = if missing > 0 && share < 0.1 {
+                "<0.1%".to_string()
+            } else if share < 10.0 && share.fract() != 0.0 {
+                format!("{share:.1}%")
+            } else {
+                format!("{share:.0}%")
+            };
+            Some(note(label, p.muted).tooltip(look::tip(&format!("{missing} missing"))))
+        }))
+        .child(dynamic(move || {
+            let shown = !hidden();
+            let ctx = hide.clone();
+            action(if shown { "✓" } else { "□" })
+                .test_id(&format!("data-col-shown-{col}"))
+                .on_press(move || {
+                    ctx.1.change(&ctx.0, false, |v| {
+                        if shown {
+                            v.hidden.insert(col);
                         } else {
-                            c.histogram.iter().map(|n| *n as f64).collect()
-                        };
-                        (!counts.is_empty()).then_some(counts)
-                    })?;
-                    let most = bars.iter().cloned().fold(0.0_f64, f64::max).max(1.0);
-                    let mut line = view()
+                            v.hidden.remove(&col);
+                        }
+                    })
+                })
+        }));
+    view().child(head).child(when(
+        move || expanded.get() == Some(col),
+        move || {
+            let filter = value_filter.clone();
+            let unfilter = unfilter.clone();
+            let chip_name = chip_name.clone();
+            dynamic(move || {
+                let mut body = view().px(px(look::PANE_PAD_X)).gap(px(look::GAP_2));
+                let Some(stats) = summaries.with(|all| all.get(&col).cloned()) else {
+                    return body.child(note("Reading statistics…", p.muted));
+                };
+                if !stats.histogram.is_empty() {
+                    let max = stats.histogram.iter().copied().max().unwrap_or(1).max(1) as f32;
+                    let mut bars = view()
                         .flex_row()
                         .items_end()
-                        .w(px(44.0))
-                        .h(px(14.0))
-                        .gap(px(1.0))
-                        .test_id(&format!("sparkline-{col}"));
-                    for n in bars.iter().take(16) {
-                        line = line.child(
+                        .gap(px(look::GAP_2))
+                        .h(move || px(look::row()))
+                        .test_id(&format!("data-col-histogram-{col}"));
+                    for count in stats.histogram.clone() {
+                        bars = bars.child(
                             view()
                                 .flex_1()
-                                .h(px((n / most * 14.0).max(1.0) as f32))
-                                .rounded(px(1.0))
-                                .bg(p.accent_a(0.55)),
+                                .h(px(look::row() * count as f32 / max))
+                                .bg(ty.colour()),
                         );
                     }
-                    Some(line)
-                }))
-                .child(dynamic(move || {
-                    let missing = summaries.with(|all| all.get(&col).map(|v| v.missing))?;
-                    let count = shape.get().0.max(1);
-                    let share = missing as f64 * 100.0 / count as f64;
-                    // Today's: "<0.1%" for a few missing among many.
-                    let label = if missing > 0 && share < 0.1 {
-                        "<0.1%".to_string()
-                    } else if share < 10.0 && share.fract() != 0.0 {
-                        format!("{share:.1}%")
-                    } else {
-                        format!("{share:.0}%")
-                    };
-                    Some(note(label, p.muted).tooltip(look::tip(&format!("{missing} missing"))))
-                }))
-                .child(dynamic(move || {
-                    let shown = state.with(|v| !v.hidden.contains(&col));
-                    let ctx = hide.clone();
-                    action(if shown { "✓" } else { "□" }).on_press(move || {
-                        ctx.1.change(&ctx.0, false, |v| {
-                            if shown {
-                                v.hidden.insert(col);
-                            } else {
-                                v.hidden.remove(&col);
-                            }
-                        })
-                    })
-                })),
-        )
-        .child(when(
-            move || expanded.get() == Some(col),
-            move || {
-                let filter = value_filter.clone();
-                dynamic(move || {
-                    let mut body = view().px(px(look::PANE_PAD_X)).gap(px(look::GAP_2));
-                    let Some(stats) = summaries.with(|all| all.get(&col).cloned()) else {
-                        return body.child(note("Reading statistics…", p.muted));
-                    };
-                    if !stats.histogram.is_empty() {
-                        let max = stats.histogram.iter().copied().max().unwrap_or(1).max(1) as f32;
-                        let mut bars = view()
-                            .flex_row()
-                            .items_end()
+                    body = body.child(bars);
+                    if let (Some(min), Some(max)) = (stats.min, stats.max) {
+                        body = body.child(note(format!("{min} – {max}"), p.muted));
+                    }
+                    if let (Some(mean), Some(median)) = (stats.mean, stats.median) {
+                        body = body.child(note(
+                            format!("Mean {mean:.3} · Median {median:.3}"),
+                            p.muted,
+                        ));
+                    }
+                }
+                // The values this column is filtered to: each under its
+                // "column = value ×" chip, raised and keeping its colour.
+                let only: Vec<(usize, String)> = state.with(|v| {
+                    v.filters
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, f)| f.column == col && f.op == "=" && f.values.len() == 1)
+                        .map(|(i, f)| (i, f.values[0].clone()))
+                        .collect()
+                });
+                for (i, value) in only.iter().cloned() {
+                    let remove = unfilter.clone();
+                    body = body.child(
+                        look::capsule(look::tab_h())
+                            .self_start()
+                            .pl(px(look::GAP_8))
                             .gap(px(look::GAP_2))
-                            .h(move || px(look::row()));
-                        for count in stats.histogram.clone() {
-                            bars = bars.child(
-                                view()
-                                    .flex_1()
-                                    .h(px(look::row() * count as f32 / max))
-                                    .bg(p.accent_a(0.5)),
-                            );
-                        }
-                        body = body.child(bars);
-                        if let (Some(min), Some(max)) = (stats.min, stats.max) {
-                            body = body.child(note(format!("{min} – {max}"), p.muted));
-                        }
-                        if let (Some(mean), Some(median)) = (stats.mean, stats.median) {
-                            body = body.child(note(
-                                format!("Mean {mean:.3} · Median {median:.3}"),
-                                p.muted,
-                            ));
-                        }
-                    }
-                    // Numbers show their histogram; other columns each common
-                    // value with its share bar (today's: one or the other).
-                    let rows = shape.get_untracked().0.max(1) as f32;
-                    let top = if stats.histogram.is_empty() {
-                        stats.top
-                    } else {
-                        Vec::new()
-                    };
-                    for value in top {
-                        let apply = filter.clone();
-                        let share = (value.count as f32 / rows).clamp(0.0, 1.0);
-                        let row = view()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(look::GAP_8))
+                            .test_id(&format!("data-col-chip-{col}"))
+                            .child(note(format!("{chip_name} = {value}"), p.text))
                             .child(
-                                note(value.value.clone(), p.text)
-                                    .flex_1()
-                                    .min_w(px(0.0))
-                                    .number_of_lines(1),
-                            )
-                            .child(
-                                view()
-                                    .w(px(60.0))
-                                    .h(px(6.0))
-                                    .rounded(px(3.0))
-                                    .bg(p.ink(8.0))
-                                    .child(
-                                        view()
-                                            .h_full()
-                                            .w(px(60.0 * share))
-                                            .rounded(px(3.0))
-                                            .bg(p.accent_a(0.55)),
-                                    ),
-                            )
-                            .child(note(value.count.to_string(), p.muted));
-                        body = body.child(row.cursor_pointer().on_press(move || {
-                            apply.1.change(&apply.0, true, |v| {
-                                v.filters.push(TableFilter {
-                                    column: col,
-                                    op: "=".into(),
-                                    values: vec![value.value.clone()],
-                                });
-                            })
-                        }));
+                                look::close_button()
+                                    .tooltip(look::tip("Remove filter"))
+                                    .test_id(&format!("data-col-unfilter-{col}"))
+                                    .on_press(move || {
+                                        remove.1.change(&remove.0, true, |v| {
+                                            v.filters.remove(i);
+                                        })
+                                    }),
+                            ),
+                    );
+                }
+                // Numbers show their histogram; other columns each common
+                // value with its share bar (today's: one or the other), a
+                // dot before it in its colour like a plot's legend.
+                let rows = shape.get_untracked().0;
+                let top = if stats.histogram.is_empty() {
+                    stats.top.clone()
+                } else {
+                    Vec::new()
+                };
+                for (at, value) in top.into_iter().enumerate() {
+                    let apply = filter.clone();
+                    let share = (value.count as f32 / rows.max(1) as f32).clamp(0.0, 1.0);
+                    let colour = data::colour_of(&stats.levels, &value.value);
+                    let mut row = view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(look::GAP_8))
+                        .px(px(look::GAP_4))
+                        .mx(px(-look::GAP_4))
+                        .rounded(px(look::CONTROL_RADIUS))
+                        .test_id(&format!("data-col-value-{col}-{at}"))
+                        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)));
+                    if let Some(colour) = colour {
+                        row = row.child(
+                            view()
+                                .flex_none()
+                                .w(move || px(look::ui_size() - 6.0))
+                                .h(move || px(look::ui_size() - 6.0))
+                                .mr(px(-look::GAP_2))
+                                .rounded_full()
+                                .bg(colour)
+                                .test_id(&format!("data-col-dot-{col}-{at}")),
+                        );
                     }
-                    body.child(note(
-                        format!(
-                            "{} distinct · {} missing",
-                            stats.distinct.map_or("—".into(), |n| n.to_string()),
-                            stats.missing
-                        ),
-                        p.muted,
-                    ))
-                })
-            },
-        ))
+                    row = row
+                        .child(
+                            note(value.value.clone(), p.text)
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .number_of_lines(1),
+                        )
+                        .child(
+                            view()
+                                .w(px(60.0))
+                                .h(px(6.0))
+                                .rounded(px(3.0))
+                                .bg(p.ink(8.0))
+                                .child(
+                                    view()
+                                        .h_full()
+                                        .w(px(60.0 * share))
+                                        .rounded(px(3.0))
+                                        .bg(colour.unwrap_or(ty.colour())),
+                                ),
+                        )
+                        .child(note(value.count.to_string(), p.muted));
+                    if only.iter().any(|(_, v)| *v == value.value) {
+                        row = look::selected(row);
+                    }
+                    body = body.child(row.cursor_pointer().on_press(move || {
+                        apply.1.change(&apply.0, true, |v| {
+                            v.filters.push(TableFilter {
+                                column: col,
+                                op: "=".into(),
+                                values: vec![value.value.clone()],
+                            });
+                        })
+                    }));
+                }
+                if let Some(line) = too_many_values(ty, &stats, rows) {
+                    body = body
+                        .child(note(line, p.muted).test_id(&format!("data-col-too-many-{col}")));
+                }
+                body.child(note(
+                    format!(
+                        "{} distinct · {} missing",
+                        stats.distinct.map_or("—".into(), |n| n.to_string()),
+                        stats.missing
+                    ),
+                    p.muted,
+                ))
+            })
+        },
+    ))
 }
 
 /// Whether ⇧ is held now.

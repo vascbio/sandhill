@@ -1,0 +1,259 @@
+//! The Data Explorer's colours (Juanjose, 2026-11-26;
+//! `docs/design/look-refresh-plan.md`, "Data Explorer colours";
+//! `docs/design/ui/look-refresh/data-colours-page.html`): a colour per type
+//! on the badge, the little chart and the folded histogram, and the plot
+//! style's D3 colours for a category's values.
+
+use nsh_core::prelude::*;
+
+use super::hex;
+
+/// A column's type, as its badge says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DataType {
+    Num,
+    Int,
+    Str,
+    Cat,
+    Bool,
+    Date,
+    Other,
+}
+
+/// Each type's colour, light and dark: the file colours' teal, lavender,
+/// pink and amber and their grey (int a paler num, bool a paler cat).
+const TYPES: [(u32, u32); 7] = [
+    (0x008171, 0x5FC6B3),
+    (0x497970, 0x8BBDB2),
+    (0x746AAB, 0xAAA0E6),
+    (0x82456F, 0xF0ABD9),
+    (0x735167, 0xDEB7CF),
+    (0x8D671D, 0xD3AA64),
+    (0x525252, 0xA4A4A4),
+];
+
+/// The badge's word in light, darkened where needed to reach 4.5:1 on its
+/// tint (in dark it is the type's colour).
+const BADGE_LIGHT: [u32; 7] = [
+    0x037465, 0x407067, 0x695E9E, 0x82456F, 0x735167, 0x876115, 0x525252,
+];
+
+/// The badge's tint: the type's colour at 12% in light, 14% in dark.
+pub const TINT_LIGHT: f32 = 0.12;
+pub const TINT_DARK: f32 = 0.14;
+
+impl DataType {
+    pub const ALL: [DataType; 7] = [
+        DataType::Num,
+        DataType::Int,
+        DataType::Str,
+        DataType::Cat,
+        DataType::Bool,
+        DataType::Date,
+        DataType::Other,
+    ];
+
+    /// The badge's word.
+    pub fn word(self) -> &'static str {
+        match self {
+            DataType::Num => "num",
+            DataType::Int => "int",
+            DataType::Str => "str",
+            DataType::Cat => "cat",
+            DataType::Bool => "bool",
+            DataType::Date => "date",
+            DataType::Other => "other",
+        }
+    }
+
+    fn at(self) -> usize {
+        self as usize
+    }
+
+    /// The type's colour: the little chart, the folded histogram, and a
+    /// value's bar when its column has no value colours.
+    pub fn colour(self) -> AdaptiveColor {
+        let (light, dark) = TYPES[self.at()];
+        AdaptiveColor::new(hex(light), hex(dark))
+    }
+
+    /// The badge's word.
+    pub fn badge_text(self) -> AdaptiveColor {
+        AdaptiveColor::new(hex(BADGE_LIGHT[self.at()]), hex(TYPES[self.at()].1))
+    }
+
+    /// The badge's background: a tint of the type's colour.
+    pub fn tint(self) -> AdaptiveColor {
+        let (light, dark) = TYPES[self.at()];
+        AdaptiveColor::new(hex(light).alpha(TINT_LIGHT), hex(dark).alpha(TINT_DARK))
+    }
+
+    /// Whether its values can take value colours: categories, text and
+    /// yes or no (numbers and dates never).
+    pub fn has_values(self) -> bool {
+        matches!(self, DataType::Str | DataType::Cat | DataType::Bool)
+    }
+}
+
+/// A hidden column's badge and chart are at 40% (its name muted).
+pub const HIDDEN: f32 = 0.4;
+
+/// The most values a column colours; past it the chart and bars keep the
+/// type's colour.
+pub const MOST_VALUES: usize = 20;
+
+/// The plot style's D3 colours (ggsci's category10, then category20's
+/// paler ten), each moved only as far as 3:1 on the panel needs (lighter
+/// in dark, darker in light), hue and chroma kept: light, dark.
+const VALUES: [(u32, u32); MOST_VALUES] = [
+    (0x1F77B4, 0x59AAEB),
+    (0xB65802, 0xFE8321),
+    (0x03850C, 0x4ABA48),
+    (0xD62728, 0xFE7E72),
+    (0x8B5EB3, 0xBE90EA),
+    (0x8C564B, 0xD19689),
+    (0xB44C96, 0xEC7FCA),
+    (0x737373, 0xA3A3A3),
+    (0x767603, 0xBCBD22),
+    (0x027E8A, 0x17BECF),
+    (0x7C93B2, 0xAEC7E8),
+    (0xC3823F, 0xFFBB78),
+    (0x5CA04E, 0x98DF8A),
+    (0xD77473, 0xFFA9A6),
+    (0x9E89AD, 0xCDB7DD),
+    (0xAF8880, 0xDEB5AD),
+    (0xBB7E99, 0xF7B6D2),
+    (0x909090, 0xC7C7C7),
+    (0x949347, 0xDBDB8D),
+    (0x609AA5, 0x9EDAE5),
+];
+
+/// The colour of a category's value at `index` in its plot order (a
+/// factor's levels, text A to Z, FALSE before TRUE); none past twenty.
+pub fn value_colour(index: usize) -> Option<AdaptiveColor> {
+    VALUES
+        .get(index)
+        .map(|(light, dark)| AdaptiveColor::new(hex(*light), hex(*dark)))
+}
+
+/// The colour of `value` in a column whose plot order is `levels` (the
+/// daemon sends them only for columns that take value colours): none for a
+/// value not among them, such as a missing one.
+pub fn colour_of(levels: &[String], value: &str) -> Option<AdaptiveColor> {
+    if levels.len() > MOST_VALUES {
+        return None;
+    }
+    levels
+        .iter()
+        .position(|l| l == value)
+        .and_then(value_colour)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The drawing's side pane: `#f9f9f9` in light, `#181818` in dark.
+    const PANE: (u32, u32) = (0xF9F9F9, 0x181818);
+
+    fn rgb(c: u32) -> [f64; 3] {
+        [(c >> 16) & 255, (c >> 8) & 255, c & 255].map(|v| v as f64 / 255.0)
+    }
+
+    fn luminance(c: [f64; 3]) -> f64 {
+        let lin = |v: f64| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+    }
+
+    fn contrast(a: [f64; 3], b: [f64; 3]) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    fn over(top: u32, alpha: f64, under: u32) -> [f64; 3] {
+        let (t, u) = (rgb(top), rgb(under));
+        [0, 1, 2].map(|i| t[i] * alpha + u[i] * (1.0 - alpha))
+    }
+
+    /// Every type's colour reaches 4.5:1 on the side pane, and its badge's
+    /// word 4.5:1 on its tint, in both themes.
+    #[test]
+    fn type_colours_read_on_the_pane_and_their_tint() {
+        for (i, (light, dark)) in TYPES.iter().enumerate() {
+            let on_light = contrast(rgb(*light), rgb(PANE.0));
+            let on_dark = contrast(rgb(*dark), rgb(PANE.1));
+            assert!(
+                on_light >= 4.5 && on_dark >= 4.5,
+                "{i}: {on_light} {on_dark}"
+            );
+            let tint_light = over(*light, TINT_LIGHT as f64, PANE.0);
+            let tint_dark = over(*dark, TINT_DARK as f64, PANE.1);
+            let word_light = contrast(rgb(BADGE_LIGHT[i]), tint_light);
+            let word_dark = contrast(rgb(*dark), tint_dark);
+            assert!(
+                word_light >= 4.5 && word_dark >= 4.5,
+                "{i}: {word_light} {word_dark}"
+            );
+        }
+    }
+
+    /// The value colours reach 3:1 on the pane (the paler ten in light 2:1,
+    /// being paler by design); in light blue, red and brown are exactly
+    /// D3's; in dark each paler value stays lighter than its partner.
+    #[test]
+    fn value_colours_are_d3_moved_only_to_read() {
+        for (i, (light, dark)) in VALUES.iter().enumerate() {
+            let floor = if i < 10 { 3.0 } else { 2.0 };
+            let on_light = contrast(rgb(*light), rgb(PANE.0));
+            let on_dark = contrast(rgb(*dark), rgb(PANE.1));
+            assert!(on_light >= floor, "{i}: {on_light}");
+            assert!(on_dark >= 3.0, "{i}: {on_dark}");
+        }
+        for (i, d3) in [(0, 0x1F77B4), (3, 0xD62728), (5, 0x8C564B)] {
+            assert_eq!(VALUES[i].0, d3);
+        }
+        for i in 0..10 {
+            let (base, paler) = (
+                luminance(rgb(VALUES[i].1)),
+                luminance(rgb(VALUES[i + 10].1)),
+            );
+            assert!(paler > base, "{i}");
+        }
+    }
+
+    /// A value's colour is its place in the plot order; none past twenty,
+    /// none for a value not in the order (a missing one).
+    #[test]
+    fn a_value_takes_its_place_in_the_order() {
+        let levels: Vec<String> = ["b", "a", "c"].map(String::from).to_vec();
+        assert_eq!(colour_of(&levels, "b"), value_colour(0));
+        assert_eq!(colour_of(&levels, "c"), value_colour(2));
+        assert_eq!(colour_of(&levels, "NA"), None);
+        assert!(value_colour(MOST_VALUES - 1).is_some());
+        assert!(value_colour(MOST_VALUES).is_none());
+        let many: Vec<String> = (0..=MOST_VALUES).map(|i| i.to_string()).collect();
+        assert_eq!(colour_of(&many, "0"), None);
+        assert_eq!(value_colour(0).unwrap().light, hex(0x1F77B4));
+        assert_eq!(value_colour(0).unwrap().dark, hex(0x59AAEB));
+    }
+
+    /// Only categories, text and yes or no take value colours; each type's
+    /// word is its badge's.
+    #[test]
+    fn which_types_take_value_colours() {
+        let words: Vec<_> = DataType::ALL.iter().map(|t| t.word()).collect();
+        assert_eq!(words, ["num", "int", "str", "cat", "bool", "date", "other"]);
+        let with: Vec<_> = DataType::ALL
+            .iter()
+            .filter(|t| t.has_values())
+            .map(|t| t.word())
+            .collect();
+        assert_eq!(with, ["str", "cat", "bool"]);
+    }
+}

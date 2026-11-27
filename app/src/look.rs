@@ -7,6 +7,7 @@
 //! version, so a size given as a closure (`move || px(look::small())`)
 //! changes at once in every window when General changes it.
 
+pub mod data;
 pub mod motion;
 use motion::Moves as _;
 
@@ -400,6 +401,8 @@ pub fn icon_line_at(size: f32, n: f32) -> f32 {
 }
 /// Hover tints, as a percentage of the text colour.
 pub const ROW_HOVER: f32 = 6.0;
+/// A row in a pane's list pointed at (the Data Explorer's columns).
+pub const LIST_HOVER: f32 = 7.0;
 pub const BUTTON_HOVER: f32 = 8.0;
 /// Bars float over scrolling content at this opacity.
 pub const BAR_ALPHA: f32 = 0.82;
@@ -878,7 +881,7 @@ pub fn capsule_divider() -> View {
 
 /// The picked tab's lift: a hairline and a soft shadow in light, one
 /// shadow in dark.
-fn raise(v: View) -> View {
+fn raise<S: Styled>(v: S) -> S {
     let black = hex(0x0A0A0A);
     v.shadow([
         layer(black.alpha(0.06), 0.0, 0.0, 0.5, false),
@@ -892,6 +895,12 @@ fn raise(v: View) -> View {
 /// and links (Juanjose, 2026-11-26, question 7).
 pub fn selected(v: View) -> View {
     raise(v.bg(palette().raised))
+}
+
+/// [`selected`] while `on` holds (the column picked in the table).
+pub fn selected_when(v: View, on: impl Fn() -> bool + 'static) -> View {
+    let raised = palette().raised;
+    v.style_when(on, move |s| raise(s.bg(raised)))
 }
 
 /// A pane's tab: height 20, `px 8`, round, 14 px text; the picked one is

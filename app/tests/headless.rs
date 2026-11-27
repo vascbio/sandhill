@@ -548,6 +548,46 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
         app.press("id:view-df").unwrap();
         app.wait_for_within("text:1000000 of 1000000 rows · 2 columns", long)
             .unwrap();
+        // Each type its colour, a category's values the plot's D3 colours
+        // (look refresh step 31): `number` is whole numbers, its badge on a
+        // tint of the paler teal; `label`'s one value takes D3's first
+        // colour on its little chart and as a dot before it in the fold.
+        app.wait_until("the columns' colours", long, |s| {
+            background(s, "id:data-col-badge-0").map(|c| c >> 8) == Some(0x497970)
+                && background(s, "id:data-col-bar-1-0") == Some(0x1f77b4ff)
+        })
+        .unwrap();
+        app.press("id:data-col-fold-1").unwrap();
+        app.wait_for_within("id:data-col-dot-1-0", long).unwrap();
+        assert_eq!(
+            background(app.screen(), "id:data-col-dot-1-0"),
+            Some(0x1f77b4ff)
+        );
+        // A value pressed is the filter: raised under its chip and keeping
+        // its colour; the chip's × takes the filter away.
+        app.press("id:data-col-value-1-0").unwrap();
+        app.wait_for_within("id:data-col-chip-1", long).unwrap();
+        app.hover("id:data-col-badge-0").unwrap();
+        app.wait_until("the filtered value raised", long, |s| {
+            background(s, "id:data-col-value-1-0") == Some(0xffffffff)
+                && background(s, "id:data-col-dot-1-0") == Some(0x1f77b4ff)
+        })
+        .unwrap();
+        app.press("id:data-col-unfilter-1").unwrap();
+        app.wait_for_gone("id:data-col-chip-1", long).unwrap();
+        // A hidden column's badge and chart drop to 40%.
+        app.press("id:data-col-shown-1").unwrap();
+        app.wait_until("label's badge at 40%", long, |s| {
+            (opacity(s, "id:data-col-badge-1") - 0.4).abs() < 0.01
+        })
+        .unwrap();
+        app.press("id:data-col-shown-1").unwrap();
+        app.wait_until("label's badge shown again", long, |s| {
+            (opacity(s, "id:data-col-badge-1") - 1.0).abs() < 0.01
+        })
+        .unwrap();
+        app.press("id:data-col-fold-1").unwrap();
+        // The table's own Columns button closes the list (it starts open).
         app.press("id:data-toggle-columns").unwrap();
         app.wait_for_within("id:data-column-0", long).unwrap();
         // The bar is a pane strip; a column's ⋮ shows on reach.
@@ -559,6 +599,19 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
             .unwrap()
             .unwrap();
         assert_eq!(hidden.opacity, 0.0, "{hidden:?}");
+        // The column picked in the table is raised in the column list
+        // (opened again for this, then closed).
+        app.press("id:data-toggle-columns").unwrap();
+        app.wait_for_within("id:data-col-row-0", long).unwrap();
+        app.hover("id:data-grid >> text:number").unwrap();
+        app.press("id:data-column-0").unwrap();
+        app.choose_menu_item("Select").unwrap();
+        app.wait_until("number's row raised", long, |s| {
+            background(s, "id:data-col-row-0") == Some(0xffffffff)
+        })
+        .unwrap();
+        app.press("id:data-toggle-columns").unwrap();
+        app.wait_for_gone("id:data-col-row-0", long).unwrap();
         app.hover("id:data-grid >> text:number").unwrap();
         app.press("id:data-column-0").unwrap();
         app.choose_menu_item("Pin").unwrap();
@@ -719,4 +772,22 @@ fn open_a_folder_open_a_notebook_and_run_a_cell() {
     support::stop_app_daemons(&state);
     let _ = serve.kill();
     let _ = serve.wait();
+}
+
+/// The background colour of the view `selector` names, `0xRRGGBBAA`.
+fn background(screen: &nsh_testing::Screen, selector: &str) -> Option<u32> {
+    screen
+        .view_style(selector)
+        .ok()
+        .flatten()
+        .and_then(|s| s.background_color)
+}
+
+/// The opacity of the view `selector` names (0 when it isn't there).
+fn opacity(screen: &nsh_testing::Screen, selector: &str) -> f32 {
+    screen
+        .view_style(selector)
+        .ok()
+        .flatten()
+        .map_or(0.0, |s| s.opacity)
 }

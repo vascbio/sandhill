@@ -247,7 +247,22 @@ by sentence); where an older plan differs, this wins.
   COLUMNS heading with "6 of 7" and a ⋯ menu (Show/Hide All Columns), a Find
   column field, then one 32px line per column: fold arrow, type badge
   (num, int, str, cat, bool, date, other), name, sparkline, missing share
-  (count on hover), and the shown checkbox last. Folded statistics: a wide
+  (count on hover), and the shown checkbox last. Each type has its colour
+  (Juanjose, 2026-11-26): numbers teal (int paler), text lavender, categories
+  pink (bool paler), dates amber, anything else grey, on the badge, the
+  sparkline and the folded histogram. A category's values (a factor's
+  levels, or text with at most 20 values sorted A to Z, or FALSE and TRUE)
+  take the plot style's D3 colours in that order (category20's paler ten
+  for 11 to 20), worked out from all rows so filters never recolour, with
+  a dot before each like a legend; columns with more than 20 values or one
+  value per row, missing values and table cells take no value colour. The
+  accent is off the badges and charts (`look::data`; look refresh step
+  31). A column pointed at gets a 7% wash, the column selected in the
+  table is raised, a hidden column's badge and sparkline drop to 40% with
+  its name muted, and a value that is the active filter is raised under a
+  "column = value ×" chip in the fold. The sparkline is 3n wide and n high
+  at Interface size n, the dot n − 6; above 20 values the fold says the
+  bars keep the type's colour. Folded statistics: a wide
   histogram between min and max with mean and median, or each common value
   with a share bar (click filters to it), then "N distinct · N missing".
   With the summaries, R and Python send each category, text or yes-or-no
