@@ -158,7 +158,8 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   completion list, the signature hint and the hover box, which follow
   typing or the pointer, don't move); cards fade and rise 4 points;
   notices slide up 8 points; a turn's steps and a step's details fold and
-  unfold smoothly. Closing is instant. Numbers don't count up, nothing
+  unfold smoothly. Closing doesn't fade yet (the plan's 0.12 s fade out
+  is not built). Numbers don't count up, nothing
   loops but a working spinner, menus the Mac draws itself are left
   alone, and with the Mac's Reduce Motion on everything lands at once. Remove Atom Material entirely. File and folder icons keep Gruvbox's
   shapes but not its colours (Juanjose, 2026-11-14): `build.py` repaints each

@@ -380,7 +380,8 @@ fn card_view(s: &State) -> View {
         .justify_center()
         .bg(p.scrim)
         .on_press(|| answer(Answer::Cancel))
-        .child(dynamic(move || {
+        // The card rises once as it opens; a new phase changes it in place.
+        .child(view().rises_in().child(dynamic(move || {
             let phase_now = phase.get();
             let names: Vec<String> = targets.get().iter().map(|h| host_label(h)).collect();
             let devices = device_list(names);
@@ -406,7 +407,6 @@ fn card_view(s: &State) -> View {
                 .p(px(20.0))
                 .gap(px(look::GAP_12))
                 .on_float()
-                .rises_in()
                 .test_id("quit-card")
                 .on_press(|| {})
                 .child(
@@ -480,7 +480,7 @@ fn card_view(s: &State) -> View {
                 Answer::Cancel,
             ));
             card.child(buttons)
-        }))
+        })))
 }
 
 #[cfg(test)]

@@ -225,7 +225,17 @@ pub fn stack(wb: &Workbench) -> AnyElement {
                         .child(view().w_full().gap(px(look::GAP_6)).child(each(
                             move || items.get(),
                             |i: &Item| i.id,
-                            move |item, _| card(&wb, item),
+                            // Each slides up and fades in as it arrives, on a
+                            // wrapper of its own, so a notice's own fade out
+                            // keeps working (motion).
+                            move |item, _| {
+                                view()
+                                    .w_full()
+                                    .flex_none()
+                                    .slides_up()
+                                    .child(card(&wb, item))
+                                    .into_element()
+                            },
                         ))),
                 )
         },
@@ -238,9 +248,7 @@ fn card(wb: &Workbench, item: ReadSignal<Item>) -> AnyElement {
     let Item { id, kind } = item.get_untracked();
     // The floating surface (Juanjose, 2026-11-26; the shared rules), each
     // card with a small mark of its kind.
-    // Each card slides up and fades in as it arrives (motion).
     let surface = look::float_on(view(), look::RADIUS)
-        .slides_up()
         .flex_none()
         .w_full()
         .p(px(look::GAP_8))

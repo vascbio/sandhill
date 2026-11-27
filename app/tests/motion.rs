@@ -83,6 +83,67 @@ fn Rebuilt() -> impl IntoElement {
     )
 }
 
+/// A menu shown on a press, as every Sandhill menu opens.
+#[component]
+fn Menu() -> impl IntoElement {
+    let open = signal(false);
+    view()
+        .p(px(20.0))
+        .gap(px(10.0))
+        .child(
+            view()
+                .test_id("open")
+                .size(px(20.0))
+                .on_press(move || open.set(true)),
+        )
+        .child(when(
+            move || open.get(),
+            || look::menu().test_id("menu").child(text("Copy")),
+        ))
+}
+
+fn start_menu(reduce_motion: bool) -> Headless {
+    let mut config = EngineConfig::new(windowed_root::<Menu>());
+    config.environment.os = Os::MacOs;
+    config.environment.reduce_motion = reduce_motion;
+    config.viewport = nsh_core::geometry::size(px(300.0), px(200.0));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within("id:open", Duration::from_secs(5))
+        .unwrap();
+    app
+}
+
+fn shown(screen: &nsh_testing::Screen) -> f32 {
+    screen
+        .view_style("id:menu")
+        .ok()
+        .flatten()
+        .map_or(0.0, |s| s.effective_opacity)
+}
+
+/// A menu opens fully shown: at once with Reduce Motion, within a moment
+/// otherwise (it starts faded and small, and the motion runs to its end;
+/// the headless driver lands motions at their end, so this guards that a
+/// menu is never left hidden, not how it moves).
+#[test]
+fn a_menu_ends_fully_shown() {
+    let _home = home();
+    let wait = Duration::from_secs(3);
+    let mut app = start_menu(true);
+    app.press("id:open").unwrap();
+    app.wait_for_within("id:menu", wait).unwrap();
+    assert!(
+        shown(app.screen()) > 0.99,
+        "at once: {}",
+        shown(app.screen())
+    );
+    drop(app);
+    let mut app = start_menu(false);
+    app.press("id:open").unwrap();
+    app.wait_until("the menu fully shown", wait, |s| shown(s) > 0.99)
+        .unwrap();
+}
+
 fn start_rebuilt() -> Headless {
     let mut config = EngineConfig::new(windowed_root::<Rebuilt>());
     config.environment.os = Os::MacOs;
