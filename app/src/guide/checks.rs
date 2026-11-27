@@ -76,6 +76,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Clusters => wb.py_run_clusters(),
             GuidedStepId::Markers => wb.py_run_markers(),
             GuidedStepId::Names => wb.py_run_names(),
+            GuidedStepId::Report => wb.guided_report(false),
             _ => return Err(NOT_YET.into()),
         },
         "run" => {

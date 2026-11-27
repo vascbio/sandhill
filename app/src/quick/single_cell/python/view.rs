@@ -44,7 +44,8 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
             .font_weight(FontWeight::SEMIBOLD),
     );
     page = page.children(stopped(s, id, doublets));
-    if !ran {
+    // The Report keeps what it is for once written (drawn).
+    if !ran || id == GuidedStepId::Report {
         page =
             page.child(prose(explanation(id).unwrap_or_else(|| {
                 crate::quick::guided::view::explanation(id, true)
@@ -119,6 +120,12 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
+        // As in R: the file written, Open, Show the HTML in Finder; then the
+        // methods as the report writes them, and what the step makes.
+        GuidedStepId::Report => page
+            .children(crate::quick::guided::view::report_files(s, step))
+            .children(methods_box(step))
+            .child(preview(s, id)),
         // Compare conditions onward: the footer says they aren't ready yet.
         _ => page,
     }
@@ -585,6 +592,34 @@ fn clusters_results(s: &Shown, step: &GuidedStep) -> View {
         )
         .children(sentence(step))
         .children(step_figures(s, step, true))
+}
+
+// ---- Report ---------------------------------------------------------------------
+
+/// The methods the report wrote, from the record (the version, the
+/// environment, CPU mode, the privacy block, and "Protection not
+/// confirmed…" when it applies), paragraph by paragraph.
+fn methods_box(step: &GuidedStep) -> Option<View> {
+    let p = gp();
+    let methods = step.methods.as_deref().filter(|_| finished(step.status))?;
+    let mut b = view()
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .gap(px(look::GAP_4))
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
+        .border_1()
+        .border_color(p.glass_edge)
+        .rounded(px(look::CONTROL_RADIUS))
+        .test_id("py-report-methods")
+        .child(bold(super::METHODS_TITLE));
+    for paragraph in methods
+        .split("\n\n")
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+    {
+        b = b.child(line(paragraph.to_owned(), p.muted));
+    }
+    Some(b)
 }
 
 // ---- Marker genes ----------------------------------------------------------------

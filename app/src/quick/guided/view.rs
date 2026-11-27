@@ -1247,7 +1247,7 @@ fn pathway_results(s: &Shown, step: &GuidedStep, busy: bool) -> View {
 }
 
 /// The report's files once written: Open it, and Show the HTML in Finder.
-fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
+pub(crate) fn report_files(s: &Shown, step: &GuidedStep) -> Option<View> {
     let recorded = |suffix: &str| {
         step.outputs
             .iter()
@@ -1579,8 +1579,8 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let busy = s.busy();
     let analysis = &s.analysis;
     let python = sc::python::is_python(analysis);
-    // Marker genes onward have no Python runner yet.
-    let not_yet = python && !sc::python::runs_in_python(id);
+    // Steps without a Python screen yet.
+    let not_yet = python && !sc::python::ready_in_python(id);
     let ready_before = !single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id);
     let compare_problem = (single_cell && !not_yet && id == GuidedStepId::Compare && ready_before)
         .then(|| sc::compare::design(q).and_then(|d| d.description().err()))
@@ -1952,6 +1952,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         ),
         Step::Markers if python => ("Find Marker Genes", Workbench::py_run_markers, py.is_none()),
         Step::Names if python => ("Save Names", Workbench::py_run_names, s.sc.names.is_empty()),
+        Step::Report if python => ("Write the Report", |wb| wb.guided_report(false), false),
         _ if python => return None,
         Step::Samples | Step::Normalise => return None,
         Step::Quality if single_cell => (

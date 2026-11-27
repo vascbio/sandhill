@@ -100,6 +100,15 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
     )
 }
 
+/// The steps a Python analysis's Guide can run: those its kernel runs,
+/// and the Report, which the background program writes from the record.
+pub fn ready_in_python(id: GuidedStepId) -> bool {
+    runs_in_python(id) || id == GuidedStepId::Report
+}
+
+/// Above the methods on the Report step (drawn).
+pub const METHODS_TITLE: &str = "Methods, as the report writes them";
+
 /// Under Marker genes' title, before and after it runs (the runner's own
 /// words, `python_markers.py`).
 pub const MARKERS_CAUTION: &str =
@@ -490,6 +499,9 @@ pub fn explanation(id: GuidedStepId) -> Option<&'static str> {
         GuidedStepId::Names => Some(
             "Use marker genes to name each cluster, or leave its name as Unknown. Suggestions take a click: SCSA matches each cluster's markers against a marker database on this Mac; the AI helper reads the same markers.",
         ),
+        GuidedStepId::Report => Some(
+            "One document with every step's figures, explanations and methods, to share or keep with the results. Its code is Python and folded away: a click shows it.",
+        ),
         _ => None,
     }
 }
@@ -576,6 +588,19 @@ pub fn outputs(id: GuidedStepId, automatic: bool) -> (Outputs, Outputs) {
                 "Cluster names",
                 "Read the names and cell counts for each cluster.",
             )],
+        ),
+        GuidedStepId::Report => (
+            &[],
+            &[
+                (
+                    "Quarto report",
+                    "Keep the analysis, figures and methods in one editable document.",
+                ),
+                (
+                    "HTML report",
+                    "Render a version you can open in a browser or share.",
+                ),
+            ],
         ),
         _ => (&[], &[]),
     }

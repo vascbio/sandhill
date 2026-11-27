@@ -808,3 +808,42 @@ fn marker_genes_says_what_it_found_and_opens_its_table_from_the_file() {
         "t = __import__(\"pandas\").read_csv(\"results/pseudobulk/B \\\"naive\\\"/a.csv\")"
     );
 }
+
+#[test]
+fn the_report_is_written_from_the_record_in_python() {
+    // Not a kernel step: no package blocks it, and it has its screen.
+    assert!(ready_in_python(GuidedStepId::Report));
+    assert!(!runs_in_python(GuidedStepId::Report));
+    let unusable = PythonUse {
+        unusable: Some(Block::Unusable(NO_OMICVERSE)),
+        ..PythonUse::default()
+    };
+    assert_eq!(block(&unusable, GuidedStepId::Report, true), None);
+    assert_eq!(
+        explanation(GuidedStepId::Report),
+        Some(
+            "One document with every step's figures, explanations and methods, to share or keep with the results. Its code is Python and folded away: a click shows it."
+        )
+    );
+    let names = |(plots, tables): (Outputs, Outputs)| {
+        plots
+            .iter()
+            .chain(tables)
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(outputs(GuidedStepId::Report, true)),
+        ["Quarto report", "HTML report"]
+    );
+    assert_eq!(METHODS_TITLE, "Methods, as the report writes them");
+    let written = ran(GuidedStepId::Report, GuidedStatus::Done, json!({}));
+    assert_eq!(
+        step_summary(
+            &written,
+            None,
+            "figures, tables and methods in one document"
+        ),
+        "Report written"
+    );
+}
