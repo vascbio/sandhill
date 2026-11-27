@@ -946,6 +946,22 @@ pub fn check(wb: &Workbench, arg: &str) -> Result<String, String> {
         "levels" => show_edit(wb, SampleEdit::Levels(rest.to_string())),
         "rename" => show_edit(wb, SampleEdit::RenameFactor(rest.to_string())),
         "new" => show_edit(wb, SampleEdit::AddFactor),
+        // A factor with each sample's level, as Add Factor and the samples'
+        // menus make it: `factor condition ctrl1=control,stim1=stimulated`.
+        "factor" => {
+            let (name, pairs) = rest.split_once(' ').ok_or("expected NAME SAMPLE=LEVEL,…")?;
+            let pairs = pairs
+                .split(',')
+                .map(|pair| {
+                    pair.split_once('=')
+                        .map(|(s, l)| (s.trim().to_string(), l.trim().to_string()))
+                        .ok_or(format!("expected SAMPLE=LEVEL, not {pair:?}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            wb.quick_edit(crate::quick::Edit::AddFactor(
+                sandhill_proto::QuickFactor::from_pairs(name.trim().to_string(), pairs),
+            ));
+        }
         "combine" => {
             let choices = wb.with_quick_untracked(factor_choices).ok_or("no Guide")?;
             show_edit(wb, SampleEdit::Combine(choices));

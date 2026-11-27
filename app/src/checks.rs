@@ -68,7 +68,9 @@
 //! - `job-start COMMAND`, `job-latest`, `quit` (at once);
 //! - `settings`: Project settings… (the title bar menu's); `settings
 //!   close`: its Not now or Cancel;
-//! - `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
+//! - `samples factor NAME SAMPLE=LEVEL,…` (a factor with each sample's
+//!   level, the first level the reference),
+//!   `samples levels|rename FACTOR`, `samples keep SAMPLE on|off`,
 //!   `samples combine`, `samples new`, `samples done`, `samples state`:
 //!   Your samples' menus and panels (`quick::samples::view::check`);
 //! - `quit-ask`: ⌘Q's question; `quit-answer keep|stop|force|cancel`;
