@@ -450,9 +450,11 @@ fn the_model_popup_lists_models_beside_their_levels() {
     app.press_key("enter").unwrap();
     app.wait_for_within("text:Local agent reply.", wait)
         .unwrap();
-    // The context ring joins the row of pills once Codex reports its
-    // tokens, moving the model pill: press it once the row has settled.
+    // The row of pills is made again with each report of the running turn
+    // (the context ring joins it, Stop turns back into Send): a press
+    // while it is remade can be lost, so press once the turn has ended.
     app.wait_for_within("id:agent-context", wait).unwrap();
+    app.wait_for_within("label:Send", wait).unwrap();
     app.press("id:agent-model").unwrap();
     app.wait_for_within("id:model-picker", wait).unwrap();
     app.wait_for_within(
