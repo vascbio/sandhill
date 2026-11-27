@@ -701,6 +701,8 @@ fn accounts_view(wb: &Workbench) -> View {
                 ));
             }
             let manage = wb.agents.menu;
+            // Agents on this window's device.
+            let host = wb.host.clone();
             Some(
                 list.child(look::menu_separator()).child(
                     view()
@@ -717,7 +719,7 @@ fn accounts_view(wb: &Workbench) -> View {
                         .hover(move |s| s.bg(p.ink(look::MENU_TINT)))
                         .on_press(move || {
                             manage.set(None);
-                            welcome::show_page(welcome::Page::Accounts);
+                            welcome::show_page_on(welcome::Page::Accounts, &host);
                         })
                         .child(lead(false, ""))
                         .child(

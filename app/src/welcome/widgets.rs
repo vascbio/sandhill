@@ -170,6 +170,14 @@ pub fn checkbox(on: bool, label: &str, change: impl Fn(bool) + 'static) -> View 
         .cursor_pointer()
         .role(AccessibilityRole::Checkbox)
         .label(label.to_string())
+        .accessibility_state(AccessibilityState {
+            checked: Some(if on {
+                nsh_core::Checked::True
+            } else {
+                nsh_core::Checked::False
+            }),
+            ..Default::default()
+        })
         .on_press(move || change(!on))
         .child(bx)
         .child(text(label.to_string()).number_of_lines(1))

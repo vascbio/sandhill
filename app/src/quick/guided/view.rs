@@ -876,11 +876,13 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         };
     }
     if (q.not_ready && single_cell) || (q.error.is_some() && !q.missing_packages.is_empty()) {
+        // The project's device's R and Python.
+        let host = s.wb.host.clone();
         body = body.child(row().child(small_button(
             "Open R and Python",
             Kind::Plain,
             true,
-            || crate::welcome::show_page(crate::welcome::Page::Ready),
+            move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host),
         )));
     }
     body
@@ -1782,9 +1784,11 @@ fn footer(s: &Shown, step: &GuidedStep) -> View {
     }
     // The way to R and Python, before Run, as drawn.
     if open_ready {
+        // The project's device's R and Python.
+        let host = s.wb.host.clone();
         bar = bar.child(
-            small_button("Open R and Python", Kind::Plain, true, || {
-                crate::welcome::show_page(crate::welcome::Page::Ready)
+            small_button("Open R and Python", Kind::Plain, true, move || {
+                crate::welcome::show_page_on(crate::welcome::Page::Ready, &host)
             })
             .test_id("guided-open-ready"),
         );

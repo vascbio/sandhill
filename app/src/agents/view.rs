@@ -1794,6 +1794,8 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
         super::allowance::Level::Critical => p.err,
     };
     let left = found.left;
+    // Agents' Usage tab, on this window's device.
+    let host = wb.host.clone();
     Some(
         view()
             .flex_row()
@@ -1804,8 +1806,8 @@ fn allowance_line(wb: &Workbench) -> Option<View> {
             .cursor_pointer()
             .test_id("agent-allowance")
             .role(AccessibilityRole::Button)
-            .label("Plan limits on Welcome → Usage")
-            .on_press(|| welcome::show_page(welcome::Page::Usage))
+            .label("Plan limits on Welcome → Agents → Usage")
+            .on_press(move || welcome::show_page_on(welcome::Page::Usage, &host))
             .child(
                 view()
                     .w(px(48.0))
@@ -2473,6 +2475,7 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
             a.send(&send_wb);
         }
     }));
+    let host = wb.host.clone();
     view()
         .child(actions)
         .child(when(
@@ -2495,8 +2498,10 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                         .text_size(move || px(look::small()))
                         .text_color(palette().muted),
                     )
-                    .child(button("Open Agents", || {
-                        welcome::show_page(welcome::Page::Accounts)
+                    .child(button("Open Agents", {
+                        // On this window's device.
+                        let host = host.clone();
+                        move || welcome::show_page_on(welcome::Page::Accounts, &host)
                     }))
             },
         ))

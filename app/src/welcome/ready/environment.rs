@@ -515,7 +515,9 @@ impl Welcome {
                 tools_message: None,
             }));
         });
-        self.show_page(Page::Ready);
+        // The set-up is for the device R and Python read (This Mac on the
+        // first run), which Welcome's choice follows.
+        self.show_page_on(Page::Ready, &q.host.get_untracked());
     }
 
     /// Set up later (`defer`: not asked again) or Cancel.

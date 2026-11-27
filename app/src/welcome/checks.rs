@@ -4,8 +4,10 @@
 //!
 //! - `press-close`: Welcome's close button, as AppKit presses it;
 //! - `show`: brings Welcome up (the title bar's house button);
-//! - `page NAME`: a sidebar row (`recent`, `general`, `resources`,
-//!   `trusted`, `footprint`, `analysis`, `ready`, `agents`...);
+//! - `page NAME`: a sidebar row (`recent`, `analysis`, `ready`,
+//!   `general`, `agents`, `resources`, `trusted`), one of Agents' tabs
+//!   (`skills`, `connectors`, `usage`), or a page opened from another
+//!   (`explore`, `footprint`: Sandhill's Files);
 //! - `device HOST`: a device's row; `menu device HOST`: its right-click
 //!   menu; `menu project HOST PATH`: a project row's ⋯ menu;
 //! - `rename HOST NAME`: Rename… with NAME typed, then Rename;
@@ -30,7 +32,7 @@
 //! - `resources-host HOST`, `resources-select CATEGORY`,
 //!   `resources-ask ACTION`, `resources-cancel`: Resources and Storage
 //!   (never `resources-run`: it would act on this Mac's real daemon);
-//! - `footprint-review`: On This Computer's Review… (planning only; the
+//! - `footprint-review`: Sandhill's Files' Review… (planning only; the
 //!   check aid never presses Uninstall);
 //! - `install-sample`: the install confirmation with a made-up plan;
 //! - R and Python (`ready/mod.rs`, `command`): `ready-state` logs the
@@ -116,7 +118,7 @@ pub async fn run(line: &str) -> Result<String, String> {
             w.save_rename();
         }
         "server-dialog" => w.ask_server(),
-        // On This Computer's Review… (it only plans; nothing is removed).
+        // Sandhill's Files' Review… (it only plans; nothing is removed).
         "footprint-review" => w.footprint_review(),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
         cmd if cmd.starts_with("analysis-") => {

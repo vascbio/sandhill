@@ -1,4 +1,4 @@
-//! Manage → General: this Mac's choices for every project (Juanjose,
+//! Settings → General: this Mac's choices for every project (Juanjose,
 //! 2026-11-15). Each choice is saved in Sandhill's local settings.
 //!
 //! Every save bumps the settings' version (`settings::changed`), so what

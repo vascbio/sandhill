@@ -73,10 +73,13 @@ pub enum Page {
     /// The selected device's projects.
     Device,
     Resources,
-    /// What Sandhill has put on this computer, and uninstalling.
+    /// Sandhill's Files: what Sandhill has put on the chosen device, and
+    /// uninstalling. Resources and Storage opens it and stays selected
+    /// (Juanjose, 2026-11-27).
     Footprint,
     Trusted,
-    /// The agents' pages (phase 4).
+    /// Settings → Agents, and its tabs Skills, Connectors and Usage
+    /// (Juanjose, 2026-11-27; each was a row of its own).
     Accounts,
     Skills,
     Connectors,
@@ -178,6 +181,9 @@ pub struct Welcome {
     pub servers: Signal<Vec<String>>,
     pub auto_connect: Signal<BTreeMap<String, bool>>,
     pub pinned: Signal<prefs::ProjectPins>,
+    /// The device chosen in Welcome: its row, and the device every page
+    /// about one device shows (Agents and its tabs, R and Python, Sandhill's
+    /// Files), with the same device tabs on each (Juanjose, 2026-11-27).
     pub selected_host: Signal<String>,
     pub page: Signal<Page>,
     pub machines: Signal<HashMap<String, Machine>>,
@@ -187,7 +193,7 @@ pub struct Welcome {
     pub deleting: Signal<Option<(String, String)>>,
     /// The page's problem: belongs to the visit that started the action.
     pub problem: Signal<Option<String>>,
-    /// Manage → Trusted Folders: each connected device's list, or why it
+    /// Settings → Trusted Folders: each connected device's list, or why it
     /// could not be read.
     pub trusted: Signal<HashMap<String, Result<Vec<TrustedFolder>, String>>>,
     /// Bumped when a name, icon or setting changes, so what shows it draws
@@ -230,8 +236,10 @@ struct Inner {
 }
 
 thread_local! {
+    /// The page Welcome's window opens on, and the device it is about,
+    /// when a link asks for one before the window is open.
+    static OPEN_PAGE: RefCell<Option<(Page, Option<String>)>> = const { RefCell::new(None) };
     /// The Welcome window, and its state while it is built.
-    static OPEN_PAGE: Cell<Option<Page>> = const { Cell::new(None) };
     static WINDOW: RefCell<Option<(WindowRef, Welcome)>> = const { RefCell::new(None) };
     /// Every project window's workbench, as it opened.
     static PROJECTS: RefCell<Vec<Workbench>> = const { RefCell::new(Vec::new()) };
@@ -397,6 +405,16 @@ impl Welcome {
         if page == Page::Trusted {
             self.read_trusted();
         }
+        if page == Page::Ready {
+            // R and Python shows the device chosen in Welcome. While
+            // something runs on the one it shows, it can't leave it, so
+            // Welcome's choice follows it instead: the picked tab and the
+            // page agree either way.
+            let host = self.selected_host.get_untracked();
+            if !self.ready.show_host(&host) {
+                self.selected_host.set(self.ready.host_now());
+            }
+        }
         self.inner.page_chosen.set(true);
         batch(|| {
             self.page.set(page);
@@ -405,10 +423,21 @@ impl Welcome {
         });
     }
 
+    /// Shows a page about `host`, which becomes the device chosen in
+    /// Welcome: a link from a project window or its AI pane brings that
+    /// window's device (Juanjose, 2026-11-27, the device rule).
+    pub fn show_page_on(&self, page: Page, host: &str) {
+        // An uninstall keeps Welcome on its report, and on its device.
+        if self.footprint.running() && page != Page::Footprint {
+            return;
+        }
+        self.selected_host.set(host.to_string());
+        self.show_page(page);
+    }
+
     /// Shows a device's page.
     pub fn show_device(&self, host: &str) {
-        self.selected_host.set(host.to_string());
-        self.show_page(Page::Device);
+        self.show_page_on(Page::Device, host);
     }
 
     /// Reads each connected device's projects and kernels again.
@@ -473,13 +502,15 @@ impl Welcome {
             .with_untracked(|m| m.get(host).map(|m| m.attempt))
     }
 
-    /// Manage → Trusted Folders: reads every connected device's list.
+    /// Settings → Trusted Folders: reads every connected device's list.
     fn read_trusted(&self) {
         self.trusted.set(HashMap::new());
         for (host, daemon) in self.connected_daemons() {
             let listed = daemon.call::<Vec<TrustedFolder>>(Call::ListTrustedFolders);
             let w = self.clone();
-            spawn(async move {
+            // Welcome's owner: the sidebar row that asked is drawn again
+            // as the page changes, which would end the read.
+            self.task(async move {
                 let listed = listed.await.map_err(|err| format!("{err:#}"));
                 if w.page.get_untracked() == Page::Trusted {
                     w.trusted.update(|t| {
@@ -925,22 +956,16 @@ pub fn open_project_window(host: &str, path: &str) {
     hide();
 }
 
-/// Brings Welcome up on a device's page (the title bar's +).
+/// Brings Welcome up on a device's page (the title bar's +, the device
+/// menu's Open on Another Device…).
 pub fn show_device(host: &str) {
-    show();
-    if let Some(w) = Welcome::current() {
-        w.show_device(host);
-    }
+    show_page_on(Page::Device, host);
 }
 
-/// Brings Welcome up on Resources and Storage for a device (the device
-/// capsule's menu).
+/// Brings Welcome up on Resources and Storage with a device ticked (the
+/// device capsule's menu, Free up space).
 pub fn show_device_resources(host: &str) {
-    show();
-    if let Some(w) = Welcome::current() {
-        w.selected_host.set(host.to_string());
-        w.show_page(Page::Resources);
-    }
+    show_page_on(Page::Resources, host);
 }
 
 pub use projects::project_icon;
@@ -993,11 +1018,28 @@ pub fn window_spec() -> desktop::Window {
 
 /// Brings Welcome up on a page (⌘, opens General).
 pub fn show_page(page: Page) {
+    open_on(page, None);
+}
+
+/// Brings Welcome up on a page about `host`, which becomes the device
+/// chosen in Welcome (Juanjose, 2026-11-27, the device rule): every "Open R
+/// and Python" brings the project's device, and the AI pane's links (Manage
+/// Accounts…, Open Agents, the usage line) the window's.
+pub fn show_page_on(page: Page, host: &str) {
+    open_on(page, Some(host));
+}
+
+/// Shows the page, or keeps it, with its device, for the window about to
+/// open.
+fn open_on(page: Page, host: Option<&str>) {
     if let Some(w) = Welcome::current() {
         show();
-        w.show_page(page);
+        match host {
+            Some(host) => w.show_page_on(page, host),
+            None => w.show_page(page),
+        }
     } else {
-        OPEN_PAGE.set(Some(page));
+        OPEN_PAGE.set(Some((page, host.map(str::to_string))));
         show();
     }
 }
@@ -1049,8 +1091,10 @@ pub fn welcome_window() -> impl IntoElement {
     let this_window = desktop::current_window();
     crate::screens::follow(&this_window);
     WINDOW.with(|cell| *cell.borrow_mut() = Some((this_window.clone(), w.clone())));
-    if let Some(page) = OPEN_PAGE.take() {
-        w.show_page(page);
+    match OPEN_PAGE.take() {
+        Some((page, Some(host))) => w.show_page_on(page, &host),
+        Some((page, None)) => w.show_page(page),
+        None => {}
     }
 
     let mut bar = TitleBarOptions::default();
@@ -1122,12 +1166,16 @@ pub fn welcome_window() -> impl IntoElement {
 // ---- Sidebar -----------------------------------------------------------
 
 fn sidebar_heading(label: &str) -> View {
-    view().px(px(look::GAP_8)).py(px(look::GAP_6)).child(
-        text(label.to_string())
-            .text_size(move || px(look::group_heading()))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(wp().muted),
-    )
+    view()
+        .px(px(look::GAP_8))
+        .py(px(look::GAP_6))
+        .test_id(&format!("sidebar-{}", label.to_lowercase()))
+        .child(
+            text(label.to_string())
+                .text_size(move || px(look::group_heading()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(wp().muted),
+        )
 }
 
 /// A sidebar row; the selected page and device are raised and neutral,
@@ -1187,10 +1235,13 @@ fn sidebar(w: &Welcome) -> View {
         .h_full()
         .flex_shrink_0()
         .child(
-            scroll().flex_1().child(
+            scroll().flex_1().test_id("welcome-sidebar").child(
+                // No room under the last row: at 600 points high with two
+                // devices it ends 2 points above the column's foot, and
+                // empty room there would only make the column scroll
+                // (Juanjose, 2026-11-27: nothing scrolls on a MacBook).
                 view()
                     .px(px(look::PANE_PAD_X))
-                    .pb(px(look::PANE_PAD_Y))
                     // Clear of the traffic lights, which sit on the sidebar.
                     .pt(px(look::TITLE_BAR + look::PANE_PAD_X))
                     .gap(px(look::GAP_2))
@@ -1200,6 +1251,11 @@ fn sidebar(w: &Welcome) -> View {
         .child(brand())
 }
 
+/// Start (Recent, Start an Analysis, R and Python), Devices (each device,
+/// Connect to Server…) and Settings (General, Agents, Resources and
+/// Storage, Trusted Folders): ten rows that all show at 600 points high
+/// with two devices (Juanjose, 2026-11-27, direction B). Agents' tabs and
+/// Sandhill's Files keep their row selected.
 fn sidebar_rows(w: &Welcome) -> View {
     let p = wp();
     let _ = w.tick.get();
@@ -1280,28 +1336,29 @@ fn sidebar_rows(w: &Welcome) -> View {
         list = list.child(row);
     }
     let add = w.clone();
-    list.child(sidebar_row("add", "Connect to Server…", false).on_press(move || add.ask_server()))
-        .child(sidebar_heading("Manage").mt(px(look::GAP_12)))
-        .child(page_row(w, Page::General, "settings", "General", &[]))
-        .child(page_row(
-            w,
-            Page::Resources,
-            "cpu",
-            "Resources and Storage",
-            &[],
-        ))
-        .child(page_row(
-            w,
-            Page::Footprint,
-            "folder",
-            "On This Computer",
-            &[],
-        ))
-        .child(page_row(w, Page::Trusted, "lock", "Trusted Folders", &[]))
-        .child(page_row(w, Page::Accounts, "agent", "Agents", &[]))
-        .child(page_row(w, Page::Skills, "skill", "Skills", &[]))
-        .child(page_row(w, Page::Connectors, "link", "Connectors", &[]))
-        .child(page_row(w, Page::Usage, "usage", "Usage", &[]))
+    list.child(
+        sidebar_row("add", "Connect to Server…", false)
+            .test_id("connect-server")
+            .on_press(move || add.ask_server()),
+    )
+    // Named as Sandhill → Settings… (⌘,), which opens General.
+    .child(sidebar_heading("Settings").mt(px(look::GAP_12)))
+    .child(page_row(w, Page::General, "settings", "General", &[]))
+    .child(page_row(
+        w,
+        Page::Accounts,
+        "agent",
+        "Agents",
+        &[Page::Skills, Page::Connectors, Page::Usage],
+    ))
+    .child(page_row(
+        w,
+        Page::Resources,
+        "cpu",
+        "Resources and Storage",
+        &[Page::Footprint],
+    ))
+    .child(page_row(w, Page::Trusted, "lock", "Trusted Folders", &[]))
 }
 
 /// The crane, the version and the line under it, at the sidebar's foot.

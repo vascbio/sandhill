@@ -7,10 +7,25 @@ use crate::welcome::widgets::Tip as _;
 use sandhill_link::Target;
 
 use super::widgets::{self, Kind, Size, wp};
-use super::{Dialog, Link, Welcome, host_label, prefs};
+use super::{Dialog, Link, Page, Welcome, device_icon, host_label, prefs};
 use crate::daemon::Daemon;
+use crate::icons::icon;
+use crate::look;
 
 impl Welcome {
+    /// A device tab's press ([`device_tabs`]): `host` becomes the device
+    /// chosen in Welcome, shown by every page about one device, and is
+    /// connected unless it is, as Agents' tabs always did. R and Python
+    /// can't leave a device while something runs there.
+    pub fn choose_device(&self, host: &str) {
+        if self.page.get_untracked() == Page::Ready && !self.ready.show_host(host) {
+            return;
+        }
+        self.selected_host.set(host.to_string());
+        self.connect_machine(host, true);
+        self.clear_problem();
+    }
+
     /// Connects Welcome to `host` unless it is connected or connecting.
     /// Automatic connections skip servers Sandhill was uninstalled from and
     /// devices under maintenance; explicit ones (Connect) don't.
@@ -269,6 +284,49 @@ impl Welcome {
 
 /// Connect, Disconnect or Connecting…, as a device's page and the Agents
 /// page show it.
+/// The device tabs of every Welcome page about one device: Agents and its
+/// tabs, R and Python, and Sandhill's Files (Juanjose, 2026-11-27, the
+/// device rule). This Mac, then each saved server, the device chosen in
+/// Welcome picked; choosing one chooses it for all of them. While `held`
+/// (R and Python while something runs on its device), the others are faded
+/// and take no presses.
+pub fn device_tabs(w: &Welcome, held: bool) -> View {
+    let p = wp();
+    let current = w.selected_host.get();
+    let mut tabs = view()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(look::GAP_6))
+        .test_id("device-tabs");
+    for host in w.hosts() {
+        let label = host_label(&host);
+        let picked = current == host;
+        let mut tab = look::tab_with_icon(
+            &label,
+            picked,
+            Some(icon(device_icon(&host), look::icon, p.text).into_element()),
+        )
+        .role(AccessibilityRole::Button)
+        .label(label)
+        .accessibility_state(AccessibilityState {
+            selected: picked,
+            ..Default::default()
+        })
+        .test_id(&format!("device-tab-{host}"));
+        if held && !picked {
+            tab = tab.opacity(0.5).disabled(true);
+        } else {
+            let w = w.clone();
+            tab = tab
+                .cursor_pointer()
+                .on_press(move || w.choose_device(&host));
+        }
+        tabs = tabs.child(tab);
+    }
+    tabs
+}
+
 pub fn connection_button(w: &Welcome, host: &str, connect_label: &str) -> View {
     let link = w.machine(host).map(|m| m.link);
     let connected = link == Some(Link::Ready);

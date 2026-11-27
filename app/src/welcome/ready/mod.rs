@@ -260,9 +260,14 @@ impl Ready {
         }
     }
 
+    /// The device whose R and Python were read last, and are shown.
+    pub(crate) fn host_now(&self) -> String {
+        self.host.get_untracked()
+    }
+
     /// Shows `host`'s R and Python, letting go of what was read for the
     /// device shown before. Not while something runs or saves there.
-    fn show_host(&self, host: &str) -> bool {
+    pub(crate) fn show_host(&self, host: &str) -> bool {
         if self.host.get_untracked() == host {
             return true;
         }
@@ -404,14 +409,14 @@ pub(crate) fn r_single_cell_ready(w: &Welcome, host: &str) -> bool {
             .with(|r| matches!(r, Some(Ok(found)) if omicverse::r_single_cell_ready(found)))
 }
 
-/// Explore a Table's "Open R and Python": the page, with the card of the R
-/// it uses opened.
+/// Explore a Table's "Open R and Python": this Mac's page, where tables are
+/// explored, with the card of the R it uses opened.
 pub(crate) fn show_explore_r(w: &Welcome) {
     w.ready.cards.focus_explore.set(true);
-    w.show_page(Page::Ready);
+    w.show_page_on(Page::Ready, LOCAL);
 }
 
-/// On This Computer's "What Sandhill Installed": R and Python for `host`,
+/// Sandhill's Files' "What Sandhill Installed": R and Python for `host`,
 /// with the record opened.
 pub fn show_record(w: &Welcome, host: &str) {
     if !w.ready.show_host(host) {
@@ -419,10 +424,11 @@ pub fn show_record(w: &Welcome, host: &str) {
     }
     w.ready.forget_check();
     w.ready.show_record.set(true);
-    w.show_page(Page::Ready);
+    w.show_page_on(Page::Ready, host);
 }
 
-/// The sidebar's R and Python row: read again as it shows.
+/// The sidebar's R and Python row: the device chosen in Welcome, read
+/// again as it shows.
 pub fn open(w: &Welcome) {
     w.ready.forget_check();
     w.show_page(Page::Ready);
@@ -1108,7 +1114,8 @@ impl Welcome {
 
 // ---- The page --------------------------------------------------------------
 
-/// Start → R and Python, for the device chosen at its top.
+/// Start → R and Python, for the device chosen in Welcome: its device tabs
+/// are Agents' (Juanjose, 2026-11-27, the device rule).
 pub fn page(w: &Welcome) -> AnyElement {
     let w = w.clone();
     dynamic(move || {
@@ -1120,6 +1127,9 @@ pub fn page(w: &Welcome) -> AnyElement {
         if let Some(setup) = environment::setup_page(&w) {
             return setup.into_element();
         }
+        // The page can't leave its device while something runs or saves
+        // there.
+        let held = q.busy() || q.environment.switching.get() || q.setting_prefs.get();
         untracked(|| w.quick_focus_explore());
         if q.show_record.get() && q.readiness.with(|r| matches!(r, Some(Ok(_)))) {
             let w2 = w.clone();
@@ -1140,7 +1150,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                 "R and Python",
                 "Check that R and Python are ready for your analyses.",
             ))
-            .child(devices(&w))
+            .child(super::devices::device_tabs(&w, held))
             .child(if connected || host == LOCAL {
                 ready_card(&w)
             } else {
@@ -1148,45 +1158,6 @@ pub fn page(w: &Welcome) -> AnyElement {
             })
             .into_element()
     })
-}
-
-/// This Mac and each connected server, as On This Computer has them; the
-/// chosen one's R and Python show below.
-fn devices(w: &Welcome) -> Option<View> {
-    let q = &w.ready;
-    let current = q.host.get();
-    let machines = w.machines.get();
-    let hosts: Vec<String> = w
-        .hosts()
-        .into_iter()
-        .filter(|host| {
-            *host == LOCAL || *host == current || machines.get(host).is_some_and(|m| m.ready())
-        })
-        .collect();
-    if hosts.len() < 2 {
-        return None;
-    }
-    let busy = q.busy() || q.environment.switching.get() || q.setting_prefs.get();
-    let mut list = view().flex_row().flex_wrap().gap(px(look::GAP_6));
-    for host in hosts {
-        let chosen = host == current;
-        let w = w.clone();
-        let pick = host.clone();
-        list = list.child(
-            btn(
-                &host_label(&host),
-                if chosen { Kind::Primary } else { Kind::Plain },
-                !busy || chosen,
-            )
-            .test_id(&format!("quick-device-{host}"))
-            .on_press(move || {
-                if w.ready.show_host(&pick) {
-                    w.clear_problem();
-                }
-            }),
-        );
-    }
-    Some(list)
 }
 
 /// A server chosen above that isn't connected now.
@@ -1386,7 +1357,8 @@ pub fn interrupted_notice(w: &Welcome) -> AnyElement {
                 .child(
                     btn("Open R and Python", Kind::Plain, true)
                         .test_id("interrupted-open")
-                        .on_press(move || open.show_page(Page::Ready)),
+                        // That install's device.
+                        .on_press(move || open.show_page_on(Page::Ready, &host)),
                 ),
         )
     })
@@ -2423,10 +2395,12 @@ pub fn command(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
         }
         "ready-setup-back" => w.quick_back_setup(),
         "ready-later" => w.quick_leave_setup(false),
+        // A device tab's press, without connecting the device.
         "ready-host" => {
             if !w.ready.show_host(arg) {
                 return Err("busy".into());
             }
+            w.selected_host.set(arg.to_string());
         }
         other => return Err(format!("unknown R and Python command {other:?}")),
     }

@@ -139,10 +139,12 @@ fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     };
     let mut v = column().child(line(text, p.err).max_w(px(GUIDE_PROSE)));
     if offer {
+        // The project's device's R and Python.
+        let host = s.wb.host.clone();
         v = v.child(
             row().child(
-                small_button("Open R and Python", Kind::Plain, true, || {
-                    crate::welcome::show_page(crate::welcome::Page::Ready)
+                small_button("Open R and Python", Kind::Plain, true, move || {
+                    crate::welcome::show_page_on(crate::welcome::Page::Ready, &host)
                 })
                 .test_id("py-open-ready"),
             ),

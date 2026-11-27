@@ -86,15 +86,11 @@ pub fn note(wb: &Workbench) -> View {
         )
 }
 
-/// Brings Welcome up on R and Python for this window's device.
-pub(crate) fn open_r_and_python(host: &str) {
-    crate::welcome::show();
-    if let Some(w) = crate::welcome::Welcome::current() {
-        w.selected_host.set(host.to_string());
-        w.show_page(crate::welcome::Page::Ready);
-    } else {
-        crate::welcome::show_page(crate::welcome::Page::Ready);
-    }
+/// Brings Welcome up on R and Python for this window's device (the lock's
+/// note and the kernel list's "Open R and Python…"): a server window's
+/// shows the server's, also when Welcome isn't open yet.
+pub fn open_r_and_python(host: &str) {
+    crate::welcome::show_page_on(crate::welcome::Page::Ready, host);
 }
 
 #[cfg(test)]

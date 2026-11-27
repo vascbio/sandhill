@@ -161,7 +161,7 @@ fn timestamp(value: &Value) -> Option<i64> {
         })
 }
 
-/// "3d 4h", "2h 40m", "52m", as Welcome → Usage counts down.
+/// "3d 4h", "2h 40m", "52m", as Welcome → Agents → Usage counts down.
 pub fn countdown(seconds: i64) -> String {
     if seconds >= 86_400 {
         format!("{}d {}h", seconds / 86_400, seconds % 86_400 / 3600)

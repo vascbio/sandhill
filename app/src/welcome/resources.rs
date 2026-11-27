@@ -87,6 +87,9 @@ pub struct Resources {
     /// (`host\0category`).
     expanded: Signal<BTreeSet<String>>,
     maintenance: Rc<RefCell<Maintenance>>,
+    /// Welcome's: the page's reads and actions run to their end, though the
+    /// row, button or card that started them is drawn again at once.
+    owner: Owner,
 }
 
 impl Default for Resources {
@@ -105,7 +108,18 @@ impl Resources {
             message: signal(None),
             expanded: signal(BTreeSet::new()),
             maintenance: Rc::default(),
+            owner: Owner::current(),
         }
+    }
+
+    /// Runs `future` under Welcome's owner: nsh ends a task with the owner
+    /// it was started under, and a press runs under the part of the page
+    /// that drew its button, which the sidebar or the page draws again as
+    /// soon as the page or `busy` changes.
+    fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.owner.run(|| {
+            spawn(future);
+        });
     }
 
     /// A device Welcome must not connect to by itself.
@@ -267,7 +281,7 @@ impl Resources {
             }
         });
         let r = self.clone();
-        spawn(async move {
+        self.task(async move {
             for (host, existing) in selected {
                 let blocked = r.maintenance.borrow().blocked.contains(&host);
                 let restarting = existing.is_none() && blocked && connect;
@@ -424,7 +438,7 @@ impl Resources {
             .map(|(wb, ..)| wb)
             .filter(|wb| wb.any_unsaved())
             .collect();
-        spawn(async move {
+        self.task(async move {
             // Edited documents are saved first; if any stays unsaved,
             // nothing is sent (as today's).
             for wb in &dirty {
@@ -726,7 +740,8 @@ pub fn page(w: &Welcome) -> AnyElement {
         ticks = ticks.child(widgets::enabled(
             widgets::checkbox(device.selected, &host_label(host), move |_| {
                 tr.toggle_host(&tw, &host_c)
-            }),
+            })
+            .test_id(&format!("resources-tick-{host}")),
             !busy,
         ));
     }
@@ -1287,15 +1302,18 @@ fn actions(w: &Welcome, r: &Resources) -> View {
     // so they ask on a card over the dimmed window (Juanjose, 2026-11-26).
     column =
         column.child(asking.map(|action| question(w, r, action, &devices, &categories, ticked)));
+    // Sandhill's Files opens with this page still selected, for the device
+    // chosen in Welcome (Juanjose, 2026-11-27: it was a row of its own).
     let open_w = w.clone();
     column.child(row(
-        "What Sandhill Has Put on This Computer",
-        "See Sandhill's files and installs, or review what uninstalling would remove.".into(),
+        "Sandhill’s Files",
+        "See Sandhill’s files and installs, or review what uninstalling would remove.".into(),
         vec![
             widgets::enabled(
                 widgets::button("Open", None, Kind::Plain, Size::Card),
                 !busy,
             )
+            .test_id("resources-files-open")
             .on_press(move || open_w.show_page(Page::Footprint)),
         ],
     ))

@@ -1,5 +1,6 @@
-//! Manage → On This Computer: what Sandhill has put on each device, read
-//! only, then the one whole-app uninstall (`docs/decisions/devices.md`,
+//! Sandhill's Files, opened from Settings → Resources and Storage, which
+//! stays selected: what Sandhill has put on the device chosen in Welcome,
+//! read only, then the one whole-app uninstall (`docs/decisions/devices.md`,
 //! "What Sandhill has put here, and uninstalling"; a port of
 //! `app/src/welcome/start_screen/footprint.rs` and `app_uninstall.rs`).
 //!
@@ -119,7 +120,6 @@ impl AppRemoval {
 /// The page's state, kept while Welcome is open.
 #[derive(Clone)]
 pub struct FootprintPage {
-    shown: Signal<Option<String>>,
     devices: Signal<BTreeMap<String, Device>>,
     daemons: Rc<RefCell<HashMap<String, Rc<Daemon>>>>,
     app: Signal<Option<AppRemoval>>,
@@ -127,6 +127,9 @@ pub struct FootprintPage {
     phase: Signal<Phase>,
     commands: Signal<BTreeSet<String>>,
     message: Signal<Option<String>>,
+    /// Welcome's: reads, the review and the uninstall run to their end,
+    /// though the page or button that started them is drawn again.
+    owner: Owner,
 }
 
 impl Default for FootprintPage {
@@ -138,7 +141,6 @@ impl Default for FootprintPage {
 impl FootprintPage {
     pub fn new() -> Self {
         FootprintPage {
-            shown: signal(None),
             devices: signal(BTreeMap::new()),
             daemons: Rc::default(),
             app: signal(None),
@@ -146,7 +148,17 @@ impl FootprintPage {
             phase: signal(Phase::Choose),
             commands: signal(BTreeSet::new()),
             message: signal(None),
+            owner: Owner::current(),
         }
+    }
+
+    /// Runs `future` under Welcome's owner: nsh ends a task with the owner
+    /// it was started under, and the page draws itself again as a device's
+    /// tab is pressed or a reply comes in ([`super::resources`] has the same).
+    fn task(&self, future: impl std::future::Future<Output = ()> + 'static) {
+        self.owner.run(|| {
+            spawn(future);
+        });
     }
 
     /// An uninstall runs: Welcome stays on this page and opens nothing.
@@ -219,7 +231,7 @@ impl FootprintPage {
         let call = daemon.call_within::<Footprint>(Call::Footprint, READ_LIMIT);
         let page = self.clone();
         let link = Rc::as_ptr(&daemon) as usize;
-        spawn(async move {
+        self.task(async move {
             let reply = call
                 .await
                 .map_err(|error| format!("Couldn't read this device: {error}"));
@@ -258,7 +270,7 @@ impl FootprintPage {
         });
         w.content_scroll.scroll_to(point(px(0.0), px(0.0)), false);
         let page = self.clone();
-        spawn(async move {
+        self.task(async move {
             let mut plans = Vec::new();
             for (host, daemon, choice) in targets {
                 let plan = daemon
@@ -302,7 +314,7 @@ impl FootprintPage {
             .filter(|wb| wb.any_unsaved())
             .collect();
         let (page, w) = (self.clone(), w.clone());
-        spawn(async move {
+        self.task(async move {
             for wb in &dirty {
                 let (tx, rx) = tokio::sync::oneshot::channel();
                 wb.save_all_then(move |saved| {
@@ -413,7 +425,7 @@ impl FootprintPage {
             && let Some(AppRemoval::Trash { path, .. }) = self.app.get_untracked()
         {
             let page = self.clone();
-            spawn(async move {
+            self.task(async move {
                 match move_to_trash(PathBuf::from(&path)).await {
                     Ok(_) => nsh_core::element::desktop::quit(),
                     Err(error) => batch(|| {
@@ -451,7 +463,7 @@ impl FootprintPage {
 }
 
 impl Welcome {
-    /// Review… on On This Computer (the check aid's).
+    /// Review… on Sandhill's Files (the check aid's).
     pub fn footprint_review(&self) {
         self.footprint.review(self);
     }
@@ -706,54 +718,42 @@ fn plain_row(label: &str) -> AnyElement {
     widgets::settings_row(label, None).into_element()
 }
 
+/// Sandhill's Files: the device chosen in Welcome, named in the title, with
+/// the device tabs of every page about one device, and Back to Resources
+/// and Storage at its foot, as Explore a Table has to Start an Analysis
+/// (Juanjose, 2026-11-27).
 pub fn page(w: &Welcome) -> AnyElement {
     let f = w.footprint.clone();
     let _ = w.machines.get();
     untracked(|| f.sync(w));
     let devices = f.devices.get();
     let phase = f.phase.get();
-    let selected_host = w.selected_host.get();
-    let current = f.shown.get().unwrap_or(selected_host);
-    let current = if devices.contains_key(&current) {
-        current
-    } else {
-        LOCAL.to_string()
-    };
+    let current = w.selected_host.get();
     let mut column = view().w_full().gap(px(look::GAP_12)).child(
-        text("What Sandhill Has Put on This Computer")
+        text(format!("What Sandhill Has Put on {}", host_label(&current)))
             .text_size(move || px(look::page_title()))
             .line_height(look::page_title_line())
-            .font_weight(FontWeight::BOLD),
+            .font_weight(FontWeight::BOLD)
+            .test_id("footprint-title"),
     );
     if phase == Phase::Choose {
-        let mut selectors = view().flex_row().flex_wrap().gap(px(look::GAP_6));
-        for (host, d) in local_first(&devices) {
-            if host != LOCAL && d.link.is_none() && host != current {
-                continue;
-            }
-            let shown = f.shown;
-            let pick = host.clone();
-            selectors = selectors.child(
-                widgets::button(
-                    &host_label(&host),
-                    None,
-                    if host == current {
-                        Kind::Primary
-                    } else {
-                        Kind::Plain
-                    },
-                    Size::Card,
-                )
-                .on_press(move || shown.set(Some(pick.clone()))),
-            );
-        }
         column = column
-            .child(selectors)
+            .child(super::devices::device_tabs(w, false))
             .child(inventory(w, &f, &current, &devices));
     }
-    column
-        .child(uninstall_card(w, &f, &devices, &phase))
-        .into_element()
+    column = column.child(uninstall_card(w, &f, &devices, &phase));
+    // An uninstall keeps Welcome here until its report is read.
+    if !f.running() {
+        let back = w.clone();
+        column = column.child(
+            view().flex_row().child(
+                widgets::button("Back", None, Kind::Plain, Size::Row)
+                    .test_id("footprint-back")
+                    .on_press(move || back.show_page(super::Page::Resources)),
+            ),
+        );
+    }
+    column.into_element()
 }
 
 fn inventory(
@@ -764,8 +764,21 @@ fn inventory(
 ) -> View {
     let p = wp();
     let local = host == LOCAL;
+    // A server not connected now isn't listed: say so, and offer to
+    // connect it, rather than show another device.
     let Some(device) = devices.get(host) else {
-        return view();
+        let message = match w.machine(host).map(|m| m.link) {
+            Some(super::Link::Connecting) => "Connecting…".to_string(),
+            Some(super::Link::Failed(error)) => error,
+            _ => "This device isn't connected. Connect to see what Sandhill put here.".into(),
+        };
+        return view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .test_id("footprint-not-connected")
+            .child(text(message).flex_1().min_w(px(0.0)).text_color(p.muted))
+            .child(super::devices::connection_button(w, host, "Connect"));
     };
     let reading = device.link.is_some() && device.footprint.is_none();
     let reload = device.link.is_some().then(|| {

@@ -1,4 +1,4 @@
-//! Manage → Trusted Folders: each connected device's trusted folders, with
+//! Settings → Trusted Folders: each connected device's trusted folders, with
 //! a button to stop trusting one (`app/src/welcome/start_screen/trusted.rs`).
 
 use nsh_core::prelude::*;

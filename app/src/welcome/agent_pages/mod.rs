@@ -10,7 +10,6 @@ use std::rc::Rc;
 
 use crate::{
     daemon::Daemon,
-    icons::icon,
     look,
     welcome::{
         self, Link, Page, Welcome,
@@ -46,24 +45,53 @@ impl Device {
 
 type DeviceKey = (String, Option<(u64, Link)>);
 
+/// Settings → Agents' tabs, in order, with the line under the title for each
+/// (Juanjose, 2026-11-27: Skills, Connectors and Usage were rows of their own).
+const TABS: [(Page, &str, &str); 4] = [
+    (
+        Page::Accounts,
+        "Agents",
+        "Choose which agents Sandhill offers, and the accounts they run on.",
+    ),
+    (Page::Skills, "Skills", "Skills the agents can use."),
+    (
+        Page::Connectors,
+        "Connectors",
+        "Connectors the agents can use.",
+    ),
+    (
+        Page::Usage,
+        "Usage",
+        "What the agents in Sandhill’s conversations used.",
+    ),
+];
+
+/// Settings → Agents on one of its tabs: the four tabs at the left, the
+/// device tabs at the right, and below them each tab's page as it was.
 pub(super) fn page(w: &Welcome, page: Page) -> AnyElement {
     let welcome = w.clone();
     let state = w.clone();
-    let label = match page {
-        Page::Accounts => (
-            "Agents",
-            "Choose which agents Sandhill offers, and the accounts they run on.",
-        ),
-        Page::Skills => ("Skills", "Skills the agents can use."),
-        Page::Connectors => ("Connectors", "Connectors the agents can use."),
-        Page::Usage => ("Usage", "What the agents in Sandhill’s conversations used."),
-        _ => unreachable!("an agent page"),
-    };
+    let (_, _, detail) = TABS
+        .iter()
+        .find(|(tab, _, _)| *tab == page)
+        .expect("an agent page");
     view()
         .w_full()
         .gap(px(look::GAP_12))
-        .child(widgets::page_head(label.0, label.1))
-        .child(dynamic(move || device_picker(&welcome)))
+        .child(widgets::page_head("Agents", *detail))
+        .child(
+            view()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .w_full()
+                .gap(px(look::GAP_12))
+                .child(tabs(w, page))
+                .child(view().flex_1())
+                .child(dynamic(move || {
+                    super::devices::device_tabs(&welcome, false)
+                })),
+        )
         .child(each(
             move || {
                 let host = state.selected_host.get();
@@ -108,30 +136,27 @@ pub(super) fn page(w: &Welcome, page: Page) -> AnyElement {
         .into_element()
 }
 
-fn device_picker(w: &Welcome) -> View {
-    let mut picker = row().flex_wrap();
-    let current = w.selected_host.get();
-    for host in w.hosts() {
+/// Agents · Skills · Connectors · Usage, in a tab track, the open one
+/// raised (`widgets::choice_tabs`' look).
+fn tabs(w: &Welcome, open: Page) -> View {
+    let mut track = look::capsule(look::tab_track()).gap(px(1.0));
+    for (page, label, _) in TABS {
         let w = w.clone();
-        let label = welcome::host_label(&host);
-        let selected = current == host;
-        picker = picker.child(
-            look::tab_with_icon(
-                &label,
-                selected,
-                Some(icon(welcome::device_icon(&host), look::icon, wp().text).into_element()),
-            )
-            .cursor_pointer()
-            .role(AccessibilityRole::Button)
-            .label(label.clone())
-            .test_id("agent-device")
-            .on_press(move || {
-                w.selected_host.set(host.clone());
-                w.connect_machine(&host, true);
-            }),
+        let picked = page == open;
+        track = track.child(
+            look::tab(label, picked)
+                .cursor_pointer()
+                .role(AccessibilityRole::Button)
+                .label(label)
+                .accessibility_state(AccessibilityState {
+                    selected: picked,
+                    ..Default::default()
+                })
+                .test_id(&format!("agents-tab-{}", label.to_lowercase()))
+                .on_press(move || w.show_page(page)),
         );
     }
-    picker
+    track
 }
 
 fn row() -> View {

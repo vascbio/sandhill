@@ -190,8 +190,10 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
                     "R isn't ready to explore tables on this Mac yet. Open R and Python in Welcome to see what's missing.",
                     p.warn,
                 ))
-                .child(small_button("Open R and Python", Kind::Plain, true, || {
-                    crate::welcome::show_page(crate::welcome::Page::Ready)
+                .child(small_button("Open R and Python", Kind::Plain, true, {
+                    // The project's device: tables are explored on this Mac.
+                    let host = wb.host.clone();
+                    move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host)
                 })),
         );
     }
@@ -201,11 +203,14 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
                 .gap(px(look::GAP_4))
                 .items_start()
                 .child(line(
-                    "Everything here works without AI. To set up a helper, go to Manage, then Agents in Welcome.",
+                    "Everything here works without AI. To set up a helper, go to Settings, then Agents in Welcome.",
                     p.muted,
                 ))
                 .child(small_button("Set Up an AI Helper…", Kind::Plain, true, || {
-                    crate::welcome::show_page(crate::welcome::Page::Accounts)
+                    crate::welcome::show_page_on(
+                        crate::welcome::Page::Accounts,
+                        sandhill_link::LOCAL,
+                    )
                 })),
         );
     }
@@ -216,9 +221,13 @@ fn facts_column(wb: &Workbench, q: &Quick) -> View {
         body = body.child(line(error.clone(), p.err));
         // A template's packages are installed from R and Python.
         if error.contains("Missing R packages") {
-            body = body.child(small_button("Open R and Python", Kind::Plain, true, || {
-                crate::welcome::show_page(crate::welcome::Page::Ready)
-            }));
+            let host = wb.host.clone();
+            body = body.child(small_button(
+                "Open R and Python",
+                Kind::Plain,
+                true,
+                move || crate::welcome::show_page_on(crate::welcome::Page::Ready, &host),
+            ));
         }
     }
     if let Some(path) = &q.exported {

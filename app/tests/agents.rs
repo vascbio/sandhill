@@ -448,25 +448,35 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     app.wait_for_within("text:Got your answer: A scatter plot", wait)
         .unwrap();
 
-    app.press("id:welcome").unwrap();
-    for (title, id, sample) in [
-        ("Agents", "welcome-agents-page", "Claude Code"),
-        ("Skills", "welcome-skills-page", "Built-in guides"),
+    // The usage line under the message box opens Welcome on Settings →
+    // Agents' Usage tab, for this window's device (Juanjose, 2026-11-27).
+    app.press("id:agent-allowance").unwrap();
+    app.wait_for_within("id:welcome-usage-page", wait).unwrap();
+    let picked = |app: &Headless, selector: &str| {
+        app.screen().accessibility_state(selector).unwrap().selected
+    };
+    assert!(picked(&app, "id:agents-tab-usage"));
+    assert!(picked(&app, "id:device-tab-local"));
+    // Agents' tabs, each the page it was.
+    app.press("id:page-accounts").unwrap();
+    for (tab, id, sample) in [
+        ("agents", "welcome-agents-page", "Claude Code"),
+        ("skills", "welcome-skills-page", "Built-in guides"),
         (
-            "Connectors",
+            "connectors",
             "welcome-connectors-page",
             "No connectors added. Add one from Suggested below.",
         ),
-        ("Usage", "welcome-usage-page", "Plan limits"),
+        ("usage", "welcome-usage-page", "Plan limits"),
     ] {
-        app.press(&format!("text:{title}")).unwrap();
+        app.press(&format!("id:agents-tab-{tab}")).unwrap();
         app.wait_for_within(&format!("id:{id}"), wait).unwrap();
         app.wait_for_within(&format!("text:{sample}"), wait)
             .unwrap();
     }
     app.press("text:30 days").unwrap();
     app.wait_for_within("text:Tokens by day", wait).unwrap();
-    app.press("text:Skills").unwrap();
+    app.press("id:agents-tab-skills").unwrap();
     let skill = root.join("local-skill");
     std::fs::create_dir(&skill).unwrap();
     std::fs::write(

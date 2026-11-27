@@ -668,8 +668,9 @@ pub fn page(w: &Welcome) -> AnyElement {
                     Kind::Plain,
                     true,
                     {
+                        // This Mac's: the line above is about it.
                         let w = w.clone();
-                        move || w.show_page(Page::Ready)
+                        move || w.show_page_on(Page::Ready, LOCAL)
                     },
                 )),
         );
