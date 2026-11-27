@@ -60,17 +60,14 @@ exactly that: read, not seen running.
   `ScPathways`) answered by an R function in
   `crates/daemon/assets/quick/quick.R`, saving `results/sc_*.rds` and
   tables under `results/`.
-- **Every layer assumes R.** The app starts only an R kernel for the
-  Guide (`quick_kernel`, `app/src/quick/mod.rs`); the daemon refuses a
-  session that is not R (`crates/daemon/src/server/quick_calls.rs`); the
-  file checks accept only `.rds` (`crates/daemon/src/quick/run.rs`); the
-  report is R (`crates/daemon/src/quick/guided.rs`); R and Python looks
-  at Python only for a kernel, not for packages. Already neutral: the
-  request and its answer (JSON), the analysis's record, the out-of-date
-  rules, the AI name suggestions.
-- **One thing to copy:** the agents' checker already runs a JSON request
-  through one fixed Python file in the user's kernel and reads one marked
-  line back (`crates/daemon/src/bio/checks.rs`).
+- **Every layer assumes R:** the Guide's kernel (`app/src/quick/mod.rs`),
+  the daemon's session check (`crates/daemon/src/server/quick_calls.rs`),
+  the `.rds` file checks (`crates/daemon/src/quick/run.rs`), the report
+  (`crates/daemon/src/quick/guided.rs`); R and Python checks Python for
+  a kernel only. Already neutral: the request and answer (JSON), the
+  record, the out-of-date rules, the name suggestions. The agents'
+  checker (`crates/daemon/src/bio/checks.rs`) already runs a JSON request
+  through one fixed Python file, the way the Python steps would run.
 - **Python packages:** the kit "Single-cell in Python" installs scanpy,
   anndata, igraph, leidenalg, harmonypy, seaborn and scikit-learn from
   conda-forge into Sandhill's own Python 3.12, with no OmicVerse.
@@ -96,21 +93,14 @@ exactly that: read, not seen running.
   (`ov.single.DEG`, `ov.single.DCT`), and enrichment. It also scores the
   cell cycle and has an automatic resolution chooser. Trajectories,
   velocity, communication and the rest are beyond this plan.
-- **Found in the code, and designed for below:**
-  - A usage report sent on first use (section 7).
-  - The doublet finder it defaults to is in a package it does not
-    install (`pyscdblfinder`); when that is missing, `ov.pp.qc` quietly
-    uses Scrublet instead.
-  - Its tutorial keeps only the 2,000 variable genes in the object after
-    normalising, which loses the full counts that Compare conditions
-    needs.
-  - Its documents and code disagree in places: the Harmony result is
-    named `X_pca_harmony` in one tutorial and `X_harmony` in another;
-    `ov.pp.pca`'s documented fallback layer doesn't exist.
-  - Its plot set-up turns off Python's warnings for the whole kernel and
-    prints a logo and a GPU report.
-  - `ov.single.DEG` tests cells against cells, pooled across cell types:
-    exactly what the pseudobulk plan forbids. It is not used.
+- **Found in the code, and designed for below:** a usage report sent on
+  first use (section 7); a default doublet finder in a package OmicVerse
+  doesn't install, with a quiet switch to Scrublet when it is missing;
+  a tutorial that keeps only the variable genes, losing the full counts
+  Compare conditions needs; documents that disagree with the code; a plot
+  set-up that silences warnings kernel-wide; and `ov.single.DEG`, which
+  tests cells against cells pooled across cell types, exactly what the
+  pseudobulk plan forbids. It is not used.
 
 ## 4. The steps
 
