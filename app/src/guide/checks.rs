@@ -6,17 +6,28 @@
 //! - `layout guided|full`: the ☰ menu's Guided layout, on or off;
 //! - `step N`: a step's line in the rail (from 1);
 //! - `run`, `continue`, `change`: the open step's footer buttons (Run,
-//!   Continue, and Change… where it shows or hides the choices); `render`:
-//!   the report made into HTML with Quarto; `sc-integrate on|off`: Correct
-//!   for Sample Differences; `sc-name CLUSTER NAME`: a cluster's name typed;
+//!   Continue, and Change… where it shows or hides the choices; in a
+//!   Python analysis's Quality check, its cutoffs); `render`: the report
+//!   made into HTML with Quarto; `sc-integrate on|off`: Correct for Sample
+//!   Differences (Normalise's, in Python); `sc-name CLUSTER NAME`: a
+//!   cluster's name typed;
+//! - a Python analysis's choices (`quick::single_cell::python`): the Quality
+//!   check's Change… with `py-cutoffs fixed|mads` (its pills), `py-counts
+//!   N`, `py-genes N`, `py-mito N` (typed), `py-doublets on|off` (Remove
+//!   doublets), `py-apply` (Apply Cutoffs) and `py-cancel` (Cancel);
+//!   Normalise's `py-variable-genes N` and `py-dims N` (typed); Clusters'
+//!   `py-resolution auto|N` (Choose Automatically, or Set It with N typed);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
-//!   and their status, the open step and the footer's problem.
+//!   and their status, the open step and the footer's problem; in a Python
+//!   analysis also the Python it uses (kernel, OmicVerse's version and
+//!   compatibility) and the footer's line.
 
-use sandhill_proto::GuidedStepId;
+use sandhill_proto::{GuidedStepId, ScPythonQualityMode};
 
 use crate::quick::guided::{finished, open_step};
+use crate::quick::single_cell::python::{self as py, NOT_YET};
 use crate::workbench::Workbench;
 
 pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
@@ -50,6 +61,13 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 .ok_or(format!("no step {n}"))?;
             wb.guided_open(id);
         }
+        "run" if wb.guide_is_python() => match open()? {
+            GuidedStepId::Samples => return Err("Your samples has no Run".into()),
+            GuidedStepId::Quality => wb.py_run_quality(),
+            GuidedStepId::Normalise => wb.py_run_normalise(),
+            GuidedStepId::Clusters => wb.py_run_clusters(),
+            _ => return Err(NOT_YET.into()),
+        },
         "run" => {
             let single_cell = wb
                 .guided_analysis()
@@ -72,7 +90,39 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             }
         }
         "render" => wb.guided_report(true),
+        "sc-integrate" if wb.guide_is_python() => wb.py_set_integration(arg == "on"),
         "sc-integrate" => wb.sc_set_integration(arg == "on"),
+        "py-cutoffs" => {
+            let mode = match arg {
+                "fixed" => ScPythonQualityMode::Fixed,
+                "mads" => ScPythonQualityMode::Mads,
+                _ => return Err("py-cutoffs fixed|mads".into()),
+            };
+            python_cutoffs_open(wb)?;
+            wb.py_cutoffs_mode(mode);
+        }
+        "py-counts" => wb.py_type("counts", arg)?,
+        "py-genes" => wb.py_type("genes", arg)?,
+        "py-mito" => wb.py_type("mito", arg)?,
+        "py-doublets" => {
+            python_cutoffs_open(wb)?;
+            wb.py_change_cutoffs(|f| f.doublets = arg == "on");
+        }
+        "py-apply" => {
+            python_cutoffs_open(wb)?;
+            wb.py_close_cutoffs(true);
+        }
+        "py-cancel" => {
+            python_cutoffs_open(wb)?;
+            wb.py_close_cutoffs(false);
+        }
+        "py-variable-genes" => wb.py_type("variable-genes", arg)?,
+        "py-dims" => wb.py_type("dims", arg)?,
+        "py-resolution" if arg == "auto" => wb.py_set_automatic(true),
+        "py-resolution" => {
+            wb.py_set_automatic(false);
+            wb.py_type("resolution", arg)?;
+        }
         "sc-name" => {
             let (cluster, name) = arg.split_once(' ').ok_or("sc-name CLUSTER NAME")?;
             wb.sc_type_name(cluster, name.trim())?;
@@ -86,6 +136,18 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
                 GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
                 GuidedStepId::Samples => wb.guided_continue_samples(),
                 _ => wb.guided_open_next(id),
+            }
+        }
+        // A Python analysis's Quality check: Change… shows its cutoffs.
+        "change" if wb.guide_is_python() && open()? == GuidedStepId::Quality => {
+            if wb
+                .guide
+                .sc
+                .with_untracked(|sc| sc.py.as_ref().is_some_and(|f| f.cutoff_fields.is_some()))
+            {
+                wb.py_close_cutoffs(false);
+            } else {
+                wb.py_open_cutoffs();
             }
         }
         "change" => wb.guided_toggle_choices(open()?),
@@ -140,7 +202,49 @@ fn state(wb: &Workbench) -> String {
         .with_quick_untracked(|q| (q.busy.clone(), q.error.clone(), q.loaded_in.is_some()))
         .unwrap_or_default();
     format!(
-        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}",
-        if loaded { "ready" } else { "not ready" }
+        "guide: tab {visible}, shown {shown}, guided layout {guided}; {panes}; R {}; busy {busy:?}; error {error:?}; steps: {steps}{}",
+        if loaded { "ready" } else { "not ready" },
+        python_state(wb).unwrap_or_default()
     )
+}
+
+/// A Python analysis's part of `state`: the Python the Guide uses (its
+/// kernel, OmicVerse's version and compatibility, or why none can run the
+/// steps) and the open step's footer line.
+fn python_state(wb: &Workbench) -> Option<String> {
+    let q = wb.with_quick_untracked(Clone::clone)?;
+    let analysis = q.analysis.clone().filter(py::is_python)?;
+    let python = match (&q.python.kernel, q.python.selected(), q.python.unusable) {
+        (_, _, Some(reason)) => format!("none: {reason}"),
+        (Some(kernel), Some(selected), _) => format!(
+            "kernel {kernel}, OmicVerse {}, {:?}{}",
+            selected.omicverse_version.as_deref().unwrap_or("unknown"),
+            selected.compatibility,
+            if q.python.is_pin() { ", pinned" } else { "" }
+        ),
+        (Some(kernel), None, _) => format!("kernel {kernel}"),
+        (None, _, _) => "not chosen yet".into(),
+    };
+    let open = open_step(&analysis, q.step_open)?;
+    let step = analysis.steps.iter().find(|s| s.id == open)?.clone();
+    let width = wb.layout.window.get_untracked().0;
+    let shown = crate::quick::guided::view::Shown {
+        wb: wb.clone(),
+        q,
+        analysis,
+        links: wb.guide.links.get_untracked(),
+        sc: wb.guide.sc.get_untracked(),
+        editor: nsh_core::prelude::untracked(|| wb.layout.widths(width).1),
+    };
+    let footer = crate::quick::guided::view::footer_text(&shown, &step);
+    Some(format!("; python: {python}; footer: {footer}"))
+}
+
+/// The Python Quality check's Change… is open (its commands need it).
+fn python_cutoffs_open(wb: &Workbench) -> Result<(), String> {
+    wb.guide
+        .sc
+        .with_untracked(|sc| sc.py.as_ref().is_some_and(|f| f.cutoff_fields.is_some()))
+        .then_some(())
+        .ok_or_else(|| "the Quality check's Change… isn't open".into())
 }
