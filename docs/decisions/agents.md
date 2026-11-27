@@ -74,8 +74,9 @@ differs, this wins.
   and Manage Accounts…. Keys, with the caret staying in the message box as
   with the @ list: ↑↓ within a column, ←→ between the models and the
   levels, Return on a model picks it and stays open, on a level picks it
-  and closes, Esc closes keeping the pick; Tab does nothing; the keyboard's
-  row has the wash and a thin accent ring. It opens with a fade and a grow
+  and closes (before any arrow it closes, as a Mac menu does), Esc closes
+  keeping the pick; Tab does nothing; the keyboard's row has the wash and
+  a thin accent ring. It opens with a fade and a grow
   from 96% from the message box's right end, and the levels fade across in
   0.12 s when the new model's levels differ; with Reduce Motion everything
   lands at once. The pill in the message box stays as it was. Juanjose

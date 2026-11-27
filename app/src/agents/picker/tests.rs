@@ -302,12 +302,12 @@ fn the_keyboard_moves_in_both_columns_picks_and_closes() {
     let (keys, _) = walk(&lines, &shown, &[Key::Down, Key::Right, Key::Left]);
     assert_eq!(row(&keys), "GPT-6.2-Astra");
     // Escape closes, keeping what was picked; Return with no ring picks
-    // nothing.
+    // nothing and closes, as a Mac menu opened with the pointer does.
     assert_eq!(
         walk(&lines, &shown, &[Key::Down, Key::Escape]).1,
         Act::Close
     );
-    assert_eq!(walk(&lines, &shown, &[Key::Return]).1, Act::Nothing);
+    assert_eq!(walk(&lines, &shown, &[Key::Return]).1, Act::Close);
     // A model with no levels: → stays in the models column.
     let none = Levels::Own("Codex sets its own effort.".into());
     let (keys, act) = walk(&lines, &none, &[Key::Down, Key::Right]);

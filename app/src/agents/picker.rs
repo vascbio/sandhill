@@ -403,8 +403,8 @@ pub(super) enum Act {
 
 /// `key` pressed with the ring at `keys` (`None`: not shown yet): ↑↓ move
 /// within a column (round), ←→ go between the models and the levels,
-/// Return picks, Escape closes. The ring shows from the first key; it
-/// starts on the chosen model.
+/// Return picks (with no ring yet it closes), Escape closes. The ring
+/// shows from the first key; it starts on the chosen model.
 pub(super) fn press(
     keys: Option<&Keys>,
     key: Key,
@@ -484,6 +484,9 @@ pub(super) fn press(
         Key::Left if keys.is_none() => (Some(Keys::on_chosen()), Act::Nothing),
         Key::Return => match keys.and_then(|k| k.model_row(lines)) {
             Some(row) => (kept, Act::Model(row.clone())),
+            // Nothing under the keyboard yet: it closes, as a Mac menu
+            // opened with the pointer does.
+            None if keys.is_none() => (kept, Act::Close),
             None => (kept, Act::Nothing),
         },
         _ => (kept, Act::Nothing),
