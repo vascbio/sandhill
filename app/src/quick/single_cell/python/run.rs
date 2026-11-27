@@ -158,9 +158,31 @@ impl Workbench {
         }
     }
 
+    /// The reference files the steps after a finished one read, as the
+    /// background program has them: SCSA's database once Marker genes ran.
+    /// `after` is the step that just ran; `None` reads all, as the record
+    /// loads.
+    pub fn py_check_references(&self, after: Option<GuidedStepId>) {
+        let ran = |id| {
+            self.with_quick_untracked(|q| {
+                analysis(q)
+                    .and_then(|a| step(a, id))
+                    .is_some_and(|s| finished(s.status))
+            })
+            .unwrap_or(false)
+        };
+        if after.is_none_or(|id| id == GuidedStepId::Markers) && ran(GuidedStepId::Markers) {
+            self.py_check_database();
+        }
+    }
+
     /// Opening a step that can't run in the chosen Python asks again, so
-    /// a package installed or sandhill-omicverse made since is found.
+    /// a package installed or sandhill-omicverse made since is found; Name
+    /// the clusters reads SCSA's database again.
     pub fn py_recheck(&self, id: GuidedStepId) {
+        if id == GuidedStepId::Names && self.guide_is_python() {
+            self.py_check_references(Some(GuidedStepId::Markers));
+        }
         let doublets = self.py_form().is_none_or(|f| f.cutoffs.doublets);
         let blocked = self
             .with_quick_untracked(|q| {
@@ -333,7 +355,7 @@ impl Workbench {
     // ---- Runs --------------------------------------------------------------------
 
     /// Why the open Python step can't run, if it can't (untracked).
-    fn py_blocked(&self, id: GuidedStepId) -> bool {
+    pub(crate) fn py_blocked(&self, id: GuidedStepId) -> bool {
         let doublets = self.py_form().is_none_or(|f| f.cutoffs.doublets);
         self.with_quick_untracked(|q| block(&q.python, id, doublets).is_some())
             .unwrap_or(true)

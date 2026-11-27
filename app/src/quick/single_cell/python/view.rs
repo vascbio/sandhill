@@ -108,7 +108,18 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
-        // Name the clusters onward: the footer says they aren't ready yet.
+        // Names as typed, with SCSA's and the AI helper's suggestions.
+        GuidedStepId::Names => {
+            if choices {
+                page = page.child(super::names::names_form(s, busy));
+            }
+            if ran {
+                with_notes(s, page, super::names::names_results(s, step, busy), step)
+            } else {
+                before_run(s, page, step)
+            }
+        }
+        // Compare conditions onward: the footer says they aren't ready yet.
         _ => page,
     }
 }

@@ -17,6 +17,10 @@
 //!   doublets), `py-apply` (Apply Cutoffs) and `py-cancel` (Cancel);
 //!   Normalise's `py-variable-genes N` and `py-dims N` (typed); Clusters'
 //!   `py-resolution auto|N` (Choose Automatically, or Set It with N typed);
+//!   Name the clusters' `py-suggest-scsa` (Suggest Names with SCSA),
+//!   `py-use-scsa CLUSTER` and `py-use-ai CLUSTER` (each suggestion's Use),
+//!   `py-get-database` (Get the Database, its review), `py-database-cancel`
+//!   and `py-database-download` (the review's Cancel and Download);
 //! - `start-again`: the ☰ menu's Start Again in R… (or Python…) in a
 //!   single-cell analysis, which opens its card; `start-again-cancel` and
 //!   `start-again-confirm`: the card's Cancel and Start Again in R (which
@@ -71,6 +75,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Normalise => wb.py_run_normalise(),
             GuidedStepId::Clusters => wb.py_run_clusters(),
             GuidedStepId::Markers => wb.py_run_markers(),
+            GuidedStepId::Names => wb.py_run_names(),
             _ => return Err(NOT_YET.into()),
         },
         "run" => {
@@ -128,6 +133,12 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             wb.py_set_automatic(false);
             wb.py_type("resolution", arg)?;
         }
+        "py-suggest-scsa" => wb.py_suggest_scsa(),
+        "py-use-scsa" => wb.py_use_scsa(arg),
+        "py-use-ai" => wb.sc_use_suggestion(arg),
+        "py-get-database" => wb.py_review_database(),
+        "py-database-cancel" => wb.py_cancel_database(),
+        "py-database-download" => wb.py_download_database(),
         "sc-name" => {
             let (cluster, name) = arg.split_once(' ').ok_or("sc-name CLUSTER NAME")?;
             wb.sc_type_name(cluster, name.trim())?;

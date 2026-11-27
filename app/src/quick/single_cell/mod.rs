@@ -45,6 +45,12 @@ pub struct ScGuide {
     pub pathways: Option<pathways::PathwaysForm>,
     pub names: HashMap<String, NameField>,
     pub suggestions: HashMap<String, ScClusterName>,
+    /// SCSA's suggestions in a Python analysis, by cluster, until Use.
+    pub scsa: HashMap<String, python::names::ScsaSuggestion>,
+    /// What SCSA's last suggestions found to warn about.
+    pub scsa_checks: Vec<GuidedCheck>,
+    /// SCSA's marker database in a Python analysis.
+    pub database: python::download::Download<sandhill_proto::ScsaDownloadPlan>,
 }
 
 impl PartialEq for ScGuide {
@@ -321,7 +327,20 @@ fn names_request(
     clusters: &[Cluster],
     field: impl Fn(&str) -> (String, Vec<String>),
 ) -> QuickRequest {
-    let names = clusters
+    QuickRequest::ScNames {
+        input: CLUSTERED.into(),
+        names: cluster_names(clusters, field),
+        output: NAMED.into(),
+    }
+}
+
+/// Every cluster's name as typed (blank is "Unknown"), with the markers of
+/// the suggestion it came from while it still reads as suggested.
+fn cluster_names(
+    clusters: &[Cluster],
+    field: impl Fn(&str) -> (String, Vec<String>),
+) -> Vec<ScClusterName> {
+    clusters
         .iter()
         .map(|cluster| {
             let (label, markers) = field(&cluster.cluster);
@@ -332,12 +351,7 @@ fn names_request(
                 markers,
             }
         })
-        .collect();
-    QuickRequest::ScNames {
-        input: CLUSTERED.into(),
-        names,
-        output: NAMED.into(),
-    }
+        .collect()
 }
 
 fn last_cutoffs(analysis: &GuidedAnalysis) -> ScCutoffs {

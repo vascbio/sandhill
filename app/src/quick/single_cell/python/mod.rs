@@ -7,6 +7,8 @@
 //! does the work; `run` asks for it and `view` draws the pages. R's
 //! single-cell steps stay as they are in `single_cell`.
 
+pub mod download;
+pub mod names;
 pub mod run;
 pub mod view;
 
@@ -94,6 +96,7 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
             | GuidedStepId::Normalise
             | GuidedStepId::Clusters
             | GuidedStepId::Markers
+            | GuidedStepId::Names
     )
 }
 
@@ -484,6 +487,9 @@ pub fn explanation(id: GuidedStepId) -> Option<&'static str> {
         GuidedStepId::Clusters => Some(
             "OmicVerse groups cells with similar gene expression (Leiden) and draws a map of the groups. It marks each cell's cell-cycle phase on the map; no cells are removed for it.",
         ),
+        GuidedStepId::Names => Some(
+            "Use marker genes to name each cluster, or leave its name as Unknown. Suggestions take a click: SCSA matches each cluster's markers against a marker database on this Mac; the AI helper reads the same markers.",
+        ),
         _ => None,
     }
 }
@@ -503,6 +509,9 @@ pub fn look_at(step: &GuidedStep) -> Option<&'static str> {
         GuidedStepId::Clusters => Some("whether the same clusters mix samples on the map."),
         GuidedStepId::Markers => Some(
             "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene.",
+        ),
+        GuidedStepId::Names => Some(
+            "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
         ),
         _ => None,
     }
@@ -557,6 +566,16 @@ pub fn outputs(id: GuidedStepId, automatic: bool) -> (Outputs, Outputs) {
                 "Compare the genes that stand out in each cluster.",
             )],
             &[("Marker genes", "Read the marker statistics by cluster.")],
+        ),
+        GuidedStepId::Names => (
+            &[(
+                "UMAP by named cluster",
+                "See the assigned cell types on the map.",
+            )],
+            &[(
+                "Cluster names",
+                "Read the names and cell counts for each cluster.",
+            )],
         ),
         _ => (&[], &[]),
     }

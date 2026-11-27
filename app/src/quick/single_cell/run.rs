@@ -47,11 +47,16 @@ impl Workbench {
                         sc.pathways = Some(pathways);
                     });
                 }
+                let python = python::is_python(&analysis);
                 self.update_quick(|q| {
                     q.de.each_by_default = true;
                     q.analysis = Some(analysis);
                 });
                 self.sc_fill_names();
+                if python {
+                    self.guide.sc.update(|sc| sc.database = Default::default());
+                    self.py_check_references(None);
+                }
             }
             Err(err) => self
                 .update_quick(|q| q.error = Some(format!("The analysis can't be read: {err:#}"))),
@@ -353,7 +358,8 @@ impl Workbench {
                     .filter(|s| finished(s.status))
                     .and_then(|s| s.requests.last())
                     .and_then(|r| match r {
-                        QuickRequest::ScNames { names, .. } => Some(names.clone()),
+                        QuickRequest::ScNames { names, .. }
+                        | QuickRequest::ScNamesPython { names, .. } => Some(names.clone()),
                         _ => None,
                     });
                 Some(
@@ -393,6 +399,8 @@ impl Workbench {
         });
         self.guide.sc.update(|sc| {
             sc.suggestions.clear();
+            sc.scsa.clear();
+            sc.scsa_checks.clear();
             sc.names = names;
         });
     }
@@ -509,6 +517,10 @@ impl Workbench {
                 });
                 if id == GuidedStepId::Markers {
                     wb.sc_fill_names();
+                }
+                // What the next Python step needs from this one's files.
+                if wb.guide_is_python() {
+                    wb.py_check_references(Some(id));
                 }
                 if table.is_some() || !tables.is_empty() {
                     wb.quick_add_tables(tables.into_iter().chain(table));

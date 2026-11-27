@@ -1951,6 +1951,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
             py.is_none_or(|f| f.clustering().is_none()),
         ),
         Step::Markers if python => ("Find Marker Genes", Workbench::py_run_markers, py.is_none()),
+        Step::Names if python => ("Save Names", Workbench::py_run_names, s.sc.names.is_empty()),
         _ if python => return None,
         Step::Samples | Step::Normalise => return None,
         Step::Quality if single_cell => (
@@ -2070,10 +2071,14 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
                 )
             }
             // Before a run their choices show; after it, Change… shows them.
-            GuidedStepId::Normalise | GuidedStepId::Clusters if finished(step.status) => b(
-                if toggled { "Hide Choices" } else { "Change..." },
-                Box::new(move || wb.guided_toggle_choices(id)),
-            ),
+            GuidedStepId::Normalise | GuidedStepId::Clusters | GuidedStepId::Names
+                if finished(step.status) =>
+            {
+                b(
+                    if toggled { "Hide Choices" } else { "Change..." },
+                    Box::new(move || wb.guided_toggle_choices(id)),
+                )
+            }
             _ => return None,
         });
     }
