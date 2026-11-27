@@ -17,6 +17,8 @@ const MIN_MEMORY: u64 = 16_000_000_000;
 const FULL_MEMORY: u64 = 32_000_000_000;
 const RESERVE: u64 = 20_000_000_000;
 const WORK_ROOM: u64 = 10_000_000_000;
+/// Apple's 64 GB Mac took about 71 seconds to aggregate one full set of genes.
+const SUMMING_SECONDS: u64 = 71;
 
 fn choose_index(memory: Option<u64>) -> ReadsIndex {
     if memory.is_some_and(|bytes| bytes >= FULL_MEMORY) {
@@ -185,7 +187,12 @@ pub(crate) fn prepare(
         .div_ceil(1_000_000_000)
         .saturating_mul(16)
         .div_ceil(u64::from(chosen_cores.max(1)));
-    let estimated_seconds = Some(reference.build_seconds.saturating_add(expression_seconds));
+    let estimated_seconds = Some(
+        reference
+            .build_seconds
+            .saturating_add(expression_seconds)
+            .saturating_add(SUMMING_SECONDS),
+    );
     Ok(ReadsPlan {
         review: None,
         options,

@@ -1485,6 +1485,8 @@ replaces the linked selection before the first approval.
 `minimum_cores`, `minimum_memory_bytes`, `full_index_memory_bytes`,
 `cores_to_use`, `scheduler`, `tools`, `reference`, `space`,
 `download_bytes`, `estimated_seconds`, `problems` and `script`.
+The estimate covers building the index if needed, counting and adding
+up the genes. Network and install time depend on the device.
 A null `review` means the device cannot start the count. Show the
 review before passing its value to Start. A new review or edited
 selection invalidates the previous approval. When `scheduler` names a

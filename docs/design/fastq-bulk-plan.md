@@ -292,7 +292,8 @@ Sandhill's tests pass with the new versions.
   `environment/reads-tools`, separate from the R and Python setup.
   They installed in 72 seconds
   in the isolated test home. The Linux archives total 535.09 MB from
-  a package solve for x86-64 Linux. Its installed size awaits a server.
+  a package solve for x86-64 Linux. One pinned dependency declares
+  glibc 2.28 or later. Its installed size awaits a server.
 - **Recorded** in What Sandhill Installed, so it is listed with its size
   and can be removed there; Check and Repair compares it with the shipped
   list.

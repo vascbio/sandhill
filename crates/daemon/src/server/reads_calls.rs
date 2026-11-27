@@ -187,6 +187,7 @@ impl Daemon {
                 job.kind == TERMINAL_JOB
                     && job.project.as_deref() == Some(path)
                     && job.title == run::TITLE
+                    && job.job.is_none()
             })
             .max_by_key(|job| (job.running, job.started_ms))
     }
