@@ -1,462 +1,487 @@
-# A guided single-cell analysis in Python
+# A guided single-cell analysis in Python, with OmicVerse
 
-Proposed for Juanjose, 2026-11-26. Status: a plan to read and answer; nothing
-is built. Juanjose asked: "In 'Start an Analysis' in Welcome, is single cell
-in Python available now?" It is not: the guided single-cell analysis runs
-in R only. This plan is for a Python one, offered beside it.
+Proposed for Juanjose, 2026-11-26, and revised the same day to his answers
+(section 12): OmicVerse does the work, following its own workflow and
+defaults. Status: a design; nothing is built. Building starts after the
+look refresh.
 
-How this was checked: the code and decisions named below were read, and
-package facts were read from the packages' own pages on 2026-11-26 (PyPI,
-their documentation, conda's listings). Nothing was installed or run, so
-what the Python packages give on real data is still to be proved in the
-phases. Where a fact could not be confirmed, the plan says so.
+Juanjose asked: "In 'Start an Analysis' in Welcome, is single cell in Python
+available now?" It is not. This plan adds one beside the R analysis.
 
-## 1. Why, for whom, and what "available" means
+How this was checked: OmicVerse 2.4.3 (released 2026-11-13, the newest)
+was read in its source code, its tutorials, its release notes and its
+PyPI page on 2026-11-26. Nothing was installed or run, so what it does
+on real data is for the phases to prove. "Read in the code" below means
+exactly that: read, not seen running.
 
-- **For whom:** people who do their single-cell work in Python, as Juanjose
-  does (his kernel is "Python 3.12 (omicverse)"). Today they must run the
-  guided analysis in R and then start again in Python to go further:
-  the R steps save Seurat objects (`.rds`), which Python cannot open.
-- **What "available" should mean:** Start an Analysis offers the same
-  analysis in Python: the same eight steps (Your samples, Quality check,
-  Clusters, Marker genes, Name the clusters, Compare conditions,
-  Pathways, Report), the same honesty rules (marker genes are
-  exploratory, never evidence of a condition's effect; names are the
-  user's; conditions are compared between samples, never between cells),
-  the same inputs (one Cell Ranger output per sample, or a GEO study),
-  the same tables. It saves `.h5ad` files, which every Python
-  single-cell tool reads, and a report whose code is Python.
-- **What it does not mean:** the same numbers as R. The two use different
-  programs for doublets, clusters and the UMAP, so cell counts, cluster
-  numbers and pictures differ a little (section 5).
+## 1. Why, and what "available" means
 
-Recommended: mirror R's eight steps exactly. Python's tools differ inside
-the steps, not in what the steps are for, and a user who knows one Guide
-then knows the other.
+- **For whom:** people who work in Python and use OmicVerse, as Juanjose does
+  (his kernel is "Python 3.12 (omicverse)"). Today they must run the
+  guided analysis in R, whose Seurat files (`.rds`) Python can't open.
+- **Available means:** Start an Analysis offers single-cell RNA-seq in
+  Python, run by OmicVerse in OmicVerse's order and with its defaults,
+  saving `.h5ad` files and a report in Python.
+- **Sandhill's own rules stay, whatever the package:**
+  - Marker genes are exploratory, never evidence of a condition's effect.
+  - Names are the user's; AI and automatic names are suggestions that
+    take a click.
+  - Each step reads the files the step before saved, never the session's
+    objects.
+  - Conditions are compared between samples (pseudobulk), never between
+    cells.
+  - Nothing installs silently.
+- **The two languages filter and cluster differently, on purpose.** The
+  same data will keep different cells and give different clusters:
+
+| | R (scop), settled | Python (OmicVerse 2.4.3) |
+|---|---|---|
+| Cells removed | per sample: 2.5 deviations below or 5 above the median log10 counts and genes | fixed: 500 counts or fewer, 250 genes or fewer |
+| Mitochondrial | over 20% | over 20% in OmicVerse's tutorial, 15% as its function's default (question 1) |
+| Doublets | scDblFinder, each sample, before other filters | OmicVerse's Python copy of scDblFinder, after the filters |
+| Genes kept | all | in at least 3 cells and 0.05% of cells |
+| Normalising | 10,000 counts per cell, then log | 500,000 per cell, then log |
+| Variable genes | 2,000 (Seurat's vst) | 2,000 (Pearson residuals) |
+| Dimensions | 30 | 50 |
+| Neighbours | 20 | 15 |
+| Clusters | Louvain, resolution 0.5 | Leiden, resolution 1.0 or chosen automatically (question 1) |
+| UMAP | minimum distance 0.3 | minimum distance 0.5 |
+| Marker genes | Wilcoxon: higher, in 25% of cells, log2 fold change 0.25 | Wilcoxon or COSG (question 1) |
+| Compare conditions | scop's DESeq2 | OmicVerse's pseudobulk, then PyDESeq2 |
+| Shares of cell types | propeller | scCODA (question 5) |
+| Pathways | scop's gene sets | Enrichr's 2021 and 2022 libraries |
+| Figures | scop's, D3 colours | OmicVerse's own look |
 
 ## 2. What exists today
 
 - **R:** the steps are settled in `docs/decisions/window.md` and built
   with scop (`docs/design/scop-plan.md`,
-  `docs/design/pseudobulk-plan.md`). Each step is a request (`ScRead`,
-  `ScQuality`, `ScCluster`, `ScMarkers`, `ScNames`, `ScCompare`,
-  `ScPathways`) answered by an R function of the same name in
-  `crates/daemon/assets/quick/quick.R`. Between steps:
-  `results/sc_filtered.rds`, `sc_clustered.rds`, `sc_named.rds`,
-  `sc_compared.rds`, and tables under `results/pseudobulk/`,
-  `results/pathways/` and `results/genesets/`.
-- **Python packages:** the kit "Single-cell in Python"
-  (`crates/proto/src/install.rs`) installs scanpy, anndata, igraph,
-  leidenalg, harmonypy, seaborn and scikit-learn from conda-forge, no
-  versions fixed, into Sandhill's own Python 3.12. With the core it was
-  measured at 201 packages and a 211 MB download (2026-11-20). The
-  "Pathways and gene sets" kit adds gseapy and decoupler.
-- **Every layer of the guided analysis assumes R.** There is no Python
-  twin of `quick.R`. The app starts only an R kernel for the Guide
-  (`quick_kernel`, `app/src/quick/mod.rs`); the daemon refuses a session
-  that is not R (`crates/daemon/src/server/quick_calls.rs`); the file
-  checks accept only `.rds` (`crates/daemon/src/quick/run.rs`); the
-  report is R code rendered through R
-  (`crates/daemon/src/quick/guided.rs`); and R and Python looks at
-  Python only for a kernel, never for packages
-  (`crates/daemon/src/quick/python.rs`). Already neutral: the request and
-  its answer (JSON both ways), the analysis's record, the out-of-date
+  `docs/design/pseudobulk-plan.md`). Each step is a request (`ScRead` …
+  `ScPathways`) answered by an R function in
+  `crates/daemon/assets/quick/quick.R`, saving `results/sc_*.rds` and
+  tables under `results/`.
+- **Every layer assumes R.** The app starts only an R kernel for the
+  Guide (`quick_kernel`, `app/src/quick/mod.rs`); the daemon refuses a
+  session that is not R (`crates/daemon/src/server/quick_calls.rs`); the
+  file checks accept only `.rds` (`crates/daemon/src/quick/run.rs`); the
+  report is R (`crates/daemon/src/quick/guided.rs`); R and Python looks
+  at Python only for a kernel, not for packages. Already neutral: the
+  request and its answer (JSON), the analysis's record, the out-of-date
   rules, the AI name suggestions.
-- **One thing to copy:** the agents' checker already sends a JSON request
+- **One thing to copy:** the agents' checker already runs a JSON request
   through one fixed Python file in the user's kernel and reads one marked
-  line back (`crates/daemon/src/bio/checks.rs`). The Python steps would
-  run the same way.
+  line back (`crates/daemon/src/bio/checks.rs`).
+- **Python packages:** the kit "Single-cell in Python" installs scanpy,
+  anndata, igraph, leidenalg, harmonypy, seaborn and scikit-learn from
+  conda-forge into Sandhill's own Python 3.12, with no OmicVerse.
 - **The agents' guide** `scrna-scanpy` ("Python scRNA-seq with omicverse
-  first", `crates/daemon/assets/bio/scrna-scanpy/`) tells an AI agent how
-  to do the first five steps by hand in a notebook, with OmicVerse 2.3.2
-  first and scanpy where needed. It is marked "awaiting human domain
-  review" and stops before comparing conditions.
+  first") was written for OmicVerse 2.3.2 and its own choices
+  (normalising to 10,000, 30 dimensions, Leiden at 0.5).
 
-## 3. Which package does the work
+## 3. OmicVerse 2.4.3, as read
 
-- **A. scanpy, with four small packages** for what scanpy lacks
-  (PyDESeq2, harmonypy, scanpro, gseapy).
-- **B. OmicVerse on top**, as scop is on top of Seurat in R: its function
-  wherever it has one.
-- **C. The "best" package per step.** In practice this is A with heavier
-  parts (scvi-tools, pertpy), so it is covered in A's column.
-
-| Part | A: scanpy and companions | B: OmicVerse |
-|---|---|---|
-| R's outlier rule (2.5 below, 5 above, on log10; 20% mitochondrial) | Not there. Sandhill writes it in about ten visible lines. | Not there either: `ov.pp.qc(mode='mads')` uses 5 both ways on the plain values and 15% by default. The same ten lines. |
-| Doublets | Scrublet, kept up inside scanpy. | A Python rewrite of scDblFinder (`pyscdblfinder` 0.3.2, by OmicVerse's author), else Scrublet. |
-| Normalising, variable genes, PCA, neighbours, Leiden, UMAP | scanpy's own; normalising and variable genes are Seurat's maths. | Wrappers of the same, with defaults of their own. |
-| Sample correction | Harmony through harmonypy (2.1.0, needs only numpy). scVI would need PyTorch. | Its own copy of Harmony and of scVI. |
-| Marker genes | Wilcoxon, either correction; no 25% and fold-change filter. | Its own helpers; not R's rules. |
-| Naming | Nothing needed: the names are the user's. | AI and database namers, not used here, as scop's are not. |
-| Compare conditions | `scanpy.get.aggregate` adds up; PyDESeq2 tests. | `pyDEG` calls PyDESeq2 too; its edgeR and limma are new rewrites by the same author. |
-| Shares of cell types | scanpro, a Python propeller. | `single.DCT`; what runs underneath was not checked. |
-| Pathways | gseapy, from gene set files on disk. | Enrichr-style libraries; what runs underneath was not confirmed. |
-| Who keeps it | scverse, a community; the most used Python single-cell package. | One main author and his group. |
-| How often it changes | Five releases July to November 2026; 1.13.0 (2026-11-13) needs Python 3.13 and announces new defaults in 2.0. PyDESeq2 had two releases this month. | About 27 releases in 12 months; 2.4.0 to 2.4.3 in five days this month. The agents' guide, written 2026-11-10 for 2.3.2, is four releases behind. |
-| Fixing versions | conda has them (scanpy 1.13.0, PyDESeq2 0.5.4, scanpro 0.5.0). harmonypy's conda page could not be opened; the kit's dry run found it. | conda-forge has 2.2.3 (June); newer only through pip, which Sandhill's own Python does not use for kits. |
-| Size | The kit as now, plus five small packages (section 7). | Its page lists many more (plotly, dask, transformers, openai among them) and its guide says to install PyTorch first. Not measured. |
-| Apple silicon, Linux servers, GPU | Builds for both; no GPU needed. | Its guide has special steps for Apple silicon, not tried; no GPU needed for these steps. |
-| Licence | BSD or MIT; igraph, leidenalg and harmonypy GPL. | GPL-3. |
-
-All fit Sandhill's GPL-3-or-later licence, and Sandhill ships none of
-them: the user installs them.
-
-**Recommended: A.**
-
-1. For the two steps that carry conclusions (Compare conditions and
-   Pathways), B runs the same packages underneath: a layer more, no
-   method more.
-2. Sandhill's settled defaults are not OmicVerse's, so B means overriding
-   its defaults at every call, as with scop's 3000 counts and 1000 genes.
-3. A guided analysis often runs in the user's own Python, where Sandhill
-   cannot fix versions. scanpy's calls have been steady for years; a
-   layer that releases four times in a week is the likeliest to break.
-4. scanpy code is what a reviewer of the report knows.
-
-What A costs:
-- It is not what Juanjose types (`ov.pp.qc`, `ov.pl…`). To soften that, the
-  `.h5ad` files are laid out as OmicVerse expects (raw counts in
-  `layers['counts']`, the UMAP in `obsm['X_umap']`), so `ov` opens them
-  and carries on from any step.
-- Sandhill owns more Python: the outlier rule, the marker filter, the
-  adding-up rules, the checks and the sentences. R's single-cell part is
-  about 1,800 lines; expect about the same.
-- R's step and Python's are different programs, so results differ more
-  than they would between two Seurat runs.
-
-If Juanjose prefers B, the plan keeps its shape: add a pinned OmicVerse to
-the kit, installed with pip, and phase 0 grows.
+- **What it is:** a GPL-3 Python package by Zehua Zeng's group (Zeng et
+  al. 2024, Nature Communications) covering bulk, single-cell, spatial and
+  more. 2.4.3 is a 15.6 MB download, says it runs on Python 3.9 to 3.12,
+  needs pandas below 3 and anndata below 0.14, and brings transformers,
+  openai, plotly and dask among about 40 packages. Since 2.4.3 it no
+  longer installs scanpy (its `scanpy` extra does). PyTorch is needed
+  only for parts this plan doesn't use.
+- **Its single-cell workflow,** from its tutorials: quality check
+  (`ov.pp.qc`), normalising and variable genes (`ov.pp.preprocess`),
+  scaling, PCA, neighbours, UMAP, Leiden, markers (`ov.single.find_markers`);
+  then batch correction (`ov.single.batch_correction`, Harmony first),
+  cell type annotation (SCSA, CellTypist, AI annotators, voting),
+  differences between conditions and in cell-type shares
+  (`ov.single.DEG`, `ov.single.DCT`), and enrichment. It also scores the
+  cell cycle and has an automatic resolution chooser. Trajectories,
+  velocity, communication and the rest are beyond this plan.
+- **Found in the code, and designed for below:**
+  - A usage report sent on first use (section 7).
+  - The doublet finder it defaults to is in a package it does not
+    install (`pyscdblfinder`); when that is missing, `ov.pp.qc` quietly
+    uses Scrublet instead.
+  - Its tutorial keeps only the 2,000 variable genes in the object after
+    normalising, which loses the full counts that Compare conditions
+    needs.
+  - Its documents and code disagree in places: the Harmony result is
+    named `X_pca_harmony` in one tutorial and `X_harmony` in another;
+    `ov.pp.pca`'s documented fallback layer doesn't exist.
+  - Its plot set-up turns off Python's warnings for the whole kernel and
+    prints a logo and a GPU report.
+  - `ov.single.DEG` tests cells against cells, pooled across cell types:
+    exactly what the pseudobulk plan forbids. It is not used.
 
 ## 4. The steps
 
-The same settings as R (`ScCutoffs`, `ScClusterSettings`,
-`ScCompareSettings`, `ScPathwaysSettings`), so every number the user can
-change is the same in both languages. Every call passes every setting
-and a seed, never a package's default, because scanpy has said its
-defaults will change.
+The Python Guide has nine steps, one more than R's: OmicVerse splits
+preparing the cells from clustering them, and the split lets the user try
+another resolution without redoing PCA. Every OmicVerse call is given
+every argument, with OmicVerse 2.4.3's defaults written out, so a changed
+default in a later release can't change a result unnoticed.
 
-| Step | What runs | Differs from R | Saves |
+| Step | What runs | Saves | The user can change |
 |---|---|---|---|
-| Your samples | `scanpy.read_10x_h5` or `read_10x_mtx`; gene rows only; cells, genes, whole-number counts, organism from MT-/mt-. | No. | Nothing, as in R. |
-| Quality check | Counts, genes, % mitochondrial, hemoglobin and ribosomal per cell. Doublets in each sample first, at scop's rate (1% per 1000 cells). Then, in each sample: log10 counts and genes 2.5 deviations below or 5 above the median, the genes-for-counts rule, over 20% mitochondrial. | Scrublet, not scDblFinder (question 3). | `results/sc_filtered.h5ad`; the per-sample table. |
-| Clusters | Normalise to 10,000 and log; 2,000 variable genes (`seurat_v3`, Seurat's "vst"); scale; PCA; optional Harmony by sample; 30 dimensions; neighbours (k = 20); Leiden at 0.5; UMAP (minimum distance 0.3); clusters from 1. | Leiden where R uses Louvain, and scanpy's neighbour graph, so 0.5 may give another number of clusters. | `results/sc_clustered.h5ad`. |
-| Marker genes | Wilcoxon, each cluster against the rest; kept when higher, in 25% of cells, log2 fold change 0.25; Bonferroni. | Sandhill computes the shares and fold change itself, so the columns mean what R's mean. | The marker table (`.csv`), R's columns. |
-| Name the clusters | The user's names, "Unknown" allowed, AI suggestions. | No. | `results/sc_named.h5ad`, `sc_cluster_names.csv`. |
-| Compare conditions | 4.1. | DESeq2 only. | `results/pseudobulk/`, R's files. |
-| Pathways | 4.2. | Other gene sets. | `results/pathways/`, `results/genesets/`. |
-| Report | 4.3. | Python code. | `report.qmd`, `report.html`. |
+| Your samples | Each sample's 10x matrix read (OmicVerse's reader or scanpy's, checked in phase 0), samples joined. | Nothing, as in R. | Samples, conditions. |
+| Quality check | `ov.pp.qc(mode='seurat', tresh={'mito_perc': 0.2, 'nUMIs': 500, 'detected_genes': 250}, min_genes=200, min_cells=3, doublets=True, doublets_method='scdblfinder', filter_doublets=True, batch_key='sample')` | `results/sc_filtered.h5ad` | The three cutoffs; fixed cutoffs or OmicVerse's deviation rule (`mode='mads'`, 5 deviations both ways, in each sample); doublets on or off. |
+| Normalise | `ov.pp.preprocess(mode='shiftlog\|pearson', target_sum=500000, n_HVGs=2000, identify_robust=True)`, `ov.pp.scale(max_value=10)`, `ov.pp.pca(layer='scaled', n_pcs=50)`; optionally `ov.single.batch_correction(methods='harmony', n_pcs=50, batch_key='sample')`. | `results/sc_normalised.h5ad` | Number of variable genes; dimensions; Correct for Sample Differences (off at first). |
+| Clusters | `ov.pp.neighbors(n_neighbors=15, n_pcs=50)` on the PCA or Harmony result, `ov.pp.umap(min_dist=0.5)`, `ov.pp.leiden(resolution=…)` or `ov.single.auto_resolution(...)`; `ov.pp.score_genes_cell_cycle` shown on the UMAP. | `results/sc_clustered.h5ad` | Resolution, or choose it automatically. |
+| Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon' or 'cosg', pts=True)` on the log values of all kept genes. | The marker table (`.csv`, R's columns where they exist). | Method (question 1). |
+| Name the clusters | The user's names; suggestions from the signed-in AI helper, as in R, and from OmicVerse's SCSA (question 4). | `results/sc_named.h5ad`, `sc_cluster_names.csv` | Names. |
+| Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type; scCODA for shares (question 5). | `results/pseudobulk/`, R's files and columns | Cutoffs. |
+| Pathways | `ov.bulk.geneset_enrichment` or `ov.bulk.pyGSEA` per cell type and comparison. | `results/pathways/`, `results/genesets/` | Library, over-representation or GSEA, cutoffs. |
+| Report | `report.qmd` in Python. | `report.qmd`, `report.html` | As in R. |
 
-- **What the user can change** is what R offers: Change Cutoffs… (the
-  2.5, the 5, the 20, doublets, fewest genes or counts, Remove red blood
-  cells, a ribosomal cutoff), the dimensions, the resolution, Correct for
-  Sample Differences.
-- **What the Guide says:** the same things. Five of its sentences name
-  R's packages today ("scop finds cells far from each sample's usual
-  counts and genes…", "scop groups cells…", "doublets found with
-  scDblFinder", "scop's rules: …", "propeller tests whether each cell
-  type's share changed…"); each gets a Python wording that names what
-  really ran. The methods line under a result names the Python packages
-  and versions. Juanjose reads the new sentences before they ship.
-- **Inside each `.h5ad`:** raw counts in `layers['counts']`, log values
-  in `X` after Clusters, `obs` columns `sample`, `condition`, `cluster`,
-  `cell_type`, and the Quality check's rules. Each step checks that the
-  counts it reads are the ones the Quality check saved, as R does.
-- **Two traps:** R's "median absolute deviation" is multiplied by
-  1.4826 and Python's is not unless asked; the Python rule asks.
-  Scrublet sometimes cannot find its cutoff in a small or very clean
-  sample; the step then warns "Doublets could not be judged in sample
-  X" and removes none there.
+**Quality check.** OmicVerse's default is fixed cutoffs, not R's
+per-sample deviations; its deviation rule is offered in Change Cutoffs….
+It finds doublets after the other filters (R before). It measures %
+hemoglobin and % ribosomal and the Guide shows them, but OmicVerse
+removes neither, so R's Remove red blood cells has no Python twin.
+OmicVerse stores mitochondrial share as a fraction; the Guide shows a
+percent. The step records which doublet method really ran: in Sandhill's
+pinned environment, a fallback to Scrublet stops the step with the
+reason; in the user's own Python it is a warning. Whether the doublet
+finder scores each sample separately when given `batch_key` is checked
+in phase 1.
 
-### 4.1 Compare conditions
+**Normalise keeps every gene.** As in OmicVerse's tutorial, PCA is
+computed from the 2,000 variable genes, but on a copy: the saved file
+keeps all kept genes, their raw counts in `layers['counts']` and log
+values in `X`, with the PCA (and Harmony) result copied back. Every later
+step, and Compare conditions above all, reads full counts from it. After
+Harmony, Sandhill checks which result name OmicVerse wrote rather than
+trusting either tutorial.
 
-R's rules, written once in Sandhill's Python: cells grouped by their
-names; a sample with fewer than 10 cells of a type left out of it; a
-type compared only when every condition keeps 2 samples; one sample in a
-condition explained, with the shares figure only.
+**Clusters** adds two things R lacks: OmicVerse's automatic resolution
+(it tries 0.2 to 1.5 and shows a curve of how stable each is) and the
+cell-cycle phase on the UMAP, shown, never removed.
 
-- **Adding up:** `scanpy.get.aggregate` sums the raw counts per sample
-  and cell type; Sandhill checks the sums.
-- **The test:** PyDESeq2, `~ condition`, the Wald test with its outlier
-  and low-count filters on, and no shrinking of fold changes (scop has
-  none either). Its authors call it a rewrite from scratch that follows
-  DESeq2's defaults, and say values may differ. Phase 4 measures how far,
-  by giving R's DESeq2 the very same added-up counts from Kang et al.
-  2018.
-- **Change…** offers the cutoffs. edgeR and limma are not offered: in
-  Python they exist only as recent rewrites I can't vouch for.
-- **Shares:** with 2 samples in every condition, scanpro (a Python
-  propeller, MIT, on bioconda) tests whether a cell type's share
-  changed. It is small and little used; phase 4 checks it against R, and
-  if they disagree the shares are shown without a test.
+**Marker genes.** OmicVerse's own Wilcoxon test (no longer scanpy's) and
+COSG, a score its tutorial calls better. Read in the code: COSG has no
+p-values and, in 2.4.3, ignores the choice to use all genes. Either way
+the table says "exploratory".
 
-The other way is to hand the added-up counts to R's DESeq2 and
-propeller: R's exact numbers, but R and its packages needed in a Python
-analysis, and two languages in one report. Not recommended. The counts
-are saved as `counts.csv` and `samples.csv` per cell type, as R saves
-them, so anyone can run R on them.
+**Compare conditions** (Juanjose's answer 4: PyDESeq2, measured against R):
+- `ov.single.pseudobulk(sample_col='sample', groups_col='cell_type',
+  layer='counts', mode='sum', min_cells=10)` adds up each sample's cells
+  of each named cell type. Its default `min_cells` is 0; Sandhill passes
+  10, the settled rule.
+- A cell type is compared only when every condition keeps 2 samples;
+  with one sample in a condition the step explains and shows shares
+  only, as in R.
+- Per cell type, `ov.bulk.pyDEG(counts).deg_analysis(group1=other
+  condition's samples, group2=reference samples, method='DEseq2',
+  alpha=0.05, cooks_filter=True, independent_filter=True)`. This is
+  OmicVerse's wrapper of PyDESeq2: design `~ condition`, the Wald test,
+  no shrinking of fold changes (scop has none either). With three or more
+  conditions, each is compared with the reference. `normalize()` is never
+  called first: it replaces the counts.
+- Which genes count as changed: question 1.
+- Measuring: on Kang et al. 2018, R's DESeq2 is given the very same
+  added-up counts; the fold changes, adjusted p-values and lists of
+  changed genes are compared and the numbers written into this plan for
+  Juanjose before the step ships.
 
-### 4.2 Pathways (no PubOmixR, no scop)
+**Pathways.** OmicVerse's over-representation test runs on the computer
+(no web service); its GSEA is its own. The gene sets come from
+`ov.utils.download_pathway_database`: GO Biological Process, Cellular
+Component and Molecular Function (2021), Reactome (2022), WikiPathways
+(2021 human, 2019 mouse), from Stanford's data repository with figshare
+as fallback; other Enrichr libraries, KEGG among them, by name from
+Enrichr's site. They are downloaded once, named before downloading, and
+kept in `results/genesets/` (OmicVerse's functions are pointed there, not
+at a `genesets` folder in whatever folder is current), so the report runs
+again offline. **Mouse:** OmicVerse turns human gene names into mouse
+spelling (ISG15 to Isg15) rather than matching genes between species;
+WikiPathways 2019 Mouse is truly mouse. The methods say which.
 
-- **The tests:** gseapy's `enrich` for over-representation (genes higher
-  and lower apart, against the genes tested), or `prerank` for GSEA with
-  R's ranking (sign of the fold change times -log10 of the p-value) and
-  seed. Both work from gene set files on disk.
-- **The gene sets:** downloaded once per analysis, named before the
-  download, saved in `results/genesets/` with their date so the report
-  runs again offline, as R's are. For human, Enrichr's libraries through
-  gseapy (GO Biological Process first; their exact names are checked in
-  phase 5).
-- **Honest differences:** these are not scop's gene sets, so terms and
-  sizes differ from an R run. The methods name the library and its year.
-- **Not settled: mouse.** Enrichr's GO libraries use human gene names,
-  and a good mouse source was not confirmed (MSigDB's mouse collections
-  are the first to check). Until phase 5 settles it, Python's Pathways
-  would stop for mouse and say why.
+**Report.** R's sections, Python code: each step is replayed from
+`.sandhill/quick.py`, as R's from `.sandhill/quick.R`. Citations come
+from Sandhill's fixed list with OmicVerse, PyDESeq2 and DESeq2,
+scDblFinder, Harmony, Leiden, SCSA, scCODA and the gene set libraries
+added. Whether Quarto needs `jupyter` in the environment is checked in
+phase 6.
 
-### 4.3 Report
+## 5. Living beside R
 
-R's sections and headings. The code blocks are Python, each replaying a
-step from `.sandhill/quick.py`, as R's replay `.sandhill/quick.R`.
-Quarto renders them through the analysis's Python kernel; whether
-Sandhill's own Python needs one more package for that (`jupyter`) is
-checked in phase 6. Citations come from Sandhill's fixed list, as R's
-do, with Python's added (scanpy, anndata, Scrublet, Harmony, Leiden,
-PyDESeq2 and DESeq2, propeller and scanpro, gseapy, the gene sets).
+- **Choosing** (answer 5): once, when the analysis starts. Under
+  Single-cell RNA-seq in Start an Analysis, and on a GEO study's card, a
+  row "Work in: R / Python". The language is written into the analysis's
+  record and, with the kind, decides its step list; older analyses read
+  as R. "Start Again in Python…" (or R) makes a new analysis with the
+  same data and samples and no results.
+- **Results** (answer 6): inputs and tables are interchangeable, objects
+  are not, and nothing is converted. Python's tables use R's file names
+  and column names (OmicVerse's `log2FC`, `qvalue` and its enrichment
+  columns are renamed), so a table from either opens the same way.
+- **Comparable answers:** they will differ, as section 1's table says.
+  The methods under every result and in the report name the packages,
+  versions and cutoffs. Phase 6 runs both on PBMC3k and Kang et al. 2018
+  and writes into this plan the cells kept, doublets, clusters, how far
+  the cell groups agree, and how well the changed genes and top pathways
+  match. The app never shows one language as a check on the other.
+- **Shared in code:** the steps' machinery, the record, the Guide, the
+  tables and Data Explorer, the name suggestions, the GEO and Cell Ranger
+  set-up. New: `quick.py`; a Python kernel for the Guide; `.h5ad` in the
+  file checks; the Python report; a check of Python packages. Two phrases
+  the app looks for in R's answers ("Missing R packages", "Correct for
+  Sample Differences") become fields of the answer instead.
 
-## 5. Living beside the R version
+## 6. Figures: OmicVerse's look (answer 7)
 
-- **Choosing:** once, at the start. In Start an Analysis, under
-  Single-cell RNA-seq, a row "Work in" offers R and Python; a GEO study
-  asks the same on its card. The one that is ready is picked and the
-  other says what it lacks; with both ready, the last one used.
-- **Which Python:** Sandhill's own in "Everything in one folder".
-  Otherwise the Python that has the packages; with several, the row
-  lists them by kernel name ("Python 3.12 (omicverse)") to pick from.
-- **Per analysis, not per step.** The choice is written into
-  `.sandhill/analysis.json` (a new entry beside its kind, so older
-  analyses read as R) and shown in the Guide.
-- **Switching:** an analysis can't. "Start Again in Python…" (or R)
-  makes a new analysis beside it with the same data links, samples and
-  conditions, and no results. Nothing is converted.
-- **Why not mix:** each step reads the file the step before saved.
-  Converting between `.rds` and `.h5ad` needs both languages installed
-  (zellkonverter brings a Python of its own; whether anndataR reads
-  without one was not clear from its page), and a converted object lacks
-  what the next step checks for.
-- **What is interchangeable:** the inputs (the same `data/<sample>/`
-  layout, so GEO downloads and Add Samples… feed both) and every table
-  (`.csv`, the same columns): markers, names, added-up counts, changed
-  genes, pathways.
-- **Comparable answers:** expected to agree on the biology and differ in
-  the numbers. Said honestly in three places: the methods under every
-  result and in the report name the packages and versions; and phase 6
-  runs both languages on PBMC3k and Kang et al. 2018 and records in this
-  plan the cells kept, doublets, clusters, how far the cell groups
-  agree, and how well fold changes and top pathways match. The app
-  never shows one language as a check on the other.
-- **Shared in code:** the steps and their order, the settings, the
-  out-of-date rules, the record, the Guide, the tables and Data
-  Explorer, the name suggestions, the GEO and Cell Ranger set-up. New:
-  `quick.py` with the seven `sc_` functions; starting a Python kernel
-  for the Guide and sending it requests; `.h5ad` beside `.rds` in the
-  file checks; the report's Python code; a check of Python packages.
-  The app also looks for two phrases in R's answers ("Missing R
-  packages", "Correct for Sample Differences"); better that the answer
-  says these in a field of its own than that Python copies R's words.
+- Each step starts with `ov.plot_set()`: scanpy-style settings, text
+  size 14, white background, no grid, 300 dots per inch when saved.
+  Sandhill passes no font: asking for Arial makes OmicVerse download a
+  font from GitHub.
+- Colours: OmicVerse's own 28-colour list (`ov.pl.sc_color`, starting
+  dark blue `#1F577B`, purple `#A56BA7`, pink `#E0A7C8`, green
+  `#7CBB5F`), then longer lists past 28 groups.
+- Figures: `ov.pl.embedding` (UMAP), OmicVerse's quality violins, the
+  resolution curve, `ov.pl.markers_dotplot`, `ov.pl.volcano`,
+  `ov.pl.cellproportion` (shares), and OmicVerse's enrichment plots (the
+  exact function confirmed in phase 5).
+- `ov.plot_set` turns off Python's warnings in the whole kernel, which
+  the user may also be working in; Sandhill puts them back afterwards. Its
+  logo and GPU report are kept out of the step's answer.
+- The R and Python reports will look different, on purpose. No style is
+  built here.
 
-## 6. Plots
+## 7. Pinning, installing, and keeping it working
 
-Python has no PubOmixR. Either scanpy's own look, or a matplotlib style
-that matches the R figures.
+- **Which Python:** question 3. Recommended: a separate environment for
+  guided analyses, `sandhill-omicverse` (Python 3.12), made when the user
+  asks for it. OmicVerse's limits (pandas below 3, anndata below 0.14)
+  and its 40-odd packages would otherwise hold back or crowd the
+  notebook Python.
+- **The pin:** one list of exact versions of every package in that
+  environment, made and tested in phase 0 and shipped with Sandhill:
+  OmicVerse 2.4.3 with its `scanpy` extra; pyscdblfinder 0.3.2 (which
+  brings xgboost); PyDESeq2 at the version tested (OmicVerse names the
+  design the old way, which PyDESeq2 has warned since 0.5.0 it will
+  remove; 0.7.0 still accepts it); pertpy 1.4.0 with its JAX extra if
+  scCODA is used (the newest that runs on Python 3.12).
+- **Installing:** conda-forge has only OmicVerse 2.2.3, so OmicVerse
+  comes from PyPI with pip, given the exact list; packages that conda has
+  at the same versions come from conda. The ask-first row in R and
+  Python shows both commands, the folder and the size; nothing installs
+  until the user clicks. PyTorch is not installed.
+- **Size and time:** OmicVerse itself is 15.6 MB; everything it pulls in
+  was not measured. Phase 0 measures size and time with a dry run on an
+  Apple-silicon Mac and on x86-64 Linux, and the review shows them.
+- **Apple silicon, servers, GPU:** OmicVerse's compiled helpers have
+  ready builds for Apple silicon and x86-64 Linux, so nothing is built
+  from source. Sandhill runs OmicVerse in its default CPU mode: its GPU
+  mode needs NVIDIA's RAPIDS, and its mixed mode would use the Mac's GPU
+  for only some parts, making results depend on the machine. The mode is
+  in the methods.
+- **Moving the pin** happens on purpose, as scop's does: the new version
+  goes into a throwaway environment, the pin tests run (made-up data,
+  PBMC3k, Kang et al. 2018), their recorded numbers are compared with the
+  last ones, Juanjose sees the differences, and only then does the list
+  change in a Sandhill change.
+- **A user's own OmicVerse,** when chosen: Sandhill reads its version
+  before each step. The pinned version runs as is. Another 2.4 release
+  runs with a warning under the result and in the methods ("Tested with
+  OmicVerse 2.4.3; this Python has 2.4.1"). Older than 2.4.0, whose
+  computing back-end and defaults changed, is refused with the reason and
+  an offer of the pinned environment. Sandhill never upgrades it.
+- **What breaks most often,** from the release notes of 2.3.0 to 2.4.3:
+  - Defaults changed inside small releases: 2.4.0 a new computing
+    back-end and Leiden method; 2.4.1 the doublet rate; 2.4.3 the UMAP's
+    iterations, and scanpy no longer installed.
+  - New faults: 2.4.1 fixed a quality-check crash that 2.4.0 brought.
+  - Wrong results fixed: 2.4.3 corrected a function that had saved
+    uncorrected values.
+  - Documents that disagree with the code.
 
-Recommended: **a matching style, small, built here.** About 40 lines at
-the top of `quick.py` and written into the report (the plot style plan's
-rule: the style is in the script): the thin black frame, black axis
-text, no grid, centred title, legend below; D3's ten and twenty colours
-for groups, in R's order; red `#E41A1C`, blue `#1F78B4` and grey for
-higher, lower and unchanged; blue through white to red for continuous
-values. scanpy draws the UMAP, violins and marker dot plot in those
-colours; plain matplotlib draws the volcano, bars, shares and the PCA of
-added-up samples.
+  The guards: exact pins; every argument passed; after each call,
+  Sandhill checks that what it expects exists (the Harmony result, the
+  doublet method used, the layers) and stops with the reason if not; and
+  the tests in section 10.
+- **The usage report** (question 2). Read in OmicVerse 2.4.3's code
+  (`omicverse/utils/_analytics_sender.py`, called from
+  `omicverse/_settings.py`); not seen running:
+  - It fires the first time OmicVerse's settings load. That happens with
+    the first use of `ov.pp` (so every guided analysis), not on a bare
+    `import omicverse`.
+  - It asks `ip-api.com` for the computer's location, then sends one
+    request to `8.130.139.217`, both over plain HTTP.
+  - The request carries a short code made from the computer's name, the
+    operating system and Python version, the time zone, the country,
+    region, city, postcode, latitude and longitude, the internet provider
+    and the public IP address.
+  - There is no switch to turn it off. One setting changes where the
+    second request goes; the location request still goes.
+  - Failures are ignored, but the import waits for them, so offline it
+    can stall for up to about 15 seconds.
+  - OmicVerse's README doesn't mention it.
+  - Juanjose's own OmicVerse use outside Sandhill does this too, if his
+    version has the same code.
 
-The R and Python figures will be relatives, not twins: scop's figures
-have details that would take real work to copy. A reusable Python
-package of the style, and a switch making agents use it for Python
-plots, is its own small plan, as `docs/design/plot-style-plan.md`
-section 4 already says.
+## 8. What the agents do (answer 8)
 
-## 7. Getting ready
-
-- **What must be there:** scanpy, anndata, igraph and harmonypy (in the
-  kit now), and five to add to "Single-cell in Python": scikit-misc (the
-  variable genes method), scikit-image (Scrublet), PyDESeq2 and scanpro
-  (bioconda), and gseapy (bioconda; today only in the Pathways kit).
-- **How big, how long:** 211 MB today with the core. The additions look
-  small but were not measured. Phase 0 measures size and time by a dry
-  run, as the kits were, and the review screen shows them.
-- **Versions:** in Sandhill's own Python the kit asks for the tested
-  series (scanpy 1.12, the newest for Python 3.12; PyDESeq2 0.5).
-  Moving to Python 3.13 and scanpy 1.13 is done on purpose, with the
-  real-data tests run again, as scop's commit is moved. (scanpy 1.13
-  needs Python 3.13; Sandhill's Python and Juanjose's are 3.12.)
-- **In the user's own Python** Sandhill fixes nothing. A step reads the
-  versions first; one outside the tested series is a warning under the
-  result ("Tested with scanpy 1.12; this Python has 1.13"), never a
-  stop, and the methods record what really ran.
-- **A missing package:** R and Python gains a "Ready for" line about
-  single-cell in Python for each Python. The step names what is missing
-  and offers Open R and Python, as R's does, where the existing
-  ask-first row installs it (what, from where, which tool, which folder,
-  the exact command; Cancel or Install). No silent installs.
-- **One list.** R's needed packages are written in four places that do
-  not quite agree (the R file, the daemon, the kit, the tests). Python's
-  are written once, and all four read it.
-- **On a server:** the same checks and kit run on the server. Every
-  package has an x86-64 Linux build and none needs a GPU.
-
-## 8. What the agents do
-
-- **One file layout.** The guided `.h5ad` files use the names the
-  agents' guide uses (`layers['counts']`, the log values, the cluster
-  column, `obsm['X_umap']`), so an agent asked to go further starts from
-  the Guide's files, not from the raw data. The agents' checker today
-  also looks for OmicVerse in the kernel; it must accept scanpy alone.
-- **One more paragraph in the guide:** "In a guided analysis, read
-  `.sandhill/analysis.json` first: the steps, settings and files are
-  there. Do not redo a finished step; explain it or continue from its
-  file."
-- **The disagreement:** the guide says "OmicVerse first"; the guided
-  steps (with A) are scanpy. Recommended: the guide keeps OmicVerse for
-  work an agent does by hand, says that guided files are made with
-  scanpy and open in OmicVerse, and takes the guided defaults as its own
-  (the outlier rule and 20%, 30 dimensions, 0.5, the seeds), so the
-  agent and the Guide answer the same question the same way. Its
-  OmicVerse version is brought up to date then.
-- **Names:** the suggestions work from the marker table, the same in
-  both languages, with the same rule (two of the cluster's top markers,
-  and a click). OmicVerse's and CellTypist's automatic namers stay out.
-- **The helper's words** in a guided analysis mention R ("only write
-  your own R code if the user asks"); a Python analysis says Python.
-- **Compare conditions and Pathways** are not in the agents' guide. An
-  agent asked to compare conditions is pointed to the Guide's step.
+- The guide stays "OmicVerse first". It moves from 2.3.2 to the pinned
+  version and to the guided steps' calls and defaults (preprocess with
+  Pearson residuals, 50 dimensions, Leiden as chosen), so an agent and
+  the Guide give the same answer. The test `real_omicverse_all_stages…`
+  changes with it.
+- It gains one paragraph: in a guided analysis, read
+  `.sandhill/analysis.json` first, and continue from the Guide's files
+  rather than redoing a finished step.
+- The agents' checker accepts the guided `.h5ad` layout (counts in
+  `layers['counts']`, the log values, `cluster`, `X_umap`).
+- Names go only through Sandhill's suggestions, with their rule (two of
+  the cluster's top markers, and a click). Agents don't call OmicVerse's
+  AI annotators, which need their own key (question 4).
+- Asked to compare conditions, an agent points to the Guide's step and
+  never uses `ov.single.DEG` for it.
+- The helper's instructions in a Python analysis say Python, not R.
 
 ## 9. Screens that are new or differ
 
 For the designer, following `docs/design/look-refresh-plan.md`; nothing
 is drawn here.
 
-1. **Start an Analysis, "What did you sequence?":** the "Work in"
-   row under Single-cell RNA-seq, each language with one line (ready, or
-   what is missing), and the list of Pythons when there are several.
-2. **The GEO study card:** the same row beside "Analyse as
-   single-cell".
-3. **"This Mac needs a few things…"** on Start an Analysis: its Python
-   wording.
-4. **R and Python:** each Python's "Ready for" line and its Add… or
-   Install…; the kit's longer package list.
-5. **The Guide's top:** which language the analysis runs in; "Start
-   Again in Python…" / "Start Again in R…" in the project's menu, asked
-   in a card (nothing is removed, so no red button).
-6. **The Guide's waiting lines:** "Starting Python…", "Waiting for
-   Python...", "Set up Python first.", and Open R and Python when
-   packages are missing.
-7. **The five explanations that name R's packages:** their Python
-   wordings.
-8. **Quality check:** the doublets cell of the cutoffs table (it reads
-   "scDblFinder" today) and the "could not be judged" warning.
-9. **Compare conditions, Change…:** the three method choices become one
-   line, "DESeq2".
-10. **Pathways:** the row that names the gene set download before it
-    happens, and the stop for mouse.
-11. **A result's methods line:** the version warning.
-12. **Opening a Python analysis with only R ready** (and the reverse):
-    the Guide says which language it needs and offers Open R and Python.
-
-Everything else (the steps, their tables, Change Cutoffs…, Name the
-clusters, the Report step) is the R screen unchanged. Look refresh rules
-that bear on these: the accent only on the one main button; a missing
-thing says what is missing, what will appear, and the next step as a
-button; rows in a group with one hairline and no fill; a question in a
-row has Cancel before the verb.
+1. **Start an Analysis** under Single-cell RNA-seq, and **the GEO study
+   card**: "Work in: R / Python", each with one line (ready, or what is
+   missing), and the Python environment used.
+2. **"This Mac needs a few things…"**: its Python wording, naming the
+   OmicVerse environment.
+3. **R and Python:** the OmicVerse environment's card (its pinned
+   versions, "Ready for single-cell in Python", Make…, size and time in
+   the review), and the version warning for a user's own OmicVerse.
+4. **The Guide's top and menu:** the language, and "Start Again in
+   Python…" / "Start Again in R…", asked in a card (nothing is removed).
+5. **The Guide's waiting lines:** "Starting Python…", "Set up Python
+   first.", Open R and Python when packages are missing.
+6. **The step list:** nine steps in Python, with Normalise new.
+7. **Quality check, Change Cutoffs…:** fixed cutoffs or the deviation
+   rule, the three numbers, doublets on or off; no Remove red blood
+   cells; the doublet method's name in the table.
+8. **Normalise:** variable genes, dimensions, Correct for Sample
+   Differences.
+9. **Clusters:** a resolution, or "Choose Automatically" with its curve;
+   the cell-cycle UMAP.
+10. **Marker genes:** the method, if Juanjose keeps the choice (question 1).
+11. **Name the clusters:** an SCSA suggestion beside the AI's, and the
+    one-time download of SCSA's database (question 4).
+12. **Compare conditions, Change…:** DESeq2 only, so the method becomes
+    a line of text; the shares result in scCODA's words (question 5).
+13. **Pathways:** the library list, the download row before it happens,
+    and the mouse note.
+14. **The Guide's explanations:** Python wordings that name OmicVerse,
+    which Juanjose reads before they ship.
 
 ## 10. Phases
 
-Each ends with something Juanjose opens on real data. Each step gets a
-daemon test with a real Python kernel that skips, with a message naming
-what is missing, when the kernel or a package is not there, plus app
-tests without a window. Temporary folders come from `tests/common`. The
-R tests' made-up 10x data is written by an R script, so the Python tests
-get the same data from a Python one. PBMC3k and Kang et al. 2018 are the
-copies on this Mac that the R tests read. The tests install nothing into
-Juanjose's Python. Sizes: small is about a day's work, medium a few days,
-large about a week.
+After the look refresh (answer 9). Each phase ends with something Juanjose
+opens on real data. Each step gets a daemon test with a real Python
+kernel that skips, with a message naming what is missing, when the
+environment or a package isn't there; plus app tests without a window.
+Folders come from `tests/common`; the made-up 10x data is written by a
+Python script; PBMC3k and Kang et al. 2018 are the copies on this Mac
+the R tests read. Tests install nothing into Juanjose's Python. Every test
+that runs OmicVerse fails if anything tries to reach the network (it
+catches the usage report, the font and any download nobody asked for),
+with the gene set and SCSA downloads given from local copies. Sizes:
+small about a day, medium a few days, large about a week.
 
 | Phase | Built | Juanjose checks | Tests | Size |
 |---|---|---|---|---|
-| 0. The road | The language choice and its record; a Python kernel for the Guide; requests reaching it; the Python package check; the kit's additions, measured; Your samples. | Start a Python analysis on PBMC3k and see its samples, cells and genes. | A 10x folder and an `.h5` are read; a raw matrix is refused; a missing package is named; an older analysis still opens as R. | Large |
-| 1. Quality check | The outlier rule, doublets, hemoglobin and ribosomal, Change Cutoffs…. | PBMC3k beside R's result (R kept 2,419 of 2,700; 101 doublets). | Made-up data with planted bad cells; the rule's cutoffs equal R's on the same counts. | Medium |
-| 2. Clusters | Normalising to UMAP, Harmony, the figures in the matching style. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | The same seed gives the same clusters twice; too few cells or dimensions say why. | Medium |
-| 3. Markers and names | Marker genes, Name the clusters, AI suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted marker genes are found in their cluster only. | Small |
-| 4. Compare conditions | Adding up, PyDESeq2, scanpro, figures. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes, beside R's table. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules; R's DESeq2 on the same counts when R is there. | Medium |
-| 5. Pathways | gseapy, gene sets saved, mouse settled or refused. | Kang et al. 2018: the top GO term for genes higher in stimulated monocytes is a virus or interferon response. | It runs again from the saved gene sets with the network off. | Medium |
-| 6. Report and comparison | `report.qmd` in Python, citations, the R-against-Python record, the guide's paragraph. | The rendered report for both datasets; the comparison table in this plan. | The report renders; a report the user changed is never written over. | Medium |
-| 7. GEO and finish | GEO single-cell studies in Python; the last screens; the decisions written into `docs/decisions/`. | A GEO study from Welcome to Report in Python. | The GEO single-cell test with Python chosen. | Small |
+| 0. The road | The language choice and record; the pinned environment, measured; a Python kernel for the Guide; the usage report stopped (if Juanjose agrees); Your samples. | Make the environment; start a Python analysis on PBMC3k; see its samples. | 10x folder and `.h5` read; raw matrix refused; missing package named; older analyses open as R; no network during a run. | Large |
+| 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k: cells kept and doublets, beside R's (R kept 2,419 of 2,700, 101 doublets). | Planted bad cells and doublets removed; a missing doublet package stops the step. | Medium |
+| 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found. | Medium |
+| 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers found in their cluster only. | Small |
+| 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, the measure against R; scCODA if chosen. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; the table beside R's. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules. | Medium |
+| 5. Pathways | Gene sets saved, ORA and GSEA, figures, mouse. | Kang et al. 2018: a virus or interferon response tops the genes higher in stimulated monocytes. | Runs again from saved gene sets offline. | Medium |
+| 6. Report and comparison | `report.qmd` in Python; the R-against-Python record; the agents' guide moved. | Both reports; the comparison written into this plan. | The report renders; a changed report is never written over. | Medium |
+| 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
 
-The designer draws screens 1 to 6 before phase 0 is built, the rest
-before their phase. Phase 0 is the large one because every layer assumes
-R today; the phases after it are mostly Python. Nothing is pushed
-without Juanjose's word.
+Nothing is pushed without Juanjose's word.
 
 ## 11. Risks, and what is left out
 
-- **scanpy moves.** 1.13 needs a newer Python and 2.0 will change
-  defaults. Sandhill passes every setting, tests a named series, and
-  warns outside it.
-- **PyDESeq2 is not DESeq2, and scanpro is not propeller.** If phase 4
-  finds either not close enough to R, that part is held back and the
-  choice returns to Juanjose.
-- **Gene sets come from a website** that can change or be unreachable;
-  saving them in the project limits the harm. Mouse is open.
-- **Whose Python.** In "Use what's on this computer" the steps run with
-  whatever versions the user has; the version warning is the only guard.
+- **OmicVerse changes fast and has one main group behind it.** About 27
+  releases in a year, four in five days this month. The pin, the
+  explicit arguments and the pin tests are the guard; the cost is that
+  Sandhill stays behind on purpose.
+- **PyDESeq2 is not DESeq2.** If phase 4 finds it not close enough, the
+  step is held back and the choice returns to Juanjose.
+- **scCODA** brings pertpy and JAX, and two problems read in OmicVerse's
+  code: the condition column must be named `condition` (Sandhill's is),
+  and limiting it to two conditions doesn't reach the model, so Sandhill
+  passes it an object that already holds only two.
+- **The Python copy of scDblFinder** is weeks old in its current form
+  and kept by OmicVerse's author.
+- **Gene sets come from websites** (Stanford's repository, figshare,
+  Enrichr) that can change or vanish; saving them in the project limits
+  the harm. GO here is from 2021.
+- **The usage report** may come back in another form in a later
+  release; the no-network test catches it when the pin moves.
 - **Two versions to keep in step.** Every later change to the
-  single-cell steps is made twice. Shared settings, and tests on the
-  same datasets, are the guard.
-- **Memory and disk.** An `.h5ad` per step repeats the data, as the
-  `.rds` files do. Not measured for large studies.
+  single-cell steps is made twice, and the languages answer differently
+  by design.
 
-Left out: trajectories and RNA velocity; CITE-seq, multiome and other
-multi-modal data; spatial data; scVI and other deep-learning correction;
-automatic cell type naming; GPU speed-ups; paired or multi-factor
-designs (R's has none either); converting between `.rds` and `.h5ad`;
-and whole-study `.h5ad` files from GEO as an input (a natural next step
-for Python, worth its own plan).
+Left out: trajectories, RNA velocity, cell communication, metacells,
+CITE-seq and multiome, spatial data, scVI and other deep-learning
+correction, GPU modes, ambient-RNA removal, paired or multi-factor
+designs, converting between `.rds` and `.h5ad`, and whole-study `.h5ad`
+files from GEO as input (worth its own plan).
 
-## 12. Questions for Juanjose
+## 12. Juanjose's answers (2026-11-26)
 
-1. **The package:** scanpy with PyDESeq2, harmonypy, scanpro and gseapy
-   (recommended), or OmicVerse wherever it has a function, pinned and
-   installed with pip.
-2. **The steps:** R's eight, with the same defaults and rules
-   (recommended), or a Python-shaped set.
-3. **Doublets:** Scrublet, inside scanpy and long used (recommended), or
-   the Python rewrite of scDblFinder: closer to R's method, but new,
-   kept by one person, and not looked at beyond its package page.
-4. **Compare conditions:** PyDESeq2, measured against R before it ships
-   (recommended), or R's DESeq2 on the added-up counts, which needs R in
-   a Python analysis.
+1. **Package:** OmicVerse.
+2. **Steps:** OmicVerse's own workflow and defaults, not R's eight.
+3. **Doublets:** OmicVerse's default finder (its Python copy of
+   scDblFinder).
+4. **Compare conditions:** PyDESeq2, measured against R's DESeq2 before
+   it ships.
 5. **Choosing the language:** once, when the analysis starts, with
-   "Start Again in…" to change (recommended), or a project setting that
-   can be flipped.
+   "Start Again in…".
 6. **Results across languages:** tables interchangeable, objects not,
-   no conversion (recommended), or a converter between `.rds` and
-   `.h5ad`.
-7. **Plot style:** a matching matplotlib style of about 40 lines built
-   here, a reusable package as its own later plan (recommended), or
-   scanpy's default look.
-8. **The agents' guide:** stays "OmicVerse first" for hand work, takes
-   the guided defaults and learns to read a guided analysis
-   (recommended), or becomes scanpy first to match the Guide.
-9. **Where to start:** phases 0 and 1 on PBMC3k, the designer drawing
-   the language choice meanwhile (recommended), or all drawings first.
+   no conversion.
+7. **Plot style:** OmicVerse's default look; nothing built here.
+8. **The agents' guide:** stays "OmicVerse first", aligned with the
+   guided steps.
+9. **When:** after the look refresh.
+
+## Questions for Juanjose, new with OmicVerse
+
+1. **Where OmicVerse's own defaults pull apart.** Its functions, its
+   tutorials and Sandhill's rules disagree in five places. For each, my
+   recommendation:
+   - Mitochondrial cutoff: 20%, as its tutorial (and R) uses, not its
+     function's 15%.
+   - Resolution: its tutorial's automatic chooser, shown with its curve
+     and changeable, not a fixed 1.0.
+   - Marker method: Wilcoxon, its tutorial's first call, with p-values;
+     not COSG, its function's default, which in 2.4.3 has no p-values
+     and ignores the choice of genes.
+   - Changed genes: Sandhill's settled cutoffs, said before the test
+     runs; not pyDEG's automatic fold-change cutoff, which depends on
+     each cell type's data.
+   - Pathways: only adjusted p-values, and the genes tested as the
+     background; not OmicVerse's switch to raw p-values when 100 or fewer
+     terms come back, nor all genes in the gene sets as the background.
+2. **OmicVerse's usage report.** Recommended: stop it in the guided
+   analysis's kernel by putting a do-nothing stand-in for that one module
+   in place before OmicVerse loads, say so in R and Python and in the
+   methods, and ask OmicVerse's authors for an off switch. Also: should
+   Sandhill stop it in every Python kernel it starts, which would protect
+   your own notebooks too? I recommend yes, with a line in R and Python
+   saying so.
+3. **Which Python runs a guided analysis.** Recommended: a separate,
+   pinned `sandhill-omicverse` environment made on request. Your own
+   "omicverse" environment can be chosen instead, with the version
+   warning, and is never changed. The other choice, OmicVerse added to
+   `sandhill-python`, would hold that Python's pandas and anndata back.
+4. **Automatic cell type suggestions.** Recommended: OmicVerse's SCSA
+   beside the signed-in AI helper's suggestions. It works offline after a
+   one-time database download, knows human and mouse, needs no key, and
+   its names take a click like the AI's. Not OmicVerse's AI annotators
+   (gptcelltype, CellVote): they need a separate key and send the markers
+   to outside AI services (Qwen by default).
+5. **Testing whether cell-type shares changed.** Recommended: OmicVerse's
+   default, scCODA, in its own part of phase 4 once its install size is
+   known; until then, the shares figure only. scCODA reports credible
+   changes rather than p-values, and brings pertpy and JAX.
