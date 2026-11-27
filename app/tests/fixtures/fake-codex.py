@@ -76,12 +76,17 @@ elif "app-server" in sys.argv:
         params = request.get("params", {})
         result = {}
         if method in ("thread/start", "thread/resume"):
-            result = {"thread": {"id": THREAD, "turns": []}, "model": MODEL, "reasoningEffort": "medium"}
+            result = {"thread": {"id": THREAD, "turns": []}, "model": params.get("model") or MODEL,
+                      "reasoningEffort": params.get("effort") or "medium"}
         elif method == "model/list":
-            result = {"data": [{"id": MODEL, "model": MODEL, "displayName": "Test Model",
-                               "isDefault": True, "defaultReasoningEffort": "medium",
-                               "supportedReasoningEfforts": [{"reasoningEffort": "low"},
-                                                             {"reasoningEffort": "medium"}]}]}
+            # A test can give its own list, as Codex's `data` (the model
+            # popup's test); else one model with two levels.
+            listed = os.environ.get("FAKE_CODEX_MODELS")
+            result = {"data": json.loads(listed) if listed else [
+                {"id": MODEL, "model": MODEL, "displayName": "Test Model",
+                 "isDefault": True, "defaultReasoningEffort": "medium",
+                 "supportedReasoningEfforts": [{"reasoningEffort": "low"},
+                                               {"reasoningEffort": "medium"}]}]}
         elif method == "account/read":
             result = {"account": None, "requiresOpenaiAuth": False}
         elif method == "turn/start":

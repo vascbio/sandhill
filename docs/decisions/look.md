@@ -81,8 +81,10 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   24 high at the default size (growing with General's size), 14-point
   muted icons, shortcuts faint at the right, a 1-point line between
   groups and group names in small semibold muted text. A picked item is
-  tinted neutrally with its check in the text colour; the accent is for
-  the one main button, focus and links. Menus the Mac draws stay as
+  tinted neutrally with its check in the text colour (in the model popup
+  the check alone: its wash is the pointer's and the keyboard's; Juanjose,
+  2026-11-27, `agents.md`); the accent is for the one main button, focus
+  and links. Menus the Mac draws stay as
   macOS draws them. The Console's, a notebook's and project settings'
   kernel lists are one picker (`panes::kernels::picker`, 2026-11-26):
   groups named with their language's mark ("New R kernel" in the
@@ -128,7 +130,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   icon buttons (2026-11-26; `look::icon_button`): muted at rest; the text
   colour on an 8% wash when pointed at, 14% when pressed; on (a toggle
   on, its menu open) the text colour on 10%, 14% pointed at; picked (a
-  favourite's star, a chosen item's check) the text colour alone;
+  favourite's star, a chosen item's check) the text colour alone (the
+  model popup's favourite stars are filled and muted; Juanjose,
+  2026-11-27, `agents.md`);
   disabled faint, with no wash and no presses (`look::Off::off_when`; it
   was four opacities, and some still took presses). The accent is never
   an icon's colour (Wrap and the picture's hand tool were accent).

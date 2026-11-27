@@ -28,6 +28,9 @@ pub const DURATION_MS: f32 = 200.0;
 pub const POP_MS: f32 = 160.0;
 /// What a menu or popup grows from: 96% of its size.
 pub const POP_FROM: f32 = 0.96;
+/// What changes in place fades across this quickly: the model popup's
+/// levels when another model has other levels (Juanjose, 2026-11-27).
+pub const SWAP_MS: f32 = 120.0;
 /// How far a card rises into place, and a notice slides up.
 pub const CARD_RISE: f32 = 4.0;
 pub const NOTICE_RISE: f32 = 8.0;
@@ -90,6 +93,12 @@ pub fn fade() -> MotionSpec {
         .spring(spring())
 }
 
+/// What changes in place: it fades in over [`SWAP_MS`], easing out (a
+/// fade this short has no spring).
+pub fn swap() -> MotionSpec {
+    MotionSpec::new(timing(SWAP_MS)).values(MotionChannel::Opacity, [0.0, 1.0])
+}
+
 /// A motion where `spec` starts, with the failsafe armed: at rest (fully
 /// shown, full size, in place) [`SHOWN_BY_MS`] from now whatever becomes
 /// of its animation; the timer goes with the view's owner. Nothing plays
@@ -148,6 +157,8 @@ pub trait Moves {
     fn slides_up(self) -> Self;
     /// The steps' content as it unfolds: fades in.
     fn fades_in(self) -> Self;
+    /// What changes in place (the model popup's levels): fades across.
+    fn fades_across(self) -> Self;
 }
 
 impl Moves for View {
@@ -165,6 +176,10 @@ impl Moves for View {
 
     fn fades_in(self) -> Self {
         self.bind_motion(&entrance(fade()))
+    }
+
+    fn fades_across(self) -> Self {
+        self.bind_motion(&entrance(swap()))
     }
 }
 
@@ -210,6 +225,10 @@ mod tests {
             (NOTICE_RISE, 0.0)
         );
         assert_eq!(ends(&fade(), MotionChannel::Opacity), (0.0, 1.0));
+        assert_eq!(ends(&swap(), MotionChannel::Opacity), (0.0, 1.0));
+        // Quicker than the failsafe's deadline, on no spring.
+        assert!(swap().spring.is_none());
+        assert!(SWAP_MS < SHOWN_BY_MS as f32);
     }
 
     /// The failsafe's deadline comes after the spring settles, and soon:

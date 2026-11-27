@@ -11,6 +11,7 @@ mod earlier;
 mod edits;
 pub mod history;
 mod mentions;
+mod picker;
 pub mod quick;
 mod terminal;
 mod view;
@@ -150,7 +151,6 @@ enum Menu {
     Models,
     Mode,
     Context,
-    Account,
     History,
     Actions,
     Mention {
@@ -229,14 +229,13 @@ pub struct Agents {
     problem: Signal<Option<String>>,
     pending: Signal<bool>,
     menu: Signal<Option<Menu>>,
-    model_tab: Signal<String>,
+    /// The model popup's own state while it is open.
+    picker: Signal<picker::State>,
     mentions: Signal<Option<Vec<Mention>>>,
     mention_request: Signal<u64>,
     command_line: Signal<bool>,
     switching_view: Signal<bool>,
     effort_sequence: Signal<u64>,
-    effort_fill: nsh_core::element::AnimatedValue,
-    effort_target: Signal<f32>,
     summary: Signal<Option<String>>,
     /// The context panel's "Keep in mind" for Compact.
     compact_note: Signal<String>,
@@ -283,14 +282,12 @@ impl Default for Agents {
             problem: signal(None),
             pending: signal(false),
             menu: signal(None),
-            model_tab: signal(String::new()),
+            picker: signal(picker::State::default()),
             mentions: signal(None),
             mention_request: signal(0),
             command_line: signal(false),
             switching_view: signal(false),
             effort_sequence: signal(0),
-            effort_fill: animated_value(0.0),
-            effort_target: signal(0.0),
             summary: signal(None),
             compact_note: signal(String::new()),
             box_height: signal(settings::agent_input_height()),
@@ -697,12 +694,9 @@ impl Agents {
         change: impl FnOnce(&mut AgentOptions),
         mut command: Value,
     ) {
-        let moving_effort = command.get("effort").is_some()
-            && self.menu.get_untracked() == Some(Menu::Models)
-            && convo
-                .as_ref()
-                .is_none_or(|c| c.info.kind != "claude" || command.get("model").is_none());
-        if !moving_effort {
+        // The model popup closes itself: a model's pick keeps it open with
+        // the model's levels, a level's closes it (Juanjose, 2026-11-27).
+        if self.menu.get_untracked() != Some(Menu::Models) {
             self.menu.set(None);
         }
         let mut options = self.options(convo.as_ref());
@@ -808,6 +802,7 @@ impl Agents {
                     let text = command["model"].as_str().map_or_else(|| "/model".into(), |id| format!("/model {id}"));
                     screen.command(&text).await?;
                     if command["model"].is_null() && a.selected.get_untracked().as_ref() == Some(&c.info.id) {
+                        a.menu.set(None);
                         a.command_line.set(true);
                     }
                 } else if let Some(level) = command["effort"].as_str() {

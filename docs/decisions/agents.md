@@ -45,13 +45,53 @@ differs, this wins.
   in the composer picker, including Posit Assistant; PA manages models itself.
 
 ## Model and effort pickers
-- Thinking effort is one segmented bar (Juanjose, 2026-11-12,
-  after a Dribbble reference): the fill reaches the chosen level and carries
-  its name, ticks divide the rest, clicks and drags snap, the fill springs and
-  glows, and the strongest level is warm. No explanatory paragraph.
-  Model popup: fixed 380×360px, icon-only provider tabs on a 32px left rail in
-  alphabetical order with Favorites first, names in hover tooltips; the right
-  model list scrolls. New conversation starts with Codex (Juanjose, 2026-11-14).
+- The model and effort popup (Juanjose, 2026-11-27: Juanjose's choice of
+  direction B on `docs/design/ui/model-picker/picker-page.html`, built as
+  drawn; it replaced the segmented effort bar and the agents' rail of
+  2026-11-12): it opens from the model pill and from "/model", keeps its
+  380 × 360 points, and shows one list of models beside the chosen model's
+  effort levels. The list has Favorites first, then each turned-on agent
+  under its name and mark, alphabetical, its models in the agent's own
+  order; Sandhill writes no descriptions. The chosen model and level have
+  a check before the name and no tint (the wash is the pointer's and the
+  keyboard's); a star shows only on favourites (filled, muted) and on the
+  row under the pointer or the keyboard; Codex's starting model is marked
+  "Default"; a favourite the agent no longer lists shows its ID, faint,
+  "Not offered now", and can't be picked; the list opens with the chosen
+  model in view. The levels are the ones the agent reports for that model,
+  in its order, whatever their number, each named, with bars rising to the
+  strongest; the picked level's bars are in the text colour, warm when it
+  is the strongest; a model with no levels, or an agent that chooses its
+  own model, says "… sets its own effort." Picking a model keeps the popup
+  open so its levels show; picking a level closes it. Inside a
+  conversation another agent's models are faint under "… needs a new
+  conversation; this one is with …"; Posit Assistant's group says "Posit
+  Assistant chooses its model in its own settings." The account is a row
+  at the foot (the agent's account, its name, ›) opening the agent's
+  accounts in place: the one used checked, "Default for new chats", one
+  signed out faint with "Sign in on Agents", inside a conversation
+  "Switching keeps this conversation: it resumes on the other account.",
+  and Manage Accounts…. Keys, with the caret staying in the message box as
+  with the @ list: ↑↓ within a column, ←→ between the models and the
+  levels, Return on a model picks it and stays open, on a level picks it
+  and closes, Esc closes keeping the pick; Tab does nothing; the keyboard's
+  row has the wash and a thin accent ring. It opens with a fade and a grow
+  from 96% from the message box's right end, and the levels fade across in
+  0.12 s when the new model's levels differ; with Reduce Motion everything
+  lands at once. The pill in the message box stays as it was. Juanjose
+  approved the new words with this answer: "Default", "Not offered now",
+  "… needs a new conversation; this one is with …", "… sets its own
+  effort", "Posit Assistant chooses its model in its own settings.",
+  "Switching keeps this conversation: it resumes on the other account."
+  and "Sign in on Agents".
+- Codex's model names are written like their IDs (Juanjose, 2026-11-27):
+  when the only difference between a display name and its ID is a space
+  where the ID has a hyphen (letter case aside), the name shows
+  hyphenated ("GPT-6.1 Terra" for `gpt-6.1-terra` is "GPT-6.1-Terra")
+  wherever Sandhill names the model: the popup, the pill, a new
+  conversation and the context panel. Every other name, and every other
+  agent's, stays exactly as the agent sends it.
+- New conversation starts with Codex (Juanjose, 2026-11-14).
   Agents are turned on or off on Welcome → Agents (Juanjose, 2026-11-15), a
   choice of this Mac for every device: off, an agent is not offered, never
   asked for models, accounts or quota, and its old chats take no messages.
@@ -64,7 +104,7 @@ differs, this wins.
   new chats" tag, Sign In when needed, a ⋯ menu (Use for New Chats,
   Rename…, Remove…) and "+ Add Account…". Removing asks in the row; the
   agent's own login is never renamed or removed. Returned effort-variant siblings
-  share one row and slider levels map to real IDs, without a second `--effort`.
+  share one row and their levels map to real IDs, without a second `--effort`.
   Preserve explicit provider/model selections and existing chats on refresh.
 - Message box (Juanjose, 2026-11-16; `docs/design/done/composer-plan.md`):
   chips, then the text across the full width, then one row of pills:
@@ -89,9 +129,12 @@ differs, this wins.
   is shows as a ring and a percentage, "◔ 42%" (Juanjose, 2026-11-16).
 - "/" in the message box (Juanjose, 2026-11-16; `docs/design/done/slash-plan.md`):
   typed at the start of a message (or from the @ list's "Commands and
-  skills…"), it lists Sandhill's own (Compact while a conversation runs,
-  its bioinformatics guides), then the agent's commands and skills. A pick
-  is a chip, one per message, first; Compact runs at once. Codex's skills go
+  skills…"), it lists Sandhill's own (Model, which opens the model popup
+  with the keyboard on the chosen model (Juanjose, 2026-11-27); Compact
+  while a conversation runs; its bioinformatics guides), then the agent's
+  commands and skills; a person's own command or skill named "model" keeps
+  its place under them. A pick is a chip, one per message, first; Model
+  and Compact act at once. Codex's skills go
   as Codex's skill input; every other pick goes as "/name text"; a guide
   puts its instruction first. Claude Code's and Antigravity's lists come
   from their command and skill folders on the device (names and

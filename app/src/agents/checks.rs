@@ -2,10 +2,15 @@
 //! command doing what a click or key does (`agent …` in `src/checks.rs`):
 //!
 //! - `new`, `history`, `models`, `dismiss`: New conversation, its history,
-//!   the model popup, closing a popup;
-//! - `kind KIND`: a provider tab picked in the model popup, for a new
-//!   conversation (`claude`, `codex`);
-//! - `menu mode|context|account|actions`: a pill's or the header's popup;
+//!   the model popup (as a click on its pill opens it), closing a popup;
+//! - `kind KIND`: a new conversation with another agent (`claude`, `codex`),
+//!   as picking one of its models in the model popup does;
+//! - `choose KIND ID`: a model row of the open model popup picked (it
+//!   stays open); `favourite KIND:ID`: its star;
+//! - `key up|down|left|right|return|escape`: a key pressed while the model
+//!   popup is open (the caret in the message box);
+//! - `menu mode|context|account|actions`: a pill's or the header's popup
+//!   (`account`: the model popup's accounts, in place of its models);
 //! - `draft TEXT`, `attach PATH`, `mention @|#|/QUERY`, `send`;
 //! - `cells …`: the agent's cell work (`agents::cell_ai::check`);
 //! - `trust yes|no`: the pinned folder-trust card's answer;
@@ -37,12 +42,7 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
     match cmd {
         "new" => a.select(None),
         "history" => a.menu.set(Some(Menu::History)),
-        "models" => {
-            let kind = a.provider();
-            a.model_tab.set(kind.clone());
-            a.load_models(wb, &kind);
-            a.menu.set(Some(Menu::Models));
-        }
+        "models" => a.open_models(wb, false),
         "kind" => {
             if a.current().is_some() {
                 return Err("Only a new conversation can change its agent.".into());
@@ -52,13 +52,63 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
             }
             a.kind.set(value.to_owned());
             a.new_options.set(Default::default());
-            a.model_tab.set(value.to_owned());
             a.load_models(wb, value);
+        }
+        "choose" => {
+            let (kind, id) = value.split_once(' ').ok_or("choose KIND ID")?;
+            if a.menu.get_untracked() != Some(Menu::Models) {
+                return Err("the model popup isn't open".into());
+            }
+            let row = super::picker::view::now(a)
+                .lines
+                .into_iter()
+                .find_map(|line| match line {
+                    super::picker::Line::Model(row)
+                        if !row.in_favourites
+                            && row.kind == kind
+                            && row.id.as_deref() == Some(id) =>
+                    {
+                        Some(row)
+                    }
+                    _ => None,
+                })
+                .ok_or_else(|| format!("the popup has no {kind} model {id}"))?;
+            if !row.usable {
+                return Err(format!("{id} can't be picked here"));
+            }
+            a.pick_model(wb, &row);
+        }
+        "favourite" => {
+            if !value.contains(':') {
+                return Err("favourite KIND:ID".into());
+            }
+            a.favourites.update(|list| {
+                super::picker::toggle_favourite(list, value);
+                crate::settings::set_agent_favourites(list);
+            });
+        }
+        "key" => {
+            if a.menu.get_untracked() != Some(Menu::Models) {
+                return Err("the model popup isn't open".into());
+            }
+            let key = match value {
+                "up" => super::picker::Key::Up,
+                "down" => super::picker::Key::Down,
+                "left" => super::picker::Key::Left,
+                "right" => super::picker::Key::Right,
+                "return" => super::picker::Key::Return,
+                "escape" => super::picker::Key::Escape,
+                other => return Err(format!("no key {other:?}")),
+            };
+            a.picker_key(wb, key);
+        }
+        "menu" if value == "account" => {
+            a.open_models(wb, false);
+            a.picker.update(|s| s.accounts = true);
         }
         "menu" => a.menu.set(Some(match value {
             "mode" => Menu::Mode,
             "context" => Menu::Context,
-            "account" => Menu::Account,
             "actions" => Menu::Actions,
             other => return Err(format!("no menu {other:?}")),
         })),
@@ -275,14 +325,18 @@ pub(crate) fn run(wb: &Workbench, arg: &str) -> Result<Option<String>, String> {
                         .collect()
                 })
                 .unwrap_or_default();
+            let options = a.options(current.as_ref());
             return Ok(Some(format!(
-                "agent-state: kind {} · conversation {:?} · box {:?} · chips {refs:?} · menu {:?} · problem {:?} · next {next:?} · status {}",
+                "agent-state: kind {} · conversation {:?} · box {:?} · chips {refs:?} · menu {:?} · model {:?} · effort {:?} · picker {:?} · problem {:?} · next {next:?} · status {}",
                 current
                     .as_ref()
                     .map_or_else(|| a.kind.get_untracked(), |c| c.info.kind.clone()),
                 current.as_ref().map(|c| c.info.id.clone()),
                 draft.text,
                 a.menu.get_untracked(),
+                options.model,
+                options.effort,
+                a.picker.get_untracked(),
                 a.problem.get_untracked(),
                 agent,
             )));

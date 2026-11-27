@@ -183,17 +183,28 @@ fn project_chat_and_welcome_use_an_isolated_daemon() {
     assert!(app.screen().enabled("id:agent-send").unwrap());
     app.press_key("backspace").unwrap();
     app.wait_for_within("id:agent-box-hint", wait).unwrap();
-    app.press("id:agent-model").unwrap();
-    app.wait_for_within("id:agent-model-option", wait).unwrap();
-    app.wait_for_within("id:agent-effort-bar", wait).unwrap();
+    // The model popup: a level's pick closes it (Juanjose, 2026-11-27).
     // One press each, also while the model list is still arriving (a
     // press on the level shown before anything was chosen used to be
     // passed over).
-    app.press("label:Low").unwrap();
-    app.wait_for_within("text:Low", wait).unwrap();
-    app.press("label:Medium").unwrap();
-    app.wait_for_within("text:Medium", wait).unwrap();
+    let checked = "id:model-picker-levels >> label:Low >> id:agent-effort-check";
     app.press("id:agent-model").unwrap();
+    app.wait_for_within("id:agent-model-option", wait).unwrap();
+    app.wait_for_within("id:agent-effort-option", wait).unwrap();
+    app.press("label:Low").unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within(checked, wait).unwrap();
+    app.press("label:Medium").unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_within(
+        "id:model-picker-levels >> label:Medium >> id:agent-effort-check",
+        wait,
+    )
+    .unwrap();
+    app.press("id:agent-model").unwrap();
+    app.wait_for_gone("id:model-picker", wait).unwrap();
 
     app.type_text("id:agent-composer", "@sam").unwrap();
     app.wait_for_within("id:agent-mention-item", wait).unwrap();

@@ -68,9 +68,8 @@ impl Agents {
                     if listed.is_empty() {
                         listed = daemon.call::<Vec<Value>>(Call::AgentCommands { kind: kind.clone(), cwd: project }).await.unwrap_or_default();
                     }
-                    if convo.is_some_and(|c| c.info.running) && composer::can_compact(&kind) {
-                        listed.insert(0, json!({"kind":"compact","name":"compact","description":"Compact this conversation"}));
-                    }
+                    let compact = convo.is_some_and(|c| c.info.running) && composer::can_compact(&kind);
+                    composer::sandhill_commands(&mut listed, compact);
                     listed.into_iter().map(|item| Mention { detail: item["description"].as_str().map(str::to_owned), item, label: None, source: None }).collect()
                 }
                 _ => Vec::new(),
@@ -107,6 +106,10 @@ impl Agents {
     pub(super) fn pick_mention(&self, wb: &Workbench, item: Mention, sign: char) {
         if composer::ref_kind(&item.item) == "compact" {
             self.compact(wb);
+        } else if composer::ref_kind(&item.item) == "model" {
+            // "/model" opens the model popup, the keyboard on the chosen
+            // model; it is no chip.
+            self.open_models(wb, true);
         } else if let Some(source) = item.source {
             let name = composer::ref_name(&item.item).to_owned();
             let mime = source["mime"].as_str().unwrap_or_default();

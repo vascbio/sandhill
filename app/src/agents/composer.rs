@@ -12,6 +12,10 @@ pub struct ModelChoice {
     /// What the CLI takes; `None` leaves the CLI's own choice.
     pub id: Option<String>,
     pub label: String,
+    /// Not in the agent's list now (a favourite, or a conversation's model,
+    /// it no longer offers): its label is its ID, and the model popup says
+    /// "Not offered now".
+    pub gone: bool,
 }
 
 /// An agent's models and efforts, as its model menu lists them.
@@ -20,12 +24,16 @@ pub struct Models {
     pub models: Vec<ModelChoice>,
     /// The model new conversations get until another is picked.
     pub start: usize,
-    /// Thinking effort levels, lowest first.
+    /// Thinking effort levels of the model asked about, lowest first.
     pub efforts: Vec<String>,
     /// The level a session gets when none is picked: the CLI's own.
     pub recommended: String,
     /// Actual returned IDs grouped by effort, only for Antigravity families.
     pub effort_families: Vec<Vec<(String, String)>>,
+    /// Whether these are the agent's own models (Claude Code's known list,
+    /// or what an agent listed), not a stand-in while its list loads: only
+    /// then is a model missing from them not offered now.
+    pub listed: bool,
 }
 
 fn strings(list: &[&str]) -> Vec<String> {
@@ -52,22 +60,26 @@ pub fn known_models(kind: &str) -> Models {
             .map(|(id, label)| ModelChoice {
                 id: Some(id.to_string()),
                 label: label.to_string(),
+                gone: false,
             })
             .collect(),
             start: 1,
             efforts: strings(&["low", "medium", "high", "xhigh", "max"]),
             recommended: "medium".into(),
             effort_families: Vec::new(),
+            listed: true,
         },
         "codex" => Models {
             models: vec![ModelChoice {
                 id: None,
                 label: "Codex's default model".into(),
+                gone: false,
             }],
             start: 0,
             efforts: strings(&["low", "medium", "high", "xhigh"]),
             recommended: "medium".into(),
             effort_families: Vec::new(),
+            listed: false,
         },
         "openscience" | "omp" | "pi" => Models {
             models: vec![ModelChoice {
@@ -78,21 +90,25 @@ pub fn known_models(kind: &str) -> Models {
                     _ => "OpenScience's configured model",
                 }
                 .into(),
+                gone: false,
             }],
             start: 0,
             efforts: Vec::new(),
             recommended: String::new(),
             effort_families: Vec::new(),
+            listed: false,
         },
         _ => Models {
             models: vec![ModelChoice {
                 id: None,
                 label: "Antigravity models not loaded".into(),
+                gone: false,
             }],
             start: 0,
             efforts: strings(&["low", "medium", "high"]),
             recommended: "medium".into(),
             effort_families: Vec::new(),
+            listed: false,
         },
     }
 }
@@ -121,7 +137,9 @@ impl Models {
                 .is_some_and(|family| family.iter().any(|(_, model)| Some(model.as_str()) == b))
     }
 
-    /// Keep a stored favourite's actual ID, with the family's display label.
+    /// Keep a stored favourite's actual ID, with the family's display label;
+    /// one the agent doesn't list is named by its ID, and is gone once the
+    /// agent's own list is in.
     pub fn choice(&self, id: &str) -> ModelChoice {
         self.models
             .iter()
@@ -129,10 +147,12 @@ impl Models {
             .map(|m| ModelChoice {
                 id: Some(id.into()),
                 label: m.label.clone(),
+                gone: m.gone,
             })
             .unwrap_or_else(|| ModelChoice {
                 id: Some(id.into()),
-                label: format!("{id} (unavailable)"),
+                label: id.into(),
+                gone: self.listed,
             })
     }
 
@@ -197,6 +217,7 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
     };
     let selected = chosen.or_else(|| listed[start]["id"].as_str());
     models.models.clear();
+    models.listed = true;
     for m in listed {
         let id = m["id"].as_str();
         if models
@@ -206,9 +227,11 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
         {
             continue;
         }
+        let label = m["label"].as_str().or(id).unwrap_or_default();
         let mut choice = ModelChoice {
             id: id.map(str::to_string),
-            label: m["label"].as_str().or(id).unwrap_or_default().to_string(),
+            label: model_name(kind, id.unwrap_or_default(), label),
+            gone: false,
         };
         if kind == "antigravity"
             && let Some((base, _)) = id.and_then(variant)
@@ -253,7 +276,10 @@ pub fn listed_models(kind: &str, listed: &[Value], chosen: Option<&str>) -> Mode
         models.efforts = efforts;
         models.recommended = recommended;
     } else if let Some(model) = listed.iter().find(|m| m["id"].as_str() == selected) {
-        if let Some(efforts) = model["efforts"].as_array().filter(|e| !e.is_empty()) {
+        // The levels the model lists, exactly: none when it lists none
+        // (Juanjose, 2026-11-27: whatever their number). A listing that
+        // doesn't say keeps the agent's own.
+        if let Some(efforts) = model["efforts"].as_array() {
             models.efforts = efforts
                 .iter()
                 .filter_map(|e| e.as_str().map(str::to_string))
@@ -303,7 +329,10 @@ pub fn model_id(t: &TerminalInfo) -> Option<String> {
 /// "Opus 5.5" once the agent says, else what it was started with.
 pub fn model_label(t: &TerminalInfo) -> String {
     if let Some(model) = report(t, "status").and_then(|s| s["model"].as_str()) {
-        return model.trim_start_matches("Claude ").to_string();
+        let id = report(t, "status")
+            .and_then(|s| s["model_id"].as_str())
+            .unwrap_or_default();
+        return model_name(&t.kind, id, model.trim_start_matches("Claude "));
     }
     let id = t.options.model.as_deref();
     known_models(&t.kind)
@@ -323,6 +352,17 @@ pub fn effort_of(t: &TerminalInfo) -> Option<String> {
         .and_then(|s| s["effort"].as_str())
         .map(str::to_string)
         .or_else(|| t.options.effort.clone())
+}
+
+/// A model's name as Sandhill shows it: as the agent sends it, except that
+/// Codex's are written like their IDs when a space where the ID has a
+/// hyphen is the only difference, letter case aside ("GPT-6.1 Terra" for
+/// `gpt-6.1-terra` is "GPT-6.1-Terra"; Juanjose, 2026-11-27).
+pub fn model_name(kind: &str, id: &str, label: &str) -> String {
+    if kind == "codex" && label.contains(' ') && label.replace(' ', "-").eq_ignore_ascii_case(id) {
+        return label.replace(' ', "-");
+    }
+    label.to_string()
 }
 
 /// "Opus" for "Opus 5.5": the chip leaves the version out.
@@ -728,8 +768,8 @@ pub fn filter_mentions<'a>(all: &'a [Mention], query: &str) -> Vec<(String, Vec<
         .collect()
 }
 
-/// The "/" list's groups, in order: Sandhill's own (Compact, its guides),
-/// then the agent's commands and skills.
+/// The "/" list's groups, in order: Sandhill's own (Model, Compact, its
+/// guides), then the agent's commands and skills.
 pub const SLASH_GROUPS: [(&str, &str); 3] = [
     ("sandhill", "Sandhill"),
     ("command", "Commands"),
@@ -738,9 +778,23 @@ pub const SLASH_GROUPS: [(&str, &str); 3] = [
 
 fn slash_group(kind: &str) -> &str {
     match kind {
-        "compact" | "guide" => "sandhill",
+        "model" | "compact" | "guide" => "sandhill",
         kind => kind,
     }
+}
+
+/// Puts Sandhill's own commands first in the "/" list: "/model", which
+/// opens the model popup (Juanjose, 2026-11-27), and Compact while the
+/// conversation runs (`compact`). A person's own command or skill named
+/// "model" keeps its place under Commands or Skills.
+pub fn sandhill_commands(listed: &mut Vec<Value>, compact: bool) {
+    if compact {
+        listed.insert(
+            0,
+            json!({"kind":"compact","name":"compact","description":"Compact this conversation"}),
+        );
+    }
+    listed.insert(0, json!({"kind":"model","name":"model"}));
 }
 
 /// The "/" list's items matching `query` (any part of the name or
@@ -1106,7 +1160,9 @@ mod tests {
             stale.models.last().unwrap().id.as_deref(),
             Some("removed-model")
         );
-        assert!(stale.models.last().unwrap().label.contains("unavailable"));
+        // A model the agent doesn't list now is named by its ID, and gone.
+        assert_eq!(stale.models.last().unwrap().label, "removed-model");
+        assert!(stale.models.last().unwrap().gone);
     }
 
     #[test]
@@ -1216,6 +1272,44 @@ mod tests {
         assert_eq!(typed_mention("/review now", 11), None);
         assert_eq!(typed_mention("see /tmp", 8), None);
         assert_eq!(typed_mention("@data/x", 7), Some((0, "data/x".into(), '@')));
+    }
+
+    #[test]
+    fn slash_lists_model_first_with_sandhills_own() {
+        let mut listed = vec![
+            json!({"kind": "command", "name": "model", "description": "My own model command"}),
+            json!({"kind": "guide", "name": "rnaseq", "description": "RNA-seq"}),
+        ];
+        sandhill_commands(&mut listed, true);
+        let all: Vec<Mention> = listed
+            .into_iter()
+            .map(|item| Mention {
+                detail: item["description"].as_str().map(str::to_owned),
+                item,
+                label: None,
+                source: None,
+            })
+            .collect();
+        let groups = filter_commands(&all, "");
+        let names: Vec<(String, Vec<&str>)> = groups
+            .iter()
+            .map(|(group, items)| (group.clone(), items.iter().map(|m| m.name()).collect()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("Sandhill".to_owned(), vec!["model", "compact", "rnaseq"]),
+                ("Commands".to_owned(), vec!["model"]),
+            ]
+        );
+        // Typing narrows to it; it is no chip.
+        let typed = filter_commands(&all, "mod");
+        assert_eq!(typed[0].1[0].item["kind"], "model");
+        assert!(!is_slash(&typed[0].1[0].item));
+        // Without a running conversation, no Compact.
+        let mut listed = Vec::new();
+        sandhill_commands(&mut listed, false);
+        assert_eq!(listed, [json!({"kind": "model", "name": "model"})]);
     }
 
     #[test]

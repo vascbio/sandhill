@@ -14,7 +14,7 @@ use sandhill_proto::{Call, SessionStatus, TerminalInfo};
 use serde_json::{Value, json};
 
 use super::{
-    Agents, Conversation, KINDS, Menu,
+    Agents, Conversation, Menu,
     chat::{self, Ask, Item},
     composer, kind_of, turned_off,
 };
@@ -2151,6 +2151,15 @@ fn handle_keys(
     if event.shift || event.alt || event.ctrl || event.meta {
         return false;
     }
+    // The model popup takes the arrows and Return while it is open (Tab
+    // does nothing there); the caret stays in the box.
+    if menu == Some(Menu::Models) {
+        if let Some(key) = super::picker::Key::named(key) {
+            a.picker_key(wb, key);
+            return true;
+        }
+        return key == "Tab";
+    }
     if let Some(Menu::Mention {
         sign,
         query,
@@ -2323,7 +2332,6 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     // The model: the agent's mark, its name and the effort as small bars
     // (Juanjose, 2026-11-26; idea B).
     let model_wb = wb.clone();
-    let tab = kind.clone();
     let mut model_pill = look::capsule(look::control_row())
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
@@ -2341,16 +2349,22 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
                 .min_w(px(0.0)),
         );
     if let Some((level, levels)) = effort_level(&models, &model, &options) {
-        model_pill = model_pill.child(effort_ticks(level, levels));
+        let muted = palette().muted;
+        model_pill = model_pill.child(view().ml(px(look::GAP_2)).child(super::picker::view::bars(
+            level,
+            levels,
+            move || muted,
+        )));
     }
+    // A click opens the model popup (and a second closes it), the caret
+    // staying in the message box for its keys.
     actions = actions.child(model_pill.on_press(move || {
         let a = &model_wb.agents;
-        let opening = a.menu.get_untracked() != Some(Menu::Models);
-        if opening {
-            a.model_tab.set(tab.clone());
-            a.load_models(&model_wb, &tab);
+        if a.menu.get_untracked() == Some(Menu::Models) {
+            a.menu.set(None);
+        } else {
+            a.open_models(&model_wb, false);
         }
-        a.menu.set(opening.then_some(Menu::Models));
     }));
     let send_wb = wb.clone();
     let ready = on
@@ -2394,51 +2408,20 @@ fn composer_actions(wb: &Workbench, reference: ComponentRef<RichEditor>) -> View
     body
 }
 
-/// The effort chosen and how many levels the agent has, for the model
-/// pill's bars (the same levels as the effort bar).
+/// The effort chosen and how many levels the chosen model has, for the
+/// model pill's bars (the same as the model popup's levels).
 fn effort_level(
     models: &composer::Models,
     model: &composer::ModelChoice,
     options: &sandhill_proto::AgentOptions,
 ) -> Option<(usize, usize)> {
-    let chosen = models
-        .variant_effort(model.id.as_deref())
-        .or(options.effort.as_deref())
-        .unwrap_or(&models.recommended)
-        .to_string();
     let levels = models.efforts.len();
     (levels > 0).then(|| {
-        let at = models
-            .efforts
-            .iter()
-            .position(|level| *level == chosen)
-            .unwrap_or(0);
-        (at, levels)
+        (
+            super::picker::chosen_level(models, model.id.as_deref(), options.effort.as_deref()),
+            levels,
+        )
     })
-}
-
-/// The effort as small rising bars, those up to `level` filled.
-fn effort_ticks(level: usize, levels: usize) -> View {
-    let p = palette();
-    let mut ticks = view()
-        .flex_row()
-        .items_end()
-        .gap(px(look::GAP_2))
-        .h(px(11.0))
-        .ml(px(look::GAP_2))
-        .flex_none()
-        .test_id("agent-effort-ticks");
-    for i in 0..levels {
-        let height = 5.0 + 6.0 * i as f32 / (levels.max(2) - 1) as f32;
-        ticks = ticks.child(
-            view()
-                .w(px(3.0))
-                .h(px(height.round()))
-                .rounded(px(1.0))
-                .bg(if i <= level { p.muted } else { p.faint }),
-        );
-    }
-    ticks
 }
 
 /// The round send button (Juanjose, 2026-11-26; idea B): filled with the
@@ -2483,7 +2466,7 @@ fn composer_popup(
     let a = &wb.agents;
     let menu = a.menu.get()?;
     let width = match menu {
-        Menu::Models => 380.0,
+        Menu::Models => super::picker::view::WIDTH,
         Menu::Context => 360.0,
         _ => frame.get().size.width.0.max(190.0),
     };
@@ -2495,11 +2478,13 @@ fn composer_popup(
         let wb = wb.clone();
         dynamic(move || make(&wb)).into_element()
     };
+    let models = menu == Menu::Models;
     let contents = match menu {
-        Menu::Models => own(model_popup),
+        // Made once as it opens: picking a model keeps it open, and its
+        // list keeps its place.
+        Menu::Models => super::picker::view::popup(wb),
         Menu::Mode => own(mode_popup),
         Menu::Context => own(context_popup),
-        Menu::Account => own(account_popup),
         Menu::Mention {
             sign,
             query,
@@ -2532,6 +2517,14 @@ fn composer_popup(
                     .p(px(look::GAP_6))
                     .gap(px(look::GAP_4))
                     .w(px(width))
+                    // The model popup grows from the message box's right
+                    // end, where its pill is.
+                    .when(models, |v| {
+                        v.transform_origin(
+                            nsh_core::TransformOrigin::parse("right bottom")
+                                .expect("fixed popup origin"),
+                        )
+                    })
                     .when(!follows_typing, |v| v.pops_in())
                     .child(contents),
             ),
@@ -2559,158 +2552,8 @@ fn mode_popup(wb: &Workbench) -> AnyElement {
     contents.into_element()
 }
 
-fn model_popup(wb: &Workbench) -> AnyElement {
-    let a = &wb.agents;
-    let active = a.model_tab.get();
-    let current = a.current();
-    let kind = a.provider();
-    let options = a.options(current.as_ref());
-    let mut rail = view().w(px(32.0)).flex_none().gap(px(look::GAP_4));
-    let w = wb.clone();
-    rail = rail.child(icon_button(
-        "star",
-        "Favourites",
-        "model-favourites",
-        move || w.agents.model_tab.set("favourites".into()),
-    ));
-    for provider in KINDS.iter().filter(|k| !turned_off(k.kind)) {
-        let wb = wb.clone();
-        let picked = active == provider.kind;
-        let state = provider.kind;
-        rail = rail.child(
-            view()
-                .size(move || px(look::control_row()))
-                .items_center()
-                .justify_center()
-                .rounded(px(look::CONTROL_RADIUS))
-                .role(AccessibilityRole::Button)
-                .cursor_pointer()
-                .label(provider.name)
-                .tooltip(look::tip(provider.name))
-                .test_id(&format!("model-{}", provider.kind))
-                .child(agent_mark(provider.kind, look::icon, palette().text))
-                .on_press(move || {
-                    wb.agents.model_tab.set(state.into());
-                    wb.agents.load_models(&wb, state);
-                })
-                .style_when(move || picked, |s| s.bg(palette().ink(look::ROW_HOVER))),
-        );
-    }
-    let favourites = a.favourites.get();
-    let mut list = view().w_full().gap(px(look::GAP_4));
-    let chosen = if active == "favourites" {
-        kind.clone()
-    } else {
-        active.clone()
-    };
-    let offers = a.available_models(&chosen, options.model.as_deref());
-    let candidates: Vec<_> = if active == "favourites" {
-        favourites
-            .iter()
-            .filter_map(|key| key.split_once(':'))
-            .filter(|(kind, _)| !turned_off(kind))
-            .map(|(kind, id)| {
-                (
-                    kind.to_owned(),
-                    a.available_models(kind, Some(id)).choice(id),
-                )
-            })
-            .collect()
-    } else {
-        offers
-            .models
-            .iter()
-            .cloned()
-            .map(|model| (chosen.clone(), model))
-            .collect()
-    };
-    if candidates.is_empty() {
-        list = list.child(small("No models to show."));
-    }
-    for (provider, model) in candidates {
-        let usable =
-            current.as_ref().is_none_or(|c| c.info.kind == provider) && !turned_off(&provider);
-        let fav_key = model.id.as_ref().map(|id| format!("{provider}:{id}"));
-        let starred = fav_key.as_ref().is_some_and(|key| favourites.contains(key));
-        let title = model.label.clone();
-        let choose = wb.clone();
-        let checked = provider == kind
-            && offers.same_model(
-                model.id.as_deref(),
-                selected_model(&offers, options.model.as_deref())
-                    .id
-                    .as_deref(),
-            );
-        list = list.child(
-            row()
-                .child(widgets::enabled(
-                    menu_row(&title, move || {
-                        choose
-                            .agents
-                            .choose_model(&choose, provider.clone(), model.clone())
-                    })
-                    .flex_1()
-                    .test_id("agent-model-option"),
-                    usable,
-                ))
-                // Picked neutrally: the check in the text colour.
-                .child(checked.then(|| icon("check", look::icon, palette().text)))
-                .child(fav_key.map(|key| {
-                    let favourites = a.favourites;
-                    // A favourite's star fills, in the text colour (it never
-                    // filled, and showed a wash instead).
-                    look::picked_icon_button(
-                        if starred { "star.filled" } else { "star" },
-                        false,
-                        move || starred,
-                    )
-                    .label(
-                        if starred {
-                            "Remove from favourites"
-                        } else {
-                            "Add to favourites"
-                        }
-                        .to_owned(),
-                    )
-                    .test_id("agent-toggle-favourite")
-                    .tooltip(look::tip(if starred {
-                        "Remove from favourites"
-                    } else {
-                        "Add to favourites"
-                    }))
-                    .on_press(move || {
-                        favourites.update(|list| {
-                            if let Some(index) = list.iter().position(|item| item == &key) {
-                                list.remove(index);
-                            } else {
-                                list.push(key.clone());
-                            }
-                            crate::settings::set_agent_favourites(list);
-                        });
-                    })
-                })),
-        );
-    }
-    let effort =
-        (active == "favourites" || active == kind).then(|| effort_bar(wb, &kind, &offers, current));
-    view()
-        .flex_row()
-        .h(px(346.0))
-        .gap(px(look::GAP_6))
-        .child(rail)
-        .child(
-            view()
-                .flex_1()
-                .min_w(px(0.0))
-                .gap(px(look::GAP_6))
-                .child(scroll().flex_1().min_h(px(0.0)).child(list))
-                .child(effort)
-                .child(pill("Accounts…", "agent-account", toggle(a, Menu::Account))),
-        )
-        .into_element()
-}
-
-fn selected_model(models: &composer::Models, id: Option<&str>) -> composer::ModelChoice {
+/// The model chosen: the one picked, else the one the agent starts with.
+pub(super) fn selected_model(models: &composer::Models, id: Option<&str>) -> composer::ModelChoice {
     id.map_or_else(
         || {
             models
@@ -2720,190 +2563,11 @@ fn selected_model(models: &composer::Models, id: Option<&str>) -> composer::Mode
                 .unwrap_or(composer::ModelChoice {
                     id: None,
                     label: "Default".into(),
+                    gone: false,
                 })
         },
         |id| models.choice(id),
     )
-}
-
-fn effort_bar(
-    wb: &Workbench,
-    kind: &str,
-    models: &composer::Models,
-    conversation: Option<Conversation>,
-) -> View {
-    let options = wb.agents.options(conversation.as_ref());
-    let model = selected_model(models, options.model.as_deref());
-    // The effort chosen (by the model picked, or as a choice of its own),
-    // apart from the one only shown by default.
-    let chosen = models
-        .variant_effort(model.id.as_deref())
-        .or(options.effort.as_deref())
-        .map(str::to_string);
-    let effort = chosen.as_deref().unwrap_or(&models.recommended);
-    let levels = models.efforts.len();
-    let selected = models
-        .efforts
-        .iter()
-        .position(|level| level == effort)
-        .unwrap_or(0);
-    let fraction = (selected + 1) as f32 / levels.max(1) as f32;
-    let mut bar = look::capsule(look::control_card())
-        .w_full()
-        .relative()
-        .group()
-        .test_id("agent-effort-bar");
-    let Some(level) = models.efforts.get(selected) else {
-        return bar.child(small("Set by the agent"));
-    };
-    let warm = levels > 1 && selected + 1 == levels;
-    let p = palette();
-    let color = if warm { p.warn } else { p.accent };
-    let glow = BoxShadow {
-        offset_x: px(0.0),
-        offset_y: px(0.0),
-        blur: px(12.0),
-        spread: px(0.0),
-        color: color.light.alpha(0.45).into(),
-        inset: false,
-    };
-    let dark_glow = BoxShadow {
-        color: color.dark.alpha(0.45).into(),
-        ..glow
-    };
-    let mut fill = view()
-        .absolute()
-        .inset_0()
-        .pointer_events(nsh_core::PointerEvents::None)
-        .rounded(px(look::CONTROL_RADIUS))
-        .bg(color)
-        .transform_origin(
-            nsh_core::TransformOrigin::parse("left center").expect("fixed bar origin"),
-        )
-        .group_hover(|s| s.shadow([glow]))
-        .group_active(|s| s.shadow([glow]))
-        .dark(|s| {
-            s.group_hover(|s| s.shadow([dark_glow]))
-                .group_active(|s| s.shadow([dark_glow]))
-        })
-        .child(
-            view()
-                .absolute()
-                .top(px(look::GAP_6))
-                .bottom(px(look::GAP_6))
-                .right(px(look::GAP_4))
-                .w(px(2.0))
-                .rounded_full()
-                .bg(look::primary_text()),
-        );
-    if wb.agents.effort_target.get() == fraction {
-        fill = fill.bind_transform(nsh_core::TransformKind::ScaleX, &wb.agents.effort_fill);
-    } else {
-        fill = fill.scale_x(fraction);
-    }
-    for i in selected + 1..levels {
-        bar = bar.child(
-            view()
-                .absolute()
-                .left(relative(i as f32 / levels as f32))
-                .top(px(look::GAP_6))
-                .bottom(px(look::GAP_6))
-                .w(px(1.0))
-                .bg(p.faint)
-                .pointer_events(nsh_core::PointerEvents::None),
-        );
-    }
-    bar = bar.child(fill).child(
-        view()
-            .absolute()
-            .inset_0()
-            .justify_center()
-            .pl(px(look::GAP_8))
-            .pointer_events(nsh_core::PointerEvents::None)
-            .child(
-                widgets::small(composer::effort_name(level), look::primary_text())
-                    .number_of_lines(1),
-            ),
-    );
-    for (i, level) in models.efforts.iter().enumerate() {
-        let wb = wb.clone();
-        let level = level.clone();
-        let kind = kind.to_owned();
-        let current = conversation.clone();
-        let variant = models.effort_model(model.id.as_deref(), &level);
-        let label = composer::effort_name(&level);
-        let chosen = chosen.clone();
-        let select = move || {
-            if !effort_press_counts(chosen.as_deref(), &level) || turned_off(&kind) {
-                return;
-            }
-            let target = (i + 1) as f32 / levels as f32;
-            let fill = wb.agents.effort_fill;
-            if reduce_motion() {
-                fill.set(target);
-            } else {
-                if wb.agents.effort_target.get_untracked() != fraction {
-                    fill.set(fraction);
-                }
-                drop(fill.spring(
-                    target,
-                    Spring {
-                        stiffness: 420.0,
-                        damping: 37.0,
-                        ..Spring::default()
-                    },
-                ));
-            }
-            wb.agents.effort_target.set(target);
-            let model = variant.as_ref().and_then(|m| m.id.clone());
-            let effort = variant.is_none().then(|| level.clone());
-            let mut command = json!({"effort":effort});
-            if model.is_some() {
-                command["model"] = json!(model);
-            }
-            wb.agents.set_choice(
-                &wb,
-                current.clone(),
-                |options| {
-                    if model.is_some() {
-                        options.model = model.clone();
-                    }
-                    options.effort = effort.clone();
-                },
-                command,
-            );
-            wb.agents.menu.set(Some(Menu::Models));
-        };
-        let drag = select.clone();
-        bar = bar.child(
-            view()
-                .h_full()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .label(label.clone())
-                .role(AccessibilityRole::Button)
-                .tooltip(look::tip(&label))
-                .test_id("agent-effort")
-                .on_mouse_move(move |event: &nsh_core::MouseEvent| {
-                    if event.pressed_button == Some(nsh_core::MouseButton::Left) {
-                        drag();
-                    }
-                })
-                .on_press(select),
-        );
-    }
-    bar
-}
-
-/// Whether pressing effort `level` changes anything: only when it isn't
-/// the effort already chosen. The one shown without a choice (the agent's
-/// recommended, or the first level while the model list is still loading)
-/// doesn't count, so pressing it records it: before, pressing "Low" while
-/// the list loaded did nothing, and "Medium" showed once it arrived.
-fn effort_press_counts(chosen: Option<&str>, level: &str) -> bool {
-    chosen != Some(level)
 }
 
 fn context_percent(status: &Value) -> Option<f64> {
@@ -2916,43 +2580,6 @@ fn context_popup(wb: &Workbench) -> AnyElement {
     } else {
         super::context_panel::plain(wb)
     }
-}
-
-fn account_popup(wb: &Workbench) -> AnyElement {
-    let a = &wb.agents;
-    let kind = a.provider();
-    let current = a.current();
-    let mut body = view().gap(px(look::GAP_4)).child(heading("Accounts"));
-    let options = a.options(current.as_ref());
-    for account in a
-        .accounts
-        .get()
-        .into_iter()
-        .filter(|account| account.kind == kind && !turned_off(&account.kind))
-    {
-        let selected = options.account.as_deref().unwrap_or(&kind) == account.id;
-        let line = format!("{}{}", account.name, if selected { " ✓" } else { "" });
-        let wb = wb.clone();
-        let is_current = current.is_some();
-        let signed_in = account.signed_in;
-        body = body.child(widgets::enabled(
-            menu_row(&line, move || {
-                let a = &wb.agents;
-                if is_current {
-                    a.switch_account(&wb, account.clone());
-                } else {
-                    a.new_options
-                        .update(|options| options.account = Some(account.id.clone()));
-                    a.menu.set(None);
-                }
-            }),
-            signed_in != Some(false),
-        ));
-    }
-    body.child(button("Manage accounts…", || {
-        welcome::show_page(welcome::Page::Accounts)
-    }))
-    .into_element()
 }
 
 fn mentions_popup(
@@ -3079,18 +2706,4 @@ fn chip(label: &str) -> View {
         .px(px(look::GAP_6))
         .gap(px(look::GAP_4))
         .child(small(label))
-}
-
-#[cfg(test)]
-mod effort_tests {
-    use super::effort_press_counts;
-
-    #[test]
-    fn a_press_counts_unless_that_effort_is_already_chosen() {
-        // Nothing chosen yet (the list still loading shows its first level):
-        // pressing the level shown records it.
-        assert!(effort_press_counts(None, "low"));
-        assert!(effort_press_counts(Some("medium"), "low"));
-        assert!(!effort_press_counts(Some("low"), "low"));
-    }
 }
