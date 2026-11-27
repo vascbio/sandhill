@@ -41,6 +41,7 @@ pub mod patch;
 pub mod paths;
 pub mod preview;
 pub mod projects;
+mod python_privacy;
 pub mod qmd;
 pub mod quick;
 pub mod quirks;

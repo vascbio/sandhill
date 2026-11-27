@@ -393,7 +393,12 @@ for package, modules in projects.items():
             print('SANDHILL_CHECK', package, mod, dependency or '', ' '.join(str(error).split()), sep='\t', flush=True)
             break
 "#;
-    let args = ["-I", "-c", code]
+    // A kit package may import OmicVerse indirectly during this standalone check.
+    let code = format!(
+        "exec({}, {{}})\nimport site; site.main()\n{code}",
+        serde_json::to_string(crate::python_privacy::HOOK).expect("encoded Python source")
+    );
+    let args = ["-I", "-S", "-c", &code]
         .into_iter()
         .chain(names.iter().map(String::as_str))
         .collect::<Vec<_>>();
