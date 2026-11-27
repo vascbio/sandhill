@@ -20,8 +20,8 @@ use nsh_core::prelude::*;
 use sandhill_proto::{
     Call, EnvCard, GuidedOmicverseCompatibility, GuidedPythonKernel, GuidedPythonMeasurements,
     GuidedPythonPin, GuidedPythonPinProblem, GuidedPythonPinState, GuidedPythonReadiness,
-    KernelspecInfo, NewRuntime, OmicversePrivacy, PlannedPackage, QuickReadiness, QuickTool,
-    RuntimePlan,
+    GuidedScCodaState, KernelspecInfo, NewRuntime, OmicversePrivacy, PlannedPackage,
+    QuickReadiness, QuickTool, RuntimePlan,
 };
 
 use super::super::Welcome;
@@ -56,6 +56,8 @@ pub(super) const GUIDED_ID: &str = "singlecell-guided";
 /// The packages the pin's card and review name first, the rest under Show
 /// All.
 const FIRST: &[&str] = &["omicverse", "pyscdblfinder", "pydeseq2", "python"];
+/// The scCODA add-on's review names these first.
+const SCCODA_FIRST: &[&str] = &["pertpy", "jax", "jaxlib", "numpyro"];
 
 // ---- State -------------------------------------------------------------------
 
@@ -275,6 +277,15 @@ impl Welcome {
             timer(std::time::Duration::from_millis(150)).await;
             anchor.reveal(RevealOptions::default());
         });
+    }
+
+    /// Add scCODA…: the review of adding the optional composition test to
+    /// the sandhill-omicverse Sandhill made, under its row on the card.
+    pub(super) fn omicverse_add_sccoda(&self) {
+        self.quick_plan_runtime(
+            RuntimeRow::OmicverseScCoda,
+            NewRuntime::GuidedOmicverseScCoda,
+        );
     }
 
     /// Repair…: the review of reinstalling the pin's list, on its card's
@@ -542,17 +553,47 @@ fn pinned_item(package: &PlannedPackage) -> Item {
 
 /// The pin's list: the packages named first ([`FIRST`]), then the rest.
 fn pinned_lists(packages: &[PlannedPackage]) -> (Vec<Item>, Vec<Item>) {
-    let first = FIRST
+    lists(packages, FIRST)
+}
+
+fn lists(packages: &[PlannedPackage], named: &[&str]) -> (Vec<Item>, Vec<Item>) {
+    let first = named
         .iter()
         .filter_map(|name| packages.iter().find(|p| p.name == *name))
         .map(pinned_item)
         .collect();
     let rest = packages
         .iter()
-        .filter(|p| !FIRST.contains(&p.name.as_str()))
+        .filter(|p| !named.contains(&p.name.as_str()))
         .map(pinned_item)
         .collect();
     (first, rest)
+}
+
+/// The scCODA add-on on the pin's card (new wording): offered with Add
+/// scCODA… while it isn't added to the sandhill-omicverse Sandhill made;
+/// ready; or differing, for Check and Repair. The line, whether it reads
+/// in the warn colour, and whether Add scCODA… shows.
+pub(super) fn sccoda_line(pin: &GuidedPythonPin) -> Option<(&'static str, bool, bool)> {
+    use GuidedScCodaState::*;
+    match pin.sccoda {
+        NotInstalled if pin.can_repair => Some((
+            "Optional: tests whether cell type shares changed between conditions in the guided analysis. sandhill-omicverse's versions stay as they are.",
+            false,
+            true,
+        )),
+        Ready => Some((
+            "Added: Compare conditions tests whether cell type shares changed.",
+            false,
+            false,
+        )),
+        NeedsAttention => Some((
+            "It differs from Sandhill's tested list: Check and Repair restores it.",
+            true,
+            false,
+        )),
+        NotInstalled | Unavailable => None,
+    }
 }
 
 /// A package that differs from the pin: what is there, and what the list
@@ -788,6 +829,7 @@ fn size_line(measurements: &GuidedPythonMeasurements, free_mb: Option<u64>) -> S
 
 pub(super) fn review_words(plan: &RuntimePlan) -> ReviewWords {
     let repair = plan.runtime == NewRuntime::GuidedOmicverseRepair;
+    let sccoda = plan.runtime == NewRuntime::GuidedOmicverseScCoda;
     let details = plan.details.as_ref();
     let version = |name: &str| {
         details?
@@ -798,7 +840,12 @@ pub(super) fn review_words(plan: &RuntimePlan) -> ReviewWords {
             .clone()
     };
     let folder = (!plan.folder.is_empty()).then_some(plan.folder.as_str());
-    let what = if repair {
+    let what = if sccoda {
+        match folder {
+            Some(folder) => format!("Add scCODA to sandhill-omicverse in {folder}."),
+            None => "Add scCODA to sandhill-omicverse.".into(),
+        }
+    } else if repair {
         match folder {
             Some(folder) => format!("Repair sandhill-omicverse in {folder}."),
             None => "Repair sandhill-omicverse.".into(),
@@ -828,9 +875,15 @@ pub(super) fn review_words(plan: &RuntimePlan) -> ReviewWords {
             .filter(|why| !why.is_empty()),
         size: details.map(|d| size_line(&d.measurements, d.free_mb)),
         tool: tool.map(|tool| {
-            format!(
-                "Tool: {tool} for what conda-forge has at these versions, then pip for OmicVerse and the few packages it doesn't."
-            )
+            if sccoda {
+                format!(
+                    "Tool: {tool} for what conda-forge has at these versions, then pip for pertpy, JAX and the rest."
+                )
+            } else {
+                format!(
+                    "Tool: {tool} for what conda-forge has at these versions, then pip for OmicVerse and the few packages it doesn't."
+                )
+            }
         }),
         command: details
             .map(|d| d.commands.join("\n"))
@@ -839,7 +892,13 @@ pub(super) fn review_words(plan: &RuntimePlan) -> ReviewWords {
         privacy: details
             .map(|d| d.privacy.clone())
             .filter(|p| !p.is_empty()),
-        verb: if repair { "Repair" } else { "Make" },
+        verb: if sccoda {
+            "Add"
+        } else if repair {
+            "Repair"
+        } else {
+            "Make"
+        },
     }
 }
 
@@ -903,7 +962,12 @@ pub(super) fn review(plan: &RuntimePlan, a: &Actions, all: Signal<bool>) -> View
         b = b.child(review::line(why, p.muted));
     }
     if let Some(details) = &plan.details {
-        let (first, rest) = pinned_lists(&details.packages);
+        let named = if plan.runtime == NewRuntime::GuidedOmicverseScCoda {
+            SCCODA_FIRST
+        } else {
+            FIRST
+        };
+        let (first, rest) = lists(&details.packages, named);
         b = b.child(package_items(&first, &rest, all).pl(px(0.0)));
     }
     if let Some(size) = words.size {
@@ -1033,7 +1097,8 @@ pub(super) fn pin_check(w: &Welcome, answer: &GuidedPythonReadiness, busy: bool)
     if !items.is_empty() {
         body = body.child(package_items(&items, &[], q.omicverse.card_all).pl(px(0.0)));
     }
-    if pin.state != GuidedPythonPinState::Ready {
+    // A broken scCODA add-on is repaired with the rest of the list.
+    if pin.state != GuidedPythonPinState::Ready || pin.sccoda == GuidedScCodaState::NeedsAttention {
         if pin.can_repair {
             let repair = w.clone();
             body = body.child(
@@ -1050,6 +1115,44 @@ pub(super) fn pin_check(w: &Welcome, answer: &GuidedPythonReadiness, busy: bool)
         }
     }
     body.child(runtime_review(w, RuntimeRow::OmicverseRepair))
+}
+
+/// The scCODA add-on's row on the pin's card: its line, Add scCODA… while
+/// it can be added, and its review under it.
+pub(super) fn sccoda_row(w: &Welcome, pin: &GuidedPythonPin, busy: bool) -> Option<View> {
+    let (words, warn, offer) = sccoda_line(pin)?;
+    let mut under = detail(words);
+    if warn {
+        under = under.text_color(wp().warn);
+    }
+    let mut line = row("scCODA add-on", Some(under.into_element())).test_id("omicverse-sccoda");
+    if offer {
+        let reviewing = w.ready.reviewing.with(|r| {
+            matches!(
+                r,
+                Some(QuickReview::Runtime(RuntimeRow::OmicverseScCoda, _))
+            )
+        });
+        let add = w.clone();
+        line = line.child(
+            btn(
+                "Add scCODA…",
+                if reviewing {
+                    Kind::Primary
+                } else {
+                    Kind::Plain
+                },
+                !busy,
+            )
+            .test_id("omicverse-add-sccoda")
+            .on_press(move || add.omicverse_add_sccoda()),
+        );
+    }
+    Some(
+        view()
+            .child(line)
+            .children(runtime_review(w, RuntimeRow::OmicverseScCoda)),
+    )
 }
 
 /// The guided analysis's row in a card's "Ready for", with its packages

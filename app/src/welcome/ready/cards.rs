@@ -1678,6 +1678,13 @@ fn environment_card(
             rows.push(
                 omicverse::quiet_line(omicverse::PINNED_LINE, "omicverse-pinned").into_element(),
             );
+            // The optional scCODA add-on, offered on the pin Sandhill made.
+            if let Some(omicverse::OnCard::Pin(answer)) = &on {
+                rows.extend(
+                    omicverse::sccoda_row(w, &answer.pinned, blocked)
+                        .map(IntoElement::into_element),
+                );
+            }
         }
         rows.extend(pubomixr_row(w, card, found, blocked).map(IntoElement::into_element));
         rows.extend(omicverse_privacy_row(card, found).map(IntoElement::into_element));

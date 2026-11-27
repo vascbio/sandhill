@@ -886,3 +886,104 @@ mod review_view {
             .unwrap();
     }
 }
+
+#[test]
+fn the_sccoda_add_on_is_offered_on_the_pin_sandhill_made() {
+    use sandhill_proto::GuidedScCodaState::*;
+    let mut made = pin(
+        GuidedPythonPinState::Ready,
+        Some("conda-env-sandhill-omicverse-py"),
+    );
+    made.sccoda = NotInstalled;
+    assert_eq!(
+        sccoda_line(&made),
+        Some((
+            "Optional: tests whether cell type shares changed between conditions in the guided analysis. sandhill-omicverse's versions stay as they are.",
+            false,
+            true
+        ))
+    );
+    // Not Sandhill's own environment: nothing to offer.
+    made.can_repair = false;
+    assert_eq!(sccoda_line(&made), None);
+    made.can_repair = true;
+    made.sccoda = Ready;
+    assert_eq!(
+        sccoda_line(&made),
+        Some((
+            "Added: Compare conditions tests whether cell type shares changed.",
+            false,
+            false
+        ))
+    );
+    // Differing: Check and Repair covers it, in the warn colour.
+    made.sccoda = NeedsAttention;
+    assert_eq!(
+        sccoda_line(&made),
+        Some((
+            "It differs from Sandhill's tested list: Check and Repair restores it.",
+            true,
+            false
+        ))
+    );
+    made.sccoda = Unavailable;
+    assert_eq!(sccoda_line(&made), None);
+}
+
+#[test]
+fn the_sccoda_review_says_what_it_adds_with_its_measured_size() {
+    // The Mac's measured add-on (2026-11-27): 72,677,940 bytes to
+    // download, 360,235,008 on disk, 20 seconds.
+    let mut plan = plan(
+        NewRuntime::GuidedOmicverseScCoda,
+        GuidedPythonMeasurements {
+            download_bytes: 72_677_940,
+            installed_bytes: Some(360_235_008),
+            install_seconds: Some(20),
+        },
+    );
+    if let Some(details) = plan.details.as_mut() {
+        details.reason = "Add scCODA with pertpy and CPU JAX to test changes in cell-type shares. The existing sandhill-omicverse versions stay as they are.".into();
+        details.packages = vec![
+            package("blitzgsea", "1.3.40", "conda-forge", "blitzgsea=1.3.40"),
+            package("pertpy", "1.4.0", "PyPI", "pertpy==1.4.0"),
+            package("jax", "0.12.1", "PyPI", "jax==0.12.1"),
+        ];
+    }
+    let words = review_words(&plan);
+    assert_eq!(
+        words.what,
+        "Add scCODA to sandhill-omicverse in /Users/lab/miniforge3/envs/sandhill-omicverse."
+    );
+    assert_eq!(
+        words.why.as_deref(),
+        Some(
+            "Add scCODA with pertpy and CPU JAX to test changes in cell-type shares. The existing sandhill-omicverse versions stay as they are."
+        )
+    );
+    assert_eq!(
+        words.size.as_deref(),
+        Some(
+            format!(
+                "About {} to download · 38.4 GB free · about 1 minute",
+                crate::units::file_size(72_677_940)
+            )
+            .as_str()
+        )
+    );
+    assert_eq!(
+        words.tool.as_deref(),
+        Some(
+            "Tool: mamba for what conda-forge has at these versions, then pip for pertpy, JAX and the rest."
+        )
+    );
+    assert_eq!(words.command.lines().count(), 2);
+    assert_eq!(words.verb, "Add");
+    // pertpy and JAX first, the rest under Show All.
+    let (first, rest) = lists(&plan.details.as_ref().unwrap().packages, SCCODA_FIRST);
+    assert_eq!(
+        first.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+        ["pertpy 1.4.0", "jax 0.12.1"]
+    );
+    assert_eq!(rest.len(), 1);
+}

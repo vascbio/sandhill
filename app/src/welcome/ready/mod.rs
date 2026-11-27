@@ -94,6 +94,8 @@ enum RuntimeRow {
     Omicverse,
     /// Its Repair…, on its card's Check and Repair or under its row.
     OmicverseRepair,
+    /// The scCODA add-on's Add scCODA…, on the pin's card.
+    OmicverseScCoda,
 }
 
 /// The one review open on the page.
@@ -822,6 +824,9 @@ impl Welcome {
                 let title = match runtime {
                     NewRuntime::GuidedOmicverse => "Making sandhill-omicverse".into(),
                     NewRuntime::GuidedOmicverseRepair => "Repairing sandhill-omicverse".into(),
+                    NewRuntime::GuidedOmicverseScCoda => {
+                        "Adding scCODA to sandhill-omicverse".into()
+                    }
                     _ => format!("Installing {}", review::runtime_name(&runtime)),
                 };
                 self.quick_start_card_job(Call::RunRuntime { runtime }, title, None);
@@ -1820,7 +1825,8 @@ fn runtime_offer(
         RuntimeRow::CondaR
         | RuntimeRow::Python
         | RuntimeRow::Omicverse
-        | RuntimeRow::OmicverseRepair => "",
+        | RuntimeRow::OmicverseRepair
+        | RuntimeRow::OmicverseScCoda => "",
     };
     let line = row_d(review::runtime_name(&runtime), about);
     if let Some(confirm) = runtime_review(w, at) {
