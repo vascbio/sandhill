@@ -11,7 +11,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 impl TestDaemon {
-    async fn analysis_step(
+    pub(super) async fn analysis_step(
         &self,
         project: &str,
         session: &SessionInfo,
@@ -78,7 +78,7 @@ impl TestDaemon {
     }
 }
 
-fn figures(project: &str, reply: &QuickResult, labels: &[&str]) {
+pub(super) fn figures(project: &str, reply: &QuickResult, labels: &[&str]) {
     assert!(reply.plot_run.is_some());
     assert_eq!(
         reply
@@ -308,6 +308,24 @@ async fn python_clusters_the_local_pbmc3k_copy() {
         .unwrap();
     let session = daemon.start(kernel, &project).await;
     daemon.execute(&session, OFFLINE).await;
+    daemon
+        .execute(
+            &session,
+            r#"
+from functools import wraps
+from pyscdblfinder import ScDblFinder
+from anndata import read_h5ad
+doublet_calls = []
+run_doublets = ScDblFinder.run
+@wraps(run_doublets)
+def record_calls(self, *args, **kwargs):
+    result = run_doublets(self, *args, **kwargs)
+    doublet_calls.append(self.adata.obs['scDblFinder_class'].copy())
+    return result
+ScDblFinder.run = record_calls
+"#,
+        )
+        .await;
     let quality = daemon
         .quality(&project, &session, ScPythonCutoffs::default())
         .await;
@@ -335,8 +353,56 @@ async fn python_clusters_the_local_pbmc3k_copy() {
         clusters.facts["cell_cycle"]
     );
     daemon
-        .execute(&session, "assert not network_attempts, network_attempts")
+        .execute(
+            &session,
+            r#"
+kept_first = read_h5ad('results/sc_filtered.h5ad', backed='r')
+kept_first_ids = kept_first.obs_names.copy()
+kept_first.file.close()
+clustered_first = read_h5ad('results/sc_clustered.h5ad', backed='r')
+cluster_first = clustered_first.obs['cluster'].copy()
+clustered_first.file.close()
+assert not network_attempts, network_attempts
+"#,
+        )
         .await;
+    let quality_again = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    assert!(
+        quality_again.problem.is_none(),
+        "{:?}",
+        quality_again.problem
+    );
+    assert_eq!(quality_again.facts, quality.facts);
+    daemon
+        .normalise(&project, &session, ScPythonNormalisation::default())
+        .await;
+    let clusters_again = daemon
+        .clusters(&project, &session, ScPythonClustering::Automatic)
+        .await;
+    assert_eq!(clusters_again.facts["clusters"], clusters.facts["clusters"]);
+    assert_eq!(
+        clusters_again.facts["stability"],
+        clusters.facts["stability"]
+    );
+    daemon
+        .execute(
+            &session,
+            r#"
+assert len(doublet_calls) == 2
+assert doublet_calls[0].equals(doublet_calls[1])
+kept_again = read_h5ad('results/sc_filtered.h5ad', backed='r')
+assert kept_first_ids.equals(kept_again.obs_names)
+kept_again.file.close()
+clustered_again = read_h5ad('results/sc_clustered.h5ad', backed='r')
+assert cluster_first.equals(clustered_again.obs['cluster'])
+clustered_again.file.close()
+assert not network_attempts, network_attempts
+"#,
+        )
+        .await;
+    super::phase_three::pbmc3k_markers(&mut daemon, &project, &session).await;
 }
 
 fn local_data(relative: &str) -> Option<PathBuf> {

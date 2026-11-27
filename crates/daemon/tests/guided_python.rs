@@ -1,6 +1,8 @@
 //! The Python Guide, through a separate daemon and real ipykernel.
 
 mod common;
+#[path = "guided_python/phase_three.rs"]
+mod phase_three;
 #[path = "guided_python/phase_two.rs"]
 mod phase_two;
 

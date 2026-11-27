@@ -46,7 +46,7 @@ exactly that: read, not seen running.
 | Neighbours | 20 | 15 |
 | Clusters | Louvain, resolution 0.5 | Leiden, resolution 1.0 or chosen automatically (question 1) |
 | UMAP | minimum distance 0.3 | minimum distance 0.5 |
-| Marker genes | Wilcoxon: higher, in 25% of cells, log2 fold change 0.25 | Wilcoxon or COSG (question 1) |
+| Marker genes | Wilcoxon: higher, in 25% of cells, log2 fold change 0.25 | OmicVerse Wilcoxon on all kept genes (question 1) |
 | Compare conditions | scop's DESeq2 | OmicVerse's pseudobulk, then PyDESeq2 |
 | Shares of cell types | propeller | scCODA (question 5) |
 | Pathways | scop's gene sets | Enrichr's 2021 and 2022 libraries |
@@ -107,8 +107,8 @@ default in a later release can't change a result unnoticed.
 | Quality check | `ov.pp.qc(mode='seurat', tresh={'mito_perc': 0.2, 'nUMIs': 500, 'detected_genes': 250}, min_genes=200, min_cells=3, doublets=True, doublets_method='scdblfinder', filter_doublets=True, batch_key='sample')`; the recommended 20% mitochondrial cutoff was approved in answer 1. | `results/sc_filtered.h5ad` | The three cutoffs; fixed cutoffs or OmicVerse's deviation rule (`mode='mads'`, 5 deviations both ways, in each sample); doublets on or off. |
 | Normalise | `ov.pp.preprocess(mode='shiftlog\|pearson', target_sum=500000, n_HVGs=2000, identify_robust=True)`, `ov.pp.scale(max_value=10)`, `ov.pp.pca(layer='scaled', n_pcs=50)`; optionally `ov.single.batch_correction(methods='harmony', n_pcs=50, batch_key='sample')`. | `results/sc_normalised.h5ad` | Number of variable genes; dimensions; Correct for Sample Differences (off at first). |
 | Clusters | `ov.pp.neighbors(n_neighbors=15, n_pcs=50)` on the PCA or Harmony result, `ov.pp.umap(min_dist=0.5)`, `ov.pp.leiden(resolution=…)` or `ov.single.auto_resolution(...)` (which one starts is question 1); `ov.pp.score_genes_cell_cycle` shown on the UMAP. | `results/sc_clustered.h5ad` | Resolution, or choose it automatically. |
-| Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon' or 'cosg', pts=True)` on the log values of all kept genes. | The marker table (`.csv`, R's columns where they exist). | Method (question 1). |
-| Name the clusters | The user's names; suggestions from the signed-in AI helper, as in R, and from OmicVerse's SCSA (question 4). | `results/sc_named.h5ad`, `sc_cluster_names.csv` | Names. |
+| Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon', pts=True)` on the log values of all kept genes. | `results/sc_markers.csv` with the R columns. OmicVerse's dot plot of the top markers. | |
+| Name the clusters | The user's names, with separate suggestions from the signed-in AI helper and local OmicVerse SCSA. | `results/sc_named.h5ad`, `results/sc_cluster_names.csv`, and a UMAP coloured by name. | Names. |
 | Compare conditions | `ov.single.pseudobulk`, then `ov.bulk.pyDEG(...).deg_analysis(method='DEseq2')` per cell type; scCODA for shares (question 5). | `results/pseudobulk/`, R's files and columns | Cutoffs. |
 | Pathways | `ov.bulk.geneset_enrichment` or `ov.bulk.pyGSEA` per cell type and comparison. | `results/pathways/`, `results/genesets/` | Library, over-representation or GSEA, cutoffs. |
 | Report | `report.qmd` in Python. | `report.qmd`, `report.html` | As in R. |
@@ -176,10 +176,22 @@ with at least 20 cells and at least 90% from one sample sets
 `integration_suggested` when there are two or more samples. If Harmony
 has already run, the warning gives the count and sample.
 
-**Marker genes.** OmicVerse's own Wilcoxon test (no longer scanpy's) and
-COSG, a score its tutorial calls better. Read in the code: COSG has no
-p-values and, in 2.4.3, ignores the choice to use all genes. Either way
-the table says "exploratory".
+**Marker genes.** OmicVerse's Wilcoxon test compares each cluster with all
+other cells on the log values of every kept gene. The table shows genes
+with raw p < 0.01, log2 fold change at least 0.25 and detection in at
+least 25% of cells in the cluster, as in the R Guide. The Python test
+uses OmicVerse's Benjamini–Hochberg adjustment across all genes. The
+Guide checks the adjustment and the detection fractions. The table says
+“exploratory”. Markers describe clusters. They aren’t evidence that a
+condition changed a gene.
+
+**Name the clusters.** SCSA compares the saved marker genes against
+CellMarker's human or mouse reference for normal cells across all tissues.
+It returns the highest scoring match and its supporting genes for each
+cluster it can score. The score is SCSA's Z-score. For AI suggestions,
+the signed-in helper receives each cluster's top markers through the
+existing Guide tools. The person can use either suggestion, type a name
+or leave the field blank to save “Unknown”.
 
 **Compare conditions** (Juanjose's answer 4: PyDESeq2, measured against R):
 - `ov.single.pseudobulk(sample_col='sample', groups_col='cell_type',
@@ -293,6 +305,13 @@ phase 6.
   approval, it reinstalls the exact builds and versions in that order and checks
   the list again. The review uses the creation measurements below for an uncached
   download. Sandhill only reports on a person's existing Python.
+- **SCSA's marker database.** “Get the Database” reviews one download
+  of **14.8 MB (14,772,644 bytes)**. The checked file is kept at
+  `results/genesets/scsa/pySCSA_2023_v2_plus.db` in the analysis folder.
+  Suggestions read it offline. Sandhill checks its exact size and SHA-256
+  (`a41d04e6cb54e8ce8389c8854b7b6862d83463535157fec3058ca5f255020c5a`)
+  after downloading and before opening it in OmicVerse.
+  [Stanford's published reference](https://purl.stanford.edu/cv694yk7414).
 - **Size and time** (measured 2026-11-27). The review shows these estimates
   and the current free space on the disk where the environment will go.
 
@@ -399,7 +418,7 @@ is drawn here.
    Differences.
 6. **Clusters:** a resolution, or "Choose Automatically" with its curve;
    the cell-cycle UMAP.
-7. **Marker genes:** the method, if Juanjose keeps the choice (question 1).
+7. **Marker genes:** Wilcoxon with OmicVerse's marker dot plot.
 8. **Name the clusters:** an SCSA suggestion beside the AI's, and the
    one-time download of SCSA's database (question 4).
 9. **Compare conditions, Change…:** DESeq2 only, so the method becomes
@@ -429,7 +448,7 @@ Sizes: small about a day, medium a few days, large about a week.
 | 0. The road | The language choice and record; the pinned environment, measured; a Python kernel for the Guide; the usage report stopped (if Juanjose agrees); Your samples. | Make the environment; start a Python analysis on PBMC3k; see its samples. | 10x folder and `.h5` read; raw matrix refused; missing package named; older analyses open as R; no network during a run. | Large |
 | 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k results below. | Planted bad cells and doublets removed, deviation and doublets choices tested, a missing doublet package named, and no network requests. | Medium |
 | 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found; the full stability curve and pick checked offline. | Medium |
-| 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers found in their cluster only. | Small |
+| 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers in their cluster only. Local human and mouse SCSA, download review, saving names and reading them back, and no network during analysis. | Small |
 | 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, the measure against R; scCODA if chosen. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; the table beside R's. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules. | Medium |
 | 5. Pathways | Gene sets saved, ORA and GSEA, figures, mouse. | Kang et al. 2018: a virus or interferon response tops the genes higher in stimulated monocytes. | Runs again from saved gene sets offline. | Medium |
 | 6. Report and comparison | `report.qmd` in Python; the R-against-Python record; the agents' guide moved. | Both reports; the comparison written into this plan. | The report renders; a changed report is never written over. | Medium |
@@ -471,6 +490,47 @@ from its PBMC3k quality check and all 15,700 from Kang, with raw counts and
 log values in each saved object. The cell-cycle map accounted for all cells.
 PBMC3k had 1,667 G1, 794 S and 137 G2M cells. Both Kang runs had 9,393 G1,
 9,218 S and 5,920 G2M cells. The Python Guide tests recorded no network attempts.
+
+### PBMC3k Quality check repeatability (2026-11-27)
+
+The R Guide ran Quality check twice on the same local PBMC3k files and
+with the same cutoffs. Both runs kept **2,406 of 2,700** cells and called
+**115** doublets. The saved cell barcodes, their order and all their
+per-cell metadata matched. scop starts with seed 11 and scDblFinder runs
+with one worker. The R step stays as it was.
+
+The three input files match the archived copy and the recorded cutoffs
+match the November 22 reference. The R software has changed. A saved run
+from November 25 with the same cutoffs used R 4.5.3, Seurat 5.5.1,
+scDblFinder 1.24.10 and Matrix 1.7.5. It kept 2,382 cells and called
+142 doublets. Today's runs used R 4.6.2, Seurat 6.0.0, scDblFinder 1.26.9
+and Matrix 1.7.6. The November 22 result of 2,419 kept and 101 doublets
+recorded the scop revision but no full package list. The two installed
+scop revisions have the same Quality check code. The records leave the
+exact software change behind the earlier doublet count unresolved.
+
+The Python Guide also ran Quality check, Normalise and Clusters twice
+on that copy. Both runs called the same **97 doublets**, kept the same
+**2,598 barcodes** in order, and assigned every cell to the same one of
+**7 clusters at resolution 0.6**. The full automatic-resolution curve
+matched across runs. The pinned environment recorded no network attempts.
+
+### Phase 3 measurements on the local PBMC3k copy
+
+OmicVerse's Wilcoxon test looked at 13,714 kept genes in each of the
+seven clusters. The Guide exported **1,757 exploratory marker rows**.
+SCSA returned a suggestion for every cluster from the checked local file.
+
+| Cluster | Cells | Known marker in the table | SCSA's highest match | Score |
+|---|---:|---|---|---:|
+| 1 | 580 | LYZ | Monocyte | 14.14 |
+| 4 | 76 | LYZ | Monocyte | 10.67 |
+| 7 | 335 | MS4A1 | B cell | 10.89 |
+
+The mouse fixture returned B cell for the cluster planted with Ms4a1
+and other B-cell genes. In the same fixture, all 14 planted markers
+appeared only for their own clusters. The real-kernel tests recorded no
+network attempts during the marker, naming or SCSA runs.
 
 ### Phase 0 handoff for the screens
 
@@ -543,8 +603,8 @@ PBMC3k had 1,667 G1, 794 S and 137 G2M cells. Both Kang runs had 9,393 G1,
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** Python Marker genes through Report, including their
-  progress, facts, figures, downloads and sizes, still need their phases.
+- **Later screens.** Python Compare conditions through Report, including
+  their progress, facts, figures, downloads and sizes, still need their phases.
   The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
   package versions are only known once its Python runs. Sample sheets
@@ -685,6 +745,66 @@ PBMC3k had 1,667 G1, 794 S and 137 G2M cells. Both Kang runs had 9,393 G1,
   [guided.rs](../../crates/proto/src/guided.rs) and [quick.rs](../../crates/proto/src/quick.rs).
   The result fields are in the [Normalise runner](../../crates/daemon/assets/quick/python_normalise.py)
   and the [Clusters runner](../../crates/daemon/assets/quick/python_clusters.py).
+
+### Phase 3 handoff for the screens
+
+- **Marker genes.** `QuickRun` with `guided_step: markers` and
+  `ScMarkersPython` (`action: sc_markers_python`) takes `input`, which
+  defaults to `results/sc_clustered.h5ad`. `facts.rows` is the “Marker
+  rows” tile. `facts.genes_tested` is the number used in each test (0 if
+  none could run), `facts.method` is `wilcoxon` and `facts.exploratory`
+  is true. `facts.top[]` gives the `cluster` as a string and up to five
+  `genes`. The caution reads “Markers describe clusters. They aren’t
+  evidence that a condition changed a gene.” `table` describes
+  `results/sc_markers.csv` with `cluster`, `gene`, `avg_log2FC`, `pct.1`,
+  `pct.2`, `p_val` and `p_val_adj`. `figures[]` includes “Top cluster
+  marker genes” when there are markers to plot. The stream says
+  “Finding marker genes…” and “Finding marker genes… testing ‹n› genes
+  with Wilcoxon”.
+- **Suggest Names with SCSA.** `QuickRun` with `guided_step: names` and
+  `ScSuggestScsa` (`action: sc_suggest_scsa`) takes the same `input`
+  and optional `species` (`human`, `mouse`). By default it chooses mouse
+  if `mt-` gene names outnumber `MT-` names. Otherwise it uses human.
+  `facts.species` and `facts.database` give the species used and relative
+  database path. `facts.suggestions[]` has `cluster`, `name`, `score`
+  (SCSA's Z-score), `markers` (supporting gene names) and `source: scsa`.
+  Use “SCSA suggests ‹name› (score ‹score›), from ‹markers›” and a “Use”
+  button. A cluster with no match has a warning in `facts.checks[]`.
+  The stream says “Checking the local SCSA database…” and “Matching
+  marker genes with SCSA… cluster ‹id›”. A suggestion run leaves the
+  Names step's saved record alone.
+- **Suggest Names with AI.** Use the existing signed-in helper, `quick_state`
+  (`clusters[]` with `cluster`, `cells`, `top_markers` and the current
+  `name`) and `quick_suggest.cluster_names` (`cluster`, `name`, `markers`).
+  The existing rule uses at least two distinct top markers. Show “AI
+  suggests ‹name›, from ‹markers›” with its own “Use” button, beside SCSA.
+  Cluster sizes come from the finished Clusters step's `facts.clusters[]`.
+- **Save Names.** `QuickRun` with `guided_step: names` and `ScNamesPython`
+  (`action: sc_names_python`) takes `input`, `output` (defaults to
+  `results/sc_named.h5ad`) and one `names[]` entry per cluster. Each
+  `ScClusterName` has `cluster`, `name` and optional `markers`.
+  Blank names save as “Unknown”. `facts.names[]` has `cluster`, `name`,
+  `cells` and `markers`, `facts.named` and `facts.unknown` give the counts.
+  `table` describes `results/sc_cluster_names.csv` (“Cluster names”). The
+  figure is “UMAP by named cluster”. The stream says “Saving cluster names…”.
+- **Get the Database.** `PlanScsaDownload { project }` (`plan_scsa_download`)
+  returns `ScsaDownloadPlan`: `state` (`missing`, `ready`, `invalid`),
+  `what`, `reason`, full destination `file`, `source`, `bytes`, `sha256`,
+  optional `free_mb` and optional `refused`. Show the review for a missing
+  or invalid file. It has the real size (14.8 MB), destination folder,
+  source, purpose and free space. On approval call `RunScsaDownload`
+  (`run_scsa_download`) for the same project. The usual `QuickInstalling`
+  has `job` and `log`. Refresh the plan when the job finishes. “SCSA’s
+  marker database is ready. It works offline.” is the `ready` reason.
+- **Shared fields.** Marker genes and Save Names use `sentence`,
+  `facts.checks[]`, `facts.methods`, `facts.outputs`, `facts.python`,
+  `figures[]` and `plot_run` as in phase 2. Save their requests and results
+  through `GuidedSave`. A stop uses `QuickResult.problem`. SCSA suggestions
+  also have `sentence`, `facts.checks[]`, `facts.methods` and `facts.python`.
+  The screens keep the two pending suggestions and apply one only on “Use”.
+  The types are in [quick.rs](../../crates/proto/src/quick.rs),
+  [guided.rs](../../crates/proto/src/guided.rs) and
+  [lib.rs](../../crates/proto/src/lib.rs).
 
 ## 11. Settled decisions this touches
 
@@ -889,8 +1009,7 @@ Guide's check for a wrapper kernel, "Protection not confirmed for this
 kernel (…): its launcher may drop Sandhill's OmicVerse block. The
 methods will say so." (`docs/decisions/editor-and-kernels.md` settles
 only the card's line and the methods lines, so the Guide's wording is
-new); each step's explanation. The sizes for sandhill-omicverse,
-SCSA's database and the gene sets are placeholders until phase 0.
+new); each step's explanation. The gene set sizes still need their phase.
 
 ## Juanjose's answers on the screens (2026-11-27)
 
