@@ -263,30 +263,32 @@ def sc_read(samples, context):
     return {"facts": facts, "sentence": text}
 
 
+def run_guide(request, context, figures, source=None):
+    action = request["action"]
+    if action == "sc_read":
+        return sc_read(request["samples"], context)
+    if action == "sc_quality_python":
+        return sc_quality_python(request, context, figures)
+    if action == "sc_normalise_python":
+        return sc_normalise_python(request, context, figures)
+    if action == "sc_cluster_python":
+        return sc_cluster_python(request, context, figures)
+    if action == "sc_markers_python":
+        return sc_markers_python(request, context, figures, Path(figures["directory"]).parent if source else None)
+    if action == "sc_suggest_scsa":
+        return sc_suggest_scsa(request, context)
+    if action == "sc_names_python":
+        return sc_names_python(request, context, figures)
+    if action == "sc_compare_python":
+        return sc_compare_python(request, context, figures)
+    if action == "sc_pathways_python":
+        return sc_pathways_python(request, context, figures, source)
+    raise GuideProblem("This step is not available in Python yet.")
+
+
 def sandhill_quick(request_json, token, context_json, figures_json="null"):
-    request = json.loads(request_json)
     try:
-        context = json.loads(context_json)
-        if request["action"] == "sc_read":
-            result = sc_read(request["samples"], context)
-        elif request["action"] == "sc_quality_python":
-            result = sc_quality_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_normalise_python":
-            result = sc_normalise_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_cluster_python":
-            result = sc_cluster_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_markers_python":
-            result = sc_markers_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_suggest_scsa":
-            result = sc_suggest_scsa(request, context)
-        elif request["action"] == "sc_names_python":
-            result = sc_names_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_compare_python":
-            result = sc_compare_python(request, context, json.loads(figures_json))
-        elif request["action"] == "sc_pathways_python":
-            result = sc_pathways_python(request, context, json.loads(figures_json))
-        else:
-            raise GuideProblem("This step is not available in Python yet.")
+        result = run_guide(json.loads(request_json), json.loads(context_json), json.loads(figures_json))
     except GuideProblem as error:
         result = error.reply()
     except ModuleNotFoundError as error:

@@ -17,7 +17,7 @@ use crate::kernelspecs::{self, Found, Search};
 pub(super) const NAME: &str = "sandhill-omicverse";
 pub(super) const MADE_REASON: &str =
     "Made for the guided single-cell analysis in Python with conda-forge and PyPI";
-const TESTED: &str = "2.4.3";
+pub(super) const TESTED: &str = "2.4.3";
 pub(super) const PRIVACY_LINE: &str = "Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.";
 const PACKAGES: &[&str] = &[
     "omicverse",

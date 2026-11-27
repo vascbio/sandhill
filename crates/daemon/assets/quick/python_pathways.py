@@ -230,10 +230,11 @@ def pathway_methods(settings, library, origin, cutoffs):
             f"{settings['term_padj']:g}.")
 
 
-def sc_pathways_python(request, context, figures):
+def sc_pathways_python(request, context, figures, source=None):
     facts = runtime(context, samples=False)
     directory = Path(request["directory"])
     root = directory.parent.parent
+    source = source or root
     settings = request["settings"]
     library = PATHWAY_REFERENCES[settings["library"]]
     organism = request["organism"]
@@ -241,7 +242,7 @@ def sc_pathways_python(request, context, figures):
     mouse = organism == "mouse"
     origin = ("native_mouse" if library["native_species"] == "mouse" else
               "human_spelling" if mouse else "native_human")
-    cutoffs, comparisons = pathway_comparisons(root)
+    cutoffs, comparisons = pathway_comparisons(source)
     facts.update(status="no_comparisons", pathways=[], genesets=[], outputs=[], settings=settings,
                  library=library["label"], organism=organism, gene_set_origin=origin,
                  mouse_note=PATHWAY_MOUSE_NOTE if mouse else None)
@@ -258,7 +259,7 @@ def sc_pathways_python(request, context, figures):
         import pandas as pd
         import omicverse as ov
 
-        symbols = pathway_symbols(root, organism)
+        symbols = pathway_symbols(source, organism)
         directions = ["gsea"] if gsea else ["up", "down"]
         stems = [path.stem.removeprefix("changed_") for _, _, _, path in comparisons]
         table_names = iter(compare_names(
@@ -301,7 +302,7 @@ def sc_pathways_python(request, context, figures):
                         facts["checks"].append(check("warning", f"{title}: {why}."))
                         continue
                     if cache is None:
-                        cache, gene_file = pathway_gene_sets(root, library, organism)
+                        cache, gene_file = pathway_gene_sets(source, library, organism)
                         facts["genesets"].append(gene_file)
                     if pathways is None:
                         pathways = pathway_universe(cache, set(universe), settings["min_size"], settings["max_size"])

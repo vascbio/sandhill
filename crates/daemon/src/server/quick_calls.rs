@@ -20,7 +20,9 @@ use crate::quick::{
     archive, folder, guided, guided_python, install, own, pathway_libraries, python, record, run,
     scsa, setup,
 };
-use crate::quick::{env_actions, env_updates, environments, package_search, python_run};
+use crate::quick::{
+    env_actions, env_updates, environments, package_search, python_report, python_run,
+};
 use crate::terminal::Launch;
 
 /// How long one template may run: loading a large table, a big heatmap.
@@ -1233,59 +1235,67 @@ impl Daemon {
         Ok(Value::Null)
     }
 
-    /// Writes the report, and with `render` makes its page with Quarto in
-    /// the R the project's steps ran in.
+    /// Writes the report and makes its page with Quarto in the analysis language.
     pub(super) async fn guided_report(&self, project: String, render: bool) -> Result<Value> {
         let project = projects::normalize(&project)?;
         let root = PathBuf::from(&project);
         if render {
-            // Rendering runs the report's R code.
+            // Rendering executes the report's code.
             self.trusted(vec![root.clone()], "render the report")
                 .await?;
         }
-        let mut written = blocking({
+        let (mut written, language) = blocking({
             let root = root.clone();
-            move || guided::write_report(&root)
+            move || Ok((guided::write_report(&root)?, guided::read(&root)?.language))
         })
         .await?;
         if !render {
             return Ok(serde_json::to_value(written)?);
         }
-        // The project's R kernel, else the R session the steps ran in.
+        // Use the project's kernel or the session the steps ran in.
         let session_kernel = self
             .journal
             .sessions()?
             .into_iter()
             .filter(|s| {
-                s.ended_ms.is_none()
+                (language == GuidedLanguage::Python || s.ended_ms.is_none())
                     && s.project.as_deref() == Some(project.as_str())
-                    && s.language.eq_ignore_ascii_case("r")
+                    && s.language.eq_ignore_ascii_case(language.label())
             })
             .max_by_key(|s| s.created_ms)
             .map(|s| s.kernel);
         let own = self.own_folder();
-        let (quarto, env) = blocking({
+        let record = self.install_record();
+        let (quarto, env, python_temp) = blocking({
             let root = root.clone();
+            let file = written.file.clone();
             move || {
                 let search = crate::kernelspecs::Search::from_env()
                     .in_project(Some(&root))
                     .in_own(own.clone());
-                let r = projects::setup_scoped(&root, own)
+                let quarto = crate::preview::find_quarto(&search)
+                    .with_context(|| guided::no_quarto(&file))?;
+                let setup = projects::setup_scoped(&root, own);
+                if language == GuidedLanguage::Python {
+                    let python = python_report::render_python(
+                        &root,
+                        &search,
+                        setup.python.or(session_kernel),
+                        &record,
+                    )?;
+                    return Ok((quarto, python.env, Some(python.temp)));
+                }
+                let r = setup
                     .r
                     .or(session_kernel)
                     .and_then(|name| crate::kernelspecs::find(&search, &name))
                     .and_then(|spec| crate::irkernel::spec_r(&spec.kernelspec, &search));
-                Ok((
-                    crate::preview::find_quarto(&search),
-                    guided::render_env(&root, r.as_deref()),
-                ))
+                Ok((quarto, guided::render_env(&root, r.as_deref()), None))
             }
         })
         .await?;
-        let Some(quarto) = quarto else {
-            bail!("{}", guided::no_quarto(&written.file));
-        };
         let html = guided::render(&root, &written.file, &quarto, env).await?;
+        drop(python_temp);
         blocking({
             let html = html.clone();
             move || guided::mark_rendered(&root, &html)

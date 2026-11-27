@@ -27,6 +27,7 @@ pub(crate) mod package_target;
 pub(crate) mod pathway_libraries;
 pub(crate) mod project_packages;
 pub mod python;
+pub(crate) mod python_report;
 pub(crate) mod python_run;
 pub mod recognise;
 pub mod record;

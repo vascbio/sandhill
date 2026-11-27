@@ -138,7 +138,7 @@ pub(super) fn create_with_inputs(
         fs::create_dir(dest.join("results"))?;
         fs::create_dir(dest.join(".sandhill"))?;
         if language == GuidedLanguage::Python {
-            fs::write(dest.join(".sandhill/quick.py"), super::python_run::SCRIPT)?;
+            super::python_run::write_templates(&dest)?;
         }
         let (inputs, card) = prepare(&data)?;
         folder::save_card(&dest, &card)?;
@@ -505,17 +505,19 @@ pub(crate) fn record_geo_symbol_package(
 /// user changed, and records it as the Report step's output.
 pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     let mut analysis = read(project)?;
-    anyhow::ensure!(
-        analysis.language == GuidedLanguage::R,
-        "The guided Python report is not available yet."
-    );
-    run::write_templates(project)?;
+    match analysis.language {
+        GuidedLanguage::R => run::write_templates(project)?,
+        GuidedLanguage::Python => super::python_run::write_templates(project)?,
+    }
     let text = report_text(&analysis, &super::record::today());
     let file = report_target(project, &analysis)?;
     write_atomic(&project.join(&file), text.as_bytes())
         .with_context(|| format!("cannot write {file}"))?;
     analysis.report_sha256 = Some(hex(&Sha256::digest(text.as_bytes())));
     analysis.report_file = Some(file.clone());
+    let methods = (analysis.language == GuidedLanguage::Python)
+        .then(|| report_methods(&analysis, &completed_steps(&analysis)).join("\n\n"))
+        .filter(|text| !text.is_empty());
     if let Some(step) = analysis
         .steps
         .iter_mut()
@@ -523,6 +525,7 @@ pub fn write_report(project: &Path) -> Result<GuidedReportWritten> {
     {
         step.status = GuidedStatus::Done;
         step.outputs = vec![file.clone()];
+        step.methods = methods;
     }
     save_record(project, &analysis)?;
     Ok(GuidedReportWritten {
@@ -755,8 +758,15 @@ fn geo_tenx_method(analysis: &GuidedAnalysis) -> Option<String> {
 /// The report, in Quarto markdown: a section for each step done, with its
 /// figures drawn again by the templates when it is rendered.
 pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
+    let python = analysis.language == GuidedLanguage::Python;
+    let engine = if python {
+        super::python_report::HEADER
+    } else {
+        ""
+    };
+    let daemon = if python { "  daemon: false\n" } else { "" };
     let mut out = format!(
-        "---\ntitle: {}\nformat:\n  html:\n    code-fold: true\n    embed-resources: true\nexecute:\n  warning: false\n  message: false\n---\n\n",
+        "---\ntitle: {}\n{engine}format:\n  html:\n    code-fold: true\n    embed-resources: true\nexecute:\n{daemon}  warning: false\n  message: false\n---\n\n",
         // JSON's quoting is also YAML's.
         serde_json::to_string(&analysis.name).expect("a string always serializes")
     );
@@ -782,25 +792,19 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         analysis.kind.label(),
         run::listed(&inputs)
     ));
-    out.push_str("```{r}\n#| label: setup\nsource(\".sandhill/quick.R\")\n```\n\n");
+    if python {
+        out.push_str(super::python_report::SETUP);
+    } else {
+        out.push_str("```{r}\n#| label: setup\nsource(\".sandhill/quick.R\")\n```\n\n");
+    }
 
-    let done: Vec<&GuidedStep> = analysis
-        .steps
-        .iter()
-        .filter(|step| {
-            step.id != GuidedStepId::Report
-                && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
-                && !(analysis.kind == GuidedKind::SingleCell
-                    && matches!(step.id, GuidedStepId::Compare | GuidedStepId::Pathways)
-                    && step.requests.is_empty())
-        })
-        .collect();
+    let done = completed_steps(analysis);
     let comparisons = comparison_of_tables(analysis);
     for step in &done {
         out.push_str(&format!(
             "## {}\n\n{}\n\n",
             step.id.label(),
-            explanation(analysis.kind, step.id)
+            explanation(analysis.kind, analysis.language, step.id)
         ));
         if let Some(sentence) = step.sentence.as_deref().filter(|s| !s.trim().is_empty()) {
             out.push_str(&format!("{}\n\n", sentence.trim()));
@@ -830,6 +834,10 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
                 }
             }
             out.push('\n');
+        }
+        if python {
+            super::python_report::step(&mut out, step);
+            continue;
         }
         if step.id == GuidedStepId::Compare {
             compare_report(&mut out, step);
@@ -871,6 +879,44 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
         }
     }
 
+    let methods = report_methods(analysis, &done);
+    if !methods.is_empty() {
+        out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
+    }
+    let cited: Vec<&str> = REFERENCES
+        .iter()
+        .filter(|(package, _)| {
+            methods.iter().any(|method| {
+                names_package(method, package)
+                    || (*package == "Gene Ontology" && names_package(method, "GO"))
+            })
+        })
+        .map(|(_, reference)| *reference)
+        .collect();
+    if !cited.is_empty() {
+        out.push_str("## References\n\n");
+        for reference in cited {
+            out.push_str(&format!("- {reference}\n"));
+        }
+    }
+    out
+}
+
+fn completed_steps(analysis: &GuidedAnalysis) -> Vec<&GuidedStep> {
+    analysis
+        .steps
+        .iter()
+        .filter(|step| {
+            step.id != GuidedStepId::Report
+                && matches!(step.status, GuidedStatus::Done | GuidedStatus::Warning)
+                && !(analysis.kind == GuidedKind::SingleCell
+                    && matches!(step.id, GuidedStepId::Compare | GuidedStepId::Pathways)
+                    && step.requests.is_empty())
+        })
+        .collect()
+}
+
+fn report_methods(analysis: &GuidedAnalysis, done: &[&GuidedStep]) -> Vec<String> {
     let geo_download = analysis.downloaded_counts().map(|(_, download)| download);
     let geo_method = geo_download.map(|source| {
         if let Some(authors) = &source.authors {
@@ -907,29 +953,29 @@ pub fn report_text(analysis: &GuidedAnalysis, date: &str) -> String {
             annotation.genome
         ))
     });
-    let methods: Vec<&str> = geo_method
+    let python = analysis.language == GuidedLanguage::Python;
+    let wrapper = python
+        && done
+            .iter()
+            .any(|step| step.facts["python"]["omicverse_privacy"] == "protection_not_confirmed");
+    geo_method
         .as_deref()
         .into_iter()
         .chain(geo_symbols.as_deref())
-        .chain(done.iter().filter_map(|step| step.methods.as_deref()))
+        .chain(done.iter().flat_map(|step| {
+            let recorded = python
+                .then(|| step.facts["methods"].as_str())
+                .flatten()
+                .filter(|methods| Some(*methods) != step.methods.as_deref());
+            step.methods.as_deref().into_iter().chain(recorded)
+        }))
+        .chain(
+            wrapper.then_some("Protection not confirmed for this kernel during the recorded run."),
+        )
         .map(str::trim)
         .filter(|m| !m.is_empty())
-        .collect();
-    if !methods.is_empty() {
-        out.push_str(&format!("## Methods\n\n{}\n\n", methods.join("\n\n")));
-    }
-    let cited: Vec<&str> = REFERENCES
-        .iter()
-        .filter(|(package, _)| methods.iter().any(|method| names_package(method, package)))
-        .map(|(_, reference)| *reference)
-        .collect();
-    if !cited.is_empty() {
-        out.push_str("## References\n\n");
-        for reference in cited {
-            out.push_str(&format!("- {reference}\n"));
-        }
-    }
-    out
+        .map(str::to_owned)
+        .collect()
 }
 
 fn cell_types(step: &GuidedStep) -> impl Iterator<Item = (&str, &[serde_json::Value])> {
@@ -1063,7 +1109,7 @@ fn pathways_report(out: &mut String, step: &GuidedStep) {
 }
 
 /// A single plain Markdown heading from a user-defined label.
-fn heading(label: &str) -> String {
+pub(super) fn heading(label: &str) -> String {
     let mut text = String::with_capacity(label.len());
     for c in label.chars() {
         match c {
@@ -1178,10 +1224,13 @@ fn step_chunks(
 }
 
 /// What each step is for and how to read its figures, in the report.
-fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
+fn explanation(kind: GuidedKind, language: GuidedLanguage, id: GuidedStepId) -> &'static str {
     match id {
         GuidedStepId::Samples if kind == GuidedKind::SingleCell => {
             "Each filtered Cell Ranger matrix is one sample. It records how many molecules of each gene were counted in each cell. The gene names can sometimes indicate the organism, and the sample sheet can name the condition each sample came from."
+        }
+        GuidedStepId::Quality if language == GuidedLanguage::Python => {
+            "OmicVerse checks each cell's counts, detected genes and mitochondrial share, and can find doublets: two cells caught in one droplet. The violins also show hemoglobin and ribosomal percentages. A cell can fail more than one check."
         }
         GuidedStepId::Quality if kind == GuidedKind::SingleCell => {
             "scop finds cells far from each sample's usual counts and genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet. The violins also show hemoglobin and cytosolic ribosomal percentages. Only the cutoffs in use are drawn. The summary shows why cells were left out; a cell can fail more than one check."
@@ -1192,7 +1241,9 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
         GuidedStepId::Quality => {
             "Before looking for changed genes, this step checks that the samples can be compared. The library sizes plot shows how many reads were counted for each sample; a sample with far fewer reads than the others gives less reliable counts. The count distribution shows one box per sample for log2(raw count + 1) across its genes. In the PCA plot samples with similar expression lie close together, and the correlation heatmap shows how alike each pair of samples is, redder for more alike: samples of the same group should sit together, apart from the other groups."
         }
-        GuidedStepId::Normalise => "Prepare the cells for clustering.",
+        GuidedStepId::Normalise => {
+            "The raw counts and log-normalised expression retain every kept gene. The variance plots show which genes and PCA dimensions contribute to clustering."
+        }
         GuidedStepId::Changed => {
             "This step tests every gene for a difference in expression between the groups compared, and adjusts the p-values for testing thousands of genes at once. In the volcano plot each dot is a gene: further from the middle means a larger fold change, higher up means stronger evidence, and the coloured genes pass the cutoffs. The MA plot shows each gene's fold change against its average expression, so you can see whether the changes rest on genes with few reads."
         }
@@ -1204,6 +1255,9 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
         }
         GuidedStepId::Pathways => {
             "This step asks which groups of genes, such as Gene Ontology terms or pathways, stand out among the changed genes. Over-representation analysis, the default, tests the genes higher and the genes lower apart: does either list hold more genes of a gene set than chance would give, against all the genes tested? In its dot plots each row is a term: further right means a larger share of the changed genes belongs to it, a bigger dot means more genes, and a stronger colour a smaller adjusted p-value. GSEA instead ranks every tested gene, from most clearly higher to most clearly lower, and asks whether a gene set's genes gather at either end, so it needs no cutoff for changed genes. A positive normalized enrichment score (NES) means a gene set's genes tend to be higher, a negative one lower."
+        }
+        GuidedStepId::Clusters if language == GuidedLanguage::Python => {
+            "Leiden groups cells with similar gene expression. Each dot on the UMAP is one cell. The sample and cell-cycle views show how those labels line up with the clusters. When the resolution was chosen automatically, the curve shows how stable the groups were on the real and shuffled data."
         }
         GuidedStepId::Clusters => {
             "This step groups cells with similar gene expression. The elbow plot shows how much variation each PCA dimension captures and marks the last dimension used. Each dot on the UMAP is a cell. Nearby cells tend to have similar expression, but distances between whole clusters need not be meaningful. Colours by sample or condition help you see where the groups mix."
@@ -1219,9 +1273,40 @@ fn explanation(kind: GuidedKind, id: GuidedStepId) -> &'static str {
 }
 
 /// The packages and gene set sources the report cites when the methods
-/// name them. Each from R's `citation()` on Juanjose's Mac (R 4.6.2,
-/// 2026-11-21) or the source's own page on citing it, read that day.
+/// name them, from R's `citation()` or the project's citation guidance.
 const REFERENCES: &[(&str, &str)] = &[
+    (
+        "OmicVerse",
+        "Zeng et al. (2024). OmicVerse. *Nature Communications* 15, 5983. <https://doi.org/10.1038/s41467-024-50194-3>.",
+    ),
+    (
+        "PyDESeq2",
+        "Muzellec et al. (2023). PyDESeq2. *Bioinformatics* 39, btad547. <https://doi.org/10.1093/bioinformatics/btad547>.",
+    ),
+    (
+        "Leiden",
+        "Traag et al. (2019). From Louvain to Leiden. *Scientific Reports* 9, 5233. <https://doi.org/10.1038/s41598-019-41695-z>.",
+    ),
+    (
+        "Harmony",
+        "Korsunsky et al. (2019). Harmony. *Nature Methods* 16, 1289–1296. <https://doi.org/10.1038/s41592-019-0619-0>.",
+    ),
+    (
+        "SCSA",
+        "Cao et al. (2020). SCSA. *Frontiers in Genetics* 11, 490. <https://doi.org/10.3389/fgene.2020.00490>.",
+    ),
+    (
+        "pyscdblfinder",
+        "pyscdblfinder, the Python implementation of scDblFinder. <https://pypi.org/project/pyscdblfinder/>.",
+    ),
+    (
+        "scCODA model",
+        "Büttner et al. (2021). scCODA. *Nature Communications* 12, 6876. <https://doi.org/10.1038/s41467-021-27150-6>.",
+    ),
+    (
+        "Enrichr",
+        "Kuleshov et al. (2016). Enrichr. *Nucleic Acids Research* 44, W90–W97. <https://doi.org/10.1093/nar/gkw377>.",
+    ),
     (
         "scop",
         "Meng X, Zhu H, Li Y and Zhang H (2026). *scop: Single-cell and Spatial omics analysis pipeline*. R package 0.9.2, commit `b889fd7c43324cfe0037bb31b23a9957ebf1abbc`. <https://github.com/mengxu98/scop>.",
@@ -2151,6 +2236,27 @@ mod tests {
         assert!(text.contains("https://example.com/b.genes.results.gz (SHA-256 `123456`)"));
         assert!(text.contains("Gene symbols came from the authors' count files."));
         assert!(!text.contains("NCBI-generated"));
+    }
+
+    #[test]
+    fn python_report_methods_keep_the_recorded_wrapper_privacy_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = made(dir.path());
+        let mut analysis = read(&project).unwrap();
+        analysis.kind = GuidedKind::SingleCell;
+        analysis.language = GuidedLanguage::Python;
+        let mut step = GuidedStep::new(GuidedStepId::Quality);
+        step.status = GuidedStatus::Warning;
+        step.methods = Some("Python 3.12, CPU mode, with OmicVerse 2.4.3.".into());
+        step.facts = serde_json::json!({
+            "python": {"omicverse_privacy": "protection_not_confirmed"}
+        });
+        analysis.steps = vec![step];
+        let report = report_text(&analysis, "2026-11-27");
+        assert!(report.contains("CPU mode, with OmicVerse 2.4.3"));
+        assert!(
+            report.contains("Protection not confirmed for this kernel during the recorded run.")
+        );
     }
 
     #[test]

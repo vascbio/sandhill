@@ -74,11 +74,11 @@ def marker_figure(ov, adata, top):
     return [("marker-dotplot", title, figure)]
 
 
-def sc_markers_python(request, context, figures):
+def sc_markers_python(request, context, figures, directory=None):
     facts = runtime(context, samples=False)
     need_packages(("anndata", "numpy", "pandas", "scipy", "statsmodels", "matplotlib", "marsilea", "h5py"))
     path = Path(request["input"])
-    output = path.with_name(MARKER_FILE)
+    output = (directory or path.parent) / MARKER_FILE
     stdout = sys.stdout
     print("Finding marker genes…", file=stdout, flush=True)
     with warnings.catch_warnings(), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
