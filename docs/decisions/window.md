@@ -239,6 +239,44 @@ differs, this wins.
   (Juanjose, 2026-11-27, [Bulk RNA-seq from FASTQ files](../design/fastq-bulk-plan.md)).
   In the Guide, Your reads, Count the reads and Read quality come before
   Your samples. People may name sample groups while counting runs.
+  Its screens (Juanjose, 2026-11-27: the drawings in
+  `docs/design/ui/fastq-bulk/screens-page.html`, built as drawn; phase 1
+  built the same day). Bulk RNA-seq's line names both starts, and "What
+  do you start from?" is a step of its own: "A count table" or "FASTQ
+  files (reads from the sequencer)". Your reads has "Count on:", built
+  like GEO's "Download on:" (plain words when this Mac is the only
+  device), the reads folder (the Mac's own folder window on this Mac,
+  Sandhill's chooser on a server), an optional sample sheet, and one line
+  on what was found and what was set aside; an nf-core sheet's samples
+  are used as written. Name and place is today's, on the device that
+  counts. The Guide's header names the organism and the GENCODE release,
+  with one chip for the reads folder and one for the sheet. Your reads
+  shows the samples (Count tick, name, single or paired, files, size, and
+  a ⋯ menu with Change Files… and Rename…), Organism as two pills, the
+  sample sheet's card, a sheet's guesses confirmed as in GEO's matching
+  table, and the files set aside with their reasons; the samples are
+  fixed once counting starts. Count the reads says what will happen in up
+  to three lines, Change... holds Cores to use and Keep the trimmed reads,
+  and Set Up and Count (Count the Reads once the tools and reference are
+  there) opens the review in place: the device's lines with a tick or a
+  cross, the tools and their pinned versions (tximport comes inside
+  sandhill-rnaseq, so the person's own R is left alone), the reference
+  with its folder and Change…, the total download, free space and time,
+  and the script behind Show the Script. A refusal gives the numbers,
+  drops the verb and offers Use a Server…, Free Up Space or Change…; on a
+  cluster's login node the verb waits for "I'm allowed to run this here".
+  While counting, the page has a top line in the settled time format
+  ("Sample 5 of 12 · counting · 1h 12m so far", the time left only once a
+  sample is done), the reference's line and a row per sample, with no bar;
+  Stop is asked in the footer's row; picking up again is "Continue
+  Counting", since Continue goes to the next step. Done hands the count
+  table (`results/reads/gene_counts.tsv`) to Your samples and the steps
+  after it, which say they open once the reads are counted until then.
+  The sizes and times are the background program's measured ones. Until
+  phase 2, Read quality isn't drawn (its step stays in the record), Your
+  samples waits for the counts, and the quick check, the failure pages,
+  Clean Up, the notification and the R and Python and Storage rows are
+  left out.
   A study in GEO (Juanjose, 2026-11-22,
   `docs/design/geo-bulk-plan.md`; single-cell below) is looked up
   by its GSE number and set up from GEO's own ready counts when it has them

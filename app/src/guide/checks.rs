@@ -36,6 +36,18 @@
 //!   makes the new analysis, only ever with a test home and a test daemon);
 //! - `leave SAMPLE REASON`: Leave Out a Sample… with its reason typed;
 //! - `figure N`: the open step's figure thumbnail N (from 1), pressed;
+//! - the FASTQ steps (`quick::guided::reads`): `reads-organism
+//!   human|mouse`, `reads-tick N on|off` (from 1; `all` for the header's),
+//!   `reads-rename N NAME`, `reads-confirm` (every guess), Count the
+//!   reads' `reads-change` (Change… or Hide Choices), `reads-cores N`
+//!   (typed), `reads-keep on|off`, `reads-apply`, `reads-review` (Set Up
+//!   and Count), `reads-allow on|off` (the login node's tick),
+//!   `reads-script`, `reads-cancel`, `reads-count` (the review's verb:
+//!   installs and downloads, so only in a test home), `reads-stop-ask`,
+//!   `reads-stop-cancel`, `reads-stop`, `reads-continue` (Continue
+//!   Counting), `reads-log` (Show Log), `reads-reference PATH` (the
+//!   reference folder, as Change… chooses it) and `reads-state` (the
+//!   count's stage, samples done and the footer's line);
 //! - `state`: logs the Guide's state: shown or not, the layout, the steps
 //!   and their status, the open step and the footer's problem; in a Python
 //!   analysis also the Python it uses (kernel, OmicVerse's version and
@@ -176,9 +188,11 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             match id {
                 GuidedStepId::Samples if single_cell => wb.sc_continue_samples(),
                 GuidedStepId::Samples => wb.guided_continue_samples(),
+                GuidedStepId::Reads => wb.reads_continue_from_reads(),
                 _ => wb.guided_open_next(id),
             }
         }
+        cmd if cmd.starts_with("reads-") => return reads(wb, cmd, arg),
         // A Python analysis's Quality check: Change… shows its cutoffs.
         "change" if wb.guide_is_python() && open()? == GuidedStepId::Quality => {
             if wb
@@ -366,4 +380,115 @@ fn python_cutoffs_open(wb: &Workbench) -> Result<(), String> {
         .with_untracked(|sc| sc.py.as_ref().is_some_and(|f| f.cutoff_fields.is_some()))
         .then_some(())
         .ok_or_else(|| "the Quality check's Change… isn't open".into())
+}
+
+/// The FASTQ steps' commands, each doing what its click does.
+fn reads(wb: &Workbench, cmd: &str, arg: &str) -> Result<Option<String>, String> {
+    let on = || match arg {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => Err(format!("{cmd} on|off")),
+    };
+    match cmd {
+        "reads-organism" => wb.reads_set_organism(match arg {
+            "human" => sandhill_proto::ReadsOrganism::Human,
+            "mouse" => sandhill_proto::ReadsOrganism::Mouse,
+            _ => return Err("reads-organism human|mouse".into()),
+        }),
+        "reads-tick" => {
+            let (which, state) = arg.split_once(' ').ok_or("reads-tick N|all on|off")?;
+            let state = match state {
+                "on" => true,
+                "off" => false,
+                _ => return Err("reads-tick N|all on|off".into()),
+            };
+            let row = if which == "all" {
+                None
+            } else {
+                Some(
+                    which
+                        .parse::<usize>()
+                        .map_err(|_| format!("no row {which:?}"))?
+                        .saturating_sub(1),
+                )
+            };
+            wb.reads_tick(row, state);
+        }
+        "reads-rename" => {
+            let (n, name) = arg.split_once(' ').ok_or("reads-rename N NAME")?;
+            let n: usize = n.parse().map_err(|_| format!("no row {n:?}"))?;
+            wb.reads_rename_start(n.saturating_sub(1));
+            wb.guide.reads_text.set(name.to_string());
+            wb.reads_rename_done();
+        }
+        "reads-confirm" => wb.reads_confirm(None),
+        "reads-change" => wb.reads_toggle_choices(),
+        "reads-cores" => wb.guide.reads_cores.set(arg.to_string()),
+        "reads-keep" => wb.reads_keep_trimmed(on()?),
+        "reads-apply" => wb.reads_apply_choices(),
+        "reads-review" => wb.reads_review(),
+        "reads-allow" => {
+            let allow = on()?;
+            wb.guide.reads.update(|r| r.allow_login_node = allow);
+        }
+        "reads-script" => wb.guide.reads.update(|r| r.show_script = !r.show_script),
+        "reads-cancel" => wb.reads_cancel_review(),
+        "reads-count" => {
+            let project = wb.project_path().ok_or("no project is open")?;
+            crate::checks::may_install(std::path::Path::new(&project))?;
+            wb.reads_start();
+        }
+        "reads-stop-ask" => wb.guide.reads.update(|r| r.stop_asked = true),
+        "reads-stop-cancel" => wb.guide.reads.update(|r| r.stop_asked = false),
+        "reads-stop" => wb.reads_stop(),
+        "reads-continue" => wb.reads_continue(),
+        "reads-log" => wb.reads_show_log(),
+        "reads-reference" => {
+            let Some(daemon) = wb.daemon() else {
+                return Err("not connected".into());
+            };
+            let set = daemon.call::<sandhill_proto::ReadsReferences>(
+                sandhill_proto::Call::SetReadsReferenceFolder {
+                    folder: Some(arg.to_string()),
+                },
+            );
+            let again = wb.clone();
+            wb.task(async move {
+                if set.await.is_ok() {
+                    again.reads_plan();
+                }
+            });
+        }
+        "reads-state" => {
+            let r = wb.guide.reads.get_untracked();
+            let state = r.state.as_ref().map(|s| {
+                format!(
+                    "{:?}, {} of {} done, elapsed {}s, left {:?}, can continue {}, counts {:?}",
+                    s.stage,
+                    s.completed_samples,
+                    s.samples.len(),
+                    s.elapsed_seconds,
+                    s.estimated_remaining_seconds,
+                    s.can_continue,
+                    s.counts
+                )
+            });
+            let plan = r.plan.as_ref().map(|p| {
+                format!(
+                    "review {}, tools {:?}, reference ready {}, index {:?}, problems {:?}",
+                    p.review.is_some(),
+                    p.tools.state,
+                    p.reference.ready,
+                    p.reference.reference.index,
+                    p.problems
+                )
+            });
+            return Ok(Some(format!(
+                "reads: state {state:?}; plan {plan:?}; reviewing {}; sending {}; errors {:?} {:?} {:?} {:?}",
+                r.reviewing, r.sending, r.state_error, r.plan_error, r.action_error, r.save_error
+            )));
+        }
+        other => return Err(format!("unknown Guide command {other:?}")),
+    }
+    Ok(None)
 }
