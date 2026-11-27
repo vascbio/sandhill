@@ -1,0 +1,485 @@
+//! A single-cell analysis in Python on the local PBMC3k copy, on nsh's
+//! headless driver with no window: the Guide finds the pinned
+//! sandhill-omicverse, reads Your samples in its kernel and shows its
+//! checks word for word, then runs the Quality check, following what it
+//! prints in the footer, and shows the tiles, each sample's table and the
+//! checks as the analysis recorded them.
+//!
+//! Skips (with a message) unless `SANDHILL_TEST_OMICVERSE_ENV` names a
+//! conda environment called sandhill-omicverse (it is listed in the test
+//! home's `~/.conda/environments.txt`, so the daemon finds it as the pin;
+//! nothing is installed into it or changed) and the PBMC3k matrix is at
+//! `SANDHILL_PBMC3K_MATRIX` or `~/Documents/projects/sandhill-sample-real/
+//! data/pbmc3k/filtered_gene_bc_matrices/hg19`. OmicVerse starts only in the
+//! daemon's own kernel, which carries Sandhill's privacy block; before the
+//! Guide uses it, an audit hook makes that kernel refuse any socket or
+//! program, and the test fails if anything tried. The daemon's environment
+//! is cleared, so this Mac's own environments aren't seen. A file of its
+//! own, so its `HOME` is its own process's.
+
+#![cfg(target_os = "macos")]
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+use sandhill_proto::{
+    Call, EVENT_RUN_FINISHED, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedOutcome,
+    GuidedPythonReadiness, GuidedStatus, GuidedStepId, SessionInfo, client,
+};
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+const PIN: &str = "sandhill-omicverse";
+
+/// Record and stop outgoing requests even if a package catches the
+/// exception (`crates/daemon/tests/guided_python.rs`). Run in the kernel
+/// before the Guide's first step.
+const OFFLINE: &str = r#"
+import sys
+network_attempts = []
+def no_network(event, args):
+    if event.startswith("socket.") and event not in ("socket.__new__", "socket.bind"):
+        network_attempts.append((event, repr(args)[:200]))
+        raise RuntimeError("Guide tried to use the network")
+    if event in ("os.system", "os.exec", "os.posix_spawn", "subprocess.Popen"):
+        # A downloader started outside Python would bypass its socket events.
+        # Font discovery on a clean Mac can use local executables.
+        executable = str(args[0]).rsplit("/", 1)[-1]
+        if executable not in ("fc-list", "fc-match", "system_profiler"):
+            network_attempts.append((event, repr(args)[:200]))
+            raise RuntimeError("Guide tried to run an unexpected program")
+sys.addaudithook(no_network)
+"#;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// One call to the test's daemon, on a connection of its own.
+fn try_call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> client::Result<T> {
+    runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(120), async {
+            let client = client::Client::connect_unix(socket).await?;
+            client.call::<T>(request).await
+        })
+        .await
+        .expect("the test daemon didn't answer within two minutes")
+    })
+}
+
+fn call<T: serde::de::DeserializeOwned>(socket: &Path, request: Call) -> T {
+    try_call(socket, request).unwrap()
+}
+
+/// Runs `code` in `session` and waits (two minutes at most) for it to end
+/// without an error.
+fn execute(socket: &Path, session: &str, code: &str) {
+    runtime().block_on(async {
+        tokio::time::timeout(Duration::from_secs(120), async {
+            let mut client = client::Client::connect_unix(socket).await.unwrap();
+            client.subscribe(session, None).await.unwrap();
+            let run = client.execute(session, code, None).await.unwrap();
+            let mut errors = String::new();
+            loop {
+                let event = client
+                    .next_event()
+                    .await
+                    .expect("the daemon closed the connection");
+                if event.run.as_deref() != Some(run.run.as_str()) {
+                    continue;
+                }
+                if event.msg_type == "error" {
+                    errors.push_str(&event.content.to_string());
+                }
+                if event.msg_type == EVENT_RUN_FINISHED {
+                    assert_eq!(event.content["status"], "ok", "{errors}");
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("the Python kernel didn't finish within two minutes")
+    });
+}
+
+fn count(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (ix, c) in digits.chars().enumerate() {
+        if ix > 0 && (digits.len() - ix).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[test]
+fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let Some(prefix) = std::env::var_os("SANDHILL_TEST_OMICVERSE_ENV")
+        .map(PathBuf::from)
+        .filter(|prefix| prefix.file_name().is_some_and(|name| name == PIN))
+        .filter(|prefix| prefix.join("bin/python").is_file())
+    else {
+        eprintln!(
+            "skipping: SANDHILL_TEST_OMICVERSE_ENV doesn't name a conda environment called {PIN}"
+        );
+        return;
+    };
+    let Some(matrix) = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home).join(
+                    "Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19",
+                )
+            })
+        })
+        .filter(|path| path.is_dir())
+    else {
+        eprintln!("skipping: no local PBMC3k 10x matrix (SANDHILL_PBMC3K_MATRIX)");
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let lab = root.join("lab");
+    for folder in [&home.join(".conda"), &lab] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    // The pinned environment, found by name as the daemon's tests find it.
+    std::fs::write(
+        home.join(".conda/environments.txt"),
+        format!("{}\n", prefix.display()),
+    )
+    .unwrap();
+
+    // The daemon sees only the test's home: its kernels keep their caches
+    // there and write no bytecode into the environment.
+    let log = std::fs::File::create(root.join("daemon.log")).unwrap();
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("JUPYTER_DATA_DIR", home.join("jupyter"))
+        .env("IPYTHONDIR", home.join("ipython"))
+        .env("MPLCONFIGDIR", home.join("matplotlib"))
+        .env("NUMBA_CACHE_DIR", home.join("numba"))
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHONNOUSERSITE", "1")
+        .env("OPENBLAS_NUM_THREADS", "1")
+        .env("OMP_NUM_THREADS", "1")
+        .env("NUMBA_NUM_THREADS", "1")
+        .stdin(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+
+    let ready: GuidedPythonReadiness = call(
+        &socket,
+        Call::GuidedPythonReadiness {
+            kernel: None,
+            project: None,
+        },
+    );
+    let (Some(kernel), Some(selected)) = (ready.pinned.kernel.clone(), ready.selected.clone())
+    else {
+        eprintln!("skipping: {PIN} has no ipykernel the daemon can start");
+        let _ = serve.kill();
+        let _ = serve.wait();
+        return;
+    };
+    if !selected.missing_packages.is_empty() {
+        eprintln!(
+            "skipping: {PIN} is missing {}",
+            selected.missing_packages.join(", ")
+        );
+        let _ = serve.kill();
+        let _ = serve.wait();
+        return;
+    }
+    let version = selected
+        .omicverse_version
+        .clone()
+        .expect("OmicVerse's version");
+
+    let project: String = call(
+        &socket,
+        Call::GuidedCreate {
+            language: GuidedLanguage::Python,
+            kind: GuidedKind::SingleCell,
+            parent: lab.to_string_lossy().into_owned(),
+            name: "PBMC3k".into(),
+            inputs: vec![matrix.to_string_lossy().into_owned()],
+            sheet: None,
+        },
+    );
+    // The pin's kernel for the project, refusing the network before the
+    // Guide's first step: the Guide finds this session and uses it.
+    let session: SessionInfo = call(
+        &socket,
+        Call::StartSession {
+            kernel: kernel.clone(),
+            cwd: Some(project.clone()),
+            project: Some(project.clone()),
+        },
+    );
+    execute(&socket, &session.id, OFFLINE);
+
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_APPEARANCE", "light");
+        for name in [
+            "CONDA_PREFIX",
+            "CONDA_EXE",
+            "CONDA_DEFAULT_ENV",
+            "CONDA_SHLVL",
+            "MAMBA_EXE",
+            "MAMBA_ROOT_PREFIX",
+        ] {
+            std::env::remove_var(name);
+        }
+    }
+    support::settings_already_asked(&home, Path::new(&project));
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::App>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1650.0), px(962.0));
+    let mut app = Headless::start(config).unwrap();
+    let wait = Duration::from_secs(120);
+    app.wait_for_within("text:File → Open Folder… (⌘O) to open a project.", wait)
+        .unwrap();
+    app.on_pick_paths(vec![PathBuf::from(&project)]).unwrap();
+    app.press_key("mod+o").unwrap();
+
+    // Your samples, read in the pin's kernel: the header names Python and
+    // OmicVerse; the checks are the app's and the background program's.
+    let texts = |app: &Headless| format!("{:?}", app.screen().texts());
+    app.wait_for_within(
+        &format!("text:OmicVerse {version} in {PIN}, the version Sandhill tested."),
+        Duration::from_secs(300),
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    for words in [
+        format!("Single-cell RNA-seq · Python, OmicVerse {version} · human · 1 sample"),
+        "Every sample has raw counts.".into(),
+        "Human, from MT- gene names".into(),
+        "pbmc3k: 2,700 cells, 32,738 genes. Gene names suggest human.".into(),
+        "Check the cells and genes in each Cell Ranger sample.".into(),
+    ] {
+        assert!(app.screen().shows(&words), "{words}\n{}", texts(&app));
+    }
+
+    // Continue: the Quality check, with OmicVerse's rules as it applies
+    // them.
+    app.press("id:guided-continue").unwrap();
+    app.wait_for_within(
+        "text:OmicVerse keeps cells with more than 500 counts, more than 250 genes and below 20% mitochondrial; genes in at least 3 cells are kept; doublets found with OmicVerse's scDblFinder, after the other filters.",
+        wait,
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    assert!(app.screen().shows(
+        "OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
+    ));
+    assert!(app.screen().shows("Cell quality metrics"));
+    assert!(app.screen().shows("Quality check outcomes"));
+    assert!(
+        app.screen()
+            .matches("id:guided-run >> text:Run the Quality Check")
+            .unwrap()
+    );
+    app.press("id:guided-run").unwrap();
+
+    // While it runs, the footer follows what OmicVerse is doing.
+    let followed = Cell::new(false);
+    app.wait_until(
+        "the Quality check to finish",
+        Duration::from_secs(900),
+        |screen| {
+            if screen
+                .texts()
+                .iter()
+                .any(|t| t.starts_with("Checking cell quality… "))
+            {
+                followed.set(true);
+            }
+            screen.matches("text:Ready to continue") == Ok(true)
+                || screen.matches("id:py-open-ready") == Ok(true)
+        },
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    assert!(
+        followed.get(),
+        "the footer never showed a printed line: {}",
+        texts(&app)
+    );
+
+    // What the analysis recorded is what the page shows.
+    let analysis: GuidedAnalysis = serde_json::from_str(
+        &std::fs::read_to_string(Path::new(&project).join(".sandhill/analysis.json")).unwrap(),
+    )
+    .unwrap();
+    let quality = analysis
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::Quality)
+        .unwrap();
+    assert!(
+        matches!(quality.status, GuidedStatus::Done | GuidedStatus::Warning),
+        "{:?}: {}",
+        quality.status,
+        texts(&app)
+    );
+    let facts = &quality.facts;
+    let n = |key: &str| facts[key].as_u64().unwrap();
+    assert_eq!(n("cells"), 2700);
+    assert_eq!(n("kept") + n("removed"), 2700);
+    assert_eq!(facts["doublet_method_label"], "scDblFinder (Python)");
+    let row = &facts["samples"][0];
+    let m = |key: &str| row[key].as_u64().unwrap();
+    for (label, value) in [
+        ("Cells read", "2,700".to_string()),
+        ("Cells kept", count(n("kept"))),
+        ("Cells removed", count(n("removed"))),
+    ] {
+        assert!(app.screen().shows(label), "{label}");
+        assert!(app.screen().shows(&value), "{label} {value}");
+    }
+    // The sample's table, as drawn.
+    let table = "id:py-quality-tables";
+    for words in [
+        format!("pbmc3k · {} of 2,700 cells kept", count(m("kept"))),
+        "Reason".into(),
+        "Removed".into(),
+        "Cutoff".into(),
+        "Few counts".into(),
+        count(m("low_counts")),
+        "500".into(),
+        "Few genes".into(),
+        count(m("low_genes")),
+        "250".into(),
+        "High % mito.".into(),
+        count(m("high_mito")),
+        "20%".into(),
+        "Doublets".into(),
+        count(m("doublets")),
+        "scDblFinder (Python)".into(),
+        "Read share".into(),
+        "Median".into(),
+        "Cells above 5%".into(),
+        "% hemoglobin".into(),
+        "% ribosomal".into(),
+        "Not filtered".into(),
+    ] {
+        assert!(
+            app.screen()
+                .matches(&format!("{table} >> text:{words}"))
+                .unwrap(),
+            "{words} in the table\n{}",
+            texts(&app)
+        );
+    }
+    assert!(
+        !app.screen()
+            .matches(&format!("{table} >> text:Too many counts"))
+            .unwrap()
+    );
+    assert!(
+        app.screen()
+            .shows("A cell can be counted under more than one reason.")
+    );
+    // The checks, word for word, and what to look at.
+    for check in &quality.checks {
+        assert!(app.screen().shows(&check.text), "{}", check.text);
+    }
+    assert!(
+        quality
+            .checks
+            .iter()
+            .any(|c| c.outcome == GuidedOutcome::Pass
+                && c.text == "Doublets found with scDblFinder (Python), the method asked for.")
+    );
+    assert!(app.screen().shows("What to look at"));
+    assert!(app.screen().shows(
+        "where the cutoff lines fall on each violin plot, and whether one sample loses many more cells than the others."
+    ));
+    // The rail says what it kept; the footer offers Change..., Run Again
+    // and Continue.
+    assert!(
+        app.screen()
+            .shows(&format!("{} cells kept", count(n("kept"))))
+    );
+    for button in ["Change...", "Run Again", "Continue"] {
+        assert!(
+            app.screen()
+                .matches(&format!("id:guided-footer >> text:{button}"))
+                .unwrap(),
+            "{button}"
+        );
+    }
+
+    // One kernel for the project, and nothing reached for the network.
+    let sessions: Vec<SessionInfo> = call(&socket, Call::ListSessions);
+    let ours: Vec<_> = sessions
+        .iter()
+        .filter(|s| {
+            s.project.as_deref() == Some(project.as_str())
+                && s.status == sandhill_proto::SessionStatus::Running
+        })
+        .collect();
+    assert_eq!(ours.len(), 1, "{sessions:?}");
+    assert_eq!(ours[0].id, session.id);
+    execute(
+        &socket,
+        &session.id,
+        "assert not network_attempts, network_attempts",
+    );
+
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = try_call::<serde_json::Value>(
+        &socket,
+        Call::Shutdown {
+            session: session.id.clone(),
+        },
+    );
+    let _ = serve.kill();
+    let _ = serve.wait();
+}
