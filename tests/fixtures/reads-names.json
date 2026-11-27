@@ -1,0 +1,57 @@
+[
+  {
+    "files": [
+      "Ctl_S7_L002_R2_001.fastq.gz", "Ctl_S7_L001_R1_001.fastq.gz",
+      "Ctl_S7_L001_R2_001.fastq.gz", "Ctl_S7_L002_R1_001.fastq.gz",
+      "Ctl_S7_L001_I1_001.fastq.gz", "KO_R1.fq", "Undetermined_S0_L001_R1_001.fastq.gz",
+      "single.fastq", "irrelevant.bam"
+    ],
+    "samples": {
+      "Ctl": [
+        ["Ctl_S7_L001_R1_001.fastq.gz", "Ctl_S7_L001_R2_001.fastq.gz"],
+        ["Ctl_S7_L002_R1_001.fastq.gz", "Ctl_S7_L002_R2_001.fastq.gz"]
+      ],
+      "single": [["single.fastq", null]]
+    },
+    "excluded": ["Ctl_S7_L001_I1_001.fastq.gz", "KO_R1.fq", "Undetermined_S0_L001_R1_001.fastq.gz"]
+  },
+  {
+    "files": ["batch/Sample-1/reads.R1.fq.gz", "batch/Sample-1/reads.R2.fq.gz",
+      "batch/Sample-2/reads.1.fastq", "batch/Sample-2/reads.2.fastq", "batch/Sample-2/extra/deep.fq",
+      "name_1.FASTQ.GZ", "name_2.FASTQ.GZ"],
+    "samples": {
+      "Sample.1": [["batch/Sample-1/reads.R1.fq.gz", "batch/Sample-1/reads.R2.fq.gz"]],
+      "Sample.2": [["batch/Sample-2/reads.1.fastq", "batch/Sample-2/reads.2.fastq"]],
+      "name": [["name_1.FASTQ.GZ", "name_2.FASTQ.GZ"]]
+    },
+    "excluded": []
+  },
+  {
+    "files": ["L001/lib_R1.fq.gz", "L001/lib_R2.fq.gz",
+      "L002/lib_R1.fq.gz", "L002/lib_R2.fq.gz",
+      "case.fastq", "Case.fq", "gene_name.fastq.gz"],
+    "samples": {
+      "lib": [["L001/lib_R1.fq.gz", "L001/lib_R2.fq.gz"], ["L002/lib_R1.fq.gz", "L002/lib_R2.fq.gz"]],
+      "Case": [["Case.fq", null]],
+      "case.2": [["case.fastq", null]],
+      "Xgene_name": [["gene_name.fastq.gz", null]]
+    },
+    "excluded": []
+  },
+  {
+    "files": ["onlyR_R1_001.fq.gz", "other-read.fastq", "orphan_R2.fq"],
+    "samples": {
+      "onlyR": [["onlyR_R1_001.fq.gz", null]],
+      "other.read": [["other-read.fastq", null]]
+    },
+    "excluded": ["orphan_R2.fq"]
+  },
+  {
+    "files": ["A_L001_R1_001.fq.gz", "A_L001_R2_001.fq.gz", "A_L001_R1_002.fq.gz",
+      "A_L001_R2_002.fq.gz", "B_R1.fq", "B_R1.fastq", "B_R2.fq"],
+    "samples": {
+      "A": [["A_L001_R1_001.fq.gz", "A_L001_R2_001.fq.gz"], ["A_L001_R1_002.fq.gz", "A_L001_R2_002.fq.gz"]]
+    },
+    "excluded": ["B_R1.fastq", "B_R1.fq", "B_R2.fq"]
+  }
+]
