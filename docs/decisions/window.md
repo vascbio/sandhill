@@ -327,6 +327,40 @@ differs, this wins.
   with the same data and samples and an empty results folder. Both
   languages can open the tables. R saves its objects as `.rds` and Python
   as `.h5ad`, and each uses its own objects.
+  Its screens (Juanjose, 2026-11-27: the drawings in
+  `docs/design/ui/single-cell-python/screens-page.html`, built as drawn).
+  The language is chosen in a step of its own after Single-cell RNA-seq
+  in Start an Analysis, "Work in R or Python?", each choice with one line
+  on what it needs (for Python: sandhill-omicverse ready, not made yet
+  with its measured size, or the person's own OmicVerse and its version)
+  and "How the two differ" opening the comparison; a GEO study asks with a
+  "Work in: R / Python" row built like its "Download on:" row. "Start
+  Again in R…" (or Python) is a ☰ menu row asked in a card; nothing is
+  removed. R and Python offers sandhill-omicverse as its own row with
+  Make…, reviewed first like every install (what and why, the packages,
+  the measured download, free space and time, the tool, both commands,
+  the privacy line); made, its card reads "Ready for single-cell in
+  Python" with the pinned versions, which move only after Sandhill's
+  tests, and its Check and Repair compares it with the shipped list and
+  reinstalls that list after the same kind of review. A person's own
+  OmicVerse 2.4.x runs with a note, an older one is refused with the
+  reason and the pinned environment offered, a missing package is named,
+  and a wrapper kernel gets the settled "Protection not confirmed…" line.
+  The Single-cell in Python kit stays Scanpy for notebooks, with a line
+  pointing to the guided analysis's own environment. The Guide is the R
+  Guide: the header names Python and OmicVerse's version, the rail has
+  the nine steps, and its busy line follows what the step prints. Your
+  samples says "OmicVerse 2.4.3 in sandhill-omicverse, the version
+  Sandhill tested." or, for a wrapper kernel, "Protection not confirmed
+  for this kernel (…): its launcher may drop Sandhill's OmicVerse block.
+  The methods will say so." (both approved by Juanjose, 2026-11-27). The Quality check's Change… offers Fixed cutoffs
+  (OmicVerse's own) or Deviations in each sample, the three numbers and
+  Remove doublets, with no Remove red blood cells; its rules say what
+  OmicVerse keeps (a cell exactly on a cutoff is removed), and its table
+  names the doublet method that ran. Normalise and Clusters are as drawn.
+  When Name the clusters is built, SCSA's and the AI helper's suggestions
+  show side by side, each marked with where it comes from (Juanjose,
+  2026-11-27).
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
