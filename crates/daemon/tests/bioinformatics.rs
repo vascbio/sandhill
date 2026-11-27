@@ -97,17 +97,16 @@ async fn run(client: &mut Client, session: &str, code: &str) -> (String, String,
 }
 async fn session(harness: &Harness, root: &Path, language: &str) -> Option<(Client, String)> {
     let specs = sandhill_daemon::kernel::list_kernelspecs(None).await;
-    let mut candidates: Vec<_> = specs
-        .into_iter()
-        .filter(|spec| sandhill_daemon::cells::normalize_language(&spec.language) == language)
-        .collect();
-    candidates.sort_by_key(|spec| {
-        !(spec.name.to_lowercase().contains("omicverse")
-            || spec.env.as_deref() == Some("omicverse"))
+    let kernel = specs.into_iter().find(|spec| {
+        sandhill_daemon::cells::normalize_language(&spec.language) == language
+            && (language != "python" || spec.env.as_deref() == Some("sandhill-omicverse"))
     });
-    let kernel = candidates.into_iter().next();
     let Some(kernel) = kernel else {
-        eprintln!("skipping {language}: kernel not installed");
+        if language == "python" {
+            eprintln!("skipping Python bio check: kernel for sandhill-omicverse not installed");
+        } else {
+            eprintln!("skipping {language}: kernel not installed");
+        }
         return None;
     };
     let mut client = harness.client().await;
@@ -120,7 +119,7 @@ async fn session(harness: &Harness, root: &Path, language: &str) -> Option<(Clie
         .await
         .unwrap();
     let probe = if language == "python" {
-        "import importlib.util\nprint('BIO_PACKAGES_OK' if all(importlib.util.find_spec(p) is not None for p in ['anndata','numpy','pandas','scipy','h5py','omicverse','scanpy','igraph','umap']) else 'BIO_PACKAGES_MISSING')"
+        "import importlib.util\nmissing = [p for p in ['anndata','numpy','pandas','scipy','h5py','omicverse','scanpy','igraph','umap'] if importlib.util.find_spec(p) is None]\nprint('BIO_PACKAGES_OK' if not missing else 'Missing Python packages: ' + ', '.join(missing))"
     } else {
         "cat(if (all(vapply(c('Seurat','SeuratObject','Matrix','jsonlite','RANN','uwot'),requireNamespace,logical(1),quietly=TRUE))) 'BIO_PACKAGES_OK' else 'BIO_PACKAGES_MISSING')"
     };
@@ -686,8 +685,10 @@ async fn omicverse_settings_make_no_requests_in_daemon_python() {
     let harness = Harness::open(state.path()).await;
     let mut client = harness.client().await;
     let mut specs = sandhill_daemon::kernel::list_kernelspecs(None).await;
-    specs.retain(|s| sandhill_daemon::cells::normalize_language(&s.language) == "python");
-    specs.sort_by_key(|s| !(s.name.contains("omicverse") || s.env.as_deref() == Some("omicverse")));
+    specs.retain(|s| {
+        sandhill_daemon::cells::normalize_language(&s.language) == "python"
+            && s.env.as_deref() == Some("sandhill-omicverse")
+    });
     for spec in specs {
         // Use the actual interpreter from this spec, and skip only absent
         // dependencies. A changed OmicVerse or a broken block must fail.
@@ -775,13 +776,12 @@ async fn omicverse_settings_make_no_requests_in_daemon_python() {
         );
         return;
     }
-    eprintln!(
-        "skipping OmicVerse privacy check: no Python kernel with ipykernel and OmicVerse installed"
-    );
+    eprintln!("skipping OmicVerse privacy check: sandhill-omicverse needs ipykernel and OmicVerse");
 }
 
 #[tokio::test]
 async fn real_omicverse_all_stages_sparse_subset_same_path_damage_and_read_only_checks() {
+    const OFFLINE: &str = include_str!("fixtures/guided_python_offline.py");
     let state = common::tempdir().unwrap();
     let root = common::tempdir().unwrap();
     let harness = Harness::open(state.path()).await;
@@ -822,7 +822,7 @@ def fixture_fingerprint():
     return hashlib.sha256(pickle.dumps(values, protocol=4)).hexdigest()
 fingerprint_before = fixture_fingerprint()
 "#;
-    let (out, status, _) = run(&mut client, &session, &format!("{LOOPBACK_ONLY}\n{setup}")).await;
+    let (out, status, _) = run(&mut client, &session, &format!("{OFFLINE}\n{setup}")).await;
     assert_eq!(status, "ok", "{out}");
     let mut spec = scrna_spec("python", &session, &root.path().join("raw.h5ad"));
     spec["parameters"]["seed"] = json!(0);
@@ -874,24 +874,24 @@ fingerprint_before = fixture_fingerprint()
     let processing = r#"
 ov.settings.mode='cpu'
 fixture.X=fixture.layers['counts'].astype(np.float32,copy=True)
-ov.pp.normalize_total(fixture,target_sum=10000,exclude_highly_expressed=False)
+ov.pp.normalize_total(fixture,target_sum=500_000,exclude_highly_expressed=True)
 ov.pp.log1p(fixture)
-fixture.layers['lognorm']=fixture.X.copy()
-ov.pp.pca(fixture,layer='lognorm',n_pcs=3,zero_center=True,svd_solver='arpack',random_state=0)
+ov.pp.pca(fixture,layer=None,n_pcs=3,zero_center=True,svd_solver='arpack',random_state=0)
 ov.pp.neighbors(fixture,use_rep='X_pca',n_pcs=3,n_neighbors=5,random_state=0)
-ov.pp.leiden(fixture,resolution=0.5,key_added='leiden',random_state=0,flavor='igraph',n_iterations=2)
+ov.pp.leiden(fixture,resolution=0.5,key_added='cluster',random_state=0)
 ov.pp.umap(fixture,min_dist=0.5,spread=1.0,random_state=0)
-sc.tl.rank_genes_groups(fixture,groupby='leiden',layer='lognorm',use_raw=False,method='wilcoxon',corr_method='benjamini-hochberg',n_genes=fixture.n_vars,key_added='markers')
+fixture.uns['sandhill_normalise'] = {'embedding': 'X_pca', 'dims': fixture.obsm['X_pca'].shape[1]}
+ov.single.find_markers(fixture,groupby='cluster',layer=None,use_raw=False,method='wilcoxon',corr_method='benjamini-hochberg',n_genes=fixture.n_vars,key_added='markers',pts=True)
 markers=sc.get.rank_genes_groups_df(fixture,group=None,key='markers').rename(columns={'group':'cluster','names':'gene','pvals':'p_val','pvals_adj':'p_val_adj'})
 def fixture_summary(cluster,gene):
-    mask=fixture.obs['leiden'].astype(str).to_numpy()==str(cluster)
-    column=fixture.layers['lognorm'][mask,fixture.var_names.get_loc(gene)]
+    mask=fixture.obs['cluster'].astype(str).to_numpy()==str(cluster)
+    column=fixture.X[mask,fixture.var_names.get_loc(gene)]
     return float((column>0).mean()),float(column.mean())
 summary=[fixture_summary(row.cluster,row.gene) for row in markers.itertuples()]
 markers['pct_expr']=[x[0] for x in summary];markers['mean_expr']=[x[1] for x in summary]
 markers[['cluster','gene','p_val','p_val_adj','pct_expr','mean_expr']].to_csv('markers.csv',index=False,mode='x')
 annotations=[]
-for cluster in fixture.obs['leiden'].astype(str).unique():
+for cluster in fixture.obs['cluster'].astype(str).unique():
     for gene in ['CD3D','MS4A1']:
         pct,mean=fixture_summary(cluster,gene)
         annotations.append({'cluster':str(cluster),'label':'unknown','gene':gene,'pct_expr':pct,'mean_expr':mean,'evidence_type':'support','source':'Synthetic fixture, not independent biological reference','status':'unknown','reason':'Assessed no-conflict in fixture-only candidates; independent human review required'})
@@ -902,7 +902,7 @@ fingerprint_before=fixture_fingerprint()
     std::fs::write(root.path().join("analysis.py"), processing).unwrap();
     let (out, status, execution) = run(&mut client, &session, processing).await;
     assert_eq!(status, "ok", "{out}");
-    let details = json!({"result_file":root.path().join("result.h5ad"),"cluster_key":"leiden","embedding_key":"X_umap","expression_layer":"lognorm","marker_file":root.path().join("markers.csv"),"annotation_file":root.path().join("annotations.csv"),"marker_method":"wilcoxon","p_adjust_method":"benjamini-hochberg","marker_uns_key":"markers","code_files":[root.path().join("analysis.py")],"execution_run_ids":[execution],"parameter_evidence":{"pca":{"uns_key":"pca","parameters":{"n_pcs":3,"zero_center":true,"svd_solver":"arpack"},"seed":0},"neighbors":{"uns_key":"neighbors","parameters":{"n_neighbors":5,"n_pcs":3,"use_rep":"X_pca"},"seed":0},"clustering":{"uns_key":"leiden","parameters":{"resolution":0.5},"seed":0},"umap":{"uns_key":"umap","parameters":{"min_dist":0.5,"spread":1.0},"seed":0}}});
+    let details = json!({"result_file":root.path().join("result.h5ad"),"marker_file":root.path().join("markers.csv"),"annotation_file":root.path().join("annotations.csv"),"marker_method":"wilcoxon","p_adjust_method":"benjamini-hochberg","marker_uns_key":"markers","code_files":[root.path().join("analysis.py")],"execution_run_ids":[execution],"parameter_evidence":{"pca":{"uns_key":"pca","parameters":{"n_pcs":3,"zero_center":true,"svd_solver":"arpack"},"seed":0},"neighbors":{"uns_key":"neighbors","parameters":{"n_neighbors":5,"n_pcs":3,"use_rep":"X_pca"},"seed":0},"clustering":{"uns_key":"cluster","parameters":{"resolution":0.5},"seed":0},"umap":{"uns_key":"umap","parameters":{"min_dist":0.5,"spread":1.0},"seed":0}}});
     let result = check(
         &harness.daemon,
         root.path(),
@@ -913,6 +913,8 @@ fingerprint_before=fixture_fingerprint()
     .await;
     assert_eq!(result["latest_check"]["technical_pass"], true, "{result}");
     assert_eq!(item(&result, "result_file")["status"], "pass");
+    assert_eq!(item(&result, "result_clusters")["status"], "pass");
+    assert_eq!(item(&result, "result_embeddings")["status"], "pass");
     let (out,status,_)=run(&mut client,&session,"assert fixture_fingerprint()==fingerprint_before\nbad=ad.read_h5ad('result.h5ad')\ndel bad.uns['markers']\nbad.write_h5ad('result.h5ad')").await;
     assert_eq!(status, "ok", "{out}");
     let missing_rank = check(
@@ -1029,6 +1031,13 @@ fixture.write_h5ad('result.h5ad')
         "fail",
         "{negative}"
     );
+    let (out, status, _) = run(
+        &mut client,
+        &session,
+        "assert not network_attempts, network_attempts",
+    )
+    .await;
+    assert_eq!(status, "ok", "{out}");
     if let Err(error) = client.shutdown(&session).await {
         eprintln!(
             "graceful teardown of owned test kernel failed: {error}; stopping only this isolated fixture's resources"

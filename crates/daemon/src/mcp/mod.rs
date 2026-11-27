@@ -166,25 +166,26 @@ impl Tools {
                     .iter()
                     .find(|v| **v == asked)
                     .unwrap_or(&PROTOCOL_VERSIONS[0]);
-                let mut instructions = if self.explore {
+                let instructions = if self.explore {
                     format!(
                         "{} {} {}",
-                        quick::GUIDANCE,
+                        crate::agents::explore_instructions(
+                            self.project.as_deref(),
+                            self.use_pubomixr_for_ai_plots,
+                        ),
                         skills::GUIDANCE,
                         connectors::GUIDANCE
                     )
                 } else {
-                    format!(
+                    let mut text = format!(
                         "{INSTRUCTIONS} {} {} {}",
                         bio::GUIDANCE,
                         skills::GUIDANCE,
                         connectors::GUIDANCE
-                    )
+                    );
+                    crate::agents::append_plot_guidance(&mut text, self.use_pubomixr_for_ai_plots);
+                    text
                 };
-                crate::agents::append_plot_guidance(
-                    &mut instructions,
-                    self.use_pubomixr_for_ai_plots,
-                );
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},

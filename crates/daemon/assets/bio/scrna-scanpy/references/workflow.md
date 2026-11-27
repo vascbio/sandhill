@@ -1,6 +1,10 @@
-# Visible omicverse-first Python workflow
+# Visible OmicVerse-first Python workflow
 
-Revision 2026-11-10.1; Sandhill contributors (AI-assisted); **awaiting human domain review; reviewer/date none**. These are user-visible analysis cells, not code that guide discovery runs. Not executed during authoring. Use actual project paths/session IDs; obtain authorization before executing analyses, creating raw snapshots or downloading anything. No data-download or environment-install call is included.
+Revision 2026-11-27.1; Sandhill contributors (AI-assisted); **awaiting human domain review; reviewer/date none**. These are user-visible analysis cells, not code that guide discovery runs. Use actual project paths/session IDs; obtain authorization before executing analyses, creating raw snapshots or downloading anything. No data-download or environment-install call is included.
+
+## Continue a Guide analysis
+
+Read `.sandhill/analysis.json` and reopen the last completed step's saved output. For a clustered or named object the checker accepts `layers['counts']` for declared raw counts, `X` for log expression, `obs['cluster']` for clusters, and `obsm['X_umap']` for embeddings. The Guide's marker CSV supplies exploratory Wilcoxon summaries. Independently checking marker p-values also needs the full ranked family and measured expression evidence described below. Missing evidence remains `not_checked`. Never add invented runtime metadata to a saved object.
 
 ## 1. Input and record
 
@@ -31,7 +35,7 @@ print(versions)
 print(adata.shape, list(adata.layers), list(adata.obs.columns))
 ```
 
-`raw_file`, `project`, `session`, `documents` and `goal` below are actual values obtained from the current project. `design` contains donor/sample/condition declarations and biological replication; use the study-design guide to draft it. No expression is accepted as the `object`: it is exactly `adata`. Omicverse 2.3.2 is the API target; inspect differences without silently changing packages.
+`raw_file`, `project`, `session`, `documents` and `goal` below are actual values obtained from the current project. `design` contains donor/sample/condition declarations and biological replication; use the study-design guide to draft it. No expression is accepted as the `object`: it is exactly `adata`. Use the pinned OmicVerse 2.4.3 calls. Record the version actually used.
 
 ```text
 guide = get_bio_guide({"id":"scrna-scanpy"})
@@ -44,7 +48,7 @@ spec = {
   "counts_source":{"kind":"raw_counts","processing_state":"raw","layer":"counts",
                    "provenance":raw_count_provenance},
   "design":design,
-  "parameters":{"seed":0}
+  "parameters":{"seed":42}
 }
 # For these actual human PBMC data, design must explicitly include tissue:'PBMC'.
 # Do not add that declaration for other tissues merely to enable named annotations.
@@ -56,23 +60,23 @@ If source counts live in `X`, declare `details.source_counts_layer: "X"` for the
 
 ## 2. QC with explicit human decisions
 
-Human-symbol example only; mitochondrial matching must find real genes. Use counts for QC, not normalized `X`. Scanpy's `calculate_qc_metrics` is used specifically for explicit `layer='counts'` and exact checker column semantics; no automatic omicverse filtering/default doublet method is invoked. The original source remains unmodified. Select thresholds after reviewing distributions; tutorial numbers are not general defaults.
+Inspect the sample QC distributions from raw counts. If the mitochondrial mapping is unknown, record that. Use the chosen OmicVerse settings on a copy with `obs['sample']` and raw counts in `X` and `layers['counts']`. The Guide's defaults are below. The alternate `mode='mads'` uses five median absolute deviations per sample. Keep the actual doublet calls and scores before filtering and check the recorded method. The Guide stops for a fallback in the pin and warns of the actual method in a person's own Python.
 
 ```python
-adata.var['mt'] = adata.var_names.str.startswith('MT-')
-if not adata.var['mt'].any():
-    raise ValueError('Mitochondrial mapping is unresolved; do not report 0 percent')
-sc.pp.calculate_qc_metrics(adata, qc_vars=['mt'], layer='counts',
-                           percent_top=None, log1p=False, inplace=True)
-ov.pl.qc(adata, metrics=['total_counts', 'n_genes_by_counts', 'pct_counts_mt'], kind='violin')
-# ov.pl.qc is distribution-only; a plain metadata scatter supplies the bivariate diagnostic.
-import matplotlib.pyplot as plt
-fig, ax = plt.subplots()
-points = ax.scatter(adata.obs['total_counts'], adata.obs['n_genes_by_counts'],
-                    c=adata.obs['pct_counts_mt'], s=3)
-ax.set(xlabel='Total raw counts', ylabel='Detected genes')
-fig.colorbar(points, ax=ax, label='Mitochondrial counts (%)')
+ov.settings.mode = 'cpu'
+ov.plot_set(verbosity=3, dpi=80, facecolor='white', ipython_format='retina',
+            dpi_save=300, scanpy=True, fontsize=14, show_monitor=False)
+filtered = ov.pp.qc(
+    adata.copy(), mode='seurat', min_cells=3, min_genes=200, nmads=5,
+    max_cells_ratio=1, max_genes_ratio=1, batch_key='sample', doublets=True,
+    doublets_method='scdblfinder', filter_doublets=True, path_viz=None,
+    tresh={'nUMIs': 500, 'detected_genes': 250, 'mito_perc': 0.20},
+    mt_startswith='auto', mt_genes=None, ribo_startswith=('RPS', 'RPL'),
+    ribo_genes=None, hb_startswith='^HB[^(P)]', hb_genes=None, use_gpu=False,
+    batch_wise_mad=None, backend='cpp')
 ```
+
+For the independent QC checkpoint, compare the source and retained raw counts and record exact removed identifiers and reasons. The example below shows how to record an explicitly requested manual threshold, separate from the OmicVerse filtering above. Scanpy's `calculate_qc_metrics` with `layer='counts'`, `percent_top=None`, `log1p=False` and the reviewed `qc_vars=['mt']` supplies the checker's percentage-scale columns if needed. OmicVerse's `mito_perc` is a fraction.
 
 Use a reviewed threshold list with canonical metrics `total_counts`, `n_genes`, `pct_mito`, numeric `min`/`max` bounds and nonempty `reason`. Values are project decisions, not generated to reproduce a tutorial cell count. The function keeps exact exclusion identities and reasons; it performs no gene filtering beyond the explicit zero-detection rule.
 
@@ -123,50 +127,71 @@ If a doublet method is actually run, replace the declaration with its method, pa
 
 ## 3. Normalization, HVGs, PCA and graph
 
-The following visible cells intentionally select CPU mode for sparse-aware behavior. This changes an omicverse package setting explicitly; no hidden checker does so. No default `ov.pp.preprocess`, `ov.pp.scale` or `ov.pp.red` is used because their default layer/subsetting/scaling choices are not this preservation contract. The tagged PCA source accepts `layer`, `mask_var`, `svd_solver`, `zero_center`; `arpack` on CPU avoids full expression densification. The PCA is centered log-expression PCA without per-gene unit-variance scaling; record this choice and evaluate sensitivity if scaling is scientifically important.
+Use the Guide's Normalise step when it is available. For a manual workflow use the same CPU calls and keep every kept gene in the output. The following are the calls on the working objects. Use the recorded species, use up to 2,000 available variable genes and reduce dimensions if there are too few variable genes or cells.
 
 ```python
-ov.settings.mode = 'cpu'
-adata.X = adata.layers['counts'].astype(np.float32, copy=True)
-ov.pp.normalize_total(adata, target_sum=10000, exclude_highly_expressed=False)
-ov.pp.log1p(adata)
-adata.layers['lognorm'] = adata.X.copy()
-# Scanpy is used here for an explicit log-expression HVG flavor/layer interface.
-sc.pp.highly_variable_genes(adata, layer='lognorm', flavor='seurat',
-                            n_top_genes=min(2000, adata.n_vars), subset=False)
-n_pcs = min(30, int(adata.var['highly_variable'].sum()) - 1, adata.n_obs - 1)
-if n_pcs < 2:
-    raise ValueError('Insufficient retained variable features/cells for this workflow')
-ov.pp.pca(adata, layer='lognorm', n_pcs=n_pcs, mask_var='highly_variable',
-          zero_center=True, svd_solver='arpack', random_state=0)
-ov.pp.neighbors(adata, use_rep='X_pca', n_pcs=n_pcs,
-                n_neighbors=min(15, adata.n_obs - 1), random_state=0)
-ov.pp.leiden(adata, resolution=0.5, key_added='leiden', random_state=0,
-             flavor='igraph', n_iterations=2, directed=False)
-ov.pp.umap(adata, min_dist=0.5, spread=1.0, random_state=0)
-ov.pl.umap(adata, color=['leiden', 'total_counts', 'pct_counts_mt'])
+work = ov.pp.preprocess(
+    working_counts, mode='shiftlog|pearson', target_sum=500_000, n_HVGs=features,
+    organism=species, no_cc=False, batch_key=None, identify_robust=True,
+    exclude_highly_expressed=True, backend='cpp')
+ov.pp.scale(part, max_value=10, layers_add='scaled', to_sparse=False,
+            use_implicit_centering=False, backend='cpp', zero_center=True)
+ov.pp.pca(part, n_pcs=dims, layer='scaled', inplace=True, random_state=42,
+          backend='cpp', zero_center=True, svd_solver='covariance_eigh',
+          mask_var=None, dtype='float32', chunked=False, chunk_size=None,
+          key_added=None, copy=False, return_info=False)
 ```
 
-This explicitly selects the installed igraph Leiden implementation rather than the optional `leidenalg` backend. Record `flavor='igraph'`, `n_iterations=2`, `directed=False`, resolution and seed in visible code/parameter evidence. Require igraph for this choice, not leidenalg; if this selected backend is unavailable, report the prerequisite instead of installing or silently switching algorithms.
+`working_counts` is a copy of raw counts. Preprocess can omit rare genes. Record its per-cell size factors and apply the same log1p(counts / factor) to the full sparse matrix. Keep the original `layers['counts']`. The object `part` is a copy limited to the variable genes in the log expression. Confirm that scaling produced the `scaled` layer. Copy `X_pca`, PCA variance and the corresponding loadings back. The Guide starts at 50 dimensions. Correct for Sample Differences starts off. If requested, use `ov.single.batch_correction` with `methods='harmony'`, `batch_key='sample'`, `use_rep='X_pca'`, `device='cpu'`, `random_state=42` and verify the saved corrected embedding before using it.
+
+For clustering, use the saved PCA or Harmony embedding as `basis`. The graph can be made on an empty expression matrix for a fixed resolution. Automatic resolution needs the scaled variable genes in `graph.X` for OmicVerse's gene-shuffled comparison.
+
+```python
+ov.pp.neighbors(graph, n_neighbors=min(15, graph.n_obs - 1), n_pcs=dims,
+                use_rep=basis, knn=True, random_state=42, n_jobs=1, method='umap',
+                transformer=None, metric='euclidean', metric_kwds={},
+                key_added=None, copy=False, backend='cpp')
+# Use this for a requested fixed resolution.
+ov.pp.leiden(graph, resolution=resolution, random_state=42, key_added='cluster',
+             local_iterations=100, max_levels=10, device=None, symmetrize=None,
+             backend='cpp')
+# Or use this to choose the resolution and report the stability curve.
+graph, resolution, curve = ov.single.auto_resolution(
+    graph, resolutions=[r / 10 for r in range(2, 16)], method='bootstrap-ari',
+    n_subsamples=5, subsample_frac=0.8, use_null_correction=True,
+    n_null_subsamples=3, null_seed=42, null_layer=None, gamma_min=0.05,
+    gamma_max=3.0, n_partitions=30, min_clusters=3, key_added='cluster',
+    random_state=42, verbose=True)
+ov.pp.umap(graph, min_dist=0.5, spread=1.0, n_components=2, maxiter=None,
+           alpha=1.0, gamma=1.0, negative_sample_rate=5,
+           init_pos='random' if graph.n_obs == 3 else None, random_state=42,
+           a=None, b=None, method=None, key_added=None, neighbors_key='neighbors',
+           copy=False, backend='cpp')
+```
+
+Pick one resolution route. Start cluster IDs at 1 and copy cluster IDs, `X_umap` and graph results back to the full object in cell-ID order. Score cell-cycle phase with `ov.pp.score_genes_cell_cycle(adata, species=species, s_genes=None, g2m_genes=None)` and show it on UMAP. Keep the cells.
 
 These choices are illustrative, not universal optimal parameters. Inspect PCA variance/marker/QC sensitivity and donor/sample mixing before settling them. UMAP coordinates and cluster IDs need not match R or tutorials. Save actual settings, versions and code/output in the project document. Never construct fake `uns` provenance. When a library omits a seed, the checker can attribute a recorded seed to backend-fetched successful executed code via `execution_run_ids`; this does not prove an unrecorded internal RNG state or scientific correctness. Missing trustworthy evidence remains `not_checked`.
 
 ## 4. Markers and annotation evidence
 
 ```python
-sc.tl.rank_genes_groups(adata, groupby='leiden', layer='lognorm', use_raw=False,
-                        method='wilcoxon', corr_method='benjamini-hochberg',
-                        tie_correct=True, n_genes=adata.n_vars, key_added='markers')
-markers = sc.get.rank_genes_groups_df(adata, group=None, key='markers')
+ov.single.find_markers(
+    adata, groupby='cluster', method='wilcoxon', n_genes=adata.n_vars,
+    key_added='rank_genes_groups', use_raw=False, layer=None, groups=tested_clusters,
+    reference='rest', corr_method='benjamini-hochberg', rankby_abs=False,
+    tie_correct=False, pts=True, backend='cpp')
+# Scanpy reads the existing ranked results to build the independent evidence table.
+markers = sc.get.rank_genes_groups_df(adata, group=None, key='rank_genes_groups')
 markers = markers.rename(columns={'group':'cluster','names':'gene','pvals':'p_val','pvals_adj':'p_val_adj'})
-# Retain the full per-cluster test family in adata.uns['markers'] for BH recomputation.
+# Retain the full per-cluster test family in adata.uns['rank_genes_groups'] for BH recomputation.
 markers = markers.groupby('cluster', observed=True).head(50).copy()
 
-def expression_summary(adata, cluster, gene, cluster_key='leiden', layer='lognorm'):
+def expression_summary(adata, cluster, gene, cluster_key='cluster'):
     mask = adata.obs[cluster_key].astype(str).to_numpy() == str(cluster)
     if not mask.any() or gene not in adata.var_names:
         raise ValueError('Unknown cluster or gene in evidence')
-    column = adata.layers[layer][mask, adata.var_names.get_loc(gene)]
+    column = adata.X[mask, adata.var_names.get_loc(gene)]
     return float((column > 0).mean()), float(column.mean())
 
 summary = [expression_summary(adata, r.cluster, r.gene) for r in markers.itertuples()]
@@ -177,7 +202,7 @@ markers[['cluster','gene','p_val','p_val_adj','pct_expr','mean_expr']].to_csv(ma
 
 Fractions are 0–1, means are arithmetic means of log-expression including zero cells, not exp-transformed means. Retain original statistics and correction method in the visible document; do not call BH-adjusted values independent post-clustering validation.
 
-Read the PBMC marker reference. Review dot/violin plots of several candidate lineages, not just the top significant gene. Prepare `annotation_rows` as actual scientific review decisions, one row per evidence gene, with `cluster,label,gene,evidence_type,source,status,reason`. Each cluster needs at least two support genes and conflict evidence or an explicit assessed-no-conflict reason. Use `label: unknown`, `status: pending` or `unknown` when uncertain; never generate `confirmed` labels from this example. Support/conflict are human-declared interpretations, not program-measured truth. Missing genes cannot be invented. Fill measured fields from the object:
+Name suggestions go through Sandhill's `quick_suggest` with `cluster_names`. Use at least two actual top markers per suggested name from `quick_state`, or Unknown. SCSA is the Guide's separate local suggestion. Only the person can accept a name. Read the PBMC marker reference. Review dot/violin plots of several candidate lineages, not just the top significant gene. Prepare `annotation_rows` as actual scientific review decisions, one row per evidence gene, with `cluster,label,gene,evidence_type,source,status,reason`. Each cluster needs at least two support genes and conflict evidence or an explicit assessed-no-conflict reason. Use `label: unknown`, `status: pending` or `unknown` when uncertain; never generate `confirmed` labels from this example. Support/conflict are human-declared interpretations, not program-measured truth. Missing genes cannot be invented. Fill measured fields from the object:
 
 ```python
 annotations = pd.DataFrame(annotation_rows)
@@ -197,9 +222,9 @@ All output variables are actual new absolute paths under the selected output dir
 
 ```text
 result_details = {
-  "result_file":result_file,"cluster_key":"leiden","embedding_key":"X_umap",
-  "marker_file":marker_file,"annotation_file":annotation_file,"expression_layer":"lognorm",
-  "marker_method":"wilcoxon","p_adjust_method":"benjamini-hochberg","marker_uns_key":"markers",
+  "result_file":result_file,"cluster_key":"cluster","embedding_key":"X_umap",
+  "marker_file":marker_file,"annotation_file":annotation_file,"expression_layer":"X",
+  "marker_method":"wilcoxon","p_adjust_method":"benjamini-hochberg","marker_uns_key":"rank_genes_groups",
   "code_files":documents,"execution_run_ids":execution_run_ids,
   "parameter_evidence":parameter_evidence
 }
@@ -207,8 +232,10 @@ check_analysis({"project":project,"analysis":record.id,"checkpoint":"result","de
 get_analysis({"project":project,"analysis":record.id})
 ```
 
-`parameter_evidence` maps `pca`, `neighbors`, `clustering`, `umap` to `{uns_key,parameters,seed}`; use actual keys `pca`, `neighbors`, `leiden`, `umap` and actual parameter names/values emitted by those calls. Never add `uns` fields to make them match. `execution_run_ids` is a list of at most 32 actual successful completed analysis runs in the bound session, obtained from Sandhill execution results. The backend fetches their authoritative code/status; never send an Agent-authored `execution_evidence` object as proof. See the shared checkpoint reference for limitations. Deliver visible code/figures, result object, QC exclusions, marker/annotation tables and the current program report. Required `not_checked` is not pass; human review remains outstanding after technical success.
+`parameter_evidence` maps `pca`, `neighbors`, `clustering`, `umap` to `{uns_key,parameters,seed}`; use the keys actually written by PCA, neighbors, clustering and UMAP and actual parameter names/values emitted by those calls. Never add `uns` fields to make them match. `execution_run_ids` is a list of at most 32 actual successful completed analysis runs in the bound session, obtained from Sandhill execution results. The backend fetches their authoritative code/status; never send an Agent-authored `execution_evidence` object as proof. See the shared checkpoint reference for limitations. Deliver visible code/figures, result object, QC exclusions, marker/annotation tables and the current program report. Required `not_checked` is not pass; human review remains outstanding after technical success.
 
-Sources: official omicverse v2.3.2 `_normalization.py`, `_preprocess.py`, `_pca.py` at https://github.com/omicverse/omicverse/tree/v2.3.2/omicverse/pp (accessed 2026-11-10); Scanpy marker API https://scanpy.readthedocs.io/en/stable/generated/scanpy.tl.rank_genes_groups.html. APIs were source-inspected, not runtime-verified here.
+## 6. Compare conditions
 
-Plot API sources inspected at the same official tag: https://github.com/omicverse/omicverse/blob/v2.3.2/omicverse/pl/_qc.py (`ov.pl.qc` accepts metrics/kind/batch_key) and https://github.com/omicverse/omicverse/blob/v2.3.2/omicverse/pl/_single.py (`ov.pl.umap` and explicit `ov.pl.embedding`). `ov.pl.umap` creates an `obsm['UMAP']` alias from `X_umap`; include it in saved-object correspondence rather than hide the change. For marker expression plots prefer `ov.pl.embedding(adata,basis='X_umap',color=genes,layer='lognorm',use_raw=False)` and `ov.pl.violin`/`ov.pl.dotplot` when their installed interfaces fit.
+Use the Guide's Compare conditions step and its saved tables. It adds counts per sample and named cell type, leaves out sample/type pairs with fewer than 10 cells and needs two remaining samples per condition. It runs PyDESeq2 for eligible cell types. Use the shares plot descriptively and explain any skipped comparisons. Do not use `ov.single.DEG` to substitute a cell-level comparison or send marker data to OmicVerse's AI annotators.
+
+The calls match the installed [OmicVerse 2.4.3 release](https://pypi.org/project/omicverse/2.4.3/) and the Guide runner. Use the actual session's results and evidence for checks.

@@ -736,6 +736,12 @@ def _sandhill_bio_check_impl(request, namespace):
                 'Doublet assessment/reason is declared, not independently validated; unperformed assessment does not establish doublet exclusion',
                 {'declared_status': str(doublets.get('status', ''))[:80], 'reason_recorded': text(doublets.get('reason'))})
         else:
+            if (counts_source.get('layer') == 'counts'
+                    and isinstance(obj.uns.get('sandhill_normalise'), dict)):
+                # Infer the Guide's field names only. Compare their values to
+                # the saved object and require independent evidence as usual.
+                details = {'cluster_key': 'cluster', 'embedding_key': 'X_umap',
+                           'expression_layer': 'X', **details}
             saved = None
             try:
                 info = file_info(details.get('result_file'))

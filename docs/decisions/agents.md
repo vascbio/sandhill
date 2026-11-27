@@ -5,6 +5,17 @@ Moved here unchanged from `CLAUDE.md` on 2026-11-15; where an older plan
 differs, this wins.
 
 ## Conversations
+- Python single-cell (Juanjose, 2026-11-27): the helper reads
+  `.sandhill/analysis.json` first and continues from the completed
+  Guide files. For requested work by hand it uses OmicVerse 2.4.3
+  and the Guide's calls and defaults. The checker understands the
+  Guide's counts, log expression, clusters and UMAP fields. Cluster
+  names go through Sandhill's suggestions with at least two actual
+  top markers or Unknown, and the person chooses which to use. SCSA
+  is the separate local suggestion. Condition comparisons go through
+  the Guide's sample-level Compare conditions step. The helper uses
+  Python in a Python Guide and keeps marker data out of OmicVerse's
+  external AI services.
 - Use PubOmixR for AI-made R plots is on by default in Welcome → General.
   Agents write the chosen style into ggplot code and respect the user’s styling.
   Changing the switch applies to new conversations. (Juanjose, 2026-11-26)

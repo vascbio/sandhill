@@ -704,12 +704,28 @@ pub(crate) fn append_plot_guidance(text: &mut String, enabled: bool) {
 /// Explore has its own tools and no editor to put code in.
 pub fn instructions_for(options: &AgentOptions, project: Option<&str>) -> String {
     if crate::mcp::quick::is_explore(project) {
-        let mut text = crate::mcp::quick::GUIDANCE.to_owned();
-        append_plot_guidance(&mut text, options.use_pubomixr_for_ai_plots.unwrap_or(true));
-        text
+        explore_instructions(project, options.use_pubomixr_for_ai_plots.unwrap_or(true))
     } else {
         instructions(options)
     }
+}
+
+/// The provider and the tool connection both tell the helper which language to use.
+pub(crate) fn explore_instructions(project: Option<&str>, pubomixr: bool) -> String {
+    let python = project
+        .and_then(|path| crate::quick::guided::read(Path::new(path)).ok())
+        .is_some_and(|analysis| analysis.language == sandhill_proto::GuidedLanguage::Python);
+    let mut text = format!(
+        "{}\n\n{}",
+        crate::mcp::quick::GUIDANCE,
+        if python {
+            crate::mcp::quick::GUIDANCE_PYTHON
+        } else {
+            crate::mcp::quick::GUIDANCE_R
+        }
+    );
+    append_plot_guidance(&mut text, !python && pubomixr);
+    text
 }
 
 /// What an agent is told about Sandhill when it starts.
@@ -1038,7 +1054,39 @@ mod tests {
         let explore = instructions_for(&options, Some(project));
         assert!(explore.contains("Call quick_state first"));
         assert!(explore.contains("quick_suggest") && explore.contains("quick_make"));
+        assert!(explore.contains("only write your own R code"));
         assert!(!explore.contains("add_cell"));
+    }
+
+    #[test]
+    fn python_guide_helper_uses_python_and_sends_names_as_suggestions() {
+        use sandhill_proto::{GuidedAnalysis, GuidedKind, GuidedLanguage};
+
+        let dir = tempfile::tempdir().unwrap();
+        let matrix = dir.path().join("filtered_feature_bc_matrix");
+        std::fs::create_dir(&matrix).unwrap();
+        for file in ["barcodes.tsv", "features.tsv", "matrix.mtx"] {
+            std::fs::write(matrix.join(file), "").unwrap();
+        }
+        let project = crate::quick::guided::create(
+            GuidedKind::SingleCell,
+            GuidedLanguage::Python,
+            dir.path().to_str().unwrap(),
+            "Python Guide",
+            &[matrix.to_str().unwrap().into()],
+            None,
+        )
+        .unwrap();
+        let record: GuidedAnalysis = crate::quick::guided::read(&project).unwrap();
+        assert_eq!(record.language, GuidedLanguage::Python);
+        let prompt = instructions_for(&AgentOptions::default(), project.to_str());
+        assert!(prompt.contains("This guided analysis uses Python"));
+        assert!(prompt.contains(".sandhill/analysis.json"));
+        assert!(prompt.contains("Compare conditions"));
+        assert!(prompt.contains("two of that cluster's top markers"));
+        assert!(prompt.contains("`quick_suggest` with `cluster_names`"));
+        assert!(!prompt.contains("only write your own R code"));
+        assert!(!prompt.contains("PubOmixR"));
     }
 
     fn context() -> Context<'static> {

@@ -1,26 +1,26 @@
 ---
 name: scrna-scanpy
-description: Perform reproducible exploratory scRNA-seq analysis in a selected Python kernel, prioritizing omicverse 2.3.2 and using Scanpy only for explicitly needed interfaces, with preserved raw counts and human-reviewed annotations.
+description: Continue a Sandhill Python single-cell analysis from saved Guide files, or use the same OmicVerse 2.4.3 methods in visible code with preserved raw counts and human-reviewed names.
 license: GPL-3.0-or-later
 metadata:
   author: Sandhill contributors (AI-assisted original text)
-  revision: "2026-11-10.1"
+  revision: "2026-11-27.1"
   review-status: awaiting_human_domain_review
   reviewer: none
   review-date: none
 ---
 
-# Python scRNA-seq: omicverse first
+# Python scRNA-seq: OmicVerse first
 
-**Awaiting human domain review. Not a default recommended guide.** AI review is not independent biological validation. The stable discovery ID remains `scrna-scanpy`; it does not mean Scanpy takes priority over omicverse.
+**Awaiting human domain review. Not a default recommended guide.** AI review is not independent biological validation. The stable discovery ID remains `scrna-scanpy`; it does not mean Scanpy takes priority over OmicVerse.
 
 ## Scope and prerequisites
 
-Routine exploratory UMI scRNA-seq: input, QC, normalization, variable features, PCA, graph clustering, UMAP, markers and provisional broad-lineage annotation. Prioritize **omicverse 2.3.2** for supported steps; use Scanpy for explicit matrix-layer QC/HVG/marker interfaces where necessary. No bulk/spatial/trajectory/cell-communication or disease differential-analysis pass is provided. PBMC references apply only to suitable human PBMC data, not arbitrary tissue/species.
+Read `.sandhill/analysis.json` first. If it records a Python single-cell analysis, read the status, methods and output files of the last completed Guide step. Continue from those files with the selected Python kernel. The Guide saves `results/sc_filtered.h5ad`, `results/sc_normalised.h5ad`, `results/sc_clustered.h5ad`, `results/sc_markers.csv` and `results/sc_named.h5ad` in order. The clustered and named objects have raw counts in `layers['counts']`, log expression for all kept genes in `X`, cluster IDs in `obs['cluster']`, and the UMAP in `obsm['X_umap']`. Leave the Guide's results in place.
 
-Use the user's selected existing Python session and live AnnData object named by a plain identifier. Confirm available omicverse, Scanpy, AnnData, SciPy, NumPy, graph/UMAP dependencies and actual versions in that kernel; missing software requires an explicit installation decision, never automatic environment creation/upgrades/downloads. Requires authorized read-only source data, unique cell/gene IDs, species/ID type, explicit raw-count provenance, output space and a visible code document. A source `.h5ad` with preserved original metadata/counts is needed for source-backed retained-count checks. Importing 10x is supported in visible analysis code, but save a distinct raw `.h5ad` baseline before filtering; do not overwrite inputs.
+For requested work by hand, start with **OmicVerse 2.4.3**, the version in `sandhill-omicverse`, with the same methods as the Guide. Use the user's selected Python kernel and inspect what it has. Ask before any install or download. Use Scanpy for 10x input or an explicit interface that OmicVerse lacks. Record actual versions and CPU mode. PBMC references apply to appropriate human PBMC data.
 
-The reference explicitly selects `ov.pp.leiden(..., flavor='igraph', n_iterations=2, directed=False)` with installed igraph. The separate optional leidenalg package is not required for this selected backend. Record backend and iteration/direction choices; do not install a missing alternative or silently change the algorithm.
+Use authorized read-only source data, unique cell and gene IDs, known species and ID type, and documented raw counts. Keep a separate source `.h5ad` when the checker needs source-backed retained-count checks. Save new files for completed work by hand.
 
 ## Required questions
 
@@ -32,16 +32,18 @@ Read [references/workflow.md](references/workflow.md) for visible code and exact
 
 1. Record study design, inputs/processing history and limitations; PBMC3k is one healthy donor, not treatment evidence. Inspect source, dimensions, IDs, sparse counts, metadata and actual versions. Declare `counts_source.kind: raw_counts`, `processing_state: raw`, layer and provenance. Keep counts unchanged; `.raw` is not automatically raw counts.
 2. Create the analysis with this guide/current digests, actual session, object and absolute document/input paths. Request `input` before filtering. If raw counts are missing/contradictory or matrix/metadata mapping fails, stop this workflow. Technical failure cannot be fixed by relabeling normalized values as counts.
-3. Calculate cell/gene QC from counts with explicit mitochondrial genes. Unknown mapping is unknown, not 0% mitochondrial contamination. Show QC distributions/scatter plots, assess batch effects and doublets, choose sample-appropriate thresholds with a reason. Preserve exact excluded IDs/reasons; filtered cells/genes must be source subsets. Request `qc` after filtering and before normalization. A missing doublet assessment remains unassessed.
-4. Normalize/log-transform once using omicverse's explicit calls. Retain full retained-gene counts and log-expression for markers; mark HVGs rather than discarding all other genes. Use a sparse-aware centered PCA path, then omicverse neighbors/Leiden/UMAP with explicit representation, parameters and seeds. Never materialize the full expression matrix with `.toarray()`, `.A`, `.to_df()`, or dense all-gene scaling. Dense low-dimensional embeddings are expected; assess memory for feature slices before any intentional bounded transform.
-5. Use an explicit normalized expression layer, not counts/scaled/PCA/integrated values, for exploratory markers. Specify test and correction; export adjusted p-values and independently reproducible per-cluster fractions/means. Cluster-discovery and marker tests on the same cells are not independent confirmation.
-6. Compare multiple concordant lineage markers and conflicts. NKG7 alone cannot distinguish NK from cytotoxic T; LYZ/FCGR3A alone cannot separate all myeloid/NK states. Keep unknown/pending labels when conflicted. Save evidence for every cluster, including contradictory markers, missing genes and source limits. Human review owns the biological label.
+3. Use OmicVerse Quality check with the chosen cutoffs. The Guide starts at 500 counts, 250 genes and 20% mitochondrial, with Python scDblFinder per sample. Record the reasons for exclusions and request `qc` before normalizing. Keep hemoglobin and ribosomal shares descriptive.
+4. Use OmicVerse preprocess, scale, PCA, neighbors, Leiden and UMAP as shown in the reference. Preserve sparse counts and full log expression, and scale a bounded copy of the variable genes. Harmony starts off. Report the chosen resolution, including the stability comparison if it was automatic.
+5. Use OmicVerse's Wilcoxon markers on the log values of every kept gene. Use adjusted p-values and reproducible detection fractions for each cluster. Markers found after clustering are exploratory.
+6. Send name suggestions through Sandhill's `quick_suggest` with `cluster_names`. Use at least two actual top markers per named cluster from `quick_state`, or use Unknown. Local SCSA is a separate Guide suggestion. Wait for the person to accept either suggestion. Keep uncertain and conflicting evidence visible.
 7. Save a new `.h5ad`, marker and annotation tables, QC/UMAP/marker figures, visible code, versions, parameters, seeds and rationale. Request `result`; inspect the actual program report and required failures/not_checked items. Reopened-object consistency is required, not just an in-memory success.
 
 ## Checkpoints and prohibited claims
 
 `input`, `qc`, `result` are explicit checks in the selected idle session; reading a guide does not execute them. Ask/Plan may only read guides/history. Keep scientific judgment pending after technical pass. No single-donor disease/treatment inference, cell-as-donor pseudoreplication, UMAP-distance-as-lineage proof, universal QC cutoffs, automatic cluster-number labels, unsupported accuracy claim or fabricated runtime provenance. Do not write fake `uns` metadata to satisfy checks. Missing recorded runtime evidence must remain `not_checked`. Later runs/files/kernel changes require fresh checks; exports are not authoritative pass evidence.
 
+Use the Guide's **Compare conditions** step for changes within a cell type. It uses named cell types, sample-level counts and PyDESeq2 with biological replicates. The Python shares plot is descriptive. Keep `ov.single.DEG` and OmicVerse's external AI annotators out of this workflow.
+
 ## Sources, revision and authorship
 
-Original text, **2026-11-10.1**, **Sandhill contributors (AI-assisted)**; human reviewer/date **none; awaiting human domain review**. APIs checked against official tagged [omicverse 2.3.2 preprocessing source](https://github.com/omicverse/omicverse/blob/v2.3.2/omicverse/pp/_preprocess.py), [normalization source](https://github.com/omicverse/omicverse/blob/v2.3.2/omicverse/pp/_normalization.py) and [PCA source](https://github.com/omicverse/omicverse/blob/v2.3.2/omicverse/pp/_pca.py), accessed 2026-11-10. Also [Scanpy marker API](https://scanpy.readthedocs.io/en/stable/generated/scanpy.tl.rank_genes_groups.html), [Scanpy legacy PBMC tutorial](https://scanpy.readthedocs.io/en/stable/tutorials/basics/clustering-2017.html), [Squair et al.](https://doi.org/10.1038/s41467-021-25960-2). Source inspection is not an executed validation of these examples. No third-party skill text is copied.
+Original text, **2026-11-27.1**, **Sandhill contributors (AI-assisted)**. Human domain review remains pending. The [OmicVerse 2.4.3 release](https://pypi.org/project/omicverse/2.4.3/), the installed pin and Sandhill's tested Guide steps define the Python calls.

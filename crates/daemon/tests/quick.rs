@@ -18,8 +18,8 @@ use std::time::Duration;
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{
-    Call, Focus, GeneIds, QuickPlot, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
-    SessionInfo, TrustedFolder,
+    Call, Focus, GeneIds, GuidedKind, GuidedLanguage, QuickPlot, QuickRequest, QuickResult,
+    QuickSettings, QuickTableKind, SessionInfo, TrustedFolder,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
@@ -459,6 +459,40 @@ impl Mcp {
 fn tool_json(result: &Value) -> Value {
     assert_eq!(result["isError"], false, "{result}");
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
+}
+
+#[tokio::test]
+async fn the_tools_tell_the_python_guide_helper_to_use_python() {
+    let dir = common::tempdir().unwrap();
+    let state = dir.path().join("state");
+    let (_daemon, socket) = start(&state).await;
+    let client = Client::connect_unix(&socket).await.unwrap();
+    let matrix = dir.path().join("filtered_feature_bc_matrix");
+    std::fs::create_dir(&matrix).unwrap();
+    for file in ["barcodes.tsv", "features.tsv", "matrix.mtx"] {
+        std::fs::write(matrix.join(file), "").unwrap();
+    }
+    let project: String = client
+        .call(Call::GuidedCreate {
+            kind: GuidedKind::SingleCell,
+            language: GuidedLanguage::Python,
+            parent: dir.path().to_str().unwrap().into(),
+            name: "Python Guide".into(),
+            inputs: vec![matrix.to_str().unwrap().into()],
+            sheet: None,
+        })
+        .await
+        .unwrap();
+    let init = Mcp::start(&state, &socket, Path::new(&project))
+        .unwrap()
+        .rpc("initialize", json!({"protocolVersion": "2025-06-18"}))
+        .await;
+    let prompt = init["instructions"].as_str().unwrap();
+    assert!(prompt.contains("This guided analysis uses Python"));
+    assert!(prompt.contains(".sandhill/analysis.json"));
+    assert!(prompt.contains("Compare conditions"));
+    assert!(!prompt.contains("only write your own R code"));
+    assert!(!prompt.contains("PubOmixR"));
 }
 
 #[tokio::test]

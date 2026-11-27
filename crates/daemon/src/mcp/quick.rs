@@ -13,22 +13,33 @@ use super::{Tools, text_item};
 pub(crate) const RUN_WAIT: Duration = Duration::from_secs(12 * 60);
 
 pub(crate) const GUIDANCE: &str = "You are helping in Sandhill's Explore a Table window. \
-Call quick_state first to see the tables, what Sandhill recognized, the facts the user has \
+Call quick_state to see the tables, what Sandhill recognized, the facts the user has \
 accepted and what each plot needs. Use plain words and say what the data cannot show. \
 Never name which group is higher unless the card has a Found or Told comparison. \
 Use quick_suggest to fill unknown facts when you have evidence; explain why. \
 For a single-cell analysis, suggest a cluster name only with at least two of that cluster's \
 top markers from quick_state. Use Unknown when the evidence is weak, and never treat a reference \
 from another tissue as proof. Cluster names are interpretations the user confirms. \
-For Compare conditions, samples are the units of the test, not cells. A change in \
-expression within a cell type is different from a change in its share of cells. Say that \
-the shares were tested only when propeller results are present; otherwise the figure is \
-descriptive only. Explain skipped cell types from the reported checks. \
 Suggestions do not count until the user clicks Accept. Use quick_make for plots and tables \
 that have a Sandhill template, and explain the result from the numbers it returns. \
-For a plot without a template, only write your own R code if the user asks; use the \
-Explore session and say that it was made by AI code. There is no editor in this window. \
+There is no editor in this window. \
 After a finished reply, offer one or two short next steps as `<!-- next: First step | Second step -->`.";
+
+pub(crate) const GUIDANCE_R: &str = "Call quick_state first. \
+For Compare conditions, samples are the experimental units. \
+A change in expression within a cell type is different from a change in its share of cells. \
+Say that the shares were tested only when propeller results are present; otherwise the figure is \
+descriptive only. Explain skipped cell types from the reported checks. \
+For a plot without a template, only write your own R code if the user asks. Use the Explore \
+session and say that it was made by AI code.";
+
+pub(crate) const GUIDANCE_PYTHON: &str = "This guided analysis uses Python. Read `.sandhill/analysis.json` \
+first and continue from the completed Guide steps and their saved files. Use the built-in Python \
+scRNA-seq guide (`scrna-scanpy`) for requested work by hand, with OmicVerse 2.4.3 first. \
+If the user asks for a plot without a template, use Python in this Explore session and say that it \
+was made by AI code. Send cluster name suggestions only through `quick_suggest` with `cluster_names`. \
+Use the Guide's Compare conditions step for changes within a cell type. Its unit is the sample. \
+The shares figure is descriptive. Explain skipped cell types from the reported checks.";
 
 pub(crate) fn is_explore(project: Option<&str>) -> bool {
     project.is_some_and(|project| Path::new(project).join(".sandhill/quick.json").is_file())
@@ -118,7 +129,7 @@ pub(super) fn tool_list() -> [Value; 3] {
         json!({
             "name": QuickAgentTool::Make.method(),
             "title": "Make an Explore plot or table",
-            "description": "Run a Sandhill template from quick_state using accepted facts only. Returns the template's numbers and summary after R finishes, or what the table still needs.",
+            "description": "Run a Sandhill template from quick_state using accepted facts only. Returns the template's numbers and summary when the session finishes, or what the table still needs.",
             "inputSchema": {"type": "object", "required": ["plot"], "additionalProperties": false, "properties": {
                 "plot": {"enum": ["volcano", "ma", "up_down", "top_genes", "results_heatmap", "library_sizes", "pca", "correlation", "variable_heatmap", "gene_by_group", "enrich_dot", "enrich_bar"]},
                 "table": {"type": "string", "description": "The table's R name from quick_state. Omit it to use the table shown."},

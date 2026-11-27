@@ -20,6 +20,7 @@ struct Guide {
     id: &'static str,
     name: &'static str,
     description: &'static str,
+    revision: &'static str,
     checker_language: Option<&'static str>,
     resources: &'static [Resource],
     digest: OnceLock<String>,
@@ -30,6 +31,7 @@ static GUIDES: [Guide; 4] = [
         id: "bio-study-design",
         name: "Biological study design",
         description: "Falsifiable questions, evidence, experimental units, replication, analysis, validation and stopping rules.",
+        revision: REVISION,
         checker_language: Some("design"),
         resources: &[
             Resource {
@@ -53,8 +55,9 @@ static GUIDES: [Guide; 4] = [
     },
     Guide {
         id: "scrna-scanpy",
-        name: "Python scRNA-seq with omicverse first",
-        description: "Exploratory raw-count AnnData workflow prioritizing omicverse 2.3.2, with Scanpy for explicit gaps.",
+        name: "Python scRNA-seq with OmicVerse first",
+        description: "Exploratory single-cell workflow aligned with the Sandhill Guide and OmicVerse 2.4.3.",
+        revision: "2026-11-27.1",
         checker_language: Some("python"),
         resources: &[
             Resource {
@@ -84,6 +87,7 @@ static GUIDES: [Guide; 4] = [
         id: "scrna-seurat",
         name: "R scRNA-seq with Seurat",
         description: "Exploratory raw-count Seurat workflow with explicit assay/layers, QC, reproducibility and provisional annotations.",
+        revision: REVISION,
         checker_language: Some("r"),
         resources: &[
             Resource {
@@ -113,6 +117,7 @@ static GUIDES: [Guide; 4] = [
         id: "bio-results-review",
         name: "Biological results review",
         description: "Separate execution, technical checks, statistical applicability and human biological interpretation.",
+        revision: REVISION,
         checker_language: None,
         resources: &[
             Resource {
@@ -182,7 +187,7 @@ fn metadata(guide: &Guide) -> Value {
         "id": guide.id,
         "name": guide.name,
         "description": guide.description,
-        "version": REVISION,
+        "version": guide.revision,
         "author": "Sandhill contributors (AI-assisted original text)",
         "review_status": REVIEW_STATUS,
         "reviewer": null,
@@ -244,4 +249,37 @@ pub fn digest(id: &str) -> Result<String> {
     let guide = find(id)?;
     validate_bounds(guide)?;
     Ok(content_digest(guide).to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn python_guide_continues_the_saved_guide_and_uses_omicverse_first() {
+        let guide = find("scrna-scanpy").unwrap();
+        let skill = guide.resources[0].content;
+        let workflow = guide.resources[1].content;
+        assert_eq!(metadata(guide)["version"], "2026-11-27.1");
+        for phrase in [
+            "OmicVerse 2.4.3",
+            ".sandhill/analysis.json",
+            "results/sc_named.h5ad",
+            "quick_suggest",
+            "at least two actual top markers",
+            "Compare conditions",
+        ] {
+            assert!(skill.contains(phrase), "missing {phrase}");
+        }
+        for phrase in [
+            "ov.pp.qc(",
+            "ov.pp.preprocess(",
+            "ov.single.auto_resolution(",
+            "ov.single.find_markers(",
+            "layer=None",
+            "Do not use `ov.single.DEG`",
+        ] {
+            assert!(workflow.contains(phrase), "missing {phrase}");
+        }
+    }
 }
