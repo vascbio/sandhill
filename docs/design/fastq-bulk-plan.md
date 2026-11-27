@@ -1,7 +1,7 @@
 # Bulk RNA-seq from FASTQ files
 
 Juanjose, 2026-11-27 ("write the FASTQ plan for bulk RNA-seq"). Status:
-proposed; waiting for Juanjose's answers to the questions at the end.
+approved by Juanjose on 2026-11-27, with every recommended answer (at the end).
 Nothing here is built. Design only: no code was written and nothing was
 run, installed or measured for this plan, so every size and time below is
 marked as **read** (from a page named in section 15) or **estimate** (from
