@@ -358,7 +358,14 @@ fixture$percent.mt <- Seurat::PercentageFeatureSet(fixture,pattern='^MT-',assay=
 saveRDS(fixture,'raw.rds')
 write.csv(data.frame(axis=character(),id=character(),reason=character()),'exclusions.csv',row.names=FALSE)
 set.seed(7)
-read_only_before <- serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),options=options()),NULL)
+read_only_state <- function() {
+  opts <- options()
+  # IRkernel's evaluate creates a new try() output connection for every command.
+  if (inherits(opts$try.outFile, "connection")) opts$try.outFile <- NULL
+  # Compare the option values without serializing the live kernel callbacks.
+  list(object=serialize(fixture,NULL),rng=.Random.seed,cwd=getwd(),options=opts)
+}
+read_only_before <- read_only_state()
 "#;
     let (out, status, _) = run(&mut client, &session, setup).await;
     assert_eq!(status, "ok", "{out}");
@@ -378,7 +385,12 @@ read_only_before <- serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),o
     .await;
     assert_eq!(input["latest_check"]["technical_pass"], true, "{input}");
     assert_eq!(item(&input, "source_correspondence")["status"], "pass");
-    let (out,status,_)=run(&mut client,&session,"stopifnot(identical(read_only_before,serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),options=options()),NULL)))").await;
+    let (out, status, _) = run(
+        &mut client,
+        &session,
+        "stopifnot(identical(read_only_before,read_only_state()))",
+    )
+    .await;
     assert_eq!(status, "ok", "{out}");
     let qc = check(
         &harness.daemon,
@@ -443,7 +455,7 @@ pe <- lapply(names(keys),function(stage) {
 saveRDS(fixture,'result.rds')
 details <- list(result_file=file.path(getwd(),'result.rds'),cluster_key='seurat_clusters',embedding_key='umap',marker_file=file.path(getwd(),'markers.csv'),annotation_file=file.path(getwd(),'annotations.csv'),expression_assay='RNA',expression_layer='data',marker_method='Seurat::FindAllMarkers(test.use=wilcox)',p_adjust_method='bonferroni',parameter_evidence=pe)
 cat('BIO_DETAILS:',as.character(jsonlite::toJSON(details,auto_unbox=TRUE)), '\n',sep='')
-read_only_before <- serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),options=options()),NULL)
+read_only_before <- read_only_state()
 "#;
     let (out, status, execution) = run(&mut client, &session, processing).await;
     assert_eq!(status, "ok", "{out}");
@@ -467,7 +479,12 @@ read_only_before <- serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),o
         result["validity"]["scientific_validity"],
         "awaiting_human_review"
     );
-    let (out,status,_)=run(&mut client,&session,"stopifnot(identical(read_only_before,serialize(list(object=fixture,rng=.Random.seed,cwd=getwd(),options=options()),NULL)))").await;
+    let (out, status, _) = run(
+        &mut client,
+        &session,
+        "stopifnot(identical(read_only_before,read_only_state()))",
+    )
+    .await;
     assert_eq!(status, "ok", "{out}");
     let negative_layer = r#"
 original_result <- fixture
