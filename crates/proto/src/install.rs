@@ -224,6 +224,8 @@ pub enum NewRuntime {
         #[serde(default)]
         sets: Vec<String>,
     },
+    /// Sandhill's pinned conda and PyPI environment for the Python Guide.
+    GuidedOmicverse,
     /// A uv environment (`uv venv`) with Python, ipykernel and the
     /// package `sets` at `prefix`, its kernel registered for Jupyter.
     PythonUv {
@@ -251,12 +253,25 @@ pub struct RuntimePlan {
     /// About how much it downloads, in MB, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub download_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<RuntimeInstallDetails>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused_fix: Option<FailureFix>,
+}
+
+/// The full review for a multi-command runtime installation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeInstallDetails {
+    pub commands: Vec<String>,
+    pub packages: Vec<PlannedPackage>,
+    pub measurements: crate::GuidedPythonMeasurements,
+    pub free_mb: Option<u64>,
+    pub reason: String,
+    pub privacy: String,
 }
 
 /// CRAN packages Sandhill installs that conda-forge has no build of

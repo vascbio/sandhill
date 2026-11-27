@@ -222,6 +222,7 @@ pub struct Quick {
     /// What is happening, in a few words.
     pub busy: Option<String>,
     pub error: Option<String>,
+    pub missing_packages: Vec<String>,
     /// R or its kernel is missing: Welcome → R and Python sets it up.
     pub not_ready: bool,
     /// What the last plot shows.

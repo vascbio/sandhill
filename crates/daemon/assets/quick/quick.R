@@ -3,7 +3,11 @@ sandhill_quick <- local({
 
   need_packages <- function(packages) {
     missing <- packages[!vapply(packages, requireNamespace, logical(1), quietly = TRUE)]
-    if (length(missing)) fail(paste0("Missing R packages: ", paste(missing, collapse = ", "), "."))
+    if (length(missing)) {
+      stop(structure(list(message = paste0("Missing R packages: ", paste(missing, collapse = ", "), "."),
+                          call = NULL, packages = missing),
+                     class = c("sandhill_missing_packages", "error", "condition")))
+    }
   }
 
   fix_names <- function(nms) {
@@ -2440,12 +2444,14 @@ sandhill_quick <- local({
     cluster <- sc_partition(sc)
     by_sample <- table(cluster, sample)
     checks <- list()
+    integration_suggested <- FALSE
     clusters <- lapply(seq_len(nrow(by_sample)), function(i) {
       sizes <- as.integer(by_sample[i, ])
       total <- sum(sizes)
       most <- which.max(sizes)
       id <- rownames(by_sample)[i]
       if (length(sizes) > 1L && total >= 20L && sizes[most] >= 0.9 * total) {
+        integration_suggested <<- TRUE
         checks[[length(checks) + 1L]] <<- sc_check("warning", paste0(
           "Cluster ", id, " has ", sizes[most], " of ", total, " cells from ", colnames(by_sample)[most],
           ". Correct for Sample Differences may help, unless this is a sample-specific cell type."))
@@ -2486,7 +2492,8 @@ sandhill_quick <- local({
       sc_versions(packages)), collapse = " ")
     list(sentence = paste0(sc_number(nlevels(cluster)), " clusters from ", sc_number(ncol(sc)), " cells, using ",
                            dims, " PCA dimensions at resolution ", resolution, ". Saved ", basename(request$output), "."),
-         facts = list(clusters = I(clusters), checks = I(checks), methods = methods))
+         facts = list(clusters = I(clusters), checks = I(checks), methods = methods,
+                      integration_suggested = integration_suggested))
   }
 
   sc_clustered <- function(input) {

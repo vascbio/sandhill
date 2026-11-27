@@ -7,15 +7,18 @@ use std::time::Duration;
 use anyhow::ensure;
 use sandhill_proto::{
     EVENT_RUN_FINISHED, EnvAction, EnvMode, GeoAuthorChoice, GeoAuthorMatch, GeoMatchMethod,
-    GeoSample, GuidedAnalysis, GuidedKind, GuidedStepId, InstalledKey, NewRuntime, OwnSetup,
-    PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling, QuickRequest,
+    GeoSample, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedStepId, InstalledKey, NewRuntime,
+    OwnSetup, PackageChange, QuickAgentTool, QuickArchiveSelection, QuickCard, QuickInstalling,
+    QuickProblem, QuickRequest, QuickResult,
 };
 use tokio::sync::broadcast::error::RecvError;
 
 use super::*;
 use crate::quick::geo;
-use crate::quick::{archive, folder, guided, install, own, python, record, run, setup};
-use crate::quick::{env_actions, env_updates, environments, package_search};
+use crate::quick::{
+    archive, folder, guided, guided_python, install, own, python, record, run, setup,
+};
+use crate::quick::{env_actions, env_updates, environments, package_search, python_run};
 use crate::terminal::Launch;
 
 /// How long one template may run: loading a large table, a big heatmap.
@@ -352,26 +355,57 @@ impl Daemon {
     }
 
     pub(super) async fn plan_runtime(&self, runtime: NewRuntime) -> Result<Value> {
+        let guided = runtime == NewRuntime::GuidedOmicverse;
+        let own = if guided { self.own_folder() } else { None };
         let record = self.install_record();
         let plan = blocking(move || {
             Ok(install::plan_runtime(
-                &crate::kernelspecs::Search::from_env(),
+                &crate::kernelspecs::Search::from_env().in_own(own),
                 &record,
                 runtime,
             ))
         })
         .await?;
+        if guided {
+            *self.guided_runtime_review.lock().unwrap() =
+                plan.refused.is_none().then(|| plan.clone());
+        }
         Ok(serde_json::to_value(plan)?)
     }
 
     pub(super) async fn run_runtime(&self, runtime: NewRuntime) -> Result<Value> {
+        let review = if runtime == NewRuntime::GuidedOmicverse {
+            Some(
+                self.guided_runtime_review
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .context("Review the sandhill-omicverse installation before making it.")?,
+            )
+        } else {
+            None
+        };
+        let own = if review.is_some() {
+            self.own_folder()
+        } else {
+            None
+        };
         let record = self.install_record();
         let executable = self.options.executable.clone();
         self.quick_job(move |log| {
-            let plan =
-                install::plan_runtime(&crate::kernelspecs::Search::from_env(), &record, runtime);
+            let plan = install::plan_runtime(
+                &crate::kernelspecs::Search::from_env().in_own(own),
+                &record,
+                runtime,
+            );
             if let Some(refused) = &plan.refused {
                 bail!("{refused}");
+            }
+            if let Some(review) = review {
+                ensure!(
+                    review.folder == plan.folder && review.command == plan.command,
+                    "The installation changed. Review it again before making sandhill-omicverse."
+                );
             }
             let title = install::runtime_title(&plan.runtime);
             install::launch(
@@ -381,6 +415,29 @@ impl Daemon {
                 log,
                 title,
             )
+        })
+        .await
+    }
+
+    pub(super) async fn guided_python_readiness(
+        &self,
+        kernel: Option<String>,
+        project: Option<String>,
+    ) -> Result<Value> {
+        let project = project
+            .as_deref()
+            .map(projects::normalize)
+            .transpose()?
+            .map(PathBuf::from);
+        let own = self.own_folder();
+        blocking(move || {
+            let search = crate::kernelspecs::Search::from_env()
+                .in_project(project.as_deref())
+                .in_own(own);
+            Ok(serde_json::to_value(guided_python::readiness(
+                &search,
+                kernel.as_deref(),
+            ))?)
         })
         .await
     }
@@ -677,23 +734,97 @@ impl Daemon {
         let root = PathBuf::from(projects::normalize(&project)?);
         self.trusted(vec![root.clone()], "explore tables").await?;
         let info = self.session_info(&session)?;
-        if !info.language.eq_ignore_ascii_case("r") {
+        let single_cell = matches!(
+            request,
+            QuickRequest::ScRead { .. }
+                | QuickRequest::ScQuality { .. }
+                | QuickRequest::ScCluster { .. }
+                | QuickRequest::ScMarkers { .. }
+                | QuickRequest::ScNames { .. }
+                | QuickRequest::ScCompare { .. }
+                | QuickRequest::ScPathways { .. }
+        );
+        let guide = root.join(sandhill_proto::GUIDED_RECORD).is_file()
+            && (guided_step.is_some() || single_cell);
+        let language = if guide {
+            guided::read(&root)?.language
+        } else {
+            GuidedLanguage::R
+        };
+        if !crate::cells::normalize_language(&info.language).eq_ignore_ascii_case(language.label())
+        {
+            if guide {
+                bail!(
+                    "This analysis runs in {}, and this session is {}.",
+                    language.label(),
+                    info.language
+                );
+            }
             bail!(
                 "Exploring tables runs in R, and this session is {}",
                 info.language
             );
         }
-        let resolved = run::resolve(&root, &request)?;
-        let figures = run::figure_target(&root, guided_step, &request)?;
+        let python = language == GuidedLanguage::Python;
+        if python {
+            ensure!(
+                info.project.as_deref() == root.to_str(),
+                "Start a Python session for this analysis first."
+            );
+            if !matches!(request, QuickRequest::ScRead { .. }) {
+                let step = guided_step.map_or("This step", GuidedStepId::label);
+                return quick_problem(format!("{step} is not available in Python yet."));
+            }
+            ensure!(
+                guided_step.is_none_or(|step| step == GuidedStepId::Samples),
+                "Reading sample matrices is part of Your samples."
+            );
+        }
+        let resolved = match run::resolve(&root, &request) {
+            Err(error) if python => return quick_problem(format!("{error:#}")),
+            result => result?,
+        };
+        let figures = if python {
+            None
+        } else {
+            run::figure_target(&root, guided_step, &request)?
+        };
         self.quietly_for(
             &session,
-            "set up exploring tables",
+            if python {
+                "set up the Python Guide"
+            } else {
+                "set up exploring tables"
+            },
             Duration::from_secs(60),
-            |_| Some(run::define_code()),
+            |_| {
+                Some(if python {
+                    python_run::define_code()
+                } else {
+                    run::define_code()
+                })
+            },
         )
         .await?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let code = run::visible_code(&resolved, &token, &root, figures.as_ref())?;
+        let code = if python {
+            let own = self.own_folder();
+            let project = root.clone();
+            let kernel = info.kernel;
+            let context = blocking(move || {
+                Ok(guided_python::run_context(
+                    &crate::kernelspecs::Search::from_env()
+                        .in_project(Some(&project))
+                        .in_own(own),
+                    &kernel,
+                ))
+            })
+            .await?;
+            python_run::visible_code(&resolved, &token, &context)?
+        } else {
+            run::visible_code(&resolved, &token, &root, figures.as_ref())?
+        };
+        let name = language.label();
         let handle = self.live(&session)?;
         let mut events = handle.subscribe();
         let started = handle
@@ -708,13 +839,13 @@ impl Daemon {
                         }
                     }
                     Ok(_) | Err(RecvError::Lagged(_)) => {}
-                    Err(RecvError::Closed) => bail!("the R session ended"),
+                    Err(RecvError::Closed) => bail!("the {name} session ended"),
                 }
             }
         };
         match tokio::time::timeout(RUN_TIMEOUT, finished).await {
             Ok(result) => result?,
-            Err(_) => bail!("This took too long; the R session may still be busy"),
+            Err(_) => bail!("This took too long; the {name} session may still be busy"),
         }
         let mut stdout = String::new();
         for (msg_type, content) in self.journal.run_events(&started.run, i64::MAX)? {
@@ -723,7 +854,11 @@ impl Daemon {
                     stdout.push_str(content["text"].as_str().unwrap_or(""))
                 }
                 "error" => {
-                    let message = content["evalue"].as_str().unwrap_or("R stopped").trim();
+                    let fallback = format!("{name} stopped");
+                    let message = content["evalue"].as_str().unwrap_or(&fallback).trim();
+                    if python {
+                        return quick_problem(message.to_string());
+                    }
                     bail!("{}", message.strip_prefix("Error: ").unwrap_or(message));
                 }
                 _ => {}
@@ -731,6 +866,16 @@ impl Daemon {
         }
         let reply = run::reply(&stdout, &token)?;
         let mut result = run::result(&request, reply)?;
+        if let Some(problem) = &result.problem {
+            if guide {
+                return Ok(serde_json::to_value(result)?);
+            }
+            bail!("{}", problem.message);
+        }
+        if python {
+            // Your samples writes no results. The Guide records its facts.
+            return Ok(serde_json::to_value(result)?);
+        }
         if !result.figures.is_empty() {
             result.plot_run = Some(started.run);
         }
@@ -987,6 +1132,17 @@ impl Daemon {
         written.rendered = Some(html);
         Ok(serde_json::to_value(written)?)
     }
+}
+
+fn quick_problem(message: String) -> Result<Value> {
+    Ok(serde_json::to_value(QuickResult {
+        problem: Some(QuickProblem {
+            message,
+            missing_packages: Vec::new(),
+            python_compatibility: None,
+        }),
+        ..QuickResult::default()
+    })?)
 }
 
 fn geo_suggestions(

@@ -95,6 +95,7 @@ pub struct Daemon {
     project_package_plans: Mutex<HashMap<(String, String), sandhill_proto::ProjectFilePlan>>,
     project_setup_plans: Mutex<HashMap<(String, String), crate::quick::project_packages::Work>>,
     own_copy_plan: Mutex<Option<(sandhill_proto::OwnSetup, crate::quick::own::Work)>>,
+    guided_runtime_review: Mutex<Option<sandhill_proto::RuntimePlan>>,
     pub(crate) maintenance: AtomicBool,
     pub(crate) stopping: AtomicBool,
     pub(crate) analysis_gate: tokio::sync::Mutex<()>,
@@ -169,6 +170,7 @@ impl Daemon {
             project_package_plans: Mutex::default(),
             project_setup_plans: Mutex::default(),
             own_copy_plan: Mutex::default(),
+            guided_runtime_review: Mutex::default(),
             next_connection: AtomicU64::new(1),
             options,
             started_ms: crate::journal::now_ms(),
@@ -465,6 +467,9 @@ impl Daemon {
                 self.guided_start_again(project, language).await?
             }
             Call::GuidedRead { project } => self.guided_read(project).await?,
+            Call::GuidedPythonReadiness { kernel, project } => {
+                self.guided_python_readiness(kernel, project).await?
+            }
             Call::GuidedInputs { project } => self.guided_inputs(project).await?,
             Call::GuidedLocate {
                 project,

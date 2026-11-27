@@ -1149,7 +1149,7 @@ pub struct QuickArchiveCounts {
     pub file: String,
 }
 
-/// What a Quick Tools run is asked to do. Sent to R as JSON, never as code.
+/// What a Quick Tools run is asked to do. Passed to the runner as JSON.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum QuickRequest {
@@ -1392,6 +1392,9 @@ pub fn symbols_package(organism: &str) -> Option<&'static str> {
 /// What a Quick Tools run returned.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct QuickResult {
+    /// Why the step stopped, with the package names when it needs packages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<QuickProblem>,
     /// What the plot shows, in a plain sentence made from its numbers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sentence: Option<String>,
@@ -1425,6 +1428,16 @@ pub struct QuickResult {
     /// The journal run whose plots correspond to these saved figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plot_run: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickProblem {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_packages: Vec<String>,
+    /// Set when the selected OmicVerse itself stops a Python step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python_compatibility: Option<crate::GuidedOmicverseCompatibility>,
 }
 
 #[cfg(test)]

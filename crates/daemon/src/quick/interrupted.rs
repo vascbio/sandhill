@@ -162,7 +162,9 @@ fn describe(job: &Job) -> Option<(String, String, Option<Rerun>, Option<Made>)> 
                 NewRuntime::RConda { prefix }
                 | NewRuntime::PythonConda { prefix, .. }
                 | NewRuntime::PythonUv { prefix, .. } => Some(Made::Folder(prefix.into())),
-                NewRuntime::Miniforge => Some(Made::Folder(plan.folder.clone().into())),
+                NewRuntime::Miniforge | NewRuntime::GuidedOmicverse => {
+                    Some(Made::Folder(plan.folder.clone().into()))
+                }
                 NewRuntime::RFromCran | NewRuntime::RFromHomebrew => None,
             };
             Some((
@@ -480,6 +482,7 @@ mod tests {
             folder: prefix.display().to_string(),
             command: "true".into(),
             download_mb: None,
+            details: None,
             notes: Vec::new(),
             refused: None,
             refused_fix: None,

@@ -1,4 +1,4 @@
-# Used only by the R and Python page, in a separate python -I -B -S.
+# Used by R and Python and the Guide, in a separate python -I -B -S.
 # Inspect metadata and source files without importing OmicVerse or running
 # .pth commands, sitecustomize, usercustomize, or a kernel launcher.
 import json
@@ -8,7 +8,7 @@ import hashlib
 from pathlib import Path
 import site
 
-use_site, user_site, extra = json.loads(sys.argv[1])
+use_site, user_site, extra, names, tested = json.loads(sys.argv[1])
 def read_path_file(sitedir, name, known):
     # Plain path entries can point at another installation. Executable entries
     # (including editable-install finders) belong to the user's actual session.
@@ -31,4 +31,16 @@ if use_site:
     site.main()
 sys.path[:0] = extra
 spec = PathFinder.find_spec("omicverse")
-print(guard.review(spec))
+packages = {}
+for name in names:
+    try:
+        packages[name] = metadata.version(name)
+    except metadata.PackageNotFoundError:
+        pass
+print(json.dumps({
+    "prefix": sys.prefix,
+    "python_version": ".".join(map(str, sys.version_info[:3])),
+    "privacy": guard.review(spec),
+    "compatibility": version_compatibility(packages.get("omicverse"), tested),
+    "packages": packages,
+}))

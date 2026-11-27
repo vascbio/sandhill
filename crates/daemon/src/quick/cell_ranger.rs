@@ -86,6 +86,7 @@ fn raw_name(name: &str) -> bool {
         "raw_feature_bc_matrix",
         "raw_feature_bc_matrix.h5",
         "raw_gene_bc_matrices",
+        "raw_gene_bc_matrices_h5.h5",
     ]
     .iter()
     .any(|raw| name.eq_ignore_ascii_case(raw))

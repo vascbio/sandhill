@@ -1212,13 +1212,13 @@ pub enum Call {
         project: String,
         card: QuickCard,
     },
-    /// Runs a Quick Tools template in `session`, shown as run by Sandhill,
-    /// and records it in the session's `steps.R`. Returns [`QuickResult`].
+    /// Runs a Quick Tools template in `session`, shown as run by Sandhill.
+    /// R records replayable runs in `steps.R`. Returns [`QuickResult`].
     QuickRun {
         session: String,
         project: String,
         request: QuickRequest,
-        /// A Guide step saving figures as well as drawing them.
+        /// The Guide step asking for this run, including its saved figures if any.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         guided_step: Option<GuidedStepId>,
     },
@@ -1296,6 +1296,14 @@ pub enum Call {
     /// The project's guided analysis. Returns [`GuidedAnalysis`].
     GuidedRead {
         project: String,
+    },
+    /// Checks the selected Python kernel, or the pinned one when omitted.
+    /// Returns [`GuidedPythonReadiness`] without running a kernel or installing.
+    GuidedPythonReadiness {
+        #[serde(default)]
+        kernel: Option<String>,
+        #[serde(default)]
+        project: Option<String>,
     },
     /// Lists missing originals, if any. Returns [`GuidedInputsStatus`].
     GuidedInputs {

@@ -5,7 +5,7 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedOutcome, GuidedStep, GuidedStepId, QuickDeMethod, QuickRequest, ScCutoffs, ScEnrichMethod,
+    GuidedStep, GuidedStepId, QuickDeMethod, QuickRequest, ScCutoffs, ScEnrichMethod,
 };
 
 use super::compare::{self, CompareEditor, SHARES, SHARES_FILE, SUMMARY, SUMMARY_FILE};
@@ -526,24 +526,21 @@ pub fn step(s: &Shown, step: &GuidedStep, busy: bool) -> View {
                 p.muted,
             ));
         }
-        for check in &step.checks {
-            if step.id == GuidedStepId::Clusters
-                && several
-                && !form.integrate
-                && check.outcome == GuidedOutcome::Warning
-                && check.text.contains("Correct for Sample Differences")
-            {
-                let fix = wb.clone();
-                body = body.child(row().child(small_button(
-                    "Correct for Sample Differences",
-                    Kind::Plain,
-                    !busy && form.cluster_settings().is_some(),
-                    move || {
-                        fix.sc_set_integration(true);
-                        fix.sc_run_clusters();
-                    },
-                )));
-            }
+        if step.id == GuidedStepId::Clusters
+            && several
+            && !form.integrate
+            && step.facts["integration_suggested"].as_bool() == Some(true)
+        {
+            let fix = wb.clone();
+            body = body.child(row().child(small_button(
+                "Correct for Sample Differences",
+                Kind::Plain,
+                !busy && form.cluster_settings().is_some(),
+                move || {
+                    fix.sc_set_integration(true);
+                    fix.sc_run_clusters();
+                },
+            )));
         }
     }
     body

@@ -501,6 +501,12 @@ pub async fn worker(record_path: &Path, payload: &str) -> Result<()> {
         }
     };
     super::undo::prune_locked(record_path);
+    if let Job::Runtime(plan) = &job
+        && plan.runtime == NewRuntime::GuidedOmicverse
+        && Path::new(&plan.folder).symlink_metadata().is_ok()
+    {
+        bail!("{} already exists.", plan.folder);
+    }
     let _marker = interrupted::begin(record_path, &job)?;
     match job {
         Job::Packages(plan) => super::package_plan::run(record_path, &plan),
@@ -595,6 +601,7 @@ pub(crate) fn runtime_title(runtime: &NewRuntime) -> &'static str {
         NewRuntime::PythonConda { .. } | NewRuntime::PythonUv { .. } => {
             "Create a Python environment"
         }
+        NewRuntime::GuidedOmicverse => "Create sandhill-omicverse",
         NewRuntime::Miniforge => "Install Miniforge",
     }
 }

@@ -137,6 +137,9 @@ pub(super) fn create_with_inputs(
         fs::create_dir(&data)?;
         fs::create_dir(dest.join("results"))?;
         fs::create_dir(dest.join(".sandhill"))?;
+        if language == GuidedLanguage::Python {
+            fs::write(dest.join(".sandhill/quick.py"), super::python_run::SCRIPT)?;
+        }
         let (inputs, card) = prepare(&data)?;
         folder::save_card(&dest, &card)?;
         save_record(
@@ -247,6 +250,21 @@ pub fn read(project: &Path) -> Result<GuidedAnalysis> {
             .any(|id| !analysis.steps.iter().any(|step| step.id == *id))
     {
         analysis.add_missing_steps();
+    }
+    if analysis.kind == GuidedKind::SingleCell
+        && analysis.language == GuidedLanguage::R
+        && let Some(clusters) = analysis
+            .steps
+            .iter_mut()
+            .find(|step| step.id == GuidedStepId::Clusters)
+        && let Some(facts) = clusters.facts.as_object_mut()
+    {
+        facts.entry("integration_suggested").or_insert_with(|| {
+            serde_json::Value::Bool(clusters.checks.iter().any(|check| {
+                check.outcome == GuidedOutcome::Warning
+                    && check.text.contains("Correct for Sample Differences")
+            }))
+        });
     }
     Ok(analysis)
 }

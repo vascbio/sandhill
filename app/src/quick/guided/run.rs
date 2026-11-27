@@ -170,6 +170,7 @@ impl Workbench {
         self.update_quick(|q| {
             q.busy = Some(busy);
             q.error = None;
+            q.missing_packages.clear();
             q.sentence = None;
         });
         let started = std::time::Instant::now();
@@ -183,6 +184,7 @@ impl Workbench {
             let blocked = inputs.as_ref().is_some_and(links::blocked);
             let mut results = Vec::new();
             let mut failed = None;
+            let mut missing = Vec::new();
             if !blocked {
                 for request in &requests {
                     let run = daemon.call::<QuickResult>(Call::QuickRun {
@@ -192,7 +194,14 @@ impl Workbench {
                         guided_step: step_id,
                     });
                     match run.await {
-                        Ok(result) => results.push(result),
+                        Ok(result) => {
+                            if let Some(problem) = result.problem {
+                                failed = Some(problem.message);
+                                missing = problem.missing_packages;
+                                break;
+                            }
+                            results.push(result);
+                        }
                         Err(err) => {
                             failed = Some(format!("{err:#}"));
                             break;
@@ -219,7 +228,10 @@ impl Workbench {
                 wb.guide.figures.invalidate(id);
             }
             match failed {
-                Some(err) => wb.update_quick(|q| q.error = Some(err)),
+                Some(err) => wb.update_quick(|q| {
+                    q.error = Some(err);
+                    q.missing_packages = missing;
+                }),
                 None => {
                     done(&wb, requests, results);
                     if let Some(id) = step_id

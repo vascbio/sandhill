@@ -14,7 +14,7 @@ use sandhill_proto::{
 
 use super::install::{self, home, probe, quote, run_command};
 use super::sources::{self, Sources};
-use super::{python, record, space};
+use super::{guided_python, python, record, space};
 use crate::agents::shell_quote;
 use crate::kernelspecs::Search;
 
@@ -32,6 +32,7 @@ fn plan_with(search: &Search, sources: &Sources, runtime: NewRuntime) -> Runtime
         folder: String::new(),
         command: String::new(),
         download_mb: None,
+        details: None,
         notes: Vec::new(),
         refused: None,
         refused_fix: None,
@@ -54,6 +55,14 @@ fn plan_with(search: &Search, sources: &Sources, runtime: NewRuntime) -> Runtime
 /// size isn't known.
 fn need_mb(plan: &RuntimePlan) -> u64 {
     let need = space::need_mb(plan.download_mb);
+    if let Some(details) = &plan.details {
+        let download = plan.download_mb.unwrap_or_default();
+        let installed = details
+            .measurements
+            .installed_bytes
+            .map_or(download * 6, |size| size.div_ceil(1_000_000));
+        return need.max(installed + download + space::need_mb(None));
+    }
     if matches!(
         plan.runtime,
         NewRuntime::RFromCran | NewRuntime::RFromHomebrew
@@ -146,6 +155,7 @@ fn build(search: &Search, sources: &Sources, plan: &mut RuntimePlan) -> Result<S
                 &sources.channel("conda-forge"),
             )))
         }
+        NewRuntime::GuidedOmicverse => guided_python::install_plan(search, sources, plan),
         NewRuntime::PythonUv {
             prefix,
             python,
@@ -399,6 +409,42 @@ pub(super) fn run(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     match &plan.runtime {
+        NewRuntime::GuidedOmicverse => {
+            let prefix = Path::new(&plan.folder);
+            space::check(prefix, need_mb(plan))?;
+            fs::create_dir_all(
+                prefix
+                    .parent()
+                    .context("The Conda environments folder is missing.")?,
+            )?;
+            fs::create_dir(prefix).with_context(|| {
+                format!("Couldn't make a new environment at {}.", prefix.display())
+            })?;
+            let result = run_command(&plan.command)
+                .and_then(|()| guided_python::check_install(prefix))
+                .and_then(|()| {
+                    record::add(
+                        record_path,
+                        [record::entry(
+                            record::PYTHON_ENV,
+                            guided_python::NAME,
+                            python::conda_package_version(prefix, "python").unwrap_or_default(),
+                            &plan.folder,
+                            "conda",
+                            "Made for the guided single-cell analysis in Python with conda-forge and PyPI",
+                        )],
+                    )
+                });
+            if let Err(error) = result {
+                fs::remove_dir_all(prefix).with_context(|| {
+                    format!(
+                        "{error:#}\nCouldn't clean up the unfinished {}.",
+                        guided_python::NAME
+                    )
+                })?;
+                return Err(error);
+            }
+        }
         NewRuntime::RFromCran => {
             let result = run_command(&plan.command);
             let version = cran_installed();
@@ -707,6 +753,7 @@ mod tests {
                 folder: String::new(),
                 command: String::new(),
                 download_mb,
+                details: None,
                 notes: Vec::new(),
                 refused: None,
                 refused_fix: None,

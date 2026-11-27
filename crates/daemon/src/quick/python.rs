@@ -59,13 +59,28 @@ fn privacy(
     spec: &jupyter_protocol::JupyterKernelspec,
     search: &Search,
 ) -> sandhill_proto::OmicversePrivacy {
-    use sandhill_proto::OmicversePrivacy::*;
-    let Some(options) = crate::python_privacy::direct(&spec.argv) else {
-        return ProtectionNotConfirmed;
-    };
-    let Some(program) = kernelspecs::program(spec, search) else {
-        return ProtectionNotConfirmed;
-    };
+    inspect_omicverse(spec, search, &[], "")
+        .map(|probe| probe.privacy)
+        .unwrap_or(sandhill_proto::OmicversePrivacy::ProtectionNotConfirmed)
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct PythonPackages {
+    pub prefix: PathBuf,
+    pub python_version: String,
+    pub privacy: sandhill_proto::OmicversePrivacy,
+    pub compatibility: sandhill_proto::GuidedOmicverseCompatibility,
+    pub packages: std::collections::BTreeMap<String, String>,
+}
+
+pub(super) fn inspect_omicverse(
+    spec: &jupyter_protocol::JupyterKernelspec,
+    search: &Search,
+    names: &[&str],
+    tested: &str,
+) -> Option<PythonPackages> {
+    let options = crate::python_privacy::direct(&spec.argv)?;
+    let program = kernelspecs::program(spec, search)?;
     let mut command = std::process::Command::new(program);
     command
         .current_dir("/")
@@ -84,7 +99,7 @@ fn privacy(
             .unwrap_or_else(|| std::env::var_os(key))
     };
     if !options.ignores_env && value("PYTHONHOME").is_some() {
-        return ProtectionNotConfirmed;
+        return None;
     }
     let paths: Vec<PathBuf> = if !options.ignores_env
         && let Some(path) = value("PYTHONPATH").filter(|s| !s.is_empty())
@@ -94,14 +109,15 @@ fn privacy(
         Vec::new()
     };
     if paths.iter().any(|p| !p.is_absolute() || !search.permits(p)) {
-        return ProtectionNotConfirmed;
+        return None;
     }
     let user_site = !options.no_user_site
         && (options.ignores_env || value("PYTHONNOUSERSITE").is_none_or(|s| s.is_empty()));
-    let inputs = serde_json::json!([!options.no_site, user_site, paths]).to_string();
+    let inputs = serde_json::json!([!options.no_site, user_site, paths, names, tested]).to_string();
     let code = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         crate::python_privacy::HOOK,
+        include_str!("../../assets/quick/omicverse_version.py"),
         include_str!("../../assets/omicverse_review.py")
     );
     let result = super::install::probe_command_with(
@@ -109,13 +125,8 @@ fn privacy(
         &["-I", "-B", "-S", "-c", &code, &inputs],
         std::time::Duration::from_secs(5),
         false,
-    );
-    match result.as_deref().map(str::trim) {
-        Some("reviewed") => Reviewed,
-        Some("not_reviewed") => NotReviewed,
-        Some("not_installed") => NotInstalled,
-        _ => ProtectionNotConfirmed,
-    }
+    )?;
+    serde_json::from_str(&result).ok()
 }
 
 pub(super) fn found(

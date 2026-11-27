@@ -46,7 +46,12 @@ impl Daemon {
         .await?;
         let result = match marker.rerun().cloned() {
             Some(Rerun::Packages(change)) => self.run_packages(change).await,
-            Some(Rerun::Runtime(runtime)) => self.run_runtime(runtime).await,
+            Some(Rerun::Runtime(runtime)) => {
+                if runtime == sandhill_proto::NewRuntime::GuidedOmicverse {
+                    self.plan_runtime(runtime.clone()).await?;
+                }
+                self.run_runtime(runtime).await
+            }
             Some(Rerun::OwnSetup(setup)) => {
                 if !setup.copy_from.is_empty() {
                     // The copy table is planned again, as a new set-up would be.

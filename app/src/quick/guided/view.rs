@@ -850,11 +850,7 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
             header.child(body)
         };
     }
-    if (q.not_ready && single_cell)
-        || q.error
-            .as_deref()
-            .is_some_and(|error| error.contains("Missing R packages"))
-    {
+    if (q.not_ready && single_cell) || (q.error.is_some() && !q.missing_packages.is_empty()) {
         body = body.child(row().child(small_button(
             "Open R and Python",
             Kind::Plain,

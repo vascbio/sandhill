@@ -92,6 +92,75 @@ impl GuidedLanguage {
             Self::Python => "Python",
         }
     }
+
+    /// The saved single-cell objects produced by this language.
+    pub const fn object_extension(self) -> &'static str {
+        match self {
+            Self::R => "rds",
+            Self::Python => "h5ad",
+        }
+    }
+}
+
+/// The Python Sandhill tested, and the Python selected for the Guide.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPythonReadiness {
+    pub pinned: GuidedPythonPin,
+    pub selected: Option<GuidedPythonKernel>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPythonPin {
+    pub name: String,
+    pub folder: Option<String>,
+    pub kernel: Option<String>,
+    pub state: GuidedPythonPinState,
+    pub packages: Vec<crate::PlannedPackage>,
+    pub measurements: Option<GuidedPythonMeasurements>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuidedPythonPinState {
+    NotMade,
+    Ready,
+    NeedsAttention,
+    UnsupportedPlatform,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPythonMeasurements {
+    pub download_bytes: u64,
+    pub installed_bytes: Option<u64>,
+    pub install_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPythonKernel {
+    pub kernel: String,
+    pub display_name: String,
+    pub environment: Option<String>,
+    pub python_version: Option<String>,
+    /// All package pins match Sandhill's environment for this platform.
+    pub pinned: bool,
+    pub omicverse_version: Option<String>,
+    pub compatibility: GuidedOmicverseCompatibility,
+    /// Packages used anywhere in the Guide, as reported by Python metadata.
+    pub package_versions: std::collections::BTreeMap<String, String>,
+    /// Empty when the interpreter could not be inspected.
+    pub missing_packages: Vec<String>,
+    pub omicverse_privacy: crate::OmicversePrivacy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuidedOmicverseCompatibility {
+    Tested,
+    Untested,
+    TooOld,
+    Missing,
+    /// A wrapper or another launcher whose Python could not be inspected.
+    Unchecked,
 }
 
 impl GuidedKind {
