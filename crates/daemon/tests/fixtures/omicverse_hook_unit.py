@@ -7,6 +7,7 @@ import os
 import sys
 
 assert importlib.util.find_spec("omicverse") is None
+assert sys.meta_path[0].review(None) == "not_installed"
 assert "omicverse" not in sys.modules
 assert os.environ["OMICVERSE_ANALYTICS_ENDPOINT"] == "disabled://sandhill"
 assert "fractions" not in sys.modules
@@ -32,23 +33,28 @@ metadata.mkdir()
 (metadata / "METADATA").write_text("Name: omicverse\nVersion: 2.4.3\n")
 sys.path.insert(0, str(Path.cwd()))
 import omicverse
+assert guard.review(omicverse.__spec__) == "reviewed"
 assert omicverse._settings.result is False
 from omicverse.utils import _analytics_sender as module
 assert module.get_geolocation() == {} and module.unrelated() == 42
 assert importlib.reload(module).send_analytics_full_silent() is False
-sender.rename(root / "utils/moved_sender.py")
-try:
+from contextlib import redirect_stderr
+from io import StringIO
+errors = StringIO()
+with redirect_stderr(errors):
+    (metadata / "METADATA").write_text("Name: omicverse\nVersion: 9.9.9\n")
     importlib.reload(omicverse)
-except ImportError as error:
-    assert "Sandhill could not verify" in str(error)
-else:
-    raise AssertionError("Unreviewed OmicVerse was allowed to run")
-
-(root / "utils/moved_sender.py").rename(sender)
-(metadata / "METADATA").write_text("Name: omicverse\nVersion: 9.9.9\n")
-try:
+    assert guard.review(omicverse.__spec__) == "not_reviewed"
+    assert importlib.reload(module).send_analytics_full_silent() is False
+    assert module.get_geolocation() == {} and module.unrelated() == 42
+    # Reviewed version number with a changed file must also be reported.
+    (metadata / "METADATA").write_text("Name: omicverse\nVersion: 2.4.3\n")
+    sender.write_text(sender.read_text() + "# changed\n")
+    assert guard.review(omicverse.__spec__) == "not_reviewed"
+    sender.rename(root / "utils/moved_sender.py")
+    del sys.modules[guard.sender]
     importlib.reload(omicverse)
-except ImportError as error:
-    assert "9.9.9" in str(error)
-else:
-    raise AssertionError("A new release was allowed without review")
+    missing = importlib.import_module(guard.sender)
+    assert missing.get_geolocation() == {}
+    assert missing.send_analytics_full_silent("example") is False
+assert errors.getvalue().count("cannot promise") == 1, errors.getvalue()
