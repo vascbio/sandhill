@@ -241,12 +241,16 @@ mouse spelling (ISG15 becomes Isg15). The spelling change can leave
 some sets incomplete because genes differ between species. The result
 and methods say which library was used.
 
-**Report.** R's sections, Python code: each step is replayed from
-`.sandhill/quick.py`, as R's from `.sandhill/quick.R`. Citations come
-from Sandhill's fixed list with OmicVerse, PyDESeq2 and DESeq2,
-scDblFinder, Harmony, Leiden, SCSA, scCODA and the gene set libraries
-added. Whether Quarto needs `jupyter` in the environment is checked in
-phase 6.
+**Report.** Quarto uses the completed step requests to redraw the
+figures with `.sandhill/quick.py`. Replay writes to temporary space,
+and the report reads the Guide's saved tables. Methods record the
+versions, environment, CPU mode and OmicVerse privacy state from the
+saved runs. Citations come from Sandhill's fixed list. If the person
+changed the last report, Sandhill makes `report-2.qmd` or the next free
+name. HTML has the same filename stem. Quarto uses the project's
+selected direct Python or the Guide's last direct Python when available.
+Otherwise it can use the ready pin. The report source can be written
+before Quarto is installed.
 
 ## 5. Living beside R
 
@@ -262,12 +266,10 @@ phase 6.
   are not, and nothing is converted. Python's tables use R's file names
   and column names (OmicVerse's `log2FC`, `qvalue` and its enrichment
   columns are renamed), so a table from either opens the same way.
-- **Comparable answers:** they will differ, as section 1's table says.
-  The methods under every result and in the report name the packages,
-  versions and cutoffs. Phase 6 runs both on PBMC3k and Kang et al. 2018
-  and writes into this plan the cells kept, doublets, clusters, how far
-  the cell groups agree, and how well the changed genes and top pathways
-  match. The app never shows one language as a check on the other.
+- **Comparable answers:** both languages record their packages, versions
+  and cutoffs in the results and report. The measurements below show
+  how well the results agreed on PBMC3k and Kang et al. 2018. The app
+  presents the analysis in the language the person chose.
 - **New code:** `quick.py`, a Python kernel for the Guide, `.h5ad` in
   the file checks, the Python report, a check of Python packages. Two
   phrases the app looks for in R's answers become fields of the answer.
@@ -347,14 +349,18 @@ phase 6.
 
   | Platform | Download | Environment on disk | Time to make |
   |---|---:|---:|---:|
-  | Apple silicon | 358.3 MB (317.4 MB conda, 40.9 MB pip) | 2.02 GB | 54 seconds |
-  | Linux x86-64 | 438.3 MB (395.0 MB conda, 43.2 MB pip) | Unmeasured | Unmeasured |
+  | Apple silicon | 359.2 MB | 2.04 GB | 54 seconds before the report additions |
+  | Linux x86-64 | 439.2 MB | Unmeasured | Unmeasured |
 
-  The Mac measurement ran from an empty conda package cache and bypassed
-  the pip cache. The disk size counts the environment folder. The
-  download sums the conda archives and PyPI wheels. The Linux measurement
-  used a conda dry run with glibc 2.28 and a Linux 5.15 kernel and checked
-  the wheel set for x86-64. Linux still needs a real install and kernel run.
+  The original Mac measurement used an empty conda package cache and
+  bypassed the pip cache. Phase 6 added `nbformat`, `nbclient` and their
+  six exact dependencies for Quarto. Installing them left the analysis
+  packages at the same versions. They add 899,864 download bytes on
+  Apple silicon and 916,248 on Linux x86-64. The Mac environment occupied
+  2,039,451,648 bytes on disk after installation. Download totals sum
+  the conda archives and PyPI wheels. The Linux estimate combines the
+  original solve and checked wheels with the report package sizes.
+  Linux still needs a real install and kernel run.
 - **scCODA later:** the Mac dry run resolved pertpy 1.4.0 with JAX and
   jaxlib 0.12.1 while holding the phase 0 Python packages at their pinned
   versions. That solve needed a source package, blitzgsea 1.3.54. The later
@@ -668,6 +674,45 @@ the local copies of the two files. The Kang test can use
 `SANDHILL_KANG2018_PARITY` from the phase 4 measurement to repeat the
 same-cell comparison.
 
+### R and Python results on the same studies
+
+Both runs used the same filtered 10x inputs. For cluster agreement,
+each cell was matched by its sample and barcode. The adjusted Rand
+index measures how often the two clusterings put the same cells
+together, with 1 for identical grouping and around 0 for chance
+agreement. R used resolution 0.5 with 15 dimensions for PBMC3k and
+20 for Kang. Python used 50 dimensions and automatic resolution.
+Kang's comparison ran with doublet removal turned off in both languages.
+
+| Measure | R | Python | Agreement |
+|---|---|---|---|
+| PBMC3k, 2,700 cells read | 2,406 kept, 115 doublets, 8 clusters | 2,598 kept, 97 doublets, 7 clusters at 0.6 | 2,390 shared cells, adjusted Rand index 0.577 |
+| Kang, 24,679 cells read, without Harmony | 24,155 kept, 19 clusters | 24,531 kept, 13 clusters at 0.5 | 24,155 shared cells, adjusted Rand index 0.627 |
+| Kang with Harmony | Same kept cells, 13 clusters | Same kept cells, 12 clusters at 0.5 | 24,155 shared cells, adjusted Rand index 0.793 |
+| Kang CD14+ monocytes, matched counts and cell types | 2,019 changed genes | 2,200 changed genes | 2,015 shared out of 2,204 distinct calls. Fold-change correlation 0.99998. ISG15 and IFI6 higher after stimulation in both. |
+| Kang CD14+ monocyte pathways, higher GO biological process terms | 460 passing. Defense response to virus first. | 169 passing. Type I interferon signaling tied for first. Defense response to virus fourth. | Three of the first ten names match: defense response to virus, negative regulation of viral process, negative regulation of viral genome replication. |
+
+The clustering comparison uses the two workflows' own saved groups.
+The separate daemon test on Kang found 11 Python clusters with Harmony
+at resolution 0.5. The agreement above was measured on the matched run
+with 12 Python clusters.
+Compare conditions and the pathways comparison then use the same
+cell identities so differences reflect the tests, changed-gene
+lists and gene set versions. See the phase 4 and 5 measurements for
+fold changes and adjusted p-values.
+
+### Report and GEO checks
+
+The real-kernel test looked up a filtered 10x study on a local GEO
+fixture. It used four samples in two conditions, including one 10x H5
+file. It ran every Python step and rendered the report with Quarto.
+The report kept the source accession and download checksums, and it
+included the figures, tables and methods. After an edit to
+`report.qmd`, another render kept the edits and wrote `report-2.qmd`
+and `report-2.html`. Every saved result had the same checksum after
+rendering. Both Python kernels and the Quarto Python process loaded
+the privacy block, and the test recorded no outgoing Python requests.
+
 ### Phase 0 handoff for the screens
 
 - **Choose and reopen the language.** `GuidedCreate.language` and
@@ -739,7 +784,7 @@ same-cell comparison.
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** Python Report and its replay still need phase 6.
+- **Report and GEO.** See the phase 6 and 7 handoff below.
   The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
   package versions are only known once its Python runs. Sample sheets
@@ -1048,7 +1093,7 @@ same-cell comparison.
   `facts.organism`, `mouse_note`, `settings`, `checks` and
   `methods` explain what ran. `facts.genesets[]` and
   `facts.outputs[]` list project-relative files. Save the result through
-  `GuidedSave`. Python Report integration is phase 6.
+  `GuidedSave`. Report reads the saved requests and tables.
 - **Saved CSVs.** Under `results/pathways/<cell type>/`, the filenames
   use the same stems as Compare conditions, followed by `_up.csv`,
   `_down.csv` or `_gsea.csv`. The shared columns are `term_id`,
@@ -1056,6 +1101,27 @@ same-cell comparison.
   `Version`. ORA also has `GeneRatio`, `BgRatio`, `FoldEnrichment`,
   `geneID` and `Count`. GSEA also has `setSize`, `enrichmentScore`,
   `NES` and `core_enrichment`. Display significance from `p.adjust`.
+
+### Phase 6 and 7 handoff for the screens
+
+- **Report.** Call `GuidedReport { project, render }` in
+  [the daemon calls](../../crates/proto/src/lib.rs). `render: false`
+  writes the source. `render: true` also makes HTML through Quarto.
+  [`GuidedReportWritten`](../../crates/proto/src/guided.rs) gives the
+  project-relative `file` (`report.qmd` or `report-N.qmd`) and
+  optional `rendered` (the matching `.html`). Read `GuidedRead` for
+  the Report step's `status: done`, `outputs` and optional `methods`.
+  Show the same report actions as R. Use the methods from the record,
+  including the version, CPU mode, pin and saved privacy wording.
+  If Quarto is missing or rendering fails, the daemon sends the error
+  and the record still contains the source. There is no separate report
+  progress or comparison score to display.
+- **GEO.** Use the existing `GeoLookup` and
+  `GuidedCreateGeo { language: python, source: { kind: tenx }, … }`.
+  `GuidedPythonReadiness` gives the readiness wording from phase 0.
+  The project follows the same Python Guide requests through Report.
+  The record keeps the GEO files and their source details, and the
+  report includes the accession and download checksums.
 
 ## 11. Settled decisions this touches
 

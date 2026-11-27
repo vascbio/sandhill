@@ -2246,14 +2246,18 @@ async fn guided_single_cell_runs_qc_clustering_markers_naming_and_report() {
 
 #[tokio::test]
 async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_source() {
-    let source = Path::new(concat!(
-        "/Users/me/Documents/projects/sandhill-sample-real/data/pbmc3k/",
-        "filtered_gene_bc_matrices/hg19",
-    ));
-    if !source.is_dir() {
-        eprintln!("skipping PBMC3k: no 10x v2 matrix at {}", source.display());
+    let Some(source) = std::env::var_os("SANDHILL_PBMC3K_MATRIX")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|home| {
+                PathBuf::from(home).join("Documents/projects/sandhill-sample-real/data/pbmc3k/filtered_gene_bc_matrices/hg19")
+            })
+        })
+        .filter(|source| source.is_dir())
+    else {
+        eprintln!("skipping R Guide PBMC3k: no local SANDHILL_PBMC3K_MATRIX");
         return;
-    }
+    };
     let dir = common::tempdir().unwrap();
     let Some(r) = single_cell_r(dir.path(), "the PBMC3k analysis").await else {
         return;
@@ -2267,8 +2271,14 @@ async fn guided_single_cell_reads_and_clusters_pbmc3k_without_touching_the_sourc
     };
     let before = source_metadata();
     let (_daemon, client) = r.start(dir.path()).await;
-    let project =
-        ScProject::create(&client, dir.path(), "PBMC3k", &[source.to_path_buf()], None).await;
+    let project = ScProject::create(
+        &client,
+        dir.path(),
+        "PBMC3k",
+        std::slice::from_ref(&source),
+        None,
+    )
+    .await;
     let mut analysis = project.read().await;
     let [input] = analysis.inputs.as_slice() else {
         panic!("expected one input, got {:?}", analysis.inputs);

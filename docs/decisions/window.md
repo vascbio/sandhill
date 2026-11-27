@@ -374,6 +374,28 @@ differs, this wins.
   "isn't ready in Python yet" line, Python's start and wait lines, the
   own-environment and repair lines on R and Python, and the Quality
   check's corrected rules line), on 2026-11-27.
+  Python calculations (Juanjose, 2026-11-27): Quality check starts
+  at 500 counts, 250 genes and 20% mitochondrial, with Python
+  scDblFinder per sample. Hemoglobin and ribosomal percentages are
+  shown for context. In Sandhill's pin a fallback to Scrublet stops
+  the step. The pin uses one OpenMP library, also checked during
+  Repair. Normalise keeps raw counts and log values for every kept
+  gene. PCA starts at 50 dimensions from the variable genes, and
+  Harmony starts off. Clusters shows the automatic resolution curve
+  and supports a fixed resolution. Cell-cycle phase is shown.
+  Marker genes uses exploratory Wilcoxon on all kept genes. SCSA
+  uses an approved one-time reference download saved with the
+  analysis. Compare conditions uses PyDESeq2 and the same sample
+  and changed-gene rules as R, with descriptive shares. Pathways uses
+  the tested genes as background and adjusted p-values. Its dated
+  libraries are individually approved, stored with the analysis and
+  reused offline. A mouse result explains which references were made
+  for mouse and which used human gene names in mouse spelling.
+  Python Report (Juanjose, 2026-11-27) uses saved steps, makes its
+  figures and gives the versions, CPU mode, environment and privacy
+  state in the methods. It keeps an edited report and writes a
+  numbered copy. A GEO single-cell analysis uses the same steps and
+  includes the original download details in its report.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
