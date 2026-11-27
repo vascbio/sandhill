@@ -1,7 +1,11 @@
 use super::*;
 use crate::quick::reads::reference::tests::{FIXTURE, serve_fixture, tool};
 use crate::quick::test_common::tempdir;
-use sandhill_proto::{ReadsOrganism, ReadsSelection, ReadsToolsState};
+use sandhill_proto::{
+    Call, QuickComparison, QuickDeBatch, QuickDeContrast, QuickDeDesign, QuickDeMethod,
+    QuickDeOutput, QuickDeSettings, QuickRequest, QuickResult, QuickSettings, QuickTableKind,
+    ReadsOrganism, ReadsSelection, ReadsToolsState, SessionInfo, client::Client,
+};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Stdio};
@@ -325,45 +329,182 @@ fn check_counts(project: &Path, counts: &str, expected: &str) {
 
 fn check_guide(project: &Path) {
     let Some(rscript) = crate::agents::find("Rscript") else {
-        eprintln!(
-            "skipping Your samples, Quality check and Find changed genes: Rscript is missing"
-        );
+        eprintln!("skipping the R Guide: Rscript is missing");
         return;
     };
-    let result = Command::new(rscript).args(["--vanilla", "-e", r#"
-      if (!requireNamespace("DESeq2", quietly=TRUE)) quit(status=44)
-      source(".sandhill/quick.R")
-      path <- "results/reads/gene_counts.tsv"
-      s <- sandhill_quick(list(action="load", name="counts", file=path))
-      stopifnot(s$table$rows == 36L)
-      samples <- names(counts)[-(1:2)]
-      groups <- sub("[0-9]+$", "", samples)
-      sample_info <- data.frame(sample=samples, condition=groups)
-      factor <- sandhill_quick(list(action="factors", table="sample_info", key="sample"))$factors[[1]]
-      stopifnot(setequal(factor$levels, c("control", "treated")))
-      assignments <- factor$assignments
-      q <- sandhill_quick(list(action="quality", table="counts", settings=list(samples=samples, groups=assignments)))
-      stopifnot(length(q$facts$libraries) == 6L, length(q$facts$checks) > 0L)
-      out <- list(name="changed", comparison=list(higher="treated", lower="control"),
-          contrast=list(kind="levels", factor="condition", higher="treated", lower="control"))
-      sandhill_quick(list(action="differential", table="counts", settings=list(method="deseq2",
-          design=list(formula="~ condition", factors=list(list(name="condition", levels=c("control","treated"),
-            assignments=assignments, reference="control"))), batch=list(mode="none"),
-          gene="gene_id", label="gene_name", samples=samples, cutoffs=list(padj=0.05, lfc=1),
-          outputs=list(out), normalized="normalized", directory="results")))
-      truth <- read.delim(commandArgs(TRUE)[1])
-      result <- read.csv("results/changed.csv", check.names=FALSE)
-      higher <- result$gene_id[!is.na(result$padj) & result$padj < .05 & result$log2FoldChange > 1]
-      stopifnot(setequal(higher, truth$gene_id[1:2]))
-    "#]).arg(Path::new(FIXTURE).join("expected.tsv"))
-        .current_dir(project).stdin(Stdio::null()).output().unwrap();
-    if result.status.code() == Some(44) {
-        eprintln!("skipping the R Guide: DESeq2 is missing");
+    if !Command::new(rscript)
+        .args(["--vanilla", "-e", "quit(status=if(all(vapply(c('DESeq2','jsonlite'),requireNamespace,TRUE,quietly=TRUE))) 0 else 1)"])
+        .stdin(Stdio::null())
+        .status().is_ok_and(|exit| exit.success())
+    {
+        eprintln!("skipping the R Guide: DESeq2 and jsonlite are needed");
         return;
     }
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        if crate::kernel::find_kernelspec("ir", None).await.is_err() {
+            eprintln!("skipping the R Guide: the IRkernel kernel is missing");
+            return;
+        }
+        let state = crate::StateDir::new(project.parent().unwrap().join("r-state"));
+        let daemon = crate::Daemon::open(state).await.unwrap();
+        let project_name = project.to_str().unwrap().to_owned();
+        crate::projects::trust::trust(&daemon.journal, &project_name).unwrap();
+        let socket = project.parent().unwrap().join("r.sock");
+        let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+        let serving = tokio::spawn(async move { daemon.serve(listener).await.unwrap() });
+        let client = Client::connect_unix(&socket).await.unwrap();
+        let session: SessionInfo = client
+            .call(Call::StartSession {
+                kernel: "ir".into(),
+                cwd: Some(project_name.clone()),
+                project: Some(project_name.clone()),
+            })
+            .await
+            .unwrap();
+        let quick = |step, request| {
+            client.call::<QuickResult>(Call::QuickRun {
+                session: session.id.clone(),
+                project: project_name.clone(),
+                request,
+                guided_step: Some(step),
+            })
+        };
+        let load = |file: &str, name: &str| QuickRequest::Load {
+            file: file.into(),
+            sheet: None,
+            name: name.into(),
+        };
+        let loaded = quick(GuidedStepId::Samples, load(READS_COUNTS, "counts"))
+            .await
+            .unwrap();
+        assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
+        let table = loaded.table.unwrap();
+        assert_eq!(table.rows, 36);
+        assert_eq!(table.recognition.kind, QuickTableKind::Counts);
+        assert_eq!(table.recognition.gene.as_deref(), Some("gene_id"));
+        assert!(
+            table
+                .columns
+                .iter()
+                .any(|column| column.name == "gene_name")
+        );
+        let samples = table.recognition.samples;
+        assert_eq!(samples.len(), 6);
+
+        let mut sheet = String::from("sample\tcondition\n");
+        for sample in &samples {
+            let group = sample.trim_end_matches(|c: char| c.is_ascii_digit());
+            writeln!(sheet, "{sample}\t{group}").unwrap();
+        }
+        fs::write(project.join("data/fixture-conditions.tsv"), sheet).unwrap();
+        let sheet = quick(
+            GuidedStepId::Samples,
+            load("data/fixture-conditions.tsv", "conditions"),
+        )
+        .await
+        .unwrap();
+        assert!(sheet.table.is_some(), "{:?}", sheet.problem);
+        let factors = quick(
+            GuidedStepId::Samples,
+            QuickRequest::Factors {
+                table: "conditions".into(),
+                key: "sample".into(),
+            },
+        )
+        .await
+        .unwrap()
+        .factors;
+        assert_eq!(factors[0].levels, ["control", "treated"]);
+
+        let result = quick(
+            GuidedStepId::Quality,
+            QuickRequest::Quality {
+                table: "counts".into(),
+                settings: Box::new(QuickSettings {
+                    samples: samples.clone(),
+                    groups: factors[0].assignments.clone(),
+                    ..Default::default()
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(result.problem.is_none(), "{:?}", result.problem);
+        assert_eq!(
+            result.facts["libraries"].as_array().unwrap().len(),
+            samples.len()
+        );
+        assert!(!result.facts["checks"].as_array().unwrap().is_empty());
+
+        let result = quick(
+            GuidedStepId::Changed,
+            QuickRequest::Differential {
+                table: "counts".into(),
+                settings: Box::new(QuickDeSettings {
+                    method: QuickDeMethod::Deseq2,
+                    design: QuickDeDesign {
+                        formula: "~ condition".into(),
+                        factors,
+                        numeric: None,
+                        combined: None,
+                    },
+                    reduced: None,
+                    batch: QuickDeBatch::None,
+                    shrink: false,
+                    quality_weights: false,
+                    gene: "gene_id".into(),
+                    label: Some("gene_name".into()),
+                    samples,
+                    cutoffs: Default::default(),
+                    outputs: vec![QuickDeOutput {
+                        name: "changed".into(),
+                        comparison: QuickComparison {
+                            higher: "treated".into(),
+                            lower: "control".into(),
+                        },
+                        contrast: QuickDeContrast::Levels {
+                            factor: "condition".into(),
+                            higher: "treated".into(),
+                            lower: "control".into(),
+                            at: Vec::new(),
+                        },
+                    }],
+                    normalized: "normalized".into(),
+                    directory: "results".into(),
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert!(result.problem.is_none(), "{:?}", result.problem);
+        let output = fs::File::open(project.join("results/changed.csv")).unwrap();
+        let rows = crate::quick::geo::counts::sample_sheet("changed.csv", output).unwrap();
+        let mut rows = rows.iter();
+        let header = rows.next().unwrap();
+        let at = |field| header.iter().position(|h| h == field).unwrap();
+        let (gene, fold, padj) = (at("gene_id"), at("log2FoldChange"), at("padj"));
+        let mut raised: Vec<_> = rows
+            .filter(|row| {
+                row[fold].parse::<f64>().is_ok_and(|fold| fold > 1.)
+                    && row[padj].parse::<f64>().is_ok_and(|adj| adj < 0.05)
+            })
+            .map(|row| row[gene].as_str())
+            .collect();
+        let truth = fs::read_to_string(Path::new(FIXTURE).join("expected.tsv")).unwrap();
+        let mut expected: Vec<_> = truth
+            .lines()
+            .skip(1)
+            .take(2)
+            .map(|row| row.split_once('\t').unwrap().0)
+            .collect();
+        expected.sort_unstable();
+        raised.sort_unstable();
+        assert_eq!(raised, expected);
+        serving.abort();
+        let _ = serving.await;
+    });
 }

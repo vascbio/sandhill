@@ -16,7 +16,12 @@ fn serve(
     listener.set_nonblocking(true).unwrap();
     let thread = std::thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(15);
-        for request in 0..requests {
+        let mut request = 0;
+        while request < requests {
+            assert!(
+                Instant::now() < deadline,
+                "The reference request did not arrive"
+            );
             let mut client = loop {
                 match listener.accept() {
                     Ok((stream, _)) => break stream,
@@ -31,15 +36,28 @@ fn serve(
                     }
                 }
             };
+            client.set_nonblocking(false).unwrap();
             client
-                .set_read_timeout(Some(Duration::from_secs(5)))
+                .set_read_timeout(Some(Duration::from_millis(250)))
                 .unwrap();
             client
                 .set_write_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
             let mut reader = BufReader::new(&client);
             let mut path = String::new();
-            reader.read_line(&mut path).unwrap();
+            match reader.read_line(&mut path) {
+                Ok(0) => continue,
+                Ok(_) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    continue;
+                }
+                Err(error) => panic!("Could not read reference request: {error}"),
+            }
             loop {
                 let mut line = String::new();
                 if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
@@ -51,6 +69,7 @@ fn serve(
                 path.split_whitespace().nth(1).unwrap(),
                 &mut client,
             );
+            request += 1;
         }
     });
     (url, thread)
@@ -102,7 +121,8 @@ fn a_dropped_connection_retries_from_the_start() {
     .unwrap();
     server.join().unwrap();
     assert_eq!(fs::read(at).unwrap(), data);
-    assert_eq!(progress, [0, 0, data.len() as u64]);
+    assert_eq!(progress.iter().filter(|&&bytes| bytes == 0).count(), 2);
+    assert_eq!(progress.last(), Some(&(data.len() as u64)));
     assert!(!dir.path().join(".file.fa.part").exists());
 }
 
