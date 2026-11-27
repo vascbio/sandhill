@@ -160,7 +160,7 @@ pub fn runnable(plan: &PackagePlan) -> bool {
     plan.refused.is_none() && !plan.command.is_empty()
 }
 
-fn needs_space(fix: &Option<FailureFix>) -> bool {
+pub(crate) fn needs_space(fix: &Option<FailureFix>) -> bool {
     matches!(fix, Some(FailureFix::FreeUpSpace))
 }
 
@@ -177,11 +177,11 @@ pub struct Actions {
 
 // ---- Drawing -----------------------------------------------------------
 
-fn line(s: impl Into<String>, color: AdaptiveColor) -> Text {
+pub(crate) fn line(s: impl Into<String>, color: AdaptiveColor) -> Text {
     text(s.into()).text_color(color)
 }
 
-fn body() -> View {
+pub(crate) fn body() -> View {
     view()
         .min_w(px(0.0))
         .gap(px(look::GAP_6))
@@ -190,7 +190,7 @@ fn body() -> View {
         .text_size(move || px(look::small()))
 }
 
-fn small_button(label: &str, kind: Kind, act: Rc<dyn Fn()>) -> View {
+pub(crate) fn small_button(label: &str, kind: Kind, act: Rc<dyn Fn()>) -> View {
     widgets::button(label, None, kind, Size::Card).on_press(move || act())
 }
 
@@ -230,7 +230,11 @@ pub fn command_block(command: &str) -> View {
 }
 
 /// What runs, or why it can't, with Free Up Space when the disk is full.
-fn command_or_refusal(command: &str, refused: Option<&str>, space: Option<Rc<dyn Fn()>>) -> View {
+pub(crate) fn command_or_refusal(
+    command: &str,
+    refused: Option<&str>,
+    space: Option<Rc<dyn Fn()>>,
+) -> View {
     let p = wp();
     let mut v = view().min_w(px(0.0)).gap(px(look::GAP_6));
     if let Some(why) = refused {

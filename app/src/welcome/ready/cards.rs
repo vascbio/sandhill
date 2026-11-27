@@ -25,8 +25,9 @@ use super::super::{Page, Welcome};
 use super::{
     Confirm, PackageRow, QuickReview, RuntimeRow, Section, boxed, btn, card_body, check_again,
     detail, disclosure_icon, environment, install_in, ipykernel_review, ipykernel_row,
-    kernel_review, label, more_enrichment_purpose, more_single_cell_purpose, package_panel,
-    python_rows, r_line, r_offers, reviews, row, row_d, section_title, terminal_here,
+    kernel_review, label, more_enrichment_purpose, more_single_cell_purpose, omicverse,
+    package_panel, python_rows, r_line, r_offers, reviews, row, row_d, section_title,
+    terminal_here,
 };
 use crate::icons::icon;
 use crate::look;
@@ -560,17 +561,46 @@ enum CardFix {
     Irkernel,
     Ipykernel,
     NewR,
+    /// sandhill-omicverse differs from its list: reinstall the list.
+    PinRepair,
+    /// A person's OmicVerse is too old: the offer of sandhill-omicverse.
+    UsePin,
 }
 
 impl CardFix {
     fn label(self) -> &'static str {
         match self {
             Self::ExplorePackages => "Install…",
-            Self::Repair => "Repair…",
+            Self::Repair | Self::PinRepair => "Repair…",
             Self::Reinstall => "Reinstall Packages…",
             Self::Irkernel => "Install IRkernel…",
             Self::Ipykernel => "Add ipykernel…",
             Self::NewR => "Install R…",
+            Self::UsePin => "Use sandhill-omicverse…",
+        }
+    }
+}
+
+/// A Python card's line and its one fix, from what it is to the guided
+/// analysis (`omicverse::OnCard`): the pin's ("Ready for single-cell in
+/// Python", or what differs, with Repair… when Sandhill made it), or a
+/// person's own OmicVerse (ready, with a note, or too old, with Use
+/// sandhill-omicverse… while the pin isn't made). `None` keeps the card's
+/// own line. The `bool` is the warn colour.
+fn guided_status(
+    on: &omicverse::OnCard,
+    pin_made: bool,
+) -> Option<(String, bool, Option<CardFix>)> {
+    match on {
+        omicverse::OnCard::Pin(answer) => {
+            let (status, problem) = omicverse::pin_status(&answer.pinned);
+            let fix = (problem && answer.pinned.can_repair).then_some(CardFix::PinRepair);
+            Some((status, problem, fix))
+        }
+        omicverse::OnCard::Own(selected, _) => {
+            let (status, refused) = omicverse::own_status(selected)?;
+            let fix = (refused && !pin_made).then_some(CardFix::UsePin);
+            Some((status, refused, fix))
         }
     }
 }
@@ -719,6 +749,7 @@ impl Welcome {
                 }
                 state.list.set(Some(result.map_err(|err| err.to_string())));
             });
+            w.omicverse_ask_cards();
         });
     }
 
@@ -905,7 +936,47 @@ impl Welcome {
                 }
             }
             CardFix::NewR => self.quick_more_action(More::New),
+            CardFix::PinRepair => {
+                self.quick_select_panel(Panel::Check);
+                self.omicverse_repair();
+            }
+            CardFix::UsePin => self.omicverse_make(),
         }
+    }
+
+    /// Check and Repair on the pin's card: what differs from Sandhill's
+    /// list, read again (not the environment check other cards run).
+    fn quick_check_pin(&self) {
+        self.quick_select_panel(Panel::Check);
+        let host = self.ready.host.get_untracked();
+        self.omicverse_check(&host, true);
+    }
+
+    /// The check aid's `ready-omicverse-repair`: Repair… on the pin's card
+    /// (opened at its Check and Repair), or on its row when it has no card.
+    pub(super) fn quick_fix_omicverse(&self) -> Result<(), String> {
+        let q = &self.ready;
+        let host = q.host.get_untracked();
+        let answer =
+            untracked(|| q.omicverse.answer(&host)).ok_or("sandhill-omicverse isn't read yet")?;
+        if !answer.pin.pinned.can_repair {
+            return Err(
+                "Sandhill can repair only the sandhill-omicverse environment it made".into(),
+            );
+        }
+        let card = q.cards.list.with_untracked(|l| {
+            l.as_ref().and_then(|l| l.as_ref().ok()).and_then(|cards| {
+                cards
+                    .iter()
+                    .find(|card| omicverse::is_pin_card(card, &answer.pin.pinned))
+                    .map(|card| card.id.clone())
+            })
+        });
+        match card {
+            Some(id) => self.quick_fix_card(&id, CardFix::PinRepair),
+            None => self.omicverse_repair(),
+        }
+        Ok(())
     }
 
     /// The open card's environment.
@@ -1541,10 +1612,29 @@ fn environment_card(
     let p = wp();
     let blocked =
         busy || q.reviewing.with(Option::is_some) || q.cards.destination.with(Option::is_some);
-    let (status, fix) = card_status(card, found);
+    // What the card is to the guided analysis in Python: the pin's card,
+    // or a person's own OmicVerse.
+    let on = if is_r(card) {
+        None
+    } else {
+        omicverse::on_card(w, card)
+    };
+    let pin_made = q
+        .omicverse
+        .answer(&q.host.get())
+        .is_some_and(|a| a.pin.pinned.state != sandhill_proto::GuidedPythonPinState::NotMade);
+    let (mut status, mut fix) = card_status(card, found);
+    let mut warn = fix.is_some();
+    if fix.is_none()
+        && let Some((guided, problem, guided_fix)) =
+            on.as_ref().and_then(|on| guided_status(on, pin_made))
+    {
+        (status, warn, fix) = (guided, problem, guided_fix);
+    }
+    let pin = matches!(on, Some(omicverse::OnCard::Pin(_)));
     let toggle = (w.clone(), card.id.clone());
     let mut status_line = detail(status);
-    if fix.is_some() {
+    if warn {
         status_line = status_line.text_color(p.warn);
     }
     let mut head = row(title, Some(status_line.into_element()))
@@ -1581,10 +1671,19 @@ fn environment_card(
     );
     let mut rows = vec![head.into_element()];
     if let Some(open) = open {
-        rows.push(ready_for(w, card, open, found, blocked));
+        let guided = on.as_ref().and_then(omicverse::OnCard::guided);
+        rows.push(ready_for(w, card, open, found, blocked, guided));
+        if pin {
+            rows.push(
+                omicverse::quiet_line(omicverse::PINNED_LINE, "omicverse-pinned").into_element(),
+            );
+        }
         rows.extend(pubomixr_row(w, card, found, blocked).map(IntoElement::into_element));
         rows.extend(omicverse_privacy_row(card, found).map(IntoElement::into_element));
-        rows.push(card_actions(w, card, open, blocked));
+        if matches!(on, Some(omicverse::OnCard::Own(..))) {
+            rows.push(omicverse::quiet_line(omicverse::OWN_LINE, "omicverse-own").into_element());
+        }
+        rows.push(card_actions(w, card, open, blocked, pin));
         rows.push(card_details(w, card, open, blocked).into_element());
         if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
             rows.extend(upgrade_rows(w, card, upgrade));
@@ -1630,7 +1729,12 @@ fn environment_card(
                 Panel::None => None,
                 Panel::Add => Some(add_packages(w, card, found.prefs.mode, blocked)),
                 Panel::Updates => Some(env_updates(w, card, blocked)),
-                Panel::Check => Some(env_check(w, card, blocked)),
+                Panel::Check => Some(match &on {
+                    Some(omicverse::OnCard::Pin(answer)) => {
+                        omicverse::pin_check(w, answer, blocked)
+                    }
+                    _ => env_check(w, card, blocked),
+                }),
                 Panel::Kits => Some(env_kits(w, card, open, blocked)),
             };
             rows.extend(panel.map(IntoElement::into_element));
@@ -1645,9 +1749,28 @@ fn ready_for(
     open: &OpenCard,
     found: &QuickReadiness,
     busy: bool,
+    guided: Option<omicverse::Guided>,
 ) -> AnyElement {
     let p = wp();
     let mut body = card_body().child(section_title("Ready for"));
+    // The guided analysis in Python first (drawn as "Made" and "Your own").
+    if let Some(guided) = guided {
+        let id = omicverse::GUIDED_ID;
+        let expanded = open.ready_open.contains(id) != guided.open;
+        let cards = w.ready.cards.clone();
+        body = body.child(omicverse::guided_row(
+            &guided,
+            expanded,
+            move || {
+                cards.edit_open(|o| {
+                    if !o.ready_open.remove(id) {
+                        o.ready_open.insert(id);
+                    }
+                })
+            },
+            w.ready.omicverse.card_all,
+        ));
+    }
     for (id, title, ready) in ready_tasks(card, found) {
         let expanded = open.ready_open.contains(id);
         let packages = (!ready || expanded).then(|| ready_packages(card, found, id));
@@ -1967,7 +2090,7 @@ fn menu_word(name: &str, act: impl Fn() + 'static) -> View {
         .child(text(name.to_string()))
 }
 
-fn card_actions(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> AnyElement {
+fn card_actions(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool, pin: bool) -> AnyElement {
     let q = &w.ready;
     let new_offers = q.cards.new_offers.get();
     let undo = undo_label(card.undo.as_ref());
@@ -2002,8 +2125,12 @@ fn card_actions(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> Any
         )
         .test_id("env-check")
         .on_press(move || {
-            check_w.quick_select_panel(Panel::Check);
-            check_w.quick_ask_environment(EnvAction::Check { env: env.clone() });
+            if pin {
+                check_w.quick_check_pin();
+            } else {
+                check_w.quick_select_panel(Panel::Check);
+                check_w.quick_ask_environment(EnvAction::Check { env: env.clone() });
+            }
         }),
     );
     let more_at = q.cards.more_at;
@@ -2337,6 +2464,7 @@ fn env_kits(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> View {
             tick,
             kit.about,
             packages.join(", "),
+            environment::kit_line(kit),
         ));
     }
     if r && open.kits.contains("plots") {

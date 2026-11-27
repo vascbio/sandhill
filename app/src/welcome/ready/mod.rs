@@ -19,10 +19,12 @@
 mod advanced;
 mod cards;
 mod environment;
+mod omicverse;
 mod reviews;
 mod terminal_here;
 
 pub use environment::offer_first_setup;
+pub(crate) use omicverse::{Answer, KITS_LINE, Tone, python_line};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashSet, VecDeque};
@@ -88,6 +90,10 @@ enum RuntimeRow {
     CondaR,
     Python,
     Miniforge,
+    /// sandhill-omicverse's Make…, under its offer.
+    Omicverse,
+    /// Its Repair…, on its card's Check and Repair or under its row.
+    OmicverseRepair,
 }
 
 /// The one review open on the page.
@@ -178,6 +184,8 @@ pub struct Ready {
     cards: cards::State,
     environment: environment::State,
     advanced: advanced::State,
+    /// sandhill-omicverse and the guided analysis's Python, per device.
+    omicverse: omicverse::State,
 }
 
 impl Default for Ready {
@@ -217,6 +225,7 @@ impl Ready {
             cards: cards::State::new(),
             environment: environment::State::new(),
             advanced: advanced::State::new(),
+            omicverse: omicverse::State::new(),
         }
     }
 
@@ -233,6 +242,7 @@ impl Ready {
         batch(|| {
             self.reviewing.set(None);
             self.confirm.set(None);
+            self.omicverse.review_all.set(false);
         });
         self.plan_id.set(self.plan_id.get() + 1);
     }
@@ -375,6 +385,23 @@ pub(crate) fn not_ready(w: &Welcome) -> bool {
     q.host.with(|h| h == LOCAL)
         && q.readiness
             .with(|r| matches!(r, Some(Ok(found)) if !ready_for_plots(found)))
+}
+
+/// What `host` has for a guided analysis in Python (tracked), once read
+/// with [`Welcome::omicverse_check`]: Start an Analysis's language step
+/// and the GEO study card's Work in row.
+pub(crate) fn python_answer(w: &Welcome, host: &str) -> Option<Answer> {
+    w.ready.omicverse.answer(host)
+}
+
+/// Whether R on `host` is ready for a single-cell analysis (tracked): R new
+/// enough, its kernel and Seurat, scop and the rest; known only while R and
+/// Python's last reading is that device's.
+pub(crate) fn r_single_cell_ready(w: &Welcome, host: &str) -> bool {
+    let q = &w.ready;
+    q.host.with(|h| h == host)
+        && q.readiness
+            .with(|r| matches!(r, Some(Ok(found)) if omicverse::r_single_cell_ready(found)))
 }
 
 /// Explore a Table's "Open R and Python": the page, with the card of the R
@@ -629,6 +656,9 @@ impl Welcome {
         q.checking.set(true);
         let host = q.host.get_untracked();
         let read = daemon.call::<QuickReadiness>(Call::QuickReadiness);
+        // sandhill-omicverse and the guided analysis's Python, read again
+        // with the rest.
+        self.omicverse_check(&host, true);
         let w = self.clone();
         lasting(async move {
             let read = read.await;
@@ -642,6 +672,7 @@ impl Welcome {
                     .set(Some(read.map_err(|err| format!("{err:#}"))));
             });
             w.quick_resume_setup();
+            w.omicverse_ask_cards();
         });
     }
 
@@ -782,7 +813,11 @@ impl Welcome {
                 if plan.refused.is_none() && !plan.command.is_empty() =>
             {
                 let runtime = plan.runtime.clone();
-                let title = format!("Installing {}", review::runtime_name(&runtime));
+                let title = match runtime {
+                    NewRuntime::GuidedOmicverse => "Making sandhill-omicverse".into(),
+                    NewRuntime::GuidedOmicverseRepair => "Repairing sandhill-omicverse".into(),
+                    _ => format!("Installing {}", review::runtime_name(&runtime)),
+                };
                 self.quick_start_card_job(Call::RunRuntime { runtime }, title, None);
             }
             Some(QuickReview::Environment(Review::Ready(plan)))
@@ -1209,6 +1244,7 @@ fn ready_card(w: &Welcome) -> AnyElement {
             ),
             None => progress.map(|row| boxed(vec![row]).into_element()),
         })
+        .child(omicverse::offer(w, busy))
         .child(cards::environment_cards(
             w,
             &found,
@@ -1785,6 +1821,16 @@ fn runtime_review(w: &Welcome, at: RuntimeRow) -> Option<View> {
         Some(QuickReview::Runtime(row, planned)) if *row == at => Some(planned.clone()),
         _ => None,
     })?;
+    // sandhill-omicverse's review says Make or Repair, with both commands.
+    if let Review::Ready(plan) = &planned
+        && plan.runtime.uses_guided_omicverse_pin()
+    {
+        return Some(omicverse::review(
+            plan,
+            &w.quick_actions(),
+            w.ready.omicverse.review_all,
+        ));
+    }
     Some(review::runtime(&planned, &w.quick_actions()))
 }
 
@@ -1799,7 +1845,10 @@ fn runtime_offer(
         RuntimeRow::CranR => "Use the official R installer for this Mac.",
         RuntimeRow::BrewR => "Use the Homebrew already on this computer.",
         RuntimeRow::Miniforge => "No mamba, conda or uv found. Miniforge provides mamba and conda.",
-        RuntimeRow::CondaR | RuntimeRow::Python => "",
+        RuntimeRow::CondaR
+        | RuntimeRow::Python
+        | RuntimeRow::Omicverse
+        | RuntimeRow::OmicverseRepair => "",
     };
     let line = row_d(review::runtime_name(&runtime), about);
     if let Some(confirm) = runtime_review(w, at) {
@@ -2235,11 +2284,12 @@ pub fn state_line(w: &Welcome) -> String {
                 .join(","),
         };
         format!(
-            ": host {}, {readiness}, cards [{cards}], open {:?}, setup {}, reviewing {}",
+            ": host {}, {readiness}, cards [{cards}], open {:?}, setup {}, reviewing {}, {}",
             q.host.get(),
             q.cards.open_id(),
             q.environment.flow.with(Option::is_some),
-            q.reviewing.with(Option::is_some)
+            q.reviewing.with(Option::is_some),
+            omicverse::state_line(w)
         )
     })
 }
@@ -2305,6 +2355,9 @@ pub fn command(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
             w.ready.clear_review();
             w.ready.python_form.set(None);
         }
+        // sandhill-omicverse's Make… and Repair…: their reviews only.
+        "ready-omicverse-make" => w.omicverse_make(),
+        "ready-omicverse-repair" => w.quick_fix_omicverse()?,
         "ready-advanced" => w.quick_toggle_advanced(),
         "ready-record" => {
             let q = &w.ready;

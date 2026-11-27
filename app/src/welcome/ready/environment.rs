@@ -273,8 +273,8 @@ fn kit_packages(kit: &Kit, mode: EnvMode, r: bool, python: bool) -> String {
         .join(", ")
 }
 
-/// A kit's tick, what it is for and its packages.
-pub(super) fn kit_choice(tick: View, about: &str, packages: String) -> View {
+/// A kit's tick, what it is for, its packages and any line of its own.
+pub(super) fn kit_choice(tick: View, about: &str, packages: String, extra: Option<&str>) -> View {
     view()
         .px(px(look::PANE_PAD_X))
         .py(px(look::PANE_PAD_Y))
@@ -282,6 +282,14 @@ pub(super) fn kit_choice(tick: View, about: &str, packages: String) -> View {
         .child(view().flex_row().child(tick))
         .child(detail(about.to_owned()))
         .child(detail(packages))
+        .child(extra.map(|line| detail(line.to_owned())))
+}
+
+/// A kit's own line under its packages: the Single-cell in Python kit stays
+/// Scanpy for notebooks, and the guided analysis has its own environment
+/// (drawn as "Kits").
+pub(super) fn kit_line(kit: &Kit) -> Option<&'static str> {
+    (kit.id == "singlecell-python").then_some(super::KITS_LINE)
 }
 
 fn existing_changes(
@@ -1050,7 +1058,7 @@ pub(super) fn setup_page(w: &Welcome) -> Option<View> {
                     .test_id(&format!("setup-kit-{id}")),
                     !busy,
                 );
-                rows.push(kit_choice(tick, kit.about, packages).into_element());
+                rows.push(kit_choice(tick, kit.about, packages, kit_line(kit)).into_element());
             }
             panel = panel.child(boxed(rows));
             if flow.mode == EnvMode::Own && !flow.adding {
