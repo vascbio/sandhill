@@ -1283,6 +1283,16 @@ pub enum QuickRequest {
         cutoffs: crate::ScCutoffs,
         output: String,
     },
+    /// Python's Quality check with OmicVerse. Returns the common per-sample
+    /// QC facts and figures, actual doublet method, and the relative output
+    /// path in `facts.outputs` when the filtered object was saved.
+    ScQualityPython {
+        samples: Vec<crate::ScSample>,
+        #[serde(default)]
+        cutoffs: crate::ScPythonCutoffs,
+        #[serde(default = "default_sc_python_output")]
+        output: String,
+    },
     /// Single-cell, "Clusters": from `input` (`results/sc_filtered.rds`),
     /// scop's `RunStandardWorkflow` (or `RunIntegration` with Harmony):
     /// normalising, variable genes, PCA (an elbow plot), neighbours,
@@ -1376,6 +1386,10 @@ pub enum QuickRequest {
     },
 }
 
+fn default_sc_python_output() -> String {
+    crate::SC_PYTHON_FILTERED.into()
+}
+
 fn default_sc_compared() -> String {
     "results/sc_compared.rds".into()
 }
@@ -1438,6 +1452,9 @@ pub struct QuickProblem {
     /// Set when the selected OmicVerse itself stops a Python step.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub python_compatibility: Option<crate::GuidedOmicverseCompatibility>,
+    /// Why OmicVerse selected Scrublet when a pinned Quality check stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doublet_fallback: Option<String>,
 }
 
 #[cfg(test)]

@@ -12,10 +12,11 @@ RAW_MATRIX = "This is the raw matrix, with empty droplets. Choose filtered_featu
 
 
 class GuideProblem(Exception):
-    def __init__(self, message, missing_packages=(), python_compatibility=None):
+    def __init__(self, message, missing_packages=(), python_compatibility=None, doublet_fallback=None):
         super().__init__(message)
         self.missing_packages = list(missing_packages)
         self.python_compatibility = python_compatibility
+        self.doublet_fallback = doublet_fallback
 
     def reply(self):
         return {
@@ -23,6 +24,7 @@ class GuideProblem(Exception):
                 "message": str(self),
                 "missing_packages": self.missing_packages,
                 "python_compatibility": self.python_compatibility,
+                "doublet_fallback": self.doublet_fallback,
             },
         }
 
@@ -48,7 +50,7 @@ def check(outcome, text):
     return {"outcome": outcome, "text": text}
 
 
-def runtime(context):
+def runtime(context, *, samples=True):
     version = package_version("omicverse")
     tested = context["tested"]
     compatibility = version_compatibility(version, tested)
@@ -84,11 +86,14 @@ def runtime(context):
     if environment:
         kernel_name += f" ({environment})"
     checks = []
-    if pinned:
+    if pinned and samples:
         checks.append(check("pass", f"OmicVerse {version} in sandhill-omicverse, the version Sandhill tested."))
     elif compatibility == "untested":
-        checks.append(check("warning", f"Tested with OmicVerse {tested}; this Python has {version}."))
-    else:
+        note = f"Tested with OmicVerse {tested}; this Python has {version}."
+        if not samples:
+            note += " The methods say which version ran."
+        checks.append(check("warning", note))
+    elif samples:
         where = f" in {environment}" if environment else ""
         checks.append(check("pass", f"OmicVerse {version}{where}, the version Sandhill tested."))
     if privacy == "protection_not_confirmed":
@@ -156,7 +161,7 @@ def read_mex(folder, sc, pd):
     return adata
 
 
-def sample_facts(sample, sc, pd, np):
+def sample_matrix(sample, sc, pd):
     path = Path(sample["path"])
     if path.suffix.lower() == ".h5":
         import h5py
@@ -185,13 +190,22 @@ def sample_facts(sample, sc, pd, np):
     cells = adata.obs_names
     if not len(cells) or not cells.is_unique or any(not name for name in cells):
         raise GuideProblem("The Gene Expression matrix needs nonempty, unique barcodes.")
+    return adata, antibodies, other
+
+
+def whole_counts(values, np):
+    return bool(np.all(np.isfinite(values) & (values >= 0) & (np.trunc(values) == values)))
+
+
+def sample_facts(sample, sc, pd, np):
+    adata, antibodies, other = sample_matrix(sample, sc, pd)
+    ids = adata.var["gene_ids"]
     symbols = [label or gene for label, gene in zip(adata.var_names, ids)]
     stats = {
         "sample": sample["name"],
         "cells": adata.n_obs,
         "genes": adata.n_vars,
-        "raw": bool(np.all(np.isfinite(adata.X.data) & (adata.X.data >= 0)
-                           & (np.trunc(adata.X.data) == adata.X.data))),
+        "raw": whole_counts(adata.X.data, np),
         "mito_genes": sum(symbol.startswith(("MT-", "mt-")) for symbol in symbols),
         "antibody_rows_set_aside": antibodies,
         "other_feature_rows_set_aside": other,
@@ -245,12 +259,16 @@ def sc_read(samples, context):
     return {"facts": facts, "sentence": text}
 
 
-def sandhill_quick(request_json, token, context_json):
+def sandhill_quick(request_json, token, context_json, figures_json="null"):
     request = json.loads(request_json)
     try:
-        if request["action"] != "sc_read":
+        context = json.loads(context_json)
+        if request["action"] == "sc_read":
+            result = sc_read(request["samples"], context)
+        elif request["action"] == "sc_quality_python":
+            result = sc_quality_python(request, context, json.loads(figures_json))
+        else:
             raise GuideProblem("This step is not available in Python yet.")
-        result = sc_read(request["samples"], json.loads(context_json))
     except GuideProblem as error:
         result = error.reply()
     except ModuleNotFoundError as error:

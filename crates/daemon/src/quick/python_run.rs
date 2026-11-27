@@ -6,6 +6,7 @@ use sandhill_proto::{QuickRequest, hex};
 use sha2::{Digest, Sha256};
 
 use super::guided_python::RunContext;
+use super::run::FigureTarget;
 
 pub(super) const SCRIPT: &str = concat!(
     "import sys\n",
@@ -15,6 +16,10 @@ pub(super) const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/omicverse_version.py"),
     "\n",
     include_str!("../../assets/quick/quick.py"),
+    "\n",
+    include_str!("../../assets/quick/python_quality.py"),
+    "\n",
+    include_str!("../../assets/quick/python_quality_plots.py"),
 );
 
 /// JSON strings are also Python string literals.
@@ -39,11 +44,13 @@ pub(crate) fn visible_code(
     request: &QuickRequest,
     token: &str,
     context: &RunContext,
+    figures: Option<&FigureTarget>,
 ) -> Result<String> {
     Ok(format!(
-        "_sandhill_quick_py({}, {}, {})",
+        "_sandhill_quick_py({}, {}, {}, {})",
         literal(&serde_json::to_string(request)?),
         literal(token),
         literal(&serde_json::to_string(context)?),
+        literal(&serde_json::to_string(&figures)?),
     ))
 }

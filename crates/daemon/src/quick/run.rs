@@ -12,9 +12,9 @@ use sandhill_proto::{
     GuidedLanguage, GuidedOutcome, GuidedStepId, Known, QuickColumn, QuickComparison, QuickDeBatch,
     QuickDifferentialInfo, QuickDifferentialTable, QuickGeneSets, QuickPlot, QuickPlotBatch,
     QuickProblem, QuickRequest, QuickResult, QuickSettings, QuickTable, QuickTableKind,
-    QuickValues, ScSample, hex,
+    QuickValues, SC_PYTHON_FILTERED, ScSample, hex,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -368,6 +368,30 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 output: sc_path(sc_write_at(&root, output, ext)?)?,
             }
         }
+        QuickRequest::ScQualityPython {
+            samples,
+            cutoffs,
+            output,
+        } => {
+            if [cutoffs.min_counts, cutoffs.min_genes]
+                .into_iter()
+                .any(|n| !n.is_finite() || n < 0.)
+                || !(0. ..=100.).contains(&cutoffs.max_mito)
+            {
+                bail!(
+                    "Choose non-negative quality cutoffs and a mitochondrial percentage between 0 and 100."
+                );
+            }
+            let root = folder.canonicalize()?;
+            if sc_relative(&root, output)? != SC_PYTHON_FILTERED {
+                bail!("The Python Quality check saves {SC_PYTHON_FILTERED}.");
+            }
+            QuickRequest::ScQualityPython {
+                samples: sc_samples(&root, samples)?,
+                cutoffs: *cutoffs,
+                output: sc_path(sc_write_at(&root, output, "h5ad")?)?,
+            }
+        }
         QuickRequest::ScCluster {
             input,
             settings,
@@ -709,6 +733,9 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
         QuickRequest::ScRead { samples } => relative_samples(samples)?,
         QuickRequest::ScQuality {
             samples, output, ..
+        }
+        | QuickRequest::ScQualityPython {
+            samples, output, ..
         } => {
             relative_samples(samples)?;
             relative(output)?;
@@ -832,6 +859,7 @@ pub(super) fn figure_file(file: &str) -> bool {
         })
 }
 
+#[derive(Serialize)]
 pub(crate) struct FigureTarget {
     directory: String,
     prefix: &'static str,
@@ -890,7 +918,9 @@ pub(crate) fn figure_target(
             };
             ("pathways", Some(info))
         }
-        (Step::Quality, QuickRequest::ScQuality { .. }) => ("quality-check", None),
+        (Step::Quality, QuickRequest::ScQuality { .. } | QuickRequest::ScQualityPython { .. }) => {
+            ("quality-check", None)
+        }
         (Step::Clusters, QuickRequest::ScCluster { .. }) => ("clusters", None),
         (Step::Markers, QuickRequest::ScMarkers { .. }) => ("marker-genes", None),
         (Step::Names, QuickRequest::ScNames { .. }) => ("name-the-clusters", None),
@@ -1318,6 +1348,7 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
         }
         QuickRequest::ScRead { .. }
         | QuickRequest::ScQuality { .. }
+        | QuickRequest::ScQualityPython { .. }
         | QuickRequest::ScCluster { .. }
         | QuickRequest::ScNames { .. } => {
             result.sentence = sc_sentence(&reply)?;

@@ -738,6 +738,7 @@ impl Daemon {
             request,
             QuickRequest::ScRead { .. }
                 | QuickRequest::ScQuality { .. }
+                | QuickRequest::ScQualityPython { .. }
                 | QuickRequest::ScCluster { .. }
                 | QuickRequest::ScMarkers { .. }
                 | QuickRequest::ScNames { .. }
@@ -766,29 +767,42 @@ impl Daemon {
             );
         }
         let python = language == GuidedLanguage::Python;
-        if python {
+        let figure_step = if python {
             ensure!(
                 info.project.as_deref() == root.to_str(),
                 "Start a Python session for this analysis first."
             );
-            if !matches!(request, QuickRequest::ScRead { .. }) {
-                let step = guided_step.map_or("This step", GuidedStepId::label);
-                return quick_problem(format!("{step} is not available in Python yet."));
-            }
+            let step = match request {
+                QuickRequest::ScRead { .. } => GuidedStepId::Samples,
+                QuickRequest::ScQualityPython { .. } => GuidedStepId::Quality,
+                QuickRequest::ScQuality { .. } => {
+                    return quick_problem(
+                        "Use the Python Quality check cutoffs for this analysis.".into(),
+                    );
+                }
+                _ => {
+                    let step = guided_step.map_or("This step", GuidedStepId::label);
+                    return quick_problem(format!("{step} is not available in Python yet."));
+                }
+            };
             ensure!(
-                guided_step.is_none_or(|step| step == GuidedStepId::Samples),
-                "Reading sample matrices is part of Your samples."
+                guided_step.is_none_or(|id| id == step),
+                "This Python request belongs to {}.",
+                step.label()
             );
-        }
+            Some(step)
+        } else {
+            ensure!(
+                !matches!(request, QuickRequest::ScQualityPython { .. }),
+                "This Quality check needs a Python analysis."
+            );
+            guided_step
+        };
         let resolved = match run::resolve(&root, &request) {
             Err(error) if python => return quick_problem(format!("{error:#}")),
             result => result?,
         };
-        let figures = if python {
-            None
-        } else {
-            run::figure_target(&root, guided_step, &request)?
-        };
+        let figures = run::figure_target(&root, figure_step, &request)?;
         self.quietly_for(
             &session,
             if python {
@@ -820,7 +834,7 @@ impl Daemon {
                 ))
             })
             .await?;
-            python_run::visible_code(&resolved, &token, &context)?
+            python_run::visible_code(&resolved, &token, &context, figures.as_ref())?
         } else {
             run::visible_code(&resolved, &token, &root, figures.as_ref())?
         };
@@ -872,12 +886,12 @@ impl Daemon {
             }
             bail!("{}", problem.message);
         }
-        if python {
-            // Your samples writes no results. The Guide records its facts.
-            return Ok(serde_json::to_value(result)?);
-        }
         if !result.figures.is_empty() {
             result.plot_run = Some(started.run);
+        }
+        if python {
+            // The Guide saves the Python request and facts with its step.
+            return Ok(serde_json::to_value(result)?);
         }
         if matches!(request, QuickRequest::ScQuality { .. })
             && result.facts["checks"]
@@ -1140,6 +1154,7 @@ fn quick_problem(message: String) -> Result<Value> {
             message,
             missing_packages: Vec::new(),
             python_compatibility: None,
+            doublet_fallback: None,
         }),
         ..QuickResult::default()
     })?)

@@ -715,6 +715,55 @@ impl Default for ScCutoffs {
     }
 }
 
+/// OmicVerse's two quality rules, as offered by Change Cutoffs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScPythonQualityMode {
+    #[default]
+    Fixed,
+    Mads,
+}
+
+/// Cutoffs for the Python Quality check. In deviation mode the minimums
+/// are OmicVerse's fallback lower bounds when the calculated bounds are
+/// zero or negative. Hemoglobin and ribosomal shares are measured only.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ScPythonCutoffs {
+    #[serde(default)]
+    pub mode: ScPythonQualityMode,
+    #[serde(default = "python_min_counts")]
+    pub min_counts: f64,
+    #[serde(default = "python_min_genes")]
+    pub min_genes: f64,
+    /// Percent, 0 to 100.
+    #[serde(default = "default_max_mito")]
+    pub max_mito: f64,
+    #[serde(default = "default_true")]
+    pub doublets: bool,
+}
+
+fn python_min_counts() -> f64 {
+    500.
+}
+
+fn python_min_genes() -> f64 {
+    250.
+}
+
+impl Default for ScPythonCutoffs {
+    fn default() -> Self {
+        Self {
+            mode: ScPythonQualityMode::Fixed,
+            min_counts: python_min_counts(),
+            min_genes: python_min_genes(),
+            max_mito: default_max_mito(),
+            doublets: true,
+        }
+    }
+}
+
+pub const SC_PYTHON_FILTERED: &str = "results/sc_filtered.h5ad";
+
 /// How the clusters are found: PCA dimensions used, the clustering
 /// resolution, and whether samples are joined with Harmony first.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
