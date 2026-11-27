@@ -189,6 +189,34 @@ impl Explorer {
         }
     }
 
+    /// Column `column`'s statistics unfolded in the column list.
+    pub(crate) fn check_fold(&self, wb: &Workbench, column: u32) -> Result<(), String> {
+        let table = self.active_table().ok_or("No active table.")?;
+        table.0.expanded.set(Some(column));
+        table.summary(wb, column);
+        Ok(())
+    }
+
+    /// What the column list has of column `column`: its distinct and
+    /// missing counts and the values it colours, in their order.
+    pub(crate) fn check_summary(&self, column: u32) -> Result<String, String> {
+        let table = self.active_table().ok_or("No active table.")?;
+        table
+            .0
+            .summaries
+            .with_untracked(|all| {
+                all.get(&column).map(|c| {
+                    format!(
+                        "summary: {} distinct · {} missing · levels {:?}",
+                        c.distinct.map_or("—".into(), |n| n.to_string()),
+                        c.missing,
+                        c.levels
+                    )
+                })
+            })
+            .ok_or_else(|| "No summary yet.".to_string())
+    }
+
     pub(crate) fn check_pop_out(&self, wb: &Workbench) -> Result<(), String> {
         let table = self.active_table().ok_or("No active table.")?;
         ui::pop_out(wb, &table);

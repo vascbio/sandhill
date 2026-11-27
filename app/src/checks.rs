@@ -52,6 +52,9 @@
 //! - `appearance`: log the theme used to draw and each visible window's
 //!   AppKit appearance alongside the application's inherited appearance;
 //! - `data-pop-out`: open the active Data Explorer table in its own window;
+//! - `data-fold N`: unfold column N's statistics in the active table's
+//!   column list; `data-summary N`: log what the list has of column N (its
+//!   distinct and missing counts and the values it colours);
 //! - `front` / `back`: put the app's windows in front of every other app's
 //!   (without taking the keyboard), or behind them again;
 //! - `views`: log the views under each window's content view (the glass

@@ -29,6 +29,13 @@ pub(crate) fn run(
                 .data
                 .check_pin(wb, value.parse().map_err(|_| "Expected a column number.")?),
             "data-pop-out" => side.data.check_pop_out(wb)?,
+            "data-fold" => side
+                .data
+                .check_fold(wb, value.parse().map_err(|_| "Expected a column number.")?)?,
+            "data-summary" => {
+                let column = value.parse().map_err(|_| "Expected a column number.")?;
+                return side.data.check_summary(column).map(Some);
+            }
             // A Help page, as F1 or a search result opens it.
             "help-topic" => side.help.ask(
                 wb,
