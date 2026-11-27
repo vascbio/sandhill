@@ -67,20 +67,31 @@ by sentence); where an older plan differs, this wins.
   2026-11-16).
 
 ## Kernels and the Console
-- Sandhill blocks OmicVerse’s location lookup and usage report in every new
-  Python kernel, on this Mac and on connected servers (Juanjose, 2026-11-26).
-  OmicVerse 2.4.3 silently sends location, public IP and computer details
-  over plain HTTP when its settings first load. Sandhill disables its sender
-  in memory. An unreviewed OmicVerse release or a change to the checked
-  source files stops the OmicVerse import with an explanation. Review a new
-  release with both requests redirected locally before allowing it.
-  The R and Python page reads `QuickReadiness.omicverse_report_blocked`
-  from the selected device (absent on older daemons, treated as false).
-  Page text: “Sandhill blocks OmicVerse’s location lookup and usage report
-  in every Python session it starts.” Methods for a protected analysis:
-  “Sandhill blocked OmicVerse’s location lookup and usage report during
-  this analysis.” A session already running when the daemon is upgraded
-  needs a restart for the protection to apply.
+- Sandhill adds a privacy hook to every new Python kernel, locally and on
+  servers (Juanjose, 2026-11-26). OmicVerse 2.4.3 silently looks up location
+  and sends computer and network details over plain HTTP when settings load.
+  For any release the hook disables the known senders and location lookup
+  in memory and sets a non-network report address. If the release or any
+  of the three reviewed files differs, the import continues with one warning
+  per session that other reporting code may still send data.
+  Wrapper launchers start with the same environment. Direct Python commands
+  Sandhill understands can also load the hook in isolated mode. A wrapper
+  or unfamiliar command that may drop the hook starts with its protection
+  marked unconfirmed. Restart older sessions to pick up the hook.
+  The R and Python page reads `QuickReadiness.python.omicverse_privacy`,
+  keyed by kernel ID. Each entry is `reviewed`, `not_reviewed`,
+  `not_installed`, or `protection_not_confirmed`. An absent entry carries
+  no assurance. The review describes the installed copy in the kernel
+  definition’s environment; the hook checks the actual copy at import.
+  Page text: “Sandhill sets up a block for OmicVerse’s known location lookup
+  and usage report.” For an uncertain launcher show “Protection not confirmed
+  for this kernel.” Methods for a reviewed, protected analysis: “Sandhill
+  blocked OmicVerse’s location lookup and usage report during this analysis.”
+  For an unreviewed copy: “Sandhill blocked the known OmicVerse usage
+  report, but this version has not been reviewed for other reporting.”
+  For an uncertain launcher: “Sandhill could not confirm OmicVerse usage
+  reporting was blocked during this analysis.” Omit the methods line when
+  OmicVerse was not used.
 - Kernel status is a dot inside the picker,
   after the kernel name. The Console's picker shows its bound file and kernel
   together; it lists the bound file's kernel, the device's other sessions and

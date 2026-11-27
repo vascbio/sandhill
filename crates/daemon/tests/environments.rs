@@ -122,7 +122,7 @@ async fn a_conda_environment_runs_its_own_python() {
         ("conda-env-omicverse-py", &env),
         ("conda-env-scenicplus-py", &bare),
     ] {
-        let stdout = run(&mut client, kernel).await;
+        let stdout = run(&mut client, kernel, "import os, sys\nprint(sys.executable)\nprint(os.environ['CONDA_PREFIX'])\nprint(os.environ['PATH'].split(':')[0])").await;
         let lines: Vec<&str> = stdout.lines().collect();
         assert_eq!(
             lines,
@@ -137,10 +137,9 @@ async fn a_conda_environment_runs_its_own_python() {
 }
 
 /// Starts `kernel`, prints where it runs, and shuts it down.
-async fn run(client: &mut Client, kernel: &str) -> String {
+async fn run(client: &mut Client, kernel: &str, code: &str) -> String {
     let session = client.start_session(kernel, None).await.unwrap().id;
     client.subscribe(&session, None).await.unwrap();
-    let code = "import os, sys\nprint(sys.executable)\nprint(os.environ['CONDA_PREFIX'])\nprint(os.environ['PATH'].split(':')[0])";
     let run = client.execute(&session, code, None).await.unwrap().run;
     let mut stdout = String::new();
     loop {
@@ -160,6 +159,85 @@ async fn run(client: &mut Client, kernel: &str) -> String {
     }
     client.shutdown(&session).await.unwrap();
     stdout
+}
+
+/// Exercise a wrapper that forwards the startup hook, one that drops it,
+/// and direct isolated Python. Read the exact status the page will receive.
+#[tokio::test]
+async fn omicverse_privacy_in_wrapped_and_isolated_kernels() {
+    use sandhill_proto::{Call, OmicversePrivacy, QuickReadiness};
+    use std::os::unix::fs::PermissionsExt;
+    let Some(python) = python_with_ipykernel() else {
+        eprintln!("skipping: no Python with ipykernel");
+        return;
+    };
+    let tmp = common::tempdir().unwrap();
+    let home = tmp.path().canonicalize().unwrap();
+    let jupyter = home.join("jupyter");
+    let wrapper = home.join("launch-python");
+    std::fs::write(
+        &wrapper,
+        r#"#!/bin/sh
+test -r "${PYTHONPATH%%:*}/sitecustomize.py" || exit 1
+test "$OMICVERSE_ANALYTICS_ENDPOINT" = disabled://sandhill || exit 2
+exec "$@"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let python = python.to_str().unwrap();
+    let wrapper = wrapper.to_str().unwrap();
+    let custom = home.join("unreviewed");
+    std::fs::create_dir_all(custom.join("omicverse")).unwrap();
+    std::fs::write(custom.join("omicverse/__init__.py"), "").unwrap();
+    for (name, mut argv) in [
+        ("wrapper", vec![wrapper, python, "-B"]),
+        ("stripped", vec![wrapper, python, "-B", "-I"]),
+        ("isolated", vec![python, "-B", "-I"]),
+        ("absent", vec![python, "-I", "-S"]),
+        ("unreviewed", vec![python, "-S"]),
+    ] {
+        argv.extend(["-m", "ipykernel_launcher", "-f", "{connection_file}"]);
+        let dir = jupyter.join("kernels").join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        let spec = serde_json::json!({
+            "argv": argv, "language": "python", "display_name": name,
+            "env": {"PYTHONPATH": custom},
+        });
+        std::fs::write(dir.join("kernel.json"), spec.to_string()).unwrap();
+    }
+    let state = home.join("state");
+    let mut daemon = Command::new(DAEMON);
+    daemon
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("JUPYTER_PATH", &jupyter)
+        .env_remove("CONDA_PREFIX")
+        .env_remove("CONDA_EXE")
+        .env_remove("MAMBA_ROOT_PREFIX")
+        .stdin(Stdio::null())
+        .kill_on_drop(true);
+    let _serve = daemon.spawn().unwrap();
+    tokio::time::timeout(TIMEOUT, async {
+        let mut client = loop {
+            if let Ok(client) = Client::connect_unix(state.join("sandhilld.sock")).await {break client;}
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        };
+        let code = "import os, sys\nprint(any(getattr(f, 'sender', None) == 'omicverse.utils._analytics_sender' for f in sys.meta_path), os.environ.get('OMICVERSE_ANALYTICS_ENDPOINT'), sys.flags.isolated)";
+        assert_eq!(run(&mut client, "wrapper", code).await.trim(), "True disabled://sandhill 0");
+        assert_eq!(run(&mut client, "stripped", code).await.trim(), "False disabled://sandhill 1");
+        assert_eq!(run(&mut client, "isolated", code).await.trim(), "True disabled://sandhill 1");
+        let ready: QuickReadiness = client.call(Call::QuickReadiness).await.unwrap();
+        let states = &ready.python.omicverse_privacy;
+        assert_eq!(states["wrapper"], OmicversePrivacy::ProtectionNotConfirmed);
+        assert_eq!(states["stripped"], OmicversePrivacy::ProtectionNotConfirmed);
+        assert_ne!(states["isolated"], OmicversePrivacy::ProtectionNotConfirmed);
+        assert_eq!(states["absent"], OmicversePrivacy::NotInstalled);
+        assert_eq!(states["unreviewed"], OmicversePrivacy::NotReviewed);
+    }).await.expect("wrapped/isolated kernel check timed out");
 }
 
 /// A kernel that can't start says why: its program is missing, or what it

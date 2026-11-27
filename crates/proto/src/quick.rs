@@ -195,9 +195,22 @@ pub struct QuickCondaEnv {
     pub command: String,
 }
 
+/// OmicVerse privacy for one kernel definition on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OmicversePrivacy {
+    Reviewed,
+    NotReviewed,
+    NotInstalled,
+    ProtectionNotConfirmed,
+}
+
 /// Python for notebooks (Juanjose, 2026-11-19; `docs/design/python-ready-plan.md`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickPython {
+    /// Keyed by kernel ID. Missing on older daemons.
+    #[serde(default)]
+    pub omicverse_privacy: std::collections::BTreeMap<String, OmicversePrivacy>,
     /// The Python kernels Sandhill finds, by their names ("Python 3.12
     /// (omicverse)").
     #[serde(default)]
@@ -316,9 +329,6 @@ pub const QUICK_R_MIN: (u32, u32) = (4, 4);
 /// What Quick Tools needs on this computer, and what is there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QuickReadiness {
-    /// This daemon protects newly started Python kernels from the OmicVerse usage report.
-    #[serde(default)]
-    pub omicverse_report_blocked: bool,
     /// The R an R kernel runs, else the newest R found; `None` without R.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r: Option<QuickR>,

@@ -21,14 +21,27 @@ pub(crate) fn readiness(search: &Search, sources: &Sources) -> QuickPython {
         .into_iter()
         .filter(|k| k.language.to_ascii_lowercase().starts_with("python"))
         .collect();
-    let found = listed.first().and_then(|k| {
-        let spec = kernelspecs::find(search, &k.name)?;
-        let program = kernelspecs::program(&spec.kernelspec, search)?;
+    let specs = kernelspecs::discover(search)
+        .into_iter()
+        .map(|found| (found.dir.kernel_name, found.dir.kernelspec))
+        .collect::<std::collections::HashMap<_, _>>();
+    let omicverse_privacy = listed
+        .iter()
+        .filter_map(|kernel| {
+            let spec = specs.get(&kernel.name)?;
+            Some((kernel.name.clone(), privacy(spec, search)))
+        })
+        .collect();
+    let found = listed.iter().find_map(|k| {
+        let spec = specs.get(&k.name)?;
+        crate::python_privacy::direct(&spec.argv)?;
+        let program = kernelspecs::program(spec, search)?;
         found(&program, k.version.clone(), search)
     });
     let mut kernels: Vec<_> = listed.into_iter().map(|k| k.display_name).collect();
     kernels.dedup();
     QuickPython {
+        omicverse_privacy,
         kernels,
         tool: find_tool(search).map(|(path, root)| QuickCondaTool {
             version: tool_version(&path),
@@ -37,6 +50,71 @@ pub(crate) fn readiness(search: &Search, sources: &Sources) -> QuickPython {
         }),
         bare: bare_envs(search, sources),
         found,
+    }
+}
+
+/// A wrapper may select an entirely different interpreter, or discard its
+/// environment. Never execute it just to populate the readiness page.
+fn privacy(
+    spec: &jupyter_protocol::JupyterKernelspec,
+    search: &Search,
+) -> sandhill_proto::OmicversePrivacy {
+    use sandhill_proto::OmicversePrivacy::*;
+    let Some(options) = crate::python_privacy::direct(&spec.argv) else {
+        return ProtectionNotConfirmed;
+    };
+    let Some(program) = kernelspecs::program(spec, search) else {
+        return ProtectionNotConfirmed;
+    };
+    let mut command = std::process::Command::new(program);
+    command
+        .current_dir("/")
+        .env_remove("SANDHILL_OMICVERSE_HOOK_DIR");
+    if let Some(env) = &spec.env {
+        command.envs(env);
+    }
+    if let Some(own) = &search.own {
+        crate::own_env::apply(&mut command, own);
+    }
+    let value = |key| {
+        command
+            .get_envs()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v.map(std::ffi::OsStr::to_owned))
+            .unwrap_or_else(|| std::env::var_os(key))
+    };
+    if !options.ignores_env && value("PYTHONHOME").is_some() {
+        return ProtectionNotConfirmed;
+    }
+    let paths: Vec<PathBuf> = if !options.ignores_env
+        && let Some(path) = value("PYTHONPATH").filter(|s| !s.is_empty())
+    {
+        std::env::split_paths(&path).collect()
+    } else {
+        Vec::new()
+    };
+    if paths.iter().any(|p| !p.is_absolute() || !search.permits(p)) {
+        return ProtectionNotConfirmed;
+    }
+    let user_site = !options.no_user_site
+        && (options.ignores_env || value("PYTHONNOUSERSITE").is_none_or(|s| s.is_empty()));
+    let inputs = serde_json::json!([!options.no_site, user_site, paths]).to_string();
+    let code = format!(
+        "{}\n{}",
+        crate::python_privacy::HOOK,
+        include_str!("../../assets/omicverse_review.py")
+    );
+    let result = super::install::probe_command_with(
+        command,
+        &["-I", "-B", "-S", "-c", &code, &inputs],
+        std::time::Duration::from_secs(5),
+        false,
+    );
+    match result.as_deref().map(str::trim) {
+        Some("reviewed") => Reviewed,
+        Some("not_reviewed") => NotReviewed,
+        Some("not_installed") => NotInstalled,
+        _ => ProtectionNotConfirmed,
     }
 }
 
