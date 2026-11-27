@@ -40,7 +40,7 @@ impl Source {
 /// pin moves.
 pub const PUBOMIXR: &str = "vascbio/PubOmixR@1e7a62d436b5a05e06d41926a9e14e6f94997f47";
 
-pub(super) const PUBOMIXR_VERSION: &str = "0.2.0";
+pub const PUBOMIXR_VERSION: &str = "0.2.0";
 
 /// R package versions are whole numbers separated by dots or hyphens.
 /// Missing trailing components are zero (0.2 and 0.2.0 compare equal).

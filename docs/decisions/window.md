@@ -465,7 +465,12 @@ differs, this wins.
   without it") draws the volcano plot (`vizVolcano()`) and the plots of
   Find Enriched Pathways (`vizEnrichment()`), and runs the enrichment
   (`runEnrichment()`); Getting Ready installs it from GitHub, pinned to one
-  commit. Enrichment tables from other programs keep Sandhill's copy of
+  commit. The selected R's card shows it (Juanjose, 2026-11-26;
+  `docs/design/plot-style-plan.md`): Install PubOmixR while missing, the
+  installed version with Update to the pinned one while older, the version
+  once ready, nothing when the check isn't available; the change goes
+  through the package confirmation, and after an update the row asks to
+  restart R that was running. Enrichment tables from other programs keep Sandhill's copy of
   the look. A gene counts as changed when its adjusted p is below the
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
   2026-11-21; it was "at least"), the same rule as PubOmixR's.

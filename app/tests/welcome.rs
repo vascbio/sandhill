@@ -224,6 +224,14 @@ fn welcome_opens_projects_and_keeps_its_settings() {
     wait_settings(&home, |s| s["appearance"] == "dark");
     app.press("text:System").unwrap();
     wait_settings(&home, |s| s["appearance"].is_null());
+    // Use PubOmixR for AI-made R plots: on by default; the switch saves
+    // this Mac's choice (`usePubOmixRForAiPlots`).
+    app.wait_for_within("text:Use PubOmixR for AI-made R plots", long)
+        .unwrap();
+    app.press("label:Use PubOmixR for AI-made R plots").unwrap();
+    wait_settings(&home, |s| s["usePubOmixRForAiPlots"] == false);
+    app.press("label:Use PubOmixR for AI-made R plots").unwrap();
+    wait_settings(&home, |s| s["usePubOmixRForAiPlots"] == true);
 
     // Connect to Server: "local" is this Mac; a name ssh can't take says so.
     app.press("text:Connect to Server…").unwrap();

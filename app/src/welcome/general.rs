@@ -250,6 +250,18 @@ pub fn page(w: &Welcome) -> AnyElement {
                 ),
             ],
         ))
+        // Beside the other AI choices (Juanjose, 2026-11-26;
+        // `docs/design/plot-style-plan.md`): on by default, for new
+        // conversations.
+        .child(widgets::settings_group(
+            "AI agents",
+            vec![widgets::switch_row(
+                "Use PubOmixR for AI-made R plots",
+                "Agents write your PubOmixR theme and colours into the R plots they make. Applies to new conversations.",
+                now.use_pubomixr_for_ai_plots,
+                flag(prefs::USE_PUBOMIXR_FOR_AI_PLOTS),
+            )],
+        ))
         .child(widgets::settings_group(
             "Editor",
             vec![

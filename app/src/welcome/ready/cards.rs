@@ -103,6 +103,9 @@ pub(super) struct State {
     update_reads: Rc<Cell<u64>>,
     /// More's menu, where it was pressed.
     pub(super) more_at: Signal<Option<Point<Points>>>,
+    /// The PubOmixR version an update was asked from, for the prompt to
+    /// restart R once the new one is in.
+    pubomixr_from: Signal<Option<String>>,
 }
 
 impl State {
@@ -125,6 +128,7 @@ impl State {
             updates: signal(None),
             update_reads: Rc::default(),
             more_at: signal(None),
+            pubomixr_from: signal(None),
         }
     }
 
@@ -904,6 +908,29 @@ impl Welcome {
     }
 
     /// The open card's environment.
+    /// Installs or updates PubOmixR for this R (`pubomixr_row`), through
+    /// the package confirmation; `from` is the version an update leaves.
+    fn quick_pubomixr(&self, card: &EnvCard, action: PackageAction, from: Option<String>) {
+        let Some(found) = self.ready.found_now() else {
+            return;
+        };
+        let libraries = writable_libraries(card);
+        let target = card_target(card, &found.prefs, &libraries);
+        self.ready.cards.pubomixr_from.set(from);
+        self.quick_request_packages(
+            PackageRow::Card,
+            libraries,
+            vec![PackageChange {
+                action,
+                target,
+                packages: vec!["PubOmixR".into()],
+                tool: None,
+                reason: "Sandhill's plot style".into(),
+            }],
+            None,
+        );
+    }
+
     fn quick_card(&self) -> Option<EnvCard> {
         let state = &self.ready.cards;
         let id = state.open_id()?;
@@ -1554,6 +1581,7 @@ fn environment_card(
     let mut rows = vec![head.into_element()];
     if let Some(open) = open {
         rows.push(ready_for(w, card, open, found, blocked));
+        rows.extend(pubomixr_row(w, card, found, blocked).map(IntoElement::into_element));
         rows.push(card_actions(w, card, open, blocked));
         rows.push(card_details(w, card, open, blocked).into_element());
         if let Some(upgrade) = card.upgraded_from.as_ref().filter(|up| up.packages > 0) {
@@ -1703,6 +1731,86 @@ fn ready_for(
         body = body.child(package_panel(w, &PackageRow::ReadyFor(id)));
     }
     body.into_element()
+}
+
+/// PubOmixR, for the R that Explore and the agents' R plots use (Juanjose,
+/// 2026-11-26; `docs/design/plot-style-plan.md`): Install PubOmixR while it
+/// is missing, its version and Update to the pinned one while it is older,
+/// its version once ready; nothing when the check wasn't available (an
+/// older background program). Install and Update go through the package
+/// confirmation for this R and its library; nothing changes without the
+/// user's press there. After an update, R that was running keeps the old
+/// copy until it starts again, so the row says to restart it.
+fn pubomixr_row(w: &Welcome, card: &EnvCard, found: &QuickReadiness, busy: bool) -> Option<View> {
+    if !uses_explore(card, found) {
+        return None;
+    }
+    let status = found.r.as_ref()?.pubomixr.clone()?;
+    let from = w.ready.cards.pubomixr_from.get();
+    let (w, card) = (w.clone(), card.clone());
+    let running = r_running(&w);
+    Some(pubomixr_view(
+        &status,
+        from.filter(|_| running),
+        busy,
+        move |action, from| w.quick_pubomixr(&card, action, from),
+    ))
+}
+
+/// [`pubomixr_row`]'s row for `status`; `restart_from`, the version an
+/// update just replaced while R runs; `press` asks for the change.
+fn pubomixr_view(
+    status: &sandhill_proto::PubOmixRStatus,
+    restart_from: Option<String>,
+    busy: bool,
+    press: impl Fn(PackageAction, Option<String>) + 'static,
+) -> View {
+    use sandhill_proto::PubOmixRStatus;
+    let pinned = sandhill_daemon::quick::setup::PUBOMIXR_VERSION;
+    let about =
+        "Sandhill's plots, and the R plots agents make, take their theme and colours from it.";
+    let (title, action) = match status {
+        PubOmixRStatus::Missing => (
+            "PubOmixR isn't installed".to_owned(),
+            Some((PackageAction::Install, "Install PubOmixR".to_owned(), None)),
+        ),
+        PubOmixRStatus::Older { version } => (
+            format!("PubOmixR {version} installed"),
+            Some((
+                PackageAction::Update,
+                format!("Update to {pinned}"),
+                Some(version.clone()),
+            )),
+        ),
+        PubOmixRStatus::Ready { version } => (format!("PubOmixR {version} installed"), None),
+    };
+    // Restart R: an update just put the new copy in, and R that was
+    // running may still have the old one loaded.
+    let under = match (status, restart_from) {
+        (PubOmixRStatus::Ready { version }, Some(old)) => format!(
+            "Restart R in your open projects to use PubOmixR {version}: R that was running still has {old} loaded."
+        ),
+        _ => about.to_owned(),
+    };
+    let mut line = row(title, Some(detail(under).into_element())).test_id("env-pubomixr");
+    if let Some((action, label, from)) = action {
+        line = line.child(
+            btn(&label, Kind::Plain, !busy)
+                .test_id("env-pubomixr-go")
+                .on_press(move || press(action, from.clone())),
+        );
+    }
+    line
+}
+
+/// An R session runs on the device shown (it may have PubOmixR loaded).
+fn r_running(w: &Welcome) -> bool {
+    let host = w.ready.host.get();
+    w.machine(&host).is_some_and(|m| {
+        m.sessions.iter().any(|s| {
+            s.status != sandhill_proto::SessionStatus::Ended && s.language.eq_ignore_ascii_case("r")
+        })
+    })
 }
 
 fn card_details(w: &Welcome, card: &EnvCard, open: &OpenCard, busy: bool) -> View {
@@ -2642,5 +2750,99 @@ mod tests {
         assert_eq!(changes[0].tool, Some(InstallTool::Conda));
         assert_eq!(changes[1].packages, ["scanpy"]);
         assert_eq!(changes[1].tool, Some(InstallTool::Pip));
+    }
+}
+
+/// Getting Ready's PubOmixR row, headless (Juanjose, 2026-11-26;
+/// `docs/design/plot-style-plan.md`): each state shows its words, and
+/// only Missing and Older offer a change, which goes to the package
+/// confirmation (here, the press is only recorded).
+#[cfg(test)]
+mod pubomixr_tests {
+    use std::time::Duration;
+
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+    use sandhill_proto::{PackageAction, PubOmixRStatus};
+
+    use super::pubomixr_view;
+
+    #[component]
+    fn Rows() -> impl IntoElement {
+        let asked = signal(String::new());
+        let ask = move |action: PackageAction, from: Option<String>| {
+            asked.set(format!("{action:?} from {}", from.unwrap_or_default()))
+        };
+        view()
+            .child(view().test_id("missing").child(pubomixr_view(
+                &PubOmixRStatus::Missing,
+                None,
+                false,
+                ask,
+            )))
+            .child(view().test_id("older").child(pubomixr_view(
+                &PubOmixRStatus::Older {
+                    version: "0.1.0".into(),
+                },
+                None,
+                false,
+                ask,
+            )))
+            .child(view().test_id("ready").child(pubomixr_view(
+                &PubOmixRStatus::Ready {
+                    version: "0.2.0".into(),
+                },
+                None,
+                false,
+                ask,
+            )))
+            .child(view().test_id("restart").child(pubomixr_view(
+                &PubOmixRStatus::Ready {
+                    version: "0.2.0".into(),
+                },
+                Some("0.1.0".into()),
+                false,
+                ask,
+            )))
+            .child(text(move || format!("asked: {}", asked.get())))
+    }
+
+    #[test]
+    fn each_state_says_its_words() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Rows>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(700.0), px(500.0));
+        let mut app = Headless::start(config).unwrap();
+        let limit = Duration::from_secs(5);
+        app.wait_for_within("id:missing >> text:PubOmixR isn't installed", limit)
+            .unwrap();
+        app.wait_for_within("id:missing >> text:Install PubOmixR", limit)
+            .unwrap();
+        app.wait_for_within("id:older >> text:PubOmixR 0.1.0 installed", limit)
+            .unwrap();
+        app.wait_for_within("id:older >> text:Update to 0.2.0", limit)
+            .unwrap();
+        app.wait_for_within("id:ready >> text:PubOmixR 0.2.0 installed", limit)
+            .unwrap();
+        // Ready offers nothing to press.
+        assert!(
+            !app.screen()
+                .matches("id:ready >> id:env-pubomixr-go")
+                .unwrap()
+        );
+        // After an update while R ran, the row says to restart it.
+        app.wait_for_within(
+            "id:restart >> text:/^Restart R in your open projects/",
+            limit,
+        )
+        .unwrap();
+        // The presses ask for the change, never make it.
+        app.press("id:missing >> id:env-pubomixr-go").unwrap();
+        app.wait_for_within("text:asked: Install from ", limit)
+            .unwrap();
+        app.press("id:older >> id:env-pubomixr-go").unwrap();
+        app.wait_for_within("text:asked: Update from 0.1.0", limit)
+            .unwrap();
     }
 }
