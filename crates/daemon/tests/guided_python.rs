@@ -1,4 +1,4 @@
-//! Phase 0 of the Python Guide, through a separate daemon and real ipykernel.
+//! The Python Guide, through a separate daemon and real ipykernel.
 
 mod common;
 
@@ -13,8 +13,8 @@ use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GUIDED_RECORD, GuidedAnalysis, GuidedKind, GuidedLanguage,
     GuidedOmicverseCompatibility, GuidedPythonPinState, GuidedPythonReadiness, GuidedStatus,
-    GuidedStepId, NewRuntime, OmicversePrivacy, QuickRequest, QuickResult, RuntimePlan, ScSample,
-    SessionInfo,
+    GuidedStepId, NewRuntime, OmicversePrivacy, QuickRequest, QuickResult, RuntimePlan,
+    SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample, SessionInfo,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -214,21 +214,47 @@ impl TestDaemon {
     }
 
     async fn read(&self, project: &str, session: &SessionInfo) -> QuickResult {
-        let analysis = self.analysis(project).await;
         self.call(Call::QuickRun {
             session: session.id.clone(),
             project: project.into(),
             guided_step: Some(GuidedStepId::Samples),
             request: QuickRequest::ScRead {
-                samples: analysis
-                    .inputs
-                    .into_iter()
-                    .map(|input| ScSample {
-                        path: input.file,
-                        name: input.sample.unwrap(),
-                        condition: None,
-                    })
-                    .collect(),
+                samples: self.samples(project).await,
+            },
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn samples(&self, project: &str) -> Vec<ScSample> {
+        self.analysis(project)
+            .await
+            .inputs
+            .into_iter()
+            .filter_map(|input| {
+                Some(ScSample {
+                    path: input.file,
+                    name: input.sample?,
+                    condition: None,
+                })
+            })
+            .collect()
+    }
+
+    async fn quality(
+        &self,
+        project: &str,
+        session: &SessionInfo,
+        cutoffs: ScPythonCutoffs,
+    ) -> QuickResult {
+        self.call(Call::QuickRun {
+            session: session.id.clone(),
+            project: project.into(),
+            guided_step: Some(GuidedStepId::Quality),
+            request: QuickRequest::ScQualityPython {
+                samples: self.samples(project).await,
+                cutoffs,
+                output: SC_PYTHON_FILTERED.into(),
             },
         })
         .await
@@ -260,6 +286,16 @@ impl TestDaemon {
 }
 
 async fn fixtures(python: &Path, dir: &TestDaemon, root: &Path) {
+    write_fixtures(
+        python,
+        dir,
+        root,
+        include_str!("fixtures/guided_python_10x.py"),
+    )
+    .await;
+}
+
+async fn write_fixtures(python: &Path, dir: &TestDaemon, root: &Path, code: &str) {
     let output = timeout(
         WAIT,
         Command::new(python)
@@ -267,12 +303,7 @@ async fn fixtures(python: &Path, dir: &TestDaemon, root: &Path) {
             .env("HOME", &dir.home)
             .env("OPENBLAS_NUM_THREADS", "1")
             .env("OMP_NUM_THREADS", "1")
-            .args([
-                "-I",
-                "-B",
-                "-c",
-                include_str!("fixtures/guided_python_10x.py"),
-            ])
+            .args(["-I", "-B", "-c", code])
             .arg(root)
             .kill_on_drop(true)
             .output(),
@@ -285,6 +316,386 @@ async fn fixtures(python: &Path, dir: &TestDaemon, root: &Path) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+async fn quality_project(python: &Path, dir: &TestDaemon, root: &Path) -> String {
+    write_fixtures(
+        python,
+        dir,
+        root,
+        include_str!("fixtures/guided_python_quality.py"),
+    )
+    .await;
+    dir.create(
+        root,
+        "Quality check",
+        GuidedLanguage::Python,
+        &[root.join("ctrl1"), root.join("stim1")],
+    )
+    .await
+    .unwrap()
+}
+
+fn quality_figures(project: &str, result: &QuickResult) {
+    assert!(result.plot_run.is_some());
+    assert_eq!(result.figures.len(), 2);
+    for (figure, (suffix, label)) in result.figures.iter().zip([
+        ("cell-quality-metrics", "Cell quality metrics"),
+        ("filter-outcomes", "Quality check outcomes"),
+    ]) {
+        assert_eq!(
+            figure.file,
+            format!("results/figures/quality-check-{suffix}.png")
+        );
+        assert_eq!(figure.label, label);
+        assert!(
+            fs::read(Path::new(project).join(&figure.file))
+                .unwrap()
+                .starts_with(b"\x89PNG\r\n\x1a\n")
+        );
+    }
+}
+
+#[tokio::test]
+async fn python_quality_filters_planted_cells_and_runs_doublets_per_sample() {
+    let Some(python) = pinned_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let mut daemon = TestDaemon::open(dir.path(), Some(&python)).await;
+    let Some(kernel) = daemon.pinned_kernel().await else {
+        return;
+    };
+    let project = quality_project(&python, &daemon, dir.path()).await;
+    let session = daemon.start(kernel, &project).await;
+    daemon.execute(&session, OFFLINE).await;
+    daemon
+        .execute(
+            &session,
+            r#"
+import warnings
+import matplotlib as mpl
+import omicverse as ov
+import anndata as ad
+from matplotlib_inline.backend_inline import InlineBackend
+mpl.rcParams["font.size"] = 11
+inline_formats = set(InlineBackend.instance().figure_formats)
+ov.settings.mode = "cpu-gpu-mixed"
+warn_filters = list(warnings.filters)
+"#,
+        )
+        .await;
+    let off = daemon
+        .quality(
+            &project,
+            &session,
+            ScPythonCutoffs {
+                doublets: false,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(off.problem.is_none(), "{:?}", off.problem);
+    assert_eq!(off.facts["doublet_method"], "off");
+    assert!(off.facts["doublets"].is_null());
+    for row in off.facts["samples"].as_array().unwrap() {
+        assert_eq!(row["removed"], 5);
+        assert_eq!(row["high_hb"], 1);
+        assert_eq!(row["high_hb_kept"], 1);
+        assert_eq!(row["max_hb"], 5);
+        assert!(row["median_ribo"].as_f64().unwrap() > 0.);
+    }
+    daemon.execute(&session, r#"
+from pathlib import Path
+quality_file = Path("results/sc_filtered.h5ad")
+fixed_off = ad.read_h5ad(quality_file)
+for sample in ["ctrl1", "stim1"]:
+    for barcode in ["few-counts-1", "few-genes-1", "high-mito-1", "exactly-500-1", "exactly-20-percent-1"]:
+        assert f"{sample}_{barcode}" not in fixed_off.obs_names, (sample, barcode)
+    for barcode in ["high-hemoglobin-1", "high-ribosomal-1", "high-count-outlier-1", "pair-1-1"]:
+        assert f"{sample}_{barcode}" in fixed_off.obs_names, (sample, barcode)
+assert "doublet_score" not in fixed_off.obs
+assert warnings.filters == warn_filters, (warnings.filters, warn_filters)
+assert mpl.rcParams["font.size"] == 11
+assert set(InlineBackend.instance().figure_formats) == inline_formats
+assert ov.settings.mode == "cpu-gpu-mixed"
+assert not network_attempts, network_attempts
+"#).await;
+
+    let on = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    assert!(on.problem.is_none(), "{:?}", on.problem);
+    assert_eq!(on.facts["doublet_method"], "scdblfinder");
+    assert_eq!(on.facts["doublet_method_label"], "scDblFinder (Python)");
+    assert_eq!(on.facts["doublets_per_sample"], true);
+    assert_eq!(on.facts["outputs"], json!([SC_PYTHON_FILTERED]));
+    assert_eq!(on.facts["cells"], 866);
+    let rows = on.facts["samples"].as_array().unwrap();
+    for row in rows {
+        assert_eq!(row["low_genes"], 1);
+        assert_eq!(row["low_counts"], 2);
+        // One of the low-count cells also fails the mitochondrial cutoff.
+        assert_eq!(row["high_mito"], 3);
+        assert_eq!(row["cells_scored"], 428);
+        assert!(row["doublets"].as_u64().unwrap() > 0, "{row:?}");
+        assert!(row["high_hb"].as_u64().unwrap() > 0);
+    }
+    assert_eq!(
+        off.facts["kept"].as_u64().unwrap() - on.facts["kept"].as_u64().unwrap(),
+        on.facts["doublets"].as_u64().unwrap()
+    );
+    quality_figures(&project, &on);
+    timeout(WAIT, async {
+        let mut saw = [false; 2];
+        while !saw.iter().all(|item| *item) {
+            let event = daemon.client.next_event().await.unwrap();
+            if let Some(text) = event.content["text"].as_str() {
+                for (index, name) in ["ctrl1", "stim1"].iter().enumerate() {
+                    saw[index] |= text.contains(&format!(
+                        "Checking cell quality… finding doublets in {name}"
+                    ));
+                }
+            }
+        }
+    })
+    .await
+    .expect("no per-sample progress");
+    daemon.execute(&session, r#"
+import numpy as np
+filtered = ad.read_h5ad(quality_file)
+assert (filtered.X != filtered.layers["counts"]).nnz == 0
+assert (filtered.X != fixed_off[filtered.obs_names, filtered.var_names].X).nnz == 0
+assert np.isfinite(filtered.obs["doublet_score"]).all()
+assert not filtered.obs["predicted_doublet"].any()
+assert filtered.obs["sample"].value_counts().size == 2
+for sample in ["ctrl1", "stim1"]:
+    assert all(f"{sample}_pair-{i}-1" not in filtered.obs_names for i in range(1, 6)), filtered.obs_names
+assert warnings.filters == warn_filters, (warnings.filters, warn_filters)
+assert not network_attempts, network_attempts
+"#).await;
+}
+
+#[tokio::test]
+async fn python_quality_deviations_and_final_minimum_change_the_filter() {
+    let Some(python) = pinned_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let mut daemon = TestDaemon::open(dir.path(), Some(&python)).await;
+    let Some(kernel) = daemon.pinned_kernel().await else {
+        return;
+    };
+    let project = quality_project(&python, &daemon, dir.path()).await;
+    let session = daemon.start(kernel, &project).await;
+    daemon.execute(&session, OFFLINE).await;
+    let mads = daemon
+        .quality(
+            &project,
+            &session,
+            ScPythonCutoffs {
+                mode: ScPythonQualityMode::Mads,
+                doublets: false,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(mads.problem.is_none(), "{:?}", mads.problem);
+    let rows = mads.facts["samples"].as_array().unwrap();
+    assert!(rows[0]["max_counts"].as_f64().unwrap() < rows[1]["min_counts"].as_f64().unwrap());
+    for row in rows {
+        assert!(row["high_counts"].as_u64().unwrap() > 0);
+        assert!(row["high_genes"].is_u64());
+    }
+    daemon
+        .execute(
+            &session,
+            r#"
+import anndata as ad
+from pathlib import Path
+quality_file = Path("results/sc_filtered.h5ad")
+filtered = ad.read_h5ad(quality_file)
+for sample in ["ctrl1", "stim1"]:
+    assert f"{sample}_high-count-outlier-1" not in filtered.obs_names
+    assert f"{sample}_cell-0030-1" in filtered.obs_names
+assert not network_attempts, network_attempts
+"#,
+        )
+        .await;
+    let lower = daemon
+        .quality(
+            &project,
+            &session,
+            ScPythonCutoffs {
+                min_genes: 120.,
+                doublets: false,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert!(lower.problem.is_none(), "{:?}", lower.problem);
+    for row in lower.facts["samples"].as_array().unwrap() {
+        assert_eq!(row["min_genes"], 120.);
+        assert_eq!(row["low_genes"], 0);
+        assert_eq!(row["below_final_min_genes"], 1);
+    }
+    let none = daemon
+        .quality(
+            &project,
+            &session,
+            ScPythonCutoffs {
+                max_mito: 0.,
+                doublets: false,
+                ..Default::default()
+            },
+        )
+        .await;
+    assert_eq!(
+        none.problem.unwrap().message,
+        "No cells passed the quality cutoffs. Review them and run again."
+    );
+    daemon
+        .execute(&session, "assert not network_attempts, network_attempts")
+        .await;
+}
+
+#[tokio::test]
+async fn python_quality_names_missing_doublet_package_and_guards_the_result() {
+    let Some(python) = pinned_python() else {
+        return;
+    };
+    let dir = common::tempdir().unwrap();
+    let mut daemon = TestDaemon::open(dir.path(), Some(&python)).await;
+    let Some(kernel) = daemon.pinned_kernel().await else {
+        return;
+    };
+    let project = quality_project(&python, &daemon, dir.path()).await;
+    let session = daemon.start(kernel, &project).await;
+    daemon.execute(&session, OFFLINE).await;
+    daemon
+        .execute(
+            &session,
+            r#"
+from importlib import metadata
+original_version = metadata.version
+def without_doublets(name):
+    if name == 'pyscdblfinder':
+        raise metadata.PackageNotFoundError(name)
+    return original_version(name)
+metadata.version = without_doublets
+"#,
+        )
+        .await;
+
+    let path = Path::new(&project).join(SC_PYTHON_FILTERED);
+    let missing = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    let problem = missing.problem.unwrap();
+    assert_eq!(problem.missing_packages, ["pyscdblfinder"]);
+    assert_eq!(problem.message, "Missing Python packages: pyscdblfinder.");
+    assert!(!path.exists());
+
+    let off = ScPythonCutoffs {
+        doublets: false,
+        ..Default::default()
+    };
+    let result = daemon.quality(&project, &session, off).await;
+    assert!(result.problem.is_none(), "{:?}", result.problem);
+    let previous = fs::read(&path).unwrap();
+    daemon
+        .execute(
+            &session,
+            r#"
+metadata.version = lambda name: '0.1.0' if name == 'pyscdblfinder' else original_version(name)
+"#,
+        )
+        .await;
+    let fallback = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    let problem = fallback.problem.unwrap();
+    assert!(
+        problem.message.contains("fell back to Scrublet"),
+        "{problem:?}"
+    );
+    assert_eq!(
+        problem.doublet_fallback.as_deref(),
+        Some("pyscdblfinder 0.1.0 is older than OmicVerse needs (0.2.0)")
+    );
+    assert_eq!(fs::read(&path).unwrap(), previous);
+
+    daemon
+        .execute(
+            &session,
+            r#"
+# Exercise the own-environment branch with the real methods, on the isolated
+# interpreter. Neither a personal kernel nor a second installation is needed.
+scope = _sandhill_quick_py.__globals__
+from unittest.mock import patch
+original_runtime = scope['runtime']
+def own_runtime(*args, **kw):
+    facts = original_runtime(*args, **kw)
+    facts['python'].update(environment='own-fixture', pinned=False)
+    return facts
+own = patch.dict(scope, runtime=own_runtime)
+own.start()
+"#,
+        )
+        .await;
+    let fallback = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    assert!(fallback.problem.is_none(), "{:?}", fallback.problem);
+    assert_eq!(fallback.facts["doublet_method"], "scrublet");
+    assert_eq!(fallback.facts["doublet_method_label"], "Scrublet");
+    assert!(
+        fallback.facts["doublet_fallback"]
+            .as_str()
+            .unwrap()
+            .contains("0.1.0")
+    );
+    assert!(
+        fallback.facts["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| {
+                check["outcome"] == "warning"
+                    && check["text"]
+                        .as_str()
+                        .unwrap()
+                        .contains("fell back to Scrublet")
+            })
+    );
+
+    let previous = fs::read(&path).unwrap();
+    daemon
+        .execute(
+            &session,
+            r#"
+own.stop()
+metadata.version = original_version
+import omicverse as ov
+original_qc = ov.pp.qc
+def without_counts(*args, **kwargs):
+    result = original_qc(*args, **kwargs)
+    del result.layers['counts']
+    return result
+ov.pp.qc = without_counts
+"#,
+        )
+        .await;
+    let incomplete = daemon.quality(&project, &session, off).await;
+    let problem = incomplete.problem.unwrap();
+    assert_eq!(
+        problem.message,
+        "OmicVerse did not preserve the raw counts layer and its gene IDs."
+    );
+    assert_eq!(fs::read(&path).unwrap(), previous);
+    daemon
+        .execute(&session, "assert not network_attempts, network_attempts")
+        .await;
 }
 
 #[tokio::test]
@@ -699,8 +1110,37 @@ async fn python_guide_reads_the_local_pbmc3k_copy() {
     assert_eq!(result.facts["samples"][0]["genes"], 32738);
     assert_eq!(result.facts["samples"][0]["raw"], true);
     assert_eq!(result.facts["organism"], "human");
+    let quality = daemon
+        .quality(&project, &session, ScPythonCutoffs::default())
+        .await;
+    assert!(quality.problem.is_none(), "{:?}", quality.problem);
+    assert_eq!(quality.facts["cells"], 2700);
+    assert_eq!(quality.facts["doublet_method"], "scdblfinder");
+    assert_eq!(quality.facts["doublets_per_sample"], true);
+    assert_eq!(quality.facts["outputs"], json!([SC_PYTHON_FILTERED]));
+    let kept = quality.facts["kept"].as_u64().unwrap();
+    let doublets = quality.facts["doublets"].as_u64().unwrap();
+    let scored = quality.facts["samples"][0]["cells_scored"]
+        .as_u64()
+        .unwrap();
+    eprintln!(
+        "PBMC3k Python Quality check: kept {kept}/2700, called {doublets} doublets, scored {scored} cells"
+    );
+    assert_eq!(scored, 2695);
+    assert_eq!(kept + doublets, scored);
+    assert!(doublets > 0);
+    quality_figures(&project, &quality);
     daemon
-        .execute(&session, "assert not network_attempts, network_attempts")
+        .execute(
+            &session,
+            r#"
+from anndata import read_h5ad
+pbmc = read_h5ad('results/sc_filtered.h5ad')
+assert pbmc.n_vars == 13714, pbmc.shape
+assert (pbmc.X != pbmc.layers['counts']).nnz == 0
+assert not network_attempts, network_attempts
+"#,
+        )
         .await;
 }
 

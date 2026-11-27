@@ -2,7 +2,7 @@
 
 Proposed for Juanjose, 2026-11-26, and revised the same day to his answers
 (section 13): OmicVerse does the work, following its own workflow and
-defaults. Phase 0 covers the background program through Your samples.
+defaults. Phases 0 and 1 cover the background program through Quality check.
 The screens and later analysis steps are separate phases.
 
 Juanjose asked: "In 'Start an Analysis' in Welcome, is single cell in Python
@@ -104,7 +104,7 @@ default in a later release can't change a result unnoticed.
 | Step | What runs | Saves | The user can change |
 |---|---|---|---|
 | Your samples | Each sample's 10x matrix read (OmicVerse's reader or scanpy's, checked in phase 0), samples joined. | Nothing, as in R. | Samples, conditions. |
-| Quality check | `ov.pp.qc(mode='seurat', tresh={'mito_perc': 0.2, 'nUMIs': 500, 'detected_genes': 250}, min_genes=200, min_cells=3, doublets=True, doublets_method='scdblfinder', filter_doublets=True, batch_key='sample')`; 0.2 or 0.15 is question 1. | `results/sc_filtered.h5ad` | The three cutoffs; fixed cutoffs or OmicVerse's deviation rule (`mode='mads'`, 5 deviations both ways, in each sample); doublets on or off. |
+| Quality check | `ov.pp.qc(mode='seurat', tresh={'mito_perc': 0.2, 'nUMIs': 500, 'detected_genes': 250}, min_genes=200, min_cells=3, doublets=True, doublets_method='scdblfinder', filter_doublets=True, batch_key='sample')`; the recommended 20% mitochondrial cutoff was approved in answer 1. | `results/sc_filtered.h5ad` | The three cutoffs; fixed cutoffs or OmicVerse's deviation rule (`mode='mads'`, 5 deviations both ways, in each sample); doublets on or off. |
 | Normalise | `ov.pp.preprocess(mode='shiftlog\|pearson', target_sum=500000, n_HVGs=2000, identify_robust=True)`, `ov.pp.scale(max_value=10)`, `ov.pp.pca(layer='scaled', n_pcs=50)`; optionally `ov.single.batch_correction(methods='harmony', n_pcs=50, batch_key='sample')`. | `results/sc_normalised.h5ad` | Number of variable genes; dimensions; Correct for Sample Differences (off at first). |
 | Clusters | `ov.pp.neighbors(n_neighbors=15, n_pcs=50)` on the PCA or Harmony result, `ov.pp.umap(min_dist=0.5)`, `ov.pp.leiden(resolution=…)` or `ov.single.auto_resolution(...)` (which one starts is question 1); `ov.pp.score_genes_cell_cycle` shown on the UMAP. | `results/sc_clustered.h5ad` | Resolution, or choose it automatically. |
 | Marker genes | `ov.single.find_markers(groupby='cluster', method='wilcoxon' or 'cosg', pts=True)` on the log values of all kept genes. | The marker table (`.csv`, R's columns where they exist). | Method (question 1). |
@@ -113,17 +113,30 @@ default in a later release can't change a result unnoticed.
 | Pathways | `ov.bulk.geneset_enrichment` or `ov.bulk.pyGSEA` per cell type and comparison. | `results/pathways/`, `results/genesets/` | Library, over-representation or GSEA, cutoffs. |
 | Report | `report.qmd` in Python. | `report.qmd`, `report.html` | As in R. |
 
-**Quality check.** OmicVerse's default is fixed cutoffs, not R's
-per-sample deviations; its deviation rule is offered in Change Cutoffs….
-It finds doublets after the other filters (R before). It measures %
-hemoglobin and % ribosomal and the Guide shows them, but OmicVerse
-removes neither, so R's Remove red blood cells has no Python twin.
-OmicVerse stores mitochondrial share as a fraction; the Guide shows a
-percent. The step records which doublet method really ran: in Sandhill's
-pinned environment, a fallback to Scrublet stops the step with the
-reason; in the user's own Python it is a warning. Whether the doublet
-finder scores each sample separately when given `batch_key` is checked
-in phase 1.
+**Quality check.** OmicVerse 2.4.3 keeps cells with more than 500 counts,
+more than 250 genes and mitochondrial share below 20% with the approved
+fixed cutoffs. A cell right on any of those three cutoffs is removed.
+Change Cutoffs… also offers five median absolute deviations either way
+in each sample, calculated on the raw counts and gene totals. OmicVerse
+uses the chosen minimum if a calculated lower bound is zero or negative.
+The mitochondrial cutoff applies in both modes. Before doublet detection,
+the final filters require at least 200 genes per cell and expression
+in at least three cells per gene. Hemoglobin and ribosomal shares are
+measured and shown in percent, as is mitochondrial share, which
+OmicVerse stores as a fraction.
+
+With `batch_key='sample'`, OmicVerse 2.4.3 calls pyscdblfinder 0.3.2
+separately for each sample after those filters. The pinned two-sample
+Guide test observed a separate call with 428 eligible cells in each
+sample. All ten planted doublets were removed. The step checks that the
+calls and scores belong to those cells, that the method agrees with what
+OmicVerse recorded and that both `X` and `layers['counts']` contain the
+kept raw counts. A missing doublet package stops the step by name.
+A fallback to Scrublet stops the pinned run with the reason and appears
+as a warning in a person's own Python when Scrublet returns valid calls
+and scores. The per-sample table counts every applicable removal reason.
+The outcomes figure counts each cell once, under its first reason for
+removal or under Kept.
 
 **Normalise keeps every gene.** As in OmicVerse's tutorial, PCA is
 computed from the 2,000 variable genes, but on a copy: the saved file
@@ -380,7 +393,7 @@ Sizes: small about a day, medium a few days, large about a week.
 | Phase | Built | Juanjose checks | Tests | Size |
 |---|---|---|---|---|
 | 0. The road | The language choice and record; the pinned environment, measured; a Python kernel for the Guide; the usage report stopped (if Juanjose agrees); Your samples. | Make the environment; start a Python analysis on PBMC3k; see its samples. | 10x folder and `.h5` read; raw matrix refused; missing package named; older analyses open as R; no network during a run. | Large |
-| 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k: cells kept and doublets, beside R's (R kept 2,419 of 2,700, 101 doublets). | Planted bad cells and doublets removed; a missing doublet package stops the step. | Medium |
+| 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k results below. | Planted bad cells and doublets removed, deviation and doublets choices tested, a missing doublet package named, and no network requests. | Medium |
 | 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found. | Medium |
 | 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers found in their cluster only. | Small |
 | 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, the measure against R; scCODA if chosen. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; the table beside R's. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules. | Medium |
@@ -389,6 +402,20 @@ Sizes: small about a day, medium a few days, large about a week.
 | 7. GEO and finish | GEO single-cell studies in Python; decisions into `docs/decisions/`. | A GEO study from Welcome to Report. | The GEO test with Python. | Small |
 
 Nothing is pushed without Juanjose's word.
+
+### Phase 1 measurement on the local PBMC3k copy
+
+Both analyses read the same 2,700 cells. The Python result was measured
+through the daemon and its real kernel on Apple silicon with the pinned
+environment and the approved fixed cutoffs. The R row is the earlier
+recorded result. R finds doublets before the other filters. Python scored
+the 2,695 cells remaining after the first checks and kept 13,714 genes in
+`sc_filtered.h5ad`. The Guide test recorded no network attempts.
+
+| Analysis | Cells kept | Cells removed | Called doublets |
+|---|---:|---:|---:|
+| Python, OmicVerse 2.4.3 and scDblFinder (Python) | 2,598 | 102 | 97 |
+| R, scop and scDblFinder | 2,419 | 281 | 101 |
 
 ### Phase 0 handoff for the screens
 
@@ -461,12 +488,77 @@ Nothing is pushed without Juanjose's word.
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** The Python Quality check through Report, including
-  their progress, facts, figures, downloads and sizes, still need their
-  phases. The existing GEO download can create a Python record for a
+- **Later screens.** Python Normalise through Report, including their
+  progress, facts, figures, downloads and sizes, still need their phases.
+  The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
   package versions are only known once its Python runs. Sample sheets
   still go through the existing table tools.
+
+### Phase 1 handoff for the screens
+
+- **Run and save.** Use the same project Python session as Your samples.
+  Send `Call::QuickRun` with `guided_step: quality` and
+  `QuickRequest::ScQualityPython` (`action: sc_quality_python`), defined
+  in [quick.rs](../../crates/proto/src/quick.rs). Pass `samples` as for
+  Your samples, including `condition` where set, `cutoffs`, and `output`
+  as `results/sc_filtered.h5ad` or omit it for the same default. Store the
+  request, the result and its figures with the existing `GuidedSave`.
+- **Change Cutoffs….** `ScPythonCutoffs` and `ScPythonQualityMode` in
+  [guided.rs](../../crates/proto/src/guided.rs) carry `mode` (`fixed`,
+  “Fixed cutoffs”, or `mads`, “Deviations in each sample”), `min_counts`
+  (“Fewest counts”, default 500), `min_genes` (“Fewest genes”, default 250),
+  `max_mito` (“Most % mitochondrial”, 0–100, default 20), and `doublets`
+  (“Remove doublets”, default on). Counts and genes take nonnegative
+  numbers. The five deviations and the final 200 genes and three cells
+  are fixed. “% hemoglobin and % ribosomal are shown for each sample;
+  OmicVerse removes neither.”
+- **While it runs.** The session's `stream` messages carry “Checking
+  cell quality…” with the optional suffixes `reading <sample>`, `finding
+  doublets in <sample>`, `finding doublets with Scrublet`, or `drawing
+  figures`. Follow the normal Guide run events for completion.
+- **Tiles, summary and files.** `QuickResult.facts.cells`, `.kept`,
+  and `.removed` are “Cells read”, “Cells kept” and “Cells removed”.
+  `facts.doublets` is the number called or null when off. `sentence`
+  is the plain summary. `facts.methods` is ready for Methods, and
+  `facts.python` has the same version and privacy fields as Your samples.
+  `facts.outputs` is `["results/sc_filtered.h5ad"]` when saved or `[]`
+  when a sample kept no cells. `QuickResult.figures[].file` and `.label`
+  name `results/figures/quality-check-cell-quality-metrics.png` (“Cell
+  quality metrics”) and `results/figures/quality-check-filter-outcomes.png`
+  (“Quality check outcomes”). `plot_run` points to the same run in Plots.
+- **Per-sample table.** `facts.samples[]` carries `sample`, `cells`,
+  `kept`, `removed`, `low_counts` with `min_counts`, `low_genes` with
+  `min_genes`, and `high_mito` with `max_mito` in percent. In `mads`, it
+  also gives `high_counts` with `max_counts` and `high_genes` with
+  `max_genes`. These four fields are null in `fixed` mode. Show
+  `below_final_min_genes` under “Fewer than 200 genes after the first
+  checks” when positive. `doublets` and `cells_scored` are null when
+  off. `median_hb` and `median_ribo` are the raw read shares in percent
+  (null if unavailable). `high_hb` counts cells above `max_hb` (5%) for
+  display, and `high_hb_kept` counts how many of those cells were kept.
+  Use “Not filtered” for ribosomal share and “A cell can be counted
+  under more than one reason.” under the table.
+- **Checks and failures.** `facts.doublet_method` is `scdblfinder`,
+  `scrublet` or `off`; `facts.doublet_method_label` gives “scDblFinder
+  (Python)”, “Scrublet” or “Not checked”. `facts.doublets_per_sample`
+  is true for verified scDblFinder calls and null otherwise.
+  `facts.doublet_fallback` is the reason for choosing Scrublet or null.
+  `facts.checks[]` supplies `outcome` (`pass`, `warning`, `fail`) and
+  ready-to-show text, including “Doublets found with scDblFinder (Python),
+  the method asked for.” and “Every sample kept more than half of its
+  cells.” A different accepted version says “Tested with OmicVerse
+  2.4.3; this Python has 2.4.1. The methods say which version ran.” with
+  the actual version in place of 2.4.1. A stopped run uses
+  `QuickResult.problem.message`, with existing `missing_packages` and
+  `python_compatibility` fields where relevant. The new optional
+  `QuickProblem.doublet_fallback` is the reason a pinned run was stopped
+  when OmicVerse selected Scrublet. See the [result types](../../crates/proto/src/quick.rs)
+  and the [runner fields](../../crates/daemon/assets/quick/python_quality.py).
+- **Remaining.** The Quality check drawings can use these fields as
+  soon as the screens are wired. Normalise is on the rail and still
+  needs its own daemon step. Phase 1 adds no repair job for an existing
+  environment.
 
 ## 11. Settled decisions this touches
 
