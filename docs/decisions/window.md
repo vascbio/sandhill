@@ -384,17 +384,26 @@ differs, this wins.
   built (2026-11-27): every Python step has its screen, so the "isn't
   ready in Python yet" line is gone. A one-time download (SCSA's
   database on Name the clusters, a gene set library on Pathways) is said
-  in a line with its measured size before anything runs; its review opens
-  under that line (what and the folder inside the analysis, why, size and
-  free space, the source) and the download runs as a job there. Pathways'
-  button reads "Download and Find Pathways" until the library is in the
-  analysis, and Pathways runs once it is downloaded. Open Table in a
-  Python analysis reads the step's saved CSV into the Guide's Python
-  session with pandas, in the Console, then shows it in the data
-  explorer. The Report shows the methods as the report wrote them under
-  the file it wrote. R and Python offers the scCODA add-on as a row on
-  the card of the sandhill-omicverse Sandhill made, with Add scCODA… and
-  its review.
+  in a line with its measured size before anything runs; its review (what
+  and the folder inside the analysis, why, size and free space, the
+  source) opens on the step's page, in place, and the download runs as a
+  job there (Juanjose, 2026-11-27). Pathways' button reads "Download and
+  Find Pathways" until the library is in the analysis, and Pathways runs
+  once it is downloaded. "Suggest Names with SCSA" works the same way
+  (Juanjose, 2026-11-27): before SCSA's database is in the analysis the
+  press opens its review under the button, and once it is downloaded SCSA
+  suggests the names; there is no separate Get the Database button.
+  Open Table in a Python analysis loads the step's saved table into the
+  Console's Python with pandas and opens it in the Data Explorer, as in R
+  (Juanjose, 2026-11-27). The Report shows the methods as the report wrote
+  them under the file it wrote. R and Python offers the scCODA add-on as a
+  row on the card of the sandhill-omicverse Sandhill made, with Add
+  scCODA… and its review. Juanjose approved these screens' new wording on
+  2026-11-27: the two downloads' reviews and their Download and "Download
+  and Find Pathways" buttons, the downloads' progress lines ("Getting the
+  SCSA database", "Getting ‹library›"), "Finding pathways…", the reasons a
+  cell type wasn't compared said as sentences, and the scCODA row's lines,
+  its review and "Adding scCODA to sandhill-omicverse".
   When the Guide's R or Python stops (2026-11-27), by a crash or from the
   Console, the step that was running says so in its footer and on its
   page: which language stopped, that the step didn't finish, and that

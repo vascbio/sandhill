@@ -2,9 +2,10 @@
 //! window and no kernel: its later steps as the analysis recorded them
 //! (Marker genes, Name the clusters, Compare conditions with scCODA's
 //! shares, Pathways) show as drawn in `docs/design/ui/single-cell-python/
-//! screens-page.html`; SCSA's database and a gene set library are each
-//! reviewed (the review asks the background program, which downloads
-//! nothing; Download is never pressed); the Report is written from the
+//! screens-page.html`; SCSA's database (from Suggest Names with SCSA) and a
+//! gene set library are each reviewed (the review asks the background
+//! program, which downloads nothing; Download is never pressed, and Cancel
+//! leaves everything as it was); the Report is written from the
 //! record with its methods, and a report the person changed is never
 //! written over.
 //!
@@ -396,19 +397,16 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
     let line = "SCSA needs its marker database once: about 14.8 MB, kept in results/genesets/scsa so it works offline afterwards.";
     app.wait_for_within(&format!("text:{line}"), wait)
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
-    assert!(
-        app.screen()
-            .matches("id:py-get-database >> text:Get the Database")
-            .unwrap()
-    );
+    // No Get the Database of its own (Juanjose, 2026-11-27): Suggest Names
+    // with SCSA opens the download's review, before anything downloads.
+    assert!(!app.screen().matches("id:py-get-database").unwrap());
+    assert!(!app.screen().shows("Get the Database"));
     assert!(
         app.screen()
             .matches("id:py-suggest-scsa >> text:Suggest Names with SCSA")
             .unwrap()
     );
-    assert!(!app.screen().enabled("id:py-suggest-scsa").unwrap());
-    // Get the Database: its review, before anything downloads.
-    guide(&mut app, "py-get-database");
+    guide(&mut app, "py-suggest-scsa");
     app.wait_for_within("id:py-database-review", wait).unwrap();
     for words in [
         "Download the SCSA marker database for human and mouse into results/genesets/scsa.",
@@ -430,8 +428,27 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
             .matches("id:py-database-review-run >> text:Download")
             .unwrap()
     );
+    // Cancel leaves everything as it was: no file, no suggestion, the
+    // names and the line as before.
     guide(&mut app, "py-database-cancel");
     app.wait_for_gone("id:py-database-review", wait).unwrap();
+    assert!(
+        !Path::new(&project)
+            .join("results/genesets/scsa/pySCSA_2023_v2_plus.db")
+            .exists()
+    );
+    assert!(
+        !app.screen()
+            .texts()
+            .iter()
+            .any(|t| t.starts_with("SCSA suggests "))
+    );
+    assert!(!app.screen().matches("id:py-download-job").unwrap());
+    assert_eq!(
+        app.screen().input_text("id:sc-name-1").unwrap(),
+        Some("Monocyte")
+    );
+    assert!(app.screen().shows(line));
     // A damaged copy says so when the step is opened again.
     let scsa = Path::new(&project).join("results/genesets/scsa");
     std::fs::create_dir_all(&scsa).unwrap();

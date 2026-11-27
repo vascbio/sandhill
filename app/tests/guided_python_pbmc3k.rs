@@ -5,8 +5,10 @@
 //! prints in the footer, and shows the tiles, each sample's table and the
 //! checks as the analysis recorded them; then Normalise, Clusters, Marker
 //! genes (its table opened from the file in the data explorer) and, with a
-//! local copy of SCSA's database (`SANDHILL_SCSA_DB`), Name the clusters
-//! with SCSA's suggestions, one used.
+//! local copy of SCSA's database (`SANDHILL_SCSA_DB`), Name the clusters:
+//! Suggest Names with SCSA opens the database's review, Cancel changes
+//! nothing, and once the database is in the analysis SCSA suggests the
+//! names, one used.
 //!
 //! Skips (with a message) unless `SANDHILL_TEST_OMICVERSE_ENV` names a
 //! conda environment called sandhill-omicverse (it is listed in the test
@@ -552,19 +554,40 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         .filter(|file| file.is_file());
     match scsa {
         Some(file) => {
-            let folder = Path::new(&project).join("results/genesets/scsa");
-            std::fs::create_dir_all(&folder).unwrap();
-            std::fs::copy(&file, folder.join("pySCSA_2023_v2_plus.db")).unwrap();
             continue_on(&mut app);
             app.wait_for_within("id:guided-run >> text:Save Names", wait)
                 .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
-            app.wait_until("SCSA's database read", wait, |screen| {
-                screen.enabled("id:py-suggest-scsa") == Ok(true)
-            })
+            // Before the database is in the analysis, Suggest Names with
+            // SCSA opens its download's review (Juanjose, 2026-11-27).
+            app.wait_for_within(
+                "text:SCSA needs its marker database once: about 14.8 MB, kept in results/genesets/scsa so it works offline afterwards.",
+                wait,
+            )
             .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            assert!(!app.screen().matches("id:py-get-database").unwrap());
             app.press("id:py-suggest-scsa").unwrap();
+            app.wait_for_within("id:py-database-review", wait)
+                .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            // Cancel: nothing downloads, nothing is suggested.
+            app.press("id:py-database-review-cancel").unwrap();
+            app.wait_for_gone("id:py-database-review", wait).unwrap();
+            let database = Path::new(&project).join("results/genesets/scsa/pySCSA_2023_v2_plus.db");
+            assert!(!database.exists());
+            assert!(!app.screen().matches("id:py-use-scsa-1").unwrap());
+            // Asked again and approved: the checked copy stands in for the
+            // download's bytes (the background program's job finds it
+            // checked and finishes; nothing reaches the network), then
+            // SCSA suggests the names without another press.
+            app.press("id:py-suggest-scsa").unwrap();
+            app.wait_for_within("id:py-database-review-run", wait)
+                .unwrap();
+            std::fs::create_dir_all(database.parent().unwrap()).unwrap();
+            std::fs::copy(&file, &database).unwrap();
+            app.press("id:py-database-review-run").unwrap();
             app.wait_for_within("id:py-use-scsa-1", Duration::from_secs(300))
                 .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            assert!(!app.screen().matches("id:py-database-review").unwrap());
+            assert!(!app.screen().matches("id:py-database-line").unwrap());
             let suggested = app
                 .screen()
                 .texts()

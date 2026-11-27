@@ -90,6 +90,14 @@ pub fn database_review(plan: &ScsaDownloadPlan, project: Option<&str>) -> Vec<St
     ]
 }
 
+/// What follows reading the database's plan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Then {
+    Nothing,
+    /// Suggest the names once the database is in the analysis.
+    Suggest,
+}
+
 fn database(sc: &mut ScGuide) -> &mut Download<ScsaDownloadPlan> {
     &mut sc.database
 }
@@ -99,6 +107,12 @@ const DATABASE: Lens<ScsaDownloadPlan> = database;
 impl Workbench {
     /// Reads where SCSA's database stands (the plan downloads nothing).
     pub fn py_check_database(&self) {
+        self.py_read_database(Then::Nothing);
+    }
+
+    /// Reads the database's plan, then does what the press that asked
+    /// wanted: suggest once the file is there.
+    fn py_read_database(&self, then: Then) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
         };
@@ -111,23 +125,19 @@ impl Workbench {
             if wb.project_path().as_deref() != Some(&project) {
                 return;
             }
+            let ready = plan.as_ref().is_ok_and(Reviewed::ready);
             wb.guide.sc.update(|sc| {
                 // A download that ran is done with once the file is there.
-                if plan.as_ref().is_ok_and(Reviewed::ready) {
+                if ready {
                     sc.database.job = None;
+                    sc.database.reviewing = false;
                 }
                 sc.database.plan = Some(plan);
             });
+            if ready && then != Then::Nothing {
+                wb.py_suggest_scsa();
+            }
         });
-    }
-
-    /// Get the Database: its review, with the free space read again.
-    pub fn py_review_database(&self) {
-        self.guide.sc.update(|sc| {
-            sc.database.reviewing = true;
-            sc.database.error = None;
-        });
-        self.py_check_database();
     }
 
     pub fn py_cancel_database(&self) {
@@ -135,7 +145,8 @@ impl Workbench {
     }
 
     /// Download, in the review: the background program fetches the file and
-    /// checks its size and SHA-256; then SCSA can suggest names offline.
+    /// checks its size and SHA-256; then SCSA suggests the names, as the
+    /// press that opened the review asked.
     pub fn py_download_database(&self) {
         let Some(project) = self.project_path() else {
             return;
@@ -151,16 +162,35 @@ impl Workbench {
             DATABASE,
             Call::RunScsaDownload { project },
             "Getting the SCSA database".into(),
-            |wb| wb.py_check_database(),
+            |wb| wb.py_read_database(Then::Suggest),
         );
     }
 
     /// Suggest Names with SCSA: SCSA matches each cluster's saved markers
     /// against the local database. Nothing is named and the step's record
-    /// is left alone; each suggestion waits for Use.
+    /// is left alone; each suggestion waits for Use. Before the database is
+    /// in the analysis, the press opens its download's review, and the
+    /// names are suggested once it is downloaded (Juanjose, 2026-11-27, as
+    /// Download and Find Pathways).
     pub fn py_suggest_scsa(&self) {
-        let ready = self.guide.sc.with_untracked(|sc| sc.database.ready());
-        if !ready || self.py_blocked(GuidedStepId::Names) {
+        let (ready, running) = self
+            .guide
+            .sc
+            .with_untracked(|sc| (sc.database.ready(), sc.database.running()));
+        if running {
+            return;
+        }
+        if !ready {
+            self.guide.sc.update(|sc| {
+                sc.database.reviewing = true;
+                sc.database.error = None;
+            });
+            // Read afresh (the free space too); a copy already there
+            // suggests at once.
+            self.py_read_database(Then::Suggest);
+            return;
+        }
+        if self.py_blocked(GuidedStepId::Names) {
             return;
         }
         self.guided_run(
@@ -270,11 +300,12 @@ fn suggestion_row(
 }
 
 /// The names to choose (before Save Names, or under Change…): SCSA's
-/// database line and review, each cluster with its field and the waiting
-/// suggestions (SCSA's first), then the two Suggest buttons.
+/// database line, each cluster with its field and the waiting suggestions
+/// (SCSA's first), the two Suggest buttons, and under them the database's
+/// review and download when Suggest Names with SCSA asked for it.
 pub fn names_form(s: &Shown, busy: bool) -> View {
     let wb = &s.wb;
-    let mut body = column().child(database_rows(s, busy));
+    let mut body = column().child(database_line_row(s));
     let clusters = clusters(&s.analysis);
     for c in &clusters {
         let Some(name) = s.sc.names.get(&c.cluster) else {
@@ -322,13 +353,14 @@ pub fn names_form(s: &Shown, busy: bool) -> View {
         }
         body = body.child(r);
     }
-    let ready = s.sc.database.ready();
+    // On before the database is there too: the press opens its review.
+    let downloading = s.sc.database.running();
     let scsa = wb.clone();
     let mut buttons = row().child(
         small_button(
             "Suggest Names with SCSA",
             Kind::Plain,
-            !busy && ready && !clusters.is_empty(),
+            !busy && !downloading && !clusters.is_empty(),
             move || scsa.py_suggest_scsa(),
         )
         .test_id("py-suggest-scsa"),
@@ -345,24 +377,22 @@ pub fn names_form(s: &Shown, busy: bool) -> View {
             .test_id("py-suggest-ai"),
         );
     }
-    body = body.child(buttons);
+    body = body.child(buttons).child(database_review_rows(s));
     if !s.sc.scsa_checks.is_empty() {
         body = body.child(sample_checks(&s.sc.scsa_checks));
     }
     body
 }
 
-/// SCSA's database while it isn't in the analysis: the line with Get the
-/// Database, the review once asked, and the download while it runs.
-fn database_rows(s: &Shown, busy: bool) -> View {
+/// SCSA's database while it isn't in the analysis: the line said before
+/// it is fetched (drawn), with its real size.
+fn database_line_row(s: &Shown) -> View {
     let p = gp();
     let d = &s.sc.database;
-    let wb = &s.wb;
     let mut v = column();
     match &d.plan {
         Some(Ok(plan)) => {
             if let Some(words) = database_line(plan).filter(|_| !d.running()) {
-                let get = wb.clone();
                 v = v.child(
                     row()
                         .gap(px(look::GAP_6))
@@ -372,45 +402,49 @@ fn database_rows(s: &Shown, busy: bool) -> View {
                             p.muted,
                         ))
                         .child(t(words).max_w(px(GUIDE_PROSE)))
-                        .child(
-                            small_button(
-                                "Get the Database",
-                                Kind::Plain,
-                                !busy && !d.reviewing,
-                                move || get.py_review_database(),
-                            )
-                            .test_id("py-get-database"),
-                        ),
+                        .test_id("py-database-line"),
                 );
-            }
-            if d.reviewing && !plan.ready() {
-                let project = wb.project_path();
-                let lines = database_review(plan, project.as_deref())
-                    .into_iter()
-                    .enumerate()
-                    .map(|(ix, l)| {
-                        if ix == 0 {
-                            download::what_line(l)
-                        } else {
-                            download::quiet(l)
-                        }
-                    })
-                    .collect();
-                let (cancel, run) = (wb.clone(), wb.clone());
-                v = v.child(download::review_box(
-                    lines,
-                    plan.refused(),
-                    "Download",
-                    "py-database-review",
-                    move || cancel.py_cancel_database(),
-                    move || run.py_download_database(),
-                ));
             }
         }
         Some(Err(error)) => {
             v = v.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
         }
         None => {}
+    }
+    v
+}
+
+/// Where Suggest Names with SCSA was pressed before the database is in the
+/// analysis: its download's review, then the download while it runs.
+fn database_review_rows(s: &Shown) -> View {
+    let d = &s.sc.database;
+    let wb = &s.wb;
+    let mut v = column();
+    if d.reviewing
+        && let Some(Ok(plan)) = &d.plan
+        && !plan.ready()
+    {
+        let project = wb.project_path();
+        let lines = database_review(plan, project.as_deref())
+            .into_iter()
+            .enumerate()
+            .map(|(ix, l)| {
+                if ix == 0 {
+                    download::what_line(l)
+                } else {
+                    download::quiet(l)
+                }
+            })
+            .collect();
+        let (cancel, run) = (wb.clone(), wb.clone());
+        v = v.child(download::review_box(
+            lines,
+            plan.refused(),
+            "Download",
+            "py-database-review",
+            move || cancel.py_cancel_database(),
+            move || run.py_download_database(),
+        ));
     }
     v.children(download::job_rows(wb, d, DATABASE))
 }

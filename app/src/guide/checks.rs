@@ -17,10 +17,11 @@
 //!   doublets), `py-apply` (Apply Cutoffs) and `py-cancel` (Cancel);
 //!   Normalise's `py-variable-genes N` and `py-dims N` (typed); Clusters'
 //!   `py-resolution auto|N` (Choose Automatically, or Set It with N typed);
-//!   Name the clusters' `py-suggest-scsa` (Suggest Names with SCSA),
+//!   Name the clusters' `py-suggest-scsa` (Suggest Names with SCSA, which
+//!   opens the database's review until it is in the analysis),
 //!   `py-use-scsa CLUSTER` and `py-use-ai CLUSTER` (each suggestion's Use),
-//!   `py-get-database` (Get the Database, its review), `py-database-cancel`
-//!   and `py-database-download` (the review's Cancel and Download);
+//!   `py-database-cancel` and `py-database-download` (the review's Cancel
+//!   and Download);
 //! - Compare conditions' Change… (`change` opens and closes it), its
 //!   `compare-padj N`, `compare-lfc N`, `compare-min-cells N` (typed) and
 //!   `compare-apply` (Apply);
@@ -149,7 +150,6 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
         "py-suggest-scsa" => wb.py_suggest_scsa(),
         "py-use-scsa" => wb.py_use_scsa(arg),
         "py-use-ai" => wb.sc_use_suggestion(arg),
-        "py-get-database" => wb.py_review_database(),
         "py-database-cancel" => wb.py_cancel_database(),
         "py-database-download" => wb.py_download_database(),
         "sc-name" => {
