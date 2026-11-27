@@ -2216,12 +2216,13 @@ pub fn state_line(w: &Welcome) -> String {
             None => "unchecked".to_string(),
             Some(Err(e)) => format!("failed({e})"),
             Some(Ok(found)) => format!(
-                "r={} kernel={} mode={:?} installed={} interrupted={}",
+                "r={} kernel={} mode={:?} installed={} interrupted={} omicverse={:?}",
                 found.r.as_ref().map_or("none", |r| r.version.as_str()),
                 found.kernel.as_deref().unwrap_or("none"),
                 found.prefs.mode,
                 found.installed.len(),
-                found.interrupted.len()
+                found.interrupted.len(),
+                found.python.omicverse_privacy
             ),
         };
         let cards = match q.cards.list.get() {
