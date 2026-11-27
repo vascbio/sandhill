@@ -135,6 +135,20 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
                 before_run(s, page, step)
             }
         }
+        // The libraries by name and year, the download said before Run.
+        GuidedStepId::Pathways => {
+            page = page.child(super::pathways::pathways_body(s, step, busy));
+            if ran {
+                with_notes(
+                    s,
+                    page,
+                    super::pathways::pathways_results(s, step, busy),
+                    step,
+                )
+            } else {
+                before_run(s, page, step)
+            }
+        }
         // As in R: the file written, Open, Show the HTML in Finder; then the
         // methods as the report writes them, and what the step makes.
         GuidedStepId::Report => page

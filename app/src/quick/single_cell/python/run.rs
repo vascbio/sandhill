@@ -159,7 +159,8 @@ impl Workbench {
     }
 
     /// The reference files the steps after a finished one read, as the
-    /// background program has them: SCSA's database once Marker genes ran.
+    /// background program has them: SCSA's database once Marker genes ran,
+    /// the gene set libraries once Compare conditions ran.
     /// `after` is the step that just ran; `None` reads all, as the record
     /// loads.
     pub fn py_check_references(&self, after: Option<GuidedStepId>) {
@@ -174,14 +175,21 @@ impl Workbench {
         if after.is_none_or(|id| id == GuidedStepId::Markers) && ran(GuidedStepId::Markers) {
             self.py_check_database();
         }
+        if after.is_none_or(|id| id == GuidedStepId::Compare) && ran(GuidedStepId::Compare) {
+            self.py_list_libraries();
+        }
     }
 
     /// Opening a step that can't run in the chosen Python asks again, so
     /// a package installed or sandhill-omicverse made since is found; Name
-    /// the clusters reads SCSA's database again.
+    /// the clusters reads SCSA's database again, Pathways its libraries.
     pub fn py_recheck(&self, id: GuidedStepId) {
-        if id == GuidedStepId::Names && self.guide_is_python() {
-            self.py_check_references(Some(GuidedStepId::Markers));
+        if self.guide_is_python() {
+            match id {
+                GuidedStepId::Names => self.py_check_references(Some(GuidedStepId::Markers)),
+                GuidedStepId::Pathways => self.py_check_references(Some(GuidedStepId::Compare)),
+                _ => {}
+            }
         }
         let doublets = self.py_form().is_none_or(|f| f.cutoffs.doublets);
         let blocked = self

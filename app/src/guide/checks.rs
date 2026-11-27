@@ -24,6 +24,11 @@
 //! - Compare conditions' Change… (`change` opens and closes it), its
 //!   `compare-padj N`, `compare-lfc N`, `compare-min-cells N` (typed) and
 //!   `compare-apply` (Apply);
+//! - Python's Pathways: `py-method ora|gsea` and `py-library ID` (their
+//!   pills), `py-term-padj N`, `py-min-size N`, `py-max-size N` (typed);
+//!   `run` is Find Pathways, or Download and Find Pathways, which opens
+//!   the download's review; `py-genesets-cancel` and `py-genesets-download`
+//!   are the review's Cancel and Download and Find Pathways;
 //! - `start-again`: the ☰ menu's Start Again in R… (or Python…) in a
 //!   single-cell analysis, which opens its card; `start-again-cancel` and
 //!   `start-again-confirm`: the card's Cancel and Start Again in R (which
@@ -80,6 +85,7 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             GuidedStepId::Markers => wb.py_run_markers(),
             GuidedStepId::Names => wb.py_run_names(),
             GuidedStepId::Compare => wb.py_run_compare(),
+            GuidedStepId::Pathways => wb.py_pathways_go(),
             GuidedStepId::Report => wb.guided_report(false),
             _ => return Err(NOT_YET.into()),
         },
@@ -198,6 +204,36 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             field.set(arg.to_string());
         }
         "compare-apply" => wb.sc_close_compare_choices(true),
+        "py-method" => {
+            let method = match arg {
+                "ora" => sandhill_proto::ScEnrichMethod::Ora,
+                "gsea" => sandhill_proto::ScEnrichMethod::Gsea,
+                _ => return Err("py-method ora|gsea".into()),
+            };
+            wb.py_change_pathways(|f| f.method = method);
+        }
+        "py-library" => {
+            let library: sandhill_proto::ScPathwayLibrary =
+                serde_json::from_value(serde_json::Value::String(arg.into()))
+                    .map_err(|_| format!("no gene set library {arg:?}"))?;
+            wb.py_change_pathways(|f| f.library = library);
+        }
+        "py-term-padj" | "py-min-size" | "py-max-size" => {
+            let form = wb
+                .guide
+                .sc
+                .with_untracked(|sc| sc.py_pathways.clone())
+                .ok_or("no Python Pathways is open")?;
+            let field = match cmd {
+                "py-term-padj" => form.term_padj,
+                "py-min-size" => form.min_size,
+                _ => form.max_size,
+            };
+            field.set(arg.to_string());
+            wb.py_pathways_changed();
+        }
+        "py-genesets-cancel" => wb.py_cancel_gene_sets(),
+        "py-genesets-download" => wb.py_download_gene_sets(),
         "leave" => {
             let (sample, reason) = arg.split_once(' ').ok_or("leave SAMPLE REASON")?;
             wb.guided_leave_out(sample.to_string(), reason.to_string());

@@ -26,7 +26,7 @@ impl Workbench {
                     let settings = last_cluster_settings(&analysis);
                     let cutoffs = last_cutoffs(&analysis);
                     let python = python::is_python(&analysis);
-                    let (form, py, compare, pathways) = self.in_window(|| {
+                    let (form, py, compare, pathways, py_pathways) = self.in_window(|| {
                         (
                             ScForm {
                                 cutoffs,
@@ -38,6 +38,7 @@ impl Workbench {
                             python.then(|| python::PyForm::new(&analysis)),
                             CompareForm::new(&analysis),
                             PathwaysForm::new(&analysis),
+                            python.then(|| python::pathways::PyPathwaysForm::new(&analysis)),
                         )
                     });
                     self.guide.sc.update(|sc| {
@@ -45,6 +46,10 @@ impl Workbench {
                         sc.py = py;
                         sc.compare = Some(compare);
                         sc.pathways = Some(pathways);
+                        sc.py_pathways = py_pathways;
+                        sc.database = Default::default();
+                        sc.libraries = None;
+                        sc.gene_sets = Default::default();
                     });
                 }
                 let python = python::is_python(&analysis);
@@ -54,7 +59,6 @@ impl Workbench {
                 });
                 self.sc_fill_names();
                 if python {
-                    self.guide.sc.update(|sc| sc.database = Default::default());
                     self.py_check_references(None);
                 }
             }

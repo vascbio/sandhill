@@ -10,6 +10,7 @@
 pub mod compare;
 pub mod download;
 pub mod names;
+pub mod pathways;
 pub mod run;
 pub mod view;
 
@@ -101,6 +102,7 @@ pub fn runs_in_python(id: GuidedStepId) -> bool {
             | GuidedStepId::Markers
             | GuidedStepId::Names
             | GuidedStepId::Compare
+            | GuidedStepId::Pathways
     )
 }
 
@@ -531,6 +533,9 @@ pub fn look_at(step: &GuidedStep) -> Option<&'static str> {
             "whether nearby groups on the UMAP map have the same name, and which groups are still Unknown.",
         ),
         GuidedStepId::Compare => compare::look_at(step),
+        GuidedStepId::Pathways => Some(
+            "which gene sets stand out in each cell type, and whether they are associated with the first condition or the reference.",
+        ),
         _ => None,
     }
 }
@@ -634,6 +639,32 @@ pub fn outputs(id: GuidedStepId, makes: Makes) -> (Outputs, Outputs) {
                 "Changed genes",
                 "Read the test's results for each cell type.",
             )],
+        ),
+        GuidedStepId::Pathways if makes.gsea => (
+            &[(
+                "Gene set enrichment",
+                "See which gene sets lie toward either end of the ranking.",
+            )],
+            &[(
+                "Gene set enrichment",
+                "Read enrichment scores and adjusted p-values by cell type.",
+            )],
+        ),
+        GuidedStepId::Pathways => (
+            &[(
+                "Pathway enrichment",
+                "See which terms stand out in each comparison.",
+            )],
+            &[
+                (
+                    "Higher terms",
+                    "Read the terms found among genes with higher expression.",
+                ),
+                (
+                    "Lower terms",
+                    "Read the terms found among genes with lower expression.",
+                ),
+            ],
         ),
         GuidedStepId::Report => (
             &[],

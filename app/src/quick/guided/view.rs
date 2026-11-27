@@ -1309,7 +1309,11 @@ fn outputs(s: &Shown, id: GuidedStepId) -> (Outputs, Outputs) {
         let makes = sc::python::Makes {
             automatic: s.sc.py.as_ref().is_none_or(|f| f.automatic),
             shares_only: sc::compare::design(&s.q).is_some_and(|d| d.shares_only().is_some()),
-            gsea: false,
+            gsea: s
+                .sc
+                .py_pathways
+                .as_ref()
+                .is_some_and(|f| f.method == sandhill_proto::ScEnrichMethod::Gsea),
         };
         return sc::python::outputs(id, makes);
     }
@@ -1591,7 +1595,11 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
         .flatten();
     let pathways_problem =
         if single_cell && !not_yet && id == GuidedStepId::Pathways && ready_before {
-            sc::view::pathways_problem(s)
+            if python {
+                sc::python::pathways::problem(s)
+            } else {
+                sc::view::pathways_problem(s)
+            }
         } else {
             None
         };
@@ -1965,6 +1973,11 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
             Workbench::py_run_compare,
             s.sc.compare.as_ref().is_none_or(|f| f.editor.is_some()),
         ),
+        Step::Pathways if python => (
+            "Find Pathways",
+            Workbench::py_pathways_go,
+            s.sc.py_pathways.is_none(),
+        ),
         Step::Report if python => ("Write the Report", |wb| wb.guided_report(false), false),
         _ if python => return None,
         Step::Samples | Step::Normalise => return None,
@@ -2016,7 +2029,12 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
         Step::Report => ("Write the Report", |wb| wb.guided_report(false), false),
     };
     let ran = finished(step.status);
-    let label = if ran || step.status == GuidedStatus::OutOfDate {
+    // Python's Pathways downloads the chosen library first, said on Run.
+    let download =
+        python && step.id == Step::Pathways && sc::python::pathways::needs_download(&s.sc);
+    let label = if download {
+        "Download and Find Pathways"
+    } else if ran || step.status == GuidedStatus::OutOfDate {
         if step.id == Step::Report {
             "Write Again"
         } else {
@@ -2025,6 +2043,7 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     } else {
         label
     };
+    let ran = ran && !download;
     let wb = s.wb.clone();
     Some(
         small_button(
@@ -2041,10 +2060,15 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
     let q = &s.q;
     let id = step.id;
     let single_cell = s.single_cell();
+    let python = sc::python::is_python(&s.analysis);
     if matches!(id, GuidedStepId::Clusters | GuidedStepId::Names) && !finished(step.status)
         || id == GuidedStepId::Pathways
             && single_cell
-            && sc::pathways::source(&s.analysis, &q.card).is_err()
+            && if python {
+                sc::python::pathways::source(&s.analysis, &q.card).is_err()
+            } else {
+                sc::pathways::source(&s.analysis, &q.card).is_err()
+            }
     {
         return None;
     }
@@ -2053,7 +2077,7 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
     let b = |label: &str, act: Box<dyn Fn()>| {
         small_button(label, Kind::Plain, !busy, act).test_id("guided-change")
     };
-    if sc::python::is_python(&s.analysis) {
+    if python {
         return Some(match id {
             // Sample sheets are read with R's table tools, which a Python
             // session doesn't have: a factor is added by hand.
@@ -2102,7 +2126,10 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
                     }),
                 )
             }
-            GuidedStepId::Normalise | GuidedStepId::Clusters | GuidedStepId::Names
+            GuidedStepId::Normalise
+            | GuidedStepId::Clusters
+            | GuidedStepId::Names
+            | GuidedStepId::Pathways
                 if finished(step.status) =>
             {
                 b(

@@ -51,6 +51,12 @@ pub struct ScGuide {
     pub scsa_checks: Vec<GuidedCheck>,
     /// SCSA's marker database in a Python analysis.
     pub database: python::download::Download<sandhill_proto::ScsaDownloadPlan>,
+    /// A Python analysis's Pathways choices.
+    pub py_pathways: Option<python::pathways::PyPathwaysForm>,
+    /// The gene set libraries Python's Pathways can use, as last listed.
+    pub libraries: Option<Result<sandhill_proto::ScPathwayLibraries, String>>,
+    /// The chosen library's download.
+    pub gene_sets: python::download::Download<sandhill_proto::ScGeneSetDownloadPlan>,
 }
 
 impl PartialEq for ScGuide {
