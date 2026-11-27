@@ -785,6 +785,7 @@ impl Welcome {
         state.update_reads.set(state.update_reads.get() + 1);
         batch(|| {
             q.python_form.set(None);
+            q.omicverse.card_all.set(false);
             state.new_offers.set(false);
             state.destination.set(None);
             state.terminal_error.set(None);
