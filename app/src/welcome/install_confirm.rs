@@ -149,7 +149,9 @@ pub fn runtime_name(runtime: &NewRuntime) -> String {
         NewRuntime::PythonConda { python, .. } | NewRuntime::PythonUv { python, .. } => {
             format!("Python {python} and ipykernel")
         }
-        NewRuntime::GuidedOmicverse => "sandhill-omicverse".into(),
+        NewRuntime::GuidedOmicverse | NewRuntime::GuidedOmicverseRepair => {
+            "sandhill-omicverse".into()
+        }
         NewRuntime::Miniforge => "Miniforge".into(),
     }
 }

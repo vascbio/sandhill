@@ -355,7 +355,7 @@ impl Daemon {
     }
 
     pub(super) async fn plan_runtime(&self, runtime: NewRuntime) -> Result<Value> {
-        let guided = runtime == NewRuntime::GuidedOmicverse;
+        let guided = runtime.uses_guided_omicverse_pin();
         let own = if guided { self.own_folder() } else { None };
         let record = self.install_record();
         let plan = blocking(move || {
@@ -374,13 +374,20 @@ impl Daemon {
     }
 
     pub(super) async fn run_runtime(&self, runtime: NewRuntime) -> Result<Value> {
-        let review = if runtime == NewRuntime::GuidedOmicverse {
+        let review = if runtime.uses_guided_omicverse_pin() {
             Some(
                 self.guided_runtime_review
                     .lock()
                     .unwrap()
                     .take()
-                    .context("Review the sandhill-omicverse installation before making it.")?,
+                    .filter(|plan| plan.runtime == runtime)
+                    .with_context(|| {
+                        if runtime == NewRuntime::GuidedOmicverseRepair {
+                            "Review the sandhill-omicverse repair before running it."
+                        } else {
+                            "Review the sandhill-omicverse installation before making it."
+                        }
+                    })?,
             )
         } else {
             None
@@ -404,7 +411,7 @@ impl Daemon {
             if let Some(review) = review {
                 ensure!(
                     review.folder == plan.folder && review.command == plan.command,
-                    "The installation changed. Review it again before making sandhill-omicverse."
+                    "The sandhill-omicverse commands or folder changed. Review them again before continuing."
                 );
             }
             let title = install::runtime_title(&plan.runtime);
@@ -430,12 +437,14 @@ impl Daemon {
             .transpose()?
             .map(PathBuf::from);
         let own = self.own_folder();
+        let record = self.install_record();
         blocking(move || {
             let search = crate::kernelspecs::Search::from_env()
                 .in_project(project.as_deref())
                 .in_own(own);
             Ok(serde_json::to_value(guided_python::readiness(
                 &search,
+                &record,
                 kernel.as_deref(),
             ))?)
         })

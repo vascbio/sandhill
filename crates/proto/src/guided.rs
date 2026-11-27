@@ -117,6 +117,24 @@ pub struct GuidedPythonPin {
     pub state: GuidedPythonPinState,
     pub packages: Vec<crate::PlannedPackage>,
     pub measurements: Option<GuidedPythonMeasurements>,
+    /// Only the environment Sandhill made can be reinstalled by the Guide.
+    #[serde(default)]
+    pub can_repair: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<GuidedPythonPinProblem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuidedPythonPinProblem {
+    pub package: String,
+    pub expected: String,
+    /// None means the package was not found.
+    pub installed: Option<String>,
+    /// The exact conda build, when a version alone is insufficient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_build: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_build: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

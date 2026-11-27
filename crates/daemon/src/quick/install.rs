@@ -602,6 +602,7 @@ pub(crate) fn runtime_title(runtime: &NewRuntime) -> &'static str {
             "Create a Python environment"
         }
         NewRuntime::GuidedOmicverse => "Create sandhill-omicverse",
+        NewRuntime::GuidedOmicverseRepair => "Repair sandhill-omicverse",
         NewRuntime::Miniforge => "Install Miniforge",
     }
 }

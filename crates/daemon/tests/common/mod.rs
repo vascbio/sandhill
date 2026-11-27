@@ -14,6 +14,11 @@ pub fn tempdir() -> std::io::Result<TempDir> {
     tempfile::tempdir().map(|dir| TempDir { dir })
 }
 
+#[allow(dead_code)]
+pub fn tempdir_in(base: &Path) -> std::io::Result<TempDir> {
+    tempfile::tempdir_in(base).map(|dir| TempDir { dir })
+}
+
 /// The state an explicit Allow action leaves. Integration tests drive
 /// the Antigravity bridge directly while the agent is paused in the app.
 #[allow(dead_code)]

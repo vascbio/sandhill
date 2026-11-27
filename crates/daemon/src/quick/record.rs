@@ -308,12 +308,19 @@ pub(super) fn r_packages(library: &Path) -> Result<Versions> {
 }
 
 pub(super) fn conda_packages(prefix: &Path) -> Result<Versions> {
+    Ok(conda_builds(prefix)?
+        .into_iter()
+        .map(|(name, (version, _))| (name, version))
+        .collect())
+}
+
+pub(super) fn conda_builds(prefix: &Path) -> Result<BTreeMap<String, (String, String)>> {
     Ok(fs::read_dir(prefix.join("conda-meta"))?
         .filter_map(|entry| {
             let name = entry.ok()?.file_name().into_string().ok()?;
-            let (name_version, _) = name.strip_suffix(".json")?.rsplit_once('-')?;
+            let (name_version, build) = name.strip_suffix(".json")?.rsplit_once('-')?;
             let (name, version) = name_version.rsplit_once('-')?;
-            Some((name.into(), version.into()))
+            Some((name.into(), (version.into(), build.into())))
         })
         .collect())
 }
@@ -335,7 +342,7 @@ pub(super) fn python_name(name: &str) -> String {
     normalized
 }
 
-fn python_version(prefix: &Path, name: &str) -> Option<String> {
+pub(super) fn python_version(prefix: &Path, name: &str) -> Option<String> {
     let name = python_name(name);
     fs::read_dir(prefix.join("lib"))
         .ok()?

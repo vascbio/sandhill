@@ -13,8 +13,9 @@ use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GUIDED_RECORD, GuidedAnalysis, GuidedKind, GuidedLanguage,
     GuidedOmicverseCompatibility, GuidedPythonPinState, GuidedPythonReadiness, GuidedStatus,
-    GuidedStepId, NewRuntime, OmicversePrivacy, QuickRequest, QuickResult, RuntimePlan,
-    SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample, SessionInfo,
+    GuidedStepId, NewRuntime, OmicversePrivacy, QuickInstalling, QuickRequest, QuickResult,
+    RuntimePlan, SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample, SessionInfo,
+    TerminalInfo,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1191,4 +1192,207 @@ async fn the_pinned_environment_uses_the_ask_first_runtime_review() {
         !Path::new(&plan.folder).exists(),
         "Review created an environment"
     );
+}
+
+#[tokio::test]
+async fn check_and_repair_restores_a_separate_real_pin() {
+    let configured = |name| std::env::var_os(name).map(PathBuf::from);
+    let Some(home) = configured("SANDHILL_GUIDED_REPAIR_TEST_HOME") else {
+        eprintln!("skipping real {PIN} repair: no SANDHILL_GUIDED_REPAIR_TEST_HOME");
+        return;
+    };
+    let Some(mamba) = configured("SANDHILL_GUIDED_REPAIR_TEST_MAMBA").filter(|path| path.is_file())
+    else {
+        eprintln!("skipping real {PIN} repair: no SANDHILL_GUIDED_REPAIR_TEST_MAMBA");
+        return;
+    };
+    let dir = common::tempdir_in(&home).unwrap();
+    let root = dir.path();
+    let mut daemon = TestDaemon::open(root, None).await;
+    if daemon.ready(None).await.pinned.state == GuidedPythonPinState::UnsupportedPlatform {
+        eprintln!("skipping real {PIN} repair: no pin for this platform");
+        return;
+    }
+    let forge = daemon.home.join("miniforge3");
+    let mamba_cli = forge.join("bin/mamba");
+    let cache =
+        configured("SANDHILL_GUIDED_REPAIR_TEST_CONDA_CACHE").unwrap_or_else(|| forge.join("pkgs"));
+    let quote = |path: &Path| format!("'{}'", path.to_str().unwrap().replace('\'', "'\\''"));
+    fs::write(
+        &mamba_cli,
+        format!(
+            "#!/bin/sh\nexport MAMBA_ROOT_PREFIX={} CONDA_PKGS_DIRS={}\nexec {} --no-rc \"$@\"\n",
+            quote(&forge),
+            quote(&cache),
+            quote(&mamba)
+        ),
+    )
+    .unwrap();
+
+    let repair = NewRuntime::GuidedOmicverseRepair;
+    let make = NewRuntime::GuidedOmicverse;
+    let confirmed = |runtime: NewRuntime| async {
+        let started: QuickInstalling = daemon.call(Call::RunRuntime { runtime }).await.unwrap();
+        let ended = timeout(Duration::from_secs(360), async {
+            loop {
+                let terminals: Vec<TerminalInfo> = daemon.call(Call::ListTerminals).await.unwrap();
+                if let Some(ended) = terminals
+                    .into_iter()
+                    .find(|t| t.id == started.job.id && !t.running)
+                {
+                    break ended;
+                }
+                sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await;
+        let log = fs::read_to_string(started.log).unwrap_or_default();
+        assert_eq!(
+            ended.expect(&log).exit.and_then(|status| status.code),
+            Some(0),
+            "{log}"
+        );
+    };
+    let create: RuntimePlan = daemon
+        .call(Call::PlanRuntime {
+            runtime: make.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(create.refused.is_none(), "{create:?}");
+    let prefix = PathBuf::from(create.folder);
+    assert_eq!(prefix, forge.join("envs").join(PIN));
+    confirmed(make).await;
+    let ready = daemon.ready(None).await;
+    assert!(ready.pinned.can_repair);
+    assert!(ready.pinned.problems.is_empty());
+
+    let python = prefix.join("bin/python");
+    for args in [
+        vec!["uninstall", "-y", "pyscdblfinder"],
+        vec![
+            "install",
+            "--no-deps",
+            "--no-cache-dir",
+            "--only-binary=:all:",
+            "pydeseq2==0.5.2",
+        ],
+    ] {
+        let output = timeout(
+            WAIT,
+            Command::new(&python)
+                .env_clear()
+                .env("HOME", &daemon.home)
+                .env("PATH", "/usr/bin:/bin")
+                .env("PIP_CONFIG_FILE", "/dev/null")
+                .args([
+                    "-IB",
+                    "-m",
+                    "pip",
+                    "--isolated",
+                    "--disable-pip-version-check",
+                ])
+                .args(args)
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let broken = daemon.ready(None).await.pinned;
+    assert_eq!(broken.state, GuidedPythonPinState::NeedsAttention);
+    assert!(broken.can_repair);
+    assert_eq!(broken.problems.len(), 2);
+    assert!(
+        broken.problems.iter().any(|p| p.package == "pyscdblfinder"
+            && p.expected == "0.3.2"
+            && p.installed.is_none())
+    );
+    assert!(broken.problems.iter().any(|p| p.package == "pydeseq2"
+        && p.expected == "0.7.0"
+        && p.installed.as_deref() == Some("0.5.2")));
+
+    // A personal environment can have even the same name and packages.
+    // The install record is what authorizes Sandhill to make changes here.
+    let record = root.join("state/installed-by-sandhill.tsv");
+    let outside = record.with_extension("held");
+    fs::rename(&record, &outside).unwrap();
+    let personal = daemon.ready(None).await.pinned;
+    assert_eq!(personal.problems, broken.problems);
+    assert!(!personal.can_repair);
+    let refused: RuntimePlan = daemon
+        .call(Call::PlanRuntime {
+            runtime: repair.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        refused
+            .refused
+            .as_deref()
+            .unwrap()
+            .contains("environment it made")
+    );
+    fs::rename(&outside, &record).unwrap();
+
+    let failure = daemon
+        .call::<Value>(Call::RunRuntime {
+            runtime: repair.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(
+        failure
+            .to_string()
+            .contains("Review the sandhill-omicverse repair")
+    );
+    let plan: RuntimePlan = daemon
+        .call(Call::PlanRuntime {
+            runtime: repair.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(plan.refused.is_none(), "{plan:?}");
+    assert_eq!(Path::new(&plan.folder), prefix);
+    let details = plan.details.unwrap();
+    assert_eq!(details.commands.len(), 2);
+    assert!(
+        details.commands[0].contains("'--force-reinstall'")
+            && details.commands[0].contains("'install'")
+    );
+    assert!(
+        details.commands[1].contains("'--force-reinstall'")
+            && details.commands[1].contains("'pyscdblfinder==0.3.2'")
+    );
+    assert_eq!(details.packages, broken.packages);
+    assert!(details.free_mb.is_some());
+    assert!(plan.download_mb.is_some());
+    assert_eq!(daemon.ready(None).await.pinned, broken);
+    confirmed(repair).await;
+    let ready = daemon.ready(None).await;
+    assert_eq!(ready.pinned.state, GuidedPythonPinState::Ready);
+    assert!(ready.pinned.can_repair);
+    assert!(ready.pinned.problems.is_empty());
+    let kernel = daemon.pinned_kernel().await.expect("the repaired kernel");
+    let project = root.to_str().unwrap();
+    let session = daemon.start(kernel, project).await;
+    daemon.execute(&session, OFFLINE).await;
+    daemon
+        .execute(
+            &session,
+            r#"
+import omicverse as ov
+from pyscdblfinder import ScDblFinder
+from pydeseq2.dds import DeseqDataSet
+assert callable(ov.pp.qc)
+assert not network_attempts, network_attempts
+"#,
+        )
+        .await;
 }

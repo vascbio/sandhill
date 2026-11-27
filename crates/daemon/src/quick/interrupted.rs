@@ -144,6 +144,7 @@ fn doing(title: &str) -> String {
         "Update" => "Updating",
         "Remove" => "Removing",
         "Create" => "Creating",
+        "Repair" => "Repairing",
         other => other,
     };
     format!("{verb} {rest}").trim_end().into()
@@ -165,7 +166,9 @@ fn describe(job: &Job) -> Option<(String, String, Option<Rerun>, Option<Made>)> 
                 NewRuntime::Miniforge | NewRuntime::GuidedOmicverse => {
                     Some(Made::Folder(plan.folder.clone().into()))
                 }
-                NewRuntime::RFromCran | NewRuntime::RFromHomebrew => None,
+                NewRuntime::RFromCran
+                | NewRuntime::RFromHomebrew
+                | NewRuntime::GuidedOmicverseRepair => None,
             };
             Some((
                 doing(install::runtime_title(&plan.runtime)),

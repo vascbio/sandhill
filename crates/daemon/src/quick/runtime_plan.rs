@@ -22,10 +22,15 @@ const R_FRAMEWORK: &str = "/Library/Frameworks/R.framework";
 const MINIFORGE_DIR: &str = "miniforge3";
 
 pub(crate) fn plan(search: &Search, record: &Path, runtime: NewRuntime) -> RuntimePlan {
-    plan_with(search, &sources::chosen(record), runtime)
+    plan_with(search, record, &sources::chosen(record), runtime)
 }
 
-fn plan_with(search: &Search, sources: &Sources, runtime: NewRuntime) -> RuntimePlan {
+fn plan_with(
+    search: &Search,
+    record: &Path,
+    sources: &Sources,
+    runtime: NewRuntime,
+) -> RuntimePlan {
     let mut plan = RuntimePlan {
         runtime,
         tool: String::new(),
@@ -37,7 +42,7 @@ fn plan_with(search: &Search, sources: &Sources, runtime: NewRuntime) -> Runtime
         refused: None,
         refused_fix: None,
     };
-    let built = build(search, sources, &mut plan).and_then(|command| {
+    let built = build(search, record, sources, &mut plan).and_then(|command| {
         space::check(Path::new(&plan.folder), need_mb(&plan))?;
         Ok(command)
     });
@@ -73,7 +78,12 @@ fn need_mb(plan: &RuntimePlan) -> u64 {
     }
 }
 
-fn build(search: &Search, sources: &Sources, plan: &mut RuntimePlan) -> Result<String> {
+fn build(
+    search: &Search,
+    record: &Path,
+    sources: &Sources,
+    plan: &mut RuntimePlan,
+) -> Result<String> {
     match plan.runtime.clone() {
         NewRuntime::RFromCran => {
             if !cfg!(target_os = "macos") {
@@ -155,7 +165,9 @@ fn build(search: &Search, sources: &Sources, plan: &mut RuntimePlan) -> Result<S
                 &sources.channel("conda-forge"),
             )))
         }
-        NewRuntime::GuidedOmicverse => guided_python::install_plan(search, sources, plan),
+        NewRuntime::GuidedOmicverse | NewRuntime::GuidedOmicverseRepair => {
+            guided_python::install_plan(search, record, sources, plan)
+        }
         NewRuntime::PythonUv {
             prefix,
             python,
@@ -431,7 +443,7 @@ pub(super) fn run(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
                             python::conda_package_version(prefix, "python").unwrap_or_default(),
                             &plan.folder,
                             "conda",
-                            "Made for the guided single-cell analysis in Python with conda-forge and PyPI",
+                            guided_python::MADE_REASON,
                         )],
                     )
                 });
@@ -444,6 +456,10 @@ pub(super) fn run(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
                 })?;
                 return Err(error);
             }
+        }
+        NewRuntime::GuidedOmicverseRepair => {
+            space::check(Path::new(&plan.folder), need_mb(plan))?;
+            guided_python::repair(record_path, plan)?;
         }
         NewRuntime::RFromCran => {
             let result = run_command(&plan.command);
@@ -616,9 +632,14 @@ mod tests {
         let prefix = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
         let none = Search::default();
         let refused = |runtime| {
-            plan_with(&none, &Sources::default(), runtime)
-                .refused
-                .unwrap()
+            plan_with(
+                &none,
+                &tmp.path().join(record::FILE),
+                &Sources::default(),
+                runtime,
+            )
+            .refused
+            .unwrap()
         };
         assert!(
             refused(NewRuntime::RConda {
@@ -697,6 +718,7 @@ mod tests {
         };
         let r = plan_with(
             &search,
+            &tmp.path().join(record::FILE),
             &mirror,
             NewRuntime::RConda {
                 prefix: prefix.clone(),
@@ -720,6 +742,7 @@ mod tests {
         let py = tmp.path().join("my-py").to_string_lossy().into_owned();
         let plan = plan_with(
             &search,
+            &tmp.path().join(record::FILE),
             &mirror,
             NewRuntime::PythonUv {
                 prefix: py.clone(),

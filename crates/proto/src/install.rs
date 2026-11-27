@@ -226,6 +226,8 @@ pub enum NewRuntime {
     },
     /// Sandhill's pinned conda and PyPI environment for the Python Guide.
     GuidedOmicverse,
+    /// Reinstall the exact pin in the environment Sandhill made.
+    GuidedOmicverseRepair,
     /// A uv environment (`uv venv`) with Python, ipykernel and the
     /// package `sets` at `prefix`, its kernel registered for Jupyter.
     PythonUv {
@@ -237,6 +239,12 @@ pub enum NewRuntime {
     /// Miniforge (conda-forge's installer) into `~/miniforge3`, when there
     /// is no mamba or conda.
     Miniforge,
+}
+
+impl NewRuntime {
+    pub fn uses_guided_omicverse_pin(&self) -> bool {
+        matches!(self, Self::GuidedOmicverse | Self::GuidedOmicverseRepair)
+    }
 }
 
 /// What a [`NewRuntime`] will do, shown before it runs.

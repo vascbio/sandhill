@@ -6,15 +6,17 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
     GuidedOmicverseCompatibility, GuidedPythonKernel, GuidedPythonMeasurements, GuidedPythonPin,
-    GuidedPythonPinState, GuidedPythonReadiness, OmicversePrivacy, PlannedPackage,
-    RuntimeInstallDetails, RuntimePlan,
+    GuidedPythonPinProblem, GuidedPythonPinState, GuidedPythonReadiness, NewRuntime,
+    OmicversePrivacy, PlannedPackage, RuntimeInstallDetails, RuntimePlan,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{install, own, python, sources::Sources};
+use super::{install, own, python, record, sources::Sources};
 use crate::kernelspecs::{self, Found, Search};
 
 pub(super) const NAME: &str = "sandhill-omicverse";
+pub(super) const MADE_REASON: &str =
+    "Made for the guided single-cell analysis in Python with conda-forge and PyPI";
 const TESTED: &str = "2.4.3";
 pub(super) const PRIVACY_LINE: &str = "Sandhill sets up a block for OmicVerse’s known location lookup and usage report in every Python session it starts.";
 const PACKAGES: &[&str] = &[
@@ -121,6 +123,71 @@ fn found_pin(search: &Search) -> Option<PathBuf> {
         .find(|prefix| kernelspecs::conda_name(prefix) == NAME)
 }
 
+/// A name or a match with the pin does not give Sandhill permission to
+/// rewrite a Python environment. Only the dedicated install records do.
+pub(super) fn can_repair(record_path: &Path, prefix: &Path) -> bool {
+    prefix.is_absolute()
+        && prefix.file_name().is_some_and(|name| name == NAME)
+        && prefix.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && prefix
+            .join("conda-meta")
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_dir())
+        && record::load(record_path).is_ok_and(|entries| {
+            entries.iter().any(|entry| {
+                entry.kind == record::PYTHON_ENV
+                    && entry.name == NAME
+                    && entry.tool == "conda"
+                    && entry.reason == MADE_REASON
+                    && Path::new(&entry.place) == prefix
+            })
+        })
+}
+
+fn repair_target(search: &Search, record_path: &Path) -> Option<PathBuf> {
+    kernelspecs::conda_envs(search)
+        .into_iter()
+        .find(|prefix| can_repair(record_path, prefix))
+}
+
+fn pin_problems(
+    prefix: &Path,
+    platform: &Platform,
+    probe: Option<&python::PythonPackages>,
+) -> Vec<GuidedPythonPinProblem> {
+    let conda = record::conda_builds(prefix).unwrap_or_default();
+    let conda_problems = platform.conda.iter().filter_map(|spec| {
+        let (name, rest) = spec.split_once('=').expect("a conda package name");
+        let (expected, build) = rest.split_once('=').expect("an exact conda pin");
+        let got = conda.get(name);
+        (got.is_none_or(|(version, installed_build)| {
+            version != expected || installed_build != build
+        }))
+        .then(|| GuidedPythonPinProblem {
+            package: name.into(),
+            expected: expected.into(),
+            installed: got.map(|(version, _)| version.clone()),
+            expected_build: Some(build.into()),
+            installed_build: got.map(|(_, build)| build.clone()),
+        })
+    });
+    let pip_problems = LOCK.pip.iter().filter_map(|spec| {
+        let (name, expected) = pip_parts(spec);
+        let installed = match probe {
+            Some(probe) => probe.packages.get(name).cloned(),
+            None => record::python_version(prefix, name),
+        };
+        (installed.as_deref() != Some(expected)).then(|| GuidedPythonPinProblem {
+            package: name.into(),
+            expected: expected.into(),
+            installed,
+            expected_build: None,
+            installed_build: None,
+        })
+    });
+    conda_problems.chain(pip_problems).collect()
+}
+
 fn as_kernel(
     found: &Found,
     probe: Option<&python::PythonPackages>,
@@ -163,10 +230,15 @@ fn is_python(found: &Found) -> bool {
     crate::cells::normalize_language(&found.dir.kernelspec.language) == "python"
 }
 
-pub(crate) fn readiness(search: &Search, kernel: Option<&str>) -> GuidedPythonReadiness {
+pub(crate) fn readiness(
+    search: &Search,
+    record_path: &Path,
+    kernel: Option<&str>,
+) -> GuidedPythonReadiness {
     use GuidedPythonPinState::*;
     let platform = platform();
-    let installed = found_pin(search);
+    let repair = repair_target(search, record_path);
+    let installed = repair.clone().or_else(|| found_pin(search));
     let folder = installed
         .clone()
         .or_else(|| python::find_tool(search).map(|(_, root)| root.join("envs").join(NAME)));
@@ -188,12 +260,18 @@ pub(crate) fn readiness(search: &Search, kernel: Option<&str>) -> GuidedPythonRe
         .as_ref()
         .zip(platform)
         .is_some_and(|(probe, platform)| matches_pin(probe, platform));
-    let state = match (platform, installed, exact) {
+    let state = match (platform, &installed, exact) {
         (None, _, _) => UnsupportedPlatform,
         (Some(_), None, _) => NotMade,
         (Some(_), Some(_), true) => Ready,
         (Some(_), Some(_), false) => NeedsAttention,
     };
+    let problems = installed
+        .as_deref()
+        .zip(platform)
+        .map_or_else(Vec::new, |(prefix, platform)| {
+            pin_problems(prefix, platform, probe_pin.as_ref())
+        });
     let selected = match kernel {
         None => pinned.map(|found| as_kernel(found, probe_pin.as_ref(), exact)),
         Some(id) => found.iter().find(|k| k.dir.kernel_name == id).map(|found| {
@@ -216,6 +294,8 @@ pub(crate) fn readiness(search: &Search, kernel: Option<&str>) -> GuidedPythonRe
             state,
             packages: platform.map_or_else(Vec::new, packages),
             measurements: platform.map(|p| p.measurements),
+            can_repair: repair.is_some() && platform.is_some(),
+            problems,
         },
         selected,
     }
@@ -248,18 +328,25 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
 /// commands after approval and rechecks that the prefix is still free.
 pub(super) fn install_plan(
     search: &Search,
+    record_path: &Path,
     sources: &Sources,
     plan: &mut RuntimePlan,
 ) -> Result<String> {
     let platform = platform()
         .context("Sandhill's OmicVerse package list is for Apple-silicon Macs and x86-64 Linux.")?;
-    ensure!(
-        found_pin(search).is_none(),
-        "{NAME} already exists on this computer."
-    );
+    let repair = plan.runtime == NewRuntime::GuidedOmicverseRepair;
     let (tool, root) = python::find_tool(search)
         .context("mamba or conda isn't on this computer. Install Miniforge first.")?;
-    let folder = root.join("envs").join(NAME);
+    let folder = if repair {
+        repair_target(search, record_path)
+            .context("Sandhill can repair only the sandhill-omicverse environment it made.")?
+    } else {
+        ensure!(
+            found_pin(search).is_none(),
+            "{NAME} already exists on this computer."
+        );
+        root.join("envs").join(NAME)
+    };
     let prefix = folder
         .to_str()
         .context("The environment's path cannot be read.")?;
@@ -268,47 +355,56 @@ pub(super) fn install_plan(
         "mamba and conda can't use a folder whose path has spaces."
     );
     ensure!(
-        folder.symlink_metadata().is_err(),
+        repair || folder.symlink_metadata().is_err(),
         "{prefix} already exists."
     );
     plan.tool = tool.to_string_lossy().into_owned();
     plan.folder = prefix.into();
     let channel = sources.channel("conda-forge");
+    let mut conda_args = vec![
+        "env",
+        "CONDA_CREATE_DEFAULT_PACKAGES=",
+        &plan.tool,
+        if repair { "install" } else { "create" },
+        "-y",
+        "-p",
+        prefix,
+        "-c",
+        &channel,
+        "--override-channels",
+        "--no-pin",
+    ];
+    if repair {
+        conda_args.push("--force-reinstall");
+    }
     let conda = install::quote(
-        [
-            "env",
-            "CONDA_CREATE_DEFAULT_PACKAGES=",
-            &plan.tool,
-            "create",
-            "-y",
-            "-p",
-            prefix,
-            "-c",
-            &channel,
-            "--override-channels",
-            "--no-pin",
-        ]
-        .into_iter()
-        .chain(platform.conda.iter().map(String::as_str)),
+        conda_args
+            .into_iter()
+            .chain(platform.conda.iter().map(String::as_str)),
     );
     let python = format!("{prefix}/bin/python");
+    let mut pip_args = vec![
+        "env",
+        "PIP_CONFIG_FILE=/dev/null",
+        &python,
+        "-I",
+        "-m",
+        "pip",
+        "--isolated",
+        "--disable-pip-version-check",
+        "install",
+        "--no-cache-dir",
+        "--no-deps",
+        "--only-binary=:all:",
+    ];
+    if repair {
+        pip_args.push("--force-reinstall");
+    }
     let pip = install::quote(
-        [
-            "env",
-            "PIP_CONFIG_FILE=/dev/null",
-            &python,
-            "-m",
-            "pip",
-            "--isolated",
-            "--disable-pip-version-check",
-            "install",
-            "--no-cache-dir",
-            "--no-deps",
-            "--only-binary=:all:",
-        ]
-        .into_iter()
-        .chain(sources.pip_index())
-        .chain(LOCK.pip.iter().map(String::as_str)),
+        pip_args
+            .into_iter()
+            .chain(sources.pip_index())
+            .chain(LOCK.pip.iter().map(String::as_str)),
     );
     plan.download_mb = Some(platform.measurements.download_bytes.div_ceil(1_000_000));
     plan.details = Some(RuntimeInstallDetails {
@@ -316,17 +412,21 @@ pub(super) fn install_plan(
         packages: packages(platform),
         measurements: platform.measurements,
         free_mb: own::free_mb(&folder).ok(),
-        reason: "For the guided single-cell analysis in Python.".into(),
+        reason: if repair {
+            "Restore the exact package versions Sandhill tested for the guided single-cell analysis in Python."
+        } else {
+            "For the guided single-cell analysis in Python."
+        }.into(),
         privacy: PRIVACY_LINE.into(),
     });
     Ok(format!("{conda} && {pip}"))
 }
 
-pub(super) fn check_install(prefix: &Path) -> Result<()> {
-    // Check the package list without importing anything from the new environment.
+fn probe_prefix(prefix: &Path) -> Option<python::PythonPackages> {
     let spec = jupyter_protocol::JupyterKernelspec {
         argv: vec![
-            prefix.join("bin/python").to_string_lossy().into_owned(),
+            prefix.join("bin/python").to_str()?.to_owned(),
+            "-I".into(),
             "-m".into(),
             "ipykernel_launcher".into(),
         ],
@@ -336,12 +436,45 @@ pub(super) fn check_install(prefix: &Path) -> Result<()> {
         interrupt_mode: None,
         env: None,
     };
-    let search = Search::from_env();
+    python::inspect_omicverse(&spec, &Search::from_env(), &probe_names(), TESTED)
+}
+
+pub(super) fn check_install(prefix: &Path) -> Result<()> {
+    // Read the package list without importing anything from the environment.
     ensure!(
-        python::inspect_omicverse(&spec, &search, &probe_names(), TESTED)
+        probe_prefix(prefix)
             .zip(platform())
             .is_some_and(|(probe, platform)| matches_pin(&probe, platform)),
         "{NAME} was made, but some packages differ from Sandhill's list."
     );
     Ok(())
+}
+
+pub(super) fn repair(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
+    let prefix = Path::new(&plan.folder);
+    ensure!(
+        can_repair(record_path, prefix),
+        "This is no longer the sandhill-omicverse environment Sandhill made."
+    );
+    let commands = &plan
+        .details
+        .as_ref()
+        .context("The repair commands are missing.")?
+        .commands;
+    let [conda, pip] = commands.as_slice() else {
+        anyhow::bail!("The repair commands are missing.");
+    };
+    install::run_command(conda)?;
+    let canonical = prefix.canonicalize()?;
+    ensure!(
+        prefix
+            .join("bin/python")
+            .canonicalize()
+            .is_ok_and(|path| path.starts_with(&canonical))
+            && probe_prefix(prefix)
+                .is_some_and(|probe| kernelspecs::canonical(&probe.prefix) == canonical),
+        "The repaired Python does not run inside sandhill-omicverse. The pip command did not run."
+    );
+    install::run_command(pip)?;
+    check_install(prefix)
 }
