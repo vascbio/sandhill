@@ -2086,3 +2086,7 @@ Given on the plan page.
     forbid recolouring keeps its own colours, and Juanjose is told which
     (coordinator's note, 2026-11-26: Juanjose was told this check is still
     to do).
+20. **Which colours category values use:** left unanswered; Juanjose chose
+    "as drawn" for the whole design, and the drawing uses the plot's D3
+    colours, so that is what is built.
+21. **The Data Explorer colours:** build them as drawn (Juanjose, 2026-11-26).
