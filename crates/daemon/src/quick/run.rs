@@ -619,6 +619,30 @@ pub fn resolve(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
                 directory,
             }
         }
+        QuickRequest::ScPathwaysPython {
+            organism,
+            settings,
+            directory,
+        } => {
+            if !super::pathway_libraries::supports(settings.library, *organism) {
+                bail!("Choose a Pathways library offered for this organism.");
+            }
+            if !(settings.term_padj > 0. && settings.term_padj <= 1.)
+                || settings.min_size == 0
+                || settings.min_size > settings.max_size
+            {
+                bail!(
+                    "Choose an adjusted p-value cutoff above 0 and at most 1, and gene set sizes of at least 1, the smallest no larger than the largest."
+                );
+            }
+            let root = folder.canonicalize()?;
+            sc_output_dir(&root, SC_GENESETS, SC_GENESETS)?;
+            QuickRequest::ScPathwaysPython {
+                organism: *organism,
+                settings: *settings,
+                directory: sc_output_dir(&root, directory, SC_PATHWAYS)?,
+            }
+        }
     })
 }
 
@@ -906,6 +930,7 @@ pub fn recorded(folder: &Path, request: &QuickRequest) -> Result<QuickRequest> {
             relative(input)?;
             relative(directory)?;
         }
+        QuickRequest::ScPathwaysPython { directory, .. } => relative(directory)?,
         _ => {}
     }
     Ok(request)
@@ -1076,7 +1101,10 @@ pub(crate) fn figure_target(
         (Step::Compare, QuickRequest::ScCompare { .. } | QuickRequest::ScComparePython { .. }) => {
             ("compare-conditions", None)
         }
-        (Step::Pathways, QuickRequest::ScPathways { .. }) => ("pathways", None),
+        (
+            Step::Pathways,
+            QuickRequest::ScPathways { .. } | QuickRequest::ScPathwaysPython { .. },
+        ) => ("pathways", None),
         _ => return Ok(None),
     };
     if step.is_some() {
@@ -1505,7 +1533,7 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             }
             result.tables = sc_tables(reply["tables"].take(), PSEUDOBULK, QuickTableKind::Results)?;
         }
-        QuickRequest::ScPathways { .. } => {
+        QuickRequest::ScPathways { .. } | QuickRequest::ScPathwaysPython { .. } => {
             result.sentence = sc_sentence(&reply)?;
             result.tables = sc_tables(
                 reply["tables"].take(),

@@ -3639,6 +3639,10 @@ async fn guided_single_cell_kang2018_finds_stimulated_interferon_genes_in_cd14_m
     )
     .await;
     let terms: Vec<Value> = serde_json::from_slice(&json).unwrap();
+    eprintln!(
+        "Kang 2018 R CD14+ monocytes: {} higher GO BP terms passed. First term: {}",
+        cd14["up"], terms[0]
+    );
     let top: Vec<_> = terms
         .iter()
         .map(|row| row["term_name"].as_str().unwrap())

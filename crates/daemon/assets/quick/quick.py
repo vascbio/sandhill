@@ -283,6 +283,8 @@ def sandhill_quick(request_json, token, context_json, figures_json="null"):
             result = sc_names_python(request, context, json.loads(figures_json))
         elif request["action"] == "sc_compare_python":
             result = sc_compare_python(request, context, json.loads(figures_json))
+        elif request["action"] == "sc_pathways_python":
+            result = sc_pathways_python(request, context, json.loads(figures_json))
         else:
             raise GuideProblem("This step is not available in Python yet.")
     except GuideProblem as error:

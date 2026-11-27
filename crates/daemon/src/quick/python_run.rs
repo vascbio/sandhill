@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 
 use super::guided_python::RunContext;
 use super::run::FigureTarget;
-use super::scsa;
+use super::{pathway_libraries, scsa};
 
 pub(super) const SCRIPT: &str = concat!(
     "import sys\n",
@@ -33,6 +33,8 @@ pub(super) const SCRIPT: &str = concat!(
     include_str!("../../assets/quick/python_names.py"),
     "\n",
     include_str!("../../assets/quick/python_compare.py"),
+    "\n",
+    include_str!("../../assets/quick/python_pathways.py"),
 );
 
 /// JSON strings are also Python string literals.
@@ -42,10 +44,14 @@ fn literal(s: &str) -> String {
 
 pub(crate) fn define_code() -> String {
     let script = format!(
-        "SCSA_REFERENCE = ({}, {}, {})\n{SCRIPT}",
+        "SCSA_REFERENCE = ({}, {}, {})\nPATHWAY_REFERENCE_JSON = {}\nPATHWAY_MOUSE_NOTE = {}\nGUIDED_RECORD = {}\nSC_PYTHON_NAMED = {}\n{SCRIPT}",
         literal(SCSA_DATABASE),
         scsa::BYTES,
-        literal(scsa::SHA256)
+        literal(scsa::SHA256),
+        literal(pathway_libraries::MANIFEST),
+        literal(pathway_libraries::MOUSE_NOTE),
+        literal(sandhill_proto::GUIDED_RECORD),
+        literal(sandhill_proto::SC_PYTHON_NAMED),
     );
     let digest = hex(&Sha256::digest(script.as_bytes()));
     let source = literal(&script);

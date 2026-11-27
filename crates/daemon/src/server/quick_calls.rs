@@ -858,6 +858,7 @@ impl Daemon {
                 Some(GuidedStepId::Names)
             }
             QuickRequest::ScComparePython { .. } => Some(GuidedStepId::Compare),
+            QuickRequest::ScPathwaysPython { .. } => Some(GuidedStepId::Pathways),
             _ => None,
         };
         let single_cell = matches!(
@@ -923,6 +924,11 @@ impl Daemon {
                 (_, QuickRequest::ScCompare { .. }) => {
                     return quick_problem(
                         "Use the Python Compare conditions settings for this analysis.".into(),
+                    );
+                }
+                (_, QuickRequest::ScPathways { .. }) => {
+                    return quick_problem(
+                        "Use the Python Pathways settings for this analysis.".into(),
                     );
                 }
                 _ => {

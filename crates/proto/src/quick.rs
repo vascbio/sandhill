@@ -1442,6 +1442,14 @@ pub enum QuickRequest {
         settings: crate::ScPathwaysSettings,
         directory: String,
     },
+    /// Local OmicVerse enrichment of the published Python Compare conditions tables.
+    ScPathwaysPython {
+        organism: crate::ScPathwaySpecies,
+        #[serde(default)]
+        settings: crate::ScPythonPathwaysSettings,
+        #[serde(default = "default_sc_pathways")]
+        directory: String,
+    },
 }
 
 fn default_sc_python_output() -> String {
@@ -1462,6 +1470,10 @@ fn default_sc_python_named() -> String {
 
 fn default_sc_pseudobulk() -> String {
     "results/pseudobulk".into()
+}
+
+fn default_sc_pathways() -> String {
+    "results/pathways".into()
 }
 
 fn default_sc_compared() -> String {

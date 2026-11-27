@@ -378,4 +378,5 @@ assert not network_attempts, network_attempts
             fs::read_to_string(folder.join("measurements.json")).unwrap()
         );
     }
+    super::phase_five::check_kang(&mut daemon, &project, &session, &samples, &result).await;
 }

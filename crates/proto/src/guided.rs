@@ -1015,6 +1015,29 @@ impl Default for ScPythonCompareSettings {
     }
 }
 
+/// Pathways in Python uses the cutoffs from the saved Compare conditions step.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScPythonPathwaysSettings {
+    pub library: ScPathwayLibrary,
+    pub method: ScEnrichMethod,
+    pub term_padj: f64,
+    pub min_size: u32,
+    pub max_size: u32,
+}
+
+impl Default for ScPythonPathwaysSettings {
+    fn default() -> Self {
+        Self {
+            library: ScPathwayLibrary::default(),
+            method: ScEnrichMethod::default(),
+            term_padj: default_term_padj(),
+            min_size: default_min_size(),
+            max_size: default_max_size(),
+        }
+    }
+}
+
 /// How single-cell Pathways runs, with scop (`docs/design/scop-plan.md`):
 /// over-representation (`RunEnrichment`) of the genes higher and lower
 /// apart, or GSEA (`RunGSEA`), for every compared cell type and comparison.
