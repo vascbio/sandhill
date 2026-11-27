@@ -2,7 +2,7 @@
 
 Proposed for Juanjose, 2026-11-26, and revised the same day to his answers
 (section 13): OmicVerse does the work, following its own workflow and
-defaults. Phases 0 and 1 cover the background program through Quality check.
+defaults. Phases 0 through 2 cover the background program through Clusters.
 The screens and later analysis steps are separate phases.
 
 Juanjose asked: "In 'Start an Analysis' in Welcome, is single cell in Python
@@ -138,17 +138,43 @@ and scores. The per-sample table counts every applicable removal reason.
 The outcomes figure counts each cell once, under its first reason for
 removal or under Kept.
 
-**Normalise keeps every gene.** As in OmicVerse's tutorial, PCA is
-computed from the 2,000 variable genes, but on a copy: the saved file
-keeps all kept genes, their raw counts in `layers['counts']` and log
-values in `X`, with the PCA (and Harmony) result copied back. Every later
-step, and Compare conditions above all, reads full counts from it. After
-Harmony, Sandhill checks which result name OmicVerse wrote rather than
-trusting either tutorial.
+**Normalise keeps every gene.** OmicVerse uses `shiftlog|pearson`, with a
+target of 500,000 counts. In 2.4.3, its robust-gene cutoff is 0.05% of
+cells. Its CPU size-factor calculation excludes a gene if it takes more
+than 20% of the counts in any cell. Sandhill applies OmicVerse's recorded
+size factors and log transform to the full filtered panel. The variable
+genes come from the robust panel. The figure measures every gene's mean
+and Pearson residual variance and highlights the ones OmicVerse chose.
+Scaling (maximum 10) and PCA run on a copy of just the variable genes.
+The saved file has all filtered genes, raw counts in `layers['counts']`,
+log values in `X`, and the PCA coordinates, loadings and variance.
+Compare conditions will read the full raw counts from the saved object.
 
-**Clusters** adds two things R lacks: OmicVerse's automatic resolution
-(it tries 0.2 to 1.5 and shows a curve of how stable each is) and the
-cell-cycle phase on the UMAP, shown, never removed.
+Correct for Sample Differences is off by default. On, it runs Harmony by
+sample on the PCA coordinates in CPU mode. The 2.4.3 wrapper writes both
+`X_pca_harmony` and `X_harmony` in place. Sandhill checks the shape and
+values of the returned coordinates, keeps both when present, and records
+which one supplied Clusters. This release imports PyTorch before it
+reaches its NumPy Harmony implementation. Sandhill gives that dispatcher
+a CPU-only import inside the call so it reaches the installed NumPy
+implementation with the existing pin. There is no new package to install.
+
+**Clusters.** Neighbours use 15 nearby cells and the PCA or Harmony
+coordinates from Normalise. UMAP uses a minimum distance of 0.5. By
+default, OmicVerse runs Leiden at 14 resolutions from 0.2 to 1.5. It
+measures how closely the clusters agree in five subsamples of 80% of the
+cells, then subtracts the same measure on shuffled data with three
+subsamples. The null shuffles each of the scaled variable genes across
+cells and builds its own PCA and neighbour graph in both modes. The chosen
+resolution has the highest difference among those with at least three clusters.
+“Set It” uses the requested resolution directly. Numbering starts at one.
+
+The cell-cycle map shows OmicVerse's G1, S and G2M calls. When the genes
+needed to score the phases are absent, the map says Unscored. All cells
+remain. The existing R sample warning rule also applies here. A cluster
+with at least 20 cells and at least 90% from one sample sets
+`integration_suggested` when there are two or more samples. If Harmony
+has already run, the warning gives the count and sample.
 
 **Marker genes.** OmicVerse's own Wilcoxon test (no longer scanpy's) and
 COSG, a score its tutorial calls better. Read in the code: COSG has no
@@ -259,6 +285,14 @@ phase 6.
   Python shows both commands, the folder and the size; nothing installs
   until the user clicks. Pip here changes a settled rule (section 11).
   The pin contains no PyTorch on either platform.
+- **Check and Repair** reads the installed package versions and conda builds
+  against the shipped list. Check lists the missing packages and the versions
+  or builds that differ. Repair is available for an environment Sandhill made
+  and has recorded. It shows the folder, the package list, the full download
+  estimate and free space, then the conda and pip reinstall commands. After
+  approval, it reinstalls the exact builds and versions in that order and checks
+  the list again. The review uses the creation measurements below for an uncached
+  download. Sandhill only reports on a person's existing Python.
 - **Size and time** (measured 2026-11-27). The review shows these estimates
   and the current free space on the disk where the environment will go.
 
@@ -394,7 +428,7 @@ Sizes: small about a day, medium a few days, large about a week.
 |---|---|---|---|---|
 | 0. The road | The language choice and record; the pinned environment, measured; a Python kernel for the Guide; the usage report stopped (if Juanjose agrees); Your samples. | Make the environment; start a Python analysis on PBMC3k; see its samples. | 10x folder and `.h5` read; raw matrix refused; missing package named; older analyses open as R; no network during a run. | Large |
 | 1. Quality check | `ov.pp.qc`, the doublet check, Change Cutoffs…. | PBMC3k results below. | Planted bad cells and doublets removed, deviation and doublets choices tested, a missing doublet package named, and no network requests. | Medium |
-| 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found. | Medium |
+| 2. Normalise and Clusters | Preprocess to Leiden, Harmony, automatic resolution, cell cycle, figures. | PBMC3k's UMAP; Kang et al. 2018 with and without Correct for Sample Differences. | Same seed, same clusters; full counts kept; Harmony's result found; the full stability curve and pick checked offline. | Medium |
 | 3. Markers and names | Markers, Name the clusters, AI and SCSA suggestions. | PBMC3k's clusters show the known markers (MS4A1 in B cells, LYZ in monocytes). | Planted markers found in their cluster only. | Small |
 | 4. Compare conditions | Pseudobulk, pyDEG with PyDESeq2, the measure against R; scCODA if chosen. | Kang et al. 2018: ISG15 and IFI6 higher in stimulated CD14 monocytes; the table beside R's. | The pseudobulk plan's planted-genes test and its 10-cell and 2-sample rules. | Medium |
 | 5. Pathways | Gene sets saved, ORA and GSEA, figures, mouse. | Kang et al. 2018: a virus or interferon response tops the genes higher in stimulated monocytes. | Runs again from saved gene sets offline. | Medium |
@@ -416,6 +450,27 @@ the 2,695 cells remaining after the first checks and kept 13,714 genes in
 |---|---:|---:|---:|
 | Python, OmicVerse 2.4.3 and scDblFinder (Python) | 2,598 | 102 | 97 |
 | R, scop and scDblFinder | 2,419 | 281 | 101 |
+
+### Phase 2 measurements on the local 10x copies
+
+The Python Guide ran in the pinned environment on Apple silicon. Each run
+used 2,000 variable genes, 50 PCA dimensions, 15 neighbours and automatic
+resolution. The R comparison ran Sandhill's existing scop template at
+resolution 0.5 with 15 PCA dimensions for PBMC3k and 20 for Kang. Both
+languages used doublet detection for PBMC3k and left it off for Kang.
+
+| Data and settings | Cells read | Python kept | Python clusters and resolution | R kept | R clusters |
+|---|---:|---:|---|---:|---:|
+| PBMC3k, PCA | 2,700 | 2,598 | 7 at 0.6 | 2,406 | 8 |
+| Kang 2018, PCA | 24,679 | 24,531 | 13 at 0.5 | 24,155 | 19 |
+| Kang 2018, Harmony by sample | 24,679 | 24,531 | 12 at 0.6 | 24,155 | 13 |
+
+The R PBMC3k row is a fresh run with 115 doublet calls. The earlier R
+comparison above kept 2,419 and called 101. Python kept all 13,714 genes
+from its PBMC3k quality check and all 15,700 from Kang, with raw counts and
+log values in each saved object. The cell-cycle map accounted for all cells.
+PBMC3k had 1,667 G1, 794 S and 137 G2M cells. Both Kang runs had 9,393 G1,
+9,218 S and 5,920 G2M cells. The Python Guide tests recorded no network attempts.
 
 ### Phase 0 handoff for the screens
 
@@ -488,7 +543,7 @@ the 2,695 cells remaining after the first checks and kept 13,714 genes in
   explicit unfiltered barcode mask. A renamed raw matrix without either
   marker can be indistinguishable from a filtered matrix. Conditions are
   on the existing project card. See [the requests and results](../../crates/proto/src/quick.rs).
-- **Later screens.** Python Normalise through Report, including their
+- **Later screens.** Python Marker genes through Report, including their
   progress, facts, figures, downloads and sizes, still need their phases.
   The existing GEO download can create a Python record for a
   10x study. Phase 7 covers the full GEO workflow. An unchecked wrapper's
@@ -556,9 +611,80 @@ the 2,695 cells remaining after the first checks and kept 13,714 genes in
   when OmicVerse selected Scrublet. See the [result types](../../crates/proto/src/quick.rs)
   and the [runner fields](../../crates/daemon/assets/quick/python_quality.py).
 - **Remaining.** The Quality check drawings can use these fields as
-  soon as the screens are wired. Normalise is on the rail and still
-  needs its own daemon step. Phase 1 adds no repair job for an existing
-  environment.
+  soon as the screens are wired. The pinned fallback can lead to the
+  Check and Repair review described below.
+
+### Check and Repair handoff
+
+- **Check.** Read `GuidedPythonReadiness.pinned.problems`. Each entry in
+  `GuidedPythonPinProblem` gives `package`, `expected`, `installed` (null for
+  “Not installed”), and the optional `expected_build` and `installed_build`
+  for conda. Use `pinned.can_repair` to offer repair. An existing Python can
+  show the version and package information in `selected`, as in phase 0.
+  See [guided.rs](../../crates/proto/src/guided.rs).
+- **Review and run.** Use `PlanRuntime` with `NewRuntime::GuidedOmicverseRepair`
+  (`kind: guided_omicverse_repair`). Its `RuntimePlan` supplies `folder`, `tool`,
+  `download_mb`, `refused` and `refused_fix`. `details` supplies `reason`,
+  `packages`, `measurements`, live `free_mb`, `privacy`, and `commands` in conda
+  then pip order. Show both commands before “Repair”. Click runs `RunRuntime`
+  with the same kind, which returns the usual `QuickInstalling` job and log.
+  Refresh `GuidedPythonReadiness` after the job. See [install.rs](../../crates/proto/src/install.rs).
+
+### Phase 2 handoff for the screens
+
+- **Run Normalise.** `QuickRun` with `guided_step: normalise` and
+  `ScNormalisePython` (`action: sc_normalise_python`) takes `input` and
+  `output`; omit them for `results/sc_filtered.h5ad` and
+  `results/sc_normalised.h5ad`. `settings` is `ScPythonNormalisation`.
+  `variable_genes` is “Variable genes” (2,000) and `dims` is “PCA
+  dimensions” (50). Both take positive whole numbers. `integrate` is
+  “Correct for Sample Differences” (false). Run with “Normalise Cells”.
+  `facts.variable_genes`, `.dims`, `.genes` are the “Variable genes”,
+  “Dimensions”, and “Genes kept” tiles. `facts.cells`, `.target_sum`,
+  `.raw_counts_kept`, `.integrated`, `.harmony_key` and `.pca_variance_ratio`
+  give the cell count, target 500,000, whether counts were kept, whether
+  Harmony ran, its coordinate name (`X_pca_harmony` or `X_harmony`, else
+  null), and one proportion of variance per returned PCA dimension.
+  Checks include “Raw counts kept for all ‹count› genes in layers['counts'].
+  Compare conditions reads them.” Figures use prefix `normalise-` with
+  `variable-genes.png` (“Variable genes”) and `pca-elbow.png` (“PCA elbow
+  plot”). Progress starts with “Normalising cells…” and adds `finding
+  variable genes`, `calculating PCA`, `correcting for sample differences
+  with Harmony`, and `saving results`.
+- **Run Clusters.** `QuickRun` with `guided_step: clusters` and
+  `ScClusterPython` (`action: sc_cluster_python`) defaults to reading
+  `results/sc_normalised.h5ad` and writing `results/sc_clustered.h5ad`.
+  `settings` is `ScPythonClustering`, `mode: automatic` (“Choose
+  Automatically”, default), or `mode: fixed` with positive `resolution`
+  (“Set It”, the drawing starts at 1.0). Run with “Find Clusters”.
+  `facts.cluster_count`, `.cells`, `.resolution` are the tiles. Use
+  “Resolution, chosen” when `facts.resolution_mode` is `automatic`.
+  `facts.clusters[]` shares the R fields `cluster` (a string from “1”),
+  `cells`, and `samples` (sample name to count). `facts.dims`, `.neighbors`,
+  `.embedding` and `.integrated` give the graph's settings and whether it
+  used Harmony. `facts.stability[]` has `resolution`, `n_clusters`,
+  `stability_real`, `stability_null`, `excess_stability`, and `std_real`.
+  It is empty in fixed mode. `facts.integration_suggested` is the R flag
+  for “Correct for Sample Differences may help”. `facts.cell_cycle_scored`
+  is a boolean and `facts.cell_cycle` maps the observed phases `G1`, `S`,
+  `G2M` or `Unscored` to cell counts.
+- **Clusters figures and progress.** Files under `results/figures/`
+  start with `clusters-`. `resolution-stability.png` (“Resolution
+  stability”) is for automatic mode. `umap-by-cluster.png` is “UMAP by
+  cluster”, and `umap-by-cell-cycle.png` is “UMAP by cell-cycle phase”.
+  `umap-by-sample.png` and `umap-by-condition.png` are present for several
+  samples or conditions, respectively. The stream sends “Finding
+  clusters…” with `finding neighbours`, `Leiden at resolution <n>`,
+  `drawing the UMAP`, `scoring cell-cycle phase`, or `saving results`.
+  Automatic mode sends “Choosing a resolution: ‹n› of 14 tried…” and
+  “Checking shuffled data: ‹n› of 14 tried…”.
+- **Shared result fields.** Both return `sentence`, `facts.methods`,
+  `facts.python`, `facts.checks[]`, `facts.outputs`, `figures[]` and
+  `plot_run` as for Quality check. A stop uses `QuickResult.problem`.
+  Save the requests and facts through `GuidedSave`. The wire types are in
+  [guided.rs](../../crates/proto/src/guided.rs) and [quick.rs](../../crates/proto/src/quick.rs).
+  The result fields are in the [Normalise runner](../../crates/daemon/assets/quick/python_normalise.py)
+  and the [Clusters runner](../../crates/daemon/assets/quick/python_clusters.py).
 
 ## 11. Settled decisions this touches
 
