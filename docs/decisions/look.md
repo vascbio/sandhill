@@ -56,7 +56,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   (not faint) cross, readable in both themes: on the picked
   tab after its label, on others in the icon's place under the pointer
   (hover cannot change GPUI layout, so hidden buttons reserve no room);
-  unsaved tabs keep their dot after the label.
+  unsaved tabs keep their dot after the label. The close button on file
+  tabs keeps today's behaviour and answers in a 20-point area (Juanjose,
+  2026-11-26).
   Consistency (Juanjose, 2026-11-15; `docs/design/ui-consistency-plan.md`,
   approved, done pane by pane): every pane's bar has the same backdrop
   whether it floats or is stacked, tabs share one padding
@@ -135,8 +137,9 @@ Settled decisions about how Sandhill looks. Moved here unchanged from
   under 20. One close button (`look::close_button`) for cards, notices,
   banners, Welcome's rows, the Terminal's and the Data Explorer's tabs and
   filter chips: an `n + 2` circle with a small cross, answering in 20
-  points. The title bar's file tabs and project capsules keep their own
-  close until Juanjose decides. Checkbox boxes are the text's size, their tick
+  points. The title bar's file tabs keep their own close (today's 16-point
+  circle and behaviour, answering in 20 points like the rest; Juanjose,
+  2026-11-26), and the project capsules theirs. Checkbox boxes are the text's size, their tick
   `icon_tick()`; Variables' chevrons sit in a leaf-wide slot, so names
   line up. A button the keyboard brings the focus to shows an accent ring,
   the accent's only use on icons (2026-11-26). One icon, one meaning

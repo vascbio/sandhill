@@ -430,32 +430,49 @@ fn shown_is(open: Signal<Option<String>>, rel: &str) -> bool {
 /// A tab's close button (`app/src/look.rs` `close_circle`): a 16 px
 /// circle with a muted cross; with unsaved changes, a dot that turns into
 /// the cross under the pointer.
+/// The circle a file tab's close button shows.
+const TAB_CLOSE_CIRCLE: f32 = 16.0;
+/// How far a file tab's close button answers: 20 points, as every close
+/// button does (Juanjose, 2026-11-26).
+const TAB_CLOSE_AREA: f32 = 20.0;
+
+/// A file tab's close button: today's 16-point circle (a dot while unsaved
+/// that turns into the cross under the pointer), answering presses in a
+/// 20-point area around it; its margins give the extra room back, so the
+/// tab keeps its width and look.
 fn tab_close(dirty: Signal<bool>) -> View {
     let p = palette();
     view()
-        .relative()
         .group()
-        .size(px(16.0))
+        .size(px(TAB_CLOSE_AREA))
+        .m(px(-(TAB_CLOSE_AREA - TAB_CLOSE_CIRCLE) / 2.0))
         .flex_none()
         .items_center()
         .justify_center()
-        .rounded_full()
         .cursor_pointer()
-        .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
         .test_id("close-tab")
         .child(
-            look::dot(p.muted)
-                .absolute()
-                .size(px(6.0))
-                .style_when(move || !dirty.get(), |s| s.hidden())
-                .group_hover(|s| s.opacity(0.0)),
-        )
-        .child(
             view()
-                .opacity(0.0)
-                .style_when(move || !dirty.get(), |s| s.opacity(1.0))
-                .group_hover(|s| s.opacity(1.0))
-                .child(look::close_cross()),
+                .relative()
+                .size(px(TAB_CLOSE_CIRCLE))
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .group_hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
+                .child(
+                    look::dot(p.muted)
+                        .absolute()
+                        .size(px(6.0))
+                        .style_when(move || !dirty.get(), |s| s.hidden())
+                        .group_hover(|s| s.opacity(0.0)),
+                )
+                .child(
+                    view()
+                        .opacity(0.0)
+                        .style_when(move || !dirty.get(), |s| s.opacity(1.0))
+                        .group_hover(|s| s.opacity(1.0))
+                        .child(look::close_cross()),
+                ),
         )
 }
 
@@ -1520,6 +1537,75 @@ pub fn button_with(lead: Option<AnyElement>, label: &str, primary: bool) -> View
             .border_color(p.line)
             .hover(move |s| s.bg(p.ink(look::BUTTON_HOVER)))
             .child(text(label.to_string()).text_size(move || px(look::label())))
+    }
+}
+
+/// A file tab's close button answers in a 20-point area and keeps the
+/// tab's width and look (Juanjose, 2026-11-26).
+#[cfg(test)]
+mod tab_close_tests {
+    use std::time::Duration;
+
+    use nsh_core::prelude::*;
+    use nsh_engine::EngineConfig;
+    use nsh_testing::Headless;
+
+    use super::{TAB_CLOSE_AREA, TAB_CLOSE_CIRCLE, tab_close};
+
+    #[component]
+    fn Tab() -> impl IntoElement {
+        let closed = signal(0u32);
+        view()
+            .p(px(20.0))
+            .gap(px(10.0))
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .child(view().test_id("before").size(px(10.0)))
+                    .child(
+                        tab_close(signal(true))
+                            .test_id("close")
+                            .on_press(move || closed.update(|n| *n += 1)),
+                    )
+                    .child(view().test_id("after").size(px(10.0))),
+            )
+            .child(dynamic(move || text(format!("closed {}", closed.get()))))
+    }
+
+    #[test]
+    fn the_close_button_answers_in_20_points_without_widening_the_tab() {
+        let mut config = EngineConfig::new(nsh_testing::windowed_root::<Tab>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(300.0), px(200.0));
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for_within("text:closed 0", Duration::from_secs(5))
+            .unwrap();
+        let bounds = |sel: &str| app.screen().layout(sel).unwrap().unwrap().bounds;
+        let (close, before, after) = (bounds("id:close"), bounds("id:before"), bounds("id:after"));
+        // It answers in 20 points...
+        assert_eq!(
+            (close.size.width.0, close.size.height.0),
+            (TAB_CLOSE_AREA, TAB_CLOSE_AREA),
+            "{close:?}"
+        );
+        // ...centred on its 16-point circle, which still takes 16 points of
+        // the tab, so the tab is as wide as before.
+        let edge = before.origin.x.0 + before.size.width.0;
+        let room = (TAB_CLOSE_AREA - TAB_CLOSE_CIRCLE) / 2.0;
+        assert!(
+            (close.origin.x.0 - (edge - room)).abs() < 0.01,
+            "{close:?} {before:?}"
+        );
+        assert!(
+            (after.origin.x.0 - (edge + TAB_CLOSE_CIRCLE)).abs() < 0.01,
+            "{after:?}"
+        );
+        // A press near its corner, outside the circle, closes the tab.
+        app.press_at("id:close", nsh_core::geometry::point(px(1.0), px(1.0)))
+            .unwrap();
+        app.wait_for_within("text:closed 1", Duration::from_secs(5))
+            .unwrap();
     }
 }
 
