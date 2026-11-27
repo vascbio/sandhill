@@ -22,7 +22,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nsh_core::geometry::{px, size};
 use nsh_core::platform::Os;
@@ -30,7 +30,7 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedOutcome,
-    GuidedPythonReadiness, GuidedStatus, GuidedStepId, SessionInfo, client,
+    GuidedPythonReadiness, GuidedStatus, GuidedStep, GuidedStepId, SessionInfo, client,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -328,45 +328,10 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     app.press("id:guided-run").unwrap();
 
     // While it runs, the footer follows what OmicVerse is doing.
-    let followed = Cell::new(false);
-    app.wait_until(
-        "the Quality check to finish",
-        Duration::from_secs(900),
-        |screen| {
-            if screen
-                .texts()
-                .iter()
-                .any(|t| t.starts_with("Checking cell quality… "))
-            {
-                followed.set(true);
-            }
-            screen.matches("text:Ready to continue") == Ok(true)
-                || screen.matches("id:py-open-ready") == Ok(true)
-        },
-    )
-    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
-    assert!(
-        followed.get(),
-        "the footer never showed a printed line: {}",
-        texts(&app)
-    );
+    finish(&mut app, "Checking cell quality… ", 900);
 
     // What the analysis recorded is what the page shows.
-    let analysis: GuidedAnalysis = serde_json::from_str(
-        &std::fs::read_to_string(Path::new(&project).join(".sandhill/analysis.json")).unwrap(),
-    )
-    .unwrap();
-    let quality = analysis
-        .steps
-        .iter()
-        .find(|s| s.id == GuidedStepId::Quality)
-        .unwrap();
-    assert!(
-        matches!(quality.status, GuidedStatus::Done | GuidedStatus::Warning),
-        "{:?}: {}",
-        quality.status,
-        texts(&app)
-    );
+    let quality = recorded(&project, GuidedStepId::Quality);
     let facts = &quality.facts;
     let n = |key: &str| facts[key].as_u64().unwrap();
     assert_eq!(n("cells"), 2700);
@@ -455,6 +420,89 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         );
     }
 
+    // Normalise, at its defaults (one sample: nothing to correct between
+    // samples).
+    continue_on(&mut app);
+    app.wait_for_within("id:guided-run >> text:Normalise Cells", wait)
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    assert!(app.screen().shows(
+        "OmicVerse makes cells comparable (each scaled to 500,000 counts, then log), finds the genes that vary most and the main directions in which cells differ. A new step in Python: Clusters can then be tried again without redoing it."
+    ));
+    assert_eq!(
+        app.screen().input_text("id:py-variable-genes").unwrap(),
+        Some("2000")
+    );
+    assert_eq!(app.screen().input_text("id:py-dims").unwrap(), Some("50"));
+    assert!(!app.screen().matches("id:py-integrate").unwrap());
+    app.press("id:guided-run").unwrap();
+    finish(&mut app, "Normalising cells… ", 300);
+    let normalise = recorded(&project, GuidedStepId::Normalise);
+    let n = |key: &str| normalise.facts[key].as_u64().unwrap();
+    assert_eq!((n("variable_genes"), n("dims")), (2000, 50));
+    shows_result(
+        &app,
+        &normalise,
+        &[
+            ("Variable genes", count(n("variable_genes"))),
+            ("Dimensions", count(n("dims"))),
+            ("Genes kept", count(n("genes"))),
+        ],
+        &["Variable genes", "PCA elbow plot"],
+    );
+    assert!(normalise.checks.iter().any(|c| c.text
+        == format!(
+            "Raw counts kept for all {} genes in layers['counts']. Compare conditions reads them.",
+            count(n("genes"))
+        )));
+    assert!(
+        app.screen()
+            .shows("where the PCA line flattens: dimensions past it add little.")
+    );
+    assert!(app.screen().shows("2,000 variable genes · 50 dimensions"));
+
+    // Clusters, with Set It at 1.0 (the stability curve takes longer).
+    continue_on(&mut app);
+    app.wait_for_within("id:guided-run >> text:Find Clusters", wait)
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    assert!(app.screen().shows(
+        "OmicVerse groups cells with similar gene expression (Leiden) and draws a map of the groups. It marks each cell's cell-cycle phase on the map; no cells are removed for it."
+    ));
+    assert!(app.screen().shows("Resolution stability"));
+    app.press("id:py-resolution-set").unwrap();
+    app.wait_for_within("id:py-resolution", wait).unwrap();
+    assert_eq!(
+        app.screen().input_text("id:py-resolution").unwrap(),
+        Some("1.0")
+    );
+    assert!(!app.screen().shows("Resolution stability"));
+    app.press("id:guided-run").unwrap();
+    finish(&mut app, "Finding clusters… ", 300);
+    let clusters = recorded(&project, GuidedStepId::Clusters);
+    let facts = &clusters.facts;
+    assert_eq!(facts["resolution_mode"], "fixed");
+    assert_eq!(facts["resolution"], 1.0);
+    let n = |key: &str| facts[key].as_u64().unwrap();
+    assert_eq!(n("cells"), quality.facts["kept"].as_u64().unwrap());
+    shows_result(
+        &app,
+        &clusters,
+        &[
+            ("Clusters", count(n("cluster_count"))),
+            ("Cells", count(n("cells"))),
+            ("Resolution", "1.0".into()),
+        ],
+        &["UMAP by cluster", "UMAP by cell-cycle phase"],
+    );
+    assert!(!app.screen().shows("Resolution, chosen"));
+    assert!(
+        app.screen()
+            .shows("whether the same clusters mix samples on the map.")
+    );
+    assert!(
+        app.screen()
+            .shows(&format!("{} clusters", count(n("cluster_count"))))
+    );
+
     // One kernel for the project, and nothing reached for the network.
     let sessions: Vec<SessionInfo> = call(&socket, Call::ListSessions);
     let ours: Vec<_> = sessions
@@ -482,4 +530,91 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
     );
     let _ = serve.kill();
     let _ = serve.wait();
+}
+
+/// Continue, once the "… finished in N s" notices over the footer have
+/// gone (five seconds each).
+fn continue_on(app: &mut Headless) {
+    app.wait_for_gone("id:notice-card", Duration::from_secs(30))
+        .unwrap();
+    app.press("id:guided-continue").unwrap();
+}
+
+/// Waits (up to `seconds`) for the open step's run to end, and checks the
+/// footer showed a line the step printed (`printed`, then more).
+fn finish(app: &mut Headless, printed: &str, seconds: u64) {
+    let followed = Cell::new(false);
+    app.wait_until(
+        &format!("the run printing {printed:?} to finish"),
+        Duration::from_secs(seconds),
+        |screen| {
+            if screen.texts().iter().any(|t| t.starts_with(printed)) {
+                followed.set(true);
+            }
+            screen.matches("text:Ready to continue") == Ok(true)
+                || screen.matches("id:py-open-ready") == Ok(true)
+        },
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
+    assert!(
+        followed.get(),
+        "the footer never showed a line starting {printed:?}: {:?}",
+        app.screen().texts()
+    );
+}
+
+/// A step as the analysis recorded it once it finished: the record is
+/// saved just after the page shows it, so it is read again until then (half
+/// a minute at most).
+fn recorded(project: &str, id: GuidedStepId) -> GuidedStep {
+    let file = Path::new(project).join(".sandhill/analysis.json");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let step = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<GuidedAnalysis>(&text).ok())
+            .and_then(|analysis| analysis.steps.into_iter().find(|s| s.id == id))
+            .filter(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning));
+        if let Some(step) = step {
+            return step;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{id:?} was never recorded as finished"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The page shows what the step recorded: its tiles, its sentence, its
+/// figures in order (each thumbnail and label) and its checks word for
+/// word.
+fn shows_result(app: &Headless, step: &GuidedStep, tiles: &[(&str, String)], figures: &[&str]) {
+    let texts = || format!("{:?}", app.screen().texts());
+    for (label, value) in tiles {
+        assert!(app.screen().shows(label), "{label}\n{}", texts());
+        assert!(app.screen().shows(value), "{label} {value}\n{}", texts());
+    }
+    let sentence = step.sentence.as_deref().expect("the step's sentence");
+    assert!(app.screen().shows(sentence), "{sentence}\n{}", texts());
+    let labels: Vec<&str> = step.figures.iter().map(|f| f.label.as_str()).collect();
+    assert_eq!(labels, figures);
+    for figure in &step.figures {
+        assert!(
+            app.screen()
+                .matches(&format!("id:guide-figure-{}", figure.file))
+                .unwrap(),
+            "{}",
+            figure.file
+        );
+        assert!(app.screen().shows(&figure.label), "{}", figure.label);
+    }
+    for check in &step.checks {
+        assert!(
+            app.screen().shows(&check.text),
+            "{}\n{}",
+            check.text,
+            texts()
+        );
+    }
 }
