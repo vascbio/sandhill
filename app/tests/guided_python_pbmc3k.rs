@@ -3,7 +3,10 @@
 //! sandhill-omicverse, reads Your samples in its kernel and shows its
 //! checks word for word, then runs the Quality check, following what it
 //! prints in the footer, and shows the tiles, each sample's table and the
-//! checks as the analysis recorded them.
+//! checks as the analysis recorded them; then Normalise, Clusters, Marker
+//! genes (its table opened from the file in the data explorer) and, with a
+//! local copy of SCSA's database (`SANDHILL_SCSA_DB`), Name the clusters
+//! with SCSA's suggestions, one used.
 //!
 //! Skips (with a message) unless `SANDHILL_TEST_OMICVERSE_ENV` names a
 //! conda environment called sandhill-omicverse (it is listed in the test
@@ -501,6 +504,117 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         app.screen()
             .shows(&format!("{} clusters", count(n("cluster_count"))))
     );
+
+    // Marker genes: Wilcoxon, nothing to choose; the caution, the tile, the
+    // dot plot and the table, which opens from its file in this session.
+    continue_on(&mut app);
+    app.wait_for_within("id:guided-run >> text:Find Marker Genes", wait)
+        .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let caution =
+        "Markers describe clusters. They aren't evidence that a condition changed a gene.";
+    assert!(app.screen().shows(caution));
+    app.press("id:guided-run").unwrap();
+    finish(&mut app, "Finding marker genes…", 300);
+    let markers = recorded(&project, GuidedStepId::Markers);
+    let rows = markers.facts["rows"].as_u64().unwrap();
+    assert!(rows > 0);
+    shows_result(
+        &app,
+        &markers,
+        &[("Marker rows", count(rows))],
+        &["Top cluster marker genes"],
+    );
+    assert!(app.screen().shows(caution));
+    assert!(app.screen().shows(
+        "larger dots mean more cells express the gene; warmer colours show higher average expression, scaled for each gene."
+    ));
+    app.press("id:py-open-table-sc_markers").unwrap();
+    app.wait_until(
+        "the markers table in the data explorer",
+        Duration::from_secs(60),
+        |screen| {
+            screen
+                .texts()
+                .iter()
+                .any(|t| t.ends_with(" rows · 7 columns"))
+        },
+    )
+    .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    // Back to the Guide, which the table took the place of.
+    app.press("id:guide-tab").unwrap();
+    app.wait_for_within("id:guided-continue", wait).unwrap();
+
+    // Name the clusters: with SCSA's checked database in the analysis (a
+    // local copy; nothing downloads), its suggestions wait beside each
+    // cluster, marked as SCSA's, until Use.
+    let scsa = std::env::var_os("SANDHILL_SCSA_DB")
+        .map(PathBuf::from)
+        .filter(|file| file.is_file());
+    match scsa {
+        Some(file) => {
+            let folder = Path::new(&project).join("results/genesets/scsa");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::copy(&file, folder.join("pySCSA_2023_v2_plus.db")).unwrap();
+            continue_on(&mut app);
+            app.wait_for_within("id:guided-run >> text:Save Names", wait)
+                .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            app.wait_until("SCSA's database read", wait, |screen| {
+                screen.enabled("id:py-suggest-scsa") == Ok(true)
+            })
+            .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            app.press("id:py-suggest-scsa").unwrap();
+            app.wait_for_within("id:py-use-scsa-1", Duration::from_secs(300))
+                .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            let suggested = app
+                .screen()
+                .texts()
+                .into_iter()
+                .filter(|t| t.starts_with("SCSA suggests "))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                suggested.len() as u64,
+                clusters.facts["cluster_count"].as_u64().unwrap(),
+                "{suggested:?}"
+            );
+            assert!(
+                app.screen().shows("SCSA"),
+                "the mark of where it comes from"
+            );
+            // Nothing is named until Use.
+            assert_eq!(app.screen().input_text("id:sc-name-1").unwrap(), Some(""));
+            let name = suggested
+                .iter()
+                .find_map(|t| {
+                    t.strip_prefix("SCSA suggests ")
+                        .and_then(|rest| rest.split(" (score ").next())
+                })
+                .unwrap()
+                .to_owned();
+            app.press("id:py-use-scsa-1").unwrap();
+            app.wait_until("the name used", wait, |screen| {
+                screen.input_text("id:sc-name-1") == Ok(Some(name.as_str()))
+            })
+            .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+            app.press("id:guided-run").unwrap();
+            finish(&mut app, "Saving cluster names…", 300);
+            let names = recorded(&project, GuidedStepId::Names);
+            let saved = &names.requests[0];
+            let sandhill_proto::QuickRequest::ScNamesPython { names: saved, .. } = saved else {
+                panic!("{saved:?}")
+            };
+            assert_eq!(saved[0].name, name);
+            assert!(!saved[0].markers.is_empty(), "SCSA's supporting genes");
+            assert!(saved[1..].iter().all(|n| n.name == "Unknown"));
+            assert!(
+                app.screen()
+                    .matches("id:py-open-table-sc_cluster_names")
+                    .unwrap()
+            );
+        }
+        None => eprintln!(
+            "skipping Name the clusters: no local SANDHILL_SCSA_DB (pySCSA_2023_v2_plus.db)"
+        ),
+    }
 
     // One kernel for the project, and nothing reached for the network.
     let sessions: Vec<SessionInfo> = call(&socket, Call::ListSessions);
