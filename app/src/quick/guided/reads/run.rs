@@ -88,6 +88,15 @@ impl Workbench {
                 }
                 Err(err) => r.state_error = Some(format!("{err:#}")),
             });
+            // A new analysis opens on Your reads, where the organism and
+            // the samples are checked before anything is counted.
+            if not_started {
+                wb.update_quick(|q| {
+                    if q.step_open.is_none() {
+                        q.step_open = Some(sandhill_proto::GuidedStepId::Reads);
+                    }
+                });
+            }
             if running {
                 wb.reads_follow();
             }

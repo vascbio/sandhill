@@ -23,6 +23,9 @@ use nsh_testing::Headless;
 mod common;
 mod support;
 
+/// A saved server that isn't connected: its automatic connection is off.
+const SERVER: &str = "lab-gpu";
+
 fn sandhilld() -> Option<PathBuf> {
     let path = std::env::var_os("SANDHILL_DAEMON")
         .map(PathBuf::from)
@@ -63,6 +66,35 @@ fn start_from_fastq_files_and_review_the_count() {
     let lab = root.join("lab");
     std::fs::create_dir_all(&home).unwrap();
     std::fs::create_dir_all(&lab).unwrap();
+    // A saved server that isn't connected, for "Count on:"; set-up of R
+    // and Python put off, so Welcome opens on Start an Analysis.
+    let app_dir = home.join(".sandhill/app");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(
+        app_dir.join("gpui.json"),
+        serde_json::json!({
+            "environmentSetupDeferred": true,
+            "serverAutoConnect": {SERVER: false},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        app_dir.join("servers.json"),
+        serde_json::json!([SERVER]).to_string(),
+    )
+    .unwrap();
+    // `ssh` fails at once, so nothing here can reach a real server.
+    let ssh = root.join("ssh");
+    std::fs::write(
+        &ssh,
+        "#!/bin/sh\necho 'ssh: Could not resolve hostname (test stand-in)' >&2\nexit 255\n",
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let mut serve = std::process::Command::new(&exe)
         .arg("--state-dir")
         .arg(&state)
@@ -83,6 +115,7 @@ fn start_from_fastq_files_and_review_the_count() {
         std::env::remove_var("SANDHILL_APPEARANCE");
         std::env::set_var("SANDHILL_GLASS", "1");
         std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
+        std::env::set_var("SANDHILL_SSH", &ssh);
     }
     sandhill::init().unwrap();
 
@@ -92,13 +125,6 @@ fn start_from_fastq_files_and_review_the_count() {
     let mut app = Headless::start(config).unwrap();
     let long = Duration::from_secs(60);
 
-    app.wait_for_within("text:Set up R and Python · Step 1 of 3", long)
-        .unwrap();
-    app.wait_for_within("text:Use what's on this computer", long)
-        .unwrap();
-    app.wait_for_within("text:Everything in one folder", long)
-        .unwrap();
-    app.press("id:setup-later").unwrap();
     app.wait_for_within("text:What do you have?", long).unwrap();
     app.press("id:analysis-own-data").unwrap();
     app.wait_for_within(
@@ -111,9 +137,20 @@ fn start_from_fastq_files_and_review_the_count() {
         .unwrap();
     app.press("id:analysis-from-fastq").unwrap();
     app.wait_for_within("text:Your reads", long).unwrap();
-    // This Mac alone: "Count on:" says it in words; Continue waits.
+    // "Count on:" offers this Mac and the saved server; a server that
+    // isn't connected says so, with Connect, as GEO's row does.
     app.wait_for_within("text:Count on:", long).unwrap();
-    app.wait_for_within("text:This Mac", long).unwrap();
+    app.wait_for_within(&format!("id:analysis-count-on-{SERVER}"), long)
+        .unwrap();
+    app.press(&format!("id:analysis-count-on-{SERVER}"))
+        .unwrap();
+    app.wait_for_within(&format!("text:{SERVER} isn't connected."), long)
+        .unwrap();
+    app.wait_for_within("text:Connect", long).unwrap();
+    app.press(&format!("id:analysis-count-on-{}", sandhill_link::LOCAL))
+        .unwrap();
+    app.wait_for_gone(&format!("text:{SERVER} isn't connected."), long)
+        .unwrap();
     assert!(app.screen().matches("id:analysis-reads-continue").unwrap());
 
     // An empty folder: nothing found, said with the endings looked for.
@@ -177,7 +214,7 @@ fn start_from_fastq_files_and_review_the_count() {
     app.wait_for_within("text:2 Count the reads", long).unwrap();
     app.wait_for_within("text:3 Your samples", long).unwrap();
     assert!(!app.screen().matches("text:Read quality").unwrap());
-    app.press("id:guided-step-1").unwrap();
+    // A new analysis opens on Your reads, where the organism is chosen.
     app.wait_for_within("id:reads-page", long).unwrap();
     app.wait_for_within(
         "text:Some samples have a read 1 and a read 2, and some one file: single-end reads.",
