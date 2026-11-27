@@ -481,9 +481,11 @@ files from GEO as input (worth its own plan).
    p-values with the tested genes as background).
 2. **The usage report:** stop it in every Python session Sandhill starts
    (the Console, notebooks, guided analyses, agents' sessions), say so on
-   R and Python and in a guided analysis's methods, and ask OmicVerse's
-   authors for an off switch. Built now, ahead of the rest, since it
-   reaches Juanjose's own OmicVerse use in Sandhill today.
+   R and Python and in a guided analysis's methods. Built now, ahead of
+   the rest, since it reaches Juanjose's own OmicVerse use in Sandhill
+   today. Asking OmicVerse's authors for an off switch: Juanjose writes to
+   the author privately; Sandhill's side posts nothing (Juanjose,
+   2026-11-26).
 3. **Which Python:** a separate pinned `sandhill-omicverse` environment,
    with pip allowed for OmicVerse there (an exception to conda-only);
    Juanjose's own environment can be chosen instead, with a version warning,
