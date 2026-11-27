@@ -555,7 +555,10 @@ async fn check_levels(client: &mut Client, session: &str, flags: [&str; 2]) {
     .unwrap()
     .unwrap();
     assert_eq!(all.rows, 30);
+    // A missing value in the first row of the first three takes no place.
     assert_eq!(levels(&all), want(flags));
+    let missing: Vec<u64> = all.columns.iter().take(3).map(|c| c.missing).collect();
+    assert_eq!(missing, [1, 1, 1]);
     let filtered = tokio::time::timeout(
         TIMEOUT,
         client.table_summary(session, &["lv".into()], &[filter(1, "=", &["x"])], ""),
@@ -603,7 +606,7 @@ async fn r_tables_are_read_filtered_sorted_and_exported() {
     run(
         &mut client,
         &session,
-        "lv <- data.frame(grp = factor(rep(c('a', 'b', 'c'), 10), levels = c('b', 'a', 'c', 'unused')), txt = rep(c('z', 'y', 'x'), 10), flag = rep(c(TRUE, FALSE, TRUE), 10), many = c(sprintf('v%02d', 1:25), sprintf('v%02d', 1:5)), id = sprintf('id%02d', 1:30), n = 1:30, stringsAsFactors = FALSE)",
+        "lv <- data.frame(grp = factor(rep(c('a', 'b', 'c'), 10), levels = c('b', 'a', 'c', 'unused')), txt = rep(c('z', 'y', 'x'), 10), flag = rep(c(TRUE, FALSE, TRUE), 10), many = c(sprintf('v%02d', 1:25), sprintf('v%02d', 1:5)), id = sprintf('id%02d', 1:30), n = 1:30, stringsAsFactors = FALSE)\nlv$grp[1] <- NA\nlv$txt[1] <- NA\nlv$flag[1] <- NA",
         None,
         None,
     )
@@ -688,7 +691,7 @@ async fn python_tables_are_read_filtered_sorted_and_exported() {
     run(
         &mut client,
         &session,
-        "lv = pd.DataFrame({'grp': pd.Categorical(['a', 'b', 'c'] * 10, categories=['b', 'a', 'c', 'unused']), 'txt': ['z', 'y', 'x'] * 10, 'flag': [True, False, True] * 10, 'many': [f'v{i:02d}' for i in range(1, 26)] + [f'v{i:02d}' for i in range(1, 6)], 'id': [f'id{i:02d}' for i in range(1, 31)], 'n': list(range(1, 31))})",
+        "lv = pd.DataFrame({'grp': pd.Categorical([None, 'b', 'c'] + ['a', 'b', 'c'] * 9, categories=['b', 'a', 'c', 'unused']), 'txt': [None, 'y', 'x'] + ['z', 'y', 'x'] * 9, 'flag': pd.array([None, False, True] + [True, False, True] * 9, dtype='boolean'), 'many': [f'v{i:02d}' for i in range(1, 26)] + [f'v{i:02d}' for i in range(1, 6)], 'id': [f'id{i:02d}' for i in range(1, 31)], 'n': list(range(1, 31))})",
         None,
         None,
     )

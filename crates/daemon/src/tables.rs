@@ -388,7 +388,7 @@ __WALK__
                         levels = sorted(set(bool(x) for x in whole.tolist()))
                     else:
                         levels = sorted(set(whole.astype(str).tolist()))
-                except TypeError:
+                except Exception:
                     levels = []
                 if 0 < len(levels) <= 20 and len(levels) < len(whole):
                     line("SANDHILL_LEVELS", c, *[esc(str(v)) for v in levels])
