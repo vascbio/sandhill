@@ -15,6 +15,7 @@
 //! with what it needs on this Mac, and how the two differ.
 
 pub mod geo;
+pub mod reads;
 
 use std::path::Path;
 
@@ -35,6 +36,10 @@ pub enum Stage {
     Question,
     /// The kind of experiment.
     Kind,
+    /// What a bulk analysis starts from: a count table or FASTQ files.
+    From,
+    /// Your reads: where the FASTQ files are, and a sample sheet.
+    Reads,
     /// R or Python, for a single-cell analysis.
     Language,
     /// The experiment's inputs and an optional sample sheet.
@@ -48,6 +53,8 @@ impl Stage {
         Some(match name {
             "question" => Stage::Question,
             "kind" => Stage::Kind,
+            "from" => Stage::From,
+            "reads" => Stage::Reads,
             "language" => Stage::Language,
             "files" => Stage::Files,
             "place" => Stage::Place,
@@ -76,6 +83,10 @@ pub struct Setup {
     pub name: Signal<String>,
     pub creating: Signal<bool>,
     pub problem: Signal<Option<String>>,
+    /// A bulk analysis starts from FASTQ files, not a count table.
+    pub from_fastq: Signal<bool>,
+    /// Your reads, when it does.
+    pub reads: Signal<reads::ReadsStart>,
 }
 
 thread_local! {
@@ -114,6 +125,8 @@ pub fn setup() -> Setup {
                 name: signal(String::new()),
                 creating: signal(false),
                 problem: signal(None),
+                from_fastq: signal(false),
+                reads: signal(reads::ReadsStart::default()),
             })
         })
     })
@@ -145,10 +158,11 @@ impl Setup {
             }
             self.kind.set(kind);
             if kind == GuidedKind::SingleCell {
+                self.from_fastq.set(false);
                 self.stage.set(Stage::Language);
             } else {
                 self.language.set(GuidedLanguage::R);
-                self.stage.set(Stage::Files);
+                self.stage.set(Stage::From);
             }
         });
     }
@@ -176,7 +190,7 @@ impl Setup {
     fn before_files(&self) -> Stage {
         match self.kind.get_untracked() {
             GuidedKind::SingleCell => Stage::Language,
-            GuidedKind::BulkRnaseq => Stage::Kind,
+            GuidedKind::BulkRnaseq => Stage::From,
         }
     }
 
@@ -263,6 +277,13 @@ impl Setup {
             self.removing_sample.set(None);
             self.sheet.set(None);
             self.parent.set(None);
+            self.from_fastq.set(false);
+            self.reads.update(|r| {
+                *r = reads::ReadsStart {
+                    generation: r.generation + 1,
+                    ..reads::ReadsStart::default()
+                }
+            });
         });
     }
 }
@@ -498,6 +519,10 @@ impl Welcome {
 /// - `analysis-samples PATH…` (separated by `|`), `analysis-remove-ask N`,
 ///   `analysis-remove N`;
 /// - `analysis-continue`, `analysis-name NAME`, `analysis-parent PATH`;
+/// - `analysis-from table|fastq`: "What do you start from?"'s choices;
+///   `analysis-count-on HOST`, `analysis-reads-folder PATH`,
+///   `analysis-reads-sheet PATH`, `analysis-reads-no-sheet` and
+///   `analysis-reads-state`: Your reads, the folder and sheet as if chosen;
 /// - `analysis-create`: Create, which makes the folder through the daemon
 ///   (only ever with a test home and a test daemon).
 pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
@@ -534,9 +559,37 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
         "analysis-samples" => s.add_samples(arg.split('|').map(str::to_string).collect()),
         "analysis-remove-ask" => s.removing_sample.set(Some(index()?)),
         "analysis-remove" => s.remove_sample(index()?),
+        "analysis-from" => reads::choose_from(match arg {
+            "table" => false,
+            "fastq" => true,
+            _ => return Err(format!("analysis-from table|fastq, not {arg:?}")),
+        }),
+        "analysis-count-on" => reads::choose_host(w, arg.to_string()),
+        "analysis-reads-folder" => reads::take_folder(w, arg.to_string()),
+        "analysis-reads-sheet" => reads::take_sheet(w, arg.to_string()),
+        "analysis-reads-no-sheet" => s.reads.update(|r| {
+            r.sheet = None;
+            r.sheet_read = None;
+        }),
+        "analysis-reads-state" => {
+            let r = s.reads.get_untracked();
+            let found = r.found_lines().map(|(_, first, detail)| (first, detail));
+            return Ok(format!(
+                ": stage {:?}, fastq {}, host {}, folder {:?}, looking {}, found {:?}, sheet {:?}",
+                s.stage.get_untracked(),
+                s.from_fastq.get_untracked(),
+                r.host,
+                r.folder,
+                r.looking,
+                found,
+                r.sheet,
+            ));
+        }
+        "analysis-continue" if s.stage.get_untracked() == Stage::Reads => reads::to_place(),
         "analysis-continue" => s.to_place(),
         "analysis-name" => s.name.set(arg.to_string()),
         "analysis-parent" => s.parent.set(Some(arg.to_string())),
+        "analysis-create" if s.from_fastq.get_untracked() => reads::create(w),
         "analysis-create" => w.analysis_create(),
         "analysis-geo" => geo::start(w),
         _ => return Err(format!("unknown Start an Analysis command {cmd:?}")),
@@ -686,7 +739,7 @@ pub fn page(w: &Welcome) -> AnyElement {
                     .child(choice(
                         "analysis-bulk",
                         "Bulk RNA-seq",
-                        "Gene expression across samples, starting from a count table (one column of counts per sample).",
+                        reads::BULK_LINE,
                         move || bulk_w.analysis_choose_kind(GuidedKind::BulkRnaseq),
                     ))
                     .child(choice(
@@ -698,7 +751,10 @@ pub fn page(w: &Welcome) -> AnyElement {
                     .child(row().child(back(Stage::Question)))
             }
             Stage::Language => language(w, page),
+            Stage::From => reads::from_page(page),
+            Stage::Reads => reads::reads_page(w, page),
             Stage::Files => files(w, page),
+            Stage::Place if s.from_fastq.get() => reads::place_page(w, page),
             Stage::Place => place(w, page),
         }
     };
@@ -1170,7 +1226,7 @@ mod tests {
         config.viewport = nsh_core::geometry::size(px(900.0), px(200.0));
         let mut app = nsh_testing::Headless::start(config).unwrap();
         app.wait_for_within(
-            "text:flow Language/R/Language Files/Python/Language Files/R/Kind",
+            "text:flow Language/R/Language Files/Python/Language From/R/From",
             std::time::Duration::from_secs(5),
         )
         .unwrap();
@@ -1236,6 +1292,24 @@ mod tests {
             COMPARISON[9],
             ("Figures", "scop's, D3 colours", "OmicVerse's own look")
         );
+    }
+
+    #[test]
+    fn bulk_names_both_starts_as_drawn() {
+        assert_eq!(
+            reads::BULK_LINE,
+            "Gene expression across samples, from a count table or from the sequencer’s FASTQ files."
+        );
+        assert_eq!(
+            reads::TABLE_LINE,
+            "One column of counts per sample, from your core facility or a pipeline: CSV, TSV, text or Excel."
+        );
+        assert_eq!(
+            reads::FASTQ_LINE,
+            "A folder of .fastq.gz files on this Mac or a connected server. Sandhill counts them first, with Salmon: a few hours, asked before anything installs or downloads."
+        );
+        assert_eq!(Stage::from_name("from"), Some(Stage::From));
+        assert_eq!(Stage::from_name("reads"), Some(Stage::Reads));
     }
 
     #[test]

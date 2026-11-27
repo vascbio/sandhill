@@ -1,0 +1,226 @@
+//! Start an Analysis from FASTQ files on nsh's headless driver, against a
+//! test-owned sandhilld and a temporary home (Juanjose, 2026-11-27,
+//! `docs/design/fastq-bulk-plan.md`): "What do you start from?", Your
+//! reads finding the fixture's six samples, Name and place, then the Guide
+//! with Your reads and Count the reads and the review opened in place. The
+//! review is cancelled: nothing installs or downloads here.
+//!
+//! Skips (with a message) when sandhilld isn't built. A file of its own,
+//! so its `HOME` is its own process's.
+
+#![cfg(target_os = "macos")]
+
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use nsh_core::geometry::{px, size};
+use nsh_core::platform::Os;
+use nsh_engine::EngineConfig;
+use nsh_testing::Headless;
+
+#[path = "../../crates/daemon/tests/common/mod.rs"]
+mod common;
+mod support;
+
+fn sandhilld() -> Option<PathBuf> {
+    let path = std::env::var_os("SANDHILL_DAEMON")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/debug/sandhilld")
+        });
+    path.exists().then_some(path)
+}
+
+/// A text query that matches `s` exactly, slashes and dots included.
+fn literal(s: &str) -> String {
+    let mut out = String::from("/^");
+    for c in s.chars() {
+        if "\\.^$|?*+()[]{}/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push_str("$/");
+    out
+}
+
+#[test]
+fn start_from_fastq_files_and_review_the_count() {
+    let Some(exe) = sandhilld() else {
+        eprintln!("skipping: build sandhilld first (cargo build -p sandhill-daemon)");
+        return;
+    };
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../tests/fixtures/reads/fastq")
+        .canonicalize()
+        .unwrap();
+    let dir = common::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let home = root.join("home");
+    let state = root.join("state");
+    let socket = state.join("sandhilld.sock");
+    let lab = root.join("lab");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::create_dir_all(&lab).unwrap();
+    let mut serve = std::process::Command::new(&exe)
+        .arg("--state-dir")
+        .arg(&state)
+        .arg("serve")
+        .env("HOME", &home)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    support::wait_for_daemon(&socket, &mut serve);
+    // SAFETY: this test is the only one in its process that reads them.
+    unsafe {
+        std::env::set_var("HOME", &home);
+        std::env::set_var("SANDHILL_DAEMON", &exe);
+        std::env::set_var("SANDHILL_SOCKET", &socket);
+        std::env::set_var("SANDHILL_STATE_DIR", &state);
+        std::env::remove_var("SANDHILL_DAEMON_BUILDS");
+        std::env::remove_var("SANDHILL_APPEARANCE");
+        std::env::set_var("SANDHILL_GLASS", "1");
+        std::env::set_var("SANDHILL_MAIN_NORMAL", "1");
+    }
+    sandhill::init().unwrap();
+
+    let mut config = EngineConfig::new(nsh_core::element::Root::of::<sandhill::WelcomeApp>());
+    config.environment.os = Os::MacOs;
+    config.viewport = size(px(1400.0), px(1000.0));
+    let mut app = Headless::start(config).unwrap();
+    let long = Duration::from_secs(60);
+
+    app.wait_for_within("text:Set up R and Python · Step 1 of 3", long)
+        .unwrap();
+    app.wait_for_within("text:Use what's on this computer", long)
+        .unwrap();
+    app.wait_for_within("text:Everything in one folder", long)
+        .unwrap();
+    app.press("id:setup-later").unwrap();
+    app.wait_for_within("text:What do you have?", long).unwrap();
+    app.press("id:analysis-own-data").unwrap();
+    app.wait_for_within(
+        "text:Gene expression across samples, from a count table or from the sequencer’s FASTQ files.",
+        long,
+    )
+    .unwrap();
+    app.press("id:analysis-bulk").unwrap();
+    app.wait_for_within("text:What do you start from?", long)
+        .unwrap();
+    app.press("id:analysis-from-fastq").unwrap();
+    app.wait_for_within("text:Your reads", long).unwrap();
+    // This Mac alone: "Count on:" says it in words; Continue waits.
+    app.wait_for_within("text:Count on:", long).unwrap();
+    app.wait_for_within("text:This Mac", long).unwrap();
+    assert!(app.screen().matches("id:analysis-reads-continue").unwrap());
+
+    // An empty folder: nothing found, said with the endings looked for.
+    let empty = lab.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    app.on_pick_paths(vec![empty.clone()]).unwrap();
+    app.press("id:analysis-choose-reads").unwrap();
+    app.wait_for_within(
+        "text:/Sandhill looks for .fastq.gz, .fq.gz, .fastq and .fq.$/",
+        long,
+    )
+    .unwrap();
+
+    // The fixture: six samples, one of them single-end, two lanes in one.
+    app.on_pick_paths(vec![fixture.clone()]).unwrap();
+    app.press("id:analysis-choose-reads").unwrap();
+    app.wait_for_within("text:/^6 samples, single-end and paired-end, /", long)
+        .unwrap();
+    app.wait_for_within("text:13 FASTQ files.", long).unwrap();
+
+    // Name and place: put it in the test's own folder, not beside the
+    // repository's fixture.
+    app.press("id:analysis-reads-continue").unwrap();
+    app.wait_for_within("text:Name and place", long).unwrap();
+    app.on_pick_paths(vec![lab.clone()]).unwrap();
+    app.press("id:analysis-change-parent").unwrap();
+    app.wait_for_within(&format!("text:{}", literal(&lab.to_string_lossy())), long)
+        .unwrap();
+    app.press("id:analysis-create").unwrap();
+    let made = lab.join("fastq analysis");
+    for _ in 0..400 {
+        if made.join(".sandhill/analysis.json").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let record: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(made.join(".sandhill/analysis.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        record["reads"]["selection"]["samples"]
+            .as_array()
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(record["reads"]["selection"]["organism"], "human");
+    assert!(made.join("data/reads.csv").is_file());
+
+    // The Guide: Your reads, then Count the reads; Read quality waits for
+    // phase 2 and isn't drawn.
+    app.wait_for_within("text:Not now", long).unwrap();
+    app.press("text:Not now").unwrap();
+    app.wait_for_within("id:guide-header", long).unwrap();
+    app.wait_for_within("text:Bulk RNA-seq · human, GENCODE 50 · 6 samples", long)
+        .unwrap();
+    app.wait_for_within("text:fastq · 13 FASTQ files", long)
+        .unwrap();
+    app.wait_for_within("text:1 Your reads", long).unwrap();
+    app.wait_for_within("text:2 Count the reads", long).unwrap();
+    app.wait_for_within("text:3 Your samples", long).unwrap();
+    assert!(!app.screen().matches("text:Read quality").unwrap());
+    app.press("id:guided-step-1").unwrap();
+    app.wait_for_within("id:reads-page", long).unwrap();
+    app.wait_for_within(
+        "text:Some samples have a read 1 and a read 2, and some one file: single-end reads.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("text:None. You name the groups in Your samples.", long)
+        .unwrap();
+
+    // Count the reads: what will happen on this test home, then the
+    // review, which only reads; Cancel closes it.
+    app.press("id:guided-continue").unwrap();
+    app.wait_for_within("id:reads-count-page", long).unwrap();
+    app.wait_for_within(
+        "text:First, once on this Mac: the tools (sandhill-rnaseq) and the human reference (GENCODE 50), asked before anything installs or downloads.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within("text:Run this step to continue.", long)
+        .unwrap();
+    app.press("id:reads-set-up").unwrap();
+    app.wait_for_within("id:reads-review", long).unwrap();
+    app.wait_for_within(
+        "text:Count 6 samples on this Mac, after setting up what counting needs.",
+        long,
+    )
+    .unwrap();
+    app.wait_for_within(
+        "text:/^sandhill-rnaseq, made by Sandhill’s micromamba/",
+        long,
+    )
+    .unwrap();
+    app.press("id:reads-review-cancel").unwrap();
+    app.wait_for_gone("id:reads-review", long).unwrap();
+    // Your samples waits for the counts.
+    app.press("id:guided-step-3").unwrap();
+    app.wait_for_within("text:Your samples opens once the reads are counted.", long)
+        .unwrap();
+    app.wait_for_within("text:Finish the earlier steps first.", long)
+        .unwrap();
+
+    drop(app);
+    support::stop_app_daemons(&state);
+    let _ = serve.kill();
+    let _ = serve.wait();
+}

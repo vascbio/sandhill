@@ -131,6 +131,10 @@ fn start_an_analysis_opens_its_guide_in_the_guided_layout() {
     app.wait_for_within("text:What do you have?", long).unwrap();
     app.press("id:analysis-own-data").unwrap();
     app.press("id:analysis-bulk").unwrap();
+    // Bulk RNA-seq asks what it starts from (Juanjose, 2026-11-27).
+    app.wait_for_within("text:What do you start from?", long)
+        .unwrap();
+    app.press("id:analysis-from-table").unwrap();
     app.wait_for_within("text:Your files", long).unwrap();
     app.wait_for_within("text:None chosen", long).unwrap();
 
