@@ -685,6 +685,13 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
                 .unwrap();
         }
     );
+    let plots: Value = window
+        .call(Call::SessionPlots {
+            session: session.id.clone(),
+            limit: None,
+        })
+        .await
+        .unwrap();
     window.shutdown(&session.id).await.unwrap();
     if result["isError"] == true
         && result["content"][0]["text"]
@@ -699,6 +706,12 @@ async fn only_explore_tools_reach_the_registered_explore_window() {
         return;
     }
     let made = tool_json(&result);
+    assert!(
+        plots["plots"]
+            .as_array()
+            .is_some_and(|plots| plots.iter().any(|plot| plot["by"] == "Sandhill")),
+        "no Up/Down plot in Plots: {plots}"
+    );
     assert_eq!(made["numbers"]["up"], 20);
     assert_eq!(made["numbers"]["down"], 10);
     assert!(

@@ -1552,6 +1552,12 @@ pub fn result(request: &QuickRequest, mut reply: Value) -> Result<QuickResult> {
             result.sentence = sc_sentence(&reply)?;
         }
     }
+    if let Some(note) = reply["plot_style_note"].as_str() {
+        result.sentence = Some(match result.sentence {
+            Some(sentence) => format!("{sentence} {note}"),
+            None => note.to_owned(),
+        });
+    }
     Ok(result)
 }
 

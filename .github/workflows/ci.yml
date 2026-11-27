@@ -23,10 +23,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: Install Python and R kernels, pandas for the Data Explorer tests, matplotlib for redrawing plots, DT and Shiny for the Viewer's
+      - name: Install Python and R kernels and test packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-ipykernel python3-pandas python3-matplotlib r-base-core r-cran-irkernel r-cran-dt r-cran-shiny
+          # Explore's Up/Down test uses ggplot2 with PubOmixR absent.
+          sudo apt-get install -y --no-install-recommends python3-ipykernel python3-pandas python3-matplotlib r-base-core r-cran-irkernel r-cran-dt r-cran-shiny r-cran-ggplot2
           python3 -m ipykernel install --user
           # r-cran-irkernel ships its kernelspec in /usr/share/jupyter/kernels/ir,
           # so IRkernel::installspec() (which needs the jupyter CLI) isn't needed.
