@@ -120,8 +120,21 @@ pub struct GuidedPythonPin {
     /// Only the environment Sandhill made can be reinstalled by the Guide.
     #[serde(default)]
     pub can_repair: bool,
+    /// The optional composition test, offered separately from the base pin.
+    #[serde(default)]
+    pub sccoda: GuidedScCodaState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<GuidedPythonPinProblem>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GuidedScCodaState {
+    #[default]
+    Unavailable,
+    NotInstalled,
+    Ready,
+    NeedsAttention,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

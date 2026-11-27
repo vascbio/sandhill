@@ -152,6 +152,7 @@ pub fn runtime_name(runtime: &NewRuntime) -> String {
         NewRuntime::GuidedOmicverse | NewRuntime::GuidedOmicverseRepair => {
             "sandhill-omicverse".into()
         }
+        NewRuntime::GuidedOmicverseScCoda => "the scCODA add-on".into(),
         NewRuntime::Miniforge => "Miniforge".into(),
     }
 }

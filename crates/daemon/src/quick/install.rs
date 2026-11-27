@@ -609,6 +609,7 @@ pub(crate) fn runtime_title(runtime: &NewRuntime) -> &'static str {
         }
         NewRuntime::GuidedOmicverse => "Create sandhill-omicverse",
         NewRuntime::GuidedOmicverseRepair => "Repair sandhill-omicverse",
+        NewRuntime::GuidedOmicverseScCoda => "Install the scCODA add-on",
         NewRuntime::Miniforge => "Install Miniforge",
     }
 }

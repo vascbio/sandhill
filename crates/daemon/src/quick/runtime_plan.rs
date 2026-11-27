@@ -165,7 +165,9 @@ fn build(
                 &sources.channel("conda-forge"),
             )))
         }
-        NewRuntime::GuidedOmicverse | NewRuntime::GuidedOmicverseRepair => {
+        NewRuntime::GuidedOmicverse
+        | NewRuntime::GuidedOmicverseRepair
+        | NewRuntime::GuidedOmicverseScCoda => {
             guided_python::install_plan(search, record, sources, plan)
         }
         NewRuntime::PythonUv {
@@ -460,6 +462,10 @@ pub(super) fn run(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
         NewRuntime::GuidedOmicverseRepair => {
             space::check(Path::new(&plan.folder), need_mb(plan))?;
             guided_python::repair(record_path, plan)?;
+        }
+        NewRuntime::GuidedOmicverseScCoda => {
+            space::check(Path::new(&plan.folder), need_mb(plan))?;
+            guided_python::add_sccoda(record_path, plan)?;
         }
         NewRuntime::RFromCran => {
             let result = run_command(&plan.command);

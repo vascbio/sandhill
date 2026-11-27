@@ -228,6 +228,9 @@ pub enum NewRuntime {
     GuidedOmicverse,
     /// Reinstall the exact pin in the environment Sandhill made.
     GuidedOmicverseRepair,
+    /// Install the optional composition test in Sandhill's pinned environment.
+    #[serde(rename = "guided_omicverse_sccoda")]
+    GuidedOmicverseScCoda,
     /// A uv environment (`uv venv`) with Python, ipykernel and the
     /// package `sets` at `prefix`, its kernel registered for Jupyter.
     PythonUv {
@@ -243,7 +246,10 @@ pub enum NewRuntime {
 
 impl NewRuntime {
     pub fn uses_guided_omicverse_pin(&self) -> bool {
-        matches!(self, Self::GuidedOmicverse | Self::GuidedOmicverseRepair)
+        matches!(
+            self,
+            Self::GuidedOmicverse | Self::GuidedOmicverseRepair | Self::GuidedOmicverseScCoda
+        )
     }
 }
 

@@ -79,6 +79,7 @@ fn pin(state: GuidedPythonPinState, kernel: Option<&str>) -> GuidedPythonPin {
         packages: packages(),
         measurements: Some(mac()),
         can_repair: kernel.is_some(),
+        sccoda: Default::default(),
         problems: Vec::new(),
     }
 }

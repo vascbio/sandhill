@@ -6,12 +6,14 @@ use std::sync::LazyLock;
 use anyhow::{Context, Result, ensure};
 use sandhill_proto::{
     GuidedOmicverseCompatibility, GuidedPythonKernel, GuidedPythonMeasurements, GuidedPythonPin,
-    GuidedPythonPinProblem, GuidedPythonPinState, GuidedPythonReadiness, NewRuntime,
-    OmicversePrivacy, PlannedPackage, RuntimeInstallDetails, RuntimePlan,
+    GuidedPythonPinProblem, GuidedPythonPinState, GuidedPythonReadiness, GuidedScCodaState,
+    NewRuntime, OmicversePrivacy, PlannedPackage, RuntimeInstallDetails, RuntimePlan,
 };
 use serde::{Deserialize, Serialize};
 
-use super::{guided_openmp::SharedOpenmp, install, own, python, record, sources::Sources};
+use super::{
+    guided_openmp::SharedOpenmp, guided_sccoda, install, own, python, record, sources::Sources,
+};
 use crate::kernelspecs::{self, Found, Search};
 
 pub(super) const NAME: &str = "sandhill-omicverse";
@@ -50,13 +52,16 @@ static LOCK: LazyLock<Lock> = LazyLock::new(|| {
         .expect("the shipped OmicVerse package list")
 });
 
+fn platform_name() -> Option<&'static str> {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("macos", "aarch64") => Some("osx-arm64"),
+        ("linux", "x86_64") => Some("linux-64"),
+        _ => None,
+    }
+}
+
 fn platform() -> Option<&'static Platform> {
-    let name = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => "osx-arm64",
-        ("linux", "x86_64") => "linux-64",
-        _ => return None,
-    };
-    LOCK.platforms.get(name)
+    LOCK.platforms.get(platform_name()?)
 }
 
 fn pip_parts(spec: &str) -> (&str, &str) {
@@ -64,9 +69,12 @@ fn pip_parts(spec: &str) -> (&str, &str) {
     (name.split('[').next().unwrap_or(name), version)
 }
 
-fn packages(platform: &Platform) -> Vec<PlannedPackage> {
-    platform
-        .conda
+fn packages(
+    conda: &[String],
+    pip: &[String],
+    openmp: Option<&SharedOpenmp>,
+) -> Vec<PlannedPackage> {
+    conda
         .iter()
         .map(|spec| {
             let mut parts = spec.split('=');
@@ -77,15 +85,16 @@ fn packages(platform: &Platform) -> Vec<PlannedPackage> {
                 spec: spec.clone(),
             }
         })
-        .chain(LOCK.pip.iter().map(|spec| {
+        .chain(pip.iter().map(|spec| {
             let (name, version) = pip_parts(spec);
+            let linked = openmp.filter(|openmp| name == openmp.package);
             PlannedPackage {
                 name: name.into(),
                 version: Some(version.into()),
-                source: if name == platform.openmp.package {
+                source: if let Some(openmp) = linked {
                     format!(
                         "PyPI, linked to conda-forge’s {} in this environment",
-                        platform.openmp.provider
+                        openmp.provider
                     )
                 } else {
                     "PyPI".into()
@@ -116,7 +125,12 @@ fn matches_pin(probe: &python::PythonPackages, platform: &Platform) -> bool {
 
 fn probe_names() -> Vec<&'static str> {
     let mut names = PACKAGES.to_vec();
-    names.extend(LOCK.pip.iter().map(|spec| pip_parts(spec).0));
+    names.extend(
+        LOCK.pip
+            .iter()
+            .chain(&guided_sccoda::LOCK.pip)
+            .map(|spec| pip_parts(spec).0),
+    );
     names.sort_unstable();
     names.dedup();
     names
@@ -159,13 +173,15 @@ fn repair_target(search: &Search, record_path: &Path) -> Option<PathBuf> {
         .find(|prefix| can_repair(record_path, prefix))
 }
 
-fn pin_problems(
+fn package_problems(
     prefix: &Path,
-    platform: &Platform,
+    conda_specs: &[String],
+    pip_specs: &[String],
+    openmp: Option<&SharedOpenmp>,
     probe: Option<&python::PythonPackages>,
 ) -> Vec<GuidedPythonPinProblem> {
     let conda = record::conda_builds(prefix).unwrap_or_default();
-    let conda_problems = platform.conda.iter().filter_map(|spec| {
+    let conda_problems = conda_specs.iter().filter_map(|spec| {
         let (name, rest) = spec.split_once('=').expect("a conda package name");
         let (expected, build) = rest.split_once('=').expect("an exact conda pin");
         let got = conda.get(name);
@@ -180,7 +196,7 @@ fn pin_problems(
             installed_build: got.map(|(_, build)| build.clone()),
         })
     });
-    let pip_problems = LOCK.pip.iter().filter_map(|spec| {
+    let pip_problems = pip_specs.iter().filter_map(|spec| {
         let (name, expected) = pip_parts(spec);
         let installed = match probe {
             Some(probe) => probe.packages.get(name).cloned(),
@@ -188,17 +204,41 @@ fn pin_problems(
         };
         let wrong_version = installed.as_deref() != Some(expected);
         let wrong_openmp =
-            name == platform.openmp.package && platform.openmp.check(prefix).is_err();
-        (wrong_version || wrong_openmp).then(|| GuidedPythonPinProblem {
+            openmp.filter(|openmp| name == openmp.package && openmp.check(prefix).is_err());
+        (wrong_version || wrong_openmp.is_some()).then(|| GuidedPythonPinProblem {
             package: name.into(),
             expected: expected.into(),
             installed,
             expected_build: wrong_openmp
-                .then(|| format!("uses conda-forge’s {}", platform.openmp.provider)),
-            installed_build: wrong_openmp.then(|| "OpenMP needs Repair".into()),
+                .map(|openmp| format!("uses conda-forge’s {}", openmp.provider)),
+            installed_build: wrong_openmp.map(|_| "OpenMP needs Repair".into()),
         })
     });
     conda_problems.chain(pip_problems).collect()
+}
+
+fn sccoda_problems(
+    prefix: &Path,
+    probe: Option<&python::PythonPackages>,
+) -> Vec<GuidedPythonPinProblem> {
+    let lock = &*guided_sccoda::LOCK;
+    package_problems(prefix, &lock.conda, &lock.pip, None, probe)
+}
+
+fn sccoda_state(
+    exact: bool,
+    requested: bool,
+    problems: &[GuidedPythonPinProblem],
+) -> GuidedScCodaState {
+    if requested && !problems.is_empty() {
+        GuidedScCodaState::NeedsAttention
+    } else if !exact {
+        GuidedScCodaState::Unavailable
+    } else if problems.is_empty() {
+        GuidedScCodaState::Ready
+    } else {
+        GuidedScCodaState::NotInstalled
+    }
 }
 
 fn as_kernel(
@@ -273,18 +313,36 @@ pub(crate) fn readiness(
         .as_ref()
         .zip(platform)
         .is_some_and(|(probe, platform)| matches_pin(probe, platform));
-    let state = match (platform, &installed, exact) {
+    let mut problems =
+        installed
+            .as_deref()
+            .zip(platform)
+            .map_or_else(Vec::new, |(prefix, platform)| {
+                package_problems(
+                    prefix,
+                    &platform.conda,
+                    &LOCK.pip,
+                    Some(&platform.openmp),
+                    probe_pin.as_ref(),
+                )
+            });
+    let sccoda = installed
+        .as_deref()
+        .map_or(GuidedScCodaState::Unavailable, |prefix| {
+            let requested = guided_sccoda::requested(prefix);
+            let addon = sccoda_problems(prefix, probe_pin.as_ref());
+            let state = sccoda_state(exact, requested, &addon);
+            if requested {
+                problems.extend(addon);
+            }
+            state
+        });
+    let state = match (platform, &installed, exact && problems.is_empty()) {
         (None, _, _) => UnsupportedPlatform,
         (Some(_), None, _) => NotMade,
         (Some(_), Some(_), true) => Ready,
         (Some(_), Some(_), false) => NeedsAttention,
     };
-    let problems = installed
-        .as_deref()
-        .zip(platform)
-        .map_or_else(Vec::new, |(prefix, platform)| {
-            pin_problems(prefix, platform, probe_pin.as_ref())
-        });
     let selected = match kernel {
         None => pinned.map(|found| as_kernel(found, probe_pin.as_ref(), exact)),
         Some(id) => found.iter().find(|k| k.dir.kernel_name == id).map(|found| {
@@ -305,9 +363,11 @@ pub(crate) fn readiness(
             folder: folder.map(|p| p.to_string_lossy().into_owned()),
             kernel: pinned.map(|k| k.dir.kernel_name.clone()),
             state,
-            packages: platform.map_or_else(Vec::new, packages),
+            packages: platform
+                .map_or_else(Vec::new, |p| packages(&p.conda, &LOCK.pip, Some(&p.openmp))),
             measurements: platform.map(|p| p.measurements),
             can_repair: repair.is_some() && platform.is_some(),
+            sccoda,
             problems,
         },
         selected,
@@ -320,6 +380,7 @@ pub(crate) struct RunContext {
     pub pinned_prefix: Option<PathBuf>,
     pub protection_confirmed: bool,
     pub needs_openmp_repair: bool,
+    pub sccoda: GuidedScCodaState,
 }
 
 pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
@@ -327,6 +388,16 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
         .into_iter()
         .find(|found| found.dir.kernel_name == kernel && is_python(found))
         .and_then(|found| probe(&found, search));
+    let pinned = inspected
+        .as_ref()
+        .filter(|p| platform().is_some_and(|platform| matches_pin(p, platform)));
+    let sccoda = pinned.map_or(GuidedScCodaState::Unavailable, |probe| {
+        sccoda_state(
+            true,
+            guided_sccoda::requested(&probe.prefix),
+            &sccoda_problems(&probe.prefix, Some(probe)),
+        )
+    });
     RunContext {
         tested: TESTED,
         protection_confirmed: inspected
@@ -339,9 +410,8 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
                 p.prefix.file_name().is_some_and(|name| name == NAME)
                     && platform.openmp.check(&p.prefix).is_err()
             }),
-        pinned_prefix: inspected
-            .filter(|p| platform().is_some_and(|platform| matches_pin(p, platform)))
-            .map(|p| p.prefix),
+        pinned_prefix: pinned.map(|probe| probe.prefix.clone()),
+        sccoda,
     }
 }
 
@@ -356,9 +426,19 @@ pub(super) fn install_plan(
     let platform = platform()
         .context("Sandhill's OmicVerse package list is for Apple-silicon Macs and x86-64 Linux.")?;
     let repair = plan.runtime == NewRuntime::GuidedOmicverseRepair;
+    let add_sccoda = plan.runtime == NewRuntime::GuidedOmicverseScCoda;
     let (tool, root) = python::find_tool(search)
         .context("mamba or conda isn't on this computer. Install Miniforge first.")?;
-    let folder = if repair {
+    let folder = if add_sccoda {
+        let folder = repair_target(search, record_path)
+            .context("Make sandhill-omicverse in Sandhill before adding scCODA.")?;
+        let probe = checked_addon_base(&folder, platform)?;
+        ensure!(
+            !sccoda_problems(&folder, Some(&probe)).is_empty(),
+            "sandhill-omicverse already has the scCODA add-on."
+        );
+        folder
+    } else if repair {
         repair_target(search, record_path)
             .context("Sandhill can repair only the sandhill-omicverse environment it made.")?
     } else {
@@ -376,7 +456,7 @@ pub(super) fn install_plan(
         "mamba and conda can't use a folder whose path has spaces."
     );
     ensure!(
-        repair || folder.symlink_metadata().is_err(),
+        repair || add_sccoda || folder.symlink_metadata().is_err(),
         "{prefix} already exists."
     );
     plan.tool = tool.to_string_lossy().into_owned();
@@ -386,7 +466,11 @@ pub(super) fn install_plan(
         "env",
         "CONDA_CREATE_DEFAULT_PACKAGES=",
         &plan.tool,
-        if repair { "install" } else { "create" },
+        if repair || add_sccoda {
+            "install"
+        } else {
+            "create"
+        },
         "-y",
         "-p",
         prefix,
@@ -397,11 +481,20 @@ pub(super) fn install_plan(
     ];
     if repair {
         conda_args.push("--force-reinstall");
+    } else if add_sccoda {
+        conda_args.push("--freeze-installed");
     }
+    let with_sccoda = add_sccoda || repair && guided_sccoda::requested(&folder);
+    let base_conda = if add_sccoda { &[][..] } else { &platform.conda };
+    let base_pip = if add_sccoda { &[][..] } else { &LOCK.pip };
+    let extras = with_sccoda.then_some(&*guided_sccoda::LOCK);
     let conda = install::quote(
-        conda_args
-            .into_iter()
-            .chain(platform.conda.iter().map(String::as_str)),
+        conda_args.into_iter().chain(
+            base_conda
+                .iter()
+                .chain(extras.into_iter().flat_map(|lock| &lock.conda))
+                .map(String::as_str),
+        ),
     );
     let python = format!("{prefix}/bin/python");
     let mut pip_args = vec![
@@ -422,27 +515,64 @@ pub(super) fn install_plan(
         pip_args.push("--force-reinstall");
     }
     let pip = install::quote(
-        pip_args
-            .into_iter()
-            .chain(sources.pip_index())
-            .chain(LOCK.pip.iter().map(String::as_str)),
+        pip_args.into_iter().chain(sources.pip_index()).chain(
+            base_pip
+                .iter()
+                .chain(extras.into_iter().flat_map(|lock| &lock.pip))
+                .map(String::as_str),
+        ),
     );
-    plan.download_mb = Some(platform.measurements.download_bytes.div_ceil(1_000_000));
-    plan.details = Some(RuntimeInstallDetails {
-        commands: vec![conda.clone(), pip.clone()],
-        packages: packages(platform),
-        measurements: platform.measurements,
-        free_mb: own::free_mb(&folder).ok(),
-        reason: format!(
-            "{} Sandhill then links {} to the OpenMP library from conda-forge’s {} in this environment.",
+    let addon_measurements = extras
+        .and_then(|lock| lock.platforms.get(platform_name()?))
+        .copied();
+    let measurements = if add_sccoda {
+        addon_measurements.context("There is no scCODA add-on for this platform.")?
+    } else if let Some(addon) = addon_measurements {
+        let base = platform.measurements;
+        GuidedPythonMeasurements {
+            download_bytes: base.download_bytes + addon.download_bytes,
+            installed_bytes: base
+                .installed_bytes
+                .zip(addon.installed_bytes)
+                .map(|(a, b)| a + b),
+            install_seconds: base
+                .install_seconds
+                .zip(addon.install_seconds)
+                .map(|(a, b)| a + b),
+        }
+    } else {
+        platform.measurements
+    };
+    let mut reviewed_packages = packages(base_conda, base_pip, Some(&platform.openmp));
+    if let Some(extras) = extras {
+        reviewed_packages.extend(packages(&extras.conda, &extras.pip, None));
+    }
+    let reason = if add_sccoda {
+        "Add scCODA with pertpy and CPU JAX to test changes in cell-type shares. The existing sandhill-omicverse versions stay as they are.".into()
+    } else {
+        format!(
+            "{} Sandhill then links {} to the OpenMP library from conda-forge’s {} in this environment.{}",
             if repair {
                 "Restore the exact package versions Sandhill tested for the guided single-cell analysis in Python."
             } else {
                 "For the guided single-cell analysis in Python."
             },
             platform.openmp.package,
-            platform.openmp.provider
-        ),
+            platform.openmp.provider,
+            if with_sccoda {
+                " This repair also restores the scCODA add-on."
+            } else {
+                ""
+            },
+        )
+    };
+    plan.download_mb = Some(measurements.download_bytes.div_ceil(1_000_000));
+    plan.details = Some(RuntimeInstallDetails {
+        commands: vec![conda.clone(), pip.clone()],
+        packages: reviewed_packages,
+        measurements,
+        free_mb: own::free_mb(&folder).ok(),
+        reason,
         privacy: PRIVACY_LINE.into(),
     });
     Ok(format!("{conda} && {pip}"))
@@ -502,5 +632,63 @@ pub(super) fn repair(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
         "The repaired Python does not run inside sandhill-omicverse. The pip command did not run."
     );
     install::run_command(pip)?;
-    finish_install(prefix)
+    finish_install(prefix)?;
+    if guided_sccoda::requested(prefix) {
+        check_addon(prefix)?;
+    }
+    Ok(())
+}
+
+fn checked_addon_base(prefix: &Path, platform: &Platform) -> Result<python::PythonPackages> {
+    let canonical = prefix.canonicalize()?;
+    ensure!(
+        prefix
+            .join("bin/python")
+            .canonicalize()
+            .is_ok_and(|path| path.starts_with(&canonical)),
+        "The Python program for sandhill-omicverse must be inside its environment."
+    );
+    probe_prefix(prefix)
+        .filter(|probe| {
+            kernelspecs::canonical(&probe.prefix) == canonical && matches_pin(probe, platform)
+        })
+        .context("Use Check and Repair on sandhill-omicverse before adding scCODA.")
+}
+
+fn check_addon(prefix: &Path) -> Result<()> {
+    let problems = sccoda_problems(prefix, probe_prefix(prefix).as_ref());
+    ensure!(
+        problems.is_empty(),
+        "Use Check and Repair for the scCODA add-on: {}.",
+        problems
+            .iter()
+            .map(|problem| problem.package.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    Ok(())
+}
+
+pub(super) fn add_sccoda(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
+    let prefix = Path::new(&plan.folder);
+    ensure!(
+        can_repair(record_path, prefix),
+        "This is no longer the sandhill-omicverse environment Sandhill made."
+    );
+    let platform = platform().context("There is no scCODA add-on for this platform.")?;
+    checked_addon_base(prefix, platform)?;
+    let commands = &plan
+        .details
+        .as_ref()
+        .context("The scCODA install commands are missing.")?
+        .commands;
+    let [conda, pip] = commands.as_slice() else {
+        anyhow::bail!("The scCODA install commands are missing.");
+    };
+    guided_sccoda::record_choice(prefix)?;
+    install::run_command(conda)?;
+    checked_addon_base(prefix, platform)?;
+    install::run_command(pip)?;
+    checked_addon_base(prefix, platform)?;
+    check_addon(prefix)
 }

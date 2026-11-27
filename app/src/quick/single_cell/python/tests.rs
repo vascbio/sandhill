@@ -49,6 +49,7 @@ fn answer(pin: Option<&str>, selected: Option<GuidedPythonKernel>) -> GuidedPyth
             packages: Vec::new(),
             measurements: None,
             can_repair: false,
+            sccoda: Default::default(),
             problems: Vec::new(),
         },
         selected,

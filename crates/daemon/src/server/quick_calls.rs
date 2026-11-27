@@ -385,12 +385,14 @@ impl Daemon {
                     .unwrap()
                     .take()
                     .filter(|plan| plan.runtime == runtime)
-                    .with_context(|| {
-                        if runtime == NewRuntime::GuidedOmicverseRepair {
+                    .with_context(|| match runtime {
+                        NewRuntime::GuidedOmicverseRepair => {
                             "Review the sandhill-omicverse repair before running it."
-                        } else {
-                            "Review the sandhill-omicverse installation before making it."
                         }
+                        NewRuntime::GuidedOmicverseScCoda => {
+                            "Review the scCODA add-on before installing it."
+                        }
+                        _ => "Review the sandhill-omicverse installation before making it.",
                     })?,
             )
         } else {

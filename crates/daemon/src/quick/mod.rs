@@ -13,6 +13,7 @@ pub(crate) mod geo;
 pub mod guided;
 mod guided_openmp;
 pub(crate) mod guided_python;
+mod guided_sccoda;
 pub mod install;
 pub mod install_failure;
 pub(crate) mod interrupted;

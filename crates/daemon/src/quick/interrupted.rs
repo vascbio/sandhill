@@ -177,7 +177,8 @@ fn describe(job: &Job) -> Option<(String, String, Option<Rerun>, Option<Made>)> 
                 }
                 NewRuntime::RFromCran
                 | NewRuntime::RFromHomebrew
-                | NewRuntime::GuidedOmicverseRepair => None,
+                | NewRuntime::GuidedOmicverseRepair
+                | NewRuntime::GuidedOmicverseScCoda => None,
             };
             Some((
                 doing(install::runtime_title(&plan.runtime)),
