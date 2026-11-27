@@ -1,9 +1,9 @@
 //! The code a new session runs, out of sight, before anything else:
 //! Sandhill's `View` and `%view` (see `view`), in R a viewer for web pages
 //! (see `viewer`), keeping the plots IRkernel and Python show so they can be
-//! drawn again at another size (see `redraw`), in Python `breakpoint()`
-//! stopping in the debugger, and in R started in a project's folder, moving
-//! to the session's own.
+//! drawn again at another size (see `redraw`), Python's debugger and orderly
+//! ipykernel shutdown, and moving R from the project folder to the session's
+//! working directory.
 
 use std::path::Path;
 
@@ -23,7 +23,7 @@ pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
             None => format!("{}\n{}\n{}", view::R, viewer::R, redraw::R_KEEP),
         }),
         "python" => Some(format!(
-            "{}\n{}\n{PYTHON_BREAKPOINT}",
+            "{}\n{}\n{PYTHON_BREAKPOINT}\n{PYTHON_SHUTDOWN}",
             view::PYTHON,
             redraw::PYTHON_KEEP
         )),
@@ -37,6 +37,8 @@ pub fn code(language: &str, chdir: Option<&Path>) -> Option<String> {
 /// `PYTHONBREAKPOINT`).
 const PYTHON_BREAKPOINT: &str =
     "__import__('sys').breakpointhook = __import__('sys').__breakpointhook__";
+
+const PYTHON_SHUTDOWN: &str = include_str!("../assets/python_shutdown.py");
 
 #[cfg(test)]
 mod tests {
