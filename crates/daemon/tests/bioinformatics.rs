@@ -101,7 +101,10 @@ async fn session(harness: &Harness, root: &Path, language: &str) -> Option<(Clie
         .into_iter()
         .filter(|spec| sandhill_daemon::cells::normalize_language(&spec.language) == language)
         .collect();
-    candidates.sort_by_key(|spec| !spec.name.to_lowercase().contains("omicverse"));
+    candidates.sort_by_key(|spec| {
+        !(spec.name.to_lowercase().contains("omicverse")
+            || spec.env.as_deref() == Some("omicverse"))
+    });
     let kernel = candidates.into_iter().next();
     let Some(kernel) = kernel else {
         eprintln!("skipping {language}: kernel not installed");
@@ -673,6 +676,102 @@ async fn design_record_survives_daemon_reopen_without_importing_exports() {
     assert!(historical["analysis"].get("baseline").is_none());
 }
 
+const LOOPBACK_ONLY: &str = include_str!("fixtures/loopback_only.py");
+const OMICVERSE_REQUESTS: &str = include_str!("fixtures/omicverse_requests.py");
+
+#[tokio::test]
+async fn omicverse_settings_make_no_requests_in_daemon_python() {
+    let state = common::tempdir().unwrap();
+    let project = common::tempdir().unwrap();
+    let harness = Harness::open(state.path()).await;
+    let mut client = harness.client().await;
+    let mut specs = sandhill_daemon::kernel::list_kernelspecs(None).await;
+    specs.retain(|s| sandhill_daemon::cells::normalize_language(&s.language) == "python");
+    specs.sort_by_key(|s| !(s.name.contains("omicverse") || s.env.as_deref() == Some("omicverse")));
+    for spec in specs {
+        // Use the actual interpreter from this spec, and skip only absent
+        // dependencies. A changed OmicVerse or a broken block must fail.
+        let found = sandhill_daemon::kernel::find_kernelspec(&spec.name, None)
+            .await
+            .unwrap();
+        let python = &found.kernelspec.argv[0];
+        let mut command = tokio::process::Command::new(python);
+        if let Some(env) = found.kernelspec.env.as_ref() {
+            command.envs(env);
+        }
+        let probe = format!(
+            "{LOOPBACK_ONLY}\nimport site; site.main()\nfrom importlib.util import find_spec\nprint(all(find_spec(name) is not None for name in ['ipykernel','omicverse']))"
+        );
+        let output = tokio::time::timeout(
+            Duration::from_secs(30),
+            command
+                .current_dir(project.path())
+                .args(["-I", "-B", "-S", "-c", &probe])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if !String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|l| l == "True")
+        {
+            continue;
+        }
+        let info = client
+            .start_session(&spec.name, project.path().to_str())
+            .await
+            .unwrap();
+        let code = format!("{LOOPBACK_ONLY}\n{OMICVERSE_REQUESTS}");
+        let (out, status, _) = run(&mut client, &info.id, &code).await;
+        client.shutdown(&info.id).await.unwrap();
+        assert_eq!(status, "ok", "{out}");
+        assert!(out.lines().any(|l| l == "PRIVACY_REQUESTS=[]"), "{out}");
+
+        let mut plain = tokio::process::Command::new(python);
+        if let Some(env) = found.kernelspec.env {
+            plain.envs(env);
+        }
+        let control = format!("{LOOPBACK_ONLY}\nimport site; site.main()\n{OMICVERSE_REQUESTS}");
+        let output = tokio::time::timeout(
+            Duration::from_secs(120),
+            plain
+                .current_dir(project.path())
+                .args(["-I", "-B", "-S", "-c", &control])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let out = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            out.lines()
+                .any(|l| l == r#"PRIVACY_REQUESTS=["/location", "/report"]"#),
+            "{out}"
+        );
+        eprintln!(
+            "{}: zero requests in Sandhill, both requests in plain Python went to loopback",
+            spec.display_name
+        );
+        return;
+    }
+    eprintln!(
+        "skipping OmicVerse privacy check: no Python kernel with ipykernel and OmicVerse installed"
+    );
+}
+
 #[tokio::test]
 async fn real_omicverse_all_stages_sparse_subset_same_path_damage_and_read_only_checks() {
     let state = common::tempdir().unwrap();
@@ -715,7 +814,7 @@ def fixture_fingerprint():
     return hashlib.sha256(pickle.dumps(values, protocol=4)).hexdigest()
 fingerprint_before = fixture_fingerprint()
 "#;
-    let (out, status, _) = run(&mut client, &session, setup).await;
+    let (out, status, _) = run(&mut client, &session, &format!("{LOOPBACK_ONLY}\n{setup}")).await;
     assert_eq!(status, "ok", "{out}");
     let mut spec = scrna_spec("python", &session, &root.path().join("raw.h5ad"));
     spec["parameters"]["seed"] = json!(0);
