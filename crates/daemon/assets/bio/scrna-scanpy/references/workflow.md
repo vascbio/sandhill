@@ -236,6 +236,6 @@ get_analysis({"project":project,"analysis":record.id})
 
 ## 6. Compare conditions
 
-Use the Guide's Compare conditions step and its saved tables. It adds counts per sample and named cell type, leaves out sample/type pairs with fewer than 10 cells and needs two remaining samples per condition. It runs PyDESeq2 for eligible cell types. Use the shares plot descriptively and explain any skipped comparisons. Do not use `ov.single.DEG` to substitute a cell-level comparison or send marker data to OmicVerse's AI annotators.
+Use the Guide's Compare conditions step and its saved tables. It adds counts per sample and named cell type, leaves out sample/type pairs with fewer than 10 cells and needs two remaining samples per condition. It runs PyDESeq2 for eligible cell types. If `facts.shares_tested` is true, report scCODA's reference and credible changes from `facts.sccoda` and explain any skipped pairs. Otherwise describe the shares plot as an untested summary. Do not use `ov.single.DEG` to substitute a cell-level comparison or send marker data to OmicVerse's AI annotators.
 
 The calls match the installed [OmicVerse 2.4.3 release](https://pypi.org/project/omicverse/2.4.3/) and the Guide runner. Use the actual session's results and evidence for checks.

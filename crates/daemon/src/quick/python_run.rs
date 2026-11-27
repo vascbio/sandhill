@@ -35,6 +35,8 @@ pub(super) const SCRIPT: &str = concat!(
     "\n",
     include_str!("../../assets/quick/python_names.py"),
     "\n",
+    include_str!("../../assets/quick/python_sccoda.py"),
+    "\n",
     include_str!("../../assets/quick/python_compare.py"),
     "\n",
     include_str!("../../assets/quick/python_pathways.py"),

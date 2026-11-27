@@ -42,7 +42,7 @@ Read [references/workflow.md](references/workflow.md) for visible code and exact
 
 `input`, `qc`, `result` are explicit checks in the selected idle session; reading a guide does not execute them. Ask/Plan may only read guides/history. Keep scientific judgment pending after technical pass. No single-donor disease/treatment inference, cell-as-donor pseudoreplication, UMAP-distance-as-lineage proof, universal QC cutoffs, automatic cluster-number labels, unsupported accuracy claim or fabricated runtime provenance. Do not write fake `uns` metadata to satisfy checks. Missing recorded runtime evidence must remain `not_checked`. Later runs/files/kernel changes require fresh checks; exports are not authoritative pass evidence.
 
-Use the Guide's **Compare conditions** step for changes within a cell type. It uses named cell types, sample-level counts and PyDESeq2 with biological replicates. The Python shares plot is descriptive. Keep `ov.single.DEG` and OmicVerse's external AI annotators out of this workflow.
+Use the Guide's **Compare conditions** step for changes within a cell type. It uses named cell types, sample-level counts and PyDESeq2 with biological replicates. For shares, report scCODA's reference and credible changes when the optional add-on ran. Otherwise describe the figure as an untested summary. Keep `ov.single.DEG` and OmicVerse's external AI annotators out of this workflow.
 
 ## Sources, revision and authorship
 

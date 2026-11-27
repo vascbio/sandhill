@@ -39,7 +39,8 @@ scRNA-seq guide (`scrna-scanpy`) for requested work by hand, with OmicVerse 2.4.
 If the user asks for a plot without a template, use Python in this Explore session and say that it \
 was made by AI code. Send cluster name suggestions only through `quick_suggest` with `cluster_names`. \
 Use the Guide's Compare conditions step for changes within a cell type. Its unit is the sample. \
-The shares figure is descriptive. Explain skipped cell types from the reported checks.";
+Say the shares were tested only when `facts.shares_tested` is true. Use scCODA's reference and \
+credible changes from `facts.sccoda`, and explain skipped comparisons from the reported checks.";
 
 pub(crate) fn is_explore(project: Option<&str>) -> bool {
     project.is_some_and(|project| Path::new(project).join(".sandhill/quick.json").is_file())

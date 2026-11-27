@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 const OUTPUT: &str = "results/pseudobulk";
 
 impl TestDaemon {
-    async fn compare(
+    pub(super) async fn compare(
         &self,
         project: &str,
         session: &SessionInfo,
@@ -33,7 +33,7 @@ impl TestDaemon {
     }
 }
 
-fn assign(samples: &mut [ScSample]) {
+pub(super) fn assign(samples: &mut [ScSample]) {
     for sample in samples {
         sample.condition = Some(
             match sample.name.rsplit_once('_').unwrap() {
@@ -127,6 +127,7 @@ async fn python_compare_sums_samples_and_checks_replication_before_testing() {
             .contains("stimulated has 1")
     );
     assert_eq!(shares_only.facts["shares_tested"], false);
+    assert_eq!(shares_only.facts["sccoda"]["status"], "too_few_samples");
     assert!(shares_only.tables.is_empty());
     assert!(!into.join(OUTPUT).join("Population_A/counts.csv").exists());
     figures(
@@ -169,6 +170,8 @@ async fn python_compare_sums_samples_and_checks_replication_before_testing() {
     assert_eq!(result.facts["min_samples"], 2);
     assert_eq!(result.facts["cutoffs"], json!({"padj":0.05,"lfc":1.0}));
     assert_eq!(result.facts["shares_tested"], false);
+    assert_eq!(result.facts["sccoda"]["status"], "not_installed");
+    assert!(!into.join(OUTPUT).join("shares.csv").exists());
     assert_ne!(result.facts["shares_note"], Value::Null);
     assert_eq!(
         result.table.as_ref().unwrap().file,

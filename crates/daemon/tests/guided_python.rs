@@ -9,6 +9,8 @@ mod phase_four;
 mod phase_three;
 #[path = "guided_python/phase_two.rs"]
 mod phase_two;
+#[path = "guided_python/sccoda.rs"]
+mod sccoda;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -20,10 +22,10 @@ use sandhill_daemon::kernelspecs::{Search, conda_envs};
 use sandhill_proto::client::{Client, ClientError};
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GUIDED_RECORD, GuidedAnalysis, GuidedKind, GuidedLanguage,
-    GuidedOmicverseCompatibility, GuidedPythonPinState, GuidedPythonReadiness, GuidedStatus,
-    GuidedStepId, NewRuntime, OmicversePrivacy, QuickInstalling, QuickRequest, QuickResult,
-    RuntimePlan, SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample, SessionInfo,
-    TerminalInfo,
+    GuidedOmicverseCompatibility, GuidedPythonPinState, GuidedPythonReadiness, GuidedScCodaState,
+    GuidedStatus, GuidedStepId, NewRuntime, OmicversePrivacy, QuickInstalling, QuickRequest,
+    QuickResult, RuntimePlan, SC_PYTHON_FILTERED, ScPythonCutoffs, ScPythonQualityMode, ScSample,
+    SessionInfo, TerminalInfo,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -1287,6 +1289,52 @@ async fn check_and_repair_restores_a_separate_real_pin() {
     let ready = daemon.ready(None).await;
     assert!(ready.pinned.can_repair);
     assert!(ready.pinned.problems.is_empty());
+    assert_eq!(ready.pinned.sccoda, GuidedScCodaState::NotInstalled);
+
+    let record = root.join("state/installed-by-sandhill.tsv");
+    let outside = record.with_extension("held");
+    let addon = NewRuntime::GuidedOmicverseScCoda;
+    let before = daemon
+        .call::<Value>(Call::RunRuntime {
+            runtime: addon.clone(),
+        })
+        .await
+        .unwrap_err();
+    assert!(before.to_string().contains("Review the scCODA add-on"));
+    fs::rename(&record, &outside).unwrap();
+    let refused: RuntimePlan = daemon
+        .call(Call::PlanRuntime {
+            runtime: addon.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(
+        refused
+            .refused
+            .unwrap()
+            .contains("Make sandhill-omicverse in Sandhill")
+    );
+    fs::rename(&outside, &record).unwrap();
+    let review: RuntimePlan = daemon
+        .call(Call::PlanRuntime {
+            runtime: addon.clone(),
+        })
+        .await
+        .unwrap();
+    assert!(review.refused.is_none(), "{review:?}");
+    let details = review.details.unwrap();
+    assert_eq!(Path::new(&review.folder), prefix);
+    assert!(details.commands[0].contains("'--freeze-installed'"));
+    assert!(details.commands[1].contains("'--only-binary=:all:'"));
+    assert!(details.commands[1].contains("'pertpy==1.4.0'"));
+    assert!(!details.commands[1].contains("omicverse[scanpy]"));
+    assert!(details.measurements.download_bytes > 70_000_000);
+    assert_eq!(daemon.ready(None).await.pinned, ready.pinned);
+    confirmed(&daemon, addon).await;
+    let extended = daemon.ready(None).await.pinned;
+    assert_eq!(extended.state, GuidedPythonPinState::Ready);
+    assert_eq!(extended.sccoda, GuidedScCodaState::Ready);
+    assert_eq!(extended.packages, ready.pinned.packages);
 
     // Restore the pre-repair layout in this disposable prefix. The package
     // version still matches the pin, so the Check must inspect its library.
@@ -1384,10 +1432,19 @@ async fn check_and_repair_restores_a_separate_real_pin() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    let jax = prefix.join("lib/python3.12/site-packages/jax-0.12.1.dist-info");
+    fs::rename(&jax, jax.with_extension("held")).unwrap();
     let broken = daemon.ready(None).await.pinned;
     assert_eq!(broken.state, GuidedPythonPinState::NeedsAttention);
     assert!(broken.can_repair);
-    assert_eq!(broken.problems.len(), 3);
+    assert_eq!(broken.sccoda, GuidedScCodaState::NeedsAttention);
+    assert_eq!(broken.problems.len(), 4);
+    assert!(
+        broken
+            .problems
+            .iter()
+            .any(|p| p.package == "jax" && p.expected == "0.12.1" && p.installed.is_none())
+    );
     assert!(
         broken.problems.iter().any(|p| p.package == "pyscdblfinder"
             && p.expected == "0.3.2"
@@ -1399,8 +1456,6 @@ async fn check_and_repair_restores_a_separate_real_pin() {
 
     // A personal environment can have even the same name and packages.
     // The install record is what authorizes Sandhill to make changes here.
-    let record = root.join("state/installed-by-sandhill.tsv");
-    let outside = record.with_extension("held");
     fs::rename(&record, &outside).unwrap();
     let personal = daemon.ready(None).await.pinned;
     assert_eq!(personal.problems, broken.problems);
@@ -1449,7 +1504,8 @@ async fn check_and_repair_restores_a_separate_real_pin() {
         details.commands[1].contains("'--force-reinstall'")
             && details.commands[1].contains("'pyscdblfinder==0.3.2'")
     );
-    assert_eq!(details.packages, broken.packages);
+    assert!(details.packages.starts_with(&broken.packages));
+    assert!(details.commands[1].contains("'jax==0.12.1'"));
     assert!(details.free_mb.is_some());
     assert!(plan.download_mb.is_some());
     assert_eq!(daemon.ready(None).await.pinned, broken);
@@ -1458,6 +1514,7 @@ async fn check_and_repair_restores_a_separate_real_pin() {
     assert_eq!(ready.pinned.state, GuidedPythonPinState::Ready);
     assert!(ready.pinned.can_repair);
     assert!(ready.pinned.problems.is_empty());
+    assert_eq!(ready.pinned.sccoda, GuidedScCodaState::Ready);
     assert!(wheel.is_symlink());
     assert_eq!(
         wheel.canonicalize().unwrap(),
@@ -1474,6 +1531,7 @@ async fn check_and_repair_restores_a_separate_real_pin() {
 import omicverse as ov
 from pyscdblfinder import ScDblFinder
 from pydeseq2.dds import DeseqDataSet
+from pertpy.tools import Sccoda
 assert callable(ov.pp.qc)
 assert not network_attempts, network_attempts
 "#,

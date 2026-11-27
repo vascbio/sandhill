@@ -17,6 +17,9 @@ def replay_report(request_json):
     runtime_context.setdefault("tested", REPORT_TESTED_OMICVERSE)
     runtime_context.setdefault("pinned_prefix", None)
     runtime_context.setdefault("protection_confirmed", _sandhill_had_guard)
+    # The report shows the saved composition table. Redrawing the shares
+    # figure has no need to fit the model or load the optional add-on.
+    runtime_context["sccoda"] = "not_installed"
     # A report can be rendered manually with Quarto too. The built-in
     # hook above is installed before any template can import OmicVerse.
     with tempfile.TemporaryDirectory(prefix="sandhill-report-") as folder:

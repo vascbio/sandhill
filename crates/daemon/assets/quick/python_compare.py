@@ -5,8 +5,7 @@ import re
 COMPARE_COLUMNS = ("gene", "log2FoldChange", "pvalue", "padj", "baseMean", "pct_higher", "pct_lower")
 SUMMARY_COLUMNS = ("cell_type", "comparison", "samples", "cells", "tested", "higher", "lower", "reason")
 SHARES_LABEL = "Each sample’s share of each cell type"
-SHARES_NOTE = ("Testing whether a cell type’s share changed (scCODA) is coming later. "
-               "The figure shows each sample’s share of each cell type, without a test.")
+SHARES_NOTE = "The figure shows each sample’s share of each cell type, without a test."
 ONE_CONDITION = ("Your samples are all in one condition, so there is nothing to compare. "
                  "Give each sample its condition in Your samples to compare them.")
 
@@ -280,10 +279,16 @@ def sc_compare_python(request, context, figures):
 
         adata, ids = read_clustered_object(request["input"], ad, np, sparse)
         assigned, ordered = compare_sample_groups(adata, samples, conditions)
+        addon = context.get("sccoda", "unavailable")
+        if not facts["python"]["pinned"]:
+            addon = "unavailable"
+        composition = {"status": addon, "rows": [], "skipped": [], "file": None, "seed": None}
         facts.update(status="skipped", reason=None, method="pydeseq2", design="~ condition",
                      min_cells=min_cells, min_samples=2, cutoffs=cutoffs,
-                     cell_types=[], shares=[], shares_tested=False, shares_note=None, outputs=[])
+                     cell_types=[], shares=[], shares_tested=False, shares_note=None,
+                     sccoda=composition, outputs=[])
         if len(set(assigned.values())) < 2:
+            composition["status"] = "one_condition"
             facts["reason"] = ONE_CONDITION
             facts["checks"].append(check("fail", ONE_CONDITION))
             facts["methods"] += " No differential expression test was run."
@@ -317,7 +322,6 @@ def sc_compare_python(request, context, figures):
             if reason and not global_reason:
                 facts["checks"].append(check("warning", f"{label}: {reason}."))
 
-        facts["checks"].append(check("warning", SHARES_NOTE))
         compared = sum(row["compared"] for row in rows)
         paths, tables, volcanoes, designs = [], [], [], []
         with guide_plot_style(ov):
@@ -332,6 +336,31 @@ def sc_compare_python(request, context, figures):
                     directory, bulk, rows, ordered, assigned, conditions, cutoffs, ov, np, pd, progress, figures,
                 )
             records, summary = compare_summary(rows, pd)
+            result_files = [(directory / "summary.csv", summary), *paths]
+            if global_reason:
+                composition["status"] = "too_few_samples"
+            elif addon == "ready":
+                try:
+                    effects, skipped = compare_sccoda(ov, metadata, counts, conditions, assigned, ad, np, pd, progress)
+                except (ImportError, RuntimeError) as error:
+                    effects = []
+                    skipped = [dict(higher=higher, lower=conditions[0], reason=str(error)) for higher in conditions[1:]]
+                composition["skipped"] = skipped
+                composition["status"] = "partial" if effects and skipped else "tested" if effects else "could_not_test"
+                composition["seed"] = SCCODA_SEED
+                for pair in skipped:
+                    facts["checks"].append(check("warning", f"scCODA {pair['higher']} vs {pair['lower']}: {pair['reason']}"))
+                if effects:
+                    file = directory / SCCODA_FILE
+                    composition.update(rows=effects, file=file.relative_to(directory.parent.parent).as_posix())
+                    result_files.append((file, pd.DataFrame(effects, columns=SCCODA_COLUMNS)))
+                    facts.update(shares_tested=True, shares_note=SCCODA_NOTE)
+            elif addon == "needs_attention":
+                facts["checks"].append(check("warning", "Use Check and Repair for the scCODA add-on."))
+            if not facts["shares_tested"]:
+                facts["shares_note"] = SHARES_NOTE
+                facts["checks"].append(check("warning", SHARES_NOTE))
+
             if figures:
                 if compared:
                     designs.append(compare_bars(records, conditions, np))
@@ -339,7 +368,6 @@ def sc_compare_python(request, context, figures):
                                 compare_shares_figure(ov, metadata, ordered, cell_types, ad, pd)))
                 designs.extend(volcanoes)
 
-            result_files = [(directory / "summary.csv", summary), *paths]
             if directory.is_symlink() or directory.parent.resolve() != directory.parent:
                 raise GuideProblem("The pseudobulk results must be saved inside the analysis.")
             directory.mkdir(exist_ok=True)
@@ -367,7 +395,7 @@ def sc_compare_python(request, context, figures):
         else:
             sentence = f"Compared {compared:,} of {len(rows):,} cell types. No genes passed the cutoffs."
     facts.update(status=status, reason=sentence if status != "compared" else None,
-                 cell_types=rows, shares_note=SHARES_NOTE,
+                 cell_types=rows,
                  outputs=[p.relative_to(directory.parent.parent).as_posix() for p, _ in result_files])
     facts["methods"] += (
         " Each sample contributed one column of raw counts per named cell type. Clusters with the same name were "
@@ -382,6 +410,13 @@ def sc_compare_python(request, context, figures):
                              f"change above {cutoffs['lfc']:g}.")
     else:
         facts["methods"] += " No differential expression test was run."
-    facts["methods"] += " The shares figure is descriptive."
+    if facts["shares_tested"]:
+        facts["methods"] += (
+            f" OmicVerse DCT used a scCODA model in pertpy {package_version('pertpy')} with CPU JAX "
+            f"{package_version('jax')}, the automatic reference cell type, 1,000 warmup draws, "
+            f"10,000 posterior draws and seed {SCCODA_SEED}. Each model used only the two conditions compared."
+        )
+    else:
+        facts["methods"] += " The shares figure is descriptive."
     return {"facts": facts, "sentence": sentence, "table": describe_guide_csv("pb_summary", summary, SUMMARY_COLUMNS[:3] + ("reason",)),
             "tables": tables, "figures": saved}

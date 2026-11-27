@@ -104,6 +104,10 @@ fn compare(out: &mut String, step: &GuidedStep) {
             writeln!(out, "{note}\n").expect("writing to a string");
         }
     }
+    if let Some(file) = step.facts["sccoda"]["file"].as_str() {
+        out.push_str("### Changes in cell type shares\n\n");
+        table(out, file, 30);
+    }
     for cell_type in rows(&step.facts["cell_types"]) {
         let Some(name) = cell_type["cell_type"].as_str() else {
             continue;
