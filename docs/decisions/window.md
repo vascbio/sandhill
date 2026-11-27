@@ -361,6 +361,16 @@ differs, this wins.
   When Name the clusters is built, SCSA's and the AI helper's suggestions
   show side by side, each marked with where it comes from (Juanjose,
   2026-11-27).
+  When the Guide's R or Python stops (2026-11-27), by a crash or from the
+  Console, the step that was running says so in its footer and on its
+  page: which language stopped, that the step didn't finish, and that
+  nothing already saved was changed, never the background program's own
+  error. Its Run (Read Again on Your samples, which has no Run) starts the
+  same kernel again in the project and runs the step again; earlier steps
+  keep their saved results. A kernel that stops between steps needs no
+  words: the next Run starts it. The same for R and Python, in the Guide
+  only; the Console and notebooks restart their own kernels. The words
+  wait for Juanjose's approval.
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or
