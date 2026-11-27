@@ -214,8 +214,8 @@ fn state(wb: &Workbench) -> String {
 fn python_state(wb: &Workbench) -> Option<String> {
     let q = wb.with_quick_untracked(Clone::clone)?;
     let analysis = q.analysis.clone().filter(py::is_python)?;
-    let python = match (&q.python.kernel, q.python.selected(), q.python.unusable) {
-        (_, _, Some(reason)) => format!("none: {reason}"),
+    let python = match (&q.python.kernel, q.python.selected(), &q.python.unusable) {
+        (_, _, Some(reason)) => format!("none: {}", reason.text()),
         (Some(kernel), Some(selected), _) => format!(
             "kernel {kernel}, OmicVerse {}, {:?}{}",
             selected.omicverse_version.as_deref().unwrap_or("unknown"),

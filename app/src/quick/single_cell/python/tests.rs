@@ -95,7 +95,7 @@ fn omicverse_kernels_are_asked_about_first_and_r_never() {
 }
 
 #[test]
-fn the_pin_runs_the_analysis_else_the_first_python_with_omicverse() {
+fn the_pin_runs_the_analysis_when_it_has_a_kernel() {
     use GuidedOmicverseCompatibility::*;
     let pinned = answer(
         Some("conda-env-sandhill-omicverse-py"),
@@ -110,68 +110,110 @@ fn the_pin_runs_the_analysis_else_the_first_python_with_omicverse() {
     let (chosen, ready) = choose(Some(&pinned), &[], 3).unwrap();
     assert_eq!(chosen, "conda-env-sandhill-omicverse-py");
     assert_eq!(ready, pinned);
+    // Sandhill's own tested version is the best a probe can find.
+    assert!(settles(&pinned));
+}
 
-    // No pin: the person's own OmicVerse, the first not missing; an
-    // older one counts (it is refused with its reason, and the pin offered).
+/// A person's own Python as the probe answers for it.
+fn own(
+    id: &str,
+    version: Option<&str>,
+    compatibility: GuidedOmicverseCompatibility,
+) -> (String, GuidedPythonReadiness) {
+    let missing: &[&str] = if compatibility == GuidedOmicverseCompatibility::Missing {
+        &["omicverse"]
+    } else {
+        &[]
+    };
+    (
+        id.to_string(),
+        answer(
+            None,
+            Some(kernel(id, version, compatibility, Some(id), missing)),
+        ),
+    )
+}
+
+#[test]
+fn without_the_pin_the_best_own_python_runs_whatever_order_it_was_found_in() {
+    use GuidedOmicverseCompatibility::*;
     let none = answer(None, None);
-    let probed = vec![
-        (
-            "python3".to_string(),
-            answer(
-                None,
-                Some(kernel("python3", None, Missing, None, &["omicverse"])),
-            ),
-        ),
-        (
-            "conda-env-old-py".to_string(),
-            answer(
-                None,
-                Some(kernel(
-                    "conda-env-old-py",
-                    Some("2.3.2"),
-                    TooOld,
-                    Some("old"),
-                    &[],
-                )),
-            ),
-        ),
-        (
-            "conda-env-new-py".to_string(),
-            answer(
-                None,
-                Some(kernel(
-                    "conda-env-new-py",
-                    Some("2.4.1"),
-                    Untested,
-                    Some("new"),
-                    &[],
-                )),
-            ),
-        ),
+    let missing = own("python3", None, Missing);
+    let old = own("omicverse", Some("2.3.2"), TooOld);
+    let wrapper = own("wrapped", None, Unchecked);
+    let newer = own("ov241", Some("2.4.1"), Untested);
+    let tested = own("ov243", Some("2.4.3"), Tested);
+    let chosen = |probed: &[(String, GuidedPythonReadiness)]| {
+        choose(Some(&none), probed, probed.len()).map(|(kernel, _)| kernel)
+    };
+    // Tested, then another 2.4, then a wrapper; an older one never wins
+    // while another has OmicVerse, even when it was asked about first.
+    let all = [
+        missing.clone(),
+        old.clone(),
+        wrapper.clone(),
+        newer.clone(),
+        tested.clone(),
     ];
-    assert_eq!(
-        choose(Some(&none), &probed, 3).unwrap().0,
-        "conda-env-old-py"
-    );
-    assert_eq!(choose(None, &probed[2..], 3).unwrap().0, "conda-env-new-py");
-    // A wrapper whose Python can't be read before it starts still runs.
-    let wrapper = (
-        "wrapped".to_string(),
-        answer(None, Some(kernel("wrapped", None, Unchecked, None, &[]))),
-    );
-    assert!(usable(&wrapper.1));
-    assert_eq!(choose(Some(&none), &[wrapper], 1).unwrap().0, "wrapped");
+    assert_eq!(chosen(&all), Ok("ov243".into()));
+    assert_eq!(chosen(&all[..4]), Ok("ov241".into()));
+    assert_eq!(chosen(&all[..3]), Ok("wrapped".into()));
+    // Among equals, the first asked about (those named for omicverse are
+    // asked about first).
+    let other = own("ov241-copy", Some("2.4.1"), Untested);
+    assert_eq!(chosen(&[old.clone(), newer, other]), Ok("ov241".into()));
+    // Only the tested version stops the asking early.
+    assert!(settles(&tested.1));
+    for probe in [&missing, &old, &wrapper] {
+        assert!(!settles(&probe.1));
+    }
 
-    // None usable: what is missing.
-    assert_eq!(choose(Some(&none), &probed[..1], 1), Err(NO_OMICVERSE));
-    assert_eq!(choose(Some(&none), &[], 0), Err(NO_PYTHON));
+    // Nothing with OmicVerse: what is missing.
+    assert_eq!(chosen(&[missing]), Err(Block::Unusable(NO_OMICVERSE)));
+    assert_eq!(chosen(&[]), Err(Block::Unusable(NO_PYTHON)));
+}
+
+#[test]
+fn an_omicverse_older_than_2_4_is_refused_and_not_started() {
+    use GuidedOmicverseCompatibility::*;
+    let none = answer(None, None);
+    let probed = [
+        own("python3", None, Missing),
+        own("omicverse", Some("2.3.2"), TooOld),
+    ];
+    // Nothing else has OmicVerse: no kernel is chosen, so none starts, and
+    // the refusal has its version.
+    let refusal = choose(Some(&none), &probed, 2).unwrap_err();
+    assert_eq!(refusal, Block::TooOld(Some("2.3.2".into())));
+    assert_eq!(
+        refusal.text(),
+        "OmicVerse 2.3.2 is older than the guided analysis needs (2.4 or newer)."
+    );
+    // The Guide keeps it as why no Python can run the steps: every step
+    // with a Python runner says it (with Open R and Python), and nothing
+    // was chosen to start.
+    let python = PythonUse {
+        unusable: Some(refusal.clone()),
+        ..PythonUse::default()
+    };
+    assert_eq!(python.kernel, None);
+    assert!(!python.is_pin());
+    for id in [
+        GuidedStepId::Samples,
+        GuidedStepId::Quality,
+        GuidedStepId::Normalise,
+        GuidedStepId::Clusters,
+    ] {
+        assert_eq!(block(&python, id, true), Some(refusal.clone()), "{id:?}");
+    }
+    assert_eq!(block(&python, GuidedStepId::Markers, true), None);
 }
 
 #[test]
 fn each_state_says_why_a_step_cannot_run() {
     use GuidedOmicverseCompatibility::*;
     let unusable = PythonUse {
-        unusable: Some(NO_OMICVERSE),
+        unusable: Some(Block::Unusable(NO_OMICVERSE)),
         ..PythonUse::default()
     };
     assert_eq!(

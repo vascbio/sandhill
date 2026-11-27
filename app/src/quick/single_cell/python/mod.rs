@@ -62,8 +62,9 @@ pub struct PythonUse {
     /// What `GuidedPythonReadiness` said of it: the pin and the selected
     /// Python.
     pub ready: Option<GuidedPythonReadiness>,
-    /// Why no Python can run the steps, when none can.
-    pub unusable: Option<&'static str>,
+    /// Why no Python can run the steps, when none can: none found, none
+    /// with OmicVerse, or only an OmicVerse older than 2.4 (not started).
+    pub unusable: Option<Block>,
 }
 
 impl PythonUse {
@@ -117,36 +118,57 @@ pub fn probe_order(kernels: &[KernelspecInfo]) -> Vec<String> {
         .collect()
 }
 
-/// The answer describes a Python with OmicVerse, whatever its version.
-pub fn usable(answer: &GuidedPythonReadiness) -> bool {
-    answer
-        .selected
-        .as_ref()
-        .is_some_and(|s| s.compatibility != GuidedOmicverseCompatibility::Missing)
+/// How good a person's own Python is for the steps, best first: the
+/// version Sandhill tested, another 2.4 release, a wrapper whose Python
+/// can't be read before it starts, an OmicVerse older than 2.4 (never
+/// started); none without OmicVerse.
+fn rank(answer: &GuidedPythonReadiness) -> Option<u8> {
+    use GuidedOmicverseCompatibility::*;
+    match answer.selected.as_ref()?.compatibility {
+        Tested => Some(0),
+        Untested => Some(1),
+        Unchecked => Some(2),
+        TooOld => Some(3),
+        Missing => None,
+    }
 }
 
-/// Which Python runs the analysis: the pin's kernel when there is one,
-/// else the first probed whose OmicVerse isn't missing; else why none can
-/// (`pythons` is how many Python kernels there were to ask about).
+/// No Python asked about later can do better than this one: the version
+/// Sandhill tested.
+pub fn settles(answer: &GuidedPythonReadiness) -> bool {
+    rank(answer) == Some(0)
+}
+
+/// Which Python runs the analysis: the pin's kernel when there is one;
+/// else the best of the person's own (the tested OmicVerse, then another
+/// 2.4, then a wrapper), the first asked about among equals. Else why
+/// none can (`pythons` is how many Python kernels there were to ask
+/// about): an OmicVerse older than 2.4, refused and not started, or none.
 pub fn choose(
     pin: Option<&GuidedPythonReadiness>,
     probed: &[(String, GuidedPythonReadiness)],
     pythons: usize,
-) -> Result<(String, GuidedPythonReadiness), &'static str> {
+) -> Result<(String, GuidedPythonReadiness), Block> {
     if let Some(pin) = pin
         && let Some(kernel) = &pin.pinned.kernel
     {
         return Ok((kernel.clone(), pin.clone()));
     }
-    probed
+    let best = probed
         .iter()
-        .find(|(_, answer)| usable(answer))
-        .cloned()
-        .ok_or(if pythons == 0 {
-            NO_PYTHON
-        } else {
-            NO_OMICVERSE
-        })
+        .filter_map(|probe| Some((rank(&probe.1)?, probe)))
+        .min_by_key(|(rank, _)| *rank);
+    match best {
+        Some((3, (_, answer))) => Err(Block::TooOld(
+            answer
+                .selected
+                .as_ref()
+                .and_then(|s| s.omicverse_version.clone()),
+        )),
+        Some((_, chosen)) => Ok(chosen.clone()),
+        None if pythons == 0 => Err(Block::Unusable(NO_PYTHON)),
+        None => Err(Block::Unusable(NO_OMICVERSE)),
+    }
 }
 
 /// Why a step can't run in the chosen Python, said before it starts.
@@ -181,8 +203,8 @@ pub fn block(python: &PythonUse, id: GuidedStepId, doublets: bool) -> Option<Blo
     if !runs_in_python(id) {
         return None;
     }
-    if let Some(reason) = python.unusable {
-        return Some(Block::Unusable(reason));
+    if let Some(reason) = &python.unusable {
+        return Some(reason.clone());
     }
     let selected = python.selected()?;
     if selected.compatibility == GuidedOmicverseCompatibility::TooOld {

@@ -11,7 +11,7 @@ use sandhill_proto::{
 
 use super::{
     PyCutoffFields, PyForm, PythonUse, STARTING, block, choose, is_python, last_clustering,
-    last_cutoffs, last_normalisation, probe_order, progress_line, usable,
+    last_cutoffs, last_normalisation, probe_order, progress_line, settles,
 };
 use crate::quick::guided::{finished, step};
 use crate::quick::single_cell::{analysis, outdate_run};
@@ -30,9 +30,10 @@ impl Workbench {
 
     /// Finds the Python the analysis runs in and starts it in the Console,
     /// as R's is started: sandhill-omicverse's kernel when it has one,
-    /// else the first of the Python kernels (those named for omicverse
-    /// first) whose OmicVerse isn't missing. With none, the Guide says
-    /// what is missing.
+    /// else the best of the Python kernels (those named for omicverse
+    /// asked about first): the tested OmicVerse, then another 2.4, then a
+    /// wrapper. With none, the Guide says what is missing; an OmicVerse
+    /// older than 2.4 is refused with its version and never started.
     pub fn py_start(&self) {
         let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
             return;
@@ -59,14 +60,16 @@ impl Workbench {
                     None
                 }
             };
+            // Each Python is asked about until the version Sandhill tested
+            // turns up: nothing after it can do better.
             let mut probed = Vec::new();
             if pin.as_ref().is_none_or(|p| p.pinned.kernel.is_none()) {
                 for kernel in &order {
                     match ask(Some(kernel.clone())).await {
                         Ok(answer) => {
-                            let found = usable(&answer);
+                            let best = settles(&answer);
                             probed.push((kernel.clone(), answer));
-                            if found {
+                            if best {
                                 break;
                             }
                         }
@@ -99,10 +102,12 @@ impl Workbench {
                         console.use_kernel(&wb, kernel);
                     }
                 }
-                Err(reason) => wb.update_quick(|q| {
+                // Nothing starts: the page and the footer say why, with
+                // Open R and Python.
+                Err(refusal) => wb.update_quick(|q| {
                     q.busy = None;
                     q.not_ready = true;
-                    q.python.unusable = Some(reason);
+                    q.python.unusable = Some(refusal);
                     if pin.is_none() && probed.is_empty() {
                         q.error = failed;
                     }

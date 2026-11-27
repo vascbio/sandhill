@@ -1840,7 +1840,10 @@ fn samples_problem(s: &Shown) -> Option<String> {
     }
     if q.not_ready {
         return Some(if python {
-            q.python.unusable.unwrap_or(sc::python::NO_PYTHON).into()
+            q.python
+                .unusable
+                .as_ref()
+                .map_or_else(|| sc::python::NO_PYTHON.into(), sc::python::Block::text)
         } else {
             "Set up R first.".into()
         });
