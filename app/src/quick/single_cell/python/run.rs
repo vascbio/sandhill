@@ -5,13 +5,13 @@
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    Call, Event, GuidedPythonReadiness, GuidedStepId, QuickRequest, SC_PYTHON_CLUSTERED,
-    SC_PYTHON_FILTERED, SC_PYTHON_NORMALISED, ScPythonQualityMode,
+    Event, GuidedStepId, QuickRequest, SC_PYTHON_CLUSTERED, SC_PYTHON_FILTERED,
+    SC_PYTHON_NORMALISED, ScPythonQualityMode,
 };
 
 use super::{
-    PyCutoffFields, PyForm, PythonUse, STARTING, block, choose, is_python, last_clustering,
-    last_cutoffs, last_normalisation, probe_order, progress_line, settles,
+    PyCutoffFields, PyForm, PythonUse, STARTING, ask_pin, block, choose, is_python,
+    last_clustering, last_cutoffs, last_normalisation, probe_order, probe_pythons, progress_line,
 };
 use crate::quick::guided::{finished, step};
 use crate::quick::single_cell::{analysis, outdate_run};
@@ -46,36 +46,19 @@ impl Workbench {
         });
         let wb = self.clone();
         self.task(async move {
-            let ask = |kernel: Option<String>| {
-                daemon.call::<GuidedPythonReadiness>(Call::GuidedPythonReadiness {
-                    kernel,
-                    project: Some(project.clone()),
-                })
-            };
             let mut failed = None;
-            let pin = match ask(None).await {
+            let pin = match ask_pin(&daemon, Some(project.clone())).await {
                 Ok(answer) => Some(answer),
                 Err(err) => {
-                    failed = Some(format!("{err:#}"));
+                    failed = Some(err);
                     None
                 }
             };
-            // Each Python is asked about until the version Sandhill tested
-            // turns up: nothing after it can do better.
             let mut probed = Vec::new();
             if pin.as_ref().is_none_or(|p| p.pinned.kernel.is_none()) {
-                for kernel in &order {
-                    match ask(Some(kernel.clone())).await {
-                        Ok(answer) => {
-                            let best = settles(&answer);
-                            probed.push((kernel.clone(), answer));
-                            if best {
-                                break;
-                            }
-                        }
-                        Err(err) => failed = Some(format!("{err:#}")),
-                    }
-                }
+                let (answers, error) = probe_pythons(&daemon, &order, Some(project.clone())).await;
+                probed = answers;
+                failed = error.or(failed);
             }
             if wb.project_path().as_deref() != Some(&project) {
                 return;

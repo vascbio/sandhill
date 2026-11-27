@@ -12,13 +12,14 @@ pub mod view;
 
 use nsh_core::prelude::*;
 use sandhill_proto::{
-    GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLanguage, GuidedOmicverseCompatibility,
+    Call, GuidedAnalysis, GuidedCheck, GuidedKind, GuidedLanguage, GuidedOmicverseCompatibility,
     GuidedOutcome, GuidedPythonKernel, GuidedPythonReadiness, GuidedStatus, GuidedStep,
     GuidedStepId, KernelspecInfo, QuickRequest, ScPythonClustering, ScPythonCutoffs,
     ScPythonNormalisation, ScPythonQualityMode,
 };
 use serde::Deserialize;
 
+use crate::daemon::Daemon;
 use crate::quick::guided::{count, finished, step};
 
 /// What a step Python can't run yet says instead of Run.
@@ -169,6 +170,70 @@ pub fn choose(
         None if pythons == 0 => Err(Block::Unusable(NO_PYTHON)),
         None => Err(Block::Unusable(NO_OMICVERSE)),
     }
+}
+
+/// What Sandhill's pinned sandhill-omicverse is on the device, for the
+/// analysis in `project` when there is one, without running a kernel.
+pub async fn ask_pin(
+    daemon: &Daemon,
+    project: Option<String>,
+) -> Result<GuidedPythonReadiness, String> {
+    daemon
+        .call::<GuidedPythonReadiness>(Call::GuidedPythonReadiness {
+            kernel: None,
+            project,
+        })
+        .await
+        .map_err(|err| format!("{err:#}"))
+}
+
+/// Asks about each Python in `order` ([`probe_order`]) until the version
+/// Sandhill tested turns up: nothing after it can do better. Returns the
+/// answers, for [`choose`], and the last question that failed.
+pub async fn probe_pythons(
+    daemon: &Daemon,
+    order: &[String],
+    project: Option<String>,
+) -> (Vec<(String, GuidedPythonReadiness)>, Option<String>) {
+    let mut probed = Vec::new();
+    let mut failed = None;
+    for kernel in order {
+        let asked = daemon.call::<GuidedPythonReadiness>(Call::GuidedPythonReadiness {
+            kernel: Some(kernel.clone()),
+            project: project.clone(),
+        });
+        match asked.await {
+            Ok(answer) => {
+                let best = settles(&answer);
+                probed.push((kernel.clone(), answer));
+                if best {
+                    break;
+                }
+            }
+            Err(err) => failed = Some(format!("{err:#}")),
+        }
+    }
+    (probed, failed)
+}
+
+/// The packages the steps built so far need that `selected` lacks, in
+/// readiness's order: what every step reads, and the doublet finder the
+/// Quality check uses by default.
+pub fn needed_missing(selected: &GuidedPythonKernel) -> Vec<String> {
+    selected
+        .missing_packages
+        .iter()
+        .filter(|name| READ.contains(&name.as_str()) || name.as_str() == DOUBLETS)
+        .cloned()
+        .collect()
+}
+
+/// Whether `selected` lacks a package every step reads.
+pub fn lacks_reading(selected: &GuidedPythonKernel) -> bool {
+    selected
+        .missing_packages
+        .iter()
+        .any(|name| READ.contains(&name.as_str()))
 }
 
 /// Why a step can't run in the chosen Python, said before it starts.
