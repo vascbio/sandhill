@@ -1285,8 +1285,8 @@ pub enum Call {
         columns: Vec<(usize, String)>,
         samples: Vec<GeoSample>,
     },
-    /// Downloads selected GEO counts and starts a bulk guided analysis on
-    /// this device. Returns its project path.
+    /// Downloads selected GEO counts and starts a guided analysis on this
+    /// device. A filtered 10x study supports either language. Returns the project path.
     /// `group` is the label to compare; `also_use` lists extra factors in display order.
     /// `combine` lists labels to compare as one factor instead, in display order.
     GuidedCreateGeo {

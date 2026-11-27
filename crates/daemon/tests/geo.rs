@@ -1,6 +1,8 @@
 //! GEO over local HTTP (real NCBI excerpts), and opt-in real GEO.
 
 mod common;
+#[path = "geo/python_guide.rs"]
+mod python_guide;
 
 use std::collections::HashMap;
 use std::fs;
@@ -610,10 +612,14 @@ struct MockGeo {
 
 impl MockGeo {
     async fn start(transfer: AnnotationTransfer) -> Self {
+        Self::with_studies(transfer, study_fixtures()).await
+    }
+
+    async fn with_studies(transfer: AnnotationTransfer, studies: Vec<Study>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let data = Arc::new(MockData {
-            studies: study_fixtures(),
+            studies,
             ready: ready_counts(),
             requests: Mutex::new(Vec::new()),
             hold: Mutex::new(None),
