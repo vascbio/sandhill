@@ -2220,6 +2220,8 @@ impl Workbench {
         crate::missing_packages::event(self, &event);
         // A running Python Guide step's progress, for its footer.
         self.guided_progress(&event);
+        // The Guide's R or Python stopped (`quick::guided::stopped`).
+        self.guided_session_ended(&event);
         let mine =
             matches!(self.session.get_untracked(), Session::Ready(ref s) if *s == event.session);
         if !mine {

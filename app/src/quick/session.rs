@@ -392,7 +392,7 @@ impl Workbench {
     }
 
     /// The session's R: the newest R kernel, IRkernel first, in the Console.
-    fn quick_start_r(&self) {
+    pub(crate) fn quick_start_r(&self) {
         match quick_kernel(&self.kernels.get_untracked()) {
             Some(kernel) => {
                 self.update_quick(|quick| {
@@ -431,6 +431,7 @@ impl Workbench {
                     if quick.busy.as_deref() == Some("Starting R…") {
                         quick.busy = None;
                         quick.error = Some(format!("R didn't start: {err}"));
+                        quick.rerun = None;
                     }
                 });
             }
@@ -442,7 +443,10 @@ impl Workbench {
         {
             return;
         }
-        self.update_quick(|quick| quick.loaded_in = Some(session.clone()));
+        self.update_quick(|quick| {
+            quick.loaded_in = Some(session.clone());
+            quick.stopped = None;
+        });
         self.quick_load(session, TableLoad::All);
     }
 
@@ -830,6 +834,10 @@ impl Workbench {
         }
         if relinked {
             self.side.variables.refresh(self);
+        }
+        // A run that waited for R to start again goes first.
+        if matches!(mode, TableLoad::All) && self.guided_resume() {
+            return;
         }
         self.sc_maybe_read();
     }

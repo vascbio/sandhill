@@ -8,6 +8,7 @@
 
 pub mod links;
 pub mod run;
+pub mod stopped;
 pub mod view;
 
 use sandhill_proto::{

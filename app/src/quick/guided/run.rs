@@ -161,6 +161,12 @@ impl Workbench {
             return;
         };
         let Some(session) = loaded else {
+            // Its R or Python stopped: started again, the run follows
+            // (`stopped`).
+            let again = busy.to_string();
+            if self.guided_start_again(move |wb| wb.guided_run(step_id, &again, requests, done)) {
+                return;
+            }
             self.quick_fail(if self.guide_is_python() {
                 crate::quick::single_cell::python::WAITING
             } else {
@@ -174,6 +180,8 @@ impl Workbench {
         let busy = busy.to_string();
         self.update_quick(|q| {
             q.busy = Some(busy);
+            q.running = Some((session.clone(), step_id.or(q.step_open)));
+            q.stopped = None;
             q.progress = None;
             q.error = None;
             q.missing_packages.clear();
@@ -218,16 +226,30 @@ impl Workbench {
                     }
                 }
             }
-            if wb.project_path().as_deref() != Some(&project)
-                || wb
-                    .with_quick_untracked(|q| q.loaded_in.as_deref() != Some(&session))
-                    .unwrap_or(true)
-            {
+            let ours = |wb: &Workbench| {
+                wb.project_path().as_deref() == Some(&project)
+                    && wb
+                        .with_quick_untracked(|q| q.loaded_in.as_deref() == Some(&session))
+                        .unwrap_or(false)
+            };
+            // Its kernel stopped: the step says so instead of the
+            // daemon's error, unless the session's end already did.
+            if failed.is_some() && wb.guided_session_gone(&session).await {
+                if ours(&wb) {
+                    let step = wb
+                        .with_quick_untracked(|q| q.running.as_ref().and_then(|(_, step)| *step))
+                        .flatten();
+                    wb.guided_stopped(step);
+                }
+                return;
+            }
+            if !ours(&wb) {
                 return;
             }
             wb.update_quick(|q| {
                 q.busy = None;
                 q.progress = None;
+                q.running = None;
             });
             if let Some(inputs) = inputs {
                 wb.guide.links.update(|l| l.update(inputs));

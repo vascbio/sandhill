@@ -109,7 +109,10 @@ pub fn step_body(s: &Shown, step: &GuidedStep) -> View {
 fn stopped(s: &Shown, id: GuidedStepId, doublets: bool) -> Option<View> {
     let p = gp();
     let q = &s.q;
-    let (text, offer) = if let Some(error) = &q.error {
+    let (text, offer) = if let Some(halted) = q.stopped.filter(|halted| halted.shows_on(id)) {
+        // Python itself stopped while the step ran (`guided::stopped`).
+        (halted.page(), false)
+    } else if let Some(error) = &q.error {
         let problem = q.problem.as_ref();
         let mut text = error.clone();
         // The pinned environment's doublet finder couldn't start (drawn).

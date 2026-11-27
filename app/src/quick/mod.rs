@@ -228,6 +228,15 @@ pub struct Quick {
     /// What a running Python step last printed ("Checking cell quality…
     /// finding doublets in stim1"), shown in place of `busy`.
     pub progress: Option<String>,
+    /// The session a guided run was sent to and its step, while it runs:
+    /// that session ending means the step didn't finish
+    /// (`guided::stopped`).
+    pub running: Option<(String, Option<sandhill_proto::GuidedStepId>)>,
+    /// The Guide's R or Python stopped; its Run starts it again
+    /// (`guided::stopped`).
+    pub stopped: Option<guided::stopped::Stopped>,
+    /// The run waiting for the Guide's kernel to start again.
+    pub rerun: Option<guided::stopped::Rerun>,
     /// The Python a Python analysis runs in (`single_cell::python`).
     pub python: single_cell::python::PythonUse,
     /// R or its kernel is missing: Welcome → R and Python sets it up.

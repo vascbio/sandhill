@@ -56,8 +56,12 @@ impl Shown {
         self.analysis.kind == GuidedKind::SingleCell
     }
 
+    /// Running, starting, or locating an input. A kernel that stopped
+    /// isn't busy: Run starts it again (`guided::stopped`).
     pub fn busy(&self) -> bool {
-        self.q.busy.is_some() || self.q.loaded_in.is_none() || self.links.locating.is_some()
+        self.q.busy.is_some()
+            || self.q.loaded_in.is_none() && self.q.stopped.is_none()
+            || self.links.locating.is_some()
     }
 
     fn narrow(&self) -> bool {
@@ -809,7 +813,9 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
         ));
     }
     body = body.children(input_problems(s));
-    if let Some(error) = &q.error {
+    if let Some(stopped) = q.stopped.filter(|stopped| stopped.shows_on(id)) {
+        body = body.child(line(stopped.page(), p.err).max_w(px(GUIDE_PROSE)));
+    } else if let Some(error) = &q.error {
         body = body.child(line(error.clone(), p.err).max_w(px(GUIDE_PROSE)));
     }
     let header = (ran && id != GuidedStepId::Samples)
@@ -1638,7 +1644,12 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     } else {
         q.busy.clone()
     };
-    let problem = error
+    let stopped = q
+        .stopped
+        .filter(|stopped| stopped.shows_on(id))
+        .map(|stopped| stopped.footer());
+    let problem = stopped
+        .or(error)
         .or_else(|| s.links.status_error.clone())
         .or_else(|| s.links.status.missing.first().map(|input| input.message()))
         .or(busy_line)
@@ -1904,6 +1915,18 @@ fn run_button(s: &Shown, step: &GuidedStep, blocked: bool) -> Option<View> {
     let form = s.sc.form.as_ref();
     let py = s.sc.py.as_ref();
     let python = sc::python::is_python(&s.analysis);
+    // Your samples has no Run: when the Guide's kernel stopped while it
+    // read them, Read Again starts it and reads them (`stopped`).
+    if step.id == Step::Samples
+        && q.stopped
+            .is_some_and(|stopped| stopped.shows_on(Step::Samples))
+    {
+        let wb = s.wb.clone();
+        return Some(
+            small_button("Read Again", Kind::Primary, !blocked, move || wb.sc_read())
+                .test_id("guided-run"),
+        );
+    }
     type Run = fn(&Workbench);
     let (label, run, invalid): (&str, Run, bool) = match step.id {
         // Python's runs: Run is off while Change… is open or a choice

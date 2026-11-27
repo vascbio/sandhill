@@ -89,6 +89,7 @@ impl Workbench {
                 // Open R and Python.
                 Err(refusal) => wb.update_quick(|q| {
                     q.busy = None;
+                    q.rerun = None;
                     q.not_ready = true;
                     q.python.unusable = Some(refusal);
                     if pin.is_none() && probed.is_empty() {
@@ -123,6 +124,7 @@ impl Workbench {
                     if q.busy.as_deref() == Some(STARTING) {
                         q.busy = None;
                         q.error = Some(format!("Python didn't start: {err}"));
+                        q.rerun = None;
                     }
                 });
             }
@@ -138,13 +140,18 @@ impl Workbench {
         let mut blocked = false;
         self.update_quick(|q| {
             q.loaded_in = Some(session.clone());
+            q.stopped = None;
             if q.busy.as_deref() == Some(STARTING) {
                 q.busy = None;
             }
             blocked = block(&q.python, GuidedStepId::Samples, true).is_some();
         });
-        // A Python known to lack what reading needs isn't asked to read.
-        if loaded_in.as_deref() != Some(&session) && !blocked {
+        if loaded_in.as_deref() == Some(&session) {
+            return;
+        }
+        // A run that waited for Python to start again goes first; a Python
+        // known to lack what reading needs isn't asked to read.
+        if !self.guided_resume() && !blocked {
             self.sc_maybe_read();
         }
     }
