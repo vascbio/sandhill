@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use sandhill_daemon::mcp::text::strip_ansi;
 use sandhill_daemon::{Daemon, StateDir};
 use sandhill_proto::client::Client;
 use sandhill_proto::{EVENT_INPUT_REPLY, EVENT_INPUT_REQUEST, EVENT_RUN_FINISHED, Event};
@@ -111,19 +112,22 @@ async fn printed_by(client: &Client, session: &str, run: &str) -> String {
     stdout_of(&events)
 }
 
-/// Waits until the run has printed `text`. A person reads the output before
-/// answering the next question; answering at once could journal the next
-/// prompt and its answer before output still on its way from the kernel.
-async fn until_printed(client: &Client, session: &str, run: &str, text: &str) {
+/// Waits for a line of output before answering the next question. The
+/// kernel's output travels separately from its questions, so the debugger
+/// can print its frame after the daemon has already echoed a command.
+async fn until_printed(client: &Client, session: &str, run: &str, expected_line: &str) {
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     loop {
         let printed = printed_by(client, session, run).await;
-        if printed.contains(text) {
+        if strip_ansi(&printed)
+            .lines()
+            .any(|line| line == expected_line)
+        {
             return;
         }
         assert!(
             tokio::time::Instant::now() < deadline,
-            "{text:?} was never printed: {printed:?}"
+            "{expected_line:?} was never printed: {printed:?}"
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -215,16 +219,16 @@ async fn python_breakpoint_and_debug_stop_in_the_debugger() {
     let code = "def f(x):\n    y = x * 2\n    breakpoint()\n    return y + 1\nf(10)";
     let run = client.execute(&session, code, None).await.unwrap().run;
     let (prompt, _) = asked(&mut client, &run).await;
-    assert!(prompt.contains("db> "), "{prompt:?}");
+    assert!(strip_ansi(&prompt).contains("db> "), "{prompt:?}");
     client.input(&session, "p y").await.unwrap();
     asked(&mut client, &run).await;
-    until_printed(&client, &session, &run, "20\n").await;
+    until_printed(&client, &session, &run, "20").await;
     client.input(&session, "c").await.unwrap();
     let (status, events) = finished(&mut client, &run).await;
     assert_eq!(status, "ok");
     assert_eq!(result_text(&events).as_deref(), Some("21"));
     let printed = printed_by(&client, &session, &run).await;
-    assert!(printed.contains("p y\n20\n"), "{printed:?}");
+    assert!(printed.contains(&format!("{prompt}p y\n")), "{printed:?}");
 
     // %debug looks at the last error.
     let run = client
@@ -234,14 +238,18 @@ async fn python_breakpoint_and_debug_stop_in_the_debugger() {
         .run;
     finished(&mut client, &run).await;
     let run = client.execute(&session, "%debug", None).await.unwrap().run;
-    asked(&mut client, &run).await;
+    let (prompt, _) = asked(&mut client, &run).await;
+    assert!(strip_ansi(&prompt).contains("db> "), "{prompt:?}");
     client.input(&session, "p z * 6").await.unwrap();
     asked(&mut client, &run).await;
-    until_printed(&client, &session, &run, "42\n").await;
+    until_printed(&client, &session, &run, "42").await;
     client.input(&session, "q").await.unwrap();
     finished(&mut client, &run).await;
     let printed = printed_by(&client, &session, &run).await;
-    assert!(printed.contains("p z * 6\n42\n"), "{printed:?}");
+    assert!(
+        printed.contains(&format!("{prompt}p z * 6\n")),
+        "{printed:?}"
+    );
 
     client.shutdown(&session).await.unwrap();
 }
