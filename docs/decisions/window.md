@@ -659,6 +659,10 @@ differs, this wins.
   ggplot2's plain style, and their summary says the full style comes
   after installing PubOmixR from Getting Ready; the volcano and pathway
   plots, which PubOmixR draws, still need it (Juanjose, 2026-11-27).
+  When the data can't support one of a step's figures (a heatmap, volcano
+  or MA plot, PCA, correlation or pathway plot), the step keeps its result
+  and says in one line which figure was skipped and why, never an error
+  (Juanjose, 2026-11-27, approving the wording).
   Enrichment tables from other programs keep Sandhill's copy of
   the look. A gene counts as changed when its adjusted p is below the
   cutoff and its |log2 fold change| is greater than the threshold (Juanjose,
