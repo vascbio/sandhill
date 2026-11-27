@@ -41,7 +41,10 @@
 //!   (its review only); `ready-details`; `ready-for ID` opens a "Ready for"
 //!   row; `ready-add ID` (its review only); `ready-more` (More's menu);
 //!   `ready-new`; `ready-python-form`, `ready-python-name NAME`;
-//!   `ready-runtime cran|brew|miniforge` (its review only); `ready-cancel`;
+//!   `ready-runtime cran|brew|miniforge` (its review only);
+//!   `ready-omicverse-make`: sandhill-omicverse's Make… (its review only);
+//!   `ready-omicverse-repair`: its Repair…, on its card's Check and Repair
+//!   or under its row (the review only); `ready-cancel`: a review's Cancel;
 //!   `ready-advanced`; `ready-record`; `ready-change`; `ready-setup`,
 //!   `ready-setup-mode own|existing`, `ready-setup-continue` (never past
 //!   the review), `ready-setup-back`, `ready-later`;
@@ -53,8 +56,11 @@
 //!   Otherwise none presses Install,
 //!   Run, Remove, Finish It, Undo It or Open Terminal Here;
 //! - `explore-choose`: Explore a Table's Choose Tables… (after `pick`);
-//! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`);
-//! - `geo-…`: its GEO stages (`start_analysis::geo::checks`);
+//! - `analysis-…`: Start an Analysis's choices (`start_analysis::check`),
+//!   with "Work in R or Python?" (`analysis-language r|python`,
+//!   `analysis-compare`) and `analysis-state`;
+//! - `geo-…`: its GEO stages (`start_analysis::geo::checks`), with a
+//!   single-cell study's Work in row (`geo-language r|python`);
 //! - `close`: closes the dialog or menu over Welcome;
 //! - `state`: logs the page, the devices' links and the open projects.
 
@@ -113,7 +119,9 @@ pub async fn run(line: &str) -> Result<String, String> {
         // On This Computer's Review… (it only plans; nothing is removed).
         "footprint-review" => w.footprint_review(),
         "install-sample" => w.dialog.set(Some(Dialog::InstallSample)),
-        cmd if cmd.starts_with("analysis-") => super::start_analysis::check(&w, cmd, arg)?,
+        cmd if cmd.starts_with("analysis-") => {
+            return super::start_analysis::check(&w, cmd, arg);
+        }
         cmd if cmd.starts_with("geo-") => {
             return super::start_analysis::geo::checks::run(&w, cmd, arg);
         }

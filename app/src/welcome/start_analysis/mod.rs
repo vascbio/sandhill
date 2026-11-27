@@ -8,6 +8,11 @@
 //!
 //! A study in GEO is `geo` (its own stages, drawn in this page's place while
 //! they show).
+//!
+//! A single-cell analysis asks "Work in R or Python?" in a step of its own
+//! (Juanjose, 2026-11-27; drawn as `startLanguage` in
+//! `docs/design/ui/single-cell-python/screens-page.html`): each language
+//! with what it needs on this Mac, and how the two differ.
 
 pub mod geo;
 
@@ -15,10 +20,11 @@ use std::path::Path;
 
 use nsh_core::prelude::*;
 use sandhill_link::LOCAL;
-use sandhill_proto::{Call, GuidedKind};
+use sandhill_proto::{Call, GuidedKind, GuidedLanguage};
 
 use super::widgets::{self, Kind, Size, wp};
 use super::{Page, Welcome, base_name};
+use crate::icons::icon;
 use crate::look;
 
 /// Where the page is.
@@ -29,6 +35,8 @@ pub enum Stage {
     Question,
     /// The kind of experiment.
     Kind,
+    /// R or Python, for a single-cell analysis.
+    Language,
     /// The experiment's inputs and an optional sample sheet.
     Files,
     /// The analysis's name and the folder it goes in.
@@ -40,6 +48,7 @@ impl Stage {
         Some(match name {
             "question" => Stage::Question,
             "kind" => Stage::Kind,
+            "language" => Stage::Language,
             "files" => Stage::Files,
             "place" => Stage::Place,
             _ => return None,
@@ -53,6 +62,10 @@ impl Stage {
 pub struct Setup {
     pub stage: Signal<Stage>,
     pub kind: Signal<GuidedKind>,
+    /// A single-cell analysis's language (bulk is R's).
+    pub language: Signal<GuidedLanguage>,
+    /// "How the two differ" is open.
+    pub compare: Signal<bool>,
     pub counts: Signal<Option<String>>,
     pub samples: Signal<Vec<String>>,
     /// The sample whose Remove asks "Remove this sample?" in its row.
@@ -91,6 +104,8 @@ pub fn setup() -> Setup {
             Owner::detached().run(|| Setup {
                 stage: signal(Stage::default()),
                 kind: signal(GuidedKind::BulkRnaseq),
+                language: signal(GuidedLanguage::R),
+                compare: signal(false),
                 counts: signal(None),
                 samples: signal(Vec::new()),
                 removing_sample: signal(None),
@@ -121,7 +136,7 @@ impl Setup {
     }
 
     /// A kind picked: a different kind (or no files yet) starts the name
-    /// and place again.
+    /// and place again. Single-cell asks R or Python next; bulk is R's.
     pub fn choose_kind(&self, kind: GuidedKind) {
         batch(|| {
             if self.kind.get_untracked() != kind || self.inputs().is_empty() {
@@ -129,8 +144,40 @@ impl Setup {
                 self.name.set(String::new());
             }
             self.kind.set(kind);
-            self.stage.set(Stage::Files);
+            if kind == GuidedKind::SingleCell {
+                self.stage.set(Stage::Language);
+            } else {
+                self.language.set(GuidedLanguage::R);
+                self.stage.set(Stage::Files);
+            }
         });
+    }
+
+    /// R or Python picked, ready or not (Python's first step says what to
+    /// make): on to the files.
+    pub fn choose_language(&self, language: GuidedLanguage) {
+        batch(|| {
+            self.language.set(language);
+            self.stage.set(Stage::Files);
+            self.problem.set(None);
+        });
+    }
+
+    /// The language the analysis is made in: a single-cell analysis's
+    /// choice, else R.
+    pub fn language_made(&self) -> GuidedLanguage {
+        match self.kind.get_untracked() {
+            GuidedKind::SingleCell => self.language.get_untracked(),
+            GuidedKind::BulkRnaseq => GuidedLanguage::R,
+        }
+    }
+
+    /// Where Back goes from the files.
+    fn before_files(&self) -> Stage {
+        match self.kind.get_untracked() {
+            GuidedKind::SingleCell => Stage::Language,
+            GuidedKind::BulkRnaseq => Stage::Kind,
+        }
     }
 
     pub fn back(&self, to: Stage) {
@@ -209,6 +256,8 @@ impl Setup {
     fn clear(&self) {
         batch(|| {
             self.stage.set(Stage::Question);
+            self.language.set(GuidedLanguage::R);
+            self.compare.set(false);
             self.counts.set(None);
             self.samples.set(Vec::new());
             self.removing_sample.set(None);
@@ -318,6 +367,15 @@ fn sample_folder(path: &Path) -> &Path {
 }
 
 impl Welcome {
+    /// A kind picked; for single-cell, what this Mac has for Python is read
+    /// again for the language step.
+    pub fn analysis_choose_kind(&self, kind: GuidedKind) {
+        setup().choose_kind(kind);
+        if kind == GuidedKind::SingleCell {
+            self.omicverse_check(LOCAL, true);
+        }
+    }
+
     /// The count table or the sample sheet, from this Mac's file window.
     pub fn analysis_choose(&self, sheet: bool) {
         let picked = crate::checks::pick_paths(
@@ -405,7 +463,7 @@ impl Welcome {
         s.creating.set(true);
         s.problem.set(None);
         let created = daemon.call::<String>(Call::GuidedCreate {
-            language: Default::default(),
+            language: s.language_made(),
             kind: s.kind.get_untracked(),
             parent,
             name,
@@ -430,25 +488,46 @@ impl Welcome {
 /// The check aid's commands for the page (`welcome analysis-…`), each
 /// doing what its click or typed line does, with paths given instead of
 /// chosen in a file window:
-/// - `analysis-stage question|kind|files|place`;
+/// - `analysis-stage question|kind|language|files|place`;
 /// - `analysis-own-data`, `analysis-kind bulk|single-cell`: the choices;
+/// - `analysis-language r|python`: "Work in R or Python?"'s choices;
+///   `analysis-compare`: its "How the two differ", opened or closed;
+/// - `analysis-state`: logs the stage, the kind, the language, whether
+///   the comparison is open and Python's line;
 /// - `analysis-counts PATH`, `analysis-sheet PATH`, `analysis-no-sheet`;
 /// - `analysis-samples PATH…` (separated by `|`), `analysis-remove-ask N`,
 ///   `analysis-remove N`;
 /// - `analysis-continue`, `analysis-name NAME`, `analysis-parent PATH`;
 /// - `analysis-create`: Create, which makes the folder through the daemon
 ///   (only ever with a test home and a test daemon).
-pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
+pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<String, String> {
     let s = setup();
     let index = || arg.parse::<usize>().map_err(|e| format!("{arg:?}: {e}"));
     match cmd {
         "analysis-stage" => s.back(Stage::from_name(arg).ok_or(format!("no stage {arg:?}"))?),
         "analysis-own-data" => s.stage.set(Stage::Kind),
-        "analysis-kind" => s.choose_kind(match arg {
+        "analysis-kind" => w.analysis_choose_kind(match arg {
             "bulk" => GuidedKind::BulkRnaseq,
             "single-cell" => GuidedKind::SingleCell,
             _ => return Err(format!("no kind {arg:?}")),
         }),
+        "analysis-language" => s.choose_language(match arg {
+            "r" => GuidedLanguage::R,
+            "python" => GuidedLanguage::Python,
+            _ => return Err(format!("no language {arg:?}")),
+        }),
+        "analysis-compare" => s.compare.update(|open| *open = !*open),
+        "analysis-state" => {
+            let line = untracked(|| super::ready::python_answer(w, LOCAL))
+                .map(|answer| super::ready::python_line(&answer));
+            return Ok(format!(
+                ": stage {:?}, kind {:?}, language {:?}, compare {}, python {line:?}",
+                s.stage.get_untracked(),
+                s.kind.get_untracked(),
+                s.language.get_untracked(),
+                s.compare.get_untracked(),
+            ));
+        }
         "analysis-counts" => s.take_table(arg.to_string(), false),
         "analysis-sheet" => s.take_table(arg.to_string(), true),
         "analysis-no-sheet" => s.sheet.set(None),
@@ -462,13 +541,24 @@ pub fn check(w: &Welcome, cmd: &str, arg: &str) -> Result<(), String> {
         "analysis-geo" => geo::start(w),
         _ => return Err(format!("unknown Start an Analysis command {cmd:?}")),
     }
-    Ok(())
+    Ok(String::new())
 }
 
 // ---- Drawing ---------------------------------------------------------------
 
 /// A choice on its own row: a title, a line on what it is, and an arrow.
 fn choice(id: &str, title: &str, detail: &str, act: impl Fn() + 'static) -> View {
+    choice_with(id, title, detail, None, act)
+}
+
+/// [`choice`] with a line of its own under the first (what Python needs).
+fn choice_with(
+    id: &str,
+    title: &str,
+    detail: &str,
+    extra: Option<Text>,
+    act: impl Fn() + 'static,
+) -> View {
     let p = wp();
     view()
         .flex_row()
@@ -491,13 +581,10 @@ fn choice(id: &str, title: &str, detail: &str, act: impl Fn() + 'static) -> View
                 .flex_1()
                 .min_w(px(0.0))
                 .child(text(title.to_string()).font_weight(FontWeight::SEMIBOLD))
-                .child(widgets::small(detail, p.muted)),
+                .child(widgets::small(detail, p.muted))
+                .child(extra),
         )
-        .child(crate::icons::icon(
-            "chevron.right",
-            look::icon_small,
-            p.muted,
-        ))
+        .child(icon("chevron.right", look::icon_small, p.muted))
 }
 
 /// The file's name and the folder it is in, on one line.
@@ -592,21 +679,24 @@ pub fn page(w: &Welcome) -> AnyElement {
     } else {
         match s.stage.get() {
             Stage::Question => question(w, page),
-            Stage::Kind => page
-                .child(heading("What did you sequence?"))
-                .child(choice(
-                    "analysis-bulk",
-                    "Bulk RNA-seq",
-                    "Gene expression across samples, starting from a count table (one column of counts per sample).",
-                    move || s.choose_kind(GuidedKind::BulkRnaseq),
-                ))
-                .child(choice(
-                    "analysis-single-cell",
-                    "Single-cell RNA-seq",
-                    "Cells and their genes, starting from Cell Ranger output (one folder per sample).",
-                    move || s.choose_kind(GuidedKind::SingleCell),
-                ))
-                .child(row().child(back(Stage::Question))),
+            Stage::Kind => {
+                let (bulk_w, single_w) = (w.clone(), w.clone());
+                page.child(heading("What did you sequence?"))
+                    .child(choice(
+                        "analysis-bulk",
+                        "Bulk RNA-seq",
+                        "Gene expression across samples, starting from a count table (one column of counts per sample).",
+                        move || bulk_w.analysis_choose_kind(GuidedKind::BulkRnaseq),
+                    ))
+                    .child(choice(
+                        "analysis-single-cell",
+                        "Single-cell RNA-seq",
+                        "Cells and their genes, starting from Cell Ranger output (one folder per sample).",
+                        move || single_w.analysis_choose_kind(GuidedKind::SingleCell),
+                    ))
+                    .child(row().child(back(Stage::Question)))
+            }
+            Stage::Language => language(w, page),
             Stage::Files => files(w, page),
             Stage::Place => place(w, page),
         }
@@ -715,7 +805,7 @@ fn files(w: &Welcome, page: View) -> View {
     let _ = p;
     page.child(file_line("Sample sheet", s.sheet.get())).child(
         row()
-            .child(back(Stage::Kind))
+            .child(back(s.before_files()))
             .child(button(
                 if single_cell {
                     "Add Samples…"
@@ -758,6 +848,184 @@ fn files(w: &Welcome, page: View) -> View {
                 move || s.to_place(),
             )),
     )
+}
+
+/// R's line under its choice: what it runs, and "Ready." when this Mac's
+/// R has the single-cell packages.
+pub(crate) fn r_detail(ready: bool) -> String {
+    let mut line = String::from("Seurat and scop: eight steps, saving .rds files.");
+    if ready {
+        line.push_str(" Ready.");
+    }
+    line
+}
+
+const PYTHON_DETAIL: &str =
+    "OmicVerse, in its own order and defaults: nine steps, saving .h5ad files.";
+const COMPARE_LINE: &str = "The same data keeps different cells and gives different clusters, on purpose. Tables can be opened by either; .rds and .h5ad files can't.";
+
+/// How R's and Python's single-cell analyses differ
+/// (`docs/design/single-cell-python-plan.md`, drawn as `compareTable`).
+pub(crate) const COMPARISON: [(&str, &str, &str); 10] = [
+    (
+        "Cells removed",
+        "Per sample: 2.5 deviations below or 5 above the median",
+        "Fixed: 500 counts or fewer, 250 genes or fewer",
+    ),
+    ("Mitochondrial", "Over 20%", "Over 20%"),
+    (
+        "Doublets",
+        "scDblFinder, before other filters",
+        "OmicVerse's scDblFinder, after them",
+    ),
+    (
+        "Normalising",
+        "10,000 counts per cell, then log",
+        "500,000 per cell, then log",
+    ),
+    ("Dimensions, neighbours", "30, 20", "50, 15"),
+    (
+        "Clusters",
+        "Louvain, resolution 0.5",
+        "Leiden, resolution chosen automatically",
+    ),
+    (
+        "Compare conditions",
+        "DESeq2 (scop)",
+        "PyDESeq2, on the same added-up counts",
+    ),
+    (
+        "Shares of cell types",
+        "propeller",
+        "Figure only, then scCODA",
+    ),
+    (
+        "Pathways",
+        "scop's gene sets",
+        "Enrichr's 2021 and 2022 libraries",
+    ),
+    ("Figures", "scop's, D3 colours", "OmicVerse's own look"),
+];
+
+/// "Work in R or Python?" (drawn as `startLanguage`): R and Python, each
+/// with what it needs on this Mac, "How the two differ", and Back.
+fn language(w: &Welcome, page: View) -> View {
+    let p = wp();
+    let s = setup();
+    let r_ready = super::ready::r_single_cell_ready(w, LOCAL);
+    let python = super::ready::python_answer(w, LOCAL).map(|answer| {
+        let (line, tone) = super::ready::python_line(&answer);
+        widgets::small(
+            line,
+            match tone {
+                super::ready::Tone::Muted => p.muted,
+                super::ready::Tone::Warn => p.warn,
+            },
+        )
+        .test_id("analysis-python-line")
+    });
+    page.child(heading("Work in R or Python?"))
+        .child(choice(
+            "analysis-language-r",
+            "R",
+            &r_detail(r_ready),
+            move || s.choose_language(GuidedLanguage::R),
+        ))
+        .child(choice_with(
+            "analysis-language-python",
+            "Python",
+            PYTHON_DETAIL,
+            python,
+            move || s.choose_language(GuidedLanguage::Python),
+        ))
+        .child(compare_box(s.compare.get()))
+        .child(row().child(back(Stage::Kind)))
+}
+
+/// "How the two differ", opening the comparison in place.
+fn compare_box(open: bool) -> View {
+    let p = wp();
+    let s = setup();
+    let head = view()
+        .flex_row()
+        .items_center()
+        .w_full()
+        .gap(px(look::GAP_12))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .cursor_pointer()
+        .hover(move |st| st.bg(p.ink(look::ROW_HOVER)))
+        .role(AccessibilityRole::Button)
+        .label("How the two differ".to_string())
+        .test_id("analysis-compare")
+        .on_press(move || s.compare.update(|open| *open = !*open))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_2))
+                .child(text("How the two differ"))
+                .child(widgets::small(COMPARE_LINE, p.muted)),
+        )
+        .child(icon(
+            if open {
+                "chevron.down"
+            } else {
+                "chevron.right"
+            },
+            look::icon_small,
+            p.muted,
+        ));
+    let group = look::group().child(head);
+    if open {
+        group.child(compare_table())
+    } else {
+        group
+    }
+}
+
+/// The comparison: what each language does at each point.
+fn compare_table() -> View {
+    let p = wp();
+    let cell = |s: &str, color: AdaptiveColor, grow: f32| {
+        view()
+            .flex_1()
+            .flex_grow(grow)
+            .min_w(px(0.0))
+            .child(widgets::small(s, color))
+    };
+    let line = |cells: [View; 3]| {
+        let [a, b, c] = cells;
+        view()
+            .flex_row()
+            .items_start()
+            .w_full()
+            .gap(px(look::GAP_12))
+            .py(px(look::GAP_4))
+            .border_t(px(1.0))
+            .border_t_color(p.line)
+            .child(a)
+            .child(b)
+            .child(c)
+    };
+    let mut table = view()
+        .w_full()
+        .px(px(look::PANE_PAD_X))
+        .pb(px(look::PANE_PAD_Y))
+        .test_id("analysis-compare-table")
+        .child(line([
+            cell("", p.muted, 2.0),
+            cell("R", p.text, 3.0),
+            cell("Python", p.text, 3.0),
+        ]));
+    for (what, r, python) in COMPARISON {
+        table = table.child(line([
+            cell(what, p.muted, 2.0),
+            cell(r, p.text, 3.0),
+            cell(python, p.text, 3.0),
+        ]));
+    }
+    table
 }
 
 fn place(w: &Welcome, page: View) -> View {
@@ -865,6 +1133,107 @@ mod tests {
         assert_eq!(
             problem.as_deref(),
             Some("notes.txt isn't a Cell Ranger folder or an .h5 file, so it wasn't added.")
+        );
+    }
+
+    /// The page's choices, made where signals live (the engine's thread),
+    /// with what each left: the stage, the language made in and where Back
+    /// goes from the files.
+    #[component]
+    fn Flow() -> impl IntoElement {
+        let s = setup();
+        let mut seen = Vec::new();
+        let mut note = |s: &Setup| {
+            seen.push(format!(
+                "{:?}/{:?}/{:?}",
+                s.stage.get_untracked(),
+                s.language_made(),
+                s.before_files()
+            ))
+        };
+        s.choose_kind(GuidedKind::SingleCell);
+        note(&s);
+        s.choose_language(GuidedLanguage::Python);
+        note(&s);
+        // Bulk is R's, whatever was picked for single-cell.
+        s.choose_kind(GuidedKind::BulkRnaseq);
+        note(&s);
+        text(format!("flow {}", seen.join(" ")))
+    }
+
+    #[test]
+    fn single_cell_asks_the_language_and_bulk_is_r() {
+        assert_eq!(Stage::from_name("language"), Some(Stage::Language));
+        let mut config = nsh_engine::EngineConfig::new(nsh_testing::windowed_root::<Flow>());
+        config.environment.os = nsh_core::platform::Os::MacOs;
+        config.viewport = nsh_core::geometry::size(px(900.0), px(200.0));
+        let mut app = nsh_testing::Headless::start(config).unwrap();
+        app.wait_for_within(
+            "text:flow Language/R/Language Files/Python/Language Files/R/Kind",
+            std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn the_language_step_reads_as_drawn() {
+        assert_eq!(
+            r_detail(true),
+            "Seurat and scop: eight steps, saving .rds files. Ready."
+        );
+        assert_eq!(
+            r_detail(false),
+            "Seurat and scop: eight steps, saving .rds files."
+        );
+        assert_eq!(
+            PYTHON_DETAIL,
+            "OmicVerse, in its own order and defaults: nine steps, saving .h5ad files."
+        );
+        assert_eq!(
+            COMPARE_LINE,
+            "The same data keeps different cells and gives different clusters, on purpose. Tables can be opened by either; .rds and .h5ad files can't."
+        );
+    }
+
+    /// "How the two differ": the plan's comparison, row by row (drawn as
+    /// `compareTable`).
+    #[test]
+    fn the_comparison_has_the_drawn_rows() {
+        let rows: Vec<&str> = COMPARISON.iter().map(|(what, ..)| *what).collect();
+        assert_eq!(
+            rows,
+            [
+                "Cells removed",
+                "Mitochondrial",
+                "Doublets",
+                "Normalising",
+                "Dimensions, neighbours",
+                "Clusters",
+                "Compare conditions",
+                "Shares of cell types",
+                "Pathways",
+                "Figures",
+            ]
+        );
+        assert_eq!(
+            COMPARISON[0],
+            (
+                "Cells removed",
+                "Per sample: 2.5 deviations below or 5 above the median",
+                "Fixed: 500 counts or fewer, 250 genes or fewer"
+            )
+        );
+        assert_eq!(
+            COMPARISON[5],
+            (
+                "Clusters",
+                "Louvain, resolution 0.5",
+                "Leiden, resolution chosen automatically"
+            )
+        );
+        assert_eq!(
+            COMPARISON[9],
+            ("Figures", "scop's, D3 colours", "OmicVerse's own look")
         );
     }
 
