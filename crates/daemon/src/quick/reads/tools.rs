@@ -106,6 +106,36 @@ fn command(environment: &Path) -> Vec<String> {
     ]
 }
 
+fn install_environment(environment: &Path) -> [(&'static str, String); 5] {
+    [
+        (
+            "HOME",
+            environment.join("home").to_string_lossy().into_owned(),
+        ),
+        (
+            "TMPDIR",
+            environment.join("tmp").to_string_lossy().into_owned(),
+        ),
+        (
+            "MAMBA_ROOT_PREFIX",
+            environment.join("conda").to_string_lossy().into_owned(),
+        ),
+        ("PATH", "/usr/bin:/bin".into()),
+        ("TERM", "dumb".into()),
+    ]
+}
+
+fn install_command(environment: &Path) -> String {
+    let assignments = install_environment(environment)
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"));
+    format!(
+        "/usr/bin/env -i {} {}",
+        install::quote(assignments),
+        install::quote(command(environment))
+    )
+}
+
 fn package(path: &str) -> (&str, &str, &str, &str) {
     let (archive, _) = path.rsplit_once('#').expect("package checksum");
     let (channel, _) = archive.split_once('/').expect("package channel");
@@ -219,7 +249,7 @@ pub(super) fn plan(environment: &Path) -> ReadsToolsPlan {
             "Install the pinned tools and their dependencies"
         }
         .into(),
-        command: install::quote(command(environment)),
+        command: install_command(environment),
     });
     result
 }
@@ -332,10 +362,16 @@ pub(super) fn ensure_installed(
             text.push('\n');
         }
         crate::files::write_atomic(&explicit(environment), text.as_bytes())?;
+        fs::create_dir_all(environment.join("home"))?;
+        fs::create_dir_all(environment.join("tmp"))?;
         let args = command(environment);
         let mut start = Command::new(&args[0]);
+        // Micromamba's package extractor can invoke micromamba again. It
+        // doesn't inherit the outer command's --no-rc or --no-env flags.
         start
             .args(&args[1..])
+            .env_clear()
+            .envs(install_environment(environment))
             .envs(crate::quick::sources::proxy_env());
         ensure!(
             start.status()?.success(),
