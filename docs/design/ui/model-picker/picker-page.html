@@ -435,7 +435,7 @@ var MP = (function () {
   function modelRow(s, k, id, o) {
     o = o || {};
     var raw = label(k, id), gone = k === 'codex' && id === 'gpt-5.5-sol';
-    var on = k === s.kind && id === s.model, hov = s.hover === key(k, id), kb = s.kb === key(k, id), off = !usable(s, k) || gone;
+    var on = k === s.kind && id === s.model, hov = s.hover === key(k, id), kb = s.kb === key(k, id) && !!o.mark === (s.kbIn !== 'agent'), off = !usable(s, k) || gone;
     return '<div class="mrow' + (hov ? ' hov' : '') + (kb ? ' kb' : '') + (off ? ' off' : '') + '"><span class="lead">' + (on ? ic('check', 14, 'var(--text)') : '') + '</span>' +
       (o.mark ? ic(k, 12) : '') + '<span class="ell">' + shown(s, k, id, raw) + '</span>' +
       (gone ? '<span class="tag">No longer offered</span>' : '') + (k === 'codex' && id === AG.codex.def && !o.mark ? '<span class="tag">Default</span>' : '') +
@@ -507,7 +507,7 @@ var MP = (function () {
   function dirB(s) {
     if (s.accounts) return '<div class="sh pop fixed">' + accountsPane(s) + '</div>';
     return '<div class="sh pop fixed"><div class="cols"><div class="left scroll" data-scroll="' + s.scroll + '">' + groupedList(s) + '</div><div class="vline"></div>' +
-      '<div class="right"><div class="mhead">Effort</div>' + levelRows(s) + '</div></div><div class="msep" style="margin:0 6px"></div>' + accountRow(s) + '</div>';
+      '<div class="right"><div class="mhead">Effort</div>' + levelRows(s) + '</div></div>' + (AG[s.kind].account ? '<div class="msep" style="margin:0 6px"></div>' + accountRow(s) : '') + '</div>';
   }
 
   /* ---------- C: two pills, two plain menus ---------- */
@@ -516,7 +516,7 @@ var MP = (function () {
       return '<div class="sh pop menu" style="width:200px"><div class="mhead">Effort · ' + shown(s, s.kind, s.model, label(s.kind, s.model)) + '</div>' + levelRows(s) + '</div>';
     }
     if (s.accounts) return '<div class="sh pop menu" style="width:280px">' + accountsPane(s) + '</div>';
-    return '<div class="sh pop menu" style="width:280px;max-height:360px"><div class="scroll" data-scroll="' + s.scroll + '" style="flex:1">' + groupedList(s) + '</div><div class="msep"></div>' + accountRow(s) + '</div>';
+    return '<div class="sh pop menu" style="width:280px;max-height:360px"><div class="scroll" data-scroll="' + s.scroll + '" style="flex:1">' + groupedList(s) + '</div>' + (AG[s.kind].account ? '<div class="msep"></div>' + accountRow(s) : '') + '</div>';
   }
 
   function popup(s) { return s.dir === 'today' ? (s.accounts ? todayAccounts(s) : today(s)) : s.dir === 'A' ? dirA(s) : s.dir === 'B' ? dirB(s) : dirC(s); }
@@ -540,6 +540,14 @@ var MP = (function () {
   function settle(root) {
     Array.prototype.forEach.call(root.querySelectorAll('[data-scroll]'), function (el) {
       if (el.getBoundingClientRect().height > 0) { el.placed = true; place(el); } else if (watcher) watcher.observe(el);
+    });
+    /* The page kit may move a drawing after this runs, which puts its list back at the top: place again, unless someone scrolled it. */
+    [250, 900].forEach(function (ms) {
+      setTimeout(function () {
+        Array.prototype.forEach.call(document.querySelectorAll('[data-scroll]'), function (el) {
+          if (el.scrollTop === 0 && el.getBoundingClientRect().height > 0) place(el);
+        });
+      }, ms);
     });
   }
   function nameList(s) {
