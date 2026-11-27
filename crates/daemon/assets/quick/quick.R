@@ -166,6 +166,57 @@ sandhill_quick <- local({
          facts = list(kept = length(genes), inputs = I(inputs)))
   }
 
+  tximport_counts <- function(request) {
+    need_packages("tximport")
+    samples <- utils::read.delim(request$samples, colClasses = "character", check.names = FALSE)
+    if (!nrow(samples)) fail("There are no completed samples to add up.")
+    files <- stats::setNames(samples$quant, samples$sample)
+    # gzfile also reads an uncompressed annotation.
+    input <- gzfile(request$annotation, open = "rt")
+    on.exit(close(input), add = TRUE)
+    annotation <- local({
+      field <- function(rows, key) {
+        pattern <- paste0('(?:^|[;\\t] *)', key, ' "([^"]+)";')
+        found <- regmatches(rows, regexec(pattern, rows, perl = TRUE))
+        vapply(found, function(m) if (length(m)) m[2L] else "", "")
+      }
+      chunks <- list()
+      repeat {
+        rows <- readLines(input, n = 30000L)
+        if (!length(rows)) break
+        rows <- grep("\ttranscript\t", rows, fixed = TRUE, value = TRUE)
+        if (length(rows)) {
+          chunks[[length(chunks) + 1L]] <- data.frame(
+            transcript = field(rows, "transcript_id"), gene_id = field(rows, "gene_id"),
+            gene_name = field(rows, "gene_name"), stringsAsFactors = FALSE
+          )
+        }
+      }
+      do.call(rbind, chunks)
+    })
+    if (is.null(annotation) || any(!nzchar(annotation$transcript) | !nzchar(annotation$gene_id))) {
+      fail("The reference annotation is missing transcript or gene identifiers.")
+    }
+    imported <- tximport::tximport(files, type = "salmon",
+      tx2gene = annotation[, c("transcript", "gene_id")],
+      countsFromAbundance = "lengthScaledTPM", ignoreAfterBar = TRUE, dropInfReps = TRUE)
+    ids <- rownames(imported$counts)
+    symbols <- annotation$gene_name[match(ids, annotation$gene_id)]
+    symbols[is.na(symbols) | !nzchar(symbols)] <- ids[is.na(symbols) | !nzchar(symbols)]
+    output <- function(values, name) {
+      tab <- data.frame(gene_id = ids, gene_name = symbols, values, check.names = FALSE)
+      file <- file.path(request$directory, name)
+      temporary <- tempfile(".tximport-", tmpdir = request$directory)
+      on.exit(unlink(temporary), add = TRUE)
+      utils::write.table(tab, temporary, sep = "\t", quote = FALSE, row.names = FALSE)
+      if (!file.rename(temporary, file)) fail(paste("Could not save", name))
+    }
+    output(imported$abundance, "gene_tpm.tsv")
+    output(imported$length, "gene_lengths.tsv")
+    output(round(imported$counts), "gene_counts.tsv")
+    list()
+  }
+
   load_table <- function(request) {
     file <- request$file
     extension <- table_extension(file)
@@ -3514,6 +3565,7 @@ sandhill_quick <- local({
       sheets <- tryCatch(readxl::excel_sheets(request$file), error = function(e) fail("Could not read the workbook."))
       return(list(sheets = I(sheets)))
     }
+    if (request$action == "tximport") return(tximport_counts(request))
     if (request$action == "load") return(load_table(request))
     if (request$action == "load_geo_counts") return(load_geo_counts(request))
     if (request$action == "combine_counts") return(combine_counts(request))
