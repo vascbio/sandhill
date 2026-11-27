@@ -73,7 +73,9 @@ its date.
 - Use Sandhill's Button for labelled actions (`window::button` in project
   windows and `welcome::widgets::button` in Welcome). For a destructive
   action on one item, ask “Verb name?” in its row, with Cancel before the red verb button.
+  The row keeps its height, one line says what will happen, and Escape is Cancel.
   Keep a card for actions that affect a whole file, project or the app.
+  Cards use the floating surface; one that stops the window dims what is behind it a little.
 
 ## Conventions
 - `app/` is its own Cargo project (`[workspace]` of its own, own
