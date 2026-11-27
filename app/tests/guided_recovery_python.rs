@@ -56,18 +56,7 @@ fn the_guide_starts_python_again_after_it_stops_mid_step() {
         format!("{}\n", prefix.display()),
     )
     .unwrap();
-    // One thread each, as in guided_python_pbmc3k.rs, until the pinned
-    // environment loads a single OpenMP.
-    let mut serve = recovery::serve(
-        &exe,
-        &home,
-        &state,
-        &[
-            ("OPENBLAS_NUM_THREADS", "1"),
-            ("OMP_NUM_THREADS", "1"),
-            ("NUMBA_NUM_THREADS", "1"),
-        ],
-    );
+    let mut serve = recovery::serve(&exe, &home, &state, &[]);
     let socket = state.join("sandhilld.sock");
     let ready: GuidedPythonReadiness = recovery::call(
         &socket,

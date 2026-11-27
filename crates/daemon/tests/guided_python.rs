@@ -41,9 +41,12 @@ def no_network(event, args):
         raise RuntimeError("Guide tried to use the network")
     if event in ("os.system", "os.exec", "os.posix_spawn", "subprocess.Popen"):
         # A downloader started outside Python would bypass its socket events.
-        # Font discovery on a clean Mac can use local executables.
+        # Font and CPU discovery can query local system tools.
         executable = str(args[0]).rsplit("/", 1)[-1]
-        if executable not in ("fc-list", "fc-match", "system_profiler"):
+        cpu_query = event == "subprocess.Popen" and (executable, tuple(args[1])) in (
+            ("sysctl", ("sysctl", "-n", "hw.physicalcpu")), ("lscpu", ("lscpu", "--parse=core")),
+        )
+        if not cpu_query and executable not in ("fc-list", "fc-match", "system_profiler"):
             network_attempts.append((event, repr(args)[:200]))
             raise RuntimeError("Guide tried to run an unexpected program")
 sys.addaudithook(no_network)
@@ -104,9 +107,6 @@ impl TestDaemon {
             .env("NUMBA_CACHE_DIR", home.join("numba"))
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env("PYTHONNOUSERSITE", "1")
-            .env("OPENBLAS_NUM_THREADS", "1")
-            .env("OMP_NUM_THREADS", "1")
-            .env("NUMBA_NUM_THREADS", "1")
             .stdin(Stdio::null())
             .stderr(Stdio::from(log))
             .kill_on_drop(true)
@@ -307,7 +307,6 @@ async fn write_fixtures(python: &Path, dir: &TestDaemon, root: &Path, code: &str
             .env_clear()
             .env("HOME", &dir.home)
             .env("OPENBLAS_NUM_THREADS", "1")
-            .env("OMP_NUM_THREADS", "1")
             .args(["-I", "-B", "-c", code])
             .arg(root)
             .kill_on_drop(true)
@@ -1109,6 +1108,11 @@ async fn python_guide_reads_the_local_pbmc3k_copy() {
         .unwrap();
     let session = daemon.start(kernel, &project).await;
     daemon.execute(&session, OFFLINE).await;
+    daemon.execute(&session, r#"
+import os
+limits = ['OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS', 'NUMBA_NUM_THREADS', 'KMP_DUPLICATE_LIB_OK']
+assert all(name not in os.environ for name in limits), {name: os.environ.get(name) for name in limits}
+"#).await;
     let result = daemon.read(&project, &session).await;
     assert!(result.problem.is_none(), "{:?}", result.problem);
     assert_eq!(result.facts["samples"][0]["cells"], 2700);
@@ -1140,6 +1144,22 @@ async fn python_guide_reads_the_local_pbmc3k_copy() {
             &session,
             r#"
 from anndata import read_h5ad
+from pathlib import Path
+import ctypes
+
+if sys.platform == 'darwin':
+    loader = ctypes.CDLL(None)
+    loader._dyld_image_count.restype = ctypes.c_uint32
+    loader._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+    loader._dyld_get_image_name.restype = ctypes.c_char_p
+    paths = [os.fsdecode(loader._dyld_get_image_name(i)) for i in range(loader._dyld_image_count())]
+else:
+    paths = [row.split(maxsplit=5)[-1] for row in Path('/proc/self/maps').read_text().splitlines()]
+openmp = {Path(p) for p in paths if Path(p).name.startswith(('libomp.', 'libgomp.', 'libgomp-', 'libiomp'))}
+assert len(openmp) == 1, openmp
+library, = openmp
+assert library.resolve().parent == Path(sys.prefix).resolve() / 'lib', library
+
 pbmc = read_h5ad('results/sc_filtered.h5ad')
 assert pbmc.n_vars == 13714, pbmc.shape
 assert (pbmc.X != pbmc.layers['counts']).nnz == 0
@@ -1186,6 +1206,17 @@ async fn the_pinned_environment_uses_the_ask_first_runtime_review() {
     assert_eq!(plan.command, details.commands.join(" && "));
     assert_eq!(details.measurements, ready.pinned.measurements.unwrap());
     assert_eq!(details.packages, ready.pinned.packages);
+    assert!(
+        details
+            .reason
+            .contains("links anndataoom-fast to the OpenMP library")
+    );
+    assert!(
+        details
+            .packages
+            .iter()
+            .any(|p| p.name == "anndataoom-fast" && p.source.contains("linked to conda-forge"))
+    );
     assert!(details.free_mb.is_some());
     assert!(
         details
@@ -1235,7 +1266,7 @@ async fn check_and_repair_restores_a_separate_real_pin() {
 
     let repair = NewRuntime::GuidedOmicverseRepair;
     let make = NewRuntime::GuidedOmicverse;
-    let confirmed = |runtime: NewRuntime| async {
+    let confirmed = async |daemon: &TestDaemon, runtime: NewRuntime| {
         let started: QuickInstalling = daemon.call(Call::RunRuntime { runtime }).await.unwrap();
         let ended = timeout(Duration::from_secs(360), async {
             loop {
@@ -1266,12 +1297,70 @@ async fn check_and_repair_restores_a_separate_real_pin() {
     assert!(create.refused.is_none(), "{create:?}");
     let prefix = PathBuf::from(create.folder);
     assert_eq!(prefix, forge.join("envs").join(PIN));
-    confirmed(make).await;
+    confirmed(&daemon, make).await;
     let ready = daemon.ready(None).await;
     assert!(ready.pinned.can_repair);
     assert!(ready.pinned.problems.is_empty());
 
+    // Restore the pre-repair layout in this disposable prefix. The package
+    // version still matches the pin, so the Check must inspect its library.
+    let pin: Value =
+        serde_json::from_str(include_str!("../assets/quick/sandhill-omicverse.json")).unwrap();
+    let platform = if cfg!(target_os = "macos") {
+        "osx-arm64"
+    } else {
+        "linux-64"
+    };
+    let openmp = &pin["platforms"][platform]["openmp"];
+    let runtime = prefix.join(openmp["runtime"].as_str().unwrap());
+    let wheel = openmp["wheel_files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| prefix.join(name.as_str().unwrap()))
+        .find(|file| file.is_symlink())
+        .expect("new pin's OpenMP link");
+    assert_eq!(
+        wheel.canonicalize().unwrap(),
+        runtime.canonicalize().unwrap()
+    );
+    let separate_copy = wheel.with_extension("separate");
+    fs::copy(&runtime, &separate_copy).unwrap();
+    fs::rename(&separate_copy, &wheel).unwrap();
+    let needs_openmp = daemon.ready(None).await.pinned;
+    assert_eq!(needs_openmp.state, GuidedPythonPinState::NeedsAttention);
+    assert_eq!(needs_openmp.problems.len(), 1);
+    assert_eq!(needs_openmp.problems[0].package, "anndataoom-fast");
+
     let python = prefix.join("bin/python");
+    fixtures(&python, &daemon, root).await;
+    let project = daemon
+        .create(
+            root,
+            "OpenMP needs Repair",
+            GuidedLanguage::Python,
+            &[root.join("folder_sample/outs/filtered_feature_bc_matrix")],
+        )
+        .await
+        .unwrap();
+    let session = daemon.start(needs_openmp.kernel.unwrap(), &project).await;
+    daemon.execute(&session, OFFLINE).await;
+    let problem = daemon.read(&project, &session).await.problem.unwrap();
+    assert!(
+        problem.message.contains("Use Check and Repair"),
+        "{problem:?}"
+    );
+    daemon
+        .execute(
+            &session,
+            "assert 'omicverse' not in sys.modules and not network_attempts",
+        )
+        .await;
+    timeout(WAIT, daemon.client.shutdown(&session.id))
+        .await
+        .unwrap()
+        .unwrap();
+
     for args in [
         vec!["uninstall", "-y", "pyscdblfinder"],
         vec![
@@ -1312,7 +1401,7 @@ async fn check_and_repair_restores_a_separate_real_pin() {
     let broken = daemon.ready(None).await.pinned;
     assert_eq!(broken.state, GuidedPythonPinState::NeedsAttention);
     assert!(broken.can_repair);
-    assert_eq!(broken.problems.len(), 2);
+    assert_eq!(broken.problems.len(), 3);
     assert!(
         broken.problems.iter().any(|p| p.package == "pyscdblfinder"
             && p.expected == "0.3.2"
@@ -1378,11 +1467,16 @@ async fn check_and_repair_restores_a_separate_real_pin() {
     assert!(details.free_mb.is_some());
     assert!(plan.download_mb.is_some());
     assert_eq!(daemon.ready(None).await.pinned, broken);
-    confirmed(repair).await;
+    confirmed(&daemon, repair).await;
     let ready = daemon.ready(None).await;
     assert_eq!(ready.pinned.state, GuidedPythonPinState::Ready);
     assert!(ready.pinned.can_repair);
     assert!(ready.pinned.problems.is_empty());
+    assert!(wheel.is_symlink());
+    assert_eq!(
+        wheel.canonicalize().unwrap(),
+        runtime.canonicalize().unwrap()
+    );
     let kernel = daemon.pinned_kernel().await.expect("the repaired kernel");
     let project = root.to_str().unwrap();
     let session = daemon.start(kernel, project).await;

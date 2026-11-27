@@ -130,7 +130,7 @@ pub struct GuidedPythonPinProblem {
     pub expected: String,
     /// None means the package was not found.
     pub installed: Option<String>,
-    /// The exact conda build, when a version alone is insufficient.
+    /// The conda build or native library setup, when a version alone is insufficient.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_build: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

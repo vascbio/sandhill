@@ -15,6 +15,13 @@
   ],
   "platforms": {
     "osx-arm64": {
+      "openmp": {
+        "package": "anndataoom-fast",
+        "provider": "llvm-openmp",
+        "runtime": "lib/libomp.dylib",
+        "link": "../../../../libomp.dylib",
+        "wheel_files": ["lib/python3.12/site-packages/anndataoom_fast/.dylibs/libomp.dylib"]
+      },
       "conda": [
         "_openmp_mutex=4.5=8_kmp_llvm",
         "_python_abi3_support=1.0=hd8ed1ab_3",
@@ -322,6 +329,16 @@
       "install_seconds": 54
     },
     "linux-64": {
+      "openmp": {
+        "package": "anndataoom-fast",
+        "provider": "libgomp",
+        "runtime": "lib/libgomp.so.1",
+        "link": "../../../libgomp.so.1",
+        "wheel_files": [
+          "lib/python3.12/site-packages/anndataoom_fast.libs/libgomp-e985bcbb.so.1.0.0",
+          "lib/python3.12/site-packages/anndataoom_fast.libs/libgomp-a34b3233.so.1.0.0"
+        ]
+      },
       "conda": [
         "_openmp_mutex=4.5=20_gnu",
         "_python_abi3_support=1.0=hd8ed1ab_3",

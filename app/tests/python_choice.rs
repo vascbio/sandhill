@@ -212,7 +212,7 @@ fn python_is_chosen_and_sandhill_omicverse_reviewed_without_installing() {
     )
     .unwrap_or_else(|err| panic!("{err}\n{:?}", app.screen().texts()));
     for words in [
-        "Why: the guided single-cell analysis in Python.".to_owned(),
+        "Why: the guided single-cell analysis in Python. Sandhill then links anndataoom-fast to the OpenMP library from conda-forge’s llvm-openmp in this environment.".to_owned(),
         "Tool: mamba for what conda-forge has at these versions, then pip for OmicVerse and the few packages it doesn't.".to_owned(),
         format!("/^About {download} to download · .+ free/"),
         "/^Sandhill sets up a block for OmicVerse’s known location lookup and usage report/"

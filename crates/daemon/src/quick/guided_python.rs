@@ -11,7 +11,7 @@ use sandhill_proto::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{install, own, python, record, sources::Sources};
+use super::{guided_openmp::SharedOpenmp, install, own, python, record, sources::Sources};
 use crate::kernelspecs::{self, Found, Search};
 
 pub(super) const NAME: &str = "sandhill-omicverse";
@@ -40,6 +40,7 @@ struct Lock {
 #[derive(Deserialize)]
 struct Platform {
     conda: Vec<String>,
+    openmp: SharedOpenmp,
     #[serde(flatten)]
     measurements: GuidedPythonMeasurements,
 }
@@ -81,7 +82,14 @@ fn packages(platform: &Platform) -> Vec<PlannedPackage> {
             PlannedPackage {
                 name: name.into(),
                 version: Some(version.into()),
-                source: "PyPI".into(),
+                source: if name == platform.openmp.package {
+                    format!(
+                        "PyPI, linked to conda-forge’s {} in this environment",
+                        platform.openmp.provider
+                    )
+                } else {
+                    "PyPI".into()
+                },
                 spec: spec.clone(),
             }
         }))
@@ -103,6 +111,7 @@ fn matches_pin(probe: &python::PythonPackages, platform: &Platform) -> bool {
             let file = format!("{}.json", spec.replace('=', "-"));
             meta.join(file).is_file()
         })
+        && platform.openmp.check(&probe.prefix).is_ok()
 }
 
 fn probe_names() -> Vec<&'static str> {
@@ -177,12 +186,16 @@ fn pin_problems(
             Some(probe) => probe.packages.get(name).cloned(),
             None => record::python_version(prefix, name),
         };
-        (installed.as_deref() != Some(expected)).then(|| GuidedPythonPinProblem {
+        let wrong_version = installed.as_deref() != Some(expected);
+        let wrong_openmp =
+            name == platform.openmp.package && platform.openmp.check(prefix).is_err();
+        (wrong_version || wrong_openmp).then(|| GuidedPythonPinProblem {
             package: name.into(),
             expected: expected.into(),
             installed,
-            expected_build: None,
-            installed_build: None,
+            expected_build: wrong_openmp
+                .then(|| format!("uses conda-forge’s {}", platform.openmp.provider)),
+            installed_build: wrong_openmp.then(|| "OpenMP needs Repair".into()),
         })
     });
     conda_problems.chain(pip_problems).collect()
@@ -306,6 +319,7 @@ pub(crate) struct RunContext {
     pub tested: &'static str,
     pub pinned_prefix: Option<PathBuf>,
     pub protection_confirmed: bool,
+    pub needs_openmp_repair: bool,
 }
 
 pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
@@ -318,6 +332,13 @@ pub(crate) fn run_context(search: &Search, kernel: &str) -> RunContext {
         protection_confirmed: inspected
             .as_ref()
             .is_some_and(|p| p.privacy != OmicversePrivacy::ProtectionNotConfirmed),
+        needs_openmp_repair: inspected
+            .as_ref()
+            .zip(platform())
+            .is_some_and(|(p, platform)| {
+                p.prefix.file_name().is_some_and(|name| name == NAME)
+                    && platform.openmp.check(&p.prefix).is_err()
+            }),
         pinned_prefix: inspected
             .filter(|p| platform().is_some_and(|platform| matches_pin(p, platform)))
             .map(|p| p.prefix),
@@ -412,11 +433,16 @@ pub(super) fn install_plan(
         packages: packages(platform),
         measurements: platform.measurements,
         free_mb: own::free_mb(&folder).ok(),
-        reason: if repair {
-            "Restore the exact package versions Sandhill tested for the guided single-cell analysis in Python."
-        } else {
-            "For the guided single-cell analysis in Python."
-        }.into(),
+        reason: format!(
+            "{} Sandhill then links {} to the OpenMP library from conda-forge’s {} in this environment.",
+            if repair {
+                "Restore the exact package versions Sandhill tested for the guided single-cell analysis in Python."
+            } else {
+                "For the guided single-cell analysis in Python."
+            },
+            platform.openmp.package,
+            platform.openmp.provider
+        ),
         privacy: PRIVACY_LINE.into(),
     });
     Ok(format!("{conda} && {pip}"))
@@ -439,12 +465,12 @@ fn probe_prefix(prefix: &Path) -> Option<python::PythonPackages> {
     python::inspect_omicverse(&spec, &Search::from_env(), &probe_names(), TESTED)
 }
 
-pub(super) fn check_install(prefix: &Path) -> Result<()> {
+pub(super) fn finish_install(prefix: &Path) -> Result<()> {
+    let platform = platform().context("There is no sandhill-omicverse pin for this platform.")?;
+    platform.openmp.link(prefix)?;
     // Read the package list without importing anything from the environment.
     ensure!(
-        probe_prefix(prefix)
-            .zip(platform())
-            .is_some_and(|(probe, platform)| matches_pin(&probe, platform)),
+        probe_prefix(prefix).is_some_and(|probe| matches_pin(&probe, platform)),
         "{NAME} was made, but some packages differ from Sandhill's list."
     );
     Ok(())
@@ -476,5 +502,5 @@ pub(super) fn repair(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
         "The repaired Python does not run inside sandhill-omicverse. The pip command did not run."
     );
     install::run_command(pip)?;
-    check_install(prefix)
+    finish_install(prefix)
 }

@@ -51,6 +51,8 @@ def check(outcome, text):
 
 
 def runtime(context, *, samples=True):
+    if context.get("needs_openmp_repair"):
+        raise GuideProblem("Use Check and Repair on R and Python for sandhill-omicverse. Repair makes its packages share one OpenMP library.")
     version = package_version("omicverse")
     tested = context["tested"]
     compatibility = version_compatibility(version, tested)

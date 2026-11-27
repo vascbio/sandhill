@@ -51,9 +51,11 @@ def no_network(event, args):
         raise RuntimeError("Guide tried to use the network")
     if event in ("os.system", "os.exec", "os.posix_spawn", "subprocess.Popen"):
         # A downloader started outside Python would bypass its socket events.
-        # Font discovery on a clean Mac can use local executables.
+        # Font and CPU discovery can query local system tools.
         executable = str(args[0]).rsplit("/", 1)[-1]
-        if executable not in ("fc-list", "fc-match", "system_profiler"):
+        cpu_query = (event == "subprocess.Popen" and executable == "sysctl"
+                     and tuple(args[1]) == ("sysctl", "-n", "hw.physicalcpu"))
+        if not cpu_query and executable not in ("fc-list", "fc-match", "system_profiler"):
             network_attempts.append((event, repr(args)[:200]))
             raise RuntimeError("Guide tried to run an unexpected program")
 sys.addaudithook(no_network)
@@ -196,9 +198,6 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         .env("NUMBA_CACHE_DIR", home.join("numba"))
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .env("PYTHONNOUSERSITE", "1")
-        .env("OPENBLAS_NUM_THREADS", "1")
-        .env("OMP_NUM_THREADS", "1")
-        .env("NUMBA_NUM_THREADS", "1")
         .stdin(Stdio::null())
         .stderr(log)
         .spawn()

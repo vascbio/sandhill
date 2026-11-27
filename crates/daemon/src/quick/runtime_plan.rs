@@ -433,7 +433,7 @@ pub(super) fn run(record_path: &Path, plan: &RuntimePlan) -> Result<()> {
                 format!("Couldn't make a new environment at {}.", prefix.display())
             })?;
             let result = run_command(&plan.command)
-                .and_then(|()| guided_python::check_install(prefix))
+                .and_then(|()| guided_python::finish_install(prefix))
                 .and_then(|()| {
                     record::add(
                         record_path,

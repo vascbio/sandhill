@@ -11,6 +11,7 @@ pub(crate) mod environments;
 pub mod folder;
 pub(crate) mod geo;
 pub mod guided;
+mod guided_openmp;
 pub(crate) mod guided_python;
 pub mod install;
 pub mod install_failure;

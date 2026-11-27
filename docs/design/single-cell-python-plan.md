@@ -291,6 +291,18 @@ phase 6.
   uses. The conda-forge builds of scikit-misc examined in phase 0 report
   a Python package version of 0.0.0, which fails OmicVerse's dependency
   check. The pin uses the PyPI wheel for scikit-misc 0.5.3.
+- **One OpenMP library.** On Apple silicon the `anndataoom-fast` 0.1.6
+  wheel includes its own copy of the library that runs parallel work.
+  Loading it alongside conda-forge's `llvm-openmp` crashed the app's
+  Python kernel in Quality check on PBMC3k. The same daemon test crashed
+  when its one-thread settings were removed. After pip finishes, Sandhill
+  replaces the wheel's private copy with a link to the library in the
+  pinned environment. The install review lists this step and its package.
+  The Mac regression test checks that the kernel loads one OpenMP library
+  and runs Quality check with its normal thread settings. The Linux pin
+  uses the same link for either wheel build, pointing to conda-forge's
+  `libgomp`. Both Linux wheel layouts and their required symbols were
+  checked. A native Linux kernel run still needs testing.
 - **Installing:** conda-forge has only OmicVerse 2.2.3, so OmicVerse
   comes from PyPI with pip, given the exact list; packages that conda has
   at the same versions come from conda. The ask-first row in R and
@@ -303,8 +315,11 @@ phase 6.
   and has recorded. It shows the folder, the package list, the full download
   estimate and free space, then the conda and pip reinstall commands. After
   approval, it reinstalls the exact builds and versions in that order and checks
-  the list again. The review uses the creation measurements below for an uncached
-  download. Sandhill only reports on a person's existing Python.
+  the list again. It also checks and restores the OpenMP link even when all
+  package versions already match. A pin from before that change needs Repair
+  before the Python Guide will run. The review uses the creation measurements
+  below for an uncached download. Sandhill only reports on a person's existing
+  Python.
 - **SCSA's marker database.** “Get the Database” reviews one download
   of **14.8 MB (14,772,644 bytes)**. The checked file is kept at
   `results/genesets/scsa/pySCSA_2023_v2_plus.db` in the analysis folder.
