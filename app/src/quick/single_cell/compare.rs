@@ -126,22 +126,35 @@ impl Design<'_> {
         if self.conditions.len() < 2 {
             return None;
         }
-        let few: Vec<_> = self
-            .conditions
-            .iter()
-            .filter_map(|condition| {
-                let size = self
-                    .samples
-                    .iter()
-                    .filter(|s| s.condition.as_ref() == Some(condition))
-                    .count();
-                (size < 2).then(|| format!("{condition} has {size}"))
-            })
-            .collect();
-        (!few.is_empty()).then(|| format!(
-            "Comparing conditions needs at least 2 samples in each condition; {}. With one sample, a difference between conditions can't be told apart from a difference between samples. The figure shows each sample's share of each cell type.",
-            listed(&few),
-        ))
+        let mut few = Vec::new();
+        let mut one = false;
+        for condition in &self.conditions {
+            let size = self
+                .samples
+                .iter()
+                .filter(|s| s.condition.as_ref() == Some(condition))
+                .count();
+            match size {
+                0 => few.push(format!("There are no {condition} samples.")),
+                1 => {
+                    one = true;
+                    few.push(format!("There is only 1 {condition} sample."));
+                }
+                _ => {}
+            }
+        }
+        if few.is_empty() {
+            return None;
+        }
+        let mut reason = format!(
+            "Comparing conditions needs at least 2 samples in each condition. {}",
+            few.join(" ")
+        );
+        if one {
+            reason.push_str(" With one sample, a difference between conditions can't be told apart from a difference between samples.");
+        }
+        reason.push_str(" The figure shows each sample's share of each cell type.");
+        Some(reason)
     }
 
     /// Python's request: OmicVerse's pseudobulk and PyDESeq2 on the named
@@ -307,12 +320,9 @@ mod tests {
             design.description().unwrap(),
             "Compares B vs Control and A vs Control in each cell type."
         );
-        assert!(
-            design
-                .shares_only()
-                .unwrap()
-                .contains("Control has 1, B has 1 and A has 1")
-        );
+        assert!(design.shares_only().unwrap().contains(
+            "There is only 1 Control sample. There is only 1 B sample. There is only 1 A sample."
+        ));
         older.steps[0].facts["condition_levels"] = json!(["Control", "A", "B"]);
         let design = from_samples(&older, &[factor]).unwrap();
         assert_eq!(

@@ -138,24 +138,17 @@ impl Workbench {
         if !card_read || !language.eq_ignore_ascii_case("python") {
             return;
         }
-        // No tables are read into Python: the steps read their own files.
-        let mut blocked = false;
         self.update_quick(|q| {
             q.loaded_in = Some(session.clone());
             q.stopped = None;
             if q.busy.as_deref() == Some(STARTING) {
                 q.busy = None;
             }
-            blocked = block(&q.python, GuidedStepId::Samples, true).is_some();
         });
         if loaded_in.as_deref() == Some(&session) {
             return;
         }
-        // A run that waited for Python to start again goes first; a Python
-        // known to lack what reading needs isn't asked to read.
-        if !self.guided_resume() && !blocked {
-            self.sc_maybe_read();
-        }
+        self.quick_load(session, crate::quick::TableLoad::All);
     }
 
     /// The reference files the steps after a finished one read, as the

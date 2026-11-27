@@ -163,7 +163,7 @@ fn when_it_cannot_test_it_says_why() {
     let mut facts = kang();
     facts["status"] = json!("shares_only");
     facts["reason"] = json!(
-        "Comparing conditions needs at least 2 samples in each condition. stim has 1. With one sample, a difference between conditions can't be told apart from a difference between samples. The figure shows each sample's share of each cell type."
+        "Comparing conditions needs at least 2 samples in each condition. There is only 1 stim sample. With one sample, a difference between conditions can't be told apart from a difference between samples. The figure shows each sample's share of each cell type."
     );
     let step = compared(facts);
     assert_eq!(

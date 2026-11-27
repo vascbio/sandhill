@@ -2065,24 +2065,8 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
     let b = |label: &str, act: Box<dyn Fn()>| {
         small_button(label, Kind::Plain, !busy, act).test_id("guided-change")
     };
-    if python {
+    if python && id != GuidedStepId::Samples {
         return Some(match id {
-            // Sample sheets are read with R's table tools, which a Python
-            // session doesn't have: a factor is added by hand.
-            GuidedStepId::Samples => b(
-                "Change...",
-                Box::new(move || {
-                    let add = wb.clone();
-                    drop(popup_menu(vec![MenuItem::new("Add Factor").on_select(
-                        move || {
-                            crate::quick::samples::view::show_edit(
-                                &add,
-                                crate::quick::samples::SampleEdit::AddFactor,
-                            )
-                        },
-                    )]));
-                }),
-            ),
             GuidedStepId::Quality => {
                 let opened = s.sc.py.as_ref()?.cutoff_fields.is_some();
                 b(

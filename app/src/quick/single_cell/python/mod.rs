@@ -485,9 +485,6 @@ fn first_clause(text: &str) -> String {
 /// What a Python step explains first, where it isn't R's.
 pub fn explanation(id: GuidedStepId) -> Option<&'static str> {
     match id {
-        // Without "A sample sheet can fill in the conditions.": sample
-        // sheets are read with R's table tools, not in Python.
-        GuidedStepId::Samples => Some("Check the cells and genes in each Cell Ranger sample."),
         GuidedStepId::Quality => Some(
             "OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet.",
         ),

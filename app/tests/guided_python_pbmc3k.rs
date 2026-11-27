@@ -35,7 +35,8 @@ use nsh_engine::EngineConfig;
 use nsh_testing::Headless;
 use sandhill_proto::{
     Call, EVENT_RUN_FINISHED, GuidedAnalysis, GuidedKind, GuidedLanguage, GuidedOutcome,
-    GuidedPythonReadiness, GuidedStatus, GuidedStep, GuidedStepId, SessionInfo, client,
+    GuidedPythonReadiness, GuidedStatus, GuidedStep, GuidedStepId, QuickRequest, SessionInfo,
+    client,
 };
 
 #[path = "../../crates/daemon/tests/common/mod.rs"]
@@ -237,6 +238,8 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         .clone()
         .expect("OmicVerse's version");
 
+    let sheet = lab.join("conditions.csv");
+    std::fs::write(&sheet, "sample,condition\npbmc3k,control\n").unwrap();
     let project: String = call(
         &socket,
         Call::GuidedCreate {
@@ -245,7 +248,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
             parent: lab.to_string_lossy().into_owned(),
             name: "PBMC3k".into(),
             inputs: vec![matrix.to_string_lossy().into_owned()],
-            sheet: None,
+            sheet: Some(sheet.to_string_lossy().into_owned()),
         },
     );
     // The pin's kernel for the project, refusing the network before the
@@ -306,7 +309,7 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         "Every sample has raw counts.".into(),
         "Human, from MT- gene names".into(),
         "pbmc3k: 2,700 cells, 32,738 genes. Gene names suggest human.".into(),
-        "Check the cells and genes in each Cell Ranger sample.".into(),
+        "Check the cells and genes in each Cell Ranger sample. A sample sheet can fill in the conditions.".into(),
     ] {
         assert!(app.screen().shows(&words), "{words}\n{}", texts(&app));
     }
@@ -319,6 +322,11 @@ fn a_python_analysis_reads_pbmc3k_and_checks_its_cells_with_omicverse() {
         wait,
     )
     .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
+    let samples = recorded(&project, GuidedStepId::Samples);
+    let [QuickRequest::ScRead { samples }] = samples.requests.as_slice() else {
+        panic!("Your samples did not save the read request");
+    };
+    assert_eq!(samples[0].condition.as_deref(), Some("control"));
     assert!(app.screen().shows(
         "OmicVerse removes cells with few counts or genes, cells with a high share of mitochondrial reads, and doublets: two cells caught in one droplet."
     ));

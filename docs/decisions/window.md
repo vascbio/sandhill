@@ -442,9 +442,14 @@ differs, this wins.
   for mouse and which used human gene names in mouse spelling.
   Python Report (Juanjose, 2026-11-27) uses saved steps, makes its
   figures and gives the versions, CPU mode, environment and privacy
-  state in the methods. It keeps an edited report and writes a
+  state once in the methods, followed by one paragraph per step.
+  It keeps an edited report and writes a
   numbered copy. A GEO single-cell analysis uses the same steps and
   includes the original download details in its report.
+  Your samples uses the same sample-sheet import for R and Python.
+  If two conda installations have a `sandhill-omicverse`, the Guide
+  prefers the folder in Sandhill's install record and says which
+  folder ran the analysis (Juanjose, 2026-11-27).
   Comparisons in a guided analysis (Juanjose, 2026-11-21): the samples step
   names the reference, the group the others are compared with; Find
   Changed Genes says what it compares before it runs and, with three or

@@ -175,7 +175,7 @@ fn record_steps(record: &mut serde_json::Value) {
                                           "file": "results/pseudobulk/CD14_Mono/changed_stimulated_vs_control.csv",
                                           "tested": 9970, "up": 1188, "down": 1012}]},
                         {"cell_type": "pDC", "folder": "pDC", "compared": false,
-                         "reason": "only 1 stimulated sample has 10 or more of them", "cells": 30,
+                         "reason": "Only 1 stimulated sample has 10 or more of them.", "cells": 30,
                          "samples": {"control": 2, "stimulated": 1}, "left_out": ["stim2"], "comparisons": []}],
                     "shares": [], "shares_tested": true, "shares_note": SCCODA_NOTE,
                     "sccoda": {"status": "tested", "seed": 42, "file": "results/pseudobulk/shares.csv", "skipped": [], "rows": [
@@ -196,7 +196,7 @@ fn record_steps(record: &mut serde_json::Value) {
                     "In 1 of 2 cell types: most changed in CD14 Mono for stimulated vs control (1,188 genes higher, 1,012 lower)."
                 );
                 step["checks"] = json!([
-                    {"outcome": "warning", "text": "pDC: only 1 stimulated sample has 10 or more of them."},
+                    {"outcome": "warning", "text": "Could not compare pDC. Only 1 stimulated sample has 10 or more of them."},
                     {"outcome": "pass", "text": "Raw counts added up from layers['counts']. At least 2 samples in each condition for every compared cell type."}]);
             }
             "pathways" => {
@@ -354,7 +354,9 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
 
     // Marker genes: the caution, the tile, the sentence, the table, the
     // checks and what to look at.
-    app.press("id:guided-step-5").unwrap();
+    // Wait for the Guide to acknowledge the first selection while the
+    // project opens. The later presses exercise the rail on the open Guide.
+    guide(&mut app, "step 5");
     app.wait_for_within("text:Marker rows", wait)
         .unwrap_or_else(|err| panic!("{err}\n{}", texts(&app)));
     for words in [
@@ -483,7 +485,7 @@ fn a_python_analysis_shows_its_later_steps_and_writes_its_report() {
         "Credible change · log2 fold change +0.84",
         "Reference cell type",
         "No credible change",
-        "pDC: only 1 stimulated sample has 10 or more of them.",
+        "Could not compare pDC. Only 1 stimulated sample has 10 or more of them.",
         "compare genes higher and lower in each cell type. The test is PyDESeq2's; R's DESeq2 on the same counts gives close but not identical numbers.",
     ] {
         assert!(app.screen().shows(words), "{words}\n{}", texts(&app));

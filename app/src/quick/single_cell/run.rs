@@ -70,6 +70,9 @@ impl Workbench {
     /// Reads the Cell Ranger matrices when Your samples shows and they
     /// haven't been read (or a located input asks for it).
     pub fn sc_maybe_read(&self) {
+        if self.guide_is_python() && self.py_blocked(GuidedStepId::Samples) {
+            return;
+        }
         let links = self.guide.links.get_untracked();
         let sheet_loading = self.guide.sc.with_untracked(|sc| sc.sheet_loading);
         let wanted = self.with_quick_untracked(|q| {
