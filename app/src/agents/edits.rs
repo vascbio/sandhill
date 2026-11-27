@@ -514,7 +514,8 @@ pub(super) fn table_actions(wb: &Workbench, table: &Table) -> View {
                     nsh_core::file_dialog::SaveDialog::new().file_name("ai-table.csv"),
                 );
                 let csv = save.clone();
-                spawn(async move {
+                // The save dialog can stay open while the reply grows.
+                crate::tasks::lasting(async move {
                     if let Ok(Some(path)) = result.await
                         && let Err(err) = std::fs::write(path, csv)
                     {

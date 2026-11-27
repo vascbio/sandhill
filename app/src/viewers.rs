@@ -555,7 +555,9 @@ pub(crate) fn set_colouring(wb: &Workbench, choice: Option<&str>) {
     let target = wb.notebook;
     let flag = wb.dirty;
     target.set(None);
-    spawn(async move {
+    // The project's owner: emptying the notebook draws again what asked
+    // (`crate::tasks`).
+    wb.task(async move {
         timer(Duration::ZERO).await;
         target.set(Some(again));
         flag.set(dirty);

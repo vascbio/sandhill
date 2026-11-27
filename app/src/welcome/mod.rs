@@ -469,7 +469,9 @@ impl Welcome {
         let sessions = daemon.call::<Vec<SessionInfo>>(Call::ListSessions);
         let terminals = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
         let w = self.clone();
-        spawn(async move {
+        // Welcome's owner: a sidebar row asks as the page changes, which
+        // draws the row again (`crate::tasks`).
+        self.task(async move {
             let (ping, recent, sessions, terminals) =
                 (ping.await, recent.await, sessions.await, terminals.await);
             let nothing_recent = host == sandhill_link::LOCAL
@@ -560,7 +562,7 @@ impl Welcome {
             .map(|path| daemon.call::<ProjectInfo>(Call::OpenProject { path: path.clone() }))
             .collect();
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             let mut problems = Vec::new();
             for (path, call) in paths.into_iter().zip(calls) {
                 match call.await {
@@ -598,7 +600,7 @@ impl Welcome {
             let w = self.clone();
             // Opens the chooser once the device has connected, unless the
             // question was closed first.
-            spawn(async move {
+            self.task(async move {
                 loop {
                     timer(std::time::Duration::from_millis(100)).await;
                     if w.dialog.get_untracked() != Some(Dialog::PendingFolder(host.clone())) {
@@ -615,7 +617,8 @@ impl Welcome {
         }
         if host == sandhill_link::LOCAL {
             let w = self.clone();
-            spawn(async move {
+            // The folder dialog can stay open while the page draws again.
+            self.task(async move {
                 let picked = crate::checks::pick_paths(
                     nsh_core::file_dialog::OpenDialog::folders().button_label("Open"),
                 )

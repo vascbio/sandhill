@@ -49,7 +49,9 @@ impl Welcome {
         let w = self.clone();
         let host = host.to_string();
         let generation = self.problem_generation();
-        spawn(async move {
+        // Welcome's owner: a device tab or Connect is drawn again as the
+        // device turns to Connecting… (`crate::tasks`).
+        self.task(async move {
             let result = connect.await;
             if w.machine_attempt(&host) != Some(attempt) {
                 return;
@@ -196,7 +198,8 @@ impl Welcome {
         let generation = self.problem_generation();
         let connect = Daemon::connect(target);
         let w = self.clone();
-        spawn(async move {
+        // The dialog's Connect is drawn again as it turns to Connecting….
+        self.task(async move {
             let result = connect.await;
             if w.dialog.get_untracked() != Some(Dialog::Server)
                 || w.inner.server_attempt.get() != attempt

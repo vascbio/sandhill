@@ -117,7 +117,7 @@ impl FolderDialog {
         });
         let ping = dialog.daemon.call::<PingReply>(Call::Ping);
         let d = dialog.clone();
-        spawn(async move {
+        crate::tasks::lasting(async move {
             match ping.await {
                 Ok(ping) => {
                     d.home.set(Some(ping.home.clone()));
@@ -240,7 +240,7 @@ impl FolderDialog {
             marks: true,
         });
         let d = self.clone();
-        spawn(async move {
+        crate::tasks::lasting(async move {
             let listed = listed.await;
             if d.generation.get() != generation {
                 return;
@@ -339,7 +339,7 @@ impl FolderDialog {
             path: join_path(&path, &name),
         });
         let d = self.clone();
-        spawn(async move {
+        crate::tasks::lasting(async move {
             let made = made.await;
             if d.path.get_untracked().as_ref() != Some(&path) {
                 return;

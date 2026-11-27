@@ -255,7 +255,9 @@ fn set_welcome_menus() {
 /// project of the main window (into the empty project in front, if any).
 pub fn open_folder(wb: &Workbench) {
     let wb = wb.clone();
-    spawn(async move {
+    // The project window's owner: the menus are made again as projects
+    // and focus change (`crate::tasks`).
+    wb.clone().task(async move {
         let picked = crate::checks::pick_paths(OpenDialog::folders().button_label("Open")).await;
         match picked {
             Ok(Some(paths)) => {

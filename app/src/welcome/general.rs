@@ -112,7 +112,8 @@ impl Welcome {
 
     fn list_mono_fonts(&self) {
         let fonts = self.general.mono_fonts;
-        spawn(async move {
+        // The font menu is drawn again as it opens.
+        self.task(async move {
             let found = run_on_main_thread(monospaced_families)
                 .await
                 .unwrap_or_default();

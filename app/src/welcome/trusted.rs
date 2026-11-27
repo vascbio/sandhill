@@ -20,7 +20,7 @@ impl Welcome {
         let generation = self.problem_generation();
         let removed = daemon.call::<()>(Call::UntrustFolder { path: path.clone() });
         let w = self.clone();
-        spawn(async move {
+        self.task(async move {
             match removed.await {
                 Ok(()) => w.trusted.update(|t| {
                     if let Some(Ok(list)) = t.get_mut(&host) {

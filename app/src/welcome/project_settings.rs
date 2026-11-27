@@ -144,7 +144,7 @@ impl Card {
             path: project.clone(),
         });
         let card = self.clone();
-        spawn(async move {
+        self.wb.task(async move {
             let (setup, kernels) = (setup.await, kernels.await);
             if card.wb.project_path().as_deref() != Some(&project) {
                 return;
@@ -253,7 +253,8 @@ impl Card {
             crate::workbench::Session::None
         );
         let card = self.clone();
-        spawn(async move {
+        // Save is drawn again as it turns to Saving….
+        self.wb.task(async move {
             match save.await {
                 Ok(setup) => {
                     // Documents opened from now on start in its kernels.

@@ -35,6 +35,7 @@ pub mod quit;
 pub mod screens;
 pub mod settings;
 pub mod shell;
+pub mod tasks;
 pub mod tree;
 pub mod units;
 pub mod viewers;

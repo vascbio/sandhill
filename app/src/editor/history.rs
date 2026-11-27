@@ -362,7 +362,9 @@ fn restore_into(wb: &Workbench, comparison: &Comparison) {
     // The cells are made again from the restored notebook.
     let target = wb.notebook;
     target.set(None);
-    spawn(async move {
+    // The project's owner: the history list that asked has closed and the
+    // notebook was emptied, both drawn again (`crate::tasks`).
+    wb.task(async move {
         timer(std::time::Duration::ZERO).await;
         target.set(Some(restored));
     });

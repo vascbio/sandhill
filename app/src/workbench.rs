@@ -1104,7 +1104,9 @@ impl Workbench {
         let dirty = self.dirty;
         let notebook = top.notebook;
         target.set(None);
-        spawn(async move {
+        // The project's owner: emptying the notebook draws again the cell
+        // whose key asked (`crate::tasks`).
+        self.task(async move {
             timer(std::time::Duration::ZERO).await;
             target.set(Some(notebook));
             dirty.set(top.dirty);

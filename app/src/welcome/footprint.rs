@@ -673,7 +673,7 @@ fn path_row(name: &str, path: &str, size: Option<String>, note: &str, local: boo
 /// Show in Finder.
 fn show_in_finder(path: &str) {
     let path = PathBuf::from(path);
-    spawn(async move {
+    crate::tasks::lasting(async move {
         let _ = reveal_path(path).await;
     });
 }

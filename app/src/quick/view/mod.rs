@@ -305,7 +305,7 @@ pub(crate) fn shown_table(q: &Quick) -> Option<sandhill_proto::QuickCardTable> {
 }
 
 fn reveal(path: String) {
-    spawn(async move {
+    crate::tasks::lasting(async move {
         let _ = reveal_path(std::path::PathBuf::from(path)).await;
     });
 }
