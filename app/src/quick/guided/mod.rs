@@ -7,6 +7,7 @@
 //! Guide draws it (`view`). Ported from `app/src/quick/guided.rs`.
 
 pub mod links;
+pub mod reads;
 pub mod run;
 pub mod stopped;
 pub mod view;
@@ -225,16 +226,24 @@ pub fn step_summary(step: &GuidedStep, samples: Option<String>, purpose: &str) -
 
 /// The step the Guide opens: the one asked for, else the first not done.
 pub fn open_step(analysis: &GuidedAnalysis, asked: Option<GuidedStepId>) -> Option<GuidedStepId> {
+    let shown = |id: GuidedStepId| reads::shown(analysis, id);
     asked
-        .filter(|id| analysis.steps.iter().any(|s| s.id == *id))
+        .filter(|id| shown(*id) && analysis.steps.iter().any(|s| s.id == *id))
         .or_else(|| {
             analysis
                 .steps
                 .iter()
-                .find(|s| !finished(s.status))
+                .find(|s| shown(s.id) && !finished(s.status))
                 .map(|s| s.id)
         })
-        .or_else(|| analysis.steps.last().map(|step| step.id))
+        .or_else(|| {
+            analysis
+                .steps
+                .iter()
+                .rev()
+                .find(|s| shown(s.id))
+                .map(|step| step.id)
+        })
 }
 
 /// A step changed: the steps after it that ran are out of date.
@@ -252,7 +261,10 @@ pub fn outdate_after(analysis: &mut GuidedAnalysis, id: GuidedStepId) {
 /// The step that comes after `id`.
 fn next_step(analysis: &GuidedAnalysis, id: GuidedStepId) -> Option<GuidedStepId> {
     let at = analysis.steps.iter().position(|s| s.id == id)?;
-    analysis.steps.get(at + 1).map(|s| s.id)
+    analysis.steps[at + 1..]
+        .iter()
+        .find(|s| reads::shown(analysis, s.id))
+        .map(|s| s.id)
 }
 
 pub fn check(outcome: GuidedOutcome, text: impl Into<String>) -> GuidedCheck {

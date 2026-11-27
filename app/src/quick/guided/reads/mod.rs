@@ -1,0 +1,251 @@
+//! A bulk analysis from FASTQ files (Juanjose, 2026-11-27;
+//! `docs/design/fastq-bulk-plan.md`, phase 1; drawn in
+//! `docs/design/ui/fastq-bulk/screens-page.html`): the Guide's Your reads
+//! and Count the reads, worked by the background program on the device
+//! that holds the reads (`docs/protocol.md`, Bulk RNA-seq from FASTQ).
+//!
+//! - `words`: every line, made from the background program's numbers;
+//! - `view`: the two steps' pages and footers, drawn from plain values so
+//!   each state is tested without a window;
+//! - `run`: the workbench's side: the review, Start, Stop, Continue
+//!   Counting, following the count, and handing its table to Your
+//!   samples.
+//!
+//! Read quality is phase 2: its step stays in the record (the background
+//! program owns the three steps) and is not drawn until it is built.
+
+pub mod run;
+pub mod view;
+pub mod words;
+
+#[cfg(test)]
+mod tests;
+
+use sandhill_proto::{
+    GuidedAnalysis, GuidedStatus, GuidedStepId, ReadsFound, ReadsOptions, ReadsPlan, ReadsRunState,
+    ReadsSample, ReadsSheet, ReadsStage,
+};
+
+/// The step not drawn in phase 1.
+pub const HIDDEN: GuidedStepId = GuidedStepId::ReadQuality;
+
+/// The analysis starts from FASTQ files.
+pub fn is_reads(analysis: &GuidedAnalysis) -> bool {
+    analysis.reads.is_some()
+}
+
+/// Whether the Guide draws a step: all but Read quality, for now.
+pub fn shown(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    !(is_reads(analysis) && id == HIDDEN)
+}
+
+/// The counts are there: Count the reads finished, fully or with some
+/// samples failed, and its table is an input.
+pub fn counted(analysis: &GuidedAnalysis) -> bool {
+    analysis
+        .steps
+        .iter()
+        .find(|s| s.id == GuidedStepId::CountReads)
+        .is_some_and(|s| matches!(s.status, GuidedStatus::Done | GuidedStatus::Warning))
+        && analysis
+            .inputs
+            .iter()
+            .any(|i| i.role.is_counts() && i.file == sandhill_proto::READS_COUNTS)
+}
+
+/// Steps after Count the reads wait for the counts.
+pub fn waits_for_counts(analysis: &GuidedAnalysis, id: GuidedStepId) -> bool {
+    if !is_reads(analysis) || counted(analysis) {
+        return false;
+    }
+    let order = analysis.step_order();
+    let at = |id| order.iter().position(|s| *s == id);
+    matches!((at(id), at(GuidedStepId::CountReads)), (Some(a), Some(c)) if a > c)
+}
+
+/// The Guide header's chips for a FASTQ analysis: one for the reads
+/// folder (not one per file) and one for the sample sheet.
+pub fn header_chips(analysis: &GuidedAnalysis) -> Option<Vec<(&'static str, String)>> {
+    let selection = &analysis.reads.as_ref()?.selection;
+    let files = analysis
+        .inputs
+        .iter()
+        .filter(|i| i.role == sandhill_proto::GuidedInputRole::Fastq)
+        .count();
+    let folder = words::common_folder(selection).unwrap_or_default();
+    let mut chips = vec![(
+        "folder",
+        format!(
+            "{} · {files} FASTQ {}",
+            words::file_name(&folder),
+            if files == 1 { "file" } else { "files" }
+        ),
+    )];
+    if let Some(sheet) = &selection.sample_sheet {
+        chips.push(("table", words::file_name(sheet).to_string()));
+    }
+    Some(chips)
+}
+
+/// The header's facts after the kind: "human, GENCODE 50 · 12 samples".
+pub fn header_facts(analysis: &GuidedAnalysis) -> Option<String> {
+    let reads = analysis.reads.as_ref()?;
+    let release = reads
+        .reference
+        .as_ref()
+        .map(words::release_name)
+        .unwrap_or_else(|| words::pinned_release(reads.selection.organism).to_string());
+    let n = reads
+        .selection
+        .samples
+        .iter()
+        .filter(|s| s.included)
+        .count();
+    Some(format!(
+        "{}, {release} · {n} {}",
+        reads.selection.organism.name(),
+        if n == 1 { "sample" } else { "samples" }
+    ))
+}
+
+/// Change…'s form under Count the reads: cores to use and keeping the
+/// trimmed reads.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Choices {
+    pub keep_trimmed: bool,
+}
+
+/// A conditions sheet's rows matched to the samples: exact names first,
+/// then guesses the person confirms (as in GEO's matching table).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Matching {
+    /// Sheet name → sample name, matched by the exact name.
+    pub exact: Vec<(String, String)>,
+    /// Sheet name → sample name, alike apart from case and punctuation.
+    pub guesses: Vec<(String, String)>,
+    /// The sheet's names that match no sample.
+    pub unmatched: Vec<String>,
+}
+
+/// A name with only its letters and digits, in lower case: "KO1" and
+/// "ko_1" are alike.
+fn plain(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// Matches a conditions sheet's names to the samples found.
+pub fn match_sheet(sheet: &[String], samples: &[ReadsSample]) -> Matching {
+    let mut m = Matching::default();
+    let mut taken: Vec<&str> = Vec::new();
+    for name in sheet {
+        if let Some(s) = samples.iter().find(|s| &s.name == name) {
+            m.exact.push((name.clone(), s.name.clone()));
+            taken.push(&s.name);
+        }
+    }
+    for name in sheet {
+        if m.exact.iter().any(|(n, _)| n == name) {
+            continue;
+        }
+        let key = plain(name);
+        let alike: Vec<&ReadsSample> = samples
+            .iter()
+            .filter(|s| !taken.contains(&s.name.as_str()) && plain(&s.name) == key)
+            .collect();
+        if let [one] = alike.as_slice() {
+            m.guesses.push((name.clone(), one.name.clone()));
+            taken.push(&one.name);
+        } else {
+            m.unmatched.push(name.clone());
+        }
+    }
+    m
+}
+
+/// One window's FASTQ steps (`Guide::reads`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadsGuide {
+    /// The analysis these are about.
+    pub project: Option<String>,
+    /// What the background program last said of the count.
+    pub state: Option<ReadsRunState>,
+    pub state_error: Option<String>,
+    /// The review's plan, once asked for.
+    pub plan: Option<ReadsPlan>,
+    pub planning: bool,
+    pub plan_error: Option<String>,
+    /// The options the next review asks with (Change…'s Apply).
+    pub options: ReadsOptions,
+    /// The review is open in place.
+    pub reviewing: bool,
+    pub show_script: bool,
+    /// "I'm allowed to run this here", on a cluster's login node.
+    pub allow_login_node: bool,
+    /// Change…'s form, while open.
+    pub choices: Option<Choices>,
+    /// Stop asks in the footer's row.
+    pub stop_asked: bool,
+    /// Start, Stop or Continue Counting is on its way.
+    pub sending: bool,
+    pub action_error: Option<String>,
+    /// The person pressed Stop in this window.
+    pub stopped_by_you: bool,
+    /// The sample being counted when Stop was pressed.
+    pub stopped_at: Option<String>,
+    /// Continue Counting was pressed with this many samples done.
+    pub continued_from: Option<usize>,
+    /// The state is being followed.
+    pub following: bool,
+    /// The reference's build date, from the background program's list.
+    pub built_on: Option<String>,
+    /// The reads folder read again, for the files set aside.
+    pub found: Option<Result<ReadsFound, String>>,
+    /// The conditions or nf-core sheet as read.
+    pub sheet: Option<Result<ReadsSheet, String>>,
+    /// Sheet names whose guesses were confirmed.
+    pub confirmed: Vec<String>,
+    /// The row whose name is being changed.
+    pub renaming: Option<usize>,
+    /// Your reads' changes are being saved.
+    pub saving: bool,
+    pub save_error: Option<String>,
+    /// The counts were handed to Your samples in this window.
+    pub handed_over: bool,
+}
+
+impl ReadsGuide {
+    /// The count runs now.
+    pub fn running(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| words::running(s.stage))
+    }
+
+    /// Counting has started at least once: the samples are fixed.
+    pub fn started(&self) -> bool {
+        self.state
+            .as_ref()
+            .is_some_and(|s| s.stage != ReadsStage::NotStarted || s.started_at.is_some())
+    }
+
+    /// The sheet's matching, for a conditions sheet.
+    pub fn matching(&self, samples: &[ReadsSample]) -> Option<Matching> {
+        match &self.sheet {
+            Some(Ok(ReadsSheet::Conditions { samples: names, .. })) => {
+                Some(match_sheet(names, samples))
+            }
+            _ => None,
+        }
+    }
+
+    /// Guesses still to confirm.
+    pub fn open_guesses(&self, samples: &[ReadsSample]) -> usize {
+        self.matching(samples).map_or(0, |m| {
+            m.guesses
+                .iter()
+                .filter(|(name, _)| !self.confirmed.contains(name))
+                .count()
+        })
+    }
+}

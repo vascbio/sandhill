@@ -1,0 +1,1637 @@
+//! Your reads and Count the reads, drawn from plain values (the drawings'
+//! screens 3, 4 and 5 in `docs/design/ui/fastq-bulk/screens-page.html`),
+//! with what each button does given by the caller, so every state is drawn
+//! in the tests without a window.
+
+use std::rc::Rc;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    GuidedOutcome, ReadsOrganism, ReadsSample, ReadsSampleProgress, ReadsSampleStage,
+    ReadsSelection, ReadsSheet, ReadsStage, ReadsToolsState,
+};
+
+use super::words::{self, Device, Way};
+use super::{Matching, ReadsGuide};
+use crate::icons::{icon, picture};
+use crate::look;
+use crate::quick::guided::view::{
+    GUIDE_PROSE, bold, check_line, column, prose, result_table, row, t, text_tile,
+};
+use crate::quick::single_cell::python::download::decimal_size;
+use crate::quick::view::{GUIDE_NUMBER_FIELD, field, gp, line, pill, small_button};
+use crate::units::duration;
+use crate::welcome::widgets::{self, Kind};
+
+/// A button's work, from the caller.
+pub type Act = Rc<dyn Fn()>;
+
+fn act(a: &Act) -> impl Fn() + 'static {
+    let a = a.clone();
+    move || a()
+}
+
+fn title(s: &str) -> Text {
+    text(s.to_string())
+        .text_size(move || px(look::title()))
+        .line_height(look::title_line())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+
+fn muted(s: impl Into<String>) -> View {
+    view().child(line(s.into(), gp().muted).max_w(px(GUIDE_PROSE + 80.0)))
+}
+
+/// A line with its mark: met, a warning (tinted) or failed (tinted).
+fn mark_line(outcome: GuidedOutcome, text: impl Into<String>, tint: bool) -> View {
+    let p = gp();
+    let line = check_line(&sandhill_proto::GuidedCheck {
+        outcome,
+        text: text.into(),
+    })
+    .max_w(px(GUIDE_PROSE + 80.0));
+    if tint && outcome != GuidedOutcome::Pass {
+        let color = if outcome == GuidedOutcome::Fail {
+            p.err
+        } else {
+            p.warn
+        };
+        line.rounded(px(look::CONTROL_RADIUS))
+            .p(px(look::GAP_6))
+            .bg(AdaptiveColor::new(
+                color.light.alpha(look::ROW_HOVER / 100.0),
+                color.dark.alpha(look::ROW_HOVER / 100.0),
+            ))
+    } else {
+        line
+    }
+}
+
+fn ok_line(text: impl Into<String>) -> View {
+    mark_line(GuidedOutcome::Pass, text, false)
+}
+
+/// A card beside a table: a bold title over its lines.
+fn card(heading: &str) -> View {
+    let p = gp();
+    view()
+        .items_start()
+        .w(px(look::row() * 9.0))
+        .flex_none()
+        .gap(px(look::GAP_4))
+        .p(px(look::GAP_8))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .child(
+            text(heading.to_string())
+                .text_size(move || px(look::group_heading()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+}
+
+/// A table's cell of `width` rows' height.
+fn cell(width: f32) -> View {
+    view()
+        .w(px(width))
+        .flex_none()
+        .pr(px(look::GAP_6))
+        .justify_center()
+        .overflow_hidden()
+}
+
+fn cell_text(s: impl Into<String>) -> Text {
+    widgets::line(s).text_size(move || px(look::small()))
+}
+
+fn table_row(header: bool, odd: bool) -> View {
+    let p = gp();
+    let r = view()
+        .flex_row()
+        .items_center()
+        .h(move || px(look::row()))
+        .flex_shrink_0()
+        .px(px(look::GAP_8))
+        .border_b_1()
+        .border_b_color(p.line);
+    if header {
+        r.bg(p.ink(look::ROW_HOVER))
+    } else if odd {
+        r.bg(p.ink(look::ROW_HOVER / 2.0))
+    } else {
+        r
+    }
+}
+
+fn table_box() -> View {
+    let p = gp();
+    view()
+        .flex_none()
+        .self_start()
+        .max_w(relative(1.0))
+        .rounded(px(look::CONTROL_RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .overflow_hidden()
+}
+
+/// A tick with no words, named for the screen reader; a dash when some
+/// are ticked.
+fn tick(on: Option<bool>, usable: bool, label: &str, change: impl Fn(bool) + 'static) -> View {
+    let p = gp();
+    let bx = view()
+        .size(move || px(look::icon()))
+        .flex_shrink_0()
+        .rounded(px(4.0))
+        .border_1()
+        .items_center()
+        .justify_center()
+        .role(AccessibilityRole::Checkbox)
+        .label(label.to_string());
+    let bx = match on {
+        Some(true) => bx.bg(p.accent).border_color(p.accent).child(icon(
+            "check",
+            look::icon_tick,
+            look::primary_text(),
+        )),
+        None => bx
+            .bg(p.accent)
+            .border_color(p.accent)
+            .child(view().w(px(8.0)).h(px(2.0)).bg(look::primary_text())),
+        Some(false) => bx.border_color(p.ink(40.0)),
+    };
+    if usable {
+        let next = on != Some(true);
+        bx.cursor_pointer().on_press(move || change(next))
+    } else {
+        bx.opacity(0.5)
+    }
+}
+
+// ---- Your reads -------------------------------------------------------------
+
+/// What Your reads shows.
+pub struct ReadsPage<'a> {
+    pub device: Device<'a>,
+    pub selection: &'a ReadsSelection,
+    /// The reads folder: where the files were found.
+    pub folder: String,
+    /// The sample sheet's file name, if one was chosen.
+    pub sheet_name: Option<String>,
+    pub reads: &'a ReadsGuide,
+    /// Counting has started: the samples are fixed.
+    pub fixed: bool,
+    /// The name being typed for the row being renamed.
+    pub rename: Signal<String>,
+}
+
+/// What Your reads' buttons do.
+#[derive(Clone)]
+pub struct ReadsActions {
+    pub organism: Rc<dyn Fn(ReadsOrganism)>,
+    pub tick: Rc<dyn Fn(Option<usize>, bool)>,
+    /// A row's ⋯: Change Files… and Rename….
+    pub menu: Rc<dyn Fn(usize)>,
+    pub rename_done: Act,
+    pub rename_cancel: Act,
+    pub sheet: Act,
+    /// Confirm one guess (its sheet name) or all.
+    pub confirm: Rc<dyn Fn(Option<String>)>,
+    pub next: Act,
+}
+
+/// The checks above the table.
+fn reads_checks(page: &ReadsPage, matching: Option<&Matching>) -> View {
+    let p = gp();
+    let samples = &page.selection.samples;
+    let mut list = view().gap(px(look::GAP_4));
+    list = list.child(ok_line(words::pairs_check(samples)));
+    match (&page.reads.sheet, matching) {
+        (Some(Err(err)), _) => {
+            list = list.child(mark_line(GuidedOutcome::Fail, err.clone(), true));
+        }
+        (Some(Ok(_)), Some(m)) => {
+            let open = page.reads.open_guesses(samples);
+            if open > 0 {
+                list = list.child(mark_line(
+                    GuidedOutcome::Warning,
+                    words::sheet_guesses(page.sheet_name.as_deref().unwrap_or("The sheet"), open),
+                    true,
+                ));
+            } else if m.unmatched.is_empty() {
+                list = list.child(ok_line(words::sheet_names_all(
+                    m.exact.len() + m.guesses.len(),
+                )));
+            }
+            if !m.unmatched.is_empty() {
+                list = list.child(mark_line(
+                    GuidedOutcome::Warning,
+                    format!(
+                        "No sample matches {} in the sheet.",
+                        crate::quick::guided::listed(&m.unmatched)
+                    ),
+                    true,
+                ));
+            }
+        }
+        _ => {}
+    }
+    let _ = p;
+    list
+}
+
+/// The table of samples: tick, name, single or paired, files, size, ⋯.
+fn reads_table(page: &ReadsPage, a: &ReadsActions) -> View {
+    let p = gp();
+    let samples = &page.selection.samples;
+    let usable = !page.fixed && !page.reads.saving;
+    let row_h = look::row();
+    let (tick_w, name_w, reads_w, files_w, size_w, more_w) = (
+        row_h * 3.0,
+        row_h * 4.5,
+        row_h * 2.5,
+        row_h * 11.0,
+        row_h * 2.8,
+        row_h * 1.2,
+    );
+    let ticked = samples.iter().filter(|s| s.included).count();
+    let all = if ticked == samples.len() && ticked > 0 {
+        Some(true)
+    } else if ticked == 0 {
+        Some(false)
+    } else {
+        None
+    };
+    let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let all_tick = {
+        let a = a.tick.clone();
+        tick(all, usable, "Count all samples", move |on| a(None, on)).test_id("reads-tick-all")
+    };
+    let header = table_row(true, false)
+        .child(
+            cell(tick_w).child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(look::GAP_4))
+                    .child(all_tick)
+                    .child(bold_cell("Count")),
+            ),
+        )
+        .child(cell(name_w).child(bold_cell("Sample")))
+        .child(cell(reads_w).child(bold_cell("Reads")))
+        .child(cell(files_w).child(bold_cell("Files")))
+        .child(cell(size_w).items_end().child(bold_cell("Size")))
+        .child(cell(more_w));
+    let mut table = table_box().child(header);
+    for (ix, sample) in samples.iter().enumerate() {
+        let colour = if sample.included { p.text } else { p.muted };
+        let paired = sample.lanes.first().is_some_and(|l| l.read2.is_some());
+        let files: Vec<&str> = sample
+            .lanes
+            .iter()
+            .flat_map(|l| l.files())
+            .map(|f| words::file_name(&f.path))
+            .collect();
+        let name: View = if page.reads.renaming == Some(ix) {
+            let (done, cancel) = (a.rename_done.clone(), a.rename_cancel.clone());
+            view().child(widgets::on_escape(
+                field(page.rename, "")
+                    .w(px(name_w - look::GAP_6))
+                    .label(format!("New name for {}", sample.name))
+                    .test_id("reads-rename-field")
+                    .on_submit(move |_: &str| done()),
+                move || cancel(),
+            ))
+        } else {
+            view().child(cell_text(sample.name.clone()).text_color(colour))
+        };
+        let toggle = {
+            let a = a.tick.clone();
+            tick(
+                Some(sample.included),
+                usable,
+                &format!("Count {}", sample.name),
+                move |on| a(Some(ix), on),
+            )
+            .test_id(&format!("reads-tick-{ix}"))
+        };
+        let menu = {
+            let a = a.menu.clone();
+            let b = widgets::icon_button("more", false)
+                .label(format!("{}’s files and name", sample.name))
+                .test_id(&format!("reads-menu-{ix}"));
+            if usable {
+                b.on_press(move || a(ix))
+            } else {
+                widgets::enabled(b, false)
+            }
+        };
+        table =
+            table.child(
+                table_row(false, ix % 2 == 1)
+                    .test_id(&format!("reads-row-{ix}"))
+                    .child(cell(tick_w).child(toggle))
+                    .child(cell(name_w).child(name))
+                    .child(cell(reads_w).child(
+                        cell_text(if paired { "Paired" } else { "Single" }).text_color(colour),
+                    ))
+                    .child(
+                        cell(files_w).child(
+                            cell_text(files.join(", "))
+                                .number_of_lines(1)
+                                .text_overflow(nsh_core::EllipsizeMode::Middle)
+                                .text_color(colour),
+                        ),
+                    )
+                    .child(
+                        cell(size_w).items_end().child(
+                            cell_text(decimal_size(words::sample_bytes(sample)))
+                                .tabular_nums()
+                                .text_color(colour),
+                        ),
+                    )
+                    .child(cell(more_w).child(menu)),
+            );
+    }
+    table
+}
+
+fn sheet_card(page: &ReadsPage, a: &ReadsActions, matching: Option<&Matching>) -> View {
+    let p = gp();
+    let usable = !page.fixed && !page.reads.saving;
+    let samples = &page.selection.samples;
+    let mut c = card("Sample sheet").test_id("reads-sheet-card");
+    match (&page.sheet_name, &page.reads.sheet) {
+        (Some(name), sheet) => {
+            c = c.child(t(name.clone()));
+            let detail = match (sheet, matching) {
+                (Some(Ok(ReadsSheet::Conditions { columns, .. })), Some(m)) => {
+                    let open = page.reads.open_guesses(samples);
+                    let matched = m.exact.len() + m.guesses.len() - open;
+                    Some(words::sheet_card(matched, open, samples.len(), columns))
+                }
+                (Some(Ok(ReadsSheet::NfCore { .. })), _) => {
+                    Some("Used as written: its samples and their files.".to_string())
+                }
+                (None, _) => Some("Reading it…".to_string()),
+                _ => None,
+            };
+            if let Some(detail) = detail {
+                c = c.child(line(detail, p.muted));
+            }
+            c = c.child(
+                small_button("Choose Another…", Kind::Plain, usable, act(&a.sheet))
+                    .test_id("reads-choose-sheet"),
+            );
+        }
+        (None, _) => {
+            c = c.child(line(words::NO_SHEET, p.muted)).child(
+                small_button("Choose a Sample Sheet…", Kind::Plain, usable, act(&a.sheet))
+                    .test_id("reads-choose-sheet"),
+            );
+        }
+    }
+    c
+}
+
+/// The sheet's guesses, confirmed as in GEO's matching table.
+fn matching_box(page: &ReadsPage, a: &ReadsActions, m: &Matching) -> Option<View> {
+    let p = gp();
+    let open: Vec<&(String, String)> = m
+        .guesses
+        .iter()
+        .filter(|(name, _)| !page.reads.confirmed.contains(name))
+        .collect();
+    if open.is_empty() {
+        return None;
+    }
+    let sheet = page
+        .sheet_name
+        .clone()
+        .unwrap_or_else(|| "the sheet".into());
+    let n = open.len();
+    let head = view()
+        .flex_row()
+        .items_center()
+        .gap(px(look::GAP_12))
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
+        .child(
+            view()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_2))
+                .child(
+                    t(format!("Matching {sheet} to the samples found"))
+                        .font_weight(FontWeight::MEDIUM),
+                )
+                .child(line(
+                    format!(
+                        "{} {} by name. {n} {}: the same name apart from case and “_”.",
+                        m.exact.len(),
+                        if m.exact.len() == 1 {
+                            "row matches"
+                        } else {
+                            "rows match"
+                        },
+                        if n == 1 { "is a guess" } else { "are guesses" }
+                    ),
+                    p.muted,
+                )),
+        )
+        .child({
+            let confirm = a.confirm.clone();
+            small_button(
+                &format!("Confirm {n} {}", if n == 1 { "Guess" } else { "Guesses" }),
+                Kind::Primary,
+                !page.reads.saving,
+                move || confirm(None),
+            )
+            .test_id("reads-confirm-all")
+        });
+    let mut b = view()
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .rounded(px(look::RADIUS))
+        .border_1()
+        .border_color(p.line)
+        .test_id("reads-matching")
+        .child(head);
+    for (ix, (name, sample)) in open.iter().take(3).enumerate() {
+        let confirm = a.confirm.clone();
+        let name = name.clone();
+        b = b.child(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_12))
+                .px(px(look::GAP_12))
+                .py(px(look::GAP_8))
+                .border_t_1()
+                .border_t_color(p.line)
+                .child(
+                    view()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(t(format!("{name} → {sample}")))
+                        .child(line("Guess", p.muted)),
+                )
+                .child(
+                    small_button("Confirm", Kind::Plain, !page.reads.saving, move || {
+                        confirm(Some(name.clone()))
+                    })
+                    .test_id(&format!("reads-confirm-{ix}")),
+                ),
+        );
+    }
+    if n > 3 {
+        let rest: Vec<String> = open.iter().skip(3).map(|(name, _)| name.clone()).collect();
+        b = b.child(
+            view()
+                .px(px(look::GAP_12))
+                .py(px(look::GAP_8))
+                .border_t_1()
+                .border_t_color(p.line)
+                .child(line(
+                    format!(
+                        "{} {} guesses too.",
+                        crate::quick::guided::listed(&rest),
+                        if rest.len() == 1 {
+                            "is one of the"
+                        } else {
+                            "are"
+                        }
+                    )
+                    .replace("is one of the guesses too.", "is a guess too."),
+                    p.muted,
+                )),
+        );
+    }
+    Some(b)
+}
+
+/// The files set aside, with their reasons.
+fn set_aside(page: &ReadsPage) -> Option<View> {
+    let p = gp();
+    let found = page.reads.found.as_ref()?.as_ref().ok()?;
+    if found.excluded.is_empty() {
+        return None;
+    }
+    let mut list = view()
+        .gap(px(look::GAP_4))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .test_id("reads-set-aside")
+        .child(
+            text("Set aside")
+                .text_size(move || px(look::group_heading()))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.muted)
+                .pt(px(look::GAP_8)),
+        );
+    for excluded in &found.excluded {
+        let name = words::file_name(&excluded.file.path).to_string();
+        list = list.child(
+            view()
+                .flex_row()
+                .items_start()
+                .gap(px(look::GAP_6))
+                .child(view().mt(px(1.0)).child(picture(&name, look::icon_small)))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(t(name))
+                        .child(line(words::aside_reason(excluded), p.muted)),
+                ),
+        );
+    }
+    Some(list)
+}
+
+/// Your reads' page.
+pub fn reads_body(page: &ReadsPage, a: &ReadsActions) -> View {
+    let p = gp();
+    let samples = &page.selection.samples;
+    let matching = page.reads.matching(samples);
+    let usable = !page.fixed && !page.reads.saving;
+    let organism = {
+        let pick = |o: ReadsOrganism, label: &str| {
+            let choose = a.organism.clone();
+            let picked = page.selection.organism == o;
+            let pl = pill(label, picked, move || choose(o))
+                .test_id(&format!("reads-organism-{}", o.name()));
+            if usable || picked {
+                pl
+            } else {
+                widgets::enabled(pl, false)
+            }
+        };
+        row()
+            .child(t("Organism"))
+            .child(
+                view()
+                    .flex_row()
+                    .gap(px(look::GAP_2))
+                    .child(pick(ReadsOrganism::Human, "Human"))
+                    .child(pick(ReadsOrganism::Mouse, "Mouse")),
+            )
+            .child(line(words::ORGANISM_LINE, p.muted))
+    };
+    let lay = view()
+        .flex_row()
+        .flex_wrap()
+        .items_start()
+        .gap(px(look::GAP_8))
+        .child(reads_table(page, a))
+        .child(sheet_card(page, a, matching.as_ref()));
+    let mut body = column()
+        .test_id("reads-page")
+        .child(title("Your reads"))
+        .child(prose(words::READS_EXPLANATION))
+        .child(muted(words::LINKED));
+    if page.fixed {
+        body = body.child(muted("The samples are fixed after counting starts."));
+    }
+    body = body
+        .child(reads_checks(page, matching.as_ref()))
+        .child(bold(words::summary(samples, &page.folder)).test_id("reads-summary"))
+        .child(organism)
+        .child(lay)
+        .children(matching.as_ref().and_then(|m| matching_box(page, a, m)))
+        .children(set_aside(page));
+    if let Some(Err(err)) = &page.reads.found {
+        body = body.child(muted(err.clone()));
+    }
+    if let Some(err) = &page.reads.save_error {
+        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+    }
+    body
+}
+
+/// The footer's mark and line, then buttons.
+fn footer_bar(
+    mark: Option<(&'static str, AdaptiveColor)>,
+    message: String,
+    buttons: Vec<View>,
+) -> View {
+    let p = gp();
+    let mark: View = match mark {
+        Some((name, color)) => view().child(icon(name, look::icon_small, color)),
+        None => view()
+            .size(move || px(look::icon_small()))
+            .rounded_full()
+            .border_1()
+            .border_color(p.faint),
+    };
+    let mut bar = view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .min_h(move || px(look::row()))
+        .gap(px(look::GAP_8))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .bg(p.chrome)
+        .border_t(px(1.0))
+        .border_t_color(p.glass_edge)
+        .test_id("guided-footer")
+        .child(mark)
+        .child(
+            t(message)
+                .number_of_lines(1)
+                .text_overflow(nsh_core::EllipsizeMode::Tail)
+                .flex_1()
+                .min_w(px(0.0))
+                .test_id("guided-footer-message"),
+        );
+    for b in buttons {
+        bar = bar.child(b);
+    }
+    bar
+}
+
+/// Your reads' footer: Continue, once a sheet's guesses are confirmed.
+pub fn reads_footer(page: &ReadsPage, a: &ReadsActions) -> View {
+    let p = gp();
+    let open = page.reads.open_guesses(&page.selection.samples);
+    let none = !page.selection.samples.iter().any(|s| s.included);
+    let (mark, message) = if open > 0 {
+        (
+            Some(("warning", p.warn)),
+            words::confirm_guesses_footer(open),
+        )
+    } else if none {
+        (
+            Some(("warning", p.warn)),
+            words::pairs_check(&[]).to_string(),
+        )
+    } else {
+        (Some(("step.done", p.ok)), "Ready to continue".to_string())
+    };
+    footer_bar(
+        mark,
+        message,
+        vec![
+            small_button(
+                "Continue",
+                Kind::Primary,
+                open == 0 && !none && !page.reads.saving,
+                act(&a.next),
+            )
+            .test_id("guided-continue"),
+        ],
+    )
+}
+
+// ---- Count the reads ------------------------------------------------------
+
+/// What Count the reads shows.
+pub struct CountPage<'a> {
+    pub device: Device<'a>,
+    pub organism: ReadsOrganism,
+    /// The samples ticked in Your reads.
+    pub samples: usize,
+    /// The samples are all paired-end: "Read pairs", else "Reads".
+    pub paired: bool,
+    pub reads: &'a ReadsGuide,
+    /// The step is done or done with a warning in the record.
+    pub finished: bool,
+    /// Today, as the background program writes dates ("2026-11-27").
+    pub today: String,
+    /// The reference folder is the device's default.
+    pub default_folder: bool,
+    /// Change…'s cores field.
+    pub cores: Signal<String>,
+    /// How many genes the count table has, once read.
+    pub genes: Option<u64>,
+    /// The ticked samples' reads, which keeping the trimmed reads takes
+    /// about again.
+    pub reads_bytes: u64,
+    /// Results beside their notes.
+    pub wide: bool,
+}
+
+/// What Count the reads' buttons do.
+#[derive(Clone)]
+pub struct CountActions {
+    /// The footer's Set Up and Count: opens the review.
+    pub review: Act,
+    pub cancel_review: Act,
+    /// The review's verb.
+    pub start: Act,
+    pub script: Act,
+    pub allow: Rc<dyn Fn(bool)>,
+    /// Change… or Hide Choices.
+    pub change: Act,
+    pub keep: Rc<dyn Fn(bool)>,
+    pub apply: Act,
+    pub folder: Act,
+    pub server: Act,
+    pub space: Act,
+    pub stop_ask: Act,
+    pub stop_cancel: Act,
+    pub stop: Act,
+    pub resume: Act,
+    pub log: Act,
+    pub next: Act,
+    pub table: Rc<dyn Fn(&'static str)>,
+}
+
+/// Where the count is, for the page and the footer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Not started: what will happen, Change…, the review.
+    Before,
+    Running,
+    /// Stopped or failed before the counts were made.
+    Stopped,
+    /// The counts are there (some samples may have failed).
+    Done,
+}
+
+pub fn phase(page: &CountPage) -> Phase {
+    let Some(state) = &page.reads.state else {
+        return if page.finished {
+            Phase::Done
+        } else {
+            Phase::Before
+        };
+    };
+    if words::running(state.stage) {
+        Phase::Running
+    } else if state.counts.is_some() || page.finished {
+        Phase::Done
+    } else if state.stage == ReadsStage::NotStarted && state.started_at.is_none() {
+        Phase::Before
+    } else {
+        Phase::Stopped
+    }
+}
+
+fn explanation(organism: ReadsOrganism) -> &'static str {
+    match organism {
+        ReadsOrganism::Human => words::COUNT_EXPLANATION_HUMAN,
+        ReadsOrganism::Mouse => words::COUNT_EXPLANATION_MOUSE,
+    }
+}
+
+/// "What this step makes", as the other steps say it.
+fn makes() -> View {
+    let p = gp();
+    let item = |name: &str, detail: &str| {
+        view()
+            .flex_row()
+            .gap(px(look::GAP_6))
+            .child(view().w(px(look::icon_small())).flex_none())
+            .child(
+                view()
+                    .flex_1()
+                    .min_w(px(0.0))
+                    .max_w(px(GUIDE_PROSE))
+                    .child(bold(name.to_string()))
+                    .child(line(detail.to_string(), p.muted)),
+            )
+    };
+    let group = |name: &str| bold(name.to_string());
+    view()
+        .gap(px(look::GAP_8))
+        .mt(px(look::GAP_6))
+        .test_id("reads-makes")
+        .child(
+            text("What this step makes")
+                .text_size(move || px(look::label()))
+                .font_weight(FontWeight::SEMIBOLD),
+        )
+        .child(group("Tables"))
+        .child(item(
+            "Gene counts",
+            "One row per gene with its symbol, and a column of whole numbers per sample: the table Your samples opens.",
+        ))
+        .child(item(
+            "Gene TPM",
+            "Each gene’s share of a sample’s reads, scaled for gene length.",
+        ))
+        .child(group("Files"))
+        .child(item(
+            "MultiQC report",
+            "Every measurement fastp and Salmon made, in one page.",
+        ))
+}
+
+/// What will happen, in up to three lines with their icons.
+fn will_happen(page: &CountPage) -> View {
+    let p = gp();
+    let mut list = view()
+        .gap(px(look::GAP_4))
+        .max_w(px(GUIDE_PROSE + 40.0))
+        .test_id("reads-will-happen");
+    match (&page.reads.plan, &page.reads.plan_error) {
+        (Some(plan), _) => {
+            for (name, text) in words::will_happen(&page.device, plan, page.samples) {
+                list = list.child(
+                    view()
+                        .flex_row()
+                        .items_start()
+                        .gap(px(look::GAP_6))
+                        .child(
+                            view()
+                                .mt(px(1.0))
+                                .child(icon(name, look::icon_small, p.muted)),
+                        )
+                        .child(t(text).flex_1().min_w(px(0.0))),
+                );
+            }
+        }
+        (None, Some(err)) => list = list.child(line(err.clone(), p.err)),
+        (None, None) => {
+            list = list.child(line("Reading what counting needs on this device…", p.muted));
+        }
+    }
+    list
+}
+
+/// Change…'s form: cores to use, keeping the trimmed reads.
+fn choices(page: &CountPage, a: &CountActions) -> Option<View> {
+    let p = gp();
+    let c = page.reads.choices.as_ref()?;
+    let plan = page.reads.plan.as_ref();
+    let of = plan.map_or_else(String::new, |plan| {
+        if page.device.mac {
+            format!("of {} on this Mac.", plan.device_cores)
+        } else {
+            format!(
+                "of {} on {}; counting runs at low priority.",
+                plan.device_cores, page.device.label
+            )
+        }
+    });
+    let keep_line = format!(
+        "About {} more on {}. Off: each sample’s are deleted once it is counted.",
+        decimal_size(page.reads_bytes),
+        page.device.inside()
+    );
+    let keep = {
+        let k = a.keep.clone();
+        widgets::switch(c.keep_trimmed, true, "Keep the trimmed reads", move |on| {
+            k(on)
+        })
+        .test_id("reads-keep-trimmed")
+    };
+    Some(
+        view()
+            .gap(px(look::GAP_6))
+            .test_id("reads-choices")
+            .child(
+                row()
+                    .child(t("Cores to use"))
+                    .child(
+                        field(page.cores, "")
+                            .w(px(GUIDE_NUMBER_FIELD))
+                            .label("Cores to use".to_string())
+                            .test_id("reads-cores"),
+                    )
+                    .child(line(of, p.muted)),
+            )
+            .child(
+                row()
+                    .child(keep)
+                    .child(t("Keep the trimmed reads"))
+                    .child(line(keep_line, p.muted)),
+            )
+            .child(
+                row()
+                    .child(
+                        small_button("Cancel", Kind::Plain, true, act(&a.change))
+                            .test_id("reads-choices-cancel"),
+                    )
+                    .child(
+                        small_button("Apply", Kind::Primary, true, act(&a.apply))
+                            .test_id("reads-choices-apply"),
+                    ),
+            ),
+    )
+}
+
+/// The review, opened in place above the footer.
+fn review(page: &CountPage, a: &CountActions) -> Option<View> {
+    let p = gp();
+    if !page.reads.reviewing {
+        return None;
+    }
+    let plan = page.reads.plan.as_ref()?;
+    let refusals = words::refusals(&page.device, plan, page.default_folder);
+    let section = |s: &str| {
+        text(s.to_string())
+            .text_size(move || px(look::small()))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.muted)
+            .pt(px(look::GAP_4))
+    };
+    let mut lines: Vec<View> = vec![
+        view().child(
+            t(words::review_head(&page.device, plan, page.samples))
+                .font_weight(FontWeight::MEDIUM)
+                .max_w(px(GUIDE_PROSE + 56.0)),
+        ),
+        view().child(section(page.device.label)),
+    ];
+    for c in words::device_checks(&page.device, plan) {
+        lines.push(mark_line(
+            if c.ok {
+                GuidedOutcome::Pass
+            } else {
+                GuidedOutcome::Fail
+            },
+            c.text,
+            false,
+        ));
+    }
+    if plan.scheduler.is_some() {
+        lines.push(mark_line(GuidedOutcome::Warning, words::LOGIN_NODE, true));
+        let allow = a.allow.clone();
+        lines.push(
+            view().pl(px(18.0)).child(
+                widgets::checkbox(page.reads.allow_login_node, words::LOGIN_TICK, move |on| {
+                    allow(on)
+                })
+                .test_id("reads-login-node"),
+            ),
+        );
+    }
+    if !refusals.is_empty() {
+        let mut ways = view().flex_row().justify_end().gap(px(look::GAP_8));
+        let wanted = |w: Way| refusals.iter().any(|r| r.way == w);
+        if wanted(Way::Space) {
+            ways = ways.child(
+                small_button("Free Up Space", Kind::Plain, true, act(&a.space))
+                    .test_id("reads-free-space"),
+            );
+        }
+        if wanted(Way::Folder) {
+            ways = ways.child(
+                small_button("Change…", Kind::Plain, true, act(&a.folder))
+                    .test_id("reads-change-folder"),
+            );
+        }
+        if wanted(Way::Server) || wanted(Way::Space) {
+            ways = ways.child(
+                small_button("Use a Server…", Kind::Plain, true, act(&a.server))
+                    .test_id("reads-use-server"),
+            );
+        }
+        ways = ways.child(
+            small_button("Cancel", Kind::Plain, true, act(&a.cancel_review))
+                .test_id("reads-review-cancel"),
+        );
+        let mut b = review_frame();
+        for l in lines {
+            b = b.child(l);
+        }
+        for r in &refusals {
+            b = b.child(view().child(line(r.text.clone(), p.err).max_w(px(GUIDE_PROSE + 56.0))));
+        }
+        return Some(b.child(ways));
+    }
+    lines.push(view().child(section("Tools")));
+    if plan.tools.state == ReadsToolsState::Ready {
+        lines.push(ok_line(words::tools_line(plan)));
+    } else {
+        lines.push(view().child(t(words::tools_line(plan)).max_w(px(GUIDE_PROSE + 56.0))));
+        let mut packages = view().pl(px(look::GAP_12)).gap(px(look::GAP_2));
+        for package in plan.tools.packages.iter() {
+            packages = packages.child(
+                view()
+                    .child(t(format!(
+                        "{} {}",
+                        package.name,
+                        package.version.as_deref().unwrap_or("")
+                    )))
+                    .child(line(package.source.clone(), p.muted)),
+            );
+        }
+        lines.push(packages.child(line("and the rest of Sandhill’s tested list", p.muted)));
+    }
+    if let Some(tx) = words::tximport_line(plan) {
+        if plan.tools.state == ReadsToolsState::Ready {
+            lines.push(ok_line(tx));
+        } else {
+            lines.push(muted(tx));
+        }
+    }
+    lines.push(view().child(section("Reference")));
+    let reference = words::reference_lines(plan, page.reads.built_on.as_deref());
+    if plan.reference.ready {
+        for l in reference {
+            lines.push(ok_line(l));
+        }
+    } else {
+        let mut it = reference.into_iter();
+        if let Some(first) = it.next() {
+            lines.push(view().child(t(first).max_w(px(GUIDE_PROSE + 56.0))));
+        }
+        for rest in it {
+            lines.push(muted(rest));
+        }
+        if let Some(small) = words::small_index_line(&page.device, plan) {
+            lines.push(view().child(t(small).max_w(px(GUIDE_PROSE + 56.0))));
+        }
+        let folder = words::parent_folder(&plan.reference.reference.folder);
+        let free = words::reference_disk(plan)
+            .map(|d| format!(" · {} free", decimal_size(d.free_bytes)))
+            .unwrap_or_default();
+        lines.push(
+            view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_8))
+                .child(
+                    view()
+                        .flex_row()
+                        .flex_wrap()
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .child(line("Folder: ", p.muted))
+                        .child(t(folder))
+                        .child(line(free, p.muted)),
+                )
+                .child(
+                    small_button("Change…", Kind::Plain, true, act(&a.folder))
+                        .test_id("reads-change-folder"),
+                ),
+        );
+    }
+    lines.push(view().child(section("In all")));
+    lines.push(muted(words::in_all(plan)));
+    if page.device.mac
+        && let Some(mac) = words::mac_line(plan)
+    {
+        lines.push(view().child(t(mac)));
+    }
+    lines.push(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(look::GAP_8))
+            .child(view().flex_1().min_w(px(0.0)).child(line(
+                format!(
+                    "The script: {}, {}",
+                    sandhill_proto::READS_SCRIPT,
+                    words::SCRIPT_LINE
+                ),
+                p.muted,
+            )))
+            .child(
+                small_button(
+                    if page.reads.show_script {
+                        "Hide the Script"
+                    } else {
+                        "Show the Script"
+                    },
+                    Kind::Plain,
+                    true,
+                    act(&a.script),
+                )
+                .test_id("reads-show-script"),
+            ),
+    );
+    if page.reads.show_script {
+        lines.push(
+            view()
+                .min_w(px(0.0))
+                .p(px(look::GAP_8))
+                .rounded(px(look::CONTROL_RADIUS))
+                .bg(p.ink(look::ROW_HOVER))
+                .test_id("reads-script")
+                .child(
+                    text(plan.script.clone())
+                        .font_family(look::mono_family)
+                        .text_size(move || px(look::small())),
+                ),
+        );
+    }
+    let verb = if words::all_ready(plan) {
+        "Count"
+    } else {
+        "Set Up and Count"
+    };
+    let ready = plan.review.is_some()
+        && (plan.scheduler.is_none() || page.reads.allow_login_node)
+        && !page.reads.sending;
+    let mut b = review_frame();
+    for l in lines {
+        b = b.child(l);
+    }
+    if let Some(err) = &page.reads.action_error {
+        b = b.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE + 56.0))));
+    }
+    Some(
+        b.child(
+            view()
+                .flex_row()
+                .justify_end()
+                .gap(px(look::GAP_8))
+                .child(
+                    small_button("Cancel", Kind::Plain, true, act(&a.cancel_review))
+                        .test_id("reads-review-cancel"),
+                )
+                .child(
+                    small_button(verb, Kind::Primary, ready, act(&a.start))
+                        .test_id("reads-review-run"),
+                ),
+        ),
+    )
+}
+
+fn review_frame() -> View {
+    let p = gp();
+    view()
+        .min_w(px(0.0))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .gap(px(look::GAP_6))
+        .px(px(look::GAP_12))
+        .py(px(look::GAP_8))
+        .border_1()
+        .border_color(p.glass_edge)
+        .rounded(px(look::CONTROL_RADIUS))
+        .bg(p.chrome)
+        .test_id("reads-review")
+}
+
+/// The top line, and the quiet one under it.
+fn top(text_: String, sub: Option<String>) -> View {
+    let p = gp();
+    view()
+        .gap(px(look::GAP_2))
+        .max_w(px(GUIDE_PROSE + 80.0))
+        .test_id("reads-top")
+        .child(t(text_).font_weight(FontWeight::SEMIBOLD))
+        .children(sub.map(|s| line(s, p.muted)))
+}
+
+/// A row per sample: its state, its reads and the share counted.
+fn sample_rows(samples: &[ReadsSampleProgress], paired: bool) -> View {
+    let p = gp();
+    let row_h = look::row();
+    let (name_w, state_w, reads_w, counted_w) =
+        (row_h * 5.0, row_h * 4.0, row_h * 3.2, row_h * 2.6);
+    let bold_cell = |s: &str| cell_text(s.to_string()).font_weight(FontWeight::SEMIBOLD);
+    let mut table = table_box().test_id("reads-rows").child(
+        table_row(true, false)
+            .child(cell(name_w).child(bold_cell("Sample")))
+            .child(cell(state_w).child(bold_cell("State")))
+            .child(cell(reads_w).items_end().child(bold_cell(if paired {
+                "Read pairs"
+            } else {
+                "Reads"
+            })))
+            .child(cell(counted_w).items_end().child(bold_cell("Counted"))),
+    );
+    for (ix, s) in samples.iter().enumerate() {
+        let state: View = match s.stage {
+            ReadsSampleStage::Done => view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(icon("step.done", look::icon_small, p.ok))
+                .child(cell_text("Done")),
+            ReadsSampleStage::Failed => view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(icon("step.failed", look::icon_small, p.err))
+                .child(cell_text("Failed")),
+            ReadsSampleStage::Trimming | ReadsSampleStage::Counting => view()
+                .flex_row()
+                .items_center()
+                .gap(px(look::GAP_4))
+                .child(view().size(px(7.0)).rounded_full().bg(p.busy))
+                .child(cell_text(words::row_state(s.stage))),
+            ReadsSampleStage::Waiting => view().child(cell_text("Waiting").text_color(p.muted)),
+        };
+        let done = s.stage == ReadsSampleStage::Done;
+        table = table.child(
+            table_row(false, ix % 2 == 1)
+                .test_id(&format!("reads-progress-{ix}"))
+                .child(cell(name_w).child(cell_text(s.name.clone())))
+                .child(cell(state_w).child(state))
+                .child(
+                    cell(reads_w).items_end().child(
+                        cell_text(if done {
+                            s.reads.map(words::reads_cell).unwrap_or_default()
+                        } else {
+                            String::new()
+                        })
+                        .tabular_nums(),
+                    ),
+                )
+                .child(
+                    cell(counted_w).items_end().child(
+                        cell_text(if done {
+                            s.percent_counted.map(words::percent).unwrap_or_default()
+                        } else {
+                            String::new()
+                        })
+                        .tabular_nums(),
+                    ),
+                ),
+        );
+    }
+    table
+}
+
+/// The reference's line once it is ready.
+fn reference_line(page: &CountPage) -> Option<View> {
+    let plan = page.reads.plan.as_ref()?;
+    Some(ok_line(words::reference_ready(
+        &plan.reference.reference,
+        page.reads.built_on.as_deref(),
+        &page.today,
+    )))
+}
+
+/// Count the reads' page.
+pub fn count_body(page: &CountPage, a: &CountActions) -> View {
+    let p = gp();
+    let mut body = column()
+        .test_id("reads-count-page")
+        .child(title("Count the reads"));
+    let phase = phase(page);
+    if phase != Phase::Done {
+        body = body.child(prose(explanation(page.organism)));
+    }
+    match phase {
+        Phase::Before => {
+            body = body
+                .child(will_happen(page))
+                .children(choices(page, a))
+                .children(review(page, a))
+                .child(makes());
+        }
+        Phase::Running => body = running(page, body),
+        Phase::Stopped => {
+            let state = page.reads.state.as_ref().expect("a state when stopped");
+            body = body
+                .child(top(
+                    words::stopped_line(state),
+                    words::stopped_detail(
+                        state,
+                        page.reads.stopped_by_you,
+                        page.reads.stopped_at.as_deref(),
+                    ),
+                ))
+                .children(reference_line(page))
+                .child(sample_rows(&state.samples, page.paired));
+        }
+        Phase::Done => body = done(page, a, body),
+    }
+    if phase != Phase::Before
+        && let Some(err) = &page.reads.action_error
+    {
+        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+    }
+    if let Some(err) = &page.reads.state_error {
+        body = body.child(view().child(line(err.clone(), p.err).max_w(px(GUIDE_PROSE))));
+    }
+    body
+}
+
+fn running(page: &CountPage, mut body: View) -> View {
+    let state = page.reads.state.as_ref().expect("a state while running");
+    let plan = page.reads.plan.as_ref();
+    let organism = page.organism.name();
+    let reference_new = plan.is_some_and(|p| !p.reference.ready);
+    let tools_new = plan.is_some_and(|p| p.tools.state != ReadsToolsState::Ready);
+    let top_line = words::top_line(state, &page.device, page.organism);
+    match state.stage {
+        ReadsStage::InstallingTools | ReadsStage::WaitingForReference | ReadsStage::NotStarted => {
+            body = body.child(top(
+                top_line,
+                (reference_new).then(|| {
+                    format!("Then the {organism} reference: the download, then its index.")
+                }),
+            ));
+        }
+        ReadsStage::DownloadingReference => {
+            let folder = plan.map_or_else(String::new, |p| {
+                words::parent_folder(&p.reference.reference.folder)
+            });
+            body = body.child(top(
+                top_line,
+                Some(format!(
+                    "From GENCODE (ftp.ebi.ac.uk) into {folder} on {}, then checked against GENCODE’s checksums.",
+                    page.device.inside()
+                )),
+            ));
+            if tools_new {
+                body = body.child(ok_line("sandhill-rnaseq: made."));
+            }
+        }
+        ReadsStage::BuildingIndex => {
+            let sub = plan.map(|p| {
+                format!(
+                    "The {} takes {}. Then the {} samples.",
+                    words::index_words(p.reference.reference.index),
+                    words::about(p.reference.build_seconds),
+                    page.samples
+                )
+            });
+            body = body.child(top(top_line, sub)).child(ok_line(format!(
+                "{} reference {}: downloaded and checked.",
+                capital(organism),
+                plan.map_or_else(
+                    || words::pinned_release(page.organism).to_string(),
+                    |p| words::release_name(&p.reference.reference)
+                )
+            )));
+        }
+        _ => {
+            let sub = page.reads.continued_from.and_then(words::continued_line);
+            body = body
+                .child(top(top_line, sub))
+                .children(reference_line(page))
+                .child(sample_rows(&state.samples, page.paired));
+        }
+    }
+    body
+}
+
+fn capital(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+        None => String::new(),
+    }
+}
+
+fn done(page: &CountPage, a: &CountActions, body: View) -> View {
+    let p = gp();
+    let Some(state) = page.reads.state.as_ref() else {
+        return body.child(muted("Reading the count…"));
+    };
+    let failed: Vec<&ReadsSampleProgress> = state
+        .samples
+        .iter()
+        .filter(|s| s.stage == ReadsSampleStage::Failed)
+        .collect();
+    let mut tiles = row().gap(px(look::GAP_6)).child(text_tile(
+        "Samples",
+        state.completed_samples.to_string(),
+        p.text,
+    ));
+    if let Some(genes) = page.genes {
+        tiles = tiles.child(text_tile(
+            "Genes",
+            crate::quick::guided::count(genes),
+            p.text,
+        ));
+    }
+    tiles = tiles.child(text_tile(
+        "Time",
+        duration(state.elapsed_seconds as i64 * 1000),
+        p.text,
+    ));
+    let table = |label: &'static str, name: &'static str| {
+        let open = a.table.clone();
+        result_table(
+            label,
+            small_button("Open Table", Kind::Plain, true, move || open(name))
+                .test_id(&format!("reads-open-{name}")),
+        )
+    };
+    let mut results = column()
+        .child(
+            view()
+                .child(t(words::done_sentence(state)).max_w(px(GUIDE_PROSE)))
+                .test_id("reads-done-sentence"),
+        )
+        .child(tiles)
+        .child(table("Gene counts", "gene_counts"))
+        .child(table("Gene TPM", "gene_tpm"));
+    for s in &failed {
+        let why = s
+            .message
+            .clone()
+            .unwrap_or_else(|| "Counting this sample failed. Show Log has the details.".into());
+        results = results.child(mark_line(
+            GuidedOutcome::Fail,
+            format!("{}: {why}", s.name),
+            true,
+        ));
+    }
+    if !failed.is_empty() {
+        let names: Vec<String> = failed.iter().map(|s| s.name.clone()).collect();
+        results = results.child(muted(format!(
+            "Continue Counting counts {} again; the other {} stay as they are.",
+            crate::quick::guided::listed(&names),
+            state.completed_samples
+        )));
+        if state.can_continue {
+            results = results.child(
+                row().child(
+                    small_button(
+                        "Continue Counting",
+                        Kind::Plain,
+                        !page.reads.sending,
+                        act(&a.resume),
+                    )
+                    .test_id("reads-continue-failed"),
+                ),
+            );
+        }
+    }
+    let mut notes = column().gap(px(look::GAP_8));
+    if let Some((same, text_)) = words::library_line(&state.samples) {
+        notes = notes.child(mark_line(
+            if same {
+                GuidedOutcome::Pass
+            } else {
+                GuidedOutcome::Warning
+            },
+            text_,
+            false,
+        ));
+    }
+    notes = notes.child(ok_line(words::COUNTS_ROUNDED));
+    if page.wide {
+        body.child(
+            view()
+                .flex_row()
+                .w_full()
+                .items_start()
+                .gap(px(look::GAP_12))
+                .child(results.flex_1().min_w(px(0.0)))
+                .child(notes.flex_shrink_0().w(percentage(0.4))),
+        )
+    } else {
+        body.child(results).child(notes)
+    }
+}
+
+/// Count the reads' footer: the line, then Change… and the verb, Show
+/// Log and Stop, Continue Counting, or Continue; Stop asks in its row.
+pub fn count_footer(page: &CountPage, a: &CountActions) -> View {
+    let p = gp();
+    let phase = phase(page);
+    let state = page.reads.state.as_ref();
+    let log_on = state.is_some_and(|s| s.terminal.is_some());
+    let log =
+        || small_button("Show Log", Kind::Plain, log_on, act(&a.log)).test_id("reads-show-log");
+    match phase {
+        Phase::Before => {
+            let plan = page.reads.plan.as_ref();
+            let refused = plan
+                .map(|plan| words::refusals(&page.device, plan, page.default_folder))
+                .unwrap_or_default();
+            let verb = if plan.is_some_and(words::all_ready) {
+                "Count the Reads"
+            } else {
+                "Set Up and Count"
+            };
+            let change = small_button(
+                if page.reads.choices.is_some() {
+                    "Hide Choices"
+                } else {
+                    "Change..."
+                },
+                Kind::Plain,
+                plan.is_some() && !page.reads.sending,
+                act(&a.change),
+            )
+            .test_id("reads-change");
+            let go = small_button(
+                verb,
+                Kind::Primary,
+                plan.is_some() && refused.is_empty() && !page.reads.sending,
+                act(&a.review),
+            )
+            .test_id("reads-set-up");
+            match refused.first() {
+                Some(r) => footer_bar(Some(("warning", p.warn)), r.text.clone(), vec![change, go]),
+                None => footer_bar(None, "Run this step to continue.".into(), vec![change, go]),
+            }
+        }
+        Phase::Running if page.reads.stop_asked => {
+            let state = state.expect("a state while running");
+            let (q, detail) = words::stop_question(state);
+            stop_row(q, detail, a)
+        }
+        Phase::Running => {
+            let state = state.expect("a state while running");
+            footer_bar(
+                Some(("warning", p.warn)),
+                words::footer_running(state, page.organism),
+                vec![
+                    log(),
+                    small_button("Stop", Kind::Plain, !page.reads.sending, act(&a.stop_ask))
+                        .test_id("reads-stop"),
+                ],
+            )
+        }
+        Phase::Stopped => {
+            let state = state.expect("a state when stopped");
+            let mut buttons = vec![log()];
+            if state.can_continue {
+                buttons.push(
+                    small_button(
+                        "Continue Counting",
+                        Kind::Primary,
+                        !page.reads.sending,
+                        act(&a.resume),
+                    )
+                    .test_id("reads-continue"),
+                );
+            }
+            footer_bar(
+                Some(("warning", p.warn)),
+                words::stopped_footer(state),
+                buttons,
+            )
+        }
+        Phase::Done => {
+            let partial = state.is_some_and(|s| {
+                s.samples
+                    .iter()
+                    .any(|x| x.stage == ReadsSampleStage::Failed)
+            });
+            let next = small_button("Continue", Kind::Primary, true, act(&a.next))
+                .test_id("guided-continue");
+            match state {
+                Some(state) if partial => footer_bar(
+                    Some(("warning", p.warn)),
+                    words::partial_footer(state),
+                    vec![log(), next],
+                ),
+                _ => footer_bar(
+                    Some(("step.done", p.ok)),
+                    "Ready to continue".into(),
+                    vec![log(), next],
+                ),
+            }
+        }
+    }
+}
+
+/// "Stop counting?" in the footer's row: Cancel before the red Stop, and
+/// Escape is Cancel.
+fn stop_row(question: &str, detail: String, a: &CountActions) -> View {
+    let p = gp();
+    let escape = a.stop_cancel.clone();
+    on_key("escape", move |_| escape());
+    view()
+        .flex_row()
+        .items_center()
+        .flex_none()
+        .min_h(move || px(look::row()))
+        .gap(px(look::GAP_8))
+        .px(px(look::PANE_PAD_X))
+        .py(px(look::PANE_PAD_Y))
+        .bg(p.ink(look::ROW_HOVER))
+        .border_t(px(1.0))
+        .border_t_color(p.glass_edge)
+        .test_id("guided-footer")
+        .child(
+            view()
+                .flex_row()
+                .flex_1()
+                .min_w(px(0.0))
+                .gap(px(look::GAP_4))
+                .child(t(question.to_string()).font_weight(FontWeight::SEMIBOLD))
+                .child(
+                    t(detail)
+                        .number_of_lines(1)
+                        .text_overflow(nsh_core::EllipsizeMode::Tail)
+                        .flex_1()
+                        .min_w(px(0.0))
+                        .test_id("guided-footer-message"),
+                ),
+        )
+        .child(
+            small_button("Cancel", Kind::Plain, true, act(&a.stop_cancel))
+                .test_id("reads-stop-cancel"),
+        )
+        .child(small_button("Stop", Kind::Danger, true, act(&a.stop)).test_id("reads-stop-confirm"))
+}
+
+/// The rail's line for the FASTQ steps: Your reads' summary, Count the
+/// reads' place in the run.
+pub fn rail_summary(
+    selection: &ReadsSelection,
+    folder: &str,
+    state: Option<&sandhill_proto::ReadsRunState>,
+    finished: bool,
+) -> (String, String) {
+    let reads = words::summary(&selection.samples, folder);
+    let count = match state {
+        Some(state) if finished || state.counts.is_some() => words::done_sentence(state),
+        Some(state) => words::rail_line(state).unwrap_or_else(|| words::COUNT_PURPOSE.into()),
+        None => words::COUNT_PURPOSE.into(),
+    };
+    (reads, count)
+}
+
+/// The samples ticked to count.
+pub fn included(selection: &ReadsSelection) -> Vec<&ReadsSample> {
+    selection.samples.iter().filter(|s| s.included).collect()
+}

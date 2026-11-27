@@ -74,7 +74,13 @@ pub fn run(wb: &Workbench, line: &str) -> Result<Option<String>, String> {
             let n: usize = arg.parse().map_err(|_| format!("no step {arg:?}"))?;
             let id = wb
                 .guided_analysis()
-                .and_then(|a| a.steps.get(n.saturating_sub(1)).map(|s| s.id))
+                .and_then(|a| {
+                    a.steps
+                        .iter()
+                        .filter(|s| crate::quick::guided::reads::shown(&a, s.id))
+                        .nth(n.saturating_sub(1))
+                        .map(|s| s.id)
+                })
                 .ok_or(format!("no step {n}"))?;
             wb.guided_open(id);
         }

@@ -511,6 +511,19 @@ impl Workbench {
                     analysis.geo_symbol_package.clone(),
                 ))
             });
+        // A FASTQ analysis's count table (in results/reads/) and its sample
+        // sheet (in data/reads/) aren't in the folders listed below.
+        let inputs: Vec<String> = quick
+            .analysis
+            .iter()
+            .flat_map(|analysis| &analysis.inputs)
+            .filter(|input| {
+                relinked.is_none()
+                    && (input.role.is_counts() || input.role == GuidedInputRole::SampleSheet)
+                    && is_table(&input.file)
+            })
+            .map(|input| input.file.clone())
+            .collect();
         let geo_sources = quick
             .analysis
             .iter()
@@ -571,6 +584,15 @@ impl Workbench {
             // GEO's source files stay in the project but aren't Explore
             // tables. The annotation is read together with the counts.
             files.retain(|file| !geo_sources.contains(file));
+            // The FASTQ analysis's own sheet of reads isn't an Explore table.
+            if guided {
+                files.retain(|file| file != sandhill_proto::READS_SHEET);
+            }
+            for file in inputs {
+                if !files.contains(&file) {
+                    files.push(file);
+                }
+            }
             files.sort();
             let saved: Vec<String> = if let Some(results) = results {
                 match results.await {

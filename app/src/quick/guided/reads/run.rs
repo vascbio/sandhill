@@ -1,0 +1,927 @@
+//! The FASTQ steps on the workbench: reading where the count is, the
+//! review, Start, Stop and Continue Counting, following the job, Your
+//! reads' changes, and handing the count table to Your samples
+//! (`docs/protocol.md`, Bulk RNA-seq from FASTQ). Work a button starts
+//! runs under the window's owner (`Workbench::task`), so it finishes
+//! whatever is drawn meanwhile.
+
+use std::time::Duration;
+
+use nsh_core::prelude::*;
+use sandhill_proto::{
+    Call, GuidedAnalysis, GuidedInputRole, Known, QuickFactor, QuickFrom, ReadsFile, ReadsFound,
+    ReadsLane, ReadsOptions, ReadsOrganism, ReadsPlan, ReadsReferences, ReadsRunState,
+    ReadsSelection, ReadsSheet, ReadsStage, TerminalInfo,
+};
+
+use super::{Choices, ReadsGuide, words};
+use crate::workbench::Workbench;
+
+/// How often the count's state is read while it runs.
+const FOLLOW: Duration = Duration::from_secs(2);
+
+impl Workbench {
+    fn reads_update(&self, f: impl FnOnce(&mut ReadsGuide)) {
+        self.guide.reads.update(f);
+    }
+
+    /// The analysis, when it starts from FASTQ files.
+    pub fn reads_analysis(&self) -> Option<GuidedAnalysis> {
+        self.guided_analysis().filter(super::is_reads)
+    }
+
+    fn reads_selection(&self) -> Option<ReadsSelection> {
+        self.reads_analysis()
+            .and_then(|a| a.reads.map(|r| r.selection))
+    }
+
+    /// The record was read: where the count is, the reference's date, the
+    /// files set aside and the sample sheet.
+    pub fn reads_open(&self) {
+        let (Some(daemon), Some(project), Some(analysis)) =
+            (self.daemon(), self.project_path(), self.reads_analysis())
+        else {
+            return;
+        };
+        let selection = analysis
+            .reads
+            .as_ref()
+            .map(|r| r.selection.clone())
+            .expect("a FASTQ analysis");
+        if self
+            .guide
+            .reads
+            .with_untracked(|r| r.project.as_deref() != Some(project.as_str()))
+        {
+            self.guide.reads.set(ReadsGuide {
+                project: Some(project.clone()),
+                ..ReadsGuide::default()
+            });
+        }
+        let state = daemon.call::<ReadsRunState>(Call::ReadsState {
+            project: project.clone(),
+        });
+        let folder = words::common_folder(&selection);
+        let found = folder.map(|folder| daemon.call::<ReadsFound>(Call::FindReads { folder }));
+        let sheet_file = analysis
+            .inputs
+            .iter()
+            .find(|i| i.role == GuidedInputRole::SampleSheet)
+            .map(|i| format!("{}/{}", project.trim_end_matches('/'), i.file));
+        let sheet = sheet_file.map(|path| daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path }));
+        let counted = super::counted(&analysis);
+        let wb = self.clone();
+        self.task(async move {
+            let state = state.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let running = state.as_ref().is_ok_and(|s| words::running(s.stage));
+            let ready = state.as_ref().is_ok_and(|s| s.counts.is_some() && !counted);
+            let not_started = state
+                .as_ref()
+                .is_ok_and(|s| s.stage == ReadsStage::NotStarted && s.started_at.is_none());
+            wb.reads_update(|r| match state {
+                Ok(state) => {
+                    r.state = Some(state);
+                    r.state_error = None;
+                }
+                Err(err) => r.state_error = Some(format!("{err:#}")),
+            });
+            if running {
+                wb.reads_follow();
+            }
+            if ready {
+                wb.reads_counts_ready();
+            }
+            if (running || not_started) && !counted {
+                wb.reads_plan();
+            }
+            if let Some(found) = found {
+                let found = found.await.map_err(|err| format!("{err:#}"));
+                wb.reads_update(|r| r.found = Some(found));
+            }
+            if let Some(sheet) = sheet {
+                let sheet = sheet.await.map_err(|err| format!("{err:#}"));
+                wb.reads_update(|r| r.sheet = Some(sheet));
+            } else {
+                wb.reads_update(|r| r.sheet = None);
+            }
+        });
+    }
+
+    /// Reads the review's plan with Change…'s options.
+    pub fn reads_plan(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let options = self.guide.reads.with_untracked(|r| r.options.clone());
+        self.reads_update(|r| {
+            r.planning = true;
+            r.plan_error = None;
+        });
+        let plan = daemon.call::<ReadsPlan>(Call::PlanReads {
+            project: project.clone(),
+            options,
+        });
+        let references = daemon.call::<ReadsReferences>(Call::ListReadsReferences);
+        let wb = self.clone();
+        self.task(async move {
+            let plan = plan.await;
+            let references = references.await.ok();
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.reads_update(|r| {
+                r.planning = false;
+                match plan {
+                    Ok(plan) => {
+                        r.built_on = references.and_then(|refs| {
+                            refs.entries
+                                .into_iter()
+                                .find(|e| e.reference.folder == plan.reference.reference.folder)
+                                .map(|e| e.built_on)
+                        });
+                        r.allow_login_node &= plan.scheduler.is_some();
+                        r.plan = Some(plan);
+                    }
+                    Err(err) => r.plan_error = Some(format!("{err:#}")),
+                }
+            });
+        });
+    }
+
+    /// Set Up and Count (or Count the Reads): the review, in place.
+    pub fn reads_review(&self) {
+        self.reads_update(|r| {
+            r.reviewing = true;
+            r.choices = None;
+            r.action_error = None;
+        });
+        self.reads_plan();
+    }
+
+    pub fn reads_cancel_review(&self) {
+        self.reads_update(|r| {
+            r.reviewing = false;
+            r.show_script = false;
+            r.action_error = None;
+        });
+    }
+
+    /// Change… opens the choices; Hide Choices and Cancel close them.
+    pub fn reads_toggle_choices(&self) {
+        let (open, cores) = self.guide.reads.with_untracked(|r| {
+            (
+                r.choices.is_some(),
+                r.options
+                    .cores
+                    .or(r.plan.as_ref().map(|p| p.cores_to_use))
+                    .map(|c| c.to_string())
+                    .unwrap_or_default(),
+            )
+        });
+        if !open {
+            self.guide.reads_cores.set(cores);
+        }
+        self.reads_update(|r| {
+            r.choices = if open {
+                None
+            } else {
+                Some(Choices {
+                    keep_trimmed: r.options.keep_trimmed,
+                })
+            };
+            r.reviewing = false;
+        });
+    }
+
+    pub fn reads_keep_trimmed(&self, keep: bool) {
+        self.reads_update(|r| {
+            if let Some(c) = r.choices.as_mut() {
+                c.keep_trimmed = keep;
+            }
+        });
+    }
+
+    /// Apply: the next review asks with these choices.
+    pub fn reads_apply_choices(&self) {
+        let typed = self.guide.reads_cores.get_untracked();
+        let cores = typed.trim().parse::<u32>().ok();
+        self.reads_update(|r| {
+            let keep = r.choices.as_ref().is_some_and(|c| c.keep_trimmed);
+            r.options = ReadsOptions {
+                cores,
+                keep_trimmed: keep,
+            };
+            r.choices = None;
+        });
+        self.reads_plan();
+    }
+
+    /// The review's verb: Set Up and Count, or Count.
+    pub fn reads_start(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let (review, allow) = self.guide.reads.with_untracked(|r| {
+            (
+                r.plan.as_ref().and_then(|p| p.review.clone()),
+                r.allow_login_node,
+            )
+        });
+        let Some(review) = review else {
+            return;
+        };
+        if crate::checks::folder().is_some()
+            && let Err(why) = crate::checks::may_install(std::path::Path::new(&project))
+        {
+            self.reads_update(|r| r.action_error = Some(why));
+            return;
+        }
+        self.reads_update(|r| {
+            r.sending = true;
+            r.action_error = None;
+        });
+        let started = daemon.call::<ReadsRunState>(Call::StartReads {
+            project: project.clone(),
+            review,
+            allow_scheduler_node: allow,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let started = started.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let worked = started.is_ok();
+            wb.reads_update(|r| {
+                r.sending = false;
+                match started {
+                    Ok(state) => {
+                        r.state = Some(state);
+                        r.reviewing = false;
+                        r.show_script = false;
+                        r.stopped_by_you = false;
+                        r.continued_from = None;
+                    }
+                    Err(err) => r.action_error = Some(format!("{err:#}")),
+                }
+            });
+            if worked {
+                wb.reads_follow();
+            }
+        });
+    }
+
+    /// Stop, once asked in the footer's row.
+    pub fn reads_stop(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let at = self.guide.reads.with_untracked(|r| {
+            r.state
+                .as_ref()
+                .and_then(words::current)
+                .map(|(_, s)| s.name.clone())
+        });
+        self.reads_update(|r| {
+            r.stop_asked = false;
+            r.sending = true;
+            r.action_error = None;
+        });
+        let stopped = daemon.call::<ReadsRunState>(Call::StopReads {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let stopped = stopped.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.reads_update(|r| {
+                r.sending = false;
+                match stopped {
+                    Ok(state) => {
+                        r.state = Some(state);
+                        r.stopped_by_you = true;
+                        r.stopped_at = at;
+                        r.continued_from = None;
+                    }
+                    Err(err) => r.action_error = Some(format!("{err:#}")),
+                }
+            });
+        });
+    }
+
+    /// Continue Counting: the same reviewed run again; finished samples are
+    /// skipped.
+    pub fn reads_continue(&self) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        let before = self
+            .guide
+            .reads
+            .with_untracked(|r| r.state.as_ref().map_or(0, |s| s.completed_samples));
+        self.reads_update(|r| {
+            r.sending = true;
+            r.action_error = None;
+        });
+        let continued = daemon.call::<ReadsRunState>(Call::ContinueReads {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let continued = continued.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            let worked = continued.is_ok();
+            wb.reads_update(|r| {
+                r.sending = false;
+                match continued {
+                    Ok(state) => {
+                        r.state = Some(state);
+                        r.stopped_by_you = false;
+                        r.stopped_at = None;
+                        r.continued_from = Some(before);
+                        r.handed_over = false;
+                    }
+                    Err(err) => r.action_error = Some(format!("{err:#}")),
+                }
+            });
+            if worked {
+                wb.reads_follow();
+            }
+        });
+    }
+
+    /// Reads the count's state while it runs, then hands the counts on.
+    pub fn reads_follow(&self) {
+        if self.guide.reads.with_untracked(|r| r.following) {
+            return;
+        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.reads_update(|r| r.following = true);
+        let wb = self.clone();
+        self.task(async move {
+            loop {
+                timer(FOLLOW).await;
+                if wb.project_path().as_deref() != Some(&project) {
+                    return;
+                }
+                let state = daemon
+                    .call::<ReadsRunState>(Call::ReadsState {
+                        project: project.clone(),
+                    })
+                    .await;
+                if wb.project_path().as_deref() != Some(&project) {
+                    return;
+                }
+                let (running, counts) = match &state {
+                    Ok(s) => (words::running(s.stage), s.counts.is_some()),
+                    Err(_) => (false, false),
+                };
+                wb.reads_update(|r| match state {
+                    Ok(state) => {
+                        r.state = Some(state);
+                        r.state_error = None;
+                    }
+                    Err(err) => r.state_error = Some(format!("{err:#}")),
+                });
+                if !running {
+                    wb.reads_update(|r| {
+                        r.following = false;
+                        r.stop_asked = false;
+                    });
+                    if counts {
+                        wb.reads_counts_ready();
+                    }
+                    return;
+                }
+            }
+        });
+    }
+
+    /// The counts are made: the record again, then the table into the
+    /// session, so Your samples opens on it.
+    pub fn reads_counts_ready(&self) {
+        if self.guide.reads.with_untracked(|r| r.handed_over) {
+            return;
+        }
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.reads_update(|r| r.handed_over = true);
+        let read = daemon.call::<GuidedAnalysis>(Call::GuidedRead {
+            project: project.clone(),
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let read = read.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            wb.sc_load_record(read);
+            let session = wb.with_quick_untracked(|q| q.loaded_in.clone()).flatten();
+            if let Some(session) = session {
+                wb.quick_load(session, crate::quick::TableLoad::New);
+            }
+        });
+    }
+
+    /// Show Log: the count's job in Jobs.
+    pub fn reads_show_log(&self) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let Some(id) = self
+            .guide
+            .reads
+            .with_untracked(|r| r.state.as_ref().and_then(|s| s.terminal.clone()))
+        else {
+            return;
+        };
+        let listed = daemon.call::<Vec<TerminalInfo>>(Call::ListTerminals);
+        let wb = self.clone();
+        self.task(async move {
+            if let Ok(list) = listed.await
+                && let Some(info) = list.into_iter().find(|t| t.id == id)
+            {
+                wb.bottom.jobs.show_started(&wb, info);
+            }
+        });
+    }
+
+    // ---- Your reads -----------------------------------------------------
+
+    /// Saves Your reads' changed selection, before counting starts.
+    pub fn reads_save(&self, selection: ReadsSelection) {
+        let (Some(daemon), Some(project)) = (self.daemon(), self.project_path()) else {
+            return;
+        };
+        self.reads_update(|r| {
+            r.saving = true;
+            r.save_error = None;
+        });
+        let saved = daemon.call_in_order::<GuidedAnalysis>(Call::SaveReads {
+            project: project.clone(),
+            selection,
+        });
+        let wb = self.clone();
+        self.task(async move {
+            let saved = saved.await;
+            if wb.project_path().as_deref() != Some(&project) {
+                return;
+            }
+            match saved {
+                Ok(analysis) => {
+                    wb.reads_update(|r| {
+                        r.saving = false;
+                        r.renaming = None;
+                        r.plan = None;
+                        r.reviewing = false;
+                    });
+                    wb.sc_load_record(Ok(analysis));
+                }
+                Err(err) => wb.reads_update(|r| {
+                    r.saving = false;
+                    r.save_error = Some(format!("{err:#}"));
+                }),
+            }
+        });
+    }
+
+    fn reads_edit(&self, f: impl FnOnce(&mut ReadsSelection)) {
+        let Some(mut selection) = self.reads_selection() else {
+            return;
+        };
+        f(&mut selection);
+        self.reads_save(selection);
+    }
+
+    pub fn reads_set_organism(&self, organism: ReadsOrganism) {
+        if self
+            .reads_selection()
+            .is_some_and(|s| s.organism == organism)
+        {
+            return;
+        }
+        self.reads_edit(|s| s.organism = organism);
+    }
+
+    /// A row's tick, or the header's for all.
+    pub fn reads_tick(&self, row: Option<usize>, on: bool) {
+        self.reads_edit(|s| match row {
+            Some(ix) => {
+                if let Some(sample) = s.samples.get_mut(ix) {
+                    sample.included = on;
+                }
+            }
+            None => s.samples.iter_mut().for_each(|x| x.included = on),
+        });
+    }
+
+    /// A row's ⋯: Change Files… and Rename….
+    pub fn reads_row_menu(&self, ix: usize) {
+        use nsh_core::element::desktop::{MenuItem, popup_menu};
+        let (files, rename) = (self.clone(), self.clone());
+        drop(popup_menu(vec![
+            MenuItem::new("Change Files…").on_select(move || files.reads_change_files(ix)),
+            MenuItem::new("Rename…").on_select(move || rename.reads_rename_start(ix)),
+        ]));
+    }
+
+    pub fn reads_rename_start(&self, ix: usize) {
+        let Some(name) = self
+            .reads_selection()
+            .and_then(|s| s.samples.get(ix).map(|x| x.name.clone()))
+        else {
+            return;
+        };
+        self.guide.reads_text.set(name);
+        self.reads_update(|r| r.renaming = Some(ix));
+    }
+
+    pub fn reads_rename_cancel(&self) {
+        self.reads_update(|r| r.renaming = None);
+    }
+
+    pub fn reads_rename_done(&self) {
+        let Some(ix) = self.guide.reads.with_untracked(|r| r.renaming) else {
+            return;
+        };
+        let name = self.guide.reads_text.get_untracked().trim().to_string();
+        if name.is_empty() {
+            return self.reads_rename_cancel();
+        }
+        self.reads_edit(|s| {
+            if let Some(sample) = s.samples.get_mut(ix) {
+                sample.name = name;
+            }
+        });
+    }
+
+    /// Change Files…: the files the person picks become the sample's: one
+    /// file is single-end, two a pair, more a pair per lane in name order.
+    pub fn reads_change_files(&self, ix: usize) {
+        let local = self.host == sandhill_link::LOCAL;
+        let wb = self.clone();
+        if local {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::files()
+                    .multiple(true)
+                    .button_label("Use These Files"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await {
+                    let paths: Vec<String> = paths
+                        .into_iter()
+                        .map(|p| p.to_string_lossy().into_owned())
+                        .collect();
+                    wb.reads_set_files(ix, paths);
+                }
+            });
+        } else {
+            self.reads_pick_on_server(
+                "Choose Read 1".into(),
+                is_fastq,
+                std::rc::Rc::new(move |first: String| {
+                    let again = wb.clone();
+                    let first2 = first.clone();
+                    wb.reads_pick_on_server(
+                        "Choose Read 2, or Cancel for single-end reads".into(),
+                        is_fastq,
+                        std::rc::Rc::new(move |second: String| {
+                            again.reads_set_files(ix, vec![first2.clone(), second])
+                        }),
+                        Some(std::rc::Rc::new({
+                            let wb = wb.clone();
+                            move || wb.reads_set_files(ix, vec![first.clone()])
+                        })),
+                    );
+                }),
+                None,
+            );
+        }
+    }
+
+    fn reads_set_files(&self, ix: usize, mut paths: Vec<String>) {
+        paths.retain(|p| is_fastq(p));
+        if paths.is_empty() {
+            self.reads_update(|r| {
+                r.save_error = Some("Choose FASTQ files: .fastq.gz, .fq.gz, .fastq or .fq.".into())
+            });
+            return;
+        }
+        let lanes = lanes_of(paths);
+        self.reads_edit(|s| {
+            if let Some(sample) = s.samples.get_mut(ix) {
+                sample.lanes = lanes;
+                sample.included = true;
+            }
+        });
+    }
+
+    /// Sandhill's chooser for a file on the server, as Locate… uses.
+    fn reads_pick_on_server(
+        &self,
+        title: String,
+        accepts: fn(&str) -> bool,
+        done: std::rc::Rc<dyn Fn(String)>,
+        cancelled: Option<std::rc::Rc<dyn Fn()>>,
+    ) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        let start = self
+            .reads_selection()
+            .as_ref()
+            .and_then(words::common_folder);
+        let chooser = self.guide.chooser;
+        let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+            daemon,
+            title,
+            "Choose".into(),
+            start,
+            Vec::new(),
+            std::rc::Rc::new(move |picked: Option<String>| {
+                chooser.set(None);
+                match picked {
+                    Some(path) => done(path),
+                    None => {
+                        if let Some(c) = &cancelled {
+                            c();
+                        }
+                    }
+                }
+            }),
+        )
+        .files(accepts, false);
+        chooser.set(Some(dialog));
+    }
+
+    /// Choose a Sample Sheet… or Choose Another…: a conditions sheet goes
+    /// to Your samples; an nf-core sheet is used as written.
+    pub fn reads_choose_sheet(&self) {
+        let wb = self.clone();
+        if self.host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::files().button_label("Choose"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(path) = paths.into_iter().next()
+                {
+                    wb.reads_take_sheet(path.to_string_lossy().into_owned());
+                }
+            });
+        } else {
+            self.reads_pick_on_server(
+                "Choose a Sample Sheet".into(),
+                crate::welcome::start_analysis::is_table,
+                std::rc::Rc::new(move |path: String| wb.reads_take_sheet(path)),
+                None,
+            );
+        }
+    }
+
+    fn reads_take_sheet(&self, path: String) {
+        let Some(daemon) = self.daemon() else {
+            return;
+        };
+        if !crate::welcome::start_analysis::is_table(&path) {
+            self.reads_update(|r| {
+                r.save_error =
+                    Some("Choose a table: CSV, TSV, text or Excel, gzipped or not.".into())
+            });
+            return;
+        }
+        let read = daemon.call::<ReadsSheet>(Call::ReadReadsSheet { path: path.clone() });
+        let wb = self.clone();
+        self.task(async move {
+            match read.await {
+                Ok(ReadsSheet::NfCore { samples }) => {
+                    wb.reads_update(|r| r.confirmed.clear());
+                    wb.reads_edit(|s| {
+                        s.samples = samples;
+                        s.sample_sheet = None;
+                    });
+                }
+                Ok(ReadsSheet::Conditions { .. }) => {
+                    wb.reads_update(|r| r.confirmed.clear());
+                    wb.reads_edit(|s| s.sample_sheet = Some(path));
+                }
+                Err(err) => wb.reads_update(|r| r.save_error = Some(format!("{err:#}"))),
+            }
+        });
+    }
+
+    /// Confirms a sheet's guess, or all of them; once none is left, the
+    /// sheet's columns become Your samples' factors.
+    pub fn reads_confirm(&self, name: Option<String>) {
+        let Some(selection) = self.reads_selection() else {
+            return;
+        };
+        self.reads_update(|r| {
+            let Some(m) = r.matching(&selection.samples) else {
+                return;
+            };
+            match name {
+                Some(name) => {
+                    if !r.confirmed.contains(&name) {
+                        r.confirmed.push(name);
+                    }
+                }
+                None => {
+                    for (sheet, _) in m.guesses {
+                        if !r.confirmed.contains(&sheet) {
+                            r.confirmed.push(sheet);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    /// Your reads' Continue: the sheet's columns go to Your samples as
+    /// factors, then Count the reads opens.
+    pub fn reads_continue_from_reads(&self) {
+        if let Some(factors) = self.reads_sheet_factors() {
+            let told = self
+                .with_quick_untracked(|q| {
+                    q.card
+                        .factors
+                        .as_ref()
+                        .is_some_and(|f| f.from == QuickFrom::Told)
+                })
+                .unwrap_or(false);
+            if !told {
+                self.update_quick(|q| q.card.factors = Some(Known::told(factors)));
+                self.quick_save_card();
+            }
+        }
+        self.guided_open_next(sandhill_proto::GuidedStepId::Reads);
+    }
+
+    /// A conditions sheet's columns as factors of the samples it matched.
+    fn reads_sheet_factors(&self) -> Option<Vec<QuickFactor>> {
+        let selection = self.reads_selection()?;
+        self.guide.reads.with_untracked(|r| {
+            let Some(Ok(ReadsSheet::Conditions {
+                samples,
+                columns,
+                rows,
+            })) = &r.sheet
+            else {
+                return None;
+            };
+            let m = r.matching(&selection.samples)?;
+            let to_sample = |name: &str| {
+                m.exact
+                    .iter()
+                    .chain(m.guesses.iter().filter(|(n, _)| r.confirmed.contains(n)))
+                    .find(|(n, _)| n == name)
+                    .map(|(_, s)| s.clone())
+            };
+            let factors: Vec<QuickFactor> = columns
+                .iter()
+                .enumerate()
+                .map(|(col, column)| {
+                    QuickFactor::from_pairs(
+                        column.clone(),
+                        samples
+                            .iter()
+                            .zip(rows)
+                            .filter_map(|(name, values)| {
+                                Some((to_sample(name)?, values.get(col)?.clone()))
+                            })
+                            .filter(|(_, level)| !level.trim().is_empty())
+                            .collect(),
+                    )
+                })
+                .filter(|f| !f.assignments.is_empty())
+                .collect();
+            (!factors.is_empty()).then_some(factors)
+        })
+    }
+
+    /// Change… the reference folder: the device's own chooser, then the
+    /// review again.
+    pub fn reads_reference_folder(&self) {
+        let wb = self.clone();
+        let chosen = move |path: String| {
+            let Some(daemon) = wb.daemon() else {
+                return;
+            };
+            let set = daemon
+                .call::<ReadsReferences>(Call::SetReadsReferenceFolder { folder: Some(path) });
+            let again = wb.clone();
+            wb.task(async move {
+                match set.await {
+                    Ok(_) => again.reads_plan(),
+                    Err(err) => again.reads_update(|r| r.action_error = Some(format!("{err:#}"))),
+                }
+            });
+        };
+        if self.host == sandhill_link::LOCAL {
+            let picked = crate::checks::pick_paths(
+                nsh_core::file_dialog::OpenDialog::folders().button_label("Keep References Here"),
+            );
+            self.task(async move {
+                if let Ok(Some(paths)) = picked.await
+                    && let Some(path) = paths.into_iter().next()
+                {
+                    chosen(path.to_string_lossy().into_owned());
+                }
+            });
+        } else {
+            let Some(daemon) = self.daemon() else {
+                return;
+            };
+            let chooser = self.guide.chooser;
+            let dialog = crate::welcome::folder_dialog::FolderDialog::new(
+                daemon,
+                format!(
+                    "Keep References on {}",
+                    crate::welcome::host_label(&self.host)
+                ),
+                "Choose".into(),
+                None,
+                Vec::new(),
+                std::rc::Rc::new(move |picked: Option<String>| {
+                    chooser.set(None);
+                    if let Some(path) = picked {
+                        chosen(path);
+                    }
+                }),
+            );
+            chooser.set(Some(dialog));
+        }
+    }
+
+    /// Use a Server…: Connect to Server, in Welcome.
+    pub fn reads_use_server(&self) {
+        crate::welcome::show();
+        if let Some(w) = crate::welcome::Welcome::current() {
+            w.ask_server();
+        }
+    }
+
+    /// Free Up Space: the device's Resources and Storage.
+    pub fn reads_free_space(&self) {
+        crate::welcome::show_device_resources(&self.host);
+    }
+
+    /// Open Table: the count table in the data explorer once it is read,
+    /// else the file.
+    pub fn reads_open_table(&self, name: &str) {
+        if name == "gene_counts"
+            && let Some(table) = self.guided_counts()
+        {
+            return self.guided_view_table(table.name);
+        }
+        self.open_file(format!("results/reads/{name}.tsv"));
+    }
+}
+
+/// A FASTQ file's name, as Your reads takes it.
+pub fn is_fastq(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".fastq.gz", ".fq.gz", ".fastq", ".fq"]
+        .iter()
+        .any(|end| lower.ends_with(end))
+}
+
+/// Picked files as lanes: one file single-end, else pairs in name order.
+pub fn lanes_of(mut paths: Vec<String>) -> Vec<ReadsLane> {
+    paths.sort();
+    let file = |path: String| ReadsFile { path, bytes: 0 };
+    if paths.len() == 1 {
+        return vec![ReadsLane {
+            lane: String::new(),
+            read1: file(paths.remove(0)),
+            read2: None,
+        }];
+    }
+    let mut lanes = Vec::new();
+    let mut it = paths.into_iter();
+    let mut n = 0;
+    while let Some(first) = it.next() {
+        n += 1;
+        let second = it.next();
+        lanes.push(ReadsLane {
+            lane: if n == 1 {
+                String::new()
+            } else {
+                format!("L{n:03}")
+            },
+            read1: file(first),
+            read2: second.map(file),
+        });
+    }
+    lanes
+}

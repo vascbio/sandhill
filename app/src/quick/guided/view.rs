@@ -12,6 +12,7 @@ use sandhill_proto::{
 };
 
 use super::links::Links;
+use super::reads;
 use super::run::results_of;
 use super::{
     DirectionalCounts, bulk_counts, comparison_label, comparisons_text, count, counts_table,
@@ -458,6 +459,10 @@ impl Workbench {
 
 /// The header's facts: the kind, the organism, how many samples.
 pub fn header_facts(q: &Quick, analysis: &GuidedAnalysis) -> String {
+    // "Bulk RNA-seq · human, GENCODE 50 · 12 samples".
+    if let Some(reads) = reads::header_facts(analysis) {
+        return format!("{} · {reads}", analysis.kind.label());
+    }
     let single_cell = analysis.kind == GuidedKind::SingleCell;
     let organism = if single_cell {
         step(analysis, GuidedStepId::Samples)
@@ -588,7 +593,32 @@ fn frame(s: &Shown) -> View {
     let single_cell = s.single_cell();
     let python = sc::python::is_python(&s.analysis);
     let mut rows = Vec::new();
-    for (ix, step) in s.analysis.steps.iter().enumerate() {
+    let reads_lines = reads_rail(s);
+    for (ix, step) in s
+        .analysis
+        .steps
+        .iter()
+        .filter(|step| reads::shown(&s.analysis, step.id))
+        .enumerate()
+    {
+        if let Some((reads, count)) = &reads_lines
+            && matches!(step.id, GuidedStepId::Reads | GuidedStepId::CountReads)
+        {
+            let summary = if step.id == GuidedStepId::Reads {
+                reads.clone()
+            } else {
+                count.clone()
+            };
+            rows.push(step_row(
+                s,
+                ix,
+                step,
+                open == Some(step.id),
+                narrow,
+                summary,
+            ));
+            continue;
+        }
         let samples = (step.id == GuidedStepId::Samples).then(|| {
             if single_cell {
                 let names: Vec<String> = sc::input_names(&s.q).cloned().collect();
@@ -791,6 +821,25 @@ fn step_body(s: &Shown, step: &GuidedStep) -> View {
     let q = &s.q;
     let single_cell = s.single_cell();
     let busy = s.busy();
+    match step.id {
+        GuidedStepId::Reads => return reads_page_body(s),
+        GuidedStepId::CountReads => return count_page_body(s, step),
+        id if reads::waits_for_counts(&s.analysis, id) => {
+            return column()
+                .child(
+                    text(id.label())
+                        .text_size(move || px(look::title()))
+                        .line_height(look::title_line())
+                        .font_weight(FontWeight::SEMIBOLD),
+                )
+                .child(prose(explanation(id, single_cell)))
+                .child(line(
+                    format!("{} opens once the reads are counted.", id.label()),
+                    p.muted,
+                ));
+        }
+        _ => {}
+    }
     let ran = finished(step.status);
     if ran {
         s.wb.sync_guide_figures(step);
@@ -1591,7 +1640,9 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
     let busy = s.busy();
     let analysis = &s.analysis;
     let python = sc::python::is_python(analysis);
-    let ready_before = !single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id);
+    let ready_before =
+        (!single_cell || id == GuidedStepId::Report || sc::ready_before(analysis, id))
+            && !reads::waits_for_counts(analysis, id);
     let compare_problem = (single_cell && id == GuidedStepId::Compare && ready_before)
         .then(|| sc::compare::design(q).and_then(|d| d.description().err()))
         .flatten();
@@ -1731,6 +1782,11 @@ fn footer_state(s: &Shown, step: &GuidedStep) -> FooterState {
 }
 
 fn footer(s: &Shown, step: &GuidedStep) -> View {
+    match step.id {
+        GuidedStepId::Reads => return reads_page_footer(s),
+        GuidedStepId::CountReads => return count_page_footer(s, step),
+        _ => {}
+    }
     let p = gp();
     let id = step.id;
     let single_cell = s.single_cell();
@@ -2191,4 +2247,183 @@ fn change_button(s: &Shown, step: &GuidedStep, busy: bool) -> Option<View> {
         }
         _ => return None,
     })
+}
+
+// ---- The FASTQ steps -----------------------------------------------------------
+
+/// The FASTQ steps' lines in the rail: Your reads' summary, and where the
+/// count is.
+fn reads_rail(s: &Shown) -> Option<(String, String)> {
+    let reads = s.analysis.reads.as_ref()?;
+    let folder = reads::words::common_folder(&reads.selection).unwrap_or_default();
+    let finished_count =
+        step(&s.analysis, GuidedStepId::CountReads).is_some_and(|step| finished(step.status));
+    let guide = s.wb.guide.reads.get();
+    Some(reads::view::rail_summary(
+        &reads.selection,
+        &folder,
+        guide.state.as_ref(),
+        finished_count,
+    ))
+}
+
+fn device(s: &Shown) -> (String, bool) {
+    (
+        crate::welcome::host_label(&s.wb.host),
+        s.wb.host == sandhill_link::LOCAL,
+    )
+}
+
+fn reads_page_parts(
+    s: &Shown,
+) -> Option<(reads::ReadsGuide, sandhill_proto::ReadsSelection, bool)> {
+    let r = s.analysis.reads.as_ref()?;
+    let guide = s.wb.guide.reads.get();
+    let fixed = r.reference.is_some() || guide.started();
+    Some((guide, r.selection.clone(), fixed))
+}
+
+fn reads_actions(wb: &Workbench) -> reads::view::ReadsActions {
+    let (organism, tick, menu, done, cancel, sheet, confirm, next) = (
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+        wb.clone(),
+    );
+    reads::view::ReadsActions {
+        organism: std::rc::Rc::new(move |o| organism.reads_set_organism(o)),
+        tick: std::rc::Rc::new(move |row, on| tick.reads_tick(row, on)),
+        menu: std::rc::Rc::new(move |ix| menu.reads_row_menu(ix)),
+        rename_done: std::rc::Rc::new(move || done.reads_rename_done()),
+        rename_cancel: std::rc::Rc::new(move || cancel.reads_rename_cancel()),
+        sheet: std::rc::Rc::new(move || sheet.reads_choose_sheet()),
+        confirm: std::rc::Rc::new(move |name| confirm.reads_confirm(name)),
+        next: std::rc::Rc::new(move || next.reads_continue_from_reads()),
+    }
+}
+
+fn reads_page_body(s: &Shown) -> View {
+    let Some((guide, selection, fixed)) = reads_page_parts(s) else {
+        return view();
+    };
+    let (label, mac) = device(s);
+    let page = reads::view::ReadsPage {
+        device: reads::words::Device { label: &label, mac },
+        selection: &selection,
+        folder: reads::words::common_folder(&selection).unwrap_or_default(),
+        sheet_name: selection
+            .sample_sheet
+            .as_deref()
+            .map(|p| reads::words::file_name(p).to_string()),
+        reads: &guide,
+        fixed,
+        rename: s.wb.guide.reads_text,
+    };
+    reads::view::reads_body(&page, &reads_actions(&s.wb))
+}
+
+fn reads_page_footer(s: &Shown) -> View {
+    let Some((guide, selection, fixed)) = reads_page_parts(s) else {
+        return view();
+    };
+    let (label, mac) = device(s);
+    let page = reads::view::ReadsPage {
+        device: reads::words::Device { label: &label, mac },
+        selection: &selection,
+        folder: String::new(),
+        sheet_name: selection
+            .sample_sheet
+            .as_deref()
+            .map(|p| reads::words::file_name(p).to_string()),
+        reads: &guide,
+        fixed,
+        rename: s.wb.guide.reads_text,
+    };
+    reads::view::reads_footer(&page, &reads_actions(&s.wb))
+}
+
+fn count_actions(wb: &Workbench) -> reads::view::CountActions {
+    let w = |f: fn(&Workbench)| -> reads::view::Act {
+        let wb = wb.clone();
+        std::rc::Rc::new(move || f(&wb))
+    };
+    let (allow, keep, table) = (wb.clone(), wb.clone(), wb.clone());
+    reads::view::CountActions {
+        review: w(Workbench::reads_review),
+        cancel_review: w(Workbench::reads_cancel_review),
+        start: w(Workbench::reads_start),
+        script: w(|wb| wb.guide.reads.update(|r| r.show_script = !r.show_script)),
+        allow: std::rc::Rc::new(move |on| allow.guide.reads.update(|r| r.allow_login_node = on)),
+        change: w(Workbench::reads_toggle_choices),
+        keep: std::rc::Rc::new(move |on| keep.reads_keep_trimmed(on)),
+        apply: w(Workbench::reads_apply_choices),
+        folder: w(Workbench::reads_reference_folder),
+        server: w(Workbench::reads_use_server),
+        space: w(Workbench::reads_free_space),
+        stop_ask: w(|wb| wb.guide.reads.update(|r| r.stop_asked = true)),
+        stop_cancel: w(|wb| wb.guide.reads.update(|r| r.stop_asked = false)),
+        stop: w(Workbench::reads_stop),
+        resume: w(Workbench::reads_continue),
+        log: w(Workbench::reads_show_log),
+        next: w(|wb| wb.guided_open_next(GuidedStepId::CountReads)),
+        table: std::rc::Rc::new(move |name| table.reads_open_table(name)),
+    }
+}
+
+fn count_page<'a>(
+    s: &'a Shown,
+    step: &GuidedStep,
+    guide: &'a reads::ReadsGuide,
+    label: &'a str,
+    mac: bool,
+) -> Option<reads::view::CountPage<'a>> {
+    let r = s.analysis.reads.as_ref()?;
+    let included = reads::view::included(&r.selection);
+    let genes = counts_table(&s.q).and_then(|table| {
+        s.q.tables
+            .iter()
+            .find(|t| t.name == table.name)
+            .map(|t| t.rows)
+    });
+    let rail = if s.narrow() { 0.0 } else { GUIDE_RAIL };
+    Some(reads::view::CountPage {
+        device: reads::words::Device { label, mac },
+        organism: r.selection.organism,
+        samples: included.len(),
+        paired: reads::words::layout_of(included.iter().copied())
+            == sandhill_proto::ReadsLayout::PairedEnd,
+        reads: guide,
+        finished: finished(step.status),
+        today: chrono::Local::now().format("%Y-%m-%d").to_string(),
+        default_folder: guide.plan.as_ref().is_none_or(|plan| {
+            reads::words::parent_folder(&plan.reference.reference.folder)
+                .ends_with("/.sandhill/references")
+        }),
+        cores: s.wb.guide.reads_cores,
+        genes,
+        reads_bytes: included.iter().map(|x| reads::words::sample_bytes(x)).sum(),
+        wide: s.editor - rail - 2.0 * look::PANE_PAD_X >= GUIDE_RESULT_SPLIT,
+    })
+}
+
+fn count_page_body(s: &Shown, step: &GuidedStep) -> View {
+    let guide = s.wb.guide.reads.get();
+    let (label, mac) = device(s);
+    match count_page(s, step, &guide, &label, mac) {
+        Some(page) => reads::view::count_body(&page, &count_actions(&s.wb)),
+        None => view(),
+    }
+}
+
+fn count_page_footer(s: &Shown, step: &GuidedStep) -> View {
+    let guide = s.wb.guide.reads.get();
+    let (label, mac) = device(s);
+    match count_page(s, step, &guide, &label, mac) {
+        Some(page) => reads::view::count_footer(&page, &count_actions(&s.wb)),
+        None => view(),
+    }
 }

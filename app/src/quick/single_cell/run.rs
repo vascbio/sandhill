@@ -53,10 +53,14 @@ impl Workbench {
                     });
                 }
                 let python = python::is_python(&analysis);
+                let reads = crate::quick::guided::reads::is_reads(&analysis);
                 self.update_quick(|q| {
                     q.de.each_by_default = true;
                     q.analysis = Some(analysis);
                 });
+                if reads {
+                    self.reads_open();
+                }
                 self.sc_fill_names();
                 if python {
                     self.py_check_references(None);

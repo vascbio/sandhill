@@ -55,6 +55,12 @@ pub struct Guide {
     pub sc: Signal<crate::quick::single_cell::ScGuide>,
     /// Start Again's card, while it asks.
     pub start_again: Signal<Option<start_again::Asking>>,
+    /// The FASTQ steps: where the count is, the review, Your reads.
+    pub reads: Signal<crate::quick::guided::reads::ReadsGuide>,
+    /// The name typed for a sample in Your reads.
+    pub reads_text: Signal<String>,
+    /// Count the reads' Cores to use, as typed.
+    pub reads_cores: Signal<String>,
 }
 
 impl Default for Guide {
@@ -77,6 +83,9 @@ impl Guide {
             chooser: signal(None),
             sc: signal(Default::default()),
             start_again: signal(None),
+            reads: signal(Default::default()),
+            reads_text: signal(String::new()),
+            reads_cores: signal(String::new()),
         }
     }
 }
@@ -378,7 +387,11 @@ fn header(wb: &Workbench) -> View {
     let p = palette();
     let (facts, files) = wb
         .with_quick(|q| {
-            if let Some(analysis) = &q.analysis {
+            if let Some(analysis) = &q.analysis
+                && let Some(chips) = crate::quick::guided::reads::header_chips(analysis)
+            {
+                (crate::quick::guided::view::header_facts(q, analysis), chips)
+            } else if let Some(analysis) = &q.analysis {
                 (
                     crate::quick::guided::view::header_facts(q, analysis),
                     analysis
@@ -386,22 +399,26 @@ fn header(wb: &Workbench) -> View {
                         .iter()
                         .map(|input| {
                             let name = crate::welcome::base_name(&input.file).to_string();
-                            match &input.sample {
-                                Some(sample) => format!("{sample} · {name}"),
-                                None => name,
-                            }
+                            (
+                                "table",
+                                match &input.sample {
+                                    Some(sample) => format!("{sample} · {name}"),
+                                    None => name,
+                                },
+                            )
                         })
                         .collect::<Vec<_>>(),
                 )
             } else if q.record == GuideRecord::Analysis {
                 ("Guide".to_string(), Vec::new())
             } else {
-                explored_header(q)
+                let (facts, files) = explored_header(q);
+                (facts, files.into_iter().map(|f| ("table", f)).collect())
             }
         })
         .unwrap_or_default();
     let mut chips = view().flex_row().items_center().gap(px(look::GAP_4));
-    for file in files {
+    for (mark, file) in files {
         chips = chips.child(
             view()
                 .flex_row()
@@ -412,7 +429,7 @@ fn header(wb: &Workbench) -> View {
                 .px(px(look::GAP_6))
                 .rounded(px(look::CONTROL_RADIUS))
                 .bg(p.ink(look::ROW_HOVER))
-                .child(icon("table", look::icon_small, p.muted))
+                .child(icon(mark, look::icon_small, p.muted))
                 .child(
                     text(file)
                         .text_size(move || px(look::small()))
